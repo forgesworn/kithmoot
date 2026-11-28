@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.189",
-  "versionCode": 212,
+  "versionName": "0.6.190",
+  "versionCode": 213,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72541724,
-  "apkSha256": "1a38ac95b1b9bb986fa9357f2dfcb452d804eb6959020ab50ccfb289953a22a1",
+  "apkBytes": 72574492,
+  "apkSha256": "ab687d740a9f3f91b6a19cb9e3575b872672a63b7de9ac9446cee11c16a56f47",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.189-production.apk",
+  "downloadFilename": "kithmoot-0.6.190-production.apk",
   "releaseNotes": [
-    "When two personas share a name, the persona menu shows both ends of each key: the start you recognise and the end that tells them apart.",
-    "The join confirmation names a same-named persona with the same short key."
+    "Tap someone in People to open your Nostr messages with them as a chat, with their card, Contact info and a box to reply.",
+    "A message that was not sent says why, keeps your words and offers Retry, or Set up or Invite when inbox relays are missing.",
+    "Boards has left the bottom bar: open a room's board, or the boards across your rooms, from Room info."
   ]
 }
