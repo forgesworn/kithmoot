@@ -16,6 +16,10 @@ not postpone renewal for peers still using an older login. Scheduled renewal,
 explicit local network recovery and recovery near expiry rotate every pair.
 Concurrent failed pairs share one credential request; a failure during an
 in-flight renewal is retained, even if the issuer returns the same login.
+A full rotation with an expiry later than the previous full login also
+retries previously connected pairs that are resting after exhausting their
+TURN route. A pair that never connected keeps its usual retry schedule.
+Peers who have left the call are omitted.
 
 A native ICE restart can retain a TURN allocation tied to an earlier username,
 which then expires even while the app holds a newer login. Fresh native

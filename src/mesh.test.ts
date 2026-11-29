@@ -180,6 +180,45 @@ describe('Mesh', () => {
     } finally { mesh.close(); vi.useRealTimers() }
   })
 
+  it.each([true, false])('rearms eligible exhausted node call pairs after an authorised rebuild (all connected: %s)', async (allConnected) => {
+    vi.useFakeTimers()
+    const session = new FakeSession(), factory = createFakeFactory(), local = device()
+    const devices = Array.from({ length: 4 }, () => device().pub)
+    const roster = devices.map((peer, index) => ({ ...view(device().pub, [peer]),
+      callProfiles: { [peer]: index % 2 === 0 ? 1 : 2 } }))
+    const onCall = new Set(devices)
+    const mesh = new Mesh({ session, factory, localDevice: local.pub, localParticipant: device().pub,
+      deviceSk: local.sk, transport: new SimTransport(new SimRelay()), roomId: ROOM_ID, initialTier: 'turn', callProfile: 2,
+      callDevices: () => onCall })
+    try {
+      session.setViews(roster)
+      mesh.publish([fakeTrack('audio')]); await vi.advanceTimersByTimeAsync(0)
+      expect(factory.instances).toHaveLength(4)
+      for (const peer of devices.slice(0, allConnected ? 4 : 2)) factory.to(peer)!.setConnectionState('connected')
+
+      // Replacement offers fail while the signalling path is interrupted.
+      mesh.rebuildConnections(); await vi.advanceTimersByTimeAsync(8_000)
+      for (const peer of devices) factory.to(peer)!.setConnectionState('failed')
+      expect(devices.every(peer => mesh.routes.get(peer)?.exhausted && !factory.to(peer))).toBe(true)
+
+      mesh.rebuildConnections(); await vi.advanceTimersByTimeAsync(0)
+      expect(devices.every(peer => !factory.to(peer))).toBe(true)
+
+      // One participant leaves the call before the new login arrives but stays in the room.
+      onCall.delete(devices.at(-1)!); session.setViews(roster)
+      mesh.rebuildConnections(undefined, { rearmExhausted: true }); await vi.advanceTimersByTimeAsync(0)
+      const eligible = devices.slice(0, allConnected ? 3 : 2)
+      const replacements = eligible.map(peer => factory.to(peer))
+      expect(replacements.every(pc => pc?.context?.tier === 'turn')).toBe(true)
+      expect(factory.to(devices.at(-1)!)).toBeUndefined()
+      if (!allConnected) expect(factory.to(devices[2]!)).toBeUndefined()
+
+      // A rest timer from the previous attempt must not replace the new PCs.
+      await vi.advanceTimersByTimeAsync(7_000)
+      expect(eligible.map(peer => factory.to(peer))).toEqual(replacements)
+    } finally { mesh.close(); vi.useRealTimers() }
+  })
+
   it('creates exactly one peer when the roster gains a remote device', () => {
     const session = new FakeSession()
     const factory = createFakeFactory()

@@ -333,7 +333,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    * Native ICE restarts can retain an allocation tied to the old username.
    * A context limits connectivity recovery to that participant; no context
    * rotates all peers. Return false to use native recovery. */
-  rebuildPeers?: (context?: PeerContext) => boolean
+  rebuildPeers?: (context?: PeerContext, recovery?: { rearmExhausted: true }) => boolean
   /** Register the native connection with the embedding's media receivers
    * without wrapping and losing the pinned node factory's identity. */
   onPeer?: (peer: RTCPeerConnection, context?: PeerContext) => void
@@ -359,6 +359,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, expiryTimer: ReturnType<typeof setTimeout> | undefined, retryTimer: ReturnType<typeof setTimeout> | undefined
   const monotonic = options.monotonic ?? (() => performance.now())
   let deadline = Infinity, credentialDeadline = Infinity, rotationAt = Infinity
+  let latestFullExpiry = 0
   let credential: SpryCredential
   let expired = false
   let renewing: Promise<void> | undefined
@@ -412,6 +413,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     // Other peers may still use an older login. A single-pair repair cannot
     // move their expiry or their scheduled rotation into the future.
     deadline = all ? credentialDeadline : Math.min(deadline, credentialDeadline)
+    if (all) latestFullExpiry = Math.max(latestFullExpiry, next.expiresAt)
     credential = next; clearTimeout(expiryTimer)
     expiryTimer = setTimeout(expire, Math.max(1, remaining() * 1000))
   }
@@ -444,6 +446,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (!reauthorising && (expired || remaining() <= 0)) { expire(); return }
       if (reauthorising && next.username === credential.username) return
       const all = reauthorising || rotateAll || remaining() <= 60
+      const extendsFullLogin = next.expiresAt > latestFullExpiry
       install(next, all)
       expired = false
       // An offline gathering round cannot select the post-outage route. First
@@ -458,7 +461,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       }
       pendingRoutes.clear(); retryCurrentRoute = false
       if (all) {
-        if (!options.rebuildPeers?.()) for (const peer of peers) repair(peer)
+        const rebuilt = extendsFullLogin ? options.rebuildPeers?.(undefined, { rearmExhausted: true }) : options.rebuildPeers?.()
+        if (!rebuilt) for (const peer of peers) repair(peer)
         pendingPeers.clear(); pendingRestarts.clear(); rotateAll = false
       } else {
         for (const [peer, context] of pendingPeers) {

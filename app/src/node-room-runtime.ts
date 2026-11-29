@@ -240,7 +240,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
   try {
     calls = await startup(() => nodeCallFactory(state.node, device, refresh, { ...requestOptions, allowed: () => live() && access!.allowed(), onUnavailable: unavailable,
       onRecovering: () => { pool.reconnect(); inbox?.reconnect() },
-      rebuildPeers: context => s?.refreshNodeCallConnections(context?.remoteDevice) ?? false, onPeer: options.onPeer,
+      rebuildPeers: (context, recovery) => s?.refreshNodeCallConnections(context?.remoteDevice, recovery) ?? false, onPeer: options.onPeer,
       onCallRefused: code => { callRefusal = { code, at: Date.now() }; callsChanged() } }))
     await startKeeper()
     timer = setInterval(() => {

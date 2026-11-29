@@ -2828,9 +2828,9 @@ export class RoomSession {
 
   /** Renew node allocations, or repair only the named participant. Node
    * rooms have endpoint pairs and no forwarding routes. */
-  refreshNodeCallConnections(remoteDevice?: string): boolean {
+  refreshNodeCallConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }): boolean {
     if (!this.#opts.node || this.#left || this.#closed) return false
-    return this.#mesh?.rebuildConnections(remoteDevice) ?? false
+    return this.#mesh?.rebuildConnections(remoteDevice, recovery) ?? false
   }
 
   /**
