@@ -24,17 +24,23 @@ Peers who have left the call are omitted.
 A native ICE restart can retain a TURN allocation tied to an earlier username,
 which then expires even while the app holds a newer login. Fresh native
 connections allocate with the installed credentials. Profile 2 keeps its
-generation history; legacy pairs restart on TURN. Returning online or changing
-the network type also reconnects the room relay and admission inbox. Only
-physical network type changes trigger that watcher. Estimated effective
-connection type, latency and throughput do not restart a call. A peer that
-never connected cannot restart healthy calls; an established peer requests
-one refresh per failure episode.
+generation history and legacy pairs restart on TURN. The browser watches for
+the device coming back online and changes to the physical network type.
+Estimated effective connection type, latency and throughput do not restart a
+call. A peer that never connected cannot restart healthy calls. An established
+peer requests one refresh per failure episode.
 
-An established connection losing its route also reopens the authenticated room
-signalling socket before rebuilding peers. A WebSocket can still report itself open
-after a route change while its offers go nowhere. Refreshing TURN alone cannot
-repair that socket. Concurrent recovery requests share the same reconnect.
+If one established peer loses its route while another remains connected, the
+client checks the authenticated room and admission sockets. Recent relay
+traffic or a successful read probe keeps each socket and its subscriptions in
+place. When the last connected peer loses its route, the client reopens
+signalling without waiting for the TURN credential request. A second failure can
+trigger that reconnect while the first peer's credential request is in flight.
+When the device comes back online or its physical network type changes, the
+client first checks signed device access and runs any keeper retries and grant
+renewals. It then reconnects signalling and requests fresh TURN credentials for
+an admitted device, even if its peers still report being connected. Withdrawal
+during the access check prevents the restart.
 
 The browser also checks the authenticated room and admission sockets every five
 seconds, independently of the HTTP refresh. A socket that has heard nothing for
