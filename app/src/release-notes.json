@@ -1,11 +1,10 @@
 {
-  "id": "2026-11-29-node-room-call-recovery",
+  "id": "2026-11-29-node-room-group-call-recovery",
   "date": "29 November 2026",
-  "title": "Reconnect to node room calls",
+  "title": "Recover a connection in a node room call",
   "changes": [
-    "If you lose your connection long enough for the call relay credentials to expire, a node room can obtain fresh credentials and reconnect you to the call.",
-    "When a call tries a different relay route, the room stays connected for chat and call setup.",
-    "Reconnecting also retries people who are still in the call when every previous connection has closed."
+    "If one person loses their connection while another stays connected, KithMoot checks the room relay and keeps the existing signalling connection while it still responds.",
+    "If the last connected peer loses its route, KithMoot reconnects to room signalling while it requests fresh call relay credentials."
   ],
-  "desktopVersion": "0.1.195"
+  "desktopVersion": "0.1.196"
 }
