@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.194",
+  "currentRelease": "0.1.195",
   "releases": [
     {
-      "version": "0.1.194",
+      "version": "0.1.195",
       "updateTo": {
-        "version": "0.1.194",
-        "name": "0.1.194",
+        "version": "0.1.195",
+        "name": "0.1.195",
         "pub_date": "2026-11-29T00:00:00Z",
-        "notes": "Emoji search finds pizza by its toppings, and People tries once more before warning that your read position could not be saved.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.194/KithMoot-0.1.194-mac-arm64.zip",
-        "sha256": "31f7ac96a31bbf17d708d60d2261fa39f11f9a0f471a4b68f78ef08eb3daa8f2",
-        "size": 200424995
+        "notes": "Node room calls can reconnect after the previous call relay credentials expire. Trying another call relay route keeps room signalling connected, and reconnecting retries people still in the call after previous connections have closed.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.195/KithMoot-0.1.195-mac-arm64.zip",
+        "sha256": "f8d4daa3d1e267f3eba5e2f8e499a644f6baa9a1701a78375fce89a34d0aca9f",
+        "size": 200425343
       }
     }
   ]
