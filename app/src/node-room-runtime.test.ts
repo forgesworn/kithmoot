@@ -206,6 +206,33 @@ it('automatically rebuilds a retained call after node access returns past TURN e
   } finally { runtime.close() }
 })
 
+it('probes shared signalling for one lost peer and reopens it when the last connected peer fails', async () => {
+  const f = admitted()
+  class Connection extends EventTarget {
+    signalingState = 'stable'; connectionState = 'new'
+    state(value: string) { this.connectionState = value; this.dispatchEvent(new Event('connectionstatechange')) }
+    close() { this.signalingState = 'closed' }
+  }
+  vi.stubGlobal('RTCPeerConnection', Connection)
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const makePeer = (device: string) => runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as Connection
+    const first = makePeer('ab'), second = makePeer('cd')
+    const rebuild = vi.fn(() => true)
+    runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
+    first.state('connected'); second.state('connected')
+    first.state('disconnected')
+    expect(runtime.pool.reconnect).not.toHaveBeenCalled()
+    expect(runtime.pool.probe).toHaveBeenCalledTimes(1)
+    // The second path fails before the first credential request settles.
+    second.state('disconnected'); second.state('failed')
+    expect(runtime.pool.reconnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/credentials'))).toHaveLength(2)
+    expect(rebuild.mock.calls).toEqual([['ab'.repeat(32), undefined], ['cd'.repeat(32), undefined]])
+  } finally { runtime.close() }
+})
+
 it.each([401, 403, 400])('does not retry an initial HTTP %s refusal', async status => {
   const f = admitted()
   f.fetcher.mockResolvedValue(new Response('{}', { status }))

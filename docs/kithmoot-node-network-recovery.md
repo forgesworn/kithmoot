@@ -31,10 +31,12 @@ connection type, latency and throughput do not restart a call. A peer that
 never connected cannot restart healthy calls; an established peer requests
 one refresh per failure episode.
 
-An established connection losing its route also reopens the authenticated room
-signalling socket before rebuilding peers. A WebSocket can still report itself open
-after a route change while its offers go nowhere. Refreshing TURN alone cannot
-repair that socket. Concurrent recovery requests share the same reconnect.
+If one established peer loses its route while another remains connected, the
+client checks the authenticated room and admission sockets. Recent relay
+traffic or a successful read probe keeps each socket and its subscriptions in
+place. When the last connected peer loses its route, or the local network
+changes, the client reopens signalling immediately. A second failure can
+trigger that reconnect while the first peer's credential request is in flight.
 
 The browser also checks the authenticated room and admission sockets every five
 seconds, independently of the HTTP refresh. A socket that has heard nothing for

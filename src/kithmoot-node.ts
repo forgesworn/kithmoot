@@ -326,9 +326,9 @@ export function nodeKeeperInbox(record: NodeRoomRecord, authority: ParticipantId
  * username expires. A failed refresh never changes the transport policy. */
 export async function nodeCallFactory(record: NodeRoomRecord, device: ParticipantIdentity, access: () => Promise<NodeDeviceAccess>, options: NodeClientOptions & {
   PeerConnection?: typeof RTCPeerConnection; onUnavailable?: (error: KithmootNodeError) => void; monotonic?: () => number
-  /** Reopen signalling before a connectivity restart: its old socket may
-   * still appear open while sending offers into the previous route. */
-  onRecovering?: () => void
+  /** Probe signalling for an isolated peer failure. Reopen it when the
+   * local network changes or the last connected peer loses its path. */
+  onRecovering?: (signalling: 'probe' | 'reconnect') => void
   /** Rebuild through the signalling owner after installing fresh credentials.
    * Native ICE restarts can retain an allocation tied to the old username.
    * A context limits connectivity recovery to that participant; no context
@@ -363,7 +363,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let credential: SpryCredential
   let expired = false
   let renewing: Promise<void> | undefined
-  let restartRequested = false
+  let signalling: 'probe' | 'reconnect' | undefined
   let rotateAll = false
   const pendingPeers = new Map<RTCPeerConnection, PeerContext | undefined>()
   const allowed = () => !stopped && !options.signal?.aborted && (options.allowed?.() ?? true)
@@ -492,16 +492,21 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const startRenewal = (): Promise<void> => {
     if (renewing) return renewing
     clearTimeout(retryTimer)
-    const pending = runRenewal().finally(() => { if (renewing === pending) { renewing = undefined; restartRequested = false } })
+    const pending = runRenewal().finally(() => { if (renewing === pending) { renewing = undefined; signalling = undefined } })
     renewing = pending
     return pending
   }
   const renew = (restart = false, peer?: RTCPeerConnection, context?: PeerContext): Promise<void> => {
     if (peer && (!options.rebuildPeers || context)) pendingPeers.set(peer, context)
     else rotateAll = true
-    if (restart && !restartRequested && allowed()) {
-      restartRequested = true
-      try { options.onRecovering?.() } catch { /* An observer cannot prevent credential recovery. */ }
+    if (restart && signalling !== 'reconnect' && allowed()) {
+      const hasConnectedSibling = peer && [...peers].some(other => other !== peer && !retiring.has(other)
+        && other.signalingState !== 'closed' && other.connectionState === 'connected')
+      const action = hasConnectedSibling ? 'probe' : 'reconnect'
+      if (action !== signalling) {
+        signalling = action
+        try { options.onRecovering?.(action) } catch { /* An observer cannot prevent credential recovery. */ }
+      }
     }
     return startRenewal()
   }

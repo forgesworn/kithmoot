@@ -237,9 +237,19 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       await calls?.reconnect()
     })().catch(unavailable).finally(() => { reconnecting = undefined })
   }
+  let probing = false
+  const probeSignalling = () => {
+    if (probing) return
+    probing = true
+    void Promise.all([pool.probe(), inbox?.probe()]).catch(() => { if (live()) unavailable() })
+      .finally(() => { probing = false })
+  }
   try {
     calls = await startup(() => nodeCallFactory(state.node, device, refresh, { ...requestOptions, allowed: () => live() && access!.allowed(), onUnavailable: unavailable,
-      onRecovering: () => { pool.reconnect(); inbox?.reconnect() },
+      onRecovering: signalling => {
+        if (signalling === 'probe') probeSignalling()
+        else { pool.reconnect(); inbox?.reconnect() }
+      },
       rebuildPeers: (context, recovery) => s?.refreshNodeCallConnections(context?.remoteDevice, recovery) ?? false, onPeer: options.onPeer,
       onCallRefused: code => { callRefusal = { code, at: Date.now() }; callsChanged() } }))
     await startKeeper()
@@ -247,7 +257,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       if (!live()) { close(); return }
       // A stalled HTTP request must not postpone the socket's own liveness
       // check. The pool replaces a silent socket and restores subscriptions.
-      void Promise.all([pool.probe(), inbox?.probe()]).catch(unavailable)
+      probeSignalling()
       if (refreshing) return
       refreshing = true
       void refresh().then(async access => {
