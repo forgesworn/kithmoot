@@ -320,8 +320,9 @@ test('sending works with a room open', async ({ browser, baseURL }) => {
     await expect(input).toBeVisible()
     await input.fill('Still here.'); await input.press('Enter')
     await expect(page.locator('#peopleThread')).toContainText('Sent to their inbox relay')
-    expect(sent.filter(event => event.tags[0]?.[1] === scenario.pubkeys.priya)).toHaveLength(1)
-    expect(sent.filter(event => event.tags[0]?.[1] === scenario.pubkeys.ada)).toHaveLength(1)
+    // The status shows once their relay takes it (· Syncing your copy…); the account's own copy goes after.
+    const to = (key: string) => sent.filter(event => event.tags[0]?.[1] === key).length
+    await expect.poll(() => [to(scenario.pubkeys.priya), to(scenario.pubkeys.ada)]).toEqual([1, 1])
     await page.reload()
     await page.locator('#railPeople').click()
     await row(page, 'Priya Natarajan').getByRole('button').first().click()
