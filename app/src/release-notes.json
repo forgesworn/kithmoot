@@ -1,10 +1,10 @@
 {
-  "id": "2026-11-29-node-room-group-call-recovery",
+  "id": "2026-11-29-weekly-meetings",
   "date": "29 November 2026",
-  "title": "Recover a connection in a node room call",
+  "title": "Schedule a weekly room meeting",
   "changes": [
-    "If one person loses their connection while another stays connected, KithMoot checks the room relay and keeps the existing signalling connection while it still responds.",
-    "If the last connected peer loses its route, KithMoot reconnects to room signalling while it requests fresh call relay credentials."
+    "Hosts can add a weekly meeting time to a room invitation and reuse the same link each week.",
+    "Guests can see the next meeting in their local time zone and add the recurring meeting to their calendar."
   ],
-  "desktopVersion": "0.1.196"
+  "desktopVersion": "0.1.197"
 }
