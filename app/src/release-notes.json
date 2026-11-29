@@ -1,14 +1,10 @@
 {
-  "id": "2026-11-28-people-nostr",
-  "date": "28 November 2026",
-  "title": "Message people on Nostr from People",
+  "id": "2026-11-29-emoji-pizza-read-retry",
+  "date": "29 November 2026",
+  "title": "Find pizza by its toppings in emoji search",
   "changes": [
-    "Message anyone on Nostr from People. A conversation opens as a chat beside your list, with no separate message window.",
-    "Someone you have not talked to arrives as a message request. Their name and picture stay hidden unless you reply.",
-    "Invite someone to a private chat from their conversation. A short note tells them first.",
-    "Block someone from their conversation. The block stays on this device, and they are not told.",
-    "Send from People while a room or call is open. Settings › Account holds your Nostr inbox switch and inbox relays.",
-    "Personas with the same name show both ends of their keys."
+    "Emoji search finds pizza by vegetarian, veggie, mushroom, tomato, pepper, olive or onion.",
+    "People tries once more before warning that your read position could not be saved."
   ],
-  "desktopVersion": "0.1.193"
+  "desktopVersion": "0.1.194"
 }
