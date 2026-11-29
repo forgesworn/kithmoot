@@ -1,10 +1,11 @@
 {
-  "id": "2026-11-29-emoji-pizza-read-retry",
+  "id": "2026-11-29-node-room-call-recovery",
   "date": "29 November 2026",
-  "title": "Find pizza by its toppings in emoji search",
+  "title": "Reconnect to node room calls",
   "changes": [
-    "Emoji search finds pizza by vegetarian, veggie, mushroom, tomato, pepper, olive or onion.",
-    "People tries once more before warning that your read position could not be saved."
+    "If you lose your connection long enough for the call relay credentials to expire, a node room can obtain fresh credentials and reconnect you to the call.",
+    "When a call tries a different relay route, the room stays connected for chat and call setup.",
+    "Reconnecting also retries people who are still in the call when every previous connection has closed."
   ],
-  "desktopVersion": "0.1.194"
+  "desktopVersion": "0.1.195"
 }
