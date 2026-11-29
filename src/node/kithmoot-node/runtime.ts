@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { constants, lstatSync, readFileSync, openSync, closeSync, fstatSync, mkdirSync, writeFileSync, fsyncSync, unlinkSync } from 'node:fs'
 import { createServer as netServer, connect } from 'node:net'
+import type { Readable } from 'node:stream'
 import { join, isAbsolute, basename, dirname } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -129,8 +130,35 @@ export function readConfiguration(directory: string): NodeConfiguration {
 export function relayExecutable(configured: string): string {
   return basename(configured) === 'bothyd' ? join(dirname(configured), 'wok-roomd') : configured
 }
+/** One part of the room relay's minute report: a count and why, in fixed words. */
+const relayReportPart = String.raw`(?:turned away \d{1,15} with all \d{1,4} connections in use|turned away \d{1,15} over the 60 new connections a minute one address may open|turned away \d{1,15} at a full ask door|closed \d{1,15} that had gone silent)`
+const relayReport = new RegExp(`^wok-roomd: in the last minute: ${relayReportPart}(?:; ${relayReportPart})*$`)
+
+/** Pass on the room relay's minute report of connections it refused or closed
+ * as silent, the one line of a child's output that reaches the node's log.
+ * Only that exact shape, counts in fixed words, gets through: any other line,
+ * a native diagnostic included, is dropped, so an address, key or room id the
+ * relay might print never leaves the process. */
+export function forwardRelayReports(output: Readable, write: (line: string) => void = line => { process.stderr.write(`${line}\n`) }): void {
+  let pending = '', overlong = false
+  output.setEncoding('utf8')
+  output.on('data', (chunk: string) => {
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!overlong && relayReport.test(line)) write(line)
+      overlong = false
+    }
+    // No report is this long: drop the rest of such a line however it arrives.
+    if (pending.length > 512) { pending = ''; overlong = true }
+  })
+  output.on('error', () => {})
+}
+
 /** Children are restarted here; their fail-closed leases cover desk death.
- * stdout/stderr are deliberately disconnected, including native diagnostics. */
+ * stdout/stderr are deliberately disconnected, including native diagnostics,
+ * except for the room relay's minute report, which [forwardRelayReports]
+ * passes on and nothing else. */
 export async function runNode(directory: string, declared?: InitialNodeSecrets): Promise<{ supervisor: NodeSupervisor; close(): Promise<void> }> {
   if (process.getuid?.() === 0) throw Error('Run the node as its unprivileged service user')
   const c = readConfiguration(directory), origin = `https://${c.host}`, ports = readNodeTurnPorts(c.turnPorts)!, relayBinary = relayExecutable(c.shelterBinary)
@@ -151,14 +179,15 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
   const http = nodeHttp(supervisor, { origin, origins: c.origins, serviceKey, turnPorts: c.turnPorts })
   const children = new Set<ChildProcess>(), timers = new Set<ReturnType<typeof setTimeout>>()
   let closing = false
-  const launch = (binary: string, args: string[], environment: NodeJS.ProcessEnv, failures = 0): void => {
+  const launch = (binary: string, args: string[], environment: NodeJS.ProcessEnv, reports = false, failures = 0): void => {
     if (closing) return
-    const child = spawn(binary, args, { env: environment, stdio: 'ignore' }); children.add(child)
+    const child = spawn(binary, args, { env: environment, stdio: reports ? ['ignore', 'ignore', 'pipe'] : 'ignore' }); children.add(child)
+    if (child.stderr) forwardRelayReports(child.stderr)
     let restarted = false
     const restart = (): void => {
       if (restarted) return; restarted = true; children.delete(child)
       if (closing) return
-      const timer = setTimeout(() => { timers.delete(timer); launch(binary, args, environment, failures + 1) }, Math.min(30000, 1000 * 2 ** Math.min(failures, 5)))
+      const timer = setTimeout(() => { timers.delete(timer); launch(binary, args, environment, reports, failures + 1) }, Math.min(30000, 1000 * 2 ** Math.min(failures, 5)))
       timers.add(timer)
     }
     child.once('exit', restart); child.once('error', restart)
@@ -219,7 +248,7 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
       SPRY_MAX_TCP_CONNECTIONS: String(Math.max(64, range.count)),
       SPRY_AGGREGATE_BYTES_PER_SECOND: String(c.aggregateBytesPerSecond), SPRY_ALLOWED_ORIGINS: c.origins.join(',') })
     launch(relayBinary, ['--data', join(directory, 'rooms'), '--control', relaySocket, '--listen', `127.0.0.1:${c.shelterPort}`,
-      '--url', `wss://${c.host}/events`, '--max-bytes', String(c.maxBytes), '--min-free-bytes', String(c.minFreeBytes), '--max-rooms', String(c.maxRooms)], {})
+      '--url', `wss://${c.host}/events`, '--max-bytes', String(c.maxBytes), '--min-free-bytes', String(c.minFreeBytes), '--max-rooms', String(c.maxRooms)], {}, true)
     supervisor.start()
     return { supervisor, close }
   } catch (error) { await close(); throw error }

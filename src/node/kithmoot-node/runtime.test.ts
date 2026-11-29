@@ -1,9 +1,10 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { PassThrough } from 'node:stream'
 import { mkdtempSync, rmSync, statSync, readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initialise, validateConfiguration, readConfiguration, runNode, localControl, relayExecutable } from './runtime.js'
+import { initialise, validateConfiguration, readConfiguration, runNode, localControl, relayExecutable, forwardRelayReports } from './runtime.js'
 
 const paths: string[] = []
 afterEach(() => { for (const path of paths.splice(0)) rmSync(path, { force: true, recursive: true }) })
@@ -83,6 +84,35 @@ it('starts the relay beside a stored bothyd path with its flags and no subcomman
     // The stored path is left as it was written, for a rollback to use.
     expect(readConfiguration(directory).shelterBinary).toBe(join(directory, 'bothyd'))
   } finally { await node.close() }
+})
+it("passes on only the relay's minute report, in its exact shape, however the output is split", () => {
+  const output = new PassThrough(), written: string[] = []
+  forwardRelayReports(output, line => written.push(line))
+  const full = 'wok-roomd: in the last minute: turned away 17 with all 128 connections in use; closed 3 that had gone silent'
+  output.write(full.slice(0, 20)); output.write(full.slice(20) + '\nwok-roomd: in the last minute: turned away 2 at a full ask door\n')
+  output.write('wok-roomd: in the last minute: turned away 1 from 192.0.2.7\n')
+  output.write('wok-roomd: in the last minute: turned away 1 at a full ask door 0d026ff8581e31c3\n')
+  output.write('wok-roomd: the listener stopped: address 127.0.0.1:3752 in use\n')
+  output.write('thread main panicked at crates/wok-roomd/src/host.rs\n')
+  output.write('wok-roomd: in the last minute: ' + 'x'.repeat(600)); output.write('turned away 1 at a full ask door\n')
+  output.write('wok-roomd: in the last minute: closed 1 that had gone silent\n')
+  expect(written).toEqual([full, 'wok-roomd: in the last minute: turned away 2 at a full ask door', 'wok-roomd: in the last minute: closed 1 that had gone silent'])
+})
+it("forwards the running relay's minute report to the node's log and nothing else it writes", async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-report-')); paths.push(directory)
+  const spry = join(directory, 'spry-node'), relay = join(directory, 'wok-roomd')
+  writeFileSync(spry, '#!/bin/sh\necho "spry diagnostics 192.0.2.9" >&2\nexec /bin/sleep 30\n', { mode: 0o700 })
+  writeFileSync(relay, '#!/bin/sh\nprintf "wok-roomd: in the last minute: turned away 4 with all 128 connections in use\\nwok-roomd: something else from 192.0.2.8\\n" >&2\nexec /bin/sleep 30\n', { mode: 0o700 })
+  const ports = await fixturePorts()
+  initialise(directory, { ...configuration(), spryBinary: spry, shelterBinary: relay, deskPort: ports[0], spryPort: ports[1], shelterPort: ports[2] })
+  const written: string[] = []
+  const spy = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { written.push(String(chunk)); return true })
+  const node = await runNode(directory)
+  try {
+    for (let i = 0; i < 500 && written.length === 0; i++) await new Promise(r => setTimeout(r, 10))
+    await new Promise(r => setTimeout(r, 200))
+    expect(written).toEqual(['wok-roomd: in the last minute: turned away 4 with all 128 connections in use\n'])
+  } finally { spy.mockRestore(); await node.close() }
 })
 it('runs a private local control socket and cleans up its children, socket and writer lock', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-run-')); paths.push(directory)

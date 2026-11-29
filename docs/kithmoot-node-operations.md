@@ -103,6 +103,26 @@ codes. Unknown request fields and routes fail closed.
 * `POST /node/v1/operation` lets the owner read one operation's counts and
   phase. It returns no room ID or ciphertext.
 
+## What the node writes to its log
+
+The controller disconnects its children's output, native diagnostics
+included, with one exception. Once a minute, and only when it turned
+connections away or closed ones that had gone silent, the room relay writes a
+line such as
+
+```
+wok-roomd: in the last minute: turned away 17 with all 128 connections in use; closed 3 that had gone silent
+```
+
+and the controller passes that line on to its own standard error, which is
+the service's journal or the container's log. It forwards a line only in that
+exact shape, counts in fixed words; any other line is dropped, so no address,
+key or room ID reaches the log. Every room a device has open is a connection
+of its own, so a run of "turned away" lines means more rooms and devices are
+using the node at once than the relay allows: 128 connections by default,
+which the controller does not change. A device that is turned away sees the
+relay answer HTTP 503 and tries again later.
+
 ## Recovery and deletion
 
 The durable close phases are publishing, draining, teardown, erasing and
