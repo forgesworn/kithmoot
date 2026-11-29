@@ -250,7 +250,11 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       void Promise.all([pool.probe(), inbox?.probe()]).catch(unavailable)
       if (refreshing) return
       refreshing = true
-      void refresh().then(() => keeper?.renew()).then(() => learnMembers()).catch(unavailable).finally(() => { refreshing = false })
+      void refresh().then(async access => {
+        if (access.state === 'active') await calls?.recoverExpired()
+        await keeper?.renew()
+        await learnMembers()
+      }).catch(unavailable).finally(() => { refreshing = false })
     }, 5000)
     unwatchNetwork = watchNodeNetwork(connectivity, network, reconnect)
     const startDesk = (session: RoomSession) => {

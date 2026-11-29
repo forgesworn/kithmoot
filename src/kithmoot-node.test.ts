@@ -1002,6 +1002,54 @@ describe('pinned KithMoot node client', () => {
       expect(recovering).toHaveBeenCalledTimes(2)
     } finally { managed.close() }
   })
+  it.each(['active', 'removed', 'left'] as const)('checks %s admission again before replacing transports that expired offline', async state => {
+    vi.useFakeTimers()
+    const f = fixture()
+    let ticks = 0, online = true, removed = false
+    const clock = () => NOW + Math.floor(ticks / 1000)
+    const access = vi.fn(async (): Promise<NodeDeviceAccess> => removed ? { state: 'removed', grant: f.access.grant } : f.access)
+    const fetcher = vi.fn(async () => online ? response(f.login(clock())) : new Response(null, { status: 503 }))
+    class Connection extends EventTarget {
+      signalingState = 'stable'
+      constructor(readonly configuration: RTCConfiguration) { super() }
+      close() { this.signalingState = 'closed' }
+    }
+    const rebuild = vi.fn(() => true)
+    const managed = await nodeCallFactory(f.node, f.identity, access, {
+      fetcher, now: clock, monotonic: () => ticks, rebuildPeers: rebuild,
+      PeerConnection: Connection as unknown as typeof RTCPeerConnection,
+    })
+    try {
+      const old = managed.factory() as unknown as Connection
+      online = false
+      ticks = 240_000; await vi.advanceTimersByTimeAsync(240_000)
+      ticks = 300_000; await vi.advanceTimersByTimeAsync(60_000)
+      expect(old.signalingState).toBe('closed')
+      expect(() => managed.factory()).toThrow('expired')
+      const attempts = access.mock.calls.length
+      online = true
+      if (state === 'left') managed.close()
+      removed = state === 'removed'
+      await managed.reconnect()
+      if (state !== 'active') {
+        expect(access).toHaveBeenCalledTimes(attempts + Number(removed))
+        const deniedAt = fetcher.mock.calls.length
+        removed = false
+        await managed.reconnect()
+        expect(fetcher).toHaveBeenCalledTimes(deniedAt)
+        expect(() => managed.factory()).toThrow()
+        expect(rebuild).not.toHaveBeenCalled()
+        return
+      }
+      expect(access.mock.calls.length).toBeGreaterThan(attempts)
+      const replacement = managed.factory() as unknown as Connection
+      expect(replacement.configuration.iceServers?.[0]?.username).toBe(f.login(clock()).username)
+      expect(replacement.configuration.iceServers?.[0]?.username).not.toBe(old.configuration.iceServers?.[0]?.username)
+      expect(replacement.configuration.iceTransportPolicy).toBe('relay')
+      expect(old.signalingState).toBe('closed')
+      expect(rebuild).toHaveBeenCalledExactlyOnceWith()
+    } finally { managed.close() }
+  })
   it('ends a cached call within five monotonic minutes despite clock rollback and a stalled renewal', async () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW * 1000)
     const f = fixture(); let clock = NOW, ticks = 0, calls = 0, release!: (value: Response) => void
@@ -1018,6 +1066,14 @@ describe('pinned KithMoot node client', () => {
       expect(() => managed.factory()).toThrow()
       release(response(f.login(NOW + 240))); await vi.advanceTimersByTimeAsync(0)
       expect(peer.restartIce).not.toHaveBeenCalled(); expect(peer.signalingState).toBe('closed')
+      // The original login appears valid by the rolled-back wall clock.
+      // Its elapsed monotonic lifetime still prevents reusing it.
+      clock = NOW + 290
+      const reconnect = managed.reconnect()
+      await vi.advanceTimersByTimeAsync(0)
+      release(response({ ...f.login(NOW + 1), issuedAt: NOW + 1 }))
+      await reconnect
+      expect(() => managed.factory()).toThrow('expired')
     } finally { managed.close() }
   })
 

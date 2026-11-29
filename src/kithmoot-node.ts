@@ -341,7 +341,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    *  allocation limit (server-wide or this login's share), 508 with no port
    *  free. Never for an authentication refusal. */
   onCallRefused?: (code: 486 | 508) => void
-} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; close(): void }> {
+} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
@@ -360,6 +360,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const monotonic = options.monotonic ?? (() => performance.now())
   let deadline = Infinity, credentialDeadline = Infinity, rotationAt = Infinity
   let credential: SpryCredential
+  let expired = false
   let renewing: Promise<void> | undefined
   let restartRequested = false
   let rotateAll = false
@@ -376,13 +377,18 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     if (!preferredRoute || !credential.urls.includes(preferredRoute)) preferredRoute = routes()[0]!
     return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay', iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
   }
-  const close = () => {
-    if (stopped) return; stopped = true; controller.abort(); clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retryTimer)
-    options.signal?.removeEventListener('abort', close)
+  const releaseTransports = () => {
+    clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retryTimer)
     for (const peer of peers) peer.close()
     peers.clear(); pendingPeers.clear(); pendingRestarts.clear(); pendingRoutes.clear()
   }
+  const close = () => {
+    if (stopped) return; stopped = true; controller.abort()
+    options.signal?.removeEventListener('abort', close)
+    releaseTransports()
+  }
   const obtain = async (): Promise<SpryCredential> => {
+    if (!allowed()) throw new KithmootNodeError(403, 'refused')
     const value = await access()
     if (!allowed() || value.state !== 'active') throw new KithmootNodeError(403, 'refused')
     return nodeTurnCredentials(node, value, device, requestOptions)
@@ -391,7 +397,13 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const remaining = () => Math.min(credential.expiresAt - now(), (credentialDeadline - monotonic()) / 1000, (deadline - monotonic()) / 1000)
   const expire = (): void => {
     if (!allowed()) { close(); return }
-    if (remaining() <= 0) { notify(new KithmootNodeError(0, 'expired')); close(); return }
+    if (expired) return
+    if (remaining() <= 0) {
+      expired = true
+      releaseTransports()
+      notify(new KithmootNodeError(0, 'expired'))
+      return
+    }
     expiryTimer = setTimeout(expire, Math.max(1, remaining() * 1000))
   }
   const install = (next: SpryCredential, all: boolean): void => {
@@ -422,12 +434,18 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   }
   const runRenewal = async (): Promise<void> => {
     if (!allowed()) { close(); return }
-    if (remaining() <= 0) { expire(); return }
+    if (remaining() <= 0) expire()
+    const reauthorising = expired
     try {
       const next = await obtain()
-      if (!allowed() || remaining() <= 0) { close(); return }
-      const all = rotateAll || remaining() <= 60
+      if (!allowed()) { close(); return }
+      // An answer to a request begun before expiry cannot reopen the call.
+      // Ask for current admission again once the room can reach its node.
+      if (!reauthorising && (expired || remaining() <= 0)) { expire(); return }
+      if (reauthorising && next.username === credential.username) return
+      const all = reauthorising || rotateAll || remaining() <= 60
       install(next, all)
+      expired = false
       // An offline gathering round cannot select the post-outage route. First
       // retry the current URL with the newly authorised login. Otherwise commit
       // at most one shared advance after access succeeds, coalescing old peers.
@@ -460,7 +478,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
       notify(failure)
       if (failure.reason === 'refused') close()
-      else if (remaining() <= 0) expire()
+      else if (expired || remaining() <= 0) expire()
       else {
         clearTimeout(retryTimer)
         retryTimer = setTimeout(() => { void startRenewal() }, Math.max(1, Math.min(5, remaining()) * 1000))
@@ -488,7 +506,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   schedule(remaining() <= 60 ? remaining() : remaining() - 60)
   options.signal?.addEventListener('abort', close, { once: true })
   const factory: PeerFactory = context => {
-      if (!allowed() || remaining() <= 0) { close(); throw new KithmootNodeError(0, 'expired') }
+      if (!allowed()) { close(); throw new KithmootNodeError(0, 'expired') }
+      if (expired || remaining() <= 0) { expire(); throw new KithmootNodeError(0, 'expired') }
       const peer = callRelayPeerConnection(configuration(), config => new Base(config)), end = peer.close.bind(peer)
       peerDeadlines.set(peer, credentialDeadline)
       selectedRoutes.set(peer, preferredRoute!)
@@ -584,6 +603,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   return {
     factory,
     reconnect: () => { preferredRoute = undefined; pendingRoutes.clear(); return renew(true) },
+    // The room's authenticated access poll succeeded. Its separate socket
+    // probe owns signalling liveness while the TURN service recovers.
+    recoverExpired: () => expired && !stopped ? renew() : Promise.resolve(),
     close,
   }
 }
