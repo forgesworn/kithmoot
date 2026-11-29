@@ -34,7 +34,7 @@ function fixture(turnPorts?: { udpTcp: number; tls: number }) {
 }
 const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
 describe('node TURN route gathering', () => {
-  async function setup(onCallRefused?: (code: 486 | 508) => void) {
+  async function setup(onCallRefused?: (code: 486 | 508) => void, rebuildPeers?: (context?: PeerContext) => boolean) {
     const f = fixture({ udpTcp: 34790, tls: 53499 }); let issued = 0
     const fetcher = vi.fn(async () => response(f.login(NOW, String(++issued).padStart(24, '0')))) as unknown as typeof fetch
     class Connection extends EventTarget {
@@ -51,7 +51,7 @@ describe('node TURN route gathering', () => {
     const contexts = [{ tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }, { tier: 'turn' as const, remoteDevice: 'cd'.repeat(32) }]
     const reopenSignalling = vi.fn()
     const managed = await nodeCallFactory(f.node, f.identity, async () => f.access,
-      { fetcher, now: () => NOW, PeerConnection: Connection as unknown as typeof RTCPeerConnection, onCallRefused, onRecovering: reopenSignalling })
+      { fetcher, now: () => NOW, PeerConnection: Connection as unknown as typeof RTCPeerConnection, onCallRefused, rebuildPeers, onRecovering: reopenSignalling })
     const create = (index = 0) => managed.factory(contexts[index]) as unknown as Connection
     const urls = (peer: Connection) => peer.configuration.iceServers![0]!.urls
     return { ...f, managed, create, urls, fetcher, reopenSignalling }
@@ -227,6 +227,75 @@ describe('node TURN route gathering', () => {
       expect(f.reopenSignalling, 'the established outage reopens signalling once across both peers and the subsequent TURN fallback').toHaveBeenCalledTimes(1)
     } finally { f.managed.close() }
   })
+  it.each(['recovered', 'still failed', 'health restart', 'health restart after recovery', 'health restart before loss', 'full rotation'] as const)(
+    'applies a deferred peer mint to the current recovery condition: %s', async scenario => {
+      vi.useFakeTimers()
+      const rebuild = vi.fn(() => false), f = await setup(undefined, rebuild)
+      try {
+        const peer = f.create(), sibling = f.create(1)
+        for (const pc of [peer, sibling]) {
+          pc.gather(); pc.fire('icecandidate', { candidate: { type: 'relay' } })
+          pc.connectionState = 'connected'; pc.fire('connectionstatechange')
+        }
+        let release!: (value: Response) => void
+        vi.mocked(f.fetcher).mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+        const restart = vi.fn()
+        const protocolRestart = () => f.managed.factory.onIceRestart!(peer as unknown as ReturnType<typeof f.managed.factory>, restart)
+        // A watchdog can independently request a restart on a connected transport.
+        if (scenario === 'health restart before loss') protocolRestart()
+        if (scenario !== 'health restart') {
+          peer.connectionState = 'failed'; peer.fire('connectionstatechange')
+        }
+        protocolRestart()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(f.fetcher).toHaveBeenCalledTimes(2)
+        expect(f.reopenSignalling).toHaveBeenCalledExactlyOnceWith('probe')
+        expect(rebuild).not.toHaveBeenCalled()
+        if (scenario !== 'still failed' && scenario !== 'health restart') {
+          peer.connectionState = 'connected'; peer.fire('connectionstatechange')
+        }
+        if (scenario === 'health restart after recovery') protocolRestart()
+        if (scenario === 'full rotation') await vi.advanceTimersByTimeAsync(240_000)
+        release(response(f.login(NOW, '12'.repeat(12)))); await vi.advanceTimersByTimeAsync(0)
+        if (scenario === 'recovered') {
+          expect(rebuild).not.toHaveBeenCalled()
+          expect(restart).not.toHaveBeenCalled()
+          expect(peer.setConfiguration).not.toHaveBeenCalled()
+          // The obsolete continuation must not run on the next full rotation.
+          await vi.advanceTimersByTimeAsync(240_000)
+          expect(rebuild).toHaveBeenCalledTimes(1)
+          expect(restart).not.toHaveBeenCalled()
+          expect(peer.restartIce).toHaveBeenCalledTimes(1)
+        } else {
+          expect(rebuild).toHaveBeenCalledTimes(1)
+          expect(restart).toHaveBeenCalledTimes(1)
+          expect(sibling.restartIce).toHaveBeenCalledTimes(scenario === 'full rotation' ? 1 : 0)
+        }
+      } finally { f.managed.close() }
+    })
+
+  it('keeps the connecting replacement active when its old transport recovers and retires', async () => {
+    vi.useFakeTimers(); const rebuild = vi.fn(() => false), f = await setup(undefined, rebuild)
+    try {
+      const old = f.create(), sibling = f.create(1)
+      for (const peer of [old, sibling]) { peer.connectionState = 'connected'; peer.fire('connectionstatechange') }
+      let release!: (value: Response) => void
+      vi.mocked(f.fetcher).mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+      old.connectionState = 'disconnected'; old.fire('connectionstatechange')
+      await vi.advanceTimersByTimeAsync(0)
+      old.connectionState = 'connected'; old.fire('connectionstatechange')
+      f.managed.factory.onRetiring!(old as unknown as ReturnType<typeof f.managed.factory>)
+      const current = f.create()
+      current.connectionState = 'connecting'; current.fire('connectionstatechange')
+      const restart = vi.fn()
+      f.managed.factory.onIceRestart!(current as unknown as ReturnType<typeof f.managed.factory>, restart)
+      release(response(f.login(NOW, '13'.repeat(12)))); await vi.advanceTimersByTimeAsync(0)
+      expect(rebuild).toHaveBeenCalledTimes(1); expect(restart).toHaveBeenCalledTimes(1)
+      expect(current.setConfiguration).toHaveBeenCalledTimes(1)
+      expect(old.setConfiguration).not.toHaveBeenCalled(); expect(sibling.setConfiguration).not.toHaveBeenCalled()
+    } finally { f.managed.close() }
+  })
+
   it('keeps the shared route until fresh node access authorises its replacement', async () => {
     vi.useFakeTimers(); const f = await setup()
     try {

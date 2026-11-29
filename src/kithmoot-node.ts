@@ -365,7 +365,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let renewing: Promise<void> | undefined
   let signalling: 'probe' | 'reconnect' | undefined
   let rotateAll = false
-  const pendingPeers = new Map<RTCPeerConnection, PeerContext | undefined>()
+  const pendingPeers = new Map<RTCPeerConnection, { context?: PeerContext; transportLossOnly: boolean }>()
   const allowed = () => !stopped && !options.signal?.aborted && (options.allowed?.() ?? true)
   const requestOptions = { ...options, allowed, signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal }
   // BUNDLE shares media, but each TURN URL can still create allocations.
@@ -465,9 +465,14 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
         if (!rebuilt) for (const peer of peers) repair(peer)
         pendingPeers.clear(); pendingRestarts.clear(); rotateAll = false
       } else {
-        for (const [peer, context] of pendingPeers) {
-          if (!peers.has(peer) || retiring.has(peer) || peer.signalingState === 'closed') { pendingPeers.delete(peer); pendingRestarts.delete(peer); continue }
-          if (!options.rebuildPeers?.(context)) repair(peer)
+        for (const [peer, pending] of pendingPeers) {
+          // ICE can reconnect on the same valid login while the mint is in flight.
+          // An independent protocol watchdog or a blocked route still needs its repair.
+          const recovered = pending.transportLossOnly && peer.connectionState === 'connected'
+            && monotonic() < (peerDeadlines.get(peer) ?? 0)
+          if (peers.has(peer) && !retiring.has(peer) && peer.signalingState !== 'closed' && !recovered) {
+            if (!options.rebuildPeers?.(pending.context)) repair(peer)
+          }
           pendingPeers.delete(peer); pendingRestarts.delete(peer)
         }
       }
@@ -497,8 +502,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     return pending
   }
   const renew = (restart = false, peer?: RTCPeerConnection, context?: PeerContext): Promise<void> => {
-    if (peer && (!options.rebuildPeers || context)) pendingPeers.set(peer, context)
-    else rotateAll = true
+    if (peer && (!options.rebuildPeers || context)) {
+      const transportLossOnly = restart && (peer.connectionState === 'disconnected' || peer.connectionState === 'failed')
+        && pendingPeers.get(peer)?.transportLossOnly !== false
+      pendingPeers.set(peer, { context, transportLossOnly })
+    } else rotateAll = true
     if (restart && signalling !== 'reconnect' && allowed()) {
       const hasConnectedSibling = peer && [...peers].some(other => other !== peer && !retiring.has(other)
         && other.signalingState !== 'closed' && other.connectionState === 'connected')
