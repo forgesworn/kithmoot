@@ -13,7 +13,7 @@ const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relays = ['wss://call-relay.invalid']
 process.env.E2E_RELAYS = relays.join(',')
 
-test('Mac desktop and browser exchange moving video, audio and chat; leaving stops only this device', async ({ browser }, info) => {
+test('Mac desktop and browser retain video, audio and chat through a desktop signalling interruption and leave independently', async ({ browser }, info) => {
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-call-'))
   const native = await electron.launch({
     executablePath: process.env.ELECTRON_EXECUTABLE ?? join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
@@ -22,19 +22,29 @@ test('Mac desktop and browser exchange moving video, audio and chat; leaving sto
   })
   const context = await browser.newContext({ permissions: ['camera', 'microphone', 'local-network-access'] })
   try {
+    const desktopSockets = new Set<WebSocket>()
+    let desktopReachable = true
     // Keep the renderer on WSS and send synthetic relay traffic to the local fixture.
     for (const isolated of [native.context(), context]) {
       await isolated.routeWebSocket(url => url.origin === relays[0], socket => {
+        const isDesktop = isolated === native.context()
+        if (isDesktop && !desktopReachable) return socket.close()
         const backend = new WebSocket('ws://127.0.0.1:17777')
         const pending: Array<string | Buffer> = []
         socket.onMessage(message => {
           if (backend.readyState === WebSocket.OPEN) backend.send(message)
           else pending.push(message)
         })
-        backend.on('open', () => { for (const message of pending.splice(0)) backend.send(message) })
+        backend.on('open', () => {
+          if (isDesktop) {
+            if (!desktopReachable) return backend.terminate()
+            desktopSockets.add(backend)
+          }
+          for (const message of pending.splice(0)) backend.send(message)
+        })
         backend.on('message', message => socket.send(message.toString()))
         backend.on('error', () => socket.close())
-        backend.on('close', () => socket.close())
+        backend.on('close', () => { desktopSockets.delete(backend); socket.close() })
         socket.onClose(() => backend.close())
       })
     }
@@ -79,6 +89,30 @@ test('Mac desktop and browser exchange moving video, audio and chat; leaving sto
     await web.locator('#chatInput').fill('Synthetic browser reply')
     await web.locator('#chatInput').press('Enter')
     await expect(mac.locator('#chatLog')).toContainText('Synthetic browser reply')
+    // Disconnect only the desktop's signalling path during the call. The
+    // direct media path remains available while the room relay is unreachable.
+    // Use new messages and increasing media counters following reconnection.
+    expect(desktopSockets.size).toBeGreaterThan(0)
+    desktopReachable = false
+    for (const backend of desktopSockets) backend.terminate()
+    await expect.poll(() => desktopSockets.size).toBe(0)
+    await new Promise(resolve => setTimeout(resolve, 4_000))
+    desktopReachable = true
+    await expect.poll(() => desktopSockets.size, { timeout: 30_000 }).toBeGreaterThan(0)
+    for (const [sender, receiver, message] of [
+      [mac, web, 'Desktop after relay recovery'], [web, mac, 'Browser after relay recovery'],
+    ] as const) {
+      await sender.locator('#chatInput').fill(message)
+      await sender.locator('#chatInput').press('Enter')
+      await expect(receiver.locator('#chatLog')).toContainText(message)
+    }
+    await Promise.all([mac, web].map(async page => {
+      const before = await page.evaluate(inbound)
+      await expect.poll(async () => {
+        const now = await page.evaluate(inbound)
+        return now.framesDecoded > before.framesDecoded && now.audioEnergy > before.audioEnergy
+      }, { message: 'Both participants must receive fresh camera frames and microphone audio' }).toBe(true)
+    }))
     for (const [width, height] of [[1320, 852], [1024, 700], [900, 612]]) {
       await native.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height])
       await expect.poll(() => mac.evaluate(() => {
