@@ -513,7 +513,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
         const next = routeIsLive ? current : preferredRoute !== current ? preferredRoute : ordered[ordered.indexOf(current!) + 1]
         if (!next) return
         pendingRoutes.set(peer, next); switching = true
-        void renew(true, peer, context)
+        // Trying the next TURN endpoint does not imply the room relay moved.
+        // Established media loss and physical-network changes handle that.
+        void renew(false, peer, context)
       }
       peer.addEventListener?.('icegatheringstatechange', () => {
         if (peer.iceGatheringState === 'gathering') {
