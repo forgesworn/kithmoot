@@ -3,43 +3,47 @@ import { resolve } from 'node:path'
 import type { Connect, Plugin } from 'vite'
 import { build as esbuild } from 'esbuild'
 
+const entries = { 'open.js': 'src/short-link-open.ts', 'weekly.js': 'src/weekly-meeting-page.ts' } as const
+type Script = keyof typeof entries
+const staticFiles = ['index.html', 'weekly.html', 'weekly.css']
 const root = resolve(import.meta.dirname, 'short-link')
 /** Built beside the page rather than in app/dist, which is served at /j/:
  * this page lives at /n/. deploy/deploy.sh copies it into the release. */
 export const shortLinkOut = resolve(root, 'dist')
 
-async function bundle(): Promise<string> {
+async function bundle(file: Script): Promise<string> {
   const result = await esbuild({
-    entryPoints: [resolve(import.meta.dirname, 'src/short-link-open.ts')],
+    entryPoints: [resolve(import.meta.dirname, entries[file])],
     bundle: true,
     format: 'iife',
     target: 'es2020',
     write: false,
     minify: true,
-    legalComments: 'none',
+    legalComments: file === 'weekly.js' ? 'eof' : 'none',
   })
   return result.outputFiles?.[0]?.text ?? ''
 }
 
-function serve(script: () => Promise<string>): Connect.NextHandleFunction {
+function serve(script: (file: Script) => Promise<string>, directory: string): Connect.NextHandleFunction {
   return (req, res, next) => {
     const path = req.url?.split('?')[0]
     // Caddy's file server adds the slash the same way; the browser keeps
     // the #fragment across the redirect.
     if (path === '/n') { res.statusCode = 301; res.setHeader('location', '/n/' + (req.url?.slice(2) ?? '')); res.end(); return }
-    if (path === '/n/' || path === '/n/index.html') {
-      res.setHeader('content-type', 'text/html; charset=utf-8')
+    if (!path?.startsWith('/n/')) return next()
+    const file = path.slice(3) || 'index.html'
+    if (staticFiles.includes(file)) {
+      res.setHeader('content-type', file.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8')
       res.setHeader('cache-control', 'no-cache')
-      res.end(readFileSync(resolve(root, 'index.html')))
+      res.end(readFileSync(resolve(directory, file)))
       return
     }
-    if (path === '/n/open.js') {
-      script().then(code => { res.setHeader('content-type', 'text/javascript'); res.setHeader('cache-control', 'no-cache'); res.end(code) },
-        (err: Error) => { res.statusCode = 500; res.end(`/* ${err.message} */`) })
+    if (file === 'open.js' || file === 'weekly.js') {
+      script(file).then(code => { res.setHeader('content-type', 'text/javascript'); res.setHeader('cache-control', 'no-cache'); res.end(code) },
+        () => { res.statusCode = 500; res.end() })
       return
     }
-    if (path?.startsWith('/n/')) { res.statusCode = 404; res.end(); return }
-    next()
+    res.statusCode = 404; res.end()
   }
 }
 
@@ -56,17 +60,17 @@ export function shortLinkPage(desktop: boolean): Plugin {
     name: 'kithmoot-short-link-page',
     configResolved(config) { building = config.command === 'build' },
     configureServer(server) {
-      server.middlewares.use(serve(bundle))
-      server.watcher.add([resolve(root, 'index.html'), resolve(import.meta.dirname, 'src/short-link.ts'), resolve(import.meta.dirname, 'src/short-link-open.ts')])
+      server.middlewares.use(serve(bundle, root))
+      server.watcher.add([root, ...Object.values(entries).map(file => resolve(import.meta.dirname, file))])
     },
     configurePreviewServer(server) {
-      server.middlewares.use(serve(async () => readFileSync(resolve(shortLinkOut, 'open.js'), 'utf8')))
+      server.middlewares.use(serve(async file => readFileSync(resolve(shortLinkOut, file), 'utf8'), shortLinkOut))
     },
     async closeBundle() {
       if (!building || desktop) return
       mkdirSync(shortLinkOut, { recursive: true })
-      writeFileSync(resolve(shortLinkOut, 'index.html'), readFileSync(resolve(root, 'index.html')))
-      writeFileSync(resolve(shortLinkOut, 'open.js'), await bundle())
+      for (const file of staticFiles) writeFileSync(resolve(shortLinkOut, file), readFileSync(resolve(root, file)))
+      for (const file of Object.keys(entries) as Script[]) writeFileSync(resolve(shortLinkOut, file), await bundle(file))
     },
   }
 }

@@ -112,6 +112,7 @@
     "@forgesworn/fold-kit": "github:forgesworn/fold-kit#9764498bffb561c6942c4c27f3b6b7e6ce851233",
     "@forgesworn/qr": "0.2.0",
     "@forgesworn/signet-contacts": "github:forgesworn/signet-contacts#fbb13cdeefb3e07421228ab3245b7e17e403ecab",
+    "@js-temporal/polyfill": "0.5.1",
     "@mediapipe/tasks-vision": "0.10.35",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@noble/ciphers": "2.1.1",
@@ -127,6 +128,7 @@
     "pdf-lib": "1.17.1",
     "signet-login": "0.23.2",
     "spoken-token": "^2.1.0",
+    "timezones-ical-library": "3.0.0",
     "werift": "^0.24.4",
     "yjs": "13.6.33",
     "zod": "^4.6.7"

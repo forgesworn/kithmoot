@@ -1,3 +1,4 @@
+import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
 import { directChatName } from './direct-chat-name.js'
 import { admin2ProductSelected, browserMlsEnabled } from './mls-invitation-profile.js'
@@ -2873,12 +2874,23 @@ const SHORT_NODE_LINKS = import.meta.env.VITE_SHORT_NODE_LINKS === 'true'
 /** The invite page's link as shown, and the long link its QR draws. */
 let shareLinks: { shown: string; qr: string } | undefined
 
+// The dev server also serves the companion invitation pages at /n/.
+const weeklyPageAvailable = SHORT_NODE_LINKS || import.meta.env.DEV
+const renderWeeklyEditor = weeklyMeetingEditor(() => {
+  if (!weeklyPageAvailable || !session || session.closed || roomUsesBothy || roomEndsAt !== undefined ||
+      roomPolicy?.members?.length || !isRoomAuthority() || !shareLinks) return undefined
+  const key = nodeRoom?.authoritySk ?? invitationAuthoritySk
+  if (!key || (!nodeRoom && !roomInvitationCapability)) return undefined
+  return { room: shareLinks.qr, name: roomName, key }
+}, () => copyInput('weeklyUrl'))
+
 /** Sets the invite page's link: with short links on, a node room's short
  * form, while its QR keeps the long link (`inviteLinks`). Kept, synced and
  * address-bar copies go through `encodeRoomUrl` and stay long. */
 function setShareLink(): void {
   shareLinks = inviteLinks(SHORT_NODE_LINKS ? shortLinkPageFor(joinLinkBase()) : undefined, nodeRoom?.node.event, nowSeconds(), encodeRoomUrl(joinLinkBase(), relays, iceUrls))
   ;($('shareUrl') as HTMLInputElement).value = shareLinks.shown
+  renderWeeklyEditor()
 }
 
 /** The link the invite QR draws: the long form of the link shown. */
@@ -7797,6 +7809,7 @@ function showInfoPage(name: string, row?: HTMLElement): void {
   sheet.dataset.page = name
   if (name === 'main') renderRoomInfo()
   if (name === 'invite') {
+    renderWeeklyEditor()
     $('inviteStatus').textContent = ''
     $('meetingCodeStatus').textContent = ''
     $('recoverExposedLink').hidden = !canRecoverExposedLink()
@@ -8135,7 +8148,7 @@ function renderSheetRoom(): void {
   renderRoomRename()
 }
 
-async function copyInput(id: string): Promise<void> {
+async function copyInput(id: string): Promise<boolean> {
   const input = $(id) as HTMLInputElement
   input.hidden = false
   input.select()
@@ -8155,6 +8168,7 @@ async function copyInput(id: string): Promise<void> {
   if (id === 'shareUrl') {
     $('inviteStatus').textContent = copied ? 'Link copied. Share it with the people you want to invite.' : 'Automatic copy was unavailable. Select the link and copy it with your keyboard or touch menu.'
   }
+  return copied
 }
 
 async function shareRoomLink(): Promise<void> {
@@ -22705,6 +22719,13 @@ $('openRoomForm').addEventListener('submit', event => {
     if (!value) throw new Error('Paste the invite link you were sent.')
     const url = new URL(value)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('unsupported scheme')
+    if (weeklyPageAvailable && url.pathname === '/n/weekly.html' && url.hash) {
+      const weekly = new URL('../n/weekly.html', joinLinkBase())
+      weekly.hash = url.hash
+      window.open(weekly.href, '_blank', 'noopener,noreferrer')
+      ;($('openLink') as HTMLDialogElement).close()
+      return
+    }
     if (!parseNodeRoomLink(url.href, nowSeconds())) parseRoomLink(url.href)
     // Open its room in this app. A valid invitation from another host
     // carries its relay and admission settings in the same fragment.

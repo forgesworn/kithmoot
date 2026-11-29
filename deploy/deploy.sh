@@ -143,7 +143,7 @@ fi
 
 # The short-link page at /n/ (app/short-link-page.ts). Short room links point
 # there, so a release without it turns every one of them into a 404.
-for built in index.html open.js; do
+for built in index.html open.js weekly.html weekly.js weekly.css; do
   if [[ ! -s "app/short-link/dist/$built" ]]; then
     echo "deploy.sh: app/short-link/dist/$built is missing or empty after build, refusing to deploy" >&2
     exit 1
@@ -162,7 +162,7 @@ cp -R app/dist/. "$staging"/j/
 mkdir -p "$staging"/n
 cp -R app/short-link/dist/. "$staging"/n/
 
-for required in index.html style.css .well-known/assetlinks.json j/index.html j/sw.js j/manifest.webmanifest n/index.html n/open.js; do
+for required in index.html style.css .well-known/assetlinks.json j/index.html j/sw.js j/manifest.webmanifest n/index.html n/open.js n/weekly.html n/weekly.js n/weekly.css; do
   [[ -s "$staging/$required" ]] || { echo "deploy.sh: assembled tree is missing $required" >&2; exit 1; }
 done
 

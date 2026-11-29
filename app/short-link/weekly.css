@@ -1,0 +1,10 @@
+:root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+body { margin: 0; color: #202521; background: #f5f6f3; }
+main { max-width: 30rem; margin: clamp(1rem, 10vh, 6rem) auto; padding: 1.5rem; }
+h1 { line-height: 1.15; overflow-wrap: anywhere; }
+#when { font-size: 1.2rem; }
+#join, button { display: inline-block; font: inherit; padding: .65rem 1rem; border: 1px solid currentColor; border-radius: .5rem; cursor: pointer; }
+#join { background: #234c39; color: white; text-decoration: none; font-weight: 600; }
+hr { margin-block: 1.5rem; border: 0; border-top: 1px solid #84948a; }
+#calendarNote { font-size: .92rem; }
+@media (prefers-color-scheme: dark) { body { color: #edf2ee; background: #141a17; } #join { color: #102819; background: #a1d3ae; } }

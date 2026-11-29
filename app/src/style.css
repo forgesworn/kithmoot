@@ -3513,6 +3513,10 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
 #joinCodePassword { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: .5rem; }
 #joinCodePassword[hidden] { display: none; }
 #joinCode #meetingCodeWordsInput { text-transform: none; letter-spacing: normal; }
+#weeklyForm { display: grid; gap: .65rem; margin-block: .75rem; }
+#weeklyForm label { display: grid; gap: .2rem; }
+#weeklyForm input, #weeklyForm select { box-sizing: border-box; width: 100%; min-width: 0; }
+#weeklyResult .inviteButtons { align-items: center; }
 .meetingCodeRow { margin: .75rem 0; }
 .meetingCodeValue { margin: .5rem 0; font-size: var(--fs-5); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #meetingCodeLink { width: 100%; box-sizing: border-box; }

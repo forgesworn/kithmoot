@@ -1793,6 +1793,26 @@
             <button id="shareRoom" type="button" hidden>Share</button>
           </div>
           <p id="inviteStatus" class="note" role="status"></p>
+          <details id="weeklyEditor" hidden>
+            <summary>Schedule a weekly meeting</summary>
+            <form id="weeklyForm">
+              <label>Meeting name <input id="weeklyTitle" name="title" maxlength="32" required></label>
+              <label>First meeting <input id="weeklyFirst" name="first" type="datetime-local" required></label>
+              <label>Host time zone <select id="weeklyZone" name="zone" required></select></label>
+              <label>Duration in minutes <input id="weeklyMinutes" name="minutes" type="number" value="60" min="1" max="1440" required></label>
+              <button type="submit">Create weekly link</button>
+            </form>
+            <div id="weeklyResult" hidden>
+              <label for="weeklyUrl">Weekly invitation</label>
+              <input id="weeklyUrl" readonly>
+              <div class="inviteButtons">
+                <button id="weeklyCopy" type="button">Copy weekly link</button>
+                <a id="weeklyPreview" target="_blank" rel="noopener noreferrer">View meeting</a>
+              </div>
+              <p class="note">Keep this link for the series. If you change the time or replace the room invitation, share a new weekly link.</p>
+            </div>
+            <p class="note" id="weeklyStatus" role="status"></p>
+          </details>
           <!-- Only for the room's creator. The code's delete token stays on this
                device, and so do its password words, apart from the link the
                host chooses to share with them in its fragment. -->

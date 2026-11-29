@@ -195,6 +195,18 @@ and [Running your own servers](docs/run-your-own.md).
 
 ## What works today
 
+**Weekly meetings.** On a host serving the invitation pages at `/n/`, the
+room host can open **Invite people → Schedule a weekly meeting**, choose the
+first date, time zone and duration, and copy one invitation for the series.
+The link shows the next meeting in each visitor's time zone. **Open room**
+uses the room's usual admission. For a moderated call, use **Run as a meeting**
+to manage listeners and speakers.
+
+The signed schedule travels in the link. Keep it for the following weeks and
+share a replacement if the time or room invitation changes. A visitor can
+download a recurring calendar event and choose whether to include the private
+invitation in their calendar.
+
 **Contacts** opens the contact directory you explicitly share from My Signet.
 Find a person and choose **Message** to start or reopen a private conversation,
 without needing a shared room first. Account-addressed encrypted invitations
