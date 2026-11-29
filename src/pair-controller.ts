@@ -238,6 +238,10 @@ export class PairController {
   /** A new connection for this pair: the first one, or a rebuild's. */
   attach(peer: SlotPeer): void {
     if (this.#closed) return
+    if (this.resting) {
+      this.#clearRest()
+      this.#ladder = 'healthy'
+    }
     this.#peer = peer
     // A fresh connection has delivered nothing yet, so every grace starts
     // again; carrying the last one's silence across would condemn this one on

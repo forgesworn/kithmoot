@@ -330,6 +330,7 @@ export interface RouteView {
 }
 
 interface Route extends RouteView {
+  hasConnected?: boolean
   /** Volunteers already tried for this device and found wanting. Both ends of
    *  the pair accumulate this independently; they converge because the roster
    *  is the shared input and a volunteer that has gone leaves it. */
@@ -1368,6 +1369,7 @@ export class Mesh {
     for (const [device, route] of this.#routes) {
       if (route.endpoint !== endpoint || route.connected) continue
       route.connected = true
+      route.hasConnected = true
       // A connection resets the rest: whatever was wrong is not wrong now.
       route.retries = 0
       this.#announceRoute(device, route)
@@ -1499,6 +1501,7 @@ export class Mesh {
     if (this.#closed) return
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
+    this.#clearRetryTimer(device)
     route.tier = this.#opts.initialTier ?? 'direct'
     route.endpoint = device
     route.connected = false
@@ -2002,12 +2005,19 @@ export class Mesh {
   /** Replace endpoint allocations after credential rotation, or only the
    * named endpoint after its route fails. Keep SlotPeer's generation history
    * so delayed signals cannot revive an allocation using an expired login. */
-  rebuildConnections(remoteDevice?: string): boolean {
+  rebuildConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }): boolean {
     if (this.#closed || this.#quiet) return false
     for (const [device, peer] of [...this.#peers]) {
       if (remoteDevice !== undefined && device !== remoteDevice) continue
       if (peer instanceof SlotPeer) peer.rebuild()
       else this.#restartPair(device, true)
+    }
+    if (recovery?.rearmExhausted) {
+      for (const [device, route] of this.#routes) {
+        if (route.exhausted && route.hasConnected && (remoteDevice === undefined || device === remoteDevice)) {
+          this.#retryRoute(device)
+        }
+      }
     }
     return true
   }

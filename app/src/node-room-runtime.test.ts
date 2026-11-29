@@ -198,7 +198,7 @@ it('automatically rebuilds a retained call after node access returns past TURN e
     expect(() => runtime.factory()).toThrow('expired')
     online = true
     await vi.advanceTimersByTimeAsync(5_000)
-    expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
     const current = runtime.factory() as unknown as Connection
     expect(current.configuration.iceServers?.[0]?.username).not.toBe(old.configuration.iceServers?.[0]?.username)
     expect(runtime.allowed()).toBe(true)

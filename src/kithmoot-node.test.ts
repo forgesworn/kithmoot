@@ -664,13 +664,14 @@ describe('pinned KithMoot node client', () => {
       peer = managed.factory() as unknown as Peer
       const first = peer
       clock += 240; await vi.advanceTimersByTimeAsync(240000)
-      expect(rebuildPeers).toHaveBeenCalledTimes(1)
+      expect(rebuildPeers).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
       expect(first.signalingState).toBe('closed')
       expect(peer!.allocationUsername).not.toBe(first.allocationUsername)
       expect(first.restartIce).not.toHaveBeenCalled(); expect(first.setConfiguration).not.toHaveBeenCalled()
       const second = peer!
       await managed.reconnect()
       expect(rebuildPeers).toHaveBeenCalledTimes(2)
+      expect(rebuildPeers).toHaveBeenLastCalledWith()
       expect(second.signalingState).toBe('closed'); expect(peer!).not.toBe(second)
       managed.close(); await managed.reconnect(); expect(rebuildPeers).toHaveBeenCalledTimes(2)
     } finally { managed.close() }
@@ -815,8 +816,8 @@ describe('pinned KithMoot node client', () => {
 
   it('gives only the failed participant a fresh login and keeps the original rotation deadline', async () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW * 1000)
-    const f = fixture(); let clock = NOW
-    const fetcher = vi.fn(async () => response(f.login(clock))) as unknown as typeof fetch
+    const f = fixture(); let clock = NOW, issued = NOW
+    const fetcher = vi.fn(async () => response(f.login(issued))) as unknown as typeof fetch
     class Peer extends EventTarget {
       signalingState = 'stable'; connectionState = 'new'; restartIce = vi.fn(); setConfiguration = vi.fn()
       constructor(readonly configuration: RTCConfiguration) { super() }
@@ -838,23 +839,25 @@ describe('pinned KithMoot node client', () => {
       for (const context of contexts) { const peer = managed.factory(context) as unknown as Peer; live.set(context.remoteDevice, peer); peer.state('connected') }
       const failed = live.get(contexts[0]!.remoteDevice)!, healthy = live.get(contexts[1]!.remoteDevice)!
       clock += 100; await vi.advanceTimersByTimeAsync(100000)
+      issued = clock
       failed.state('disconnected'); await vi.advanceTimersByTimeAsync(0)
       expect(rebuild).toHaveBeenCalledExactlyOnceWith(contexts[0])
       expect(fetcher).toHaveBeenCalledTimes(2)
       expect(failed.signalingState).toBe('closed'); expect(healthy.signalingState).toBe('stable')
       expect(live.get(contexts[1]!.remoteDevice)).toBe(healthy)
       expect(live.get(contexts[0]!.remoteDevice)?.configuration.iceServers?.[0]?.username).not.toBe(failed.configuration.iceServers?.[0]?.username)
+      // This login was used for one peer, but still extends the last full login.
       clock += 140; await vi.advanceTimersByTimeAsync(140000)
       expect(fetcher).toHaveBeenCalledTimes(3)
-      expect(rebuild).toHaveBeenLastCalledWith()
+      expect(rebuild).toHaveBeenLastCalledWith(undefined, { rearmExhausted: true })
       expect(healthy.signalingState).toBe('closed')
       // A login close to expiry needs a global rotation, even when only one
       // participant reported failure. No allocation may outlive its login.
       const nearExpiry = live.get(contexts[0]!.remoteDevice)!
-      nearExpiry.state('connected'); clock += 241
+      nearExpiry.state('connected'); clock += 101; issued = clock
       nearExpiry.state('disconnected'); await vi.advanceTimersByTimeAsync(0)
       expect(fetcher).toHaveBeenCalledTimes(4)
-      expect(rebuild).toHaveBeenLastCalledWith()
+      expect(rebuild).toHaveBeenLastCalledWith(undefined, { rearmExhausted: true })
     } finally { managed.close() }
   })
   it('retries a single-pair refresh without restarting healthy peers or extending their original expiry', async () => {
@@ -1047,7 +1050,7 @@ describe('pinned KithMoot node client', () => {
       expect(replacement.configuration.iceServers?.[0]?.username).not.toBe(old.configuration.iceServers?.[0]?.username)
       expect(replacement.configuration.iceTransportPolicy).toBe('relay')
       expect(old.signalingState).toBe('closed')
-      expect(rebuild).toHaveBeenCalledExactlyOnceWith()
+      expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
     } finally { managed.close() }
   })
   it('ends a cached call within five monotonic minutes despite clock rollback and a stalled renewal', async () => {
