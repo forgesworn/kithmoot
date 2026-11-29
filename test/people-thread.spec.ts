@@ -40,14 +40,19 @@ async function start(browser: Parameters<typeof accountDevice>[0], baseURL: stri
   await context.addInitScript(({ self, room }) => {
     localStorage.setItem(`kithmoot.account.${self}.kithmoot.room.${room.roomId}`, JSON.stringify(room))
   }, { self: scenario.pubkeys.ada, room: scenario.ellisRoom })
-  await seedPeople(scenario, baseURL)
+  const seededAt = await seedPeople(scenario, baseURL)
   const page = await context.newPage(), sent = wraps(page), seen = frames(page)
   await page.setViewportSize({ width: options.width ?? 1440, height: options.height ?? 900 })
   await configureAccountTestRelay(page, baseURL); await signInAccount(page, baseURL)
   await page.locator('#railPeople').click()
   await expect(page.locator('#peopleList')).toBeVisible()
-  return { scenario, context, page, sent, seen }
+  return { scenario, context, page, sent, seen, seededAt }
 }
+
+/** The day line a time under a day old (in seconds) should carry, by the
+ *  page's own clock and time zone: Today, or Yesterday after midnight. */
+const dayOf = (page: Page, at: number) => page.evaluate(at =>
+  new Date(at * 1000).toDateString() === new Date().toDateString() ? 'Today' : 'Yesterday', at)
 
 const row = (page: Page, name: string | RegExp) => page.locator('#peopleRows li[data-person]').filter({ hasText: name })
 
@@ -85,7 +90,7 @@ test('there is no Public profiles switch in the People list', async ({ browser, 
 })
 
 test('a thread opens inline with bubbles, and opening it marks the messages read', async ({ browser, baseURL }) => {
-  const { context, page, scenario } = await start(browser, baseURL!)
+  const { context, page, scenario, seededAt } = await start(browser, baseURL!)
   try {
     // Priya's three unread messages and Sam's one.
     await expect(page.locator('#railPeopleCount')).toHaveText('4')
@@ -96,7 +101,8 @@ test('a thread opens inline with bubbles, and opening it marks the messages read
     await expect(log).toBeVisible()
     await expect(log.locator('.theirs')).toHaveCount(3)
     await expect(log.locator('.mine')).toHaveCount(1)
-    await expect(log).toContainText('Today')
+    // Priya's thread starts three hours before seeding, so yesterday in the small hours.
+    await expect(log).toContainText(await dayOf(page, seededAt - 3 * 3600))
     await expect(log.locator('time').first()).toHaveText(/^\d{1,2}:\d{2}/)
     await expect(page.locator('#peoplePaneTitle')).toHaveText('Priya Natarajan')
     await expect(page.getByRole('button', { name: 'Mark as read' })).toHaveCount(0)
@@ -314,8 +320,9 @@ test('sending works with a room open', async ({ browser, baseURL }) => {
     await expect(input).toBeVisible()
     await input.fill('Still here.'); await input.press('Enter')
     await expect(page.locator('#peopleThread')).toContainText('Sent to their inbox relay')
-    expect(sent.filter(event => event.tags[0]?.[1] === scenario.pubkeys.priya)).toHaveLength(1)
-    expect(sent.filter(event => event.tags[0]?.[1] === scenario.pubkeys.ada)).toHaveLength(1)
+    // The status shows once their relay takes it (· Syncing your copy…); the account's own copy goes after.
+    const to = (key: string) => sent.filter(event => event.tags[0]?.[1] === key).length
+    await expect.poll(() => [to(scenario.pubkeys.priya), to(scenario.pubkeys.ada)]).toEqual([1, 1])
     await page.reload()
     await page.locator('#railPeople').click()
     await row(page, 'Priya Natarajan').getByRole('button').first().click()

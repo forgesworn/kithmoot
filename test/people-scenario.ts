@@ -24,8 +24,9 @@ export function peopleScenario(baseURL: string): PeopleScenario {
   return { ...keys, pubkeys, ellisRoom: { roomId, link, chatLabel: 'Ellis Moore', openedAt: Math.floor(Date.now() / 1000), readAt: 0 } }
 }
 
-/** Publish the inbox lists, follows, names and message history. */
-export async function seedPeople(scenario: PeopleScenario, baseURL: string, options: { profiles?: boolean } = {}): Promise<void> {
+/** Publish the inbox lists, follows, names and message history, and return
+ *  the time, in seconds, that the history is dated back from. */
+export async function seedPeople(scenario: PeopleScenario, baseURL: string, options: { profiles?: boolean } = {}): Promise<number> {
   const pool = new NostrRelayPool([TEST_RELAY_WS])
   const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
   const now = Math.floor(Date.now() / 1000), { pubkeys: p } = scenario
@@ -50,6 +51,7 @@ export async function seedPeople(scenario: PeopleScenario, baseURL: string, opti
     await say(scenario.sam, p.ada, 'Hello, you do not know me yet.', now - 1800)
     void options
   } finally { pool.close() }
+  return now
 }
 
 /** Open a thread with anyone by pasting their npub into People's search. */
