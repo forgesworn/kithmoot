@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.193",
+  "currentRelease": "0.1.194",
   "releases": [
     {
-      "version": "0.1.193",
+      "version": "0.1.194",
       "updateTo": {
-        "version": "0.1.193",
-        "name": "0.1.193",
-        "pub_date": "2026-11-28T00:00:00Z",
-        "notes": "Message anyone on Nostr from People, with message requests, invitations that send a note first and blocking on this device. Personas with the same name show both ends of their keys.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.193/KithMoot-0.1.193-mac-arm64.zip",
-        "sha256": "78fce86481e5a6c68d5b8f52d0d8830ee8f8c0e2ad57d2fe7c84d1a60b831c60",
-        "size": 200425399
+        "version": "0.1.194",
+        "name": "0.1.194",
+        "pub_date": "2026-11-29T00:00:00Z",
+        "notes": "Emoji search finds pizza by its toppings, and People tries once more before warning that your read position could not be saved.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.194/KithMoot-0.1.194-mac-arm64.zip",
+        "sha256": "31f7ac96a31bbf17d708d60d2261fa39f11f9a0f471a4b68f78ef08eb3daa8f2",
+        "size": 200424995
       }
     }
   ]
