@@ -9,7 +9,7 @@ import { deriveRoom } from '../../src/room.js'
 import { localIdentity } from '../../src/identity.js'
 import { createBrowserNodeRoom } from './node-room-runtime.js'
 import { NODE_PAIR_PREFIX, NODE_DEVICE_PREFIX, NODE_ROOM_PREFIX, NODE_ACCESS_PREFIX, NODE_KEEPER_PREFIX, NODE_PENDING_CLOSE_PREFIX,
-  loadPairedNode, storePairedNode, unpairNode, nodeDeviceKeyFor, loadNodeRoom, storeNodeRoom, nodeCloseStore,
+  listPairedNodes, loadPairedNode, pairedRoomHost, storePairedNode, setDefaultPairedNode, unpairNode, nodeDeviceKeyFor, loadNodeRoom, storeNodeRoom, nodeCloseStore,
   nodeCloseReferences, forgetNodeCloseReference, forgetNodeRoom, adoptSharedNodeAuthority, readNodeKeeperLists, type BrowserNodeRoom } from './node-rooms.js'
 import { keepSharedOwner, loadSharedOwner } from './room-owner-share.js'
 
@@ -74,8 +74,41 @@ describe('browser node custody', () => {
     expect(loadPairedNode(f.store, other)).toBeUndefined()
     expect(f.store.keys().map(key => f.store.get(key)).join('')).not.toContain(withCode.code)
     expect(() => storePairedNode(f.store, other, f.pair)).toThrow('another account')
-    unpairNode(f.store, f.participant)
+    unpairNode(f.store, f.participant, f.pair)
     expect(loadPairedNode(f.store, f.participant)).toBeUndefined(); expect(loadNodeRoom(f.store, f.participant, f.room, NOW)?.secret).toEqual(f.secret)
+  })
+  it('preserves a legacy default and removes only the selected node for this account', () => {
+    const f = fixture(), other = getPublicKey(generateSecretKey())
+    const legacyKey = NODE_PAIR_PREFIX + f.participant
+    const archy = { ...f.pair, origin: 'https://archy.example', serviceKey: getPublicKey(generateSecretKey()) }
+    const otherPair = { ...archy, owner: other }
+    f.store.set(legacyKey, JSON.stringify(f.pair))
+    expect(loadPairedNode(f.store, f.participant)).toEqual(f.pair)
+    storePairedNode(f.store, other, otherPair)
+    storePairedNode(f.store, f.participant, archy)
+    expect(f.store.get(legacyKey)).toBeNull()
+    expect(listPairedNodes(f.store, f.participant)).toEqual([f.pair, archy])
+    expect(loadPairedNode(f.store, f.participant)).toEqual(f.pair)
+
+    setDefaultPairedNode(f.store, f.participant, archy)
+    expect(loadPairedNode(f.store, f.participant)).toEqual(archy)
+    expect(pairedRoomHost(f.store, f.participant, f.node)).toEqual(f.pair)
+    unpairNode(f.store, f.participant, archy)
+    expect(listPairedNodes(f.store, f.participant)).toEqual([f.pair])
+    expect(loadPairedNode(f.store, f.participant)).toEqual(f.pair)
+    unpairNode(f.store, f.participant, f.pair)
+    f.store.set(legacyKey, JSON.stringify(f.pair)) // Another window still on the previous build.
+    expect(listPairedNodes(f.store, f.participant)).toEqual([])
+    expect(listPairedNodes(f.store, other)).toEqual([otherPair])
+  })
+  it('updates a reused hostname without letting it stand in for a room’s signed service key', () => {
+    const f = fixture()
+    const replacement = { ...f.pair, serviceKey: getPublicKey(generateSecretKey()) }
+    storePairedNode(f.store, f.participant, f.pair)
+    storePairedNode(f.store, f.participant, replacement)
+    unpairNode(f.store, f.participant, f.pair)
+    expect(listPairedNodes(f.store, f.participant)).toEqual([replacement])
+    expect(pairedRoomHost(f.store, f.participant, f.node)).toBeUndefined()
   })
   it('keeps different room device keys for different accounts and refuses a damaged key without replacing it', () => {
     const f = fixture(), other = getPublicKey(generateSecretKey())

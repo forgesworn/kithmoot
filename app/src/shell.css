@@ -604,6 +604,9 @@ html[data-destination='settings'] main:has(#settingsPane) #workspaceContent { ov
 .relayPage .relayFact:not(:empty), .callsPage .relayFact:not(:empty) { margin-top: var(--s1); }
 .relayPage .relayActions, .callsPage .relayActions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s5); }
 .relayPage .relayActions button, .callsPage .relayActions button { margin: 0; min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#nodePaired { list-style: none; margin: var(--s4) 0 0; padding: 0; }
+#nodePaired .relayActions { margin: var(--s2) 0 0; }
+#nodePairingInput { min-height: 44px; }
 .relayPage .checkboxRow { margin: 0 0 var(--s5); }
 /* Calls: the rows sit tight under their heading; the checkbox block and Advanced get space above. */
 .callsPage .infoHead { margin: 0 0 var(--s1); }

@@ -336,7 +336,7 @@ test(`concurrent calls: ${steps.join(', ')} two-person calls in separate rooms (
     const keeper = await device('keeper', '10.8.0.1', true)
     await signInAccount(keeper, baseURL!); await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
-    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper)
 
     const calls: Array<{ room: number; pages: [Page, Page]; started: boolean; names: [string, string] }> = []

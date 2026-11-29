@@ -11,6 +11,7 @@ import type { DeviceStore } from './device-store.js'
 import { forgetSharedOwner, loadSharedOwner } from './room-owner-share.js'
 
 export const NODE_PAIR_PREFIX = 'kithmoot.node-pair.v1.'
+const NODE_PAIRS_PREFIX = 'kithmoot.node-pair.v2.'
 export const NODE_ROOM_PREFIX = 'kithmoot.node-room.v1.'
 export const NODE_DEVICE_PREFIX = 'kithmoot.node-device.v1.'
 export const NODE_ACCESS_PREFIX = 'kithmoot.node-access.v1.'
@@ -43,19 +44,82 @@ function publicPair(value: unknown, participant?: string): PairedKithmootNode | 
   return { v: 1, origin: pair.origin, serviceKey: pair.serviceKey, owner: pair.owner,
     ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) }
 }
-export function loadPairedNode(store: DeviceStore, participant: string): PairedKithmootNode | undefined {
-  if (!KEY.test(participant)) return undefined
-  const raw = store.get(NODE_PAIR_PREFIX + participant)
-  if (!raw || raw.length > 2048) return undefined
-  try { return publicPair(JSON.parse(raw), participant) } catch { return undefined }
+interface Pairings {
+  nodes: PairedKithmootNode[]
+  defaultOrigin: string | null
 }
+
+export function loadNodePairings(store: DeviceStore, participant: string): Pairings {
+  const empty = { nodes: [], defaultOrigin: null }
+  if (!KEY.test(participant)) return empty
+  const raw = store.get(NODE_PAIRS_PREFIX + participant)
+  try {
+    if (raw === null) {
+      // Keep the former sole pairing as the default. Persist the new format
+      // on the first change so simply opening settings needs no write.
+      const legacy = store.get(NODE_PAIR_PREFIX + participant)
+      const pair = legacy && legacy.length <= 2048 ? publicPair(JSON.parse(legacy), participant) : undefined
+      return pair ? { nodes: [pair], defaultOrigin: pair.origin } : empty
+    }
+    const saved = JSON.parse(raw)
+    if (saved?.v !== 2 || !Array.isArray(saved.nodes)) return empty
+    const nodes: PairedKithmootNode[] = [], origins = new Set<string>()
+    for (const value of saved.nodes) {
+      const pair = publicPair(value, participant)
+      if (!pair || origins.has(pair.origin)) return empty
+      origins.add(pair.origin)
+      nodes.push(pair)
+    }
+    if (!nodes.length || !origins.has(saved.defaultOrigin)) return empty
+    return { nodes, defaultOrigin: saved.defaultOrigin }
+  } catch { return empty }
+}
+
+function writePairings(store: DeviceStore, participant: string, pairings: Pairings): void {
+  // An empty list is authoritative too, even if an older client still has
+  // the legacy slot. Room keys and receipts live in their own stores.
+  store.set(NODE_PAIRS_PREFIX + participant, JSON.stringify({ v: 2, ...pairings }))
+  store.remove(NODE_PAIR_PREFIX + participant)
+}
+
+export function listPairedNodes(store: DeviceStore, participant: string): PairedKithmootNode[] {
+  return loadNodePairings(store, participant).nodes
+}
+
+export function loadPairedNode(store: DeviceStore, participant: string): PairedKithmootNode | undefined {
+  const { nodes, defaultOrigin } = loadNodePairings(store, participant)
+  return nodes.find(pair => pair.origin === defaultOrigin)
+}
+
+export function pairedRoomHost(store: DeviceStore, participant: string, node: Pick<NodeRoomRecord, 'origin' | 'serviceKey'>): PairedKithmootNode | undefined {
+  return listPairedNodes(store, participant).find(pair => pair.origin === node.origin && pair.serviceKey === node.serviceKey)
+}
+
 export function storePairedNode(store: DeviceStore, participant: string, pair: PairedKithmootNode): void {
   const value = publicPair(pair, participant)
   if (!value) throw Error('This node pairing belongs to another account')
-  store.set(NODE_PAIR_PREFIX + participant, JSON.stringify(value))
+  const { nodes, defaultOrigin } = loadNodePairings(store, participant)
+  const index = nodes.findIndex(node => node.origin === value.origin)
+  if (index === -1) nodes.push(value)
+  else nodes[index] = value
+  writePairings(store, participant, { nodes, defaultOrigin: defaultOrigin ?? value.origin })
 }
-export function unpairNode(store: DeviceStore, participant: string): void {
-  if (KEY.test(participant)) store.remove(NODE_PAIR_PREFIX + participant)
+
+export function setDefaultPairedNode(store: DeviceStore, participant: string, pair: PairedKithmootNode): boolean {
+  if (pair.owner !== participant) return false
+  const { nodes } = loadNodePairings(store, participant)
+  if (!nodes.some(node => node.origin === pair.origin && node.serviceKey === pair.serviceKey)) return false
+  writePairings(store, participant, { nodes, defaultOrigin: pair.origin })
+  return true
+}
+
+export function unpairNode(store: DeviceStore, participant: string, pair: PairedKithmootNode): boolean {
+  if (pair.owner !== participant) return false
+  const { nodes, defaultOrigin } = loadNodePairings(store, participant)
+  const remaining = nodes.filter(node => node.origin !== pair.origin || node.serviceKey !== pair.serviceKey)
+  if (remaining.length === nodes.length) return false
+  writePairings(store, participant, { nodes: remaining, defaultOrigin: pair.origin === defaultOrigin ? remaining[0]?.origin ?? null : defaultOrigin })
+  return true
 }
 /** A node device is scoped to both the room and participant. Changing account
  * cannot reuse a device grant recorded for another participant. */

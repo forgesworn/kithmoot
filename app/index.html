@@ -347,17 +347,14 @@
         </section>
         <section class="settingsPage callsPage" data-settings-page="callNode" data-settings-title="Your KithMoot node" hidden>
           <p class="note">Host a room’s encrypted messages and calls on a rented server or your Archipelago node. People ask to join; you decide who gets in. The node holds no room keys.</p>
-          <div id="nodeUnpaired">
+          <p id="nodeAccountNote" class="note"></p>
+          <ul id="nodePaired" aria-label="Paired nodes" hidden></ul>
+          <div>
             <label for="nodePairingInput">Pairing link from your node</label>
             <input id="nodePairingInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" aria-describedby="nodePairingHint nodePairingStatus" />
             <p id="nodePairingHint" class="note">Choose Pair with KithMoot on the node, then paste the link here.</p>
             <div class="relayActions"><button id="nodePair" type="button" class="primary">Pair node</button></div>
           </div>
-          <div id="nodePaired" class="relayFacts" hidden>
-            <p id="nodeHost" class="relayHead"></p><p id="nodeFacts" class="relayFact"></p>
-            <div class="relayActions"><button id="nodeCheck" type="button">Check status</button><button id="nodeUnpair" type="button">Unpair…</button></div>
-          </div>
-          <p id="nodeAccountNote" class="note"></p>
           <p id="nodePairingStatus" class="note" role="status"></p>
           <div id="nodeOperations"></div>
           <p class="note">Calls in hosted rooms always use that node, so people in the room don’t see each other’s IP addresses. Files are off in these rooms.</p>
@@ -1309,6 +1306,10 @@
       </div>
       <label class="checkboxRow"><input id="roomAsk" type="checkbox" /> <span>Ask me before anyone joins</span></label>
       <label id="roomOnNodeRow" class="checkboxRow" hidden><input id="roomOnNode" type="checkbox" aria-describedby="roomOnNodeHint" /> <span>Host on my node</span></label>
+      <div id="roomHostRow" class="roomEndsRow" hidden>
+        <label for="roomHost">Node</label>
+        <select id="roomHost"></select>
+      </div>
       <p id="roomOnNodeHint" class="note" hidden>People always ask to join. Calls use your node, files are off, and the room self-destructs when closed.</p>
       <p id="roomAskHint" class="note" hidden>You let each person in yourself, so someone has to be in the room when they arrive.</p>
       <!-- A conference room: a group room that ends on a date and is

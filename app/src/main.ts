@@ -8,10 +8,10 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, type BrowserNodeRoom } from './node-rooms.js'
+import { loadNodePairings, listPairedNodes, loadPairedNode, pairedRoomHost, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, type BrowserNodeRoom } from './node-rooms.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
-import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError } from '../../src/kithmoot-node.js'
+import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError, type PairedKithmootNode } from '../../src/kithmoot-node.js'
 import { invalidateBrowserMlsOwners } from './mls-lifecycle.js'
 import { findPublicCallRelays, type PublicRelayDiscoveryTrigger } from './public-call-relay-discovery.js'
 import { retireAccountNetworkRooms, accountNetworkRoomOpening } from './account-network-rooms.js'
@@ -4813,8 +4813,7 @@ function mayInviteToNodeChat(peer: string): boolean {
 }
 function publicPeopleRelay(url: string): boolean {
   if (relayConnections.isCircle(url)) return false
-  const pair = nostrSession && loadPairedNode(deviceStore, nostrSession.pubkey)
-  return !pair || url !== `wss://${new URL(pair.origin).host}/events`
+  return !nostrSession || !listPairedNodes(deviceStore, nostrSession.pubkey).some(pair => url === `wss://${new URL(pair.origin).host}/events`)
 }
 async function startContactInbox(account: SignetSession): Promise<void> {
   closeContactInbox()
@@ -4893,27 +4892,32 @@ async function inviteToNodeChat(peer: string, name?: string, note?: () => Promis
   }
   const known = knownRooms(roomStore()).find(room => dmPeer(parseNodeRoomLink(room.link, nowSeconds())?.existing?.policy, account.pubkey) === peer)
   if (known) { openFromPeople(known); return }
-  const pair = loadPairedNode(deviceStore, account.pubkey)
-  if (!pair) return 'Pair your KithMoot node in Settings → Calls to invite someone to a private chat.'
   const signer = nostrMessageIdentity(account, () => nostrSession, true)
   if (!signer) return 'This signer can receive on Nostr here. Connect a browser signer to send a private chat invitation.'
   const owner: Parameters<typeof createBrowserNodeRoom>[2] = { pubkey: signer.pubkey, signEvent: event => signer.signEvent(event, current) }
   const label = name ?? shortKey(peer)
+  const saved = listNodeRooms(deviceStore, account.pubkey)
   startingContactMessage = true
   try {
-    if (!await confirmAction({ title: `Invite ${label} to a private chat?`, message: `KithMoot sends the encrypted invitation through Nostr. Your chat runs on ${new URL(pair.origin).hostname}.`,
+    const held = preferredDm(saved.filter(state => state.authoritySk && !state.node.endsAt && !bookmarks?.forgotten(state.node.room)
+      && dmPeer(state.node.existing?.policy, account.pubkey) === peer)
+      .map(state => ({ room: state.node.room, sentAt: state.startsAt, state })))?.state
+    const hostPair = () => held ? pairedRoomHost(deviceStore, account.pubkey, held.node) : loadPairedNode(deviceStore, account.pubkey)
+    const pair = held?.phase === 'active' ? undefined : hostPair()
+    if (!pair && held?.phase !== 'active') return held
+      ? `Pair ${new URL(held.node.origin).hostname} again to finish creating this private chat.`
+      : 'Pair your KithMoot node in Settings → Calls to invite someone to a private chat.'
+    const origin = held?.node.origin ?? pair!.origin
+    if (!await confirmAction({ title: `Invite ${label} to a private chat?`, message: `KithMoot sends the encrypted invitation through Nostr. Your chat runs on ${new URL(origin).hostname}.`,
       confirmLabel: 'Send invitation', isCurrent: current })) return
     const lists = await lookUpOrdinaryInboxLists([account.pubkey, peer], current, ordinaryInboxDirectory())
     const destinations = (author: string) => ordinaryInboxRelays(lists, author, nowSeconds()).filter(publicPeopleRelay)
     const theirs = destinations(peer), own = destinations(account.pubkey)
     if (!theirs.length) return 'This person needs to publish a public Nostr inbox relay before you can send an invitation.'
     if (!own.length) return 'Publish your public Nostr inbox relays before sending an invitation.'
-    if (!current() || JSON.stringify(loadPairedNode(deviceStore, account.pubkey)) !== JSON.stringify(pair)) return 'Your account, contact or node pairing changed.'
-    const held = preferredDm(listNodeRooms(deviceStore, account.pubkey).filter(state => state.authoritySk && !state.node.endsAt && !bookmarks?.forgotten(state.node.room)
-      && state.node.origin === pair.origin && state.node.serviceKey === pair.serviceKey && dmPeer(state.node.existing?.policy, account.pubkey) === peer)
-      .map(state => ({ room: state.node.room, sentAt: state.startsAt, state })))?.state
-    const room = held ?? await createBrowserNodeRoom(deviceStore, pair, owner, { allowed: current, name: label, membersPolicy: dmPolicy(account.pubkey, peer) })
-    if (held?.phase === 'creating') await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: current })
+    if (!current() || (pair && JSON.stringify(hostPair()) !== JSON.stringify(pair))) return 'Your account, contact or node pairing changed.'
+    const room = held ?? await createBrowserNodeRoom(deviceStore, pair!, owner, { allowed: current, name: label, membersPolicy: dmPolicy(account.pubkey, peer) })
+    if (held?.phase === 'creating') await resumeBrowserNodeCreation(deviceStore, held, pair!, owner, { allowed: current })
     if (!current()) return 'Your account or contact changed.'
     // The one-line note goes first, as an ordinary message, and never holds the invitation back (P8).
     await note?.()
@@ -4923,7 +4927,10 @@ async function inviteToNodeChat(peer: string, name?: string, note?: () => Promis
     await openContactInvitation(invitation)
   } catch (error) {
     return describeError(error)
-  } finally { startingContactMessage = false }
+  } finally {
+    for (const state of saved) { state.secret.fill(0); state.deviceSk.fill(0); state.authoritySk?.fill(0) }
+    startingContactMessage = false
+  }
 }
 function renderContactInbox(): void {
   nostrInboxPanel?.reconcile(); legacyMessagesPanel?.reconcile()
@@ -6054,8 +6061,8 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
     held = loadNodeRoom(deviceStore, participant.pubkey, node.room)
     if (held && held.node.event.id !== node.event.id) throw Error('This room link names a different node record. Ask the keeper for the current link.')
     if (held?.phase === 'creating') {
-      const pair = loadPairedNode(deviceStore, participant.pubkey)
-      if (!pair) throw Error('Pair your node again to finish creating this room.')
+      const pair = pairedRoomHost(deviceStore, participant.pubkey, held.node)
+      if (!pair) throw Error(`Pair ${new URL(held.node.origin).hostname} again to finish creating this room.`)
       await resumeBrowserNodeCreation(deviceStore, held, pair, participant, { allowed: current })
     }
     if (!held) {
@@ -6665,14 +6672,18 @@ function observeExistingNodeDestination(s: RoomSession, event: NostrEvent): void
   void followExistingNodeDestination(s)
 }
 $('moveRoomToNode').addEventListener('click', async () => {
-  const s = session, owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
+  const s = session, owner = nostrSession?.signer
   if (!s || nodeRoom || movingExistingRoom) return
-  if (!owner || !pair || !isRoomAuthority()) { setStatus('The original room owner must pair their KithMoot node first.'); return }
+  if (!owner || !isRoomAuthority()) { setStatus('The original room owner must pair their KithMoot node first.'); return }
   if (callWanted || leavingCall) { setStatus('End this device’s call before moving the room. Other devices can finish their calls before following.'); return }
   movingExistingRoom = true; renderRoomInfo()
   let source: ExistingBrowserRoom | undefined
   try {
     source = existingBrowserRoomSource(s)
+    const saved = loadNodeRoom(deviceStore, owner.pubkey, s.roomId)
+    const pair = saved ? pairedRoomHost(deviceStore, owner.pubkey, saved.node) : loadPairedNode(deviceStore, owner.pubkey)
+    saved?.secret.fill(0); saved?.deviceSk.fill(0); saved?.authoritySk?.fill(0)
+    if (!pair) throw Error(saved ? `Pair ${new URL(saved.node.origin).hostname} again to finish moving this room.` : 'Pair your KithMoot node first.')
     const current = () => session === s && !nodeRoom && nostrSession?.signer === owner && s.epoch === source!.epoch
     setStatus(`Preparing ${new URL(pair.origin).hostname} for this room…`, 'progress')
     const prepared = await prepareExistingBrowserNodeRoom(deviceStore, pair, owner, source, { allowed: current })
@@ -6719,15 +6730,16 @@ function pauseProfileLookups(): void {
   cancelPeoplePictureLoads()
 }
 
-async function startNewRoom(): Promise<void> {
-  if (($('roomOnNode') as HTMLInputElement).checked) {
-    const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
-    if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
+async function startNewRoom(host?: PairedKithmootNode): Promise<void> {
+  if (host) {
+    const account = nostrSession, owner = account?.signer
+    const pair = owner?.pubkey === host.owner ? pairedRoomHost(deviceStore, owner.pubkey, host) : undefined
+    if (!owner || !pair) throw new PersonError('The selected node is no longer paired. Reopen New room and choose a node.')
     const choice = ($('roomEnds') as HTMLSelectElement).value
     const endsAt = choice === 'duration' ? nowSeconds() + roomDurationSeconds() : conferenceEndsAt(Number(choice), nowSeconds())
     if (choice === 'duration' && roomDurationSeconds() === 0) throw new PersonError('Choose at least one minute for the room lifetime.')
-    const account = nostrSession
-    const creating = () => nodeRoom?.phase === 'creating' && nodeRoom.participant === owner.pubkey && nodeRoom.node.serviceKey === pair.serviceKey ? nodeRoom : undefined
+    const creating = () => nodeRoom?.phase === 'creating' && nodeRoom.participant === owner.pubkey
+      && nodeRoom.node.origin === pair.origin && nodeRoom.node.serviceKey === pair.serviceKey ? nodeRoom : undefined
     let held = creating()
     // A node turns requests away for load (one household's devices share one
     // address and one request budget) or misses the client's timeout. Both
@@ -18710,11 +18722,10 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
 /** What in the New room sheet stops a room being made, checked before the room
  *  on screen is left: a slip in the form keeps its maker in their room. The
  *  same checks stay in `startNewRoom`. */
-function newRoomRefusal(): string | undefined {
+function newRoomRefusal(onNode: boolean, host: PairedKithmootNode | undefined): string | undefined {
   const noLifetime = ($('roomEnds') as HTMLSelectElement).value === 'duration' && roomDurationSeconds() === 0
-  if (($('roomOnNode') as HTMLInputElement).checked) {
-    const owner = nostrSession?.signer
-    if (!owner || !loadPairedNode(deviceStore, owner.pubkey)) return 'Pair your node under Settings → Calls → Your KithMoot node first.'
+  if (onNode) {
+    if (!host) return 'The selected node is no longer paired. Reopen New room and choose a node.'
     return noLifetime ? 'Choose at least one minute for the room lifetime.' : undefined
   }
   return noLifetime && !($('roomAsk') as HTMLInputElement).checked ? 'Choose at least one minute for the room lifetime.' : undefined
@@ -22655,13 +22666,15 @@ $('createRoomForm').addEventListener('submit', async event => {
   button.textContent = 'Starting…'
   $('createError').hidden = true
   try {
-    const refusal = newRoomRefusal()
+    const onNode = ($('roomOnNode') as HTMLInputElement).checked, owner = nostrSession?.pubkey
+    const host = onNode && owner ? listPairedNodes(deviceStore, owner).find(pair => pair.origin === ($('roomHost') as HTMLSelectElement).value) : undefined
+    const refusal = newRoomRefusal(onNode, host)
     if (refusal) {
       $('createError').textContent = refusal
       $('createError').hidden = false
       return
     }
-    if (!($('roomOnNode') as HTMLInputElement).checked && !requireNostrFeature()) return
+    if (!onNode && !requireNostrFeature()) return
     const left = await leaveRoomForNewOne()
     if (left === 'stayed') return
     if (left === 'busy') {
@@ -22669,7 +22682,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
-    await startNewRoom()
+    await startNewRoom(host)
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
     // make at the door: an account to reconnect, or an extension to use.
@@ -22857,6 +22870,7 @@ function openSheet(dialog: HTMLDialogElement, field: string): void {
 const newRoomDialog = $('newRoomDialog') as HTMLDialogElement
 $('roomOnNode').addEventListener('change', () => {
   const on = ($('roomOnNode') as HTMLInputElement).checked
+  $('roomHostRow').hidden = !on
   $('roomOnNodeHint').hidden = !on
   ;($('roomAsk') as HTMLInputElement).disabled = on
   if (on) ($('roomAsk') as HTMLInputElement).checked = false
@@ -22865,10 +22879,18 @@ $('roomOnNode').addEventListener('change', () => {
   if (on) ($('roomWhenEnds') as HTMLSelectElement).value = 'destruct'
 })
 function openNewRoom(): void {
-  const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)
-  $('roomOnNodeRow').hidden = !paired
+  const owner = nostrSession?.pubkey
+  const { nodes, defaultOrigin } = loadNodePairings(deviceStore, owner ?? '')
+  const host = $('roomHost') as HTMLSelectElement
+  host.replaceChildren(...nodes.map(pair => new Option(new URL(pair.origin).hostname, pair.origin)))
+  if (defaultOrigin) {
+    const pending = nodeRoom?.phase === 'creating' && nodeRoom.participant === owner ? nodeRoom.node : undefined
+    const pendingHost = pending && nodes.find(pair => pair.origin === pending.origin && pair.serviceKey === pending.serviceKey)
+    host.value = pendingHost?.origin ?? defaultOrigin
+  }
+  $('roomOnNodeRow').hidden = !defaultOrigin
   const onNode = $('roomOnNode') as HTMLInputElement
-  onNode.checked = !!paired
+  onNode.checked = !!defaultOrigin
   onNode.dispatchEvent(new Event('change'))
   // The name this device would go in under: asked here, once, when there is none.
   // A creator who will meet the door (an account to reconnect, an extension)
@@ -23347,15 +23369,12 @@ async function copyMeetingCode(): Promise<void> {
 async function endRoomForEveryone(destruct = false): Promise<void> {
   if (!canEndRoom()) throw new Error('Only the browser that started this room can end it.')
   if (nodeRoom) {
-    const runtime = session && nodeRuntimes.get(session)
-    // Local unpairing does not remove this room's authority or prevent its
-    // keeper closing it. Public receipt routing is already pinned here.
-    const pair = loadPairedNode(deviceStore, nodeRoom.participant) ?? { v: 1 as const, origin: nodeRoom.node.origin, serviceKey: nodeRoom.node.serviceKey, owner: nodeRoom.participant }
+    const s = session, runtime = s && nodeRuntimes.get(s)
     if (!runtime) throw Error('Open this node room before closing it.')
     endingRoom = true
     try {
-      await runtime.end(pair)
-      roomWasClosed({ destruct: true })
+      await runtime.end()
+      if (session === s) roomWasClosed({ destruct: true })
     } catch (error) { endingRoom = false; throw error }
     return
   }

@@ -201,7 +201,7 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     console.log('Node endurance: fixture ready; signing in creator')
     await signInAccount(keeper, baseURL!); await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
-    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper); await openNewRoomForm(keeper)
     await keeper.locator('#roomName').fill('Disposable seven-device endurance')
     if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Creator')

@@ -300,12 +300,13 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
         await keeper.remove(participant)
         await s.rekey({ authoritySk: state.authoritySk, removed: [participant], by: state.participant })
       },
-      async end(pair: PairedKithmootNode) {
+      async end() {
         if (!keeper || !s || !state.authoritySk) throw Error('Only the person managing this room can close it.')
         const held = loadPendingNodeClose(store, state.participant, state.node.room)
+        const receiptRoute = { v: 1 as const, origin: state.node.origin, serviceKey: state.node.serviceKey, owner: state.participant }
         const current = s.currentEpoch()
         try {
-          const pending = held ?? pendingNodeRoomClose(pair, state.node, prepareNodeRoomClose({ node: state.node, authoritySk: state.authoritySk,
+          const pending = held ?? pendingNodeRoomClose(receiptRoute, state.node, prepareNodeRoomClose({ node: state.node, authoritySk: state.authoritySk,
             roomSecret: state.secret, current, now: now(), resetFloor: keeper.close() }), now())
           return await submitPendingNodeRoomClose(pending, localIdentity(state.authoritySk), nodeCloseStore(store), requestOptions)
         } finally { current.secret.fill(0) }

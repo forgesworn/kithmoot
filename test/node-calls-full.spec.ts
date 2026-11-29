@@ -108,7 +108,7 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
     const keeper = await device(0)
     await signInAccount(keeper, baseURL!); await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
-    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper); await openNewRoomForm(keeper)
     await keeper.locator('#roomName').fill('Calls full check')
     if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Creator')

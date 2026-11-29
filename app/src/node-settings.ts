@@ -1,14 +1,15 @@
-import { claimKithmootNode, parseKithmootNodePairingLink, queryKithmootNodeStatus, queryNodeCloseOperation } from '../../src/kithmoot-node.js'
+import { claimKithmootNode, parseKithmootNodePairingLink, queryKithmootNodeStatus, queryNodeCloseOperation, type PairedKithmootNode } from '../../src/kithmoot-node.js'
 import type { ParticipantIdentity } from '../../src/identity.js'
 import type { DeviceStore } from './device-store.js'
 import { confirmAction } from './confirm-action.js'
-import { loadPairedNode, storePairedNode, unpairNode, nodeCloseReferences, forgetNodeCloseReference } from './node-rooms.js'
+import { loadNodePairings, storePairedNode, setDefaultPairedNode, unpairNode, nodeCloseReferences, forgetNodeCloseReference } from './node-rooms.js'
 
 /** Owner actions are always explicit. Opening a pairing link only fills the
  * private form; no request is made until Pair and the target confirmation. */
 export class NodeSettings {
   private revision = 0
   private controller?: AbortController
+  private readonly checks = new Set<AbortController>()
   private busy = false
   constructor(private readonly options: {
     store: DeviceStore
@@ -16,38 +17,93 @@ export class NodeSettings {
     changed: () => void
   }) {
     this.element<HTMLButtonElement>('nodePair').addEventListener('click', () => void this.pair())
-    this.element<HTMLButtonElement>('nodeCheck').addEventListener('click', () => void this.check())
-    this.element<HTMLButtonElement>('nodeUnpair').addEventListener('click', () => void this.remove())
   }
   private element<T extends HTMLElement = HTMLElement>(id: string): T { return document.getElementById(id) as T }
-  cancel(): void { this.revision++; this.controller?.abort(); this.controller = undefined; this.busy = false }
+  cancel(): void {
+    this.revision++
+    this.controller?.abort()
+    this.controller = undefined
+    for (const controller of this.checks) controller.abort()
+    this.checks.clear()
+    this.busy = false
+  }
+  private current(owner: ParticipantIdentity): () => boolean {
+    const revision = this.revision
+    return () => this.revision === revision && this.options.owner()?.pubkey === owner.pubkey
+  }
+  private async save(owner: ParticipantIdentity, current: () => boolean, update: () => void): Promise<boolean> {
+    const write = () => {
+      if (!current()) return false
+      update()
+      return true
+    }
+    // Serialise the account's list updates across tabs that share its store.
+    return navigator.locks ? navigator.locks.request('kithmoot.node-pairing.' + owner.pubkey, write) : write()
+  }
   arrival(fragment: string): void {
     this.element<HTMLInputElement>('nodePairingInput').value = fragment
     this.render()
     this.message('Check the node address before pairing. A pairing link lasts six minutes.')
   }
   summary(): string {
-    const owner = this.options.owner(), pair = owner && loadPairedNode(this.options.store, owner.pubkey)
-    return pair ? new URL(pair.origin).hostname : 'Host rooms and calls on your node'
+    const { nodes, defaultOrigin } = loadNodePairings(this.options.store, this.options.owner()?.pubkey ?? '')
+    if (!defaultOrigin) return 'Host rooms and calls on your node'
+    const host = new URL(defaultOrigin).hostname
+    return nodes.length > 1 ? `${nodes.length} paired nodes · Default ${host}` : host
   }
   render(): void {
     this.cancel()
-    const owner = this.options.owner(), pair = owner && loadPairedNode(this.options.store, owner.pubkey)
-    this.element('nodeUnpaired').hidden = !!pair
-    this.element('nodePaired').hidden = !pair
+    const owner = this.options.owner()
+    const { nodes, defaultOrigin } = loadNodePairings(this.options.store, owner?.pubkey ?? '')
+    const list = this.element('nodePaired')
+    list.replaceChildren(...nodes.map(pair => this.nodeRow(pair, pair.origin === defaultOrigin)))
+    list.hidden = nodes.length === 0
     this.element<HTMLButtonElement>('nodePair').disabled = !owner
-    this.element<HTMLButtonElement>('nodeCheck').disabled = false
-    this.element('nodeAccountNote').textContent = owner ? 'Pairing is kept for this account on this device.' : 'Sign in to your account to pair a node. Guests can ask to join its rooms without an account.'
-    this.element('nodeHost').textContent = pair ? new URL(pair.origin).hostname : ''
-    this.element('nodeFacts').textContent = pair ? 'Paired on this device. Choose Check status to contact your node.' : ''
+    this.element<HTMLInputElement>('nodePairingInput').disabled = !owner
+    this.element('nodeAccountNote').textContent = owner ? 'Paired nodes are saved for this account on this device.' : 'Sign in to your account to pair a node. Guests can ask to join its rooms without an account.'
     this.message('')
     this.renderOperations()
+  }
+  private nodeRow(pair: PairedKithmootNode, isDefault: boolean): HTMLLIElement {
+    const host = new URL(pair.origin).hostname
+    const row = document.createElement('li')
+    row.className = 'relayFacts'
+    const label = document.createElement('p')
+    label.id = 'node-host-' + host
+    label.className = 'relayHead'
+    label.textContent = host
+    row.append(label)
+    if (isDefault) {
+      const note = document.createElement('p')
+      note.className = 'relayFact'
+      note.textContent = 'Default host'
+      row.append(note)
+    }
+    const status = document.createElement('p')
+    status.className = 'relayFact'
+    status.setAttribute('role', 'status')
+    const actions = document.createElement('div')
+    actions.className = 'relayActions'
+    const action = (text: string, run: (button: HTMLButtonElement) => void) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = text
+      button.setAttribute('aria-describedby', label.id)
+      button.addEventListener('click', () => run(button))
+      actions.append(button)
+      return button
+    }
+    action('Check status', button => void this.check(pair, status, button)).id = 'node-check-' + host
+    if (!isDefault) action('Make default', () => void this.change(pair, 'default'))
+    action('Unpair…', () => void this.change(pair, 'remove'))
+    row.append(status, actions)
+    return row
   }
   private message(text: string): void { this.element('nodePairingStatus').textContent = text }
   private async pair(): Promise<void> {
     if (this.busy) return
     const owner = this.options.owner(); if (!owner) { this.render(); return }
-    const revision = this.revision, current = () => this.revision === revision && this.options.owner()?.pubkey === owner.pubkey
+    const current = this.current(owner)
     const input = this.element<HTMLInputElement>('nodePairingInput')
     this.busy = true; this.element<HTMLButtonElement>('nodePair').disabled = true
     try {
@@ -57,33 +113,54 @@ export class NodeSettings {
       if (!current()) return
       this.controller = new AbortController(); this.message('Pairing…')
       const pair = await claimKithmootNode(link, owner, { allowed: current, signal: this.controller.signal })
-      if (!current()) return
-      storePairedNode(this.options.store, owner.pubkey, pair); input.value = ''
+      if (!await this.save(owner, current, () => storePairedNode(this.options.store, owner.pubkey, pair)) || !current()) return
+      input.value = ''
       this.render(); this.options.changed(); this.message('Node paired. Existing rooms keep their current host.')
     } catch { if (current()) this.message('Pairing failed. Check your connection and copy a fresh pairing link from your node.') }
     finally { if (current()) { this.busy = false; this.element<HTMLButtonElement>('nodePair').disabled = false } }
   }
-  private async check(): Promise<void> {
-    if (this.busy) return
-    const owner = this.options.owner(), pair = owner && loadPairedNode(this.options.store, owner.pubkey); if (!owner || !pair) return
-    const revision = this.revision, current = () => this.revision === revision && this.options.owner()?.pubkey === owner.pubkey
-    this.busy = true; this.controller = new AbortController(); this.element<HTMLButtonElement>('nodeCheck').disabled = true
-    this.message('Checking your node…')
+  private async check(pair: PairedKithmootNode, facts: HTMLElement, button: HTMLButtonElement): Promise<void> {
+    if (button.hasAttribute('aria-disabled')) return
+    const owner = this.options.owner()
+    if (owner?.pubkey !== pair.owner) return
+    const current = this.current(owner)
+    const controller = new AbortController()
+    this.checks.add(controller)
+    button.setAttribute('aria-disabled', 'true')
+    facts.textContent = 'Checking status…'
     try {
-      const status = await queryKithmootNodeStatus(pair, owner, { signal: this.controller.signal, allowed: current })
+      const status = await queryKithmootNodeStatus(pair, owner, { signal: controller.signal, allowed: current })
       if (!current()) return
       const usage = status.storeBytes === undefined ? 'Storage usage unknown' : `${(status.storeBytes / 1048576).toFixed(1)} MB stored`
-      this.element('nodeFacts').textContent = `${status.ready ? 'Ready' : 'Needs attention'} · Version ${status.version} · ${status.rooms} rooms · ${status.devices} devices · ${usage}. Calls ${status.turnReady ? 'ready' : 'unavailable'}; messages ${status.relayReady ? 'ready' : 'unavailable'}.`
-      this.message('Status checked just now.')
-    } catch { if (current()) { this.element('nodeFacts').textContent = 'Status unknown. Your node could not be reached or refused this account.'; this.message('Check the node and try again. Hosted rooms do not switch to another server.') } }
-    finally { if (current()) { this.busy = false; this.element<HTMLButtonElement>('nodeCheck').disabled = false } }
+      facts.textContent = `${status.ready ? 'Ready' : 'Needs attention'} · Version ${status.version} · ${status.rooms} rooms · ${status.devices} devices · ${usage}. Calls ${status.turnReady ? 'ready' : 'unavailable'}. Messages ${status.relayReady ? 'ready' : 'unavailable'}.`
+    } catch { if (current()) facts.textContent = 'Couldn’t check this node. Check that it’s online and still paired to this account.' }
+    finally {
+      this.checks.delete(controller)
+      if (current()) button.removeAttribute('aria-disabled')
+    }
   }
-  private async remove(): Promise<void> {
+  private async change(pair: PairedKithmootNode, action: 'default' | 'remove'): Promise<void> {
     if (this.busy) return
-    const owner = this.options.owner(); if (!owner) return
-    const revision = this.revision, current = () => this.revision === revision && this.options.owner()?.pubkey === owner.pubkey
-    if (!await confirmAction({ title: 'Unpair this device?', message: 'This removes the pairing from this device. It leaves hosted rooms running and does not change the node’s owner. Use a fresh pairing link to reconnect this account.', confirmLabel: 'Unpair', danger: true, isCurrent: current }) || !current()) return
-    unpairNode(this.options.store, owner.pubkey); this.render(); this.options.changed(); this.message('Unpaired on this device.')
+    const owner = this.options.owner()
+    if (owner?.pubkey !== pair.owner) return
+    const host = new URL(pair.origin).hostname, current = this.current(owner)
+    const removing = action === 'remove'
+    this.busy = true
+    try {
+      if (removing && !await confirmAction({ title: `Unpair ${host}?`, message: 'Rooms already hosted there keep running. Use a fresh pairing link to add the node to this device again.', confirmLabel: 'Unpair', danger: true, isCurrent: current })) return
+      let changed = false
+      if (!await this.save(owner, current, () => {
+        const update = removing ? unpairNode : setDefaultPairedNode
+        changed = update(this.options.store, owner.pubkey, pair)
+      }) || !current()) return
+      this.render()
+      this.options.changed()
+      if (changed) this.message(removing ? `${host} unpaired on this device.` : `${host} is the default for new hosted rooms and chats.`)
+      else this.message('The saved pairing changed. Check the paired nodes and try again.')
+      const focus = document.getElementById('node-check-' + host) ?? this.element('nodePaired').querySelector('button') ?? this.element('nodePairingInput')
+      focus.focus()
+    } catch { if (current()) this.message('Couldn’t save the change. Try again.') }
+    finally { if (current()) this.busy = false }
   }
   private renderOperations(): void {
     const list = this.element('nodeOperations'); list.replaceChildren()

@@ -157,7 +157,7 @@ test('browser keeper and native guest sustain local relay video both ways and re
     await signInAccount(page, home)
     await openCallSettings(page, 'Your KithMoot node')
     await page.locator('#nodePairingInput').fill(fixture.pairing()); await page.locator('#nodePair').click(); await page.locator('#actionConfirm').click()
-    await expect(page.locator('#nodeHost')).toHaveText('node.example'); await closeSettings(page)
+    await expect(page.locator('#nodePaired .relayHead')).toHaveText('node.example'); await closeSettings(page)
     console.log('Controlled keeper paired')
     await page.locator('#homeNewRoom').click(); await page.locator('#roomName').fill('Cross-client node fixture')
     if (await page.locator('#newRoomYourName').isVisible()) await page.locator('#newRoomYourName').fill('Keeper')

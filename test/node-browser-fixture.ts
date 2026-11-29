@@ -21,7 +21,7 @@ async function freePort() {
 }
 /** Real supervisor, Spry and Shelter. Only the browser's production host
  * routing is replaced; signatures keep their production HTTPS/WSS audiences. */
-export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
+export async function nodeBrowserFixture(appOrigin: string, options: { hostname?: string; chatOnly?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
   relayPortCount?: number; aggregateBytesPerSecond?: number;
   /** Room limit for both the ledger and Shelter. Omitted keeps their shared default of 32. */
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
@@ -33,7 +33,8 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
   const bandwidth = options.aggregateBytesPerSecond ?? 1000000
   if (!Number.isSafeInteger(bandwidth) || bandwidth < 1 || bandwidth > 67108864) throw Error('Invalid fixture bandwidth budget')
   const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-browser-')), children: ChildProcess[] = []
-  const sockets = new Set<Duplex>(), key = generateSecretKey(), serviceKey = getPublicKey(key), origin = 'https://node.example'
+  const hostname = options.hostname ?? 'node.example'
+  const sockets = new Set<Duplex>(), key = generateSecretKey(), serviceKey = getPublicKey(key), origin = `https://${hostname}`
   let ledger: NodeLedger | undefined, supervisor: NodeSupervisor | undefined, http: ReturnType<typeof nodeHttp> | undefined
   let credentials: ReturnType<typeof httpServer> | undefined
   let bridge: ReturnType<typeof httpsServer> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined
@@ -55,7 +56,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
     const turnPorts = options.turnPorts ?? { udpTcp: 3478, tls: 5349 }
     const turnPort = turnPorts.udpTcp, tlsPort = turnPorts.tls
     const cert = join(directory, 'cert.pem'), tlsKey = join(directory, 'key.pem'), control = join(directory, 'relay.sock'), turnSecret = randomBytes(32).toString('hex')
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,DNS:node.example,DNS:turn.node.example,IP:127.0.0.1', '-keyout', tlsKey, '-out', cert], { stdio: 'ignore' })
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', `subjectAltName=DNS:localhost,DNS:${hostname},DNS:turn.${hostname},IP:127.0.0.1`, '-keyout', tlsKey, '-out', cert], { stdio: 'ignore' })
     const startupErrors: string[] = []
     const start = (binary: string, args: string[], env: Record<string, string> = {}) => {
       const index = children.length
@@ -70,7 +71,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
       SPRY_MAX_ALLOCATIONS: String(range.count), SPRY_MAX_ALLOCATIONS_PER_USER: String(Math.min(range.count, range.count > 256 ? 64 : range.count > 32 ? 32 : 8)),
       SPRY_MAX_TCP_CONNECTIONS: String(Math.max(64, range.count)),
       SPRY_STATE_FILE: join(directory, 'spry.json'), SPRY_AGGREGATE_BYTES_PER_SECOND: String(bandwidth), SPRY_ALLOWED_ORIGINS: appOrigin })
-    start(shelter, ['--data', join(directory, 'rooms'), '--control', control, '--listen', `127.0.0.1:${relayPort}`, '--url', 'wss://node.example/events', '--max-bytes', '8388608', '--min-free-bytes', '0', ...(options.maxRooms ? ['--max-rooms', String(options.maxRooms)] : [])])
+    start(shelter, ['--data', join(directory, 'rooms'), '--control', control, '--listen', `127.0.0.1:${relayPort}`, '--url', `wss://${hostname}/events`, '--max-bytes', '8388608', '--min-free-bytes', '0', ...(options.maxRooms ? ['--max-rooms', String(options.maxRooms)] : [])])
     // Explicit chat-only runs exercise real signed admission and the native
     // relay. Their synthetic credential issuer cannot qualify media or TURN.
     const tokens = new Map<string, string>()
@@ -91,8 +92,8 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
       }
       await new Promise(r => setTimeout(r, 40))
     }
-    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
-    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key)
+    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: hostname, serviceKey, salt: randomBytes(32).toString('hex'), ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
+    supervisor = new NodeSupervisor(ledger, calls, relay, hostname, key)
     http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')
     const desk = `http://127.0.0.1:${address.port}`
@@ -108,7 +109,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
           if (!grant) throw Error('fixture grant')
           const now = Math.floor(Date.now() / 1000), expiresAt = Math.min(now + 300, grant.expiration, ledger!.room(grant.roomId)?.ends ?? Infinity)
           response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': appOrigin })
-          response.end(JSON.stringify({ urls: [`turn:node.example:${turnPort}?transport=udp`], username: `${expiresAt}:${'01'.repeat(12)}`, credential: 'A'.repeat(27) + '=', issuedAt: now, expiresAt, accessExpiresAt: grant.expiration }))
+          response.end(JSON.stringify({ urls: [`turn:${hostname}:${turnPort}?transport=udp`], username: `${expiresAt}:${'01'.repeat(12)}`, credential: 'A'.repeat(27) + '=', issuedAt: now, expiresAt, accessExpiresAt: grant.expiration }))
         } catch { response.writeHead(403, { 'content-type': 'application/json' }); response.end('{}') }
       })
       await new Promise<void>(r => credentials!.listen(spryPort, '127.0.0.1', r))

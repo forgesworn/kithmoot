@@ -5,7 +5,7 @@ import { join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
-import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, TEST_RELAY_WS } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, turnOnMedia, remotePictures, inbound, INSTRUMENT, SYNTHETIC_MIC, join, openNewRoomForm, setTextSize, TEST_RELAY_WS } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { openRoomUrl } from './relays.js'
@@ -23,6 +23,7 @@ import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom } from '.
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
+import { readContactInvitation } from '../src/contact-invitation.js'
 
 /** Modules across the invite QR as drawn: the finder's top row is seven
  * modules after a four-module quiet zone, so its run gives the scale. */
@@ -61,6 +62,7 @@ test('new rooms default to the paired account node and synchronise admission con
     await openNewRoomForm(page)
     await expect(page.locator('#roomOnNodeRow')).toBeVisible()
     await expect(page.locator('#roomOnNode')).toBeChecked()
+    await expect(page.getByLabel('Node', { exact: true })).toHaveValue('https://node.example')
     await expect(page.locator('#roomOnNodeHint')).toBeVisible()
     await expect(page.locator('#roomAsk')).toBeDisabled()
     await expect(page.locator('#roomAsk')).not.toBeChecked()
@@ -70,6 +72,7 @@ test('new rooms default to the paired account node and synchronise admission con
 
     await page.locator('#roomOnNode').uncheck()
     await expect(page.locator('#roomOnNodeHint')).toBeHidden()
+    await expect(page.getByLabel('Node', { exact: true })).toBeHidden()
     await expect(page.locator('#roomAsk')).toBeEnabled()
     await expect(page.locator('#roomWhenEnds')).toBeEnabled()
     await page.locator('#cancelNewRoom').click()
@@ -321,9 +324,9 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
     await expect(keeper.locator('#actionDialog')).toContainText('node.example')
     expect(requests).toEqual([])
     await keeper.locator('#actionConfirm').click()
-    await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
-    await keeper.locator('#nodeCheck').click()
-    await expect(keeper.locator('#nodeFacts')).toContainText('Version 0.1.0-rc.1')
+    await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
+    await keeper.locator('#nodePaired').getByRole('button', { name: 'Check status' }).click()
+    await expect(keeper.locator('#nodePaired').getByRole('status')).toContainText('Version 0.1.0-rc.1')
     await keeper.screenshot({ path: info.outputPath('node-settings.png') })
     await keeper.setViewportSize({ width: 390, height: 844 })
     await keeper.screenshot({ path: info.outputPath('node-settings-phone.png') })
@@ -413,8 +416,8 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
       (window as unknown as { __nodePeers: RTCPeerConnection[] }).__nodePeers.every(pc =>
         pc.signalingState === 'closed' || pc.getSenders().every(sender => !sender.track || sender.track.readyState === 'ended')))).toBe(true)
     await openCallSettings(keeper, 'Your KithMoot node')
-    await keeper.locator('#nodeUnpair').click(); await keeper.locator('#actionConfirm').click()
-    await expect(keeper.locator('#nodeUnpaired')).toBeVisible()
+    await keeper.locator('#nodePaired').getByRole('button', { name: 'Unpair…' }).click(); await keeper.locator('#actionConfirm').click()
+    await expect(keeper.locator('#nodePaired')).toBeHidden()
     expect(fixture.ledger.rooms()).toHaveLength(1); expect(fixture.ledger.active()).toHaveLength(2)
     await closeSettings(keeper)
     await openRoomInfoPage(keeper, 'Privacy and connection')
@@ -580,7 +583,7 @@ test('one disconnected participant does not replace a healthy participant connec
     const keeper = await device(true)
     await signInAccount(keeper, baseURL!); await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
-    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper); await keeper.locator('#homeNewRoom').click()
     await keeper.locator('#roomName').fill('Participant recovery')
     if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Host')
@@ -727,7 +730,7 @@ test('three concurrent account devices and a peer move an existing room onto its
     await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing())
     await keeper.locator('#nodePair').click(); await keeper.locator('#actionConfirm').click()
-    await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper)
     await keeper.locator('#homeNewRoom').click()
     await keeper.locator('#roomName').fill('Existing shared chat')
@@ -892,7 +895,7 @@ test('a member device closed during a move follows on its own while the owner on
     await openCallSettings(keeper, 'Your KithMoot node')
     await keeper.locator('#nodePairingInput').fill(fixture.pairing())
     await keeper.locator('#nodePair').click(); await keeper.locator('#actionConfirm').click()
-    await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await expect(keeper.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(keeper)
     await openRoomInfoPage(keeper, 'Privacy and connection')
     await expect(keeper.locator('#moveRoomToNode')).toBeEnabled()
@@ -1000,7 +1003,7 @@ async function sharedOwnerStraggler(baseURL: string, makerStays: boolean): Promi
     await openCallSettings(maker, 'Your KithMoot node')
     await maker.locator('#nodePairingInput').fill(fixture.pairing())
     await maker.locator('#nodePair').click(); await maker.locator('#actionConfirm').click()
-    await expect(maker.locator('#nodeHost')).toHaveText('node.example')
+    await expect(maker.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(maker)
     await openRoomInfoPage(maker, 'Privacy and connection')
     await maker.locator('#moveRoomToNode').click()
@@ -1063,8 +1066,10 @@ test('with two of the owner\'s devices keeping a moved room at once, a straggler
 /** A browser device signed in as `key`, with a signer that can encrypt so the
  *  account's room bookmarks sync between its devices, its node traffic sent
  *  to `fixture`, and every node HTTP status written to `log`. */
-async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>, key: Uint8Array,
-  contexts: BrowserContext[], label: string, log: string[], observe?: (page: Page) => void): Promise<Page> {
+type BrowserNodeFixture = Awaited<ReturnType<typeof nodeBrowserFixture>>
+
+async function ownerSyncDevice(browser: Browser, baseURL: string, fixtures: BrowserNodeFixture | BrowserNodeFixture[], key: Uint8Array,
+  contexts: BrowserContext[], label: string, log: string[], observe?: (page: Page) => void | Promise<void>): Promise<Page> {
   const context = await newDeviceContext(browser, baseURL, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1100, height: 860 } })
   contexts.push(context)
   await context.exposeFunction('ownerPublicKey', () => getPublicKey(key))
@@ -1072,7 +1077,9 @@ async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Await
   await context.exposeFunction('ownerEncrypt', (peer: string, text: string) => encrypt(text, getConversationKey(key, peer)))
   await context.exposeFunction('ownerDecrypt', (peer: string, text: string) => decrypt(text, getConversationKey(key, peer)))
   const accountRelay = new URL('/__test-relay', baseURL); accountRelay.protocol = 'wss:'
-  await context.addInitScript(({ node, relay }) => {
+  const nodes = Array.isArray(fixtures) ? fixtures : [fixtures]
+  const sockets = Object.fromEntries(nodes.map(node => [node.native.origin.replace(/^https:/, 'wss:') + '/events', node.websocket]))
+  await context.addInitScript(({ sockets, relay }) => {
     const w = window as typeof window & { ownerPublicKey(): Promise<string>; ownerSign(value: unknown): Promise<unknown>
       ownerEncrypt(peer: string, text: string): Promise<string>; ownerDecrypt(peer: string, text: string): Promise<string> }
     Object.defineProperty(window, 'nostr', { configurable: true, value: { getPublicKey: () => w.ownerPublicKey(), signEvent: (value: unknown) => w.ownerSign(value),
@@ -1081,43 +1088,51 @@ async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Await
     window.WebSocket = class extends Native {
       constructor(url: string | URL, protocols?: string | string[]) {
         const target = String(url)
-        super(target === 'wss://node.example/events' ? node : target.startsWith('wss://') && !target.includes('localhost') ? relay : target, protocols)
+        super(sockets[target] ?? (target.startsWith('wss://') && !target.includes('localhost') ? relay : target), protocols)
       }
     }
-  }, { node: fixture.websocket, relay: accountRelay.href })
-  await context.route('https://node.example/**', async route => {
-    const path = new URL(route.request().url()).pathname
-    const response = await route.fetch({ url: (path === '/v1/credentials' ? fixture.calls : fixture.desk) + path })
-    log.push(`${label} ${route.request().method()} ${path} ${response.status()}${response.ok() ? '' : ' ' + (await response.text()).slice(0, 160)}`)
-    await route.fulfill({ response })
-  })
+  }, { sockets, relay: accountRelay.href })
+  for (const node of nodes) {
+    await context.route(node.native.origin + '/**', async route => {
+      const url = new URL(route.request().url()), path = url.pathname
+      const response = await route.fetch({ url: (path === '/v1/credentials' ? node.calls : node.desk) + path })
+      const source = nodes.length === 1 ? label : `${label} ${url.hostname}`
+      log.push(`${source} ${route.request().method()} ${path} ${response.status()}${response.ok() ? '' : ' ' + (await response.text()).slice(0, 160)}`)
+      await route.fulfill({ response })
+    })
+  }
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   const page = await context.newPage()
   page.on('pageerror', error => console.error(`${label} page:`, error.message))
-  observe?.(page)
+  await observe?.(page)
   await signInAccount(page, baseURL)
   return page
 }
 
-test('a People invitation leads to a two-way chat on the private node relay', async ({ browser, baseURL }, info) => {
+test('a People invitation uses the default node and the existing chat stays on its signed host', async ({ browser, baseURL }, info) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(info.project.name !== 'chromium', 'one browser is enough for this flow')
   test.setTimeout(150_000)
   const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
   const contexts: BrowserContext[] = [], log: string[] = []
   const directory = new NostrRelayPool([TEST_RELAY_WS])
+  let other: BrowserNodeFixture | undefined
   try {
+    const second = other = await nodeBrowserFixture(new URL(baseURL!).origin, { hostname: 'archy-node.example', chatOnly: true, relayPortFirst: 49730 })
     const ownerKey = generateSecretKey(), guestKey = generateSecretKey()
     const ownerPubkey = getPublicKey(ownerKey), guestPubkey = getPublicKey(guestKey), now = Math.floor(Date.now() / 1000)
     const publicRelay = new URL('/__test-relay', baseURL); publicRelay.protocol = 'wss:'
     for (const key of [ownerKey, guestKey]) {
-      await directory.publish(finalizeEvent({ kind: 10050, created_at: now, tags: [['relay', publicRelay.href]], content: '' }, key))
+      const privateRelays = key === ownerKey ? [['relay', 'wss://node.example/events'], ['relay', 'wss://archy-node.example/events']] : []
+      await directory.publish(finalizeEvent({ kind: 10050, created_at: now, tags: [
+        ...privateRelays, ['relay', publicRelay.href],
+      ], content: '' }, key))
     }
     await directory.publish(wrapEvent({ kind: 14, created_at: now, tags: [['p', ownerPubkey]], content: 'Continue on your node?' }, guestKey, ownerPubkey))
     const publicWrites: Event[] = [], publicFrames: string[] = [], guestNodeSockets: string[] = []
     const observe = (invitee: boolean) => (page: Page) => {
       page.on('websocket', socket => {
-        if (invitee && socket.url() === fixture.websocket) guestNodeSockets.push(socket.url())
+        if (invitee && socket.url() === second.websocket) guestNodeSockets.push(socket.url())
         if (socket.url() !== publicRelay.href) return
         socket.on('framesent', ({ payload }) => {
           publicFrames.push(String(payload))
@@ -1126,32 +1141,47 @@ test('a People invitation leads to a two-way chat on the private node relay', as
         })
       })
     }
-    const owner = await ownerSyncDevice(browser, baseURL!, fixture, ownerKey, contexts, 'inviter', log, observe(false))
-    const guest = await ownerSyncDevice(browser, baseURL!, fixture, guestKey, contexts, 'invitee', log, observe(true))
+    const owner = await ownerSyncDevice(browser, baseURL!, [fixture, second], ownerKey, contexts, 'inviter', log, observe(false))
+    const guest = await ownerSyncDevice(browser, baseURL!, [fixture, second], guestKey, contexts, 'invitee', log, observe(true))
     await openCallSettings(owner, 'Your KithMoot node')
     await owner.locator('#nodePairingInput').fill(fixture.pairing())
     await owner.locator('#nodePair').click(); await owner.locator('#actionConfirm').click()
-    await expect(owner.locator('#nodeHost')).toHaveText('node.example')
+    await expect(owner.locator('#nodePaired .relayHead')).toHaveText('node.example')
+    await owner.locator('#nodePairingInput').fill(second.pairing())
+    await owner.locator('#nodePair').click(); await owner.locator('#actionConfirm').click()
+    const original = owner.locator('#nodePaired li').filter({ has: owner.getByText('node.example', { exact: true }) })
+    const added = owner.locator('#nodePaired li').filter({ has: owner.getByText('archy-node.example', { exact: true }) })
+    await added.getByRole('button', { name: 'Make default' }).click()
+    await expect(added).toContainText('Default host')
     await closeSettings(owner)
     await owner.locator('#railPeople').click()
     await guest.locator('#railChats').click()
     await owner.locator(`#peopleRows li[data-person="${guestPubkey}"] button`).first().click()
     await owner.locator('#peopleInvite').click()
     await owner.getByRole('menuitem', { name: /^A private chat/ }).click()
+    await expect(owner.locator('#actionDialog')).toContainText('archy-node.example')
     await owner.getByRole('button', { name: 'Send invitation', exact: true }).click()
     const accept = guest.locator('#chatInvitations').getByRole('button', { name: /^Accept private chat with / })
     await expect(accept).toBeVisible({ timeout: 30_000 })
-    const wrapped = publicWrites.find(event => event.kind === 1059 && event.tags[0]?.[1] === guestPubkey)
-    expect(wrapped).toBeDefined()
-    const pinned = parseNodeRoomLink(unwrapEvent(wrapped!, guestKey).content, now)!
-    expect(pinned.relay).toBe('wss://node.example/events')
+    const observedAt = Math.floor(Date.now() / 1000)
+    const invite = publicWrites.filter(event => event.kind === 1059 && event.tags[0]?.[1] === guestPubkey)
+      .map(event => readContactInvitation(unwrapEvent(event, guestKey), guestPubkey, observedAt)).find(message => message?.node)
+    const pinned = invite && parseNodeRoomLink(invite.link, observedAt)
+    expect(pinned?.relay).toBe('wss://archy-node.example/events')
     await accept.click()
-    await expect(guest.getByText(/This room is hosted on node\.example/)).toBeVisible()
+    await expect(guest.getByText(/This room is hosted on archy-node\.example/)).toBeVisible()
     expect(guestNodeSockets).toHaveLength(0)
     await guest.getByRole('button', { name: 'Ask to join', exact: true }).click()
     await expect(owner.locator('#chatInput')).toBeVisible({ timeout: 45_000 })
     await expect(guest.locator('#chatInput')).toBeVisible({ timeout: 45_000 })
     expect(guestNodeSockets.length).toBeGreaterThan(0)
+    await openCallSettings(owner, 'Your KithMoot node')
+    await original.getByRole('button', { name: 'Make default' }).click()
+    await expect(original).toContainText('Default host')
+    await closeSettings(owner)
+    await owner.reload()
+    await expect(owner.locator('#chatInput')).toBeEditable({ timeout: 45_000 })
+    await expect.poll(async () => parseNodeRoomLink(await owner.locator('#shareUrl').inputValue(), Math.floor(Date.now() / 1000))?.event.id).toBe(pinned!.event.id)
 
     const wrappedCount = publicWrites.filter(event => event.kind === 1059).length
     for (const [from, to, message] of [[owner, guest, 'From the inviter, on the node'], [guest, owner, 'From the invitee, on the node']] as const) {
@@ -1160,14 +1190,16 @@ test('a People invitation leads to a two-way chat on the private node relay', as
     }
     expect(publicWrites.filter(event => event.kind === 1059)).toHaveLength(wrappedCount)
     expect(publicWrites.filter(event => event.kind === 1460)).toEqual([])
-    expect(publicFrames.filter(frame => frame.includes(pinned.room))).toEqual([])
+    expect(publicFrames.filter(frame => frame.includes(pinned!.room))).toEqual([])
+    expect(fixture.ledger.rooms()).toHaveLength(0)
+    expect(second.ledger.rooms()).toHaveLength(1)
   } catch (error) {
     console.log(log.join('\n'))
     throw error
   } finally {
     directory.close()
     await Promise.all(contexts.map(context => context.close().catch(() => {})))
-    await fixture.close()
+    await Promise.all([fixture.close(), other?.close()])
   }
 })
 
@@ -1184,7 +1216,7 @@ test('the owner\'s second device lets itself into a room its account made on the
     await openCallSettings(maker, 'Your KithMoot node')
     await maker.locator('#nodePairingInput').fill(fixture.pairing())
     await maker.locator('#nodePair').click(); await maker.locator('#actionConfirm').click()
-    await expect(maker.locator('#nodeHost')).toHaveText('node.example')
+    await expect(maker.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(maker)
     await maker.locator('#homeNewRoom').click()
     await maker.locator('#roomName').fill('Kept alone')
@@ -1267,7 +1299,7 @@ test('the owner\'s second device opens a room its account made on the node', asy
     await openCallSettings(maker, 'Your KithMoot node')
     await maker.locator('#nodePairingInput').fill(fixture.pairing())
     await maker.locator('#nodePair').click(); await maker.locator('#actionConfirm').click()
-    await expect(maker.locator('#nodeHost')).toHaveText('node.example')
+    await expect(maker.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(maker)
     await maker.locator('#homeNewRoom').click()
     await maker.locator('#roomName').fill('Made on the node')
@@ -1385,7 +1417,7 @@ async function ownerReopensAfterAnUnacknowledgedGrant(baseURL: string, lost: 're
     await openCallSettings(maker, 'Your KithMoot node')
     await maker.locator('#nodePairingInput').fill(fixture.pairing())
     await maker.locator('#nodePair').click(); await maker.locator('#actionConfirm').click()
-    await expect(maker.locator('#nodeHost')).toHaveText('node.example')
+    await expect(maker.locator('#nodePaired .relayHead')).toHaveText('node.example')
     await closeSettings(maker)
     await maker.locator('#homeNewRoom').click()
     await maker.locator('#roomName').fill(name)
@@ -1497,7 +1529,7 @@ async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awa
   await openCallSettings(owner, 'Your KithMoot node')
   await owner.locator('#nodePairingInput').fill(fixture.pairing())
   await owner.locator('#nodePair').click(); await owner.locator('#actionConfirm').click()
-  await expect(owner.locator('#nodeHost')).toHaveText('node.example')
+  await expect(owner.locator('#nodePaired .relayHead')).toHaveText('node.example')
   await closeSettings(owner)
   await owner.locator('#homeNewRoom').click()
   await owner.locator('#roomName').fill(name)
@@ -1508,6 +1540,159 @@ async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awa
   await expect.poll(() => owner.locator('#shareUrl').inputValue()).not.toBe('')
   return { owner, link: await owner.locator('#shareUrl').inputValue() }
 }
+
+test('two paired nodes keep room creation, reopening, media, admission and closure on the chosen host', async ({ browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
+  test.skip(info.project.name !== 'chromium', 'one browser is enough for this flow')
+  test.setTimeout(180_000)
+  const appOrigin = new URL(baseURL!).origin, chatOnly = !process.env.E2E_NODE_SPRY_BINARY
+  const mac = await nodeBrowserFixture(appOrigin, { hostname: 'mac-node.example', chatOnly, turnPorts: { udpTcp: 34926, tls: 53626 }, relayPortFirst: 49630 })
+  const contexts: BrowserContext[] = [], log: string[] = []
+  let archy: BrowserNodeFixture | undefined, mediaBrowser: Browser | undefined
+  try {
+    const second = archy = await nodeBrowserFixture(appOrigin, { hostname: 'archy-node.example', chatOnly, turnPorts: { udpTcp: 34927, tls: 53627 }, relayPortFirst: 49730 })
+    if (!chatOnly) mediaBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
+      '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP mac-node.example 127.0.0.1,MAP turn.mac-node.example 127.0.0.1,MAP archy-node.example 127.0.0.1,MAP turn.archy-node.example 127.0.0.1'] })
+    const key = generateSecretKey()
+    const fetcher = ((url: string, init: RequestInit) => fetch(mac.desk + new URL(url).pathname, init)) as typeof fetch
+    const legacy = await claimKithmootNode(parseKithmootNodePairingLink(mac.pairing()), localIdentity(key), { fetcher })
+    const instrument = async (page: Page) => { await page.addInitScript(INSTRUMENT); await page.addInitScript(SYNTHETIC_MIC) }
+    const owner = await ownerSyncDevice(mediaBrowser ?? browser, baseURL!, [mac, second], key, contexts, 'owner', log, instrument)
+    await owner.evaluate(pair => localStorage.setItem('kithmoot.node-pair.v1.' + pair.owner, JSON.stringify(pair)), legacy)
+
+    await openCallSettings(owner, 'Your KithMoot node')
+    const macRow = owner.locator('#nodePaired li').filter({ hasText: 'mac-node.example' })
+    const archyRow = owner.locator('#nodePaired li').filter({ hasText: 'archy-node.example' })
+    await expect(macRow).toContainText('Default host')
+    await owner.locator('#nodePairingInput').fill(second.pairing())
+    await owner.locator('#nodePair').click()
+    await expect(owner.locator('#actionDialog')).toContainText('archy-node.example')
+    await owner.locator('#actionConfirm').click()
+    await expect(archyRow).toBeVisible()
+    await expect(macRow).toContainText('Default host')
+    expect(await owner.evaluate(key => localStorage.getItem('kithmoot.node-pair.v1.' + key), legacy.owner)).toBeNull()
+    for (const row of [macRow, archyRow]) {
+      await row.getByRole('button', { name: 'Check status' }).focus()
+      await owner.keyboard.press('Enter')
+      await expect(row.getByRole('status')).toContainText('Ready')
+    }
+    expect(log.filter(line => line.includes('POST /node/v1/status 200'))).toEqual([
+      'owner mac-node.example POST /node/v1/status 200', 'owner archy-node.example POST /node/v1/status 200',
+    ])
+    for (const [width, height, label] of [[320, 730, '320'], [390, 844, '390'], [768, 1024, '768'], [1440, 960, '1440'], [844, 390, 'landscape']] as const) {
+      await owner.setViewportSize({ width, height })
+      await expect(archyRow).toBeVisible()
+      expect(await owner.locator('#settingsPane').evaluate(pane => pane.scrollWidth <= pane.clientWidth)).toBe(true)
+      await owner.screenshot({ path: info.outputPath(`paired-nodes-${label}.png`) })
+    }
+    await closeSettings(owner)
+    await owner.setViewportSize({ width: 320, height: 640 })
+    await setTextSize(owner, 'Huge')
+    await openCallSettings(owner, 'Your KithMoot node')
+    expect(await owner.locator('#settingsPane').evaluate(pane => pane.scrollWidth <= pane.clientWidth)).toBe(true)
+    await owner.screenshot({ path: info.outputPath('paired-nodes-320-huge.png') })
+    await closeSettings(owner)
+    await setTextSize(owner, 'Standard')
+    await owner.setViewportSize({ width: 1440, height: 960 })
+
+    const chosenHost = owner.getByLabel('Node', { exact: true })
+    async function create(name: string, host: string) {
+      await openNewRoomForm(owner)
+      await expect(chosenHost).toHaveValue(mac.native.origin)
+      await chosenHost.selectOption(host)
+      await owner.locator('#roomName').fill(name)
+      if (await owner.locator('#newRoomYourName').isVisible()) await owner.locator('#newRoomYourName').fill('Keeper')
+      if (host === second.native.origin) {
+        await owner.screenshot({ path: info.outputPath('new-room-host-1440.png') })
+        await owner.setViewportSize({ width: 390, height: 844 })
+        const bounds = await chosenHost.boundingBox()
+        expect(bounds && bounds.x + bounds.width <= 390 && bounds.height >= 44).toBe(true)
+        await owner.screenshot({ path: info.outputPath('new-room-host-390.png') })
+        await owner.setViewportSize({ width: 1440, height: 960 })
+      }
+      await owner.locator('#create').click()
+      await expect(owner.locator('#roomTitle')).toHaveText(name)
+      await expect(owner.locator('#chatInput')).toBeEditable({ timeout: 45_000 })
+      const link = await owner.locator('#shareUrl').inputValue()
+      expect(parseNodeRoomLink(link, Math.floor(Date.now() / 1000))?.origin).toBe(host)
+      await owner.locator('#chatInput').fill(`Saved in ${name}`)
+      await owner.locator('#chatInput').press('Enter')
+      await expect(owner.locator('#chatLog')).toContainText(`Saved in ${name}`)
+    }
+    await create('Mac room', mac.native.origin)
+    await create('Archy room', second.native.origin)
+    expect(mac.ledger.rooms()).toHaveLength(1)
+    expect(second.ledger.rooms()).toHaveLength(1)
+
+    await openCallSettings(owner, 'Your KithMoot node')
+    await archyRow.getByRole('button', { name: 'Make default' }).click()
+    await expect(archyRow).toContainText('Default host')
+    await macRow.getByRole('button', { name: 'Unpair…' }).click()
+    await expect(owner.locator('#actionDialog')).toContainText('mac-node.example')
+    await owner.locator('#actionConfirm').click()
+    await expect(macRow).toHaveCount(0)
+    await expect(archyRow).toBeVisible()
+    await closeSettings(owner)
+    await openNewRoomForm(owner)
+    await expect(chosenHost).toHaveValue(second.native.origin)
+    await expect(chosenHost.locator('option')).toHaveCount(1)
+    await owner.locator('#cancelNewRoom').click()
+
+    await owner.locator('#roomList').getByRole('button', { name: 'Open Mac room', exact: true }).click()
+    await expect(owner.locator('#roomTitle')).toHaveText('Mac room')
+    await expect(owner.locator('#chatLog')).toContainText('Saved in Mac room')
+    await openRoomDetails(owner)
+    await expect(owner.locator('#infoNodeHost')).toHaveText('mac-node.example')
+    const invitation = await owner.locator('#shareUrl').inputValue()
+    await owner.locator('#roomSheetClose').click()
+
+    const guest = await ownerSyncDevice(mediaBrowser ?? browser, baseURL!, [mac, second], generateSecretKey(), contexts, 'guest', log, instrument)
+    await guest.goto(new URL(invitation).href)
+    await guest.getByRole('button', { name: 'Ask to join', exact: true }).click()
+    await owner.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(guest.locator('#chatInput')).toBeEditable({ timeout: 45_000 })
+    await guest.locator('#chatInput').fill('Still on the Mac host')
+    await guest.locator('#chatInput').press('Enter')
+    await expect(owner.locator('#chatLog')).toContainText('Still on the Mac host')
+    if (!chatOnly) {
+      await turnOnMedia(owner); await turnOnMedia(guest)
+      for (const page of [owner, guest]) {
+        try {
+          await expect.poll(async () => (await page.evaluate(inbound)).framesDecoded, { timeout: 25_000 }).toBeGreaterThan(0)
+          await expect.poll(async () => (await page.evaluate(inbound)).audioEnergy, { timeout: 15_000 }).toBeGreaterThan(0)
+        } catch (error) {
+          const connections = await page.evaluate(async () => Promise.all(((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? []).map(async pc => ({
+            state: pc.connectionState, ice: pc.iceConnectionState, gathering: pc.iceGatheringState,
+            candidates: Array.from((await pc.getStats()).values()).filter(report => report.type === 'local-candidate' || report.type === 'remote-candidate').map(report => [report.type, report.candidateType]),
+          }))))
+          console.log({ connections, macAllocations: (await mac.relayMetrics())?.allocations, archyAllocations: (await second.relayMetrics())?.allocations })
+          throw error
+        }
+      }
+      for (const page of [owner, guest]) await page.getByRole('button', { name: 'Leave call', exact: true }).click()
+    }
+    expect(log.filter(line => line.startsWith('guest ') && line.includes('POST /v1/credentials 200')))
+      .toEqual(expect.arrayContaining(['guest mac-node.example POST /v1/credentials 200']))
+    expect(log.some(line => line.startsWith('guest archy-node.example'))).toBe(false)
+
+    await openRoomDetails(owner)
+    await owner.locator('#endRoom').click()
+    await owner.locator('#actionConfirm').click()
+    await expect.poll(() => log.filter(line => line.includes('POST /node/v1/close')), { timeout: 15_000 })
+      .toEqual([expect.stringMatching(/^owner mac-node\.example POST \/node\/v1\/close 2\d\d$/)])
+    await expect.poll(() => mac.ledger.rooms()).toHaveLength(0)
+    expect(second.ledger.rooms()).toHaveLength(1)
+    await owner.locator('#roomList').getByRole('button', { name: 'Open Archy room', exact: true }).click()
+    await expect(owner.locator('#chatLog')).toContainText('Saved in Archy room')
+  } catch (error) {
+    console.log(log.join('\n'))
+    throw error
+  } finally {
+    await Promise.all(contexts.map(context => context.close().catch(() => {})))
+    await mediaBrowser?.close()
+    await Promise.all([mac.close(), archy?.close()])
+  }
+})
 
 test('a private node room shares profiles and guest name changes without kind-0 or image lookups', async ({ browser, baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
@@ -1860,6 +2045,34 @@ test('a node room started from inside another node room is the room on screen: i
 // 14 November: destroying a room held the whole window until the app was
 // restarted. Leaving is done in this page, so nothing a reload would wipe
 // is lost, and the deleting behind it never touches the room opened next.
+test('ending a room contacts its signed host after the account changes its paired node', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
+  test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
+  test.setTimeout(90_000)
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
+  const contexts: BrowserContext[] = [], log: string[] = [], key = generateSecretKey()
+  try {
+    const { owner } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'On the original node', key)
+    const otherPair = { v: 1, origin: 'https://other-node.example', serviceKey: getPublicKey(generateSecretKey()), owner: getPublicKey(key) }
+    await owner.evaluate(pair => {
+      const storage = 'kithmoot.node-pair.v2.' + pair.owner
+      const existing = JSON.parse(localStorage.getItem(storage)!)
+      localStorage.setItem(storage, JSON.stringify({ ...existing, defaultOrigin: pair.origin, nodes: [...existing.nodes, pair] }))
+    }, otherPair)
+
+    await openRoomDetails(owner)
+    await owner.locator('#endRoom').click()
+    await owner.locator('#actionConfirm').click()
+    await expect.poll(() => log.filter(line => line.includes('POST /node/v1/close')), { timeout: 8_000 })
+      .toEqual([expect.stringMatching(/POST \/node\/v1\/close 2\d\d$/)])
+    await expect(owner.locator('#roomArea')).toBeHidden({ timeout: 15_000 })
+    await expect.poll(() => fixture.ledger.rooms()).toHaveLength(0)
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
+
 test('a node room that self-destructs or is ended leaves its owner on the rooms list at once, and their other node room stays whole', async ({ baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
