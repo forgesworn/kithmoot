@@ -49,11 +49,12 @@ describe('node TURN route gathering', () => {
       close() { this.signalingState = 'closed' }
     }
     const contexts = [{ tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }, { tier: 'turn' as const, remoteDevice: 'cd'.repeat(32) }]
+    const reopenSignalling = vi.fn()
     const managed = await nodeCallFactory(f.node, f.identity, async () => f.access,
-      { fetcher, now: () => NOW, PeerConnection: Connection as unknown as typeof RTCPeerConnection, onCallRefused })
+      { fetcher, now: () => NOW, PeerConnection: Connection as unknown as typeof RTCPeerConnection, onCallRefused, onRecovering: reopenSignalling })
     const create = (index = 0) => managed.factory(contexts[index]) as unknown as Connection
     const urls = (peer: Connection) => peer.configuration.iceServers![0]!.urls
-    return { ...f, managed, create, urls, fetcher }
+    return { ...f, managed, create, urls, fetcher, reopenSignalling }
   }
 
   it('bounds retiring media by its original login even after all-peer credential renewal', async () => {
@@ -142,6 +143,7 @@ describe('node TURN route gathering', () => {
       }
       peer.gather(); peer.fire('icecandidateerror', { errorCode: 701 }); peer.exhausted(); await vi.advanceTimersByTimeAsync(20000)
       expect(f.fetcher).toHaveBeenCalledTimes(4); expect(peer.restartIce).toHaveBeenCalledTimes(3)
+      expect(f.reopenSignalling, 'probing each TURN route must retain the authenticated room and admission sockets').not.toHaveBeenCalled()
       expect(peer.configuration.iceTransportPolicy).toBe('relay')
     } finally { f.managed.close() }
   })
@@ -222,6 +224,7 @@ describe('node TURN route gathering', () => {
       }
       expect(f.urls(peers[0]!)).toEqual([f.node.turnUrls.find(url => /^turns:.*:443\?/.test(url))])
       expect(f.fetcher).toHaveBeenCalledTimes(3)
+      expect(f.reopenSignalling, 'the established outage reopens signalling once across both peers and the subsequent TURN fallback').toHaveBeenCalledTimes(1)
     } finally { f.managed.close() }
   })
   it('keeps the shared route until fresh node access authorises its replacement', async () => {
