@@ -168,6 +168,44 @@ it('recovers a temporary first TURN login failure after admission was checked', 
   try { expect(logins).toBe(2); expect(runtime.allowed()).toBe(true) } finally { runtime.close() }
 })
 
+it('automatically rebuilds a retained call after node access returns past TURN expiry', async () => {
+  const f = admitted(), normal = f.fetcher.getMockImplementation()!
+  const start = f.options.now()
+  vi.setSystemTime(start * 1000)
+  f.options.now = () => Math.floor(Date.now() / 1000)
+  let online = true
+  class Connection extends EventTarget {
+    signalingState = 'stable'
+    constructor(readonly configuration: RTCConfiguration) { super() }
+    close() { this.signalingState = 'closed' }
+  }
+  vi.stubGlobal('RTCPeerConnection', Connection)
+  f.fetcher.mockImplementation(async (...args) => {
+    if (!online) return new Response(null, { status: 503 })
+    if (!String(args[0]).endsWith('/credentials')) return normal(...args)
+    const expiresAt = f.options.now() + 20
+    return Response.json({ urls: f.state.node.turnUrls, username: `${expiresAt}:${'01'.repeat(12)}`,
+      credential: 'A'.repeat(27) + '=', expiresAt, accessExpiresAt: start + 7200 })
+  })
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const old = runtime.factory() as unknown as Connection
+    const rebuild = vi.fn(() => true)
+    runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
+    online = false
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect(old.signalingState).toBe('closed')
+    expect(() => runtime.factory()).toThrow('expired')
+    online = true
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined)
+    const current = runtime.factory() as unknown as Connection
+    expect(current.configuration.iceServers?.[0]?.username).not.toBe(old.configuration.iceServers?.[0]?.username)
+    expect(runtime.allowed()).toBe(true)
+    expect(f.options.withdrawn).not.toHaveBeenCalled()
+  } finally { runtime.close() }
+})
+
 it.each([401, 403, 400])('does not retry an initial HTTP %s refusal', async status => {
   const f = admitted()
   f.fetcher.mockResolvedValue(new Response('{}', { status }))

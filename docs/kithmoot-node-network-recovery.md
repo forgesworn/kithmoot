@@ -61,6 +61,11 @@ revoke a valid signed admission. Explicit refusal, signed removal and closure
 retain their existing enforcement. Old TURN credentials still expire within
 five monotonic minutes; reconnecting cannot extend an expired login.
 
+If a device stays offline past that deadline, it closes its old media
+connections. While the room remains open, its next successful access check
+can obtain a fresh TURN login and rebuild the call. Leaving the room or losing
+admission ends that recovery.
+
 The room reports reconnection and clears that notice after a successful node
 check. The Archy controls are a separate private management connection. A
 stopped SSH tunnel must not be described as proof that the public room service
