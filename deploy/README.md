@@ -231,6 +231,13 @@ without it. The page needs its own `@shortLink` header rule in
 `Caddyfile.kithmoot`; the first deploy that carries the page must use
 `--install-caddy`, or the site-wide script ban blocks it.
 
+The same directory contains `weekly.html`, `weekly.js` and `weekly.css`.
+Hosts serving it at `/n/` can build with `VITE_SHORT_NODE_LINKS=true` to offer
+weekly invitations in **Invite people**. The standard deployment sets this
+option. Serve the stylesheet under the current `@shortLink` header rule.
+The page reads the schedule from the URL fragment and opens the ordinary
+`/j/` invitation when the visitor chooses **Open room**.
+
 The Android download is independent unless an exact artifact is selected. The
 old `ANDROID_VARIANT` auto-discovery has been removed because a nearby Gradle
 build can be an instrumentation APK, an unsigned release or simply the wrong

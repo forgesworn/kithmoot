@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <meta name="color-scheme" content="light dark">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+    <link rel="license" href="../j/weekly-meeting-licences.txt">
+    <link rel="icon" href="../j/favicon.svg">
+    <link rel="stylesheet" href="./weekly.css">
+    <title>Weekly meeting · KithMoot</title>
+    <script defer src="./weekly.js"></script>
+  </head>
+  <body>
+    <main>
+      <img src="../j/favicon.svg" width="48" height="48" alt="KithMoot">
+      <h1 id="title">Weekly meeting</h1>
+      <p id="status" role="status"></p>
+      <noscript>Turn on JavaScript to see the meeting time and open the room.</noscript>
+      <section id="meeting" hidden>
+        <p><strong id="when"></strong></p>
+        <p id="series"></p>
+        <a id="join">Open room</a>
+        <hr>
+        <label><input id="include" type="checkbox"> Include the private room invitation in my calendar</label>
+        <p id="calendarNote">Anyone who can read that calendar event could then use the invitation.</p>
+        <button type="button" id="calendar">Download weekly calendar event</button>
+      </section>
+    </main>
+  </body>
+</html>

@@ -53,14 +53,12 @@
 		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	}
 
-	# The short-link page, /n/#<link>, runs one script of its own, open.js
-	# (app/src/short-link.ts). It rebuilds the long form of a short room
-	# link and moves the browser on to /j/. It reads only its own address
-	# and sends nothing anywhere. Not cached, so a fix reaches people at once.
+	# Invitation pages at /n/ and /n/weekly.html read their fragments locally.
+	# The weekly page shows the schedule before offering the ordinary room door.
 	@shortLink path /n /n/*
 	header @shortLink {
 		Permissions-Policy "camera=(), microphone=(), display-capture=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
-		Content-Security-Policy "default-src 'none'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Cache-Control "no-cache"
 	}
 
