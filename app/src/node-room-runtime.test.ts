@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom, encodeNodeJoinRequest, decodeNodeJoinAnswer, verifyNodeRoomGrant } from '@forgesworn/fold-kit/node-room'
-import { buildGrant } from '../../src/group-grants.js'
+import { buildGrant, buildRevocation, parseGroupEvent } from '../../src/group-grants.js'
 import { deriveRoom } from '../../src/room.js'
 import { localIdentity } from '../../src/identity.js'
 import { createDeviceCredential } from '../../src/credential.js'
@@ -125,7 +125,7 @@ function admitted() {
     : reply({ state: 'active', event: grant, offer: { v: 1, endpoint: node.origin, token: 'A'.repeat(43), expiresAt: at + 7200 } })) as unknown as typeof fetch
   vi.stubGlobal('RTCPeerConnection', class {})
   const options = { fetcher, now: () => at, ask: async () => false, settled: vi.fn(), blocked: () => false, withdrawn: vi.fn(), unavailable: vi.fn(), available: vi.fn() }
-  return { store: memoryDeviceStore(), state, options, fetcher: vi.mocked(fetcher) }
+  return { store: memoryDeviceStore(), state, authoritySk, options, fetcher: vi.mocked(fetcher) }
 }
 
 it('finishes an admitted browser join after one temporary initial access failure', async () => {
@@ -206,17 +206,18 @@ it('automatically rebuilds a retained call after node access returns past TURN e
   } finally { runtime.close() }
 })
 
+class CallConnection extends EventTarget {
+  signalingState = 'stable'; connectionState = 'new'
+  state(value: string) { this.connectionState = value; this.dispatchEvent(new Event('connectionstatechange')) }
+  close() { this.signalingState = 'closed' }
+}
+
 it('probes shared signalling for one lost peer and reopens it when the last connected peer fails', async () => {
   const f = admitted()
-  class Connection extends EventTarget {
-    signalingState = 'stable'; connectionState = 'new'
-    state(value: string) { this.connectionState = value; this.dispatchEvent(new Event('connectionstatechange')) }
-    close() { this.signalingState = 'closed' }
-  }
-  vi.stubGlobal('RTCPeerConnection', Connection)
+  vi.stubGlobal('RTCPeerConnection', CallConnection)
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
-    const makePeer = (device: string) => runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as Connection
+    const makePeer = (device: string) => runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
     const first = makePeer('ab'), second = makePeer('cd')
     const rebuild = vi.fn(() => true)
     runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
@@ -230,6 +231,55 @@ it('probes shared signalling for one lost peer and reopens it when the last conn
     await vi.advanceTimersByTimeAsync(0)
     expect(f.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/credentials'))).toHaveLength(2)
     expect(rebuild.mock.calls).toEqual([['ab'.repeat(32), undefined], ['cd'.repeat(32), undefined]])
+  } finally { runtime.close() }
+})
+
+it.each(['active', 'removed'] as const)('checks signed access before a physical-network restart (%s response)', async state => {
+  const f = admitted()
+  const connection = Object.assign(new EventTarget(), { type: 'wifi' })
+  vi.stubGlobal('navigator', { connection })
+  vi.stubGlobal('RTCPeerConnection', CallConnection)
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    for (const device of ['ab', 'cd']) {
+      const peer = runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
+      peer.state('connected')
+    }
+    const rebuild = vi.fn(() => true)
+    runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
+    const active = await f.fetcher.getMockImplementation()!(`${f.state.node.origin}/node/v1/access`)
+    const grant = parseGroupEvent(f.state.grant)
+    if (!grant.ok || grant.parsed.type !== 'grant') throw Error('Expected a signed room grant')
+    const at = f.options.now() + 1
+    f.options.now = () => at
+    const removed = Response.json({ state: 'removed', event: buildRevocation(grant.parsed, f.authoritySk, at) })
+    let reply!: (response: Response) => void
+    f.fetcher.mockClear().mockReturnValueOnce(new Promise(resolve => { reply = resolve }))
+
+    // Browsers may report the network change before either peer leaves connected.
+    connection.type = 'cellular'
+    connection.dispatchEvent(new Event('change'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.fetcher).toHaveBeenCalledTimes(1)
+    const [[url, request]] = f.fetcher.mock.calls
+    expect(url).toBe(`${f.state.node.origin}/node/v1/access`)
+    expect(new Headers(request?.headers).get('authorization')).toMatch(/^Nostr /)
+    expect(runtime.pool.reconnect).not.toHaveBeenCalled()
+    expect(rebuild).not.toHaveBeenCalled()
+
+    reply(state === 'active' ? active : removed)
+    await vi.advanceTimersByTimeAsync(0)
+    if (state === 'active') {
+      expect(runtime.pool.reconnect).toHaveBeenCalledTimes(1)
+      expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, undefined)
+      expect(f.options.withdrawn).not.toHaveBeenCalled()
+    } else {
+      expect(f.options.withdrawn).toHaveBeenCalledExactlyOnceWith('removed')
+      expect(runtime.allowed()).toBe(false)
+      expect(f.fetcher).toHaveBeenCalledTimes(1)
+      expect(runtime.pool.reconnect).not.toHaveBeenCalled()
+      expect(rebuild).not.toHaveBeenCalled()
+    }
   } finally { runtime.close() }
 })
 
