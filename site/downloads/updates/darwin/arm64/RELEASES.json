@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.195",
+  "currentRelease": "0.1.196",
   "releases": [
     {
-      "version": "0.1.195",
+      "version": "0.1.196",
       "updateTo": {
-        "version": "0.1.195",
-        "name": "0.1.195",
+        "version": "0.1.196",
+        "name": "0.1.196",
         "pub_date": "2026-11-29T00:00:00Z",
-        "notes": "Node room calls can reconnect after the previous call relay credentials expire. Trying another call relay route keeps room signalling connected, and reconnecting retries people still in the call after previous connections have closed.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.195/KithMoot-0.1.195-mac-arm64.zip",
-        "sha256": "f8d4daa3d1e267f3eba5e2f8e499a644f6baa9a1701a78375fce89a34d0aca9f",
-        "size": 200425343
+        "notes": "If one person loses their connection while another stays connected, KithMoot checks the room relay and keeps the existing signalling connection while it still responds. If the last connected peer loses its route, KithMoot reconnects to room signalling while it requests fresh call relay credentials.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.196/KithMoot-0.1.196-mac-arm64.zip",
+        "sha256": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "size": 200425095
       }
     }
   ]
