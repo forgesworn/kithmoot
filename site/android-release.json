@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.191",
-  "versionCode": 214,
+  "versionName": "0.6.192",
+  "versionCode": 215,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72578588,
-  "apkSha256": "7a121e81618bf9015a5ef258db7126541fadeced5d10886108f8a5f73b10446c",
+  "apkSha256": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.191-production.apk",
+  "downloadFilename": "kithmoot-0.6.192-production.apk",
   "releaseNotes": [
-    "Press and hold someone in People for Open, Contact info and Block. When the phone is offline, People says so.",
-    "A message that was not sent offers Edit beside Retry, and a thread's More menu runs in a clearer order.",
-    "TalkBack reads each message with its time, and an older sent message says it was sent to their inbox relay."
+    "Android gives other devices more time to answer before replacing a connection in a node room call.",
+    "An unanswered offer still triggers a retry. A dropped connection still starts recovery."
   ]
 }
