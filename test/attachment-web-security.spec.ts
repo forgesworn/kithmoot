@@ -1,5 +1,5 @@
 import { sendLegacyAttachment } from './legacy-attachment-fixture.js'
-import { test, expect, type Browser, type Frame, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Browser, type FrameLocator, type Locator, type Page } from '@playwright/test'
 import { generateRoomSecret, encodeJoinUrl } from '../src/room.js'
 import { allowTestFileStorage } from './browser.js'
 import { routeTestBlossom } from './blossom.js'
@@ -78,13 +78,25 @@ async function open(page: Page, name: string): Promise<Locator> {
   return c
 }
 
-async function previewFrame(c: Locator): Promise<{ element: Locator; frame: Frame }> {
+/** The card's preview frame, found again at every check: a frame taken from an element handle can
+ *  be null before the frame exists, or stale once the card's iframe is replaced. */
+async function previewFrame(c: Locator): Promise<{ element: Locator; frame: FrameLocator }> {
   const element = c.locator('iframe.attachmentPreviewFrame')
   await expect(element).toHaveCount(1)
   await expect(element).toHaveAttribute('sandbox', 'allow-scripts')
-  const frame = await (await element.elementHandle())!.contentFrame()
-  expect(frame).not.toBeNull()
-  return { element, frame: frame! }
+  const frame = element.contentFrame()
+  await expect(frame.locator('html')).toBeAttached()
+  return { element, frame }
+}
+
+/** A read inside a preview frame, done again when the card repainted and replaced its iframe
+ *  meanwhile (`paintAttachmentCard` rebuilds an opened preview). Any other error still fails. */
+async function inPreview<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await read() } catch (error) {
+      if (attempt >= 5 || !/Frame was detached|Execution context was destroyed/.test(String(error))) throw error
+    }
+  }
 }
 
 async function messageId(c: Locator): Promise<string> {
@@ -137,14 +149,14 @@ test.describe.serial('attachment web security', () => {
     const { frame } = await previewFrame(photo)
     const image = frame.locator('img')
     await expect(image).toHaveCount(1)
-    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
-    const isolated = await frame.evaluate(() => {
+    await expect.poll(() => inPreview(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))).toBe(1)
+    const isolated = await inPreview(() => frame.locator('html').evaluate(() => {
       let parentDom = false
       let storage = false
       try { void window.parent.document.body; parentDom = true } catch {}
       try { void window.localStorage; storage = true } catch {}
       return { parentDom, storage, url: document.querySelector('img')!.getAttribute('src')! }
-    })
+    }))
     expect(isolated).toEqual({ parentDom: false, storage: false, url: expect.stringMatching(/^blob:null\//) })
     const saveUrl = await photo.getByRole('link', { name: 'Save visible.png' }).getAttribute('href')
     expect(saveUrl).toMatch(/^blob:https:\/\//)
@@ -172,9 +184,9 @@ test.describe.serial('attachment web security', () => {
     try {
       const svg = await open(p, 'hostile.svg')
       const { frame } = await previewFrame(svg)
-      await expect.poll(() => frame.locator('img').evaluate((img: HTMLImageElement) => img.complete)).toBe(true)
+      await expect.poll(() => inPreview(() => frame.locator('img').evaluate((img: HTMLImageElement) => img.complete))).toBe(true)
       await p.waitForTimeout(500)
-      expect(await frame.evaluate(() => (window as unknown as { __svgScriptRan?: boolean }).__svgScriptRan)).toBeUndefined()
+      expect(await inPreview(() => frame.locator('html').evaluate(() => (window as unknown as { __svgScriptRan?: boolean }).__svgScriptRan))).toBeUndefined()
       expect(await p.evaluate(() => ({
         messages: (window as unknown as { __attachmentAttackMessages: unknown[] }).__attachmentAttackMessages,
         owned: document.documentElement.dataset.svgOwned,
@@ -222,12 +234,12 @@ test.describe.serial('attachment web security', () => {
     const photo = await open(p, 'closing.png')
     const id = await messageId(photo)
     const inline = await previewFrame(photo)
-    const inlineUrl = (await inline.frame.locator('img').getAttribute('src'))!
+    const inlineUrl = (await inPreview(() => inline.frame.locator('img').getAttribute('src')))!
     const saveUrl = (await photo.getByRole('link', { name: 'Save closing.png' }).getAttribute('href'))!
     await photo.getByRole('button', { name: 'Expand closing.png' }).click()
     const dialog = p.locator('dialog.attachmentViewer[open]')
     const expanded = await previewFrame(dialog)
-    const expandedUrl = (await expanded.frame.locator('img').getAttribute('src'))!
+    const expandedUrl = (await inPreview(() => expanded.frame.locator('img').getAttribute('src')))!
     expect(new Set([inlineUrl, expandedUrl, saveUrl]).size).toBe(3)
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
