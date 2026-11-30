@@ -13259,14 +13259,29 @@ function renderChat(messages: ChatMessage[], allowAppend = false): void {
  * room whose last word is older than the retention window. The log keeps
  * the reader's place while older messages arrive above it; see chat-scroll.ts.
  */
+const autoFilledChat = new WeakSet<ChatLog>()
+let chatScrollIntentUntil = 0
 function pageBackFromArchive(onlyToFill = false): void {
-  if (conversationSearch.readingSaved) return
+  if (conversationSearch.readingSaved || document.querySelector('dialog[open]')) return
   const log = savedReader?.log ?? (currentChannel === undefined ? session?.chat : channelLogs.get(currentChannel))
   if (!log?.hasOlder) return
   const el = $('chatLog')
   if ($('roomArea').hidden || el.clientHeight === 0) return
-  if (!chatScroll.waitingForMessage && (onlyToFill ? el.scrollHeight > el.clientHeight : el.scrollTop > 64)) return
+  if (!chatScroll.waitingForMessage) {
+    if (onlyToFill) {
+      if (el.scrollHeight > el.clientHeight || autoFilledChat.has(log)) return
+      autoFilledChat.add(log)
+    } else {
+      if (el.scrollTop > 64 || performance.now() > chatScrollIntentUntil) return
+      chatScrollIntentUntil = 0
+    }
+  }
   void log.loadOlder()
+}
+// Focusing a dialog, restoring a viewport and following a new message also
+// move a scroll container. Only a reader's gesture asks for another page.
+for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+  $('chatLog').addEventListener(event, () => { chatScrollIntentUntil = performance.now() + 1200 }, { passive: true })
 }
 $('chatLog').addEventListener('scroll', () => pageBackFromArchive(), { passive: true })
 
