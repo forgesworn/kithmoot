@@ -3,7 +3,7 @@ import { generateRoomSecret, encodeJoinUrl } from '../src/room.js'
 import { buildFileEvent } from '../src/attachment.js'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 import { RoomAgent } from '../src/agent.js'
-import { withRelays } from './relays.js'
+import { testRelaysFor, withRelays } from './relays.js'
 import { goToConversation, allowTestFileStorage, openWildbloomAttach, TEST_RELAY_WS, showChats, openRoomInfoPage, openSettings } from './browser.js'
 import { fetchFromTestBlossom, routeTestBlossom } from './blossom.js'
 
@@ -600,5 +600,36 @@ test('clipboard screenshot waits locally for the first Send, uploads once and st
     await expect(attachment.getByRole('button', { name: 'Expand screenshot.png' })).toBeFocused()
     await expect(page.locator('#chatLog .lane').first()).toHaveAttribute('aria-label', 'Encrypted · public relay')
     await page.screenshot({ path: '/tmp/kithmoot-pasted-screenshot.png' })
+  } finally { await context.close() }
+})
+
+test('quit and reopen two saved rooms with their own encrypted reply drafts', async ({ browser, baseURL }) => {
+  const { createRoom, join } = await import('./browser.js')
+  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const urls: string[] = []
+  try {
+    for (const label of ['Monday', 'Friday']) {
+      const page = await context.newPage()
+      const url = await createRoom(page, baseURL!, testRelaysFor(baseURL!))
+      urls.push(url)
+      const input = page.locator('#chatInput')
+      await input.fill(label + ' question')
+      await input.press('Enter')
+      const message = page.locator('#chatLog .msg').filter({ hasText: label + ' question' })
+      await message.locator('.messageMore').click()
+      await page.locator('#messageActionPanel').getByRole('button', { name: /^Reply to/ }).click()
+      await input.fill(label + ' unfinished reply')
+      await expect(page.locator('#draftHelp')).toContainText('saved on this device')
+      await page.close()
+    }
+    for (const [i, label] of ['Monday', 'Friday'].entries()) {
+      const page = await context.newPage()
+      await page.goto(urls[i]!)
+      await join(page)
+      await expect(page.locator('#chatInput')).toHaveValue(label + ' unfinished reply')
+      await expect(page.locator('#composerContext')).toContainText('Replying to')
+      await expect(page.locator('#composerContext')).toContainText(label + ' question')
+      await page.close()
+    }
   } finally { await context.close() }
 })

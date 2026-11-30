@@ -55,6 +55,10 @@ export interface ArchiveQuery {
   limit: number
   /** Only events that may be handed back to a relay: not a quiet room's. */
   reseedable?: boolean
+  /** Require a durable, readable page. Search must distinguish unavailable storage from an empty result. */
+  checked?: boolean
+  /** Some durable records could not be retained or indexed. Other verified records are still usable. */
+  onIncomplete?: () => void
 }
 
 export interface ArchiveCursor { at: number; id: string }

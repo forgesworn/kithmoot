@@ -244,6 +244,52 @@ describe('a chat log over an archive', () => {
     // Six hundred signatures and credentials, twice: slow on a busy machine.
   }, 60_000)
 
+  it('checks bounded pages from an explicitly requested node without publishing, caching or moving the live window', async () => {
+    const r = await room(), old = NOW - 95 * 86400
+    const archive = new MemoryArchive(), relay = new SimRelay()
+    let blocked = false
+    const log = new ChatLog({ ...r, archive, transport: new SimTransport(relay), now: () => NOW, isBlocked: () => blocked })
+    const events = [r.message('root', old), r.message('reply', old + 1), r.message('same second', old + 1)].sort(compareArchived)
+    const seen: (number | undefined)[] = []
+    const read = async (stream: string, until: number | undefined, limit: number) => {
+      expect(stream).toBe(log.stream)
+      seen.push(until)
+      return { events: events.filter(e => until === undefined || e.created_at <= until).slice(0, limit), complete: true }
+    }
+    try {
+      expect(seen).toEqual([])
+      const page = await log.readSavedPage(undefined, 2, read)
+      expect(page.items).toHaveLength(2)
+      const next = await log.readSavedPage(page.next, 2, read)
+      expect(next.items.map(item => item.message.text)).toEqual(['root'])
+      expect(next.next).toBeUndefined()
+      expect(seen).toEqual([undefined, old + 1])
+      expect(log.messages()).toEqual([])
+      expect(archive.events.size).toBe(0)
+      blocked = true
+      expect(log.canShowSaved(page.items[0]!)).toBe(false)
+      expect((await log.readSavedPage(undefined, 2, read)).items).toEqual([])
+      await expect(log.readSavedPage(undefined, 2, async () => ({ complete: false, events: [] }))).rejects.toThrow('did not finish')
+      await expect(log.readSavedPage({ stream: '00'.repeat(32) }, 2, read)).rejects.toThrow('no longer has access')
+    } finally { log.close() }
+  })
+
+  it('refuses an ambiguous node cursor and never asks a node for quiet room history', async () => {
+    const r = await room(), transport = new SimTransport(new SimRelay())
+    const log = new ChatLog({ ...r, transport, now: () => NOW })
+    const quiet = new ChatLog({ ...r, transport, now: () => NOW, policy: { tier: 'open', quiet: true, members: [r.credential.pubkey] } })
+    try {
+      const tied = Array.from({ length: 8 }, (_, i) => r.message('tied' + i, NOW)).sort(compareArchived)
+      const read = async (_stream: string, _until: number | undefined, limit: number) => ({ events: tied.slice(0, limit), complete: true })
+      const first = await log.readSavedPage(undefined, 2, read)
+      const second = await log.readSavedPage(first.next, 2, read)
+      await expect(log.readSavedPage(second.next, 2, read)).rejects.toThrow('same second')
+      let calls = 0
+      await expect(quiet.readSavedPage(undefined, 2, async () => { calls++; return { events: [], complete: true } })).rejects.toThrow('Quiet')
+      expect(calls).toBe(0)
+    } finally { log.close(); quiet.close() }
+  })
+
   it('a session that a relay forgot still reaches its epoch and its history from the archive', async () => {
     const secret = new Uint8Array(32).fill(21)
     const authoritySk = generateSecretKey()

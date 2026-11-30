@@ -225,6 +225,7 @@
                 </div>
         </section>
         <section class="settingsPage" data-settings-page="display" data-settings-title="Display" hidden>
+        <section id="offlineArtwork" hidden><h3>Offline artwork</h3><button type="button" class="quiet" id="saveOfflineArtwork">Download stickers and emoji for offline use</button><p class="note" id="offlineArtworkStatus" role="status">About 17 MB. Otherwise artwork is saved as you use it.</p></section>
         <fieldset class="textSizeChoice" data-text-size>
           <legend>Text size</legend>
           <label><input type="radio" name="appTextSize" value="standard" checked /> Standard</label>
@@ -830,6 +831,7 @@
           <div id="roomMoreMenu" class="menuPopover"></div>
         </div>
 
+        <p id="savedChatStatus" class="note" role="status" hidden></p>
         <div id="roomBoardView" hidden></div>
         <nav id="roomBoards" class="roomBoardLinks" aria-label="Boards in this chat" hidden></nav>
 
@@ -919,6 +921,7 @@
         <div class="conversationTools" aria-label="Conversation tools">
           <button id="nextUnread" type="button" hidden></button>
           <button id="backToSearch" type="button" aria-haspopup="dialog" aria-controls="conversationSearch" hidden>Back to results</button>
+          <button id="returnToLatest" type="button" hidden>Return to latest messages</button>
         </div>
         <div id="approvals" aria-live="polite"></div>
         <!-- A re-render of the whole log re-announces everything already
@@ -1522,8 +1525,16 @@
         <p id="messageSearchScope" class="note"></p>
         <details class="searchCoverage">
           <summary>About this search</summary>
-          <p class="note">Search covers messages already loaded in this room: up to 500 per conversation from the last 30 days. Files are searched by name; nothing is downloaded. Search text stays in this tab.</p>
+          <p class="note">The room opens on recent messages. Search saved messages to check older pages kept on this device. File names are searchable without a download. Imported account notes and Nostr messages have their own search in Account settings. If this room has an accessible archive on its KithMoot node, choose Room node to check that copy. The node receives an encrypted stream identifier and page bounds. Search text stays on this device.</p>
         </details>
+        <p id="savedSearchCoverage" class="note" role="status"></p>
+        <label hidden>Search older messages on
+          <select id="savedSearchSource">
+            <option value="device">This device</option>
+            <option value="node">Room node</option>
+          </select>
+        </label>
+        <button id="searchSavedHistory" type="button" hidden>Search saved messages</button>
         <p id="messageSearchStatus" role="status" class="note"></p>
         <ol id="messageSearchResults" class="messageSearchResults" aria-label="Matching messages"></ol>
         <button id="messageSearchMore" type="button" hidden>Show more results</button>

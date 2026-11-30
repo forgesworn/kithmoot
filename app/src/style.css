@@ -5355,3 +5355,13 @@ html[data-call-docked] #callToggle { display: none !important; }
 .fileWhere .opt .more input[type=url] { width: 100%; box-sizing: border-box; }
 .fileWhere .opt .more .note { margin: 0; }
 .filesCheck[hidden] { display: none; }
+
+/* The retained reader has a local conversation and text draft while the
+   ordinary room checks current access. Live actions return after joining. */
+#roomArea[data-saved-reader] > :not(.roomBar, #savedChatStatus, #chatViewport, #chatForm),
+#roomArea[data-saved-reader] .roomBar > :not(#roomIdentity, #backToRooms, #chatSearch),
+#roomArea[data-saved-reader] :is(#roomWho, #roomSubline, #emptyRoom, #chatForm button, #laneNote) { display: none !important; }
+#roomArea[data-saved-reader] #roomIdentity { pointer-events: none; }
+#savedChatStatus { margin: .4rem 1rem; }
+
+#roomArea[data-saved-reader] #chatSearch { display: inline-flex; }

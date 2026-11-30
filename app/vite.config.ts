@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { build as esbuild } from 'esbuild'
 import { defineConfig, type Plugin } from 'vite'
 import basicSsl from '@vitejs/plugin-basic-ssl'
+import { offlineArtwork } from './offline-artwork.js'
 import { girnelAssets } from './girnel-assets.js'
 import { shortLinkPage } from './short-link-page.js'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -136,7 +137,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [{ name: 'validate-account-network-default', configResolved(config) { accountNetworkDefault(config.env.VITE_ACCOUNT_NETWORK_DEFAULT) } }, admin2ProductCandidate(), girnelAssets(), pinnedWasmPreview(),
+  plugins: [{ name: 'validate-account-network-default', configResolved(config) { accountNetworkDefault(config.env.VITE_ACCOUNT_NETWORK_DEFAULT) } }, admin2ProductCandidate(), girnelAssets(), pinnedWasmPreview(), ...(desktop ? [] : [offlineArtwork()]),
     audioWorklet(), whatsNew(),
     shortLinkPage(desktop),
     // getUserMedia and getDisplayMedia both require a secure context. A
@@ -149,10 +150,10 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         globPatterns: ['**/*.{js,wasm,css,html}', 'camera-vision/*.{tflite,md}', 'camera-vision/LICENSE', 'girnel/assets/*.svg', 'assets/600-*.webp'],
-        globIgnores: ['camera-vision/runtime/**', 'camera-vision/vision_wasm_*', 'camera-runtime-sw.js', '**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
+        globIgnores: ['camera-vision/runtime/**', 'camera-vision/vision_wasm_*', 'camera-runtime-sw.js', 'artwork-pack-sw.js', '**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
         // Plain public scripts arrive with the worker rather than entering
         // the precache. Original-artwork migration runs before activation.
-        importScripts: ['notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js', 'camera-runtime-sw.js'],
+        importScripts: ['notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js', 'camera-runtime-sw.js', 'artwork-pack-sw.js'],
         runtimeCaching: [{
           urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/j\/camera-vision\/runtime\/[0-9a-f]{64}\/vision_wasm_(?:nosimd_)?internal\.(?:wasm|js)$/.test(url.pathname) && !url.search,
           handler: 'CacheFirst',
@@ -167,7 +168,7 @@ export default defineConfig({
       // not only after a production build - otherwise the manifest link in
       // index.html 404s in dev and the browser logs a spurious parse error.
       devOptions: { enabled: true, type: 'module' },
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'chat-art/*.webp', 'emoji/*.webp'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'KithMoot',
         short_name: 'KithMoot',

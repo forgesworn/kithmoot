@@ -1,9 +1,11 @@
 {
-  "id": "2026-11-30-node-call-recovery",
+  "id": "2026-11-30-offline-rooms",
   "date": "30 November 2026",
-  "title": "Resume calls when your node returns",
+  "title": "Open a saved conversation offline",
   "changes": [
-    "When your room node comes back online, web and desktop resume a pending call repair as soon as they confirm access again."
+    "Read recent saved messages and return to your reading place while a remembered room reconnects.",
+    "Draft text and replies stay with their conversation on this device. Search older saved messages from the room’s search.",
+    "The web app prepares chat for offline use first. Download the full sticker and emoji pack in Settings → Display."
   ],
-  "desktopVersion": "0.1.199"
+  "desktopVersion": "0.1.200"
 }

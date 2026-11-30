@@ -1,4 +1,5 @@
 import type { ChatAttachment, ChatMessage } from '../../src/chat.js'
+import type { SavedDrafts } from './saved-drafts.js'
 import type { ChatArtwork } from '../../src/artwork.js'
 
 /** One line in the staged-files tray after an upload did not go through. */
@@ -35,7 +36,7 @@ export interface ConversationDraft {
   panelOpen: boolean
   status: string
   job?: AbortController
-  replyTo?: ChatMessage
+  replyTo?: Pick<ChatMessage, 'id' | 'participant' | 'text' | 'reply' | 'thread' | 'name' | 'attachments' | 'artwork'>
   editing?: ChatMessage
   /** Lowercased displayed name -> participant, for every name the `@`
    *  picker has inserted into this draft since it was last discarded. Lets
@@ -52,19 +53,41 @@ export function draftSubmissionSnapshot(text: string, draft: ConversationDraft):
 }
 
 export function draftHasWork(draft: ConversationDraft): boolean {
-  return Boolean(draft.text || draft.event || draft.key || draft.attachments.length || draft.artwork.length || draft.pendingFiles?.length || draft.job)
+  return Boolean(draft.text || draft.replyTo || draft.event || draft.key || draft.attachments.length || draft.artwork.length || draft.pendingFiles?.length || draft.job)
 }
 
-/** Drafts belong to one conversation in this room visit. They never enter
- * storage or relays. Async file work retains the originating draft object. */
+/** Files and editing state stay in the originating visit. Text and reply targets
+ * can use the saved membership’s device-bound store. */
 export class ConversationDrafts {
   readonly #drafts = new Map<string | undefined, ConversationDraft>()
+
+  constructor(private storage?: SavedDrafts) {}
+
+  enableStorage(open: () => SavedDrafts): void {
+    if (this.storage) return
+    this.storage = open()
+    for (const draft of this.#drafts.values()) {
+      const current = draftHasWork(draft) ? { ...draft } : undefined
+      this.storage.restore(draft)
+      if (current) { Object.assign(draft, current); this.save(draft) }
+    }
+  }
+
+  disableStorage(): void { this.storage = undefined }
+  save(draft: ConversationDraft): void { this.storage?.save(draft) }
+  textSaved(draft: ConversationDraft): boolean { return this.storage?.saved(draft) === true }
+
+  volatile(): boolean {
+    return this.pending().some(draft => !this.textSaved(draft) || !!(draft.event || draft.key || draft.attachments.length ||
+      draft.artwork.length || draft.pendingFiles?.length || draft.job))
+  }
 
   get(channel: string | undefined): ConversationDraft {
     let draft = this.#drafts.get(channel)
     if (!draft) {
       draft = { channel, text: '', selectionStart: 0, selectionEnd: 0, selectionDirection: 'none',
         attachments: [], artwork: [], event: '', key: '', panelOpen: false, status: '' }
+      this.storage?.restore(draft)
       this.#drafts.set(channel, draft)
     }
     return draft

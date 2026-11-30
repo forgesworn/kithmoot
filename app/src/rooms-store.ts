@@ -76,6 +76,9 @@ export interface KnownRoom {
    *  joined as one account and is now signed in as another is asked first.
    *  Local to the device, never sent in a bookmark and never shown. */
   joinedAs?: string
+  /** Last confirmed connection and main conversation viewport, local to the joined identity. */
+  connectedAt?: number
+  readingPlace?: { id: string; offset: number }
 }
 
 /** What a visit to a room says about it. */
@@ -124,6 +127,9 @@ function readRoom(store: DeviceStore, roomId: string): KnownRoom | undefined {
     if (typeof parsed.startsAt === 'number' && Number.isFinite(parsed.startsAt)) room.startsAt = parsed.startsAt
     if (typeof parsed.joinedAt === 'number' && Number.isFinite(parsed.joinedAt)) room.joinedAt = parsed.joinedAt
     if (typeof parsed.joinedAs === 'string' && ROOM_ID.test(parsed.joinedAs)) room.joinedAs = parsed.joinedAs
+    if (Number.isSafeInteger(parsed.connectedAt) && parsed.connectedAt! > 0) room.connectedAt = parsed.connectedAt
+    const place = parsed.readingPlace
+    if (place && typeof place.id === 'string' && place.id.length <= 128 && Number.isFinite(place.offset)) room.readingPlace = { id: place.id, offset: place.offset }
     // Sanitised on the way out of storage as well as on the way in, because
     // a stored value is only as trustworthy as whatever wrote it.
     const name = sanitiseDisplayName(parsed.name)
@@ -202,6 +208,8 @@ export function rememberRoom(store: DeviceStore, visit: RoomVisit): KnownRoom {
   // Having joined belongs to the room on this device, not to one visit.
   if (existing?.joinedAt !== undefined) room.joinedAt = existing.joinedAt
   if (existing?.joinedAs !== undefined) room.joinedAs = existing.joinedAs
+  if (existing?.connectedAt) room.connectedAt = existing.connectedAt
+  if (existing?.readingPlace) room.readingPlace = existing.readingPlace
   writeRoom(store, room)
   return room
 }
@@ -211,8 +219,18 @@ export function rememberRoom(store: DeviceStore, visit: RoomVisit): KnownRoom {
 export function markRoomJoined(store: DeviceStore, roomId: string, at: number, as: string): boolean {
   const room = knownRoom(store, roomId)
   if (!room || !Number.isFinite(at) || !ROOM_ID.test(as)) return false
-  writeRoom(store, { ...room, joinedAt: at, joinedAs: as })
+  if (room.joinedAs !== as) delete room.readingPlace
+  writeRoom(store, { ...room, joinedAt: at, joinedAs: as, connectedAt: at })
   return true
+}
+
+export function saveReadingPlace(store: DeviceStore, roomId: string, as: string, place?: KnownRoom['readingPlace']): void {
+  const room = knownRoom(store, roomId)
+  if (!room?.keep || room.joinedAs !== as || room.endedAt !== undefined) return
+  if (room.readingPlace?.id === place?.id && room.readingPlace?.offset === place?.offset) return
+  if (place) room.readingPlace = place
+  else delete room.readingPlace
+  writeRoom(store, room)
 }
 
 /** The room was left on purpose: its link is an invitation again, and opens
@@ -220,7 +238,7 @@ export function markRoomJoined(store: DeviceStore, roomId: string, at: number, a
 export function clearRoomJoined(store: DeviceStore, roomId: string): boolean {
   const room = knownRoom(store, roomId)
   if (!room || (room.joinedAt === undefined && room.joinedAs === undefined)) return false
-  const { joinedAt: _at, joinedAs: _as, ...rest } = room
+  const { joinedAt: _at, joinedAs: _as, connectedAt: _connected, readingPlace: _place, ...rest } = room
   writeRoom(store, rest)
   return true
 }
@@ -288,6 +306,7 @@ export function setKeepRoom(store: DeviceStore, roomId: string, keep: boolean): 
   const room = knownRoom(store, roomId)
   if (!room) return false
   const { keep: _was, ...rest } = room
+  if (!keep) delete rest.readingPlace
   const persistent = !!parseNodeRoomLink(room.link, Math.floor(room.openedAt)) || parseRoomLink(room.link).invitation?.persistent === true
   writeRoom(store, keep ? { ...rest, keep: true } : persistent ? { ...rest, keep: false } : rest)
   if (!keep) forgetKeptFor(store, room.link)

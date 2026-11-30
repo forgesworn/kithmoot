@@ -8,7 +8,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { localIdentity } from '../src/identity.js'
 import { RoomAgent } from '../src/agent.js'
 import { CULT_REGISTRY } from '../app/src/nostr-packs.js'
-import { TEST_RELAY_WS, openProfileSettings, closeProfileSettings } from './browser.js'
+import { TEST_RELAY_WS, openSettings, openProfileSettings, closeProfileSettings } from './browser.js'
 import { openRoomUrl } from './relays.js'
 import { nostrTestDevice, signInNostrTestDevice } from './nostr-device.js'
 import { FAMILIAR_ART } from '../src/familiar-emoji.js'
@@ -21,10 +21,16 @@ import { ORIGINAL_ART } from '../app/src/original-art-data.js'
 async function staticAppServer() {
   const root = resolve('app/dist')
   const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.wasm': 'application/wasm' }
+  let available = true
+  let artworkAllowance = Infinity
   const server = createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       const relative = url.pathname.startsWith('/j/') ? url.pathname.slice(3) : ''
+      if (!available || (/^(chat-art|emoji)\/.*\.webp$/.test(relative) && artworkAllowance-- <= 0)) {
+        response.writeHead(503).end()
+        return
+      }
       const file = resolve(root, relative || 'index.html')
       if (!file.startsWith(root + '/')) { response.writeHead(404).end(); return }
       const body = await readFile(file)
@@ -38,6 +44,8 @@ async function staticAppServer() {
   let closed = false
   return {
     base: `http://127.0.0.1:${address.port}/j/`,
+    setAvailable(value: boolean) { available = value },
+    allowArtwork(count: number) { artworkAllowance = count },
     close: async () => {
       if (closed) return
       closed = true
@@ -402,7 +410,7 @@ test('600 artwork selects responsive candidates in a high-DPR context', async ({
   } finally { await writer.leave(); await context.close() }
 })
 
-test('a fresh service worker decodes every public artwork derivative offline', async ({ browser }) => {
+test('chat becomes available offline before the optional artwork pack downloads', async ({ browser }) => {
   test.setTimeout(300_000)
   const app = await staticAppServer()
   const context = await browser.newContext({ serviceWorkers: 'allow' })
@@ -421,6 +429,31 @@ test('a fresh service worker decodes every public artwork derivative offline', a
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
     await expect(page.locator('#home')).toBeVisible()
     await page.waitForLoadState('networkidle')
+    const initial = await page.evaluate(async () => {
+      const names = await caches.keys()
+      const urls = (await Promise.all(names.filter(n => n.startsWith('workbox-precache-')).map(async n =>
+        (await (await caches.open(n)).keys()).map(k => k.url)))).flat()
+      return urls.filter(url => /\/(chat-art|emoji)\/.*\.webp/.test(url))
+    })
+    expect(initial).toEqual([])
+    app.allowArtwork(4)
+    await openSettings(page, 'Display')
+    await page.locator('#saveOfflineArtwork').click()
+    await expect(page.locator('#offlineArtworkStatus')).toContainText('download paused')
+    const savedCount = () => page.evaluate(async () => (await (await caches.open('kithmoot-display-artwork-v1')).keys()).length)
+    expect(await savedCount()).toBe(4)
+    app.setAvailable(false)
+    expect((await fetch(app.base)).status).toBe(503)
+    await page.reload()
+    await expect(page.locator('#home')).toBeVisible()
+    expect(await savedCount()).toBe(4)
+    app.setAvailable(true)
+    // Only the remaining files can be downloaded. Fetching any saved file a
+    // second time would exhaust this allowance before the pack completes.
+    app.allowArtwork(195 - 4)
+    await openSettings(page, 'Display')
+    await page.locator('#saveOfflineArtwork').click()
+    await expect(page.locator('#offlineArtworkStatus')).toContainText('complete artwork pack is saved', { timeout: 120_000 })
     // WebKit's offline emulation rejects even literal worker responses:
     // https://github.com/microsoft/playwright/issues/42775
     // Stopping the origin proves the real outage path in every browser.
@@ -437,15 +470,13 @@ test('a fresh service worker decodes every public artwork derivative offline', a
     expect(checks).toHaveLength(195)
     const failures = await page.evaluate(async checks => {
       const failures: string[] = []
-      const names = (await caches.keys()).filter(name => name.startsWith('workbox-precache-'))
-      if (!names.length) return ['no Workbox precache found']
-      const cache = await caches.open(names[0]!)
+      const cache = await caches.open('kithmoot-display-artwork-v1')
       const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
       for (let start = 0; start < checks.length; start += 8) {
         await Promise.all(checks.slice(start, start + 8).map(async check => {
           try {
             const response = await cache.match(check.url, { ignoreSearch: true })
-            if (!response) throw new Error('not precached')
+            if (!response) throw new Error('missing from downloaded pack')
             if (!(response.headers.get('content-type') ?? '').includes('image/webp')) throw new Error(`MIME ${response.headers.get('content-type')}`)
             const bytes = await response.arrayBuffer()
             if (bytes.byteLength !== check.bytes) throw new Error(`bytes ${bytes.byteLength}, expected ${check.bytes}`)
