@@ -1,5 +1,14 @@
 import type { FrameSourceLike, Segmenter } from '../../src/video-effects.js'
 
+import pins from '../../scripts/camera-vision-runtime.json'
+
+function pinnedRuntime(url: string, base: URL): string {
+  const filename = new URL(url).pathname.split('/').pop()!
+  const digest = Object.entries(pins.files).find(([name]) => name === filename)?.[1]
+  if (!digest) throw new Error('Unknown camera runtime')
+  return new URL(`runtime/${digest}/${filename}`, base).href
+}
+
 interface Mask {
   width: number
   height: number
@@ -44,6 +53,8 @@ export async function createBundledSegmenter(): Promise<Segmenter> {
   const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision')
   const base = new URL(`${import.meta.env.BASE_URL}camera-vision/`, location.origin)
   const fileset = await FilesetResolver.forVisionTasks(base.href)
+  fileset.wasmLoaderPath = pinnedRuntime(fileset.wasmLoaderPath, base)
+  fileset.wasmBinaryPath = pinnedRuntime(fileset.wasmBinaryPath, base)
   const segmenter = await ImageSegmenter.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: new URL('selfie_segmenter.tflite', base).href, delegate: 'CPU' },
     runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true,

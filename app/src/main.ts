@@ -2593,7 +2593,7 @@ async function stopReadPositions(roomId: string): Promise<void> {
 function refreshAccountRooms(): void {
   for (const roomId of [...roomWatches.keys()]) stopWatching(roomId)
   if (roomsListShown) showRoomsList()
-  else if (window.kithmootDesktop) for (const room of knownRooms(roomStore())) watchKnownRoom(room)
+  else if (window.kithmootDesktop) queueListWatches(knownRooms(roomStore()))
 }
 
 /** What a room bookmark carries of a group this account has joined: the room
@@ -2711,7 +2711,7 @@ function startRoomBookmarks(account: SignetSession): void {
       if (roomsListShown || window.kithmootDesktop) {
         const rooms = knownRooms(roomStore()), ids = new Set(rooms.map(room => room.roomId))
         for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
-        for (const room of rooms) watchKnownRoom(room)
+        queueListWatches(rooms)
         if (rooms.length && roomsTimer === undefined) roomsTimer = setInterval(renderRooms, 5000)
         renderRooms()
       }
@@ -17110,7 +17110,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // A room first watched before we joined had no device/seal keys.
       // Rebuild its watch now so it follows rekeys after we switch away.
       stopWatching(s.roomId)
-      for (const room of knownRooms(roomStore())) watchKnownRoom(room)
+      queueListWatches(knownRooms(roomStore()))
     }
     const joinedRoomId = currentRoomId() ?? s.roomId
     const roomLabelNow = () => currentRoomLabel()
@@ -17591,7 +17591,38 @@ function watchKnownRoom(room: KnownRoom): void {
   followReadPositions(roomId, roomKey, room.endsAt)
 }
 
+// Let the local list paint before reconnecting its rooms. Re-read each room
+// when its turn comes: an account switch or a forgotten room cancels that work.
+let listWatchTimer: ReturnType<typeof setTimeout> | undefined
+const pendingListWatches = new Set<string>()
+function queueListWatches(rooms: KnownRoom[]): void {
+  clearTimeout(listWatchTimer)
+  pendingListWatches.clear()
+  const store = roomStore(), generation = identityGeneration
+  if (!accountNetwork.nostr) return
+  for (const room of rooms) {
+    if (!roomWatches.has(room.roomId) && room.roomId !== currentRoomId() && !roomIsEnded(room)) pendingListWatches.add(room.roomId)
+  }
+  const connect = (): void => {
+    if (store !== roomStore() || generation !== identityGeneration || !accountNetwork.nostr) {
+      pendingListWatches.clear()
+      return
+    }
+    const until = performance.now() + 6
+    for (const id of pendingListWatches) {
+      pendingListWatches.delete(id)
+      const room = knownRoom(store, id) ?? sharedProjects.sharedRooms().find(shared => shared.roomId === id)
+      if (room) watchKnownRoom(room)
+      if (performance.now() >= until) break
+    }
+    if (pendingListWatches.size) listWatchTimer = setTimeout(connect, 0)
+  }
+  if (pendingListWatches.size) listWatchTimer = setTimeout(connect, 0)
+}
+window.addEventListener('pagehide', () => { clearTimeout(listWatchTimer); pendingListWatches.clear() })
+
 function stopWatching(roomId: string): void {
+  pendingListWatches.delete(roomId)
   const watched = roomWatches.get(roomId)
   if (!watched) return
   roomWatches.delete(roomId)
@@ -17607,11 +17638,9 @@ function startListWatches(): void {
   const rooms = navigationRooms()
   const ids = new Set(rooms.map(room => room.roomId))
   for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
-  for (const room of rooms) {
-    // The room on screen has a session of its own.
-    if (room.roomId === currentRoomId()) stopWatching(room.roomId)
-    else watchKnownRoom(room)
-  }
+  const current = currentRoomId()
+  if (current) stopWatching(current)
+  queueListWatches(rooms)
   // Presence lapses by the clock, not by an event, so the list is redrawn
   // on a timer as well as on every change.
   if (rooms.length && roomsTimer === undefined) roomsTimer = setInterval(renderRooms, 5000)

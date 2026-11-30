@@ -93,6 +93,11 @@ export function localAsset(value, root) {
   const path = resolve(root, name)
   return path.startsWith(resolve(root) + sep) ? path : null
 }
+export function bundledCacheControl(value) {
+  const url = new URL(value)
+  return url.origin === ORIGIN && !url.search && /^\/j\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css|woff2?|webp|png|svg)$/.test(url.pathname)
+    ? 'public, max-age=31536000, immutable' : 'no-store'
+}
 export const allowedPermissions = new Set(['media', 'display-capture', 'notifications', 'fullscreen', 'clipboard-sanitized-write', 'speaker-selection'])
 
 /** Only the bundled board and attachment surfaces permit framing by the workspace. */

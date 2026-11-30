@@ -2635,6 +2635,12 @@ accommodates each 11 MiB WASM variant; it adds about 22 MiB of runtime files to 
 fresh install. Apache-2.0 licence and provenance ship beside the model. No model
 CDN or hosted inference is configured.
 
+From 30 November 2026 the PWA still precaches the model but loads only the
+runtime its browser selects when camera effects are first used. Those files
+have content-addressed paths and stay available offline after use. An upgrade
+copies installed runtime files from the previous precache for offline use.
+Desktop continues to bundle both runtimes.
+
 CPU inference uses IMAGE mode, so repeated timestamps and camera changes cannot
 carry model state between frames. The returned foreground buffer is copied before
 releasing its SDK result. Existing compositor rules still cover a missing,
