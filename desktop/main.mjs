@@ -23,7 +23,7 @@ import { restoreBounds, readWindowState } from './window-state.mjs'
 import { dirname, extname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DesktopNotices } from './notifications.mjs'
-import { HOME, ORIGIN, CSP, appContentPolicy, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
+import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
 import { SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
 import platformFeatures from './platform-features.cjs'
 
@@ -278,12 +278,14 @@ async function createWindow() {
       if (file === undefined) return net.fetch(request, { bypassCustomProtocolHandlers: true })
       if (file === null || !['GET', 'HEAD'].includes(request.method)) return new Response('Not found', { status: 404 })
       try {
-        const body = await readFile(file)
-        return new Response(request.method === 'HEAD' ? null : body, { headers: {
+        let body = null
+        if (request.method === 'HEAD') await access(file)
+        else body = await readFile(file)
+        return new Response(body, { headers: {
           'Content-Type': viewer?.type ?? mime[extname(file)] ?? 'application/octet-stream',
           'Content-Security-Policy': testProfile ? appContentPolicy(request.url).replace("connect-src 'self'", "connect-src ws://127.0.0.1:* 'self'") : appContentPolicy(request.url),
           'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'no-store',
+          'Cache-Control': viewer ? 'no-store' : bundledCacheControl(request.url),
         } })
       } catch { return new Response('Not found', { status: 404 }) }
     })

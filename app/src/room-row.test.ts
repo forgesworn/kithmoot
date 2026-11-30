@@ -114,3 +114,11 @@ describe('mutedUntilText', () => {
     expect(mutedUntilText(mute, now)).toBe(text)
   })
 })
+
+it('reads each room history once when sorting a saved list', () => {
+  const rooms = Array.from({ length: 100 }, (_, i) => ({ roomId: String(i), at: (i * 31) % 100 }))
+  const inspected: string[] = []
+  const sorted = sortByActivity(rooms, room => { inspected.push(room.roomId); return room.at })
+  expect(inspected).toEqual(rooms.map(room => room.roomId))
+  expect(sorted.map(room => room.at)).toEqual(Array.from({ length: 100 }, (_, i) => 99 - i))
+})

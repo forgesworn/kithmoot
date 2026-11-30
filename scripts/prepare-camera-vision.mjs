@@ -1,4 +1,4 @@
-import { readFileSync, copyFileSync } from 'node:fs'
+import { readFileSync, copyFileSync, mkdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -16,5 +16,9 @@ if (sha(readFileSync(resolve(output, 'selfie_segmenter.tflite'))) !== manifest.m
 for (const [name, digest] of Object.entries(manifest.files)) {
   if (sha(readFileSync(resolve(dependency, 'wasm', name))) !== digest) throw Error(`Unreviewed camera runtime: ${name}`)
 }
-for (const name of Object.keys(manifest.files)) copyFileSync(resolve(dependency, 'wasm', name), resolve(output, name))
+for (const [name, digest] of Object.entries(manifest.files)) {
+  const directory = resolve(output, 'runtime', digest)
+  mkdirSync(directory, { recursive: true })
+  copyFileSync(resolve(dependency, 'wasm', name), resolve(directory, name))
+}
 console.log(`Prepared reviewed local camera runtime ${manifest.version}`)

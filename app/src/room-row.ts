@@ -24,7 +24,9 @@ export function activityAt(_room: { openedAt?: number }, messages: readonly Acti
 
 /** Newest activity first, like Signal and WhatsApp - not alphabetical. */
 export function sortByActivity<T extends { roomId: string }>(rooms: readonly T[], activityOf: (room: T) => number): T[] {
-  return [...rooms].sort((a, b) => activityOf(b) - activityOf(a) || a.roomId.localeCompare(b.roomId))
+  return rooms.map(room => ({ room, at: activityOf(room) }))
+    .sort((a, b) => b.at - a.at || a.room.roomId.localeCompare(b.room.roomId))
+    .map(entry => entry.room)
 }
 
 /** en-GB time for a row's second line: today's clock time, `Yesterday`,

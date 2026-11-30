@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PASSWORD_WORD_LIST } from '../meeting-code-words.mjs'
-import { HOME, ORIGIN, CSP, ATTACHMENT_FRAME_CSP, appContentPolicy, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from '../policy.mjs'
+import { HOME, ORIGIN, CSP, ATTACHMENT_FRAME_CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from '../policy.mjs'
 test('only the bundled top-level page may navigate inside the app', () => {
   assert.equal(isAppUrl(HOME + '#invite'), true)
   for (const url of ['file:///etc/passwd', 'javascript:alert(1)', ORIGIN + '/evil', 'https://kithmoot.forgesworn.dev.evil/j/', 'https://user@kithmoot.forgesworn.dev/j/']) assert.equal(isAppUrl(url), false)
@@ -17,6 +17,14 @@ test('asset requests cannot escape bundle or install service workers', () => {
   assert.equal(localAsset(HOME + 'whats-new.json', '/app/web'), '/app/web/whats-new.json')
   assert.equal(localAsset(HOME + 'assets/main.js?update=123', '/app/web'), '/app/web/assets/main.js')
 })
+test('only fingerprinted bundled assets may persist across launches', () => {
+  assert.match(bundledCacheControl(HOME + 'assets/main-BwsiM4_a.js'), /immutable/)
+  for (const path of ['', 'assets/main.js', 'assets/main-BwsiM4_a.js?update=1', 'whats-new.json', 'attachment-frame.html', 'camera-vision/selfie_segmenter.tflite']) {
+    assert.equal(bundledCacheControl(HOME + path), 'no-store')
+  }
+  assert.equal(bundledCacheControl('https://example.org/j/assets/main-BwsiM4_a.js'), 'no-store')
+})
+
 test('external schemes and ambient sensitive permissions are denied', () => {
   for (const url of ['javascript:alert(1)', 'file:///tmp/a', 'smb://server', 'https://user:pass@example.org']) assert.equal(isExternalUrl(url), false)
   assert.equal(isExternalUrl('https://example.org'), true)

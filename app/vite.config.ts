@@ -149,11 +149,15 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         globPatterns: ['**/*.{js,wasm,css,html}', 'camera-vision/*.{tflite,md}', 'camera-vision/LICENSE', 'girnel/assets/*.svg', 'assets/600-*.webp'],
-        globIgnores: ['**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
+        globIgnores: ['camera-vision/runtime/**', 'camera-vision/vision_wasm_*', 'camera-runtime-sw.js', '**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
         // Plain public scripts arrive with the worker rather than entering
         // the precache. Original-artwork migration runs before activation.
-        importScripts: ['notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
+        importScripts: ['notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js', 'camera-runtime-sw.js'],
         runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/j\/camera-vision\/runtime\/[0-9a-f]{64}\/vision_wasm_(?:nosimd_)?internal\.(?:wasm|js)$/.test(url.pathname) && !url.search,
+          handler: 'CacheFirst',
+          options: { cacheName: 'kithmoot-camera-runtime-v1', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 8 } },
+        }, {
           urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/j\/(?:chat-art|emoji)\/[^/]+\.(?:png|gif)$/.test(url.pathname),
           handler: 'StaleWhileRevalidate',
           options: { cacheName: 'kithmoot-original-artwork-v1' },
