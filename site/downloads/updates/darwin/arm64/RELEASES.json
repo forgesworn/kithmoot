@@ -6,11 +6,11 @@
       "updateTo": {
         "version": "0.1.200",
         "name": "0.1.200",
-        "pub_date": "2026-11-30T10:25:46Z",
+        "pub_date": "2026-11-30T12:01:09Z",
         "notes": "Read recent saved messages and return to your reading place while a remembered room reconnects. Draft text and replies stay with their conversation on this device. Search older saved messages from the room’s search. The web app prepares chat for offline use first. Download the full sticker and emoji pack in Settings → Display.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.200/KithMoot-0.1.200-mac-arm64.zip",
-        "sha256": "c617c4c43203cf3fce4d1e59382478688c452076307249a213b3c7b9339f5d02",
-        "size": 200504329
+        "sha256": "540a146baca480de51336b3bb80c5f4a155bd8335c38ed2b590a6a1f9fc87dc5",
+        "size": 200504577
       }
     }
   ]
