@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openNewRoomForm, nameCreator } from '../../test/browser.js'
-import { timeSavedRoom } from '../../test/offline-room-timing.js'
 import { stopIsolatedApp } from './isolated-app.mjs'
 import { HOME } from '../policy.mjs'
 
@@ -24,15 +23,12 @@ test('Electron quits and reopens its bundled conversation with the network unava
     app = await launch()
     await app.context().routeWebSocket(url => url.href !== relay + '/', socket => socket.close())
     const page = await app.firstWindow()
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.showInactive())
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.show())
     page.setDefaultTimeout(15_000)
-    console.info('Electron fixture opened', page.url())
     await page.addInitScript(relay => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: [{ url: relay, read: true, write: true }] })), relay)
     await page.goto(HOME, { waitUntil: 'domcontentloaded' })
-    console.info('Bundled desktop loaded')
     await openNewRoomForm(page)
     await page.locator('#roomName').fill('Train chat')
-    console.info('Room creation form ready')
     await nameCreator(page, 'Desktop reader')
     await page.locator('#create').click()
     await expect(page.locator('#roomArea')).toBeVisible()
@@ -43,15 +39,15 @@ test('Electron quits and reopens its bundled conversation with the network unava
     const launchStarted = Date.now()
     app = await launch(true)
     const again = await app.firstWindow()
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.showInactive())
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.show())
     again.setDefaultTimeout(15_000)
-    console.info('Electron restarted offline')
     await expect(again.getByRole('button', { name: 'Open Train chat', exact: true })).toBeVisible()
-    const timing = timeSavedRoom(again, launchStarted, 'Open Train chat')
+    const tapped = Date.now()
     await again.getByRole('button', { name: 'Open Train chat', exact: true }).click()
     await expect(again.locator('#savedChatStatus')).toContainText('Last connected')
     await expect(again.locator('#chatLog')).toContainText('This exchange is on my desktop')
-    console.info('Bundled Electron offline', await timing)
+    const at = Date.now()
+    console.info('Bundled Electron offline', { launchToMessageMs: at - launchStarted, tapToMessageMs: at - tapped })
     expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(profile)
     await app.evaluate(async ({ session }) => { await session.fromPartition('persist:kithmoot-desktop-v1').setProxy({ mode: 'direct' }) })
     await expect(again.locator('#savedChatStatus')).toBeHidden({ timeout: 45_000 })

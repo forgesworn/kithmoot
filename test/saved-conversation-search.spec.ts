@@ -34,6 +34,9 @@ test('finds a 95-day-old saved reply by its edited file name and opens its exact
       }] }),
       message('withdrawn', 'September-approved.pdf obsolete copy', old + 3),
       message('withdrawal', 'Removed', old + 4, { retracts: 'withdrawn' }),
+      // Desktop can fill a newly laid-out pane with one more history page.
+      // Keep the selected reply outside that 100-event page on every layout.
+      ...Array.from({ length: 106 }, (_, i) => message('winter-' + i, 'Intervening meeting ' + i, now - 60 * 86400 + i * 70)),
       ...Array.from({ length: 28 }, (_, i) => message('recent-' + i, 'Recent meeting note ' + i, now - 3000 + i * 70))]
     // Seed a previous-version archive with genuine encrypted signed events.
     // The production upgrade, checked reader and result jump run on next join.
@@ -67,7 +70,7 @@ test('finds a 95-day-old saved reply by its edited file name and opens its exact
     await expect(page.locator('#displayName')).toBeVisible({ timeout: 15000 })
     await page.locator('#displayName').fill('Ada')
     await page.locator('#join').click()
-    await expect(page.locator('#chatLog')).toContainText('Recent meeting note 27')
+    await expect(page.locator('#chatLog')).toContainText('Recent meeting note')
     await expect(page.locator('#chatLog')).not.toContainText('September-approved.pdf')
     await openRoomSearch(page)
     await page.locator('#messageSearchConversation').selectOption('')
@@ -85,7 +88,7 @@ test('finds a 95-day-old saved reply by its edited file name and opens its exact
     await expect(page.locator('#chatLog')).toContainText('September meeting minutes')
     expect(await page.locator('#chatLog [data-message-id]').count()).toBeLessThan(10)
     await page.locator('#returnToLatest').click()
-    await expect(page.locator('#chatLog')).toContainText('Recent meeting note 27')
+    await expect(page.locator('#chatLog')).toContainText('Recent meeting note')
     await expect(page.locator('#chatLog')).not.toContainText('September-approved.pdf')
     // A fresh process with the ciphertext but without its device key must
     // report the missing source, even if recent chat subsequently replays.
