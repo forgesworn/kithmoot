@@ -1,10 +1,9 @@
 {
-  "id": "2026-11-30-startup",
+  "id": "2026-11-30-node-call-recovery",
   "date": "30 November 2026",
-  "title": "Quicker startup",
+  "title": "Resume calls when your node returns",
   "changes": [
-    "The web app saves the home screen for offline use without downloading both camera runtimes. It saves the one your browser uses when you first turn on camera effects.",
-    "Web and desktop show saved chats while their live connections reopen in small groups. Desktop can also reuse bundled scripts and styles."
+    "When your room node comes back online, web and desktop resume a pending call repair as soon as they confirm access again."
   ],
-  "desktopVersion": "0.1.198"
+  "desktopVersion": "0.1.199"
 }
