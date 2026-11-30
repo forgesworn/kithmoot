@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.194",
-  "versionCode": 217,
+  "versionName": "0.6.195",
+  "versionCode": 218,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72582684,
-  "apkSha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201",
+  "apkBytes": 72607260,
+  "apkSha256": "b79fa678b1fcca4eb7b9811388c106bc43338f6185aa23175e301992d74daa9a",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.194-production.apk",
+  "downloadFilename": "kithmoot-0.6.195-production.apk",
   "releaseNotes": [
-    "Unread counts load faster when you have many saved rooms.",
-    "Opening a room link skips an extra read of the encrypted room list."
+    "Reopen saved conversations offline and recover your draft replies.",
+    "Search earlier saved messages and return to their conversation.",
+    "Opening the app defers the second chat session until you need it beside a call."
   ]
 }
