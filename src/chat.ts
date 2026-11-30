@@ -34,7 +34,7 @@ import { sanitiseDisplayName } from './display-name.js'
 import { evaluateAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import type { RelayTransport } from './relay-pool.js'
-import { olderThan, type ArchiveCursor, type ArchiveMeta, type EventArchive } from './archive.js'
+import { compareArchived, olderThan, type ArchiveCursor, type ArchiveMeta, type EventArchive } from './archive.js'
 import { isQuietPolicy } from './quiet.js'
 import { laneOfRelayUrl, laneOfRelays, type Lane } from './lane.js'
 import type { AgentOwnership, DeviceCredential, KindredProof, RoomPolicy } from './types.js'
@@ -906,6 +906,18 @@ export interface ChatLogOptions {
 }
 
 /** What a `ChatLog` asks of whoever reads its delivery receipts. */
+export interface SavedChatMessage {
+  message: ChatMessage
+  stream: string
+  expiresAt?: number
+}
+
+export interface SavedChatCursor { stream: string; before?: ArchiveCursor }
+/** An explicitly selected room history source. It receives only a stream
+ * and an inclusive wire cursor; search text stays on the reader's device. */
+export type SavedNodeReader = (stream: string, until: number | undefined, limit: number) => Promise<{ events: Event[]; complete: boolean }>
+export interface SavedChatPage { items: SavedChatMessage[]; next?: SavedChatCursor; unreadable: number }
+
 export interface DeliveryReceiptHooks {
   /** The oldest `created_at` worth asking relays for, unix seconds: the
    *  oldest of this person's messages not yet delivered to everyone known,
@@ -1310,6 +1322,88 @@ export class ChatLog {
     if (!await this.#ingestAll(events, () => this.#epoch === epoch)) this.#notify()
   }
 
+  /** A search page is verified like inbound chat but never enters the live
+   * window, advances read state, sends receipts, or publishes quiet events. */
+  async readSavedPage(cursor?: SavedChatCursor, limit = 64, node?: SavedNodeReader): Promise<SavedChatPage> {
+    const archive = this.#opts.archive, epoch = this.#epoch
+    if ((!archive && !node) || this.#closed) throw Error('Saved history is unavailable for this conversation.')
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) throw Error('Use a saved history page size from 1 to 128.')
+    const streams = [this.#stream, ...[...this.#past].sort((a, b) => b[1].leftAt - a[1].leftAt).map(([d]) => d)]
+    const index = cursor ? streams.indexOf(cursor.stream) : 0
+    if (index < 0) throw Error('This device no longer has access to that part of the conversation.')
+    const stream = streams[index]!
+    let events: Event[]
+    if (node) {
+      if (isQuietPolicy(this.#opts.policy)) throw Error('Quiet room history is only available on this device.')
+      const before = cursor?.before
+      // NIP-01's until includes its entire boundary second. Overlap by a
+      // page and filter the previous boundary. A saturated second cannot be
+      // crossed safely with a portable wire cursor.
+      const requested = before ? limit * 2 + 1 : limit + 1
+      const reply = await node(stream, before?.at, requested)
+      if (!reply.complete || reply.events.length > requested) throw Error('The room node did not finish this history page.')
+      if (reply.events.some(e => e.kind !== KINDS.CHAT || e.tags.find(t => t[0] === 'd')?.[1] !== stream ||
+          !Number.isSafeInteger(e.created_at) || e.created_at < 0 || (before && e.created_at > before.at)))
+        throw Error('The room node returned an invalid history page.')
+      events = [...new Map(reply.events.map(e => [e.id, e])).values()].sort(compareArchived)
+        .filter(e => !before || olderThan(e, before)).slice(0, limit)
+      if (before && reply.events.length === requested && events.length < limit)
+        throw Error('The room node has more messages at the same second than it can page reliably.')
+    } else events = await archive!.read({ kind: KINDS.CHAT, d: stream, before: cursor?.before, limit, checked: true })
+    const items: SavedChatMessage[] = []
+    let unreadable = 0
+    for (let i = 0; i < events.length; i++) {
+      if (i && i % ARCHIVE_DECODE_CHUNK === 0) await new Promise(resolve => setTimeout(resolve, 0))
+      if (this.#closed || epoch !== this.#epoch) throw Error(CONVERSATION_MOVED)
+      const event = events[i]!
+      const item = this.#decodeRetained(event)
+      if (item && item.stream === stream && this.canShowSaved(item)) items.push(item)
+      else unreadable++
+    }
+    if (this.#closed || epoch !== this.#epoch) throw Error(CONVERSATION_MOVED)
+    const last = events.at(-1)
+    const next = events.length >= limit && last ? { stream, before: { at: last.created_at, id: last.id } }
+      : streams[index + 1] ? { stream: streams[index + 1]! } : undefined
+    return { items, next, unreadable }
+  }
+
+  canShowSaved(item: SavedChatMessage): boolean {
+    const past = this.#past.get(item.stream)
+    let end: number | undefined
+    try { end = typeof this.#opts.expiresAt === 'function' ? this.#opts.expiresAt() : this.#opts.expiresAt }
+    catch { return false }
+    return !this.#closed && (end === undefined || end > this.#now())
+      && (item.expiresAt === undefined || item.expiresAt > this.#now())
+      && (item.stream === this.stream || !!past && past.leftAt >= this.#now() - CHAT_RETENTION_SECONDS && !this.#removed(item.message.participant))
+      && !this.#blocked(item.message.participant) && (!item.message.speaker || !this.#blocked(item.message.speaker))
+  }
+
+  #decodeRetained(event: Event): SavedChatMessage | undefined {
+    const d = event.tags.find((t) => t[0] === 'd')?.[1]?.toLowerCase()
+    const past = d === undefined || d === this.#stream ? undefined : this.#past.get(d)
+    if (!d || (d !== this.#stream && !past)) return undefined
+    const epoch = past ? past.root : this.#epoch
+    const msg = decodeChatEvent(event, {
+      roomId: this.#opts.roomId,
+      roomKey: this.#opts.roomKey,
+      now: this.#now(),
+      policy: this.#opts.policy,
+      channel: this.#opts.channel,
+      ...(epoch ? { epoch } : {}),
+    })
+    if (!msg) return undefined
+    // A part of a change to the room's board is not conversation. It reaches
+    // a chat log only in a channel named like the board's stream, which a
+    // room could open before src/channel-names.ts refused it; the board
+    // reads that stream itself (src/room-board-log.ts).
+    if (msg.board !== undefined) return undefined
+    if (this.#opts.files === 'off') delete msg.attachments
+    if (this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker)) || (past && this.#removed(msg.participant))) return undefined
+    const expiry = event.tags.find(t => t[0] === 'expiration')?.[1]
+    const item = { message: msg, stream: d, ...(expiry === undefined ? {} : { expiresAt: Number(expiry) }) }
+    return item
+  }
+
   /** Whether the archive may hold messages older than the log shows. */
   get hasOlder(): boolean {
     return !this.#archiveDone && this.#cursor !== undefined
@@ -1648,25 +1742,9 @@ export class ChatLog {
     }
     // Which epoch it rides in, by its stream: the current one, or one this
     // log has left and still reads.
-    const d = event.tags.find((t) => t[0] === 'd')?.[1]?.toLowerCase()
-    const past = d === undefined || d === this.#stream ? undefined : this.#past.get(d)
-    const epoch = past ? past.root : this.#epoch
-    const msg = decodeChatEvent(event, {
-      roomId: this.#opts.roomId,
-      roomKey: this.#opts.roomKey,
-      now: this.#now(),
-      policy: this.#opts.policy,
-      channel: this.#opts.channel,
-      ...(epoch ? { epoch } : {}),
-    })
-    if (!msg || this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker))) return false
-    // A part of a change to the room's board is not conversation. It reaches
-    // a chat log only in a channel named like the board's stream, which a
-    // room could open before src/channel-names.ts refused it; the board
-    // reads that stream itself (src/room-board-log.ts).
-    if (msg.board !== undefined) return false
-    if (this.#opts.files === 'off') delete msg.attachments
-    if (past && this.#removed(msg.participant)) return false
+    const item = this.#decodeRetained(event)
+    if (!item) return false
+    const { message: msg, stream: d } = item
     // An archived event has no relay to name, and the lane it once took is
     // not recorded, so it claims none until a relay's copy arrives.
     msg.lane = fromArchive ? undefined : this.#laneOf(via)

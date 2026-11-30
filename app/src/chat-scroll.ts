@@ -17,6 +17,9 @@ export class ChatScroll {
   #places = new Map<string, ReadingPlace>()
   #boundary: string | undefined
   #enterLatest = false
+  #entryPlace?: ReadingPlace
+  #save?: (place?: { id: string; offset: number }) => void
+  #saveTimer?: ReturnType<typeof setTimeout>
   /** Set while the reader has been taken to a message further up (a quote
    *  followed): the latest button stays until they scroll or press it. */
   #jumped = false
@@ -36,6 +39,7 @@ export class ChatScroll {
       // Scrollbars and accessibility tools can move the reader without a
       // pointer event. A scroll in an unchanged layout abandons follow mode;
       // WebKit's automatic anchoring during a resize does not.
+      if (this.#save && !this.#saveTimer) this.#saveTimer = setTimeout(() => { this.#saveTimer = undefined; this.save() }, 200)
       const painted = this.#painted
       if (painted && log.scrollTop !== painted.top && log.clientHeight === painted.height && log.scrollHeight === painted.total) this.#painted = undefined
     })
@@ -97,6 +101,9 @@ export class ChatScroll {
 
   /** Freeze before tearing down a room; hidden or empty logs cannot replace it. */
   suspend(): void {
+    this.save()
+    this.#save = undefined
+    clearTimeout(this.#saveTimer); this.#saveTimer = undefined
     this.remember()
     this.#paused = true
     this.#channel = undefined
@@ -107,7 +114,25 @@ export class ChatScroll {
   }
 
   /** Resume only after the joined room is visible and can be measured. */
-  resume(scope: string): void { this.#scope = scope; this.#paused = false; this.#enterLatest = true }
+  resume(scope: string, place?: { id: string; offset: number }, save?: (place?: { id: string; offset: number }) => void): void {
+    this.#scope = scope
+    this.#paused = false
+    this.#enterLatest = true
+    this.#entryPlace = place && { ...place, top: 0, follow: false }
+    this.#save = save
+  }
+
+  save(): void {
+    if (!this.#save || this.#paused || this.#channel !== JSON.stringify([this.#scope, '']) || !this.#log.clientHeight) return
+    const place = this.#pending ?? this.#readingPlace()
+    if (place.id) this.#save(place.follow ? undefined : { id: place.id, offset: place.offset })
+  }
+
+  /** The local anchor can arrive in an older archive page. */
+  get waitingForMessage(): string | undefined {
+    const id = this.#pending?.id
+    return id && !this.#ids.has(id) ? id : undefined
+  }
 
   get restoring(): boolean { return this.#paused || this.#pending !== undefined }
 
@@ -193,10 +218,10 @@ export class ChatScroll {
     const focusKey = active?.dataset.focusKey
     // Entering a room starts at its latest messages. Switching conversations
     // within that room still preserves an intentional reading position.
-    let saved = entering ? undefined : changed ? this.#places.get(channel) : this.#pending ?? this.#readingPlace()
+    let saved = entering ? (channel === JSON.stringify([this.#scope, '']) ? this.#entryPlace : undefined) : changed ? this.#places.get(channel) : this.#pending ?? this.#readingPlace()
     // An open receipt is being read even when its message was at the bottom.
     if (keepReading && saved) saved = { ...saved, follow: false }
-    if (changed) {
+    if (changed || entering) {
       this.#boundary = undefined
       this.#pending = saved?.id && !saved.follow ? saved : undefined
     }

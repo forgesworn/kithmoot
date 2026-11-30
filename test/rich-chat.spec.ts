@@ -8,7 +8,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { localIdentity } from '../src/identity.js'
 import { RoomAgent } from '../src/agent.js'
 import { CULT_REGISTRY } from '../app/src/nostr-packs.js'
-import { TEST_RELAY_WS, openProfileSettings, closeProfileSettings } from './browser.js'
+import { TEST_RELAY_WS, openSettings, openProfileSettings, closeProfileSettings } from './browser.js'
 import { openRoomUrl } from './relays.js'
 import { nostrTestDevice, signInNostrTestDevice } from './nostr-device.js'
 import { FAMILIAR_ART } from '../src/familiar-emoji.js'
@@ -402,7 +402,7 @@ test('600 artwork selects responsive candidates in a high-DPR context', async ({
   } finally { await writer.leave(); await context.close() }
 })
 
-test('a fresh service worker decodes every public artwork derivative offline', async ({ browser }) => {
+test('chat becomes available offline before the optional artwork pack downloads', async ({ browser }) => {
   test.setTimeout(300_000)
   const app = await staticAppServer()
   const context = await browser.newContext({ serviceWorkers: 'allow' })
@@ -421,6 +421,16 @@ test('a fresh service worker decodes every public artwork derivative offline', a
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated')
     await expect(page.locator('#home')).toBeVisible()
     await page.waitForLoadState('networkidle')
+    const initial = await page.evaluate(async () => {
+      const names = await caches.keys()
+      const urls = (await Promise.all(names.filter(n => n.startsWith('workbox-precache-')).map(async n =>
+        (await (await caches.open(n)).keys()).map(k => k.url)))).flat()
+      return urls.filter(url => /\/(chat-art|emoji)\/.*\.webp/.test(url))
+    })
+    expect(initial).toEqual([])
+    await openSettings(page, 'Display')
+    await page.locator('#saveOfflineArtwork').click()
+    await expect(page.locator('#offlineArtworkStatus')).toContainText('complete artwork pack is saved', { timeout: 120_000 })
     // WebKit's offline emulation rejects even literal worker responses:
     // https://github.com/microsoft/playwright/issues/42775
     // Stopping the origin proves the real outage path in every browser.
@@ -437,15 +447,13 @@ test('a fresh service worker decodes every public artwork derivative offline', a
     expect(checks).toHaveLength(195)
     const failures = await page.evaluate(async checks => {
       const failures: string[] = []
-      const names = (await caches.keys()).filter(name => name.startsWith('workbox-precache-'))
-      if (!names.length) return ['no Workbox precache found']
-      const cache = await caches.open(names[0]!)
+      const cache = await caches.open('kithmoot-display-artwork-v1')
       const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
       for (let start = 0; start < checks.length; start += 8) {
         await Promise.all(checks.slice(start, start + 8).map(async check => {
           try {
             const response = await cache.match(check.url, { ignoreSearch: true })
-            if (!response) throw new Error('not precached')
+            if (!response) throw new Error('missing from downloaded pack')
             if (!(response.headers.get('content-type') ?? '').includes('image/webp')) throw new Error(`MIME ${response.headers.get('content-type')}`)
             const bytes = await response.arrayBuffer()
             if (bytes.byteLength !== check.bytes) throw new Error(`bytes ${bytes.byteLength}, expected ${check.bytes}`)

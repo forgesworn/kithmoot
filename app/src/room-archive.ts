@@ -28,7 +28,9 @@ import { archiveTag, compareArchived, olderThan, reseedCandidates, MAX_RESEED_EV
 import { verifyEventUncached } from '../../src/verify.js'
 import type { RelayConfig } from '../../src/relay-pool.js'
 
-const DATABASE_VERSION = 1
+import { BrowserArchivePages } from './room-archive-pages.js'
+
+const DATABASE_VERSION = 2
 const RECORD_VERSION = 1
 const EVENT_AAD = 'kithmoot.room-archive.event.v1:'
 const NONCE_BYTES = 12
@@ -56,6 +58,7 @@ export interface ArchiveKeys {
 }
 
 export interface RoomArchiveStorage {
+  pages?: BrowserArchivePages
   keys(): Promise<ArchiveKeys | undefined>
   /** Store `candidate` unless keys already exist, and return whichever
    *  pair is stored: two tabs opening a fresh archive agree on one. */
@@ -135,7 +138,22 @@ export class RoomArchive implements EventArchive {
     this.#released.delete(name)
     if (this.#pending.get(name)) await new Promise<void>(resolve => this.#drained.set(name, [...(this.#drained.get(name) ?? []), resolve]))
     let stored: Map<string, Sealed> = new Map()
-    try { stored = await this.#load(query.kind, d) } catch (error) { this.#storageFailed(error) }
+    try {
+      if (this.storage.pages) {
+        const stream = await this.#streamHandle(query.kind, d), { seal } = await this.#deviceKeys()
+        const dir = await this.storage.pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream)
+        const records = await this.storage.pages.read(dir, stream, seal, query, id => this.#eventHandle(id))
+        for (const record of records) {
+          const kept = await this.#unseal(record, stream, seal)
+          if (kept && kept.event.kind === query.kind && archiveTag(kept.event) === d) stored.set(kept.event.id, kept)
+          else if (query.checked) throw Error('Some saved messages could not be opened.')
+        }
+      } else stored = await this.#load(query.kind, d)
+    } catch (error) {
+      if (query.checked) throw error
+      this.#storageFailed(error)
+    }
+    if (query.checked && this.#warned) throw Error('This device could not save or read part of its encrypted history.')
     if (this.#forgetting.has(name)) return []
     const events = new Map(stored)
     const session = this.#session.get(name)
@@ -207,6 +225,7 @@ export class RoomArchive implements EventArchive {
       // No keys yet means nothing was ever kept: never mint a pair to forget nothing.
       if (!await this.storage.keys()) return
       const stream = await this.#streamHandle(query.kind, query.d.toLowerCase())
+      if (this.storage.pages) return await this.storage.pages.forget(stream)
       const records = await this.storage.stream(stream)
       if (records.length) await this.storage.put([], records.map(record => record.key))
     } finally {
@@ -262,6 +281,25 @@ export class RoomArchive implements EventArchive {
       const added: [Map<string, Sealed>, string][] = []
       const touched = new Set<Map<string, Sealed>>()
       try {
+        if (this.storage.pages) {
+          const groups = new Map<string, Sealed[]>()
+          for (const kept of batch) {
+            const name = streamName(kept.event.kind, archiveTag(kept.event)!)
+            const group = groups.get(name) ?? []
+            group.push(kept)
+            groups.set(name, group)
+          }
+          for (const group of groups.values()) {
+            const { kind } = group[0]!.event, d = archiveTag(group[0]!.event)!
+            const stream = await this.#streamHandle(kind, d), { seal } = await this.#deviceKeys()
+            const incoming = await Promise.all(group.map(async kept => ({
+              entry: [kept.event.created_at, kept.event.id, kept.quiet === true] as [number, string, boolean],
+              record: await this.#seal(kept, d),
+            })))
+            await this.storage.pages.update(stream, seal, incoming, record => this.#indexRecord(record, stream, seal, kind, d), id => this.#eventHandle(id), this.#perStream)
+          }
+          continue
+        }
         const records: ArchivedRecord[] = []
         for (const kept of batch) {
           const { event } = kept
@@ -355,6 +393,15 @@ export class RoomArchive implements EventArchive {
     return { key: await this.#hash(`event\n${kept.event.id}`), stream, version: RECORD_VERSION, nonce: nonce.slice().buffer, ciphertext }
   }
 
+  async #indexRecord(record: ArchivedRecord, stream: string, seal: CryptoKey, kind: number, d: string): Promise<[number, string, boolean] | undefined> {
+    const kept = await this.#unseal(record, stream, seal)
+    if (kept && kept.event.kind === kind && archiveTag(kept.event) === d && record.key === await this.#eventHandle(kept.event.id))
+      return [kept.event.created_at, kept.event.id, kept.quiet === true]
+    return undefined
+  }
+
+  #eventHandle(id: string): Promise<string> { return this.#hash(`event\n${id}`) }
+
   #streamHandle(kind: number, d: string): Promise<string> { return this.#hash(`stream\n${kind}\n${d}`) }
 
   async #hash(value: string): Promise<string> {
@@ -367,6 +414,7 @@ export class RoomArchive implements EventArchive {
     this.#keys ??= (async () => {
       const existing = await this.storage.keys()
       if (existing) return existing
+      if (this.storage.pages && await this.storage.pages.hasSavedRecords()) throw Error('The device key for saved history is unavailable.')
       const seal = await this.crypt.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
       const name = await this.crypt.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
       return this.storage.adoptKeys({ seal, name })
@@ -398,6 +446,7 @@ function copyEvent(event: Event): Event {
  *  CryptoKeys and stay non-extractable; records carry only keyed hashes
  *  outside their ciphertext. */
 export class BrowserRoomArchiveStorage implements RoomArchiveStorage {
+  readonly pages = new BrowserArchivePages(() => this.#database())
   #db: Promise<IDBDatabase> | undefined
   constructor(private readonly dbName = ROOM_ARCHIVE_DATABASE, private readonly factory: IDBFactory = globalThis.indexedDB) {
     if (!factory) throw new Error('This browser does not provide storage for a room archive.')
@@ -432,7 +481,10 @@ export class BrowserRoomArchiveStorage implements RoomArchiveStorage {
       open.onupgradeneeded = () => {
         const db = open.result
         if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys')
-        if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'key' }).createIndex('stream', 'stream')
+        const events = db.objectStoreNames.contains('events') ? open.transaction!.objectStore('events') : db.createObjectStore('events', { keyPath: 'key' })
+        if (!events.indexNames.contains('stream')) events.createIndex('stream', 'stream')
+        if (!events.indexNames.contains('streamKey')) events.createIndex('streamKey', ['stream', 'key'])
+        if (!db.objectStoreNames.contains('pages')) db.createObjectStore('pages', { keyPath: 'key' }).createIndex('stream', 'stream')
       }
       open.onsuccess = () => {
         // Another tab deleting the archive (forgetting this browser) must

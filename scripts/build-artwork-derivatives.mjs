@@ -495,7 +495,7 @@ function checkBuilt() {
       deployedPath = findHashedAsset(files, builtRoot, sourceName, 'webp', entry.output)
     }
     deployedDerivativeBytes += entry.output.bytes
-    requiredPrecache.add(deployedPath)
+    if (!entry.output.path.startsWith('app/public/')) requiredPrecache.add(deployedPath)
   }
   let original600Bytes = 0
   for (const name of THUMBNAIL_SOURCES) {
@@ -523,6 +523,8 @@ function checkBuilt() {
     assert(!/^(?:chat-art|emoji)\/[^/]+\.(?:png|gif)$/.test(path), `Original artwork is incorrectly in the fresh precache: ${path}`)
     assert(path !== 'original-artwork-sw.js', 'The migration script must be imported, not precached.')
   }
+  assert(sw.includes('artwork-pack-sw.js'), 'The optional artwork worker must be imported.')
+  assert(!manifest.some(path => /^(?:chat-art|emoji)\/.+\.webp$/.test(path)), 'Optional artwork must not delay offline readiness.')
   for (const path of requiredPrecache) assert(manifest.includes(path), `Required derivative is not precached: ${path}`)
   let precacheBytes = 0, artworkPrecacheBytes = 0
   for (const path of manifest) {
@@ -532,7 +534,7 @@ function checkBuilt() {
     precacheBytes += bytes
     if (requiredPrecache.has(path)) artworkPrecacheBytes += bytes
   }
-  assert(artworkPrecacheBytes === deployedDerivativeBytes, 'Precache artwork bytes do not include every derivative exactly once.')
+  assert(artworkPrecacheBytes === [...requiredPrecache].reduce((total, path) => total + statSync(builtByPath.get(path)).size, 0), 'Precache artwork byte total differs from its required thumbnails.')
   console.log(`Fresh precache: ${precacheBytes} bytes (${(precacheBytes / 1048576).toFixed(3)} MiB) across ${manifest.length} entries; artwork derivatives: ${artworkPrecacheBytes} bytes (${(artworkPrecacheBytes / 1048576).toFixed(3)} MiB).`)
 }
 

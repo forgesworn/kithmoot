@@ -1,3 +1,4 @@
+import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
 import { directChatName } from './direct-chat-name.js'
@@ -103,6 +104,7 @@ import { composerModels, modelCompletions, prepareModelMessage, type ComposerMod
 import { createReactionIndex, REACTION_EMOJIS, toggleReaction, reactionText } from '../../src/reactions.js'
 import { planChatRender, type ChatRenderSnapshot } from './chat-render-plan.js'
 import './style.css'
+import { installArtworkDownload } from './offline-artwork-download.js'
 import { installUpdates } from './updates.js'
 import { Outbox } from './outbox.js'
 import { PendingSends, StorageStuckError, NODE_MOVE_WAITING, PENDING_SEND_PREFIX, renewOptions, type PendingSend, type RenewSend } from './pending-sends.js'
@@ -179,7 +181,7 @@ import { generateEpochSecret } from '../../src/epoch.js'
 import { CallRecorder, recordingFileName, recordingMimeType } from './call-recorder.js'
 import { INVITATION_OWNER_PREFIX, forgetRoomAccess, loadInvitationOwner as readInvitationOwner, storeInvitationOwner as writeInvitationOwner } from './invitation-store.js'
 import { storeTabAdmission } from './admission-store.js'
-import { autoJoinable, clearRoomJoined, destructDue, endLapsedConferences, forgetRoom, knownRoom, knownRooms, markDestruct, markEnded, markRead, markRoomJoined, rememberRoom, roomLabel, setKeepRoom, type KnownRoom } from './rooms-store.js'
+import { autoJoinable, clearRoomJoined, destructDue, endLapsedConferences, forgetRoom, knownRoom, knownRooms, markDestruct, markEnded, markRead, markRoomJoined, saveReadingPlace, rememberRoom, roomLabel, setKeepRoom, type KnownRoom } from './rooms-store.js'
 import { showDestructEffect } from './destruct-effect.js'
 import { DESTRUCT_PROMISE, FINAL_SECONDS, WILL_NOT_BE_SENT, addTombstone, countdown, countdownClock, fuseRemaining, countdownStage, dismissTombstone, finalBannerText, headsUpText, stageAnnouncement, tombstoneText, tombstones, type CountdownStage } from './self-destruct.js'
 import { scrubStore } from './storage-scrub.js'
@@ -191,6 +193,11 @@ import { arrangeRooms, loadPins, setPinned } from './room-pins.js'
 import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
+import { archiveOnlyTransport, renderSavedMessages } from './saved-chat-reader.js'
+import { ChatLog } from '../../src/chat.js'
+import { evaluateAccess } from '../../src/access.js'
+import { verifyDeviceCredential } from '../../src/credential.js'
+import { peekRekeyEvent } from '../../src/epoch.js'
 import { BrowserRoomArchiveStorage, RoomArchive, deleteRoomArchive, reseedRelays, type ReseedTarget } from './room-archive.js'
 import { PresenceAnnouncements } from './presence-announcements.js'
 import { readAgentRequestStatuses, type RequestAgent } from './agent-request-status.js'
@@ -702,7 +709,7 @@ const roomArchive = (() => {
   try { return new RoomArchive(new BrowserRoomArchiveStorage(), globalThis.crypto, { onStorageFailure: archiveStorageUnavailable }) }
   catch { archiveStorageUnavailable(); return undefined }
 })()
-const conversationSearch = new ConversationSearch(document, selectChannel)
+const conversationSearch = new ConversationSearch(document, selectChannel, repaintSearchContext)
 /** Tells the desktop window's application menu what the room on screen allows.
  *  Does nothing in a browser; the desktop block near `joinCodeSheet` sets it. */
 let publishDesktopMenu: () => void = () => {}
@@ -821,11 +828,13 @@ async function openChatArtReaction(anchor: HTMLElement, react: (emoji: string) =
 
 window.addEventListener('pagehide', () => { shareViewer.close(); floatingSharePreview.close(); desktopShareArea.stop(); browserShare.stop(); shareMarksOverlay.close() })
 let drafts = new ConversationDrafts()
-// Only this tab holds draft text and file keys. Switching rooms retains the
-// originating collection; closing the tab still discards it.
+// Each retained membership owns its text drafts. File keys stay in the originating tab.
 const roomDrafts = new Map<string, ConversationDrafts>()
 const roomReadSets = new Map<string, Map<string, Set<string>>>()
 let switchingRoom = false
+let savedReader: { log: ChatLog; generation: number; room: KnownRoom; participant: string; expiry: ReturnType<typeof setTimeout> } | undefined
+let savedRetry: ReturnType<typeof setTimeout> | undefined
+
 let roomGeneration = 0
 let roomOperation = 0
 /** Open holds on the room-busy panel (`holdRoomBusy`). */
@@ -835,9 +844,26 @@ function draftRoomKey(): string {
   return `${nostrSession?.pubkey ?? 'visitor'}:${currentRoomId()}`
 }
 
-function selectRoomDrafts(): void {
-  const key = draftRoomKey()
+function joinedDraftScope(): DraftScope | undefined {
+  const roomId = currentRoomId()
+  if (!session || session.closed || !roomId || roomDestruct || roomEndsAt !== undefined ||
+      !(nodeRoom || roomInvitationCapability?.persistent)) return
+  const known = knownRoom(roomStore(), roomId)
+  if (!known?.keep || known.endedAt || known.destruct) return
+  const deviceKey = nodeRoom?.deviceSk ?? loadDeviceKeyFor(roomDeviceStore(), roomId)
+  if (deviceKey) return { roomId, account: nostrSession?.pubkey ?? (expectedAccount && session.participant === expectedAccount ? expectedAccount : 'visitor'), deviceKey }
+}
+
+function selectRoomDrafts(scope = joinedDraftScope()): void {
+  const key = scope ? scope.account + ':' + scope.roomId : draftRoomKey()
   drafts = roomDrafts.get(key) ?? new ConversationDrafts()
+  if (scope) drafts.enableStorage(() => new SavedDrafts(deviceStore, scope, () => {
+    const own = scope.account === 'visitor' ? undefined : knownRoom(accountRoomStore(deviceStore, scope.account), scope.roomId)
+    const record = own ?? knownRoom(deviceStore, scope.roomId)
+    if (!record || !record.keep || roomIsEnded(record) || record.destruct || record.endsAt !== undefined) return false
+    return scope.account === 'visitor' || record.joinedAs === scope.account
+  }))
+  else drafts.disableStorage()
   roomDrafts.set(key, drafts)
   conversationRead = roomReadSets.get(key) ?? new Map()
   roomReadSets.set(key, conversationRead)
@@ -855,7 +881,7 @@ function closeAllDrafts(): void {
 
 function switchingBlocked(): boolean {
   // A message waiting for a group's storage can wait for days: it does not hold a person in the room. Leaving asks first (`confirmLeavingWaitingMessage`).
-  return joining || roomOperation > 0 || startingDm || (assignmentPanel?.busy === true) || outbox.blocking || drafts.pending().some(draft => draft.job)
+  return (joining && !savedReader) || roomOperation > 0 || startingDm || (assignmentPanel?.busy === true) || outbox.blocking || drafts.pending().some(draft => draft.job)
 }
 
 /** Leaving a room with a message waiting for its group's storage loses the message and the files waiting with it: say so, and let the person stay. */
@@ -884,6 +910,7 @@ function approvedReload(): void {
   navigationApproved = true
   location.reload()
 }
+installArtworkDownload()
 installUpdates(() => {
   if (boardsPanel?.hasPendingEdits || roomBoardPanel?.hasPendingEdits) return 'Finish or save your open board edits before updating. Your boards stay here until then.'
   if (hasUnsentWork()) return 'Send or discard your unfinished messages, files and Shared Work drafts before updating. Your work stays here until then.'
@@ -914,7 +941,7 @@ installUpdates(() => {
 /** `includeWaiting` false leaves out messages waiting for a group's storage, which a person may leave behind after being asked. */
 function hasUnsentWork(includeWaiting = true): boolean {
   captureDraft()
-  return (includeWaiting ? outbox.pending : outbox.blocking) || (assignmentPanel?.busy === true) || (assignmentPanel?.hasDrafts === true) || drafts.pending().length > 0 || [...roomDrafts.values()].some(collection => collection.pending().length > 0)
+  return (includeWaiting ? outbox.pending : outbox.blocking) || (assignmentPanel?.busy === true) || (assignmentPanel?.hasDrafts === true) || drafts.volatile() || [...roomDrafts.values()].some(collection => collection.volatile())
 }
 
 // The relays a new device starts on: three third-party public relays, none run
@@ -2016,6 +2043,7 @@ async function adoptRestoredSession(account: SignetSession): Promise<boolean> {
 }
 
 function showConnectedAccount(account: SignetSession): void {
+  if (savedReader && savedReader.participant !== account.pubkey) dismissSavedRoom()
   nostrSession = account
   if (browserMlsPreview) captureBarkRendezvous(account.signer, account.pubkey)
   browserRoomRoutes.resume()
@@ -2217,7 +2245,7 @@ async function changePersona(prepare: () => Promise<PreparedPersona | undefined>
       const legacyKey = previous?.pubkey ?? expectedAccount
       const legacy = !personaSelection && !personaStorageError && legacyKey
         ? personaConnection(localStorage, legacyKey, shownAs(legacyKey).name ?? '', location.origin) : undefined
-      const hadRoom = !!session || !!dockedCall
+      const hadRoom = !!session || !!savedReader || !!dockedCall
       reopenDoor = !keepRoomArrival && !hadRoom && !$('identity').hidden && location.hash.length > 1
       if (hadRoom || reopenDoor) {
         switchingRoom = closingRoom = true
@@ -2318,7 +2346,7 @@ async function signInWithNostr(keepRoomArrival = false): Promise<void> {
   return withLegacyMessagesClosed(async () => {
     closeContextPanel()
     if (loginBusy) return
-    if (session || joining) throw new Error('Leave the room before changing your Nostr account.')
+    if (session || savedReader || joining) throw new Error('Leave the room before changing your Nostr account.')
     workspaceWork?.reset()
     loginBusy = true
     const generation=++identityGeneration,previousSession=nostrSession
@@ -2374,7 +2402,7 @@ async function signOutOfNostr(): Promise<void> {
   return withLegacyMessagesClosed(async () => {
     if (loginBusy) return
     if (boardsPanel?.hasPendingEdits) { setStatus('Save or finish the open board edits before signing out. Check your popped-out board windows too.'); return }
-    if (session || joining) throw new Error('Leave the room before signing out.')
+    if (session || savedReader || joining) throw new Error('Leave the room before signing out.')
     loginBusy = true
     try {
       if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
@@ -2383,7 +2411,7 @@ async function signOutOfNostr(): Promise<void> {
       browserRoomRoutes.pause()
       await browserLinkPanel.stop()
       closeContextPanel()
-      if (session || joining) throw new Error('Leave the room before signing out.')
+      if (session || savedReader || joining) throw new Error('Leave the room before signing out.')
       workspaceWork?.reset()
       await boardsPanel?.reset()
       await closeRoomBoardCatalogues()
@@ -2492,6 +2520,7 @@ async function forgetThisBrowserContents(): Promise<void> {
     })) return
 
     forgettingBrowser = true
+    if (savedReader) dismissSavedRoom()
     let forgotten: boolean
     try { forgotten = await privateFileVault.forget(async () => {
     await boardsPanel?.reset()
@@ -3209,8 +3238,11 @@ function setKeepRoomChoice(on: boolean): void {
     rememberCurrentRoom()
     setKeepRoom(roomStore(), roomId, on)
   }
-  if (on) refreshKeptAdmission()
-  else forgetKeptAdmission(roomDeviceStore(), deriveInvitationId(roomInvitationCapability))
+  if (on) { refreshKeptAdmission(); if (session) selectRoomDrafts() }
+  else {
+    forgetKeptAdmission(roomDeviceStore(), deriveInvitationId(roomInvitationCapability))
+    disableRoomDraftStorage(roomId, nostrSession?.pubkey ?? 'visitor')
+  }
   renderKeepChoice()
 }
 
@@ -13189,6 +13221,7 @@ const QUIET_MEANING = `Quiet room. Messages ride the gift-wrap stream as dead dr
 const QUIET_READ_ONLY = 'This device reads and cannot post: two devices per person can, the one holding the identity and the one it paired.'
 
 function renderChat(messages: ChatMessage[], allowAppend = false): void {
+  refreshComposerQuote(messages)
   // A message on screen no longer needs its pending row.
   if (pendingSends.pending) void pendingSends.arrived(messages.map(message => message.id)).catch(() => setStatus('The message arrived, but this browser could not save its outbox state.'))
   outbox.render()
@@ -13197,7 +13230,8 @@ function renderChat(messages: ChatMessage[], allowAppend = false): void {
   // structural work, so the one log has to know which conversation it is
   // showing. See `#chatLog.minutes` in style.css.
   $('chatLog').classList.toggle('minutes', currentChannel === MINUTES_CHANNEL)
-  renderLog('chatLog', undefined, messages, currentChannel === undefined ? systemLines : [], allowAppend)
+  const olderContext = conversationSearch.visibleContext(currentChannel, messages)
+  renderLog('chatLog', undefined, olderContext ?? messages, !olderContext && currentChannel === undefined ? systemLines : [], !olderContext && allowAppend)
   renderEmptyRoom()
   {
     const roster = session?.participants() ?? []
@@ -13227,11 +13261,12 @@ function renderChat(messages: ChatMessage[], allowAppend = false): void {
  * the reader's place while older messages arrive above it; see chat-scroll.ts.
  */
 function pageBackFromArchive(onlyToFill = false): void {
-  const log = currentChannel === undefined ? session?.chat : channelLogs.get(currentChannel)
+  if (conversationSearch.readingSaved) return
+  const log = savedReader?.log ?? (currentChannel === undefined ? session?.chat : channelLogs.get(currentChannel))
   if (!log?.hasOlder) return
   const el = $('chatLog')
   if ($('roomArea').hidden || el.clientHeight === 0) return
-  if (onlyToFill ? el.scrollHeight > el.clientHeight : el.scrollTop > 64) return
+  if (!chatScroll.waitingForMessage && (onlyToFill ? el.scrollHeight > el.clientHeight : el.scrollTop > 64)) return
   void log.loadOlder()
 }
 $('chatLog').addEventListener('scroll', () => pageBackFromArchive(), { passive: true })
@@ -13265,7 +13300,21 @@ function scheduleReseed(s: RoomSession, pool: ManagedRelayPool, quiet: boolean, 
 }
 
 function updateConversationSearch(): void {
-  conversationSearch.update(conversationTabs().map(([channel, label]) => ({ channel, label, messages: conversationMessages(channel) })), currentChannel, message => {
+  const owner = session
+  const runtime = owner && nodeRuntimes.get(owner)
+  const node = owner && runtime?.state.node.existing && runtime.allowed() && !isQuietPolicy(roomPolicy) && !owner.endsAt && !roomDestruct
+    ? async (stream: string, until: number | undefined, limit: number) => {
+      if (session !== owner || !runtime.allowed()) throw Error('Room node access is unavailable.')
+      const result = await runtime.pool.query(runtime.state.node.relay, [{ kinds: [KINDS.CHAT], '#d': [stream], ...(until === undefined ? {} : { until }), limit }], 8000, limit + 1)
+      if (session !== owner || !runtime.allowed()) throw Error('Room node access changed while searching.')
+      return result
+    } : undefined
+  const tabs: Array<[string | undefined, string]> = savedReader ? [[undefined, 'Chat']] : conversationTabs()
+  conversationSearch.update(tabs.map(([channel, label]) => {
+    let log: ChatLog | undefined
+    try { log = savedReader?.log ?? (channel === undefined ? session?.chat : channelLogs.get(channel)) } catch { /* Chat is still opening. */ }
+    return { channel, label, log, node, nodeAllowed: runtime?.allowed, messages: log?.messages() ?? [] }
+  }), currentChannel, message => {
     if (message.participant === meParticipant) return message.name ? `${message.name} (you)` : 'You'
     return shownAs(message.participant, message.name).name ?? message.participant.slice(0, 8)
   })
@@ -13286,6 +13335,13 @@ function updateConversationSearch(): void {
  * Reads the already-open log rather than `activeChat`, which would open a
  * subscription as a side effect of a repaint.
  */
+function repaintSearchContext(): void {
+  if (savedReader) {
+    const live = savedReader.log.messages()
+    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, savedReader.participant)
+  } else repaintActiveChat()
+}
+
 function repaintActiveChat(): void {
   const s = session
   if (!s) return
@@ -13309,6 +13365,7 @@ function repaintActiveChat(): void {
 /** The log currently shown by the composer. Named logs are followed when
  * the room announces them, so unread activity is visible before a click. */
 function activeChat(): NonNullable<typeof session>['chat'] | undefined {
+  if (savedReader) return savedReader.log
   const s = session
   if (!s) return undefined
   if (currentChannel === undefined) return s.chat
@@ -13413,6 +13470,7 @@ function restoreConversation(): void {
 }
 
 function selectChannel(name: string | undefined): void {
+  if (name !== currentChannel) conversationSearch.clearContext()
   attachmentViewer.close()
   nativeAttachmentViewer.close()
   messageActions.close(false)
@@ -13494,6 +13552,15 @@ function restoreDraft(): void {
   renderComposerContext()
 }
 
+function updateDraftHelp(): void {
+  const help = $('draftHelp')
+  const draft = drafts.get(currentChannel)
+  help.hidden = !draftHasWork(draft)
+  help.textContent = drafts.textSaved(draft)
+    ? 'Your text and reply are saved on this device. Staged files stay in this tab.'
+    : 'This draft stays in this tab. Leaving or reloading may discard it.'
+}
+
 function renderDraftBadges(): void {
   for (const tab of document.querySelectorAll<HTMLButtonElement>('#channelBar button[data-channel], #conversationNav button[data-channel]')) {
     const name = tab.dataset.channel || undefined
@@ -13509,6 +13576,7 @@ function renderDraftBadges(): void {
 function draftChanged(draft: ConversationDraft): void {
   sweepHeldEnvelopes()
   if (draft === drafts.get(currentChannel)) {
+    drafts.save(draft)
     renderStaged()
     $('attachStatus').textContent = draft.status
     renderComposer()
@@ -13675,7 +13743,7 @@ function nextUnreadConversation(): [string | undefined, string] | undefined {
 /** A message behind a closed call-chat panel or a dialog has not been read. */
 function canReadVisibleChat(): boolean {
   const log = $('chatLog')
-  return !chatScroll.restoring && !(window.kithmootDesktop && !document.hasFocus())
+  return !conversationSearch.readingSaved && !savedReader && !chatScroll.restoring && !(window.kithmootDesktop && !document.hasFocus())
     && !$('roomArea').hidden && document.visibilityState === 'visible'
     && log.getClientRects().length > 0 && log.clientHeight > 0
     && getComputedStyle(log).visibility === 'visible'
@@ -13695,6 +13763,7 @@ function markConversationRead(): boolean {
 
 /** Reading updates both the local badge and the position shared with other devices. */
 function readVisibleConversation(): void {
+  if (savedReader) return
   // A room can resize while admission is still establishing its chat log.
   if (joining) return
   const changed = markConversationRead()
@@ -13972,7 +14041,7 @@ function renderComposer(): void {
   const destination = fileDestination()
   const holding = (draft.pendingFiles ?? []).length > 0
   const blocked = holding && (heldFiles(draft).length < (draft.pendingFiles ?? []).length || (destination.kind !== 'default' && destination.kind !== 'server' && destination.kind !== 'group'))
-  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = readOnly || closed || Boolean(draft.job) || blocked
+  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = !!savedReader || readOnly || closed || Boolean(draft.job) || blocked
   if (readOnly) $('fileTray').hidden = true
   $('attachPanel').hidden = readOnly || !draft.panelOpen
   const waiting = draft.pendingFiles ?? []
@@ -13991,7 +14060,7 @@ function renderComposer(): void {
   if (fileStorageBooted) renderFileStorage()
   const discard = $('discardDraft') as HTMLButtonElement
   discard.hidden = !draftHasWork(draft)
-  $('draftHelp').hidden = drafts.pending().length === 0
+  updateDraftHelp()
   const note = $('readOnlyNote')
   note.hidden = !readOnly && !closed
   if (closed) {
@@ -16431,6 +16500,133 @@ function isUnreachableRelayFailure(error: unknown): boolean {
   return error instanceof Error && /no relay could be reached in time/.test(error.message)
 }
 
+function savedRoomStore(participant: string) {
+  return !nostrSession && expectedAccount === participant ? accountRoomStore(deviceStore, participant) : roomStore()
+}
+
+function resumeReadingPlace(participant: string): void {
+  const id = currentRoomId()
+  const store = savedRoomStore(participant)
+  const room = id && knownRoom(store, id)
+  if (room && room.keep && roomInvitationCapability?.persistent && room.joinedAs === participant) {
+    chatScroll.resume(draftRoomKey(), room.readingPlace, place => {
+      try { saveReadingPlace(store, room.roomId, participant, place) } catch { /* Optional local viewport. */ }
+    })
+  } else chatScroll.resume(draftRoomKey())
+}
+window.addEventListener('pagehide', () => chatScroll.save())
+document.addEventListener('visibilitychange', () => { if (document.hidden) chatScroll.save() })
+
+function closeSavedReader(): void {
+  const reader = savedReader
+  if (!reader) return
+  savedReader = undefined
+  conversationSearch.reset()
+  clearTimeout(savedRetry)
+  clearTimeout(reader.expiry)
+  chatScroll.suspend()
+  reader.log.close()
+  delete $('roomArea').dataset.savedReader
+  $('savedChatStatus').hidden = true
+  ;($('roomIdentity') as HTMLButtonElement).disabled = false
+  $('chatLog').replaceChildren()
+}
+
+function dismissSavedRoom(): void {
+  closeSavedReader()
+  $('roomArea').hidden = true
+  $('identity').hidden = false
+}
+
+window.addEventListener('storage', event => {
+  const reader = savedReader
+  if (!reader || event.storageArea !== localStorage) return
+  const room = joinedRoomHere()
+  if (!room?.keep || room.roomId !== reader.room.roomId || room.joinedAs !== reader.participant ||
+      loadKeptRoomEpoch(deviceStore, room.roomId)?.removed.includes(reader.participant) ||
+      hasRoomRotation(deviceStore, room.roomId)) dismissSavedRoom()
+})
+
+function savedConnectionStatus(): void {
+  if (!savedReader) return
+  const room = savedReader.room
+  const when = (value: number) => new Date(value * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  $('savedChatStatus').textContent = (navigator.onLine ? 'Offline copy · Reconnecting…' : 'Offline · Showing saved messages.') +
+    (room.connectedAt ? ' Last connected ' + when(room.connectedAt) + '.' : room.readAt ? ' Last read ' + when(room.readAt) + '.' : ' Last connection time unavailable.')
+}
+
+function reconnectSavedRoom(): void {
+  clearTimeout(savedRetry)
+  savedConnectionStatus()
+  if (savedReader && navigator.onLine && !joining && !session) void startSession()
+}
+window.addEventListener('online', reconnectSavedRoom)
+window.addEventListener('offline', savedConnectionStatus)
+
+/** A successful local opening never admits a member or signs a room event.
+ * Retained node, Bothy, rotated and temporary rooms use their own doors. */
+async function openRememberedRoom(): Promise<void> {
+  const generation = roomGeneration
+  const room = joinedRoomHere()
+  const invitation = roomInvitationCapability
+  const participant = joinIdentityNow()
+  if (!roomArchive || !room?.keep || !participant || !invitation?.persistent || invitation.ownerApprovedRoom ||
+      nodeRoom || roomUsesBothy || isQuietPolicy(roomPolicy) || roomIsEnded(room) || !accountNetwork.nostr) return startSession()
+  await readBothyRoute(roomSecret)
+  if (generation !== roomGeneration || joinIdentityNow() !== participant) return
+  if (roomUsesBothy) return startSession()
+  const now = nowSeconds()
+  const store = roomDeviceStore()
+  const key = loadDeviceKeyFor(store, room.roomId)
+  const pass = loadCredential() ?? loadOwnCredentialFor(store, room.roomId, now)
+  const grant = pass && verifyDeviceCredential(pass, { roomId: room.roomId, now })
+  const epoch = loadRoomEpoch(room.roomId)
+  const kept = loadKeptRoomEpoch(deviceStore, room.roomId)
+  if (!key || !pass || !grant?.ok || grant.device !== getPublicKey(key) || grant.participant !== participant ||
+      kept?.removed.includes(participant) || (roomPolicy && !evaluateAccess(roomPolicy, participant, undefined, now, room.roomId).admitted)) return startSession()
+  const authority = invitationAuthority(invitation)
+  const rekeys = await roomArchive.read({ kind: KINDS.ROOM_REKEY, d: room.roomId, limit: 1000 })
+  if (generation !== roomGeneration || joinIdentityNow() !== participant) return
+  const admission = loadKeptAdmission(store, deriveInvitationId(invitation), nowSeconds())
+  const heldSecret = loadInvitationOwner(invitation)?.roomSecret ?? (admission && 'persistent' in admission ? admission.secret : undefined)
+  if (!heldSecret || deriveRoom(heldSecret).roomId !== room.roomId || !joinedRoomHere()?.keep || !$('archiveStorageNotice').hidden ||
+      rekeys.some(event => (peekRekeyEvent(event, { roomId: room.roomId, authority }) ?? 0) > (epoch?.epoch ?? 0))) return startSession()
+  const log = new ChatLog({ transport: archiveOnlyTransport, archive: roomArchive, roomId: room.roomId, roomKey: deriveRoom(roomSecret).roomKey,
+    policy: roomPolicy, epoch, pastEpochs: kept && kept.epoch.epoch === epoch?.epoch ? pastRootsOf(kept) : [], isBlocked: contactIsBlocked,
+    isRemoved: who => !!kept?.removed.includes(who) })
+  const expires = Math.min(room.endsAt ?? Infinity, Number(pass.tags.find(t => t[0] === 'expiration')?.[1]))
+  const expiry = setTimeout(() => {
+    if (savedReader?.log !== log) return
+    dismissSavedRoom()
+    setStatus('The saved room’s access has expired. Reconnect to open it again.')
+  }, Math.min(2_147_483_647, Math.max(0, expires * 1000 - Date.now())))
+  savedReader = { log, generation, room, participant, expiry }
+  $('identity').hidden = true
+  $('roomArea').hidden = false
+  $('roomArea').inert = false
+  $('roomArea').dataset.savedReader = 'true'
+  $('roomTitle').textContent = knownRoomLabel(room)
+  $('savedChatStatus').hidden = false
+  ;($('roomIdentity') as HTMLButtonElement).disabled = true
+  $('chatForm').hidden = false
+  savedConnectionStatus()
+  selectRoomDrafts({ roomId: room.roomId, account: (nostrSession?.pubkey ?? expectedAccount) === participant ? participant : 'visitor', deviceKey: key })
+  resumeReadingPlace(participant)
+  const paint = () => {
+    if (savedReader?.log !== log) return
+    const restore = chatScroll.before('')
+    updateConversationSearch()
+    const live = log.messages()
+    refreshComposerQuote(live)
+    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, participant)
+    restore()
+    if ((!log.messages().length || chatScroll.waitingForMessage) && log.hasOlder) void log.loadOlder()
+  }
+  log.onChange(paint)
+  paint()
+  reconnectSavedRoom()
+}
+
 async function startSession(asVisitor = false, retry?: { deadline: number, signerRetried?: boolean }): Promise<void> {
   const generation = roomGeneration
   // Rooms this device made (it holds their root inviter key) share its call
@@ -16915,13 +17111,6 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     sessionRelayOnly.set(s, relayOnly)
     sessionRelayBlocked.set(s, relayBlocked)
     meParticipant = s.participant
-    // This device is in the room as this identity: a link to the room opens
-    // it from now on, for the same identity only. Local, never bookmarked.
-    if (generation === roomGeneration) {
-      const joined = currentRoomId()
-      if (joined) { try { markRoomJoined(roomStore(), joined, nowSeconds(), s.participant) } catch { /* Storage may be unavailable; the door is the fallback. */ } }
-    }
-
     s.onChange((views) => {
       const isDocked = dockedCall?.session === s
       if (session !== s && !isDocked) return
@@ -17076,6 +17265,14 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     void spryRooms.get(s)?.publish().catch(() => {})
 
     if (session !== s) return
+    if (savedReader) { captureDraft(); closeSavedReader() }
+    // This device is in the room as this identity: a link to the room opens
+    // it from now on, for the same identity only. Local, never bookmarked.
+    if (generation === roomGeneration) {
+      const joined = currentRoomId()
+      if (joined) { try { markRoomJoined(roomStore(), joined, nowSeconds(), s.participant) } catch { /* Storage may be unavailable; the door is the fallback. */ } }
+    }
+
     if (rotation?.ownerSk) { readyRotationHosts.add(s); serveCurrentInvitation() }
     // Another tab of this browser, same account, may already be on this
     // room's call under the identical device key - see call-tab-lock.ts.
@@ -17236,13 +17433,14 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     render(s.participants(), meParticipant)
     // History may have arrived while the join screen still hid the log.
     // Restore this room's reading place only once it can be measured.
-    chatScroll.resume(draftRoomKey())
+    resumeReadingPlace(s.participant)
     restoreConversation()
     repaintActiveChat()
     // The door that was pressed has gone, taking the focus with it: with a
     // pointer, the cursor goes to the message box. A touch screen is left
     // alone, so no keyboard rises over the conversation.
     if (matchMedia('(pointer: fine)').matches && (!document.activeElement || document.activeElement === document.body)) ($('chatInput') as HTMLElement).focus({ preventScroll: true })
+    renderComposer()
     if (!chatOnly) await enableEntryMedia(requestedMedia)
   } catch (err) {
     const failed = session
@@ -17257,6 +17455,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if(generation!==roomGeneration)return
     if (iceRefreshTimer !== undefined) clearInterval(iceRefreshTimer)
     iceRefreshTimer = undefined
+    if (savedReader && isUnreachableRelayFailure(err)) {
+      savedConnectionStatus()
+      if (navigator.onLine) savedRetry = setTimeout(reconnectSavedRoom, 8000)
+      return
+    }
+    if (savedReader) dismissSavedRoom()
     // A relay that timed out never looked at the event; a phone whose
     // socket went half-open in the background is not a room that said no.
     // `relay-pool.ts` retries the timeout itself first, so seeing one here
@@ -18004,7 +18208,7 @@ function chooseRoomAction(options: ChooseActionOptions): ReturnType<typeof choos
 }
 
 function confirmDiscardAndLeave(): Promise<boolean> {
-  return confirmRoomAction({ title: 'Leave and discard your draft?', message: 'Unsent messages and files in every room visited in this tab will be discarded.', confirmLabel: 'Discard and leave', cancelLabel: 'Keep working', danger: true })
+  return confirmRoomAction({ title: 'Leave and discard your draft?', message: 'Unfinished work kept only in this tab will be discarded. Text saved on this device stays with its conversation.', confirmLabel: 'Discard and leave', cancelLabel: 'Keep working', danger: true })
 }
 
 async function importBrowserRooms(): Promise<void> {
@@ -18656,7 +18860,7 @@ function showRoomPane(): void {
 async function switchRoom(room: KnownRoom, project?: string, invitation?: ContactNodeOpening): Promise<void> {
   if (switchingRoom) return
   closeAccountMessageViews()
-  if (session && room.roomId === currentRoomId()) {
+  if ((session || savedReader) && room.roomId === currentRoomId()) {
     if (project !== undefined) { roomProjectContext = project; renderCurrentRoomLogo(); renderRoomLogoControls() }
     showRoomPane()
     chatScroll.latest()
@@ -18720,8 +18924,8 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
     // under the name it already has, so the door's name form stays away
     // unless joining fails and there is something to change.
     showOpening(room)
-    await startSession()
-    if (!session && $('arrivalActions').hidden) {
+    await openRememberedRoom()
+    if (!savedReader && !session && $('arrivalActions').hidden) {
       $('joinRoomForm').hidden = false
       renderArrival()
     }
@@ -18736,7 +18940,7 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
     delete document.documentElement.dataset.roomSwitching
     if (import.meta.env.VITE_DESKTOP === 'true') $('roomSwitchProgress').hidden = true
     $('roomArea').removeAttribute('aria-busy')
-    if (!session) $('roomArea').hidden = true
+    if (!session && !savedReader) $('roomArea').hidden = true
     $('roomArea').inert = $('rooms').inert = false
     $('joinRoomForm').inert = $('accountHome').inert = false
     ;($('homeRoomQuery') as HTMLInputElement).disabled = false
@@ -18833,6 +19037,7 @@ function tearDownCallMedia(): void {
 
 /** Stop the room completely before any other room can own the controls. */
 async function closeRoomSession(options: { backgroundFarewell?: boolean; preservePrivate?: boolean; farewell?: (finished: Promise<void>) => void } = {}): Promise<void> {
+  closeSavedReader()
   closeRoomBoardView()
   roomBoardPanel?.reset()
   const pendingRoom = currentRoomId()
@@ -19325,7 +19530,15 @@ async function forgetKnownRoom(room: KnownRoom): Promise<void> {
 /** The room forgotten here only; an account bookmark is the caller's job.
  *  The browser's own list entry goes too, or it would be offered straight
  *  back as a room "already here" to add to the account. */
+function disableRoomDraftStorage(roomId: string, account?: string): void {
+  for (const [key, collection] of roomDrafts) {
+    if (key.endsWith(':' + roomId) && (account === undefined || key === account + ':' + roomId)) collection.disableStorage()
+  }
+  forgetSavedDrafts(deviceStore, roomId, account)
+}
+
 function forgetLocally(roomId: string): void {
+  disableRoomDraftStorage(roomId)
   if (hasRoomRotation(deviceStore, roomId)) discardRotationAccess(roomId, rotationParticipant())
   forgetNodeRoom(deviceStore, roomId)
   forgetNodeRoom(browserDeviceStore(sessionStorage), roomId)
@@ -19537,7 +19750,7 @@ function updateDesktopUnread(): void {
  *  apart - the same `nameCollides` rule `identityRun` draws the code under
  *  a name for (M9: "React to message from Wren (npub…)" on every message,
  *  whether or not there was another Wren to tell apart from). */
-function senderLabel(m: ChatMessage): string {
+function senderLabel(m: Pick<ChatMessage, 'participant' | 'name'>): string {
   const shown = shownAs(m.participant, m.name)
   if (shown.name === undefined) return 'Somebody'
   return nameCollides(m.participant, shown.name) ? `${shown.name} (${shown.short})` : shown.name
@@ -25147,6 +25360,7 @@ function setComposing(next: { replyTo?: ChatMessage; editing?: ChatMessage }, sh
   const current = drafts.get(currentChannel)
   current.replyTo = next.replyTo
   current.editing = next.editing
+  drafts.save(current)
   const box = $('chatInput') as HTMLTextAreaElement
   if (next.editing && shown) {
     // The message as it reads now, to correct, with its files staged so
@@ -25164,6 +25378,21 @@ function setComposing(next: { replyTo?: ChatMessage; editing?: ChatMessage }, sh
   box.focus()
 }
 
+/** An archive can supply the quoted message after the draft itself appears. */
+function refreshComposerQuote(messages: ChatMessage[]): void {
+  const draft = drafts.get(currentChannel)
+  const target = draft.editing ?? draft.replyTo
+  if (!target) return
+  const bar = $('composerContext')
+  const label = bar.querySelector('.contextLabel'), excerpt = bar.querySelector('.contextExcerpt')
+  if (!label || !excerpt) return
+  const found = resolveConversation(messages).byKey.get(refKey({ messageId: target.id, participant: target.participant }))
+  const shown = found?.shown ?? target
+  label.textContent = draft.editing ? 'Editing your message' : `Replying to ${senderLabel(shown)}`
+  excerpt.textContent = found?.retracted ? 'Message removed' : draft.editing ? shown.text :
+    quoteSnippet(artworkMessageText(shown.text, shown.artwork), shown) || shown.text
+}
+
 function renderComposerContext(): void {
   const composing = drafts.get(currentChannel)
   const bar = $('composerContext')
@@ -25176,13 +25405,8 @@ function renderComposerContext(): void {
   }
   const label = document.createElement('span')
   label.className = 'contextLabel'
-  label.textContent = composing.editing ? 'Editing your message' : `Replying to ${senderLabel(target)}`
   const excerpt = document.createElement('span')
   excerpt.className = 'contextExcerpt'
-  const targetShown = resolveConversation(activeChat()?.messages() ?? []).byKey.get(refKey({ messageId: target.id, participant: target.participant }))?.shown ?? target
-  // A reply is quoted the way it will be in the log: one line, or what kind
-  // of thing it was. An edit shows the whole text it is correcting.
-  excerpt.textContent = composing.editing ? targetShown.text : quoteSnippet(artworkMessageText(targetShown.text, targetShown.artwork), targetShown) || targetShown.text
   const cancel = document.createElement('button')
   cancel.type = 'button'
   cancel.className = 'quiet'
@@ -25193,6 +25417,7 @@ function renderComposerContext(): void {
     else setComposing({})
   })
   bar.append(label, excerpt, cancel)
+  refreshComposerQuote(activeChat()?.messages() ?? [])
   bar.hidden = false
 }
 
@@ -25269,6 +25494,7 @@ async function retractMessage(original: ChatMessage): Promise<void> {
 const retainingDrafts = new WeakMap<ConversationDraft, Set<string>>()
 $('chatForm').addEventListener('submit', async (event) => {
   event.preventDefault()
+  if (savedReader) return
   const draft = captureDraft()
   if (draft.job || !channelAvailable(currentChannel) || (currentChannel !== undefined && WRITTEN_BY_AGENTS.includes(currentChannel))) return
   const input = $('chatInput') as HTMLTextAreaElement
@@ -25434,13 +25660,14 @@ $('chatForm').addEventListener('submit', async (event) => {
 $('chatInput').addEventListener('input', () => {
   dismissedMention = undefined
   const draft = captureDraft()
+  drafts.save(draft)
   growComposer($('chatInput') as HTMLTextAreaElement)
   renderMentionPicker()
   renderDraftBadges()
   const navigation = currentWorkspaceDraftState()
   if (!workspaceDraftState || workspaceDraftState.hasWork !== navigation.hasWork || workspaceDraftState.blocked !== navigation.blocked) renderWorkspace()
   ;($('discardDraft') as HTMLButtonElement).hidden = !navigation.hasWork
-  $('draftHelp').hidden = drafts.pending().length === 0
+  updateDraftHelp()
 })
 // The caret can move without a keystroke - a tap, a drag, an arrow key -
 // and whether an `@` is being completed depends on where it is.
@@ -26695,6 +26922,7 @@ $('discardDraft').addEventListener('click', async () => {
   const draft = captureDraft()
   if (!draftHasWork(draft) || !await confirmRoomAction({ title: 'Discard this draft?', message: 'Your unsent text and files will be removed from this conversation. Files still being added will stop. Uploaded encrypted files are not deleted from their store.', confirmLabel: 'Discard draft', danger: true })) return
   drafts.discard(draft)
+  drafts.save(draft)
   restoreDraft()
   if (!channelAvailable(currentChannel)) selectChannel(undefined)
   else renderChannels()
@@ -26930,6 +27158,7 @@ function requireNostrFeature(): boolean {
   return false
 }
 function reconcileAccountNetwork(): void {
+  if (savedReader) dismissSavedRoom()
   const enabled = accountNetwork.nostr
   // Revoke old ordinary room ownership before any await or route refresh.
   // A late credential/signature cannot inherit a new public delegate.
@@ -27156,8 +27385,8 @@ Promise.all([roomArrival, identityReady]).then(async ([found]) => {
   if (!room) { undo(); return }
   provisionalOpening = false
   showOpening(room)
-  await startSession()
-  if (!session) {
+  await openRememberedRoom()
+  if (!session && !savedReader) {
     $('joinRoomForm').hidden = false
     renderArrival()
     renderIdentity()

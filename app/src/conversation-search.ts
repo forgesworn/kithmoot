@@ -1,8 +1,13 @@
-import type { ChatMessage } from '../../src/chat.js'
-import { resolveConversation, type ResolvedMessage } from '../../src/messages.js'
+import type { ChatLog, ChatMessage, SavedNodeReader } from '../../src/chat.js'
+import { refKey, refOf, resolveConversation, type ResolvedMessage } from '../../src/messages.js'
 import { plainMessageText } from './message-tables.js'
 
+import { SavedConversationSearch } from './saved-conversation-search.js'
+
 export interface SearchConversation {
+  log?: ChatLog
+  node?: SavedNodeReader
+  nodeAllowed?: () => boolean
   channel: string | undefined
   label: string
   messages: ChatMessage[]
@@ -35,11 +40,25 @@ export class ConversationSearch {
   #active: string | undefined
   #jump: SearchResult | undefined
   #lastResult: string | undefined
+  readonly #source: HTMLSelectElement
+  readonly #savedButton: HTMLButtonElement
+  readonly #savedStatus: HTMLElement
+  readonly #latest: HTMLButtonElement
+  readonly #repaint: () => void
+  #saved?: SavedConversationSearch
+  #view?: { search: SavedConversationSearch; channel?: string; message: ChatMessage }
   #limit = 100
   #name: (message: ChatMessage) => string = message => message.name ?? message.participant.slice(0, 8)
 
-  constructor(root: Document, select: (channel: string | undefined) => void) {
+  constructor(root: Document, select: (channel: string | undefined) => void, repaint: () => void) {
+    this.#source = root.getElementById('savedSearchSource') as HTMLSelectElement
     this.#select = select
+    this.#repaint = repaint
+    this.#savedButton = root.getElementById('searchSavedHistory') as HTMLButtonElement
+    this.#savedStatus = root.getElementById('savedSearchCoverage')!
+    this.#latest = root.getElementById('returnToLatest') as HTMLButtonElement
+    this.#latest.addEventListener('click', () => { this.clearContext(); this.#repaint(); this.#log.scrollTop = this.#log.scrollHeight })
+    this.#savedButton.addEventListener('click', () => void this.#searchSaved())
     this.#dialog = root.getElementById('conversationSearch') as HTMLDialogElement
     this.#query = root.getElementById('messageSearchQuery') as HTMLInputElement
     this.#files = root.getElementById('messageSearchFiles') as HTMLInputElement
@@ -50,8 +69,9 @@ export class ConversationSearch {
     this.#more = root.getElementById('messageSearchMore') as HTMLButtonElement
     this.#returnFocus = root.getElementById('roomMenu')!
     this.#log = root.getElementById('chatLog')!
-    const refine = () => { this.#limit = 100; this.#render() }
+    const refine = () => { this.#saved = undefined; this.#limit = 100; this.#render() }
     this.#query.addEventListener('input', refine)
+    this.#source.addEventListener('change', refine)
     this.#files.addEventListener('change', refine)
     this.#conversation.addEventListener('change', refine)
     this.#more.addEventListener('click', () => {
@@ -91,6 +111,8 @@ export class ConversationSearch {
         } else this.#log.focus({ preventScroll: true })
         return
       }
+      this.#saved = undefined
+      this.clearContext(true)
       this.#query.value = ''
       this.#files.checked = false
       this.#results.replaceChildren()
@@ -105,7 +127,23 @@ export class ConversationSearch {
     })
   }
 
+  get readingSaved(): boolean { return !!this.#view }
+  clearContext(repaint = false): void {
+    const wasShowing = this.readingSaved
+    this.#view = undefined
+    this.#latest.hidden = true
+    if (wasShowing && repaint) this.#repaint()
+  }
+
+  visibleContext(channel: string | undefined, live: ChatMessage[]): ChatMessage[] | undefined {
+    if (!this.#view || this.#view.channel !== channel) return
+    const log = this.#conversations.find(c => c.channel === channel)?.log
+    return this.#view.search.context(channel, log, this.#view.message, live)
+  }
+
   reset(): void {
+    this.clearContext()
+    this.#saved = undefined
     this.#jump = undefined
     this.#lastResult = undefined
     this.#conversations = []
@@ -127,6 +165,9 @@ export class ConversationSearch {
 
   open(returnFocus?: HTMLElement, scope: 'room' | 'conversation' = 'room'): void {
     if (this.#dialog.open) return
+    this.clearContext(true)
+    this.#source.value = 'device'
+    this.#saved = undefined
     this.#returnFocus = returnFocus ?? this.#dialog.ownerDocument.getElementById('roomMenu')!
     this.#query.value = ''
     this.#files.checked = false
@@ -148,6 +189,23 @@ export class ConversationSearch {
     this.#conversation.value = options.some(([value]) => value === selected) ? selected : '*'
   }
 
+  #matches(message: ChatMessage): boolean {
+    if (this.#files.checked && !message.attachments?.length) return false
+    return [message.text, this.#name(message), message.name ?? '',
+      ...(message.attachments ?? []).map(file => file.name ?? 'Encrypted file')]
+      .join('\n').toLocaleLowerCase().includes(this.#query.value.trim().toLocaleLowerCase())
+  }
+
+  async #searchSaved(): Promise<void> {
+    const scope = this.#conversation.value
+    const saved = this.#saved ??= new SavedConversationSearch(this.#conversations.filter(c => scope === '*' || scope === (c.channel ?? '')), this.#source.value === 'node' ? 'node' : 'device')
+    const more = saved.step(() => this.#saved === saved && this.#dialog.open,
+      channel => this.#conversations.find(c => c.channel === channel)?.messages ?? [], m => this.#matches(m))
+    this.#render()
+    await more
+    if (this.#saved === saved && this.#dialog.open) this.#render()
+  }
+
   #render(): void {
     this.#options(this.#conversation.value)
     const query = this.#query.value.trim().toLocaleLowerCase()
@@ -155,32 +213,46 @@ export class ConversationSearch {
     const scope = this.#conversation.value
     const focusedKey = (this.#results.ownerDocument.activeElement as HTMLElement | null)?.dataset.resultKey
     const entries: SearchResult[] = []
+    let count = 0
     for (const conversation of this.#conversations) {
       if (scope !== '*' && scope !== (conversation.channel ?? '')) continue
+      const recent = resolveConversation(conversation.messages)
+      count += [...recent.byKey.values()].filter(m => !m.retracted).length
+      const extra = this.#saved?.messages(conversation.channel, conversation.log) ?? []
+      const combined = extra.length
+        ? resolveConversation([...new Map([...extra, ...conversation.messages].map(m => [refKey(refOf(m)), m])).values()])
+        : recent
       const walk = (message: ResolvedMessage): void => {
-        if (!message.retracted) entries.push({ channel: conversation.channel, label: conversation.label, message })
+        if (!message.retracted && (recent.byKey.has(refKey(refOf(message.original))) || this.#saved?.hasMatch(conversation.channel, message.original))) entries.push({ channel: conversation.channel, label: conversation.label, message })
         for (const reply of message.replies) walk(reply)
       }
-      for (const message of resolveConversation(conversation.messages).stream) walk(message)
+      for (const message of combined.stream) walk(message)
     }
     const label = scope === '*' ? 'All conversations' : this.#conversations.find(conversation => (conversation.channel ?? '') === scope)?.label ?? 'Conversation'
     this.#dialog.querySelector('#messageSearchScope')!.textContent =
-      `${label} · ${entries.length} loaded message${entries.length === 1 ? '' : 's'}. Search stays on this device.`
+      `${label} · ${count} loaded message${count === 1 ? '' : 's'}. Search stays on this device.`
+    const saved = this.#saved
+    const nodeAvailable = this.#conversations.some(c => c.node)
+    this.#source.parentElement!.hidden = !nodeAvailable || (!query && !filesOnly)
+    if (!nodeAvailable) this.#source.value = 'device'
+    this.#savedButton.hidden = !query && !filesOnly
+    this.#savedButton.disabled = !!saved && (saved.busy || !saved.more || saved.full)
+    this.#savedButton.textContent = saved?.busy ? 'Searching saved messages…' : saved ? 'Search further back' : this.#source.value === 'node' ? 'Search room node' : 'Search saved messages'
+    this.#savedStatus.textContent = !saved ? (nodeAvailable ? 'This device and the room node can each be searched for older messages.' : 'Older messages on this device have not been searched. No remote room archive is available here.')
+      : [`Checked ${saved.scanned} saved record${saved.scanned === 1 ? '' : 's'} on ${saved.source === 'node' ? 'the room node' : 'this device'}.`,
+        saved.issue, saved.busy ? 'Searching…' : saved.full ? 'Result limit reached. Narrow your search.' : saved.more ? 'More saved history may be available.' : saved.source === 'node' ? 'Reached the end of the results returned by this node. Its copy may be incomplete.' : 'Reached the end of the accessible saved history.',
+        saved.unavailable ? 'Some conversations have no available saved source.' : '',
+        saved.unreadable ? 'Some records could not be opened with the current room access.' : ''].filter(Boolean).join(' ')
     this.#results.replaceChildren()
     this.#more.hidden = true
     if (!query && !filesOnly) {
       this.#status.textContent = 'Find a message, a person or a file name across this room. Choose Files only to browse shared files.'
       return
     }
-    const matches = entries.filter(({ message: { shown: message } }) => {
-      if (filesOnly && !message.attachments?.length) return false
-      const text = [message.text, this.#name(message), message.name ?? '',
-        ...(message.attachments ?? []).map(file => file.name ?? 'Encrypted file')].join('\n')
-      return text.toLocaleLowerCase().includes(query)
-    }).sort((a, b) => b.message.original.sentAt - a.message.original.sentAt || resultKey(b).localeCompare(resultKey(a)))
+    const matches = entries.filter(({ message }) => this.#matches(message.shown)).sort((a, b) => b.message.original.sentAt - a.message.original.sentAt || resultKey(b).localeCompare(resultKey(a)))
     this.#status.textContent = matches.length
       ? `${matches.length} matching message${matches.length === 1 ? '' : 's'}. Newest first.${matches.length > this.#limit ? ` Showing ${this.#limit}.` : ''}`
-      : 'No matching messages in the loaded history. Try another word or conversation.'
+      : saved ? 'No matches in the messages checked.' : 'No matching messages in the loaded history. Try another word or conversation.'
     this.#more.hidden = matches.length <= this.#limit
     this.#more.textContent = `Show ${Math.min(100, Math.max(0, matches.length - this.#limit))} more results`
 
@@ -224,6 +296,15 @@ export class ConversationSearch {
         // Keep the sheet open during the switch so landing at the bottom
         // cannot mark an unseen conversation read before the result is shown.
         if (result.channel !== this.#active) this.#select(result.channel)
+        const source = this.#conversations.find(c => c.channel === result.channel)
+        const oldView = this.readingSaved
+        this.clearContext()
+        if (source && !source.messages.some(m => m.id === original.id && m.participant === original.participant) &&
+            this.#saved?.hasMatch(result.channel, original)) {
+          this.#view = { search: this.#saved, channel: result.channel, message: original }
+          this.#latest.hidden = false
+        }
+        if (oldView || this.readingSaved) this.#repaint()
         this.#dialog.close()
       })
       item.append(button)

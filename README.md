@@ -334,8 +334,9 @@ the [workspace delivery](docs/workspace-delivery.md).
   wrong place. An upload finishes in the draft it started in, and can be
   stopped. Room details marks conversations with drafts and lets you
   discard the current one. A closed conversation keeps its draft available
-  to copy. Drafts stay in this tab's memory; leaving or reloading discards
-  them, with a warning before a normal browser navigation.
+  to copy. In a remembered persistent room, draft text and reply targets are
+  encrypted on this device. Temporary meeting drafts, staged files and edits
+  stay in this tab. Leaving warns when work would be lost.
 - **Leaving is instant, and so is a dropped connection coming back.** A
   device that hangs up, closes the tab or navigates away says goodbye, and
   everybody else drops it at once rather than after the presence timeout. A

@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises'
+import { timeSavedRoom } from './offline-room-timing.js'
 import { createRoomInvitation, deriveInvitationId } from '../src/invitation.js'
 import { encodeRoomLink } from '../src/link.js'
 import { generateRoomSecret } from '../src/room.js'
@@ -29,6 +31,11 @@ function relayHolds(filter: Record<string, unknown>): Promise<Event[]> {
  * before the next device opens its first invitation. */
 async function device(browser: Browser, baseURL: string, storageState?: Awaited<ReturnType<BrowserContext['storageState']>>) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', storageState, viewport: { width: 390, height: 740 } })
+  await isolateRoomNetwork(context, baseURL)
+  return context
+}
+
+async function isolateRoomNetwork(context: BrowserContext, baseURL: string) {
   const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
   await context.addInitScript(relay => {
     const Native = window.WebSocket
@@ -42,7 +49,6 @@ async function device(browser: Browser, baseURL: string, storageState?: Awaited<
     }
   }, relay.href)
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
-  return context
 }
 
 async function enter(page: Page, link: string, name: string) {
@@ -342,4 +348,92 @@ test('failed relay publication leaves creation retryable and never presents a re
     expect(new URL(page.url()).hash).toBe('')
     await expect(page.locator('#shareUrl')).toHaveValue('')
   } finally { await context.close() }
+})
+
+test('a kept room reopens from Chats after an offline browser restart and reconciles at the reading place', async ({ browser, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'The persistent offline profile and certificate flags exercise Chromium.')
+  const profile = info.outputPath('offline-room-profile')
+  const launch = async () => {
+    const context = await browser.browserType().launchPersistentContext(profile, {
+      ignoreHTTPSErrors: true, serviceWorkers: 'allow', viewport: { width: 1100, height: 650 },
+      args: ['--ignore-certificate-errors'],
+    })
+    await isolateRoomNetwork(context, baseURL!)
+    return context
+  }
+  const firstVisible = (page: Page) => page.locator('#chatLog').evaluate(log => {
+    const edge = log.getBoundingClientRect().top
+    const row = [...log.querySelectorAll<HTMLElement>('[data-message-id]')].find(el => el.getBoundingClientRect().bottom > edge)
+    return { id: row?.dataset.messageId, offset: row ? Math.round(row.getBoundingClientRect().top - edge) : 0 }
+  })
+  let context = await launch()
+  const peer = await device(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    const link = await create(page, baseURL!)
+    const other = await peer.newPage()
+    await enter(other, link, 'Other reader')
+    for (let i = 1; i <= 20; i++) {
+      await page.locator('#chatInput').fill('Saved exchange ' + i)
+      await page.locator('#chatInput').press('Enter')
+      await expect(page.locator('#chatLog .msg')).toHaveCount(i)
+    }
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    const log = page.locator('#chatLog')
+    await log.hover()
+    await page.mouse.wheel(0, -360)
+    await expect.poll(() => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(80)
+    const place = await firstVisible(page)
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('kithmoot.room.') && !!JSON.parse(localStorage.getItem(key)!).readingPlace))).toBe(true)
+    await page.locator('#chatInput').fill('Still writing on the train')
+    await context.close()
+    const offlineStarted = Date.now()
+    context = await launch()
+    const again = await context.newPage()
+    await context.setOffline(true)
+    const navigation = await again.goto(baseURL!)
+    expect(navigation?.fromServiceWorker()).toBe(true)
+    expect(await again.evaluate(async () => {
+      try { await fetch('/__uncached_connectivity_probe', { cache: 'no-store' }); return true } catch { return false }
+    })).toBe(false)
+    const offlineTiming = timeSavedRoom(again, offlineStarted, 'Open Our group')
+    await again.getByRole('button', { name: 'Open Our group', exact: true }).click()
+    console.info('Persistent Chromium offline', await offlineTiming)
+    await expect(again.locator('#savedChatStatus')).toContainText(/Offline.*Last connected/)
+    await expect(again.locator('#chatLog .msg')).toHaveCount(20)
+    await expect.poll(async () => (await firstVisible(again)).id).toBe(place.id)
+    await expect(again.locator('#chatLog')).toContainText('Saved exchange 20')
+    await expect(again.locator('#chatInput')).toHaveValue('Still writing on the train')
+    await again.locator('#chatInput').fill('Finished offline')
+    await again.locator('#chatInput').press('Enter')
+    await expect(again.locator('#chatLog .msg')).toHaveCount(20)
+    await other.locator('#chatInput').fill('New while you were away')
+    await other.locator('#chatInput').press('Enter')
+    await expect(other.locator('#chatLog')).toContainText('New while you were away')
+    await context.setOffline(false)
+    await expect(again.locator('#savedChatStatus')).toBeHidden()
+    await expect(again.locator('#chatLog .msg')).toHaveCount(21)
+    await expect(again.locator('#chatInput')).toHaveValue('Finished offline')
+    await expect.poll(async () => (await firstVisible(again)).id).toBe(place.id)
+    await again.locator('#chatInput').fill('Connected again')
+    await again.locator('#chatInput').press('Enter')
+    await expect(again.locator('#chatLog .msg')).toHaveCount(22)
+    await expect(again.locator('#chatLog')).toContainText('Connected again')
+    await expect(other.locator('#chatLog')).toContainText('Connected again')
+    await context.close()
+    const slowStarted = Date.now()
+    context = await launch()
+    const slow = await context.newPage()
+    const cdp = await context.newCDPSession(slow)
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 750, downloadThroughput: 32 * 1024, uploadThroughput: 16 * 1024 })
+    await slow.goto(baseURL!)
+    const slowTiming = timeSavedRoom(slow, slowStarted, 'Open Our group')
+    await slow.getByRole('button', { name: 'Open Our group', exact: true }).click()
+    await expect(slow.locator('#chatLog')).toContainText('Connected again')
+    console.info('Persistent Chromium at 750 ms, 256/128 kbit/s', await slowTiming)
+  } finally {
+    await peer.close()
+    await context.close()
+    await rm(profile, { recursive: true, force: true })
+  }
 })
