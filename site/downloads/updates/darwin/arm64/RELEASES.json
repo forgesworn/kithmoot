@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.197",
+  "currentRelease": "0.1.198",
   "releases": [
     {
-      "version": "0.1.197",
+      "version": "0.1.198",
       "updateTo": {
-        "version": "0.1.197",
-        "name": "0.1.197",
-        "pub_date": "2026-11-30T00:07:43Z",
-        "notes": "Hosts can add a weekly meeting time to a room invitation and reuse the same link each week. Guests can see the next meeting in their local time zone and add the recurring meeting to their calendar.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.197/KithMoot-0.1.197-mac-arm64.zip",
-        "sha256": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
-        "size": 200491069
+        "version": "0.1.198",
+        "name": "0.1.198",
+        "pub_date": "2026-11-30T01:00:27Z",
+        "notes": "The web app saves the home screen for offline use without downloading both camera runtimes. It saves the one your browser uses when you first turn on camera effects. Web and desktop show saved chats while their live connections reopen in small groups. Desktop can also reuse bundled scripts and styles.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.198/KithMoot-0.1.198-mac-arm64.zip",
+        "sha256": "cf6b3d67ea4e3b031fc174b218a4414dbf9fdcc1b4107e503c8e7ea18bbdea11",
+        "size": 200494416
       }
     }
   ]

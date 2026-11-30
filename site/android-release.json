@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.193",
-  "versionCode": 216,
+  "versionName": "0.6.194",
+  "versionCode": 217,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72582684,
-  "apkSha256": "33a3e701428048bc7d7b7215278c37daced50a04a86c2e8f1606d96995e664e7",
+  "apkSha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.193-production.apk",
+  "downloadFilename": "kithmoot-0.6.194-production.apk",
   "releaseNotes": [
-    "Room notifications reconnect when your phone switches networks while locked.",
-    "New room messages can alert you on the lock screen after the connection returns."
+    "Unread counts load faster when you have many saved rooms.",
+    "Opening a room link skips an extra read of the encrypted room list."
   ]
 }
