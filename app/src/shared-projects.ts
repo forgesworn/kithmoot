@@ -1,5 +1,5 @@
 import { decode, npubEncode } from 'nostr-tools/nip19'
-import type { ProjectDirectory, SharedProject } from '../../src/project-directory.js'
+import { ProjectDirectory, type SharedProject } from '../../src/project-directory.js'
 import type { ProjectDefinition, ProjectIdentity, ProjectMember, ProjectRoom } from '../../src/projects.js'
 import type { RelayTransport } from '../../src/relay-pool.js'
 import { createJournalStorage, type IncrementalJournalStorage } from '../../src/journal-storage.js'
@@ -105,8 +105,6 @@ export class SharedProjectsPanel {
     this.#status = 'Loading your encrypted projects…'; this.render()
     let release: (() => void) | undefined
     try {
-      const { ProjectDirectory } = await import('../../src/project-directory.js')
-      if (generation !== this.#generation) return
       if (!navigator.locks) throw new Error('This browser cannot safely lock shared project storage.')
       const key = `kithmoot.shared-projects.v1.${identity.pubkey}`
       await new Promise<void>((resolve, reject) => {
