@@ -261,7 +261,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       if (refreshing) return
       refreshing = true
       void refresh().then(async access => {
-        if (access.state === 'active') await calls?.recoverExpired()
+        if (access.state === 'active') await calls?.recoverAfterAccess()
         await keeper?.renew()
         await learnMembers()
       }).catch(unavailable).finally(() => { refreshing = false })
