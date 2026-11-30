@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.198",
+  "currentRelease": "0.1.199",
   "releases": [
     {
-      "version": "0.1.198",
+      "version": "0.1.199",
       "updateTo": {
-        "version": "0.1.198",
-        "name": "0.1.198",
-        "pub_date": "2026-11-30T01:00:27Z",
-        "notes": "The web app saves the home screen for offline use without downloading both camera runtimes. It saves the one your browser uses when you first turn on camera effects. Web and desktop show saved chats while their live connections reopen in small groups. Desktop can also reuse bundled scripts and styles.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.198/KithMoot-0.1.198-mac-arm64.zip",
-        "sha256": "cf6b3d67ea4e3b031fc174b218a4414dbf9fdcc1b4107e503c8e7ea18bbdea11",
-        "size": 200494416
+        "version": "0.1.199",
+        "name": "0.1.199",
+        "pub_date": "2026-11-30T10:01:02Z",
+        "notes": "When your room node comes back online, web and desktop resume a pending call repair as soon as they confirm access again.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.199/KithMoot-0.1.199-mac-arm64.zip",
+        "sha256": "eb5bc4da214cb96a3fbde36d017d0eb3f2192c603be63d94ce2fcb36302cc5b3",
+        "size": 200493886
       }
     }
   ]
