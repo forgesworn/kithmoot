@@ -1034,6 +1034,9 @@ export class ChatLog {
   #cursor?: ArchiveCursor
   #archiveDone = false
   #recentArchiveIncomplete = false
+  #finishInitialRead?: () => void
+  /** Settles after the initial local reads for the authorised streams, or when the log closes. */
+  readonly initialArchiveRead = new Promise<void>(resolve => { this.#finishInitialRead = resolve })
   #paging?: Promise<number>
   /** Messages read from the archive, by event id, until a relay's copy says
    *  which lane they travelled. Bounded like `#decoded`. */
@@ -1046,8 +1049,9 @@ export class ChatLog {
     this.#epoch = opts.epoch
     this.#nowMs = opts.nowMs ?? (opts.now ? undefined : Date.now)
     this.#now = opts.now ?? (() => Math.floor(this.#nowMs!() / 1000))
-    this.#enterEpoch()
-    for (const past of [...opts.pastEpochs ?? []].sort((a, b) => a.leftAt - b.leftAt)) this.#keepPast(past)
+    const initialReads = [this.#enterEpoch()]
+    for (const past of [...opts.pastEpochs ?? []].sort((a, b) => a.leftAt - b.leftAt)) this.#keepPast(past, initialReads)
+    void Promise.allSettled(initialReads).then(() => this.#finishInitialRead?.())
     this.#unsub = this.#listen()
     registerNativeChatView(this, {
       check: id => {
@@ -1106,12 +1110,12 @@ export class ChatLog {
     return deriveChannel(root.id, root.key, this.#opts.channel).id
   }
 
-  #enterEpoch(): void {
+  #enterEpoch(): Promise<void> {
     const id = this.#stream = this.#streamOf(this.#epoch)
     this.#cursor = undefined
     this.#archiveDone = !this.#opts.archive
     this.#recentArchiveIncomplete = false
-    if (this.#opts.archive) void this.#readArchive(id, this.#epoch)
+    return this.#opts.archive ? this.#readArchive(id, this.#epoch) : Promise.resolve()
   }
 
   /** One subscription for the current epoch and every left one it still
@@ -1273,7 +1277,7 @@ export class ChatLog {
    *  relay may replay into the handler before `subscribe` returns, and an
    *  event decoded under the wrong epoch is remembered as read and never
    *  tried again. */
-  #keepPast(past: PastEpoch): boolean {
+  #keepPast(past: PastEpoch, initialReads?: Promise<void>[]): boolean {
     const d = this.#streamOf(past.root)
     if (d === this.#stream || this.#past.has(d)) return this.#past.has(d)
     const since = this.#now() - CHAT_RETENTION_SECONDS
@@ -1285,7 +1289,10 @@ export class ChatLog {
       this.#dropPast(stream)
     }
     if (!this.#past.has(d)) return false
-    if (this.#opts.archive) void this.#readPastArchive(d)
+    if (this.#opts.archive) {
+      const read = this.#readPastArchive(d)
+      initialReads?.push(read)
+    }
     return true
   }
 
@@ -1718,6 +1725,7 @@ export class ChatLog {
   }
 
   close(): void {
+    this.#finishInitialRead?.()
     this.#closed = true
     this.#unsub()
     this.#release()

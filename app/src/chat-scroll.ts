@@ -254,7 +254,11 @@ export class ChatScroll {
       const replacement = messages.find(el => el.dataset.messageId === saved?.id)
       if (saved && !saved.follow && replacement) {
         this.#button.hidden = false
-        log.scrollTop += replacement.getBoundingClientRect().top - log.getBoundingClientRect().top - saved.offset
+        const bounds = replacement.getBoundingClientRect()
+        // A live message can be shorter than its offline preview. Keep the
+        // same message at the top even if the original offset no longer fits.
+        if (bounds.height > 0) saved = { ...saved, offset: Math.max(saved.offset, 1 - bounds.height) }
+        log.scrollTop += bounds.top - log.getBoundingClientRect().top - saved.offset
         // The anchor can arrive before enough following history exists to
         // scroll it into place. Keep the latest button visible (it affects
         // the log's height) until the reader's position fits above the bottom.

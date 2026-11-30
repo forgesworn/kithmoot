@@ -73,6 +73,36 @@ describe('reseed decisions', () => {
 })
 
 describe('a chat log over an archive', () => {
+  it('hands over only after local messages are readable, and releases a closed reader immediately', async () => {
+    const r = await room(), archive = new MemoryArchive()
+    let finish!: (events: Event[]) => void
+    const held = new Promise<Event[]>(resolve => { finish = resolve })
+    archive.read = () => held
+    const options = { ...r, transport: new SimTransport(new SimRelay()), archive, now: () => NOW }
+    const live = new ChatLog(options), abandoned = new ChatLog(options)
+    try {
+      abandoned.close()
+      await abandoned.initialArchiveRead
+      finish([r.message('already on this device')])
+      await live.initialArchiveRead
+      expect(live.messages().map(message => message.text)).toEqual(['already on this device'])
+      expect(abandoned.messages()).toEqual([])
+    } finally { live.close() }
+  })
+
+  it('completes a local handoff when the archive is empty or unavailable', async () => {
+    const r = await room(), archive = new MemoryArchive()
+    for (const refused of [false, true]) {
+      if (refused) archive.read = async () => { throw new Error('archive unavailable') }
+      const log = new ChatLog({ ...r, transport: new SimTransport(new SimRelay()), archive, now: () => NOW })
+      try {
+        await log.initialArchiveRead
+        expect(log.messages()).toEqual([])
+        expect(log.recentArchiveIncomplete).toBe(refused)
+      } finally { log.close() }
+    }
+  })
+
   it('keeps quiet provenance and rejects foreign ciphertext in a retained migration snapshot', async () => {
     const r = await room(), other = await room(8), archive = new MemoryArchive()
     const good = r.message('retained')
