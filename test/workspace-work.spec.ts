@@ -218,8 +218,21 @@ test(`cross-project Inbox routes a question, human mention, reply and exact-resu
     await page.evaluate(() => { document.documentElement.style.fontSize = '' })
     await page.setViewportSize(originalViewport)
     await page.screenshot({ path: info.outputPath('workspace-inbox.png') })
-    await card.getByRole('button', { name: 'Open card in room' }).click()
+    const openCard = card.getByRole('button', { name: 'Open card in room' })
+    if (!retainCall && info.project.name === 'chromium') {
+      // A remembered room can open for reading while its live controls are
+      // unavailable. Reconnecting should let the same origin action finish.
+      await context.setOffline(true)
+      try {
+        await openCard.click()
+        await expect(page.locator('#workspaceWorkStatus')).toContainText('Complete admission in the originating room')
+        await expect(page.locator('#roomArea')).toHaveAttribute('data-saved-reader', 'true')
+        await expect(page.locator('#assignmentClose')).toBeHidden()
+      } finally { await context.setOffline(false) }
+    }
+    await openCard.click()
     const detail = page.locator(`.assignmentCard[data-assignment="${task.id}"]`)
+    await expect(detail).toBeVisible()
     await expect(detail).toContainText('Which design build should I check?')
     await detail.getByLabel('Answer for the owner').fill('Design build 67')
     await detail.getByRole('button', { name: 'Send answer' }).click()

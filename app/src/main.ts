@@ -831,7 +831,7 @@ let drafts = new ConversationDrafts()
 const roomDrafts = new Map<string, ConversationDrafts>()
 const roomReadSets = new Map<string, Map<string, Set<string>>>()
 let switchingRoom = false
-let savedReader: { log: ChatLog; room: KnownRoom; participant: string; expiry: ReturnType<typeof setTimeout> } | undefined
+let savedReader: { log: ChatLog; room: KnownRoom; participant: string; expiry: ReturnType<typeof setTimeout>; admission?: Promise<void> } | undefined
 let savedRetry: ReturnType<typeof setTimeout> | undefined
 
 let roomGeneration = 0
@@ -13220,6 +13220,7 @@ const QUIET_MEANING = `Quiet room. Messages ride the gift-wrap stream as dead dr
 const QUIET_READ_ONLY = 'This device reads and cannot post: two devices per person can, the one holding the identity and the one it paired.'
 
 function renderChat(messages: ChatMessage[], allowAppend = false): void {
+  if (savedReader) return // The authorised saved log owns this view until live history is ready.
   refreshComposerQuote(messages)
   // A message on screen no longer needs its pending row.
   if (pendingSends.pending) void pendingSends.arrived(messages.map(message => message.id)).catch(() => setStatus('The message arrived, but this browser could not save its outbox state.'))
@@ -16518,12 +16519,26 @@ function savedRoomStore(participant: string) {
   return !nostrSession && expectedAccount === participant ? accountRoomStore(deviceStore, participant) : roomStore()
 }
 
+let readingVisit: { account: string; participant: string; room: string; generation: number; place?: KnownRoom['readingPlace'] } | undefined
+
 function resumeReadingPlace(participant: string): void {
   const id = currentRoomId()
   const store = savedRoomStore(participant)
   const room = id && knownRoom(store, id)
-  if (room && room.keep && roomInvitationCapability?.persistent && room.joinedAs === participant) {
-    chatScroll.resume(draftRoomKey(), room.readingPlace, place => {
+  const account = (nostrSession?.pubkey ?? expectedAccount) === participant ? participant : 'visitor'
+  if (id && (readingVisit?.room !== id || readingVisit.participant !== participant ||
+      readingVisit.account !== account || readingVisit.generation !== roomGeneration)) {
+    // A fresh app or an offline visit resumes reading. Switching rooms in a
+    // connected app opens the latest messages. A saved reader handing over
+    // to its live session keeps the same visit and the place actually shown.
+    const restore = readingVisit?.account !== account || !navigator.onLine || !accountNetwork.nostr
+    const place = room && room.joinedAs === participant && restore ? room.readingPlace : undefined
+    readingVisit = { account, participant, room: id, generation: roomGeneration, place }
+  }
+  const visit = readingVisit
+  if (visit && room && room.keep && roomInvitationCapability?.persistent && room.joinedAs === participant) {
+    chatScroll.resume(draftRoomKey(), visit.place, place => {
+      visit.place = place
       try { saveReadingPlace(store, room.roomId, participant, place) } catch { /* Optional local viewport. */ }
     })
   } else chatScroll.resume(draftRoomKey())
@@ -16573,7 +16588,7 @@ function savedConnectionStatus(): void {
 function reconnectSavedRoom(): void {
   clearTimeout(savedRetry)
   savedConnectionStatus()
-  if (savedReader && accountNetwork.nostr && navigator.onLine && !joining && !session) void startSession()
+  if (savedReader && accountNetwork.nostr && navigator.onLine && !joining && !session) savedReader.admission = startSession()
 }
 window.addEventListener('online', reconnectSavedRoom)
 window.addEventListener('offline', savedConnectionStatus)
@@ -17280,7 +17295,6 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     void spryRooms.get(s)?.publish().catch(() => {})
 
     if (session !== s) return
-    if (savedReader) { captureDraft(); closeSavedReader() }
     // This device is in the room as this identity: a link to the room opens
     // it from now on, for the same identity only. Local, never bookmarked.
     if (generation === roomGeneration) {
@@ -17307,6 +17321,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     }
     await requeueQuiet(s)
     await resumePending(s)
+    if (savedReader) await s.chat.initialArchiveRead
+    if (session !== s || s.closed || generation !== roomGeneration) return
+    if (savedReader) { captureDraft(); closeSavedReader() }
     // A reply draft reads its original message from the new session. Its
     // logs must exist before restoring that context.
     selectRoomDrafts()
@@ -18877,16 +18894,39 @@ function showRoomPane(): void {
   openDetail()
 }
 
-async function switchRoom(room: KnownRoom, project?: string, invitation?: ContactNodeOpening): Promise<void> {
+/** A room can be readable before its live admission finishes. Return the
+ * admitted session to actions that continue after navigation. The cached
+ * conversation stays usable while that action waits for the existing join. */
+async function admittedAfterSwitch(roomId: string, identity: number): Promise<RoomSession | undefined> {
+  const reader = savedReader
+  const generation = roomGeneration
+  if (identity !== identityGeneration || currentRoomId() !== roomId) return
+  if (reader) {
+    if (reader.room.roomId !== roomId || !reader.admission || !accountNetwork.nostr || !navigator.onLine) return
+    // Room key approval can keep retrying until a member comes online. Bound
+    // this action without cancelling the reader’s normal reconnect.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([reader.admission, new Promise<void>(resolve => { timer = setTimeout(resolve, 20_000) })])
+    } finally { clearTimeout(timer) }
+  }
+  if (generation !== roomGeneration || identity !== identityGeneration || currentRoomId() !== roomId ||
+      savedReader || joining || !session || session.closed || session.roomId !== roomId ||
+      (reader && (!accountNetwork.nostr || !navigator.onLine || session.participant !== reader.participant))) return
+  return session
+}
+
+async function switchRoom(room: KnownRoom, project?: string, invitation?: ContactNodeOpening): Promise<RoomSession | undefined> {
   if (switchingRoom) return
   closeAccountMessageViews()
+  const identity = identityGeneration
   if ((session || savedReader) && room.roomId === currentRoomId()) {
     if (project !== undefined) { roomProjectContext = project; renderCurrentRoomLogo(); renderRoomLogoControls() }
     showRoomPane()
     chatScroll.latest()
     markConversationRead()
     renderConversationNav()
-    return
+    return admittedAfterSwitch(room.roomId, identity)
   }
   if (switchingBlocked() || destructing.has(room.roomId)) { renderRooms(); return }
   if (!await confirmLeavingWaitingMessage()) return
@@ -18901,7 +18941,6 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
   if (switchingRoom || switchingBlocked()) { renderRooms(); return }
   showRoomPane()
   const account = nostrSession?.pubkey
-  const identity = identityGeneration
   if (session) previousRoom = navigationRooms().find(room => room.roomId === currentRoomId())
   switchDestination = room
   linkArrivalOver = true
@@ -18921,7 +18960,7 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
     if (intent === 'dock' && dockRoom) dockCall(dockRoom)
     await closeRoomSession({ backgroundFarewell: true })
     resetRoomState()
-    if (intent === 'undock') { resumeDockedCall(); return }
+    if (intent === 'undock') { resumeDockedCall(); return admittedAfterSwitch(room.roomId, identity) }
     roomProjectContext = project
     const retained = loadRoomRotation(deviceStore, room.roomId, rotationParticipant())
     if (retained) room = { ...room, link: retained.link }
@@ -18972,6 +19011,7 @@ async function switchRoom(room: KnownRoom, project?: string, invitation?: Contac
     const conversation = $('chatForm').hidden ? $('chatLog') : $('chatInput')
     ;(session ? conversation : previousRoom ? back : $('join')).focus({ preventScroll: true })
   }
+  return admittedAfterSwitch(room.roomId, identity)
 }
 
 /** What in the New room sheet stops a room being made, checked before the room
@@ -20690,7 +20730,7 @@ function openFromPeople(room: KnownRoom): void {
 
 function inPrivateChatWith(peer: string): boolean {
   const room = currentRoomId()
-  return !!session && !!room && privateChatWith(peer)?.roomId === room
+  return !!session && !session.closed && !joining && !savedReader && !!room && privateChatWith(peer)?.roomId === room
 }
 
 /** Message: open the private chat, or start one. Returns why not, if it did not open.
@@ -21053,8 +21093,7 @@ function loadBoardsPanel(): Promise<BoardsPanel> {
           const linked = workspaceActivityRooms().find(room => room.roomId === id)
           if (!linked || !boardAgentRoomCurrent(linked, id, linked.link)) throw new Error('This board’s linked chat is no longer available')
           const selectedLink = linked.link
-          if (session?.roomId !== id) await switchRoom(linked)
-          const selected = session
+          const selected = session?.roomId === id ? await admittedAfterSwitch(id, identityGeneration) : await switchRoom(linked)
           if (nostrSession !== account || !selected || selected.roomId !== id || selected.participant !== account.pubkey) throw new Error('Complete admission in this board’s linked chat before assigning a card')
           const current = () => {
             const room = workspaceActivityRooms().find(room => room.roomId === id)
@@ -21089,8 +21128,8 @@ function loadBoardsPanel(): Promise<BoardsPanel> {
         discuss: async (context, card) => {
           const account = nostrSession?.pubkey, room = workspaceActivityRooms().find(room => room.roomId === context.room?.id)
           if (!account || !room) throw new Error('Use this board’s labels to choose an admitted chat before discussing a card.')
-          await switchRoom(room)
-          if (nostrSession?.pubkey !== account || !session || session.participant !== account || currentRoomId() !== room.roomId) throw new Error('Complete admission in the linked chat before sharing a card.')
+          const selected = await switchRoom(room)
+          if (nostrSession?.pubkey !== account || !selected || session !== selected || selected.participant !== account || currentRoomId() !== room.roomId) throw new Error('Complete admission in the linked chat before sharing a card.')
           selectChannel(undefined); showMobileRoomView('chat')
           const input = $('chatInput') as HTMLTextAreaElement
           if (input.value.trim()) throw new Error('Your chat draft is still here. Send or save it before adding this card.')
@@ -21398,11 +21437,10 @@ function loadWorkspaceWorkPanel(): Promise<WorkspaceWorkPanel> {
         signIn: () => { void signInWithNostr().catch(error => setStatus(describeError(error))) },
         openOrigin: async (room, target) => {
           const account = nostrSession?.pubkey, generation = identityGeneration
-          await switchRoom(room)
+          const selected = await switchRoom(room)
           if (account !== nostrSession?.pubkey || generation !== identityGeneration) throw new Error('Your account changed while opening the room.')
-          if (!session || currentRoomId() !== room.roomId) throw new Error('Complete admission in the originating room before viewing this item.')
+          if (!selected || session !== selected || currentRoomId() !== room.roomId) throw new Error('Complete admission in the originating room before viewing this item.')
           if ('assignment' in target) {
-            const selected = session
             const assignments = await attachAssignmentPanel(selected)
             if (!assignments || session !== selected || account !== nostrSession?.pubkey || generation !== identityGeneration || currentRoomId() !== room.roomId) return
             await assignments.openAssignment(target.assignment || undefined)
@@ -23829,8 +23867,8 @@ $('recoverExposedLink').addEventListener('click', async () => {
         admission: { secret, epoch: { epoch: 1, secret: generateEpochSecret(), rotatedAt: now } },
       }, now)
     })
-    await switchRoom({ roomId, name, openedAt: nowSeconds(), readAt: 0, ...kept, link: rotated.link }, project)
-    if (session?.roomId === roomId && session.epoch > 0) {
+    const selected = await switchRoom({ roomId, name, openedAt: nowSeconds(), readAt: 0, ...kept, link: rotated.link }, project)
+    if (selected && session === selected && selected.roomId === roomId && selected.epoch > 0) {
       setStatus('Room key replaced. Share the new invitation privately and approve each device as it returns.', 'done')
       openInviteDialog(false)
     }

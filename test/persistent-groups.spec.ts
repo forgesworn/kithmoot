@@ -410,11 +410,20 @@ test('a kept room reopens from Chats after an offline browser restart and reconc
     await other.locator('#chatInput').fill('New while you were away')
     await other.locator('#chatInput').press('Enter')
     await expect(other.locator('#chatLog')).toContainText('New while you were away')
+    // Move within the disconnected reader. Live admission must honour the
+    // message now on screen even if its local archive read finishes later.
+    const offlinePlace = await again.locator('#chatLog').evaluate((log, previous) => {
+      const rows = [...log.querySelectorAll<HTMLElement>('[data-message-id]')]
+      const target = rows[4]!.dataset.messageId === previous ? rows[6]! : rows[4]!
+      log.scrollTop += target.getBoundingClientRect().top - log.getBoundingClientRect().top + 3
+      return target.dataset.messageId
+    }, place.id)
+    await expect.poll(async () => (await firstVisible(again)).id).toBe(offlinePlace)
     await context.setOffline(false)
     await expect(again.locator('#savedChatStatus')).toBeHidden()
     await expect(again.locator('#chatLog .msg')).toHaveCount(21)
     await expect(again.locator('#chatInput')).toHaveValue('Finished offline')
-    await expect.poll(async () => (await firstVisible(again)).id).toBe(place.id)
+    await expect.poll(async () => (await firstVisible(again)).id).toBe(offlinePlace)
     await again.locator('#chatInput').fill('Connected again')
     await again.locator('#chatInput').press('Enter')
     await expect(again.locator('#chatLog .msg')).toHaveCount(22)
