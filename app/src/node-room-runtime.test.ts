@@ -212,6 +212,51 @@ class CallConnection extends EventTarget {
   close() { this.signalingState = 'closed' }
 }
 
+it.each(['access', 'credentials'] as const)('honours the right retry when %s failed before the access poll', async endpoint => {
+  const f = admitted(), normal = f.fetcher.getMockImplementation()!
+  const start = f.options.now()
+  vi.setSystemTime(start * 1000)
+  f.options.now = () => Math.floor(Date.now() / 1000)
+  vi.stubGlobal('RTCPeerConnection', CallConnection)
+  let reachable = true
+  f.fetcher.mockImplementation(async (...args) => {
+    if (!reachable && String(args[0]).endsWith('/' + endpoint)) {
+      if (endpoint === 'access') throw new TypeError('Network unavailable')
+      return new Response(null, { status: 429 })
+    }
+    return normal(...args)
+  })
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const context = { tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }
+    const failed = runtime.factory(context) as unknown as CallConnection
+    const healthy = runtime.factory({ tier: 'turn', remoteDevice: 'cd'.repeat(32) }) as unknown as CallConnection
+    const rebuild = vi.fn(() => true)
+    runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
+    failed.state('connected'); healthy.state('connected')
+    await vi.advanceTimersByTimeAsync(1000)
+    reachable = false
+    failed.state('disconnected')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rebuild).not.toHaveBeenCalled()
+
+    reachable = true
+    // The signed access poll succeeds one second before the five-second retry.
+    // A TURN refusal still gets its original delay because the access poll
+    // does not establish that the credential endpoint can take more requests.
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(rebuild).toHaveBeenCalledTimes(endpoint === 'access' ? 1 : 0)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(rebuild).toHaveBeenCalledExactlyOnceWith(context.remoteDevice, undefined)
+    expect(healthy.signalingState).toBe('stable')
+    expect(runtime.pool.reconnect).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(rebuild).toHaveBeenCalledTimes(1)
+    expect(f.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/credentials')))
+      .toHaveLength(endpoint === 'access' ? 2 : 3)
+  } finally { runtime.close() }
+})
+
 it('probes shared signalling for one lost peer and reopens it when the last connected peer fails', async () => {
   const f = admitted()
   vi.stubGlobal('RTCPeerConnection', CallConnection)
