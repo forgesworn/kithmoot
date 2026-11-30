@@ -74,7 +74,7 @@
           if (btoa(String.fromCharCode(...hash)) === files[path]) await cache.put(key(path), response)
         }
       }
-    })())
+    })().catch(() => { /* The chat shell can still install if old artwork cannot be copied. */ }))
   })
   self.addEventListener('activate', event => {
     event.waitUntil((async () => {

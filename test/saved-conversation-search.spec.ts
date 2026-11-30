@@ -87,6 +87,30 @@ test('finds a 95-day-old saved reply by its edited file name and opens its exact
     await page.locator('#returnToLatest').click()
     await expect(page.locator('#chatLog')).toContainText('Recent meeting note 27')
     await expect(page.locator('#chatLog')).not.toContainText('September-approved.pdf')
+    // A fresh process with the ciphertext but without its device key must
+    // report the missing source, even if recent chat subsequently replays.
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('kithmoot-room-archive-v1')
+        open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error)
+      })
+      const tx = db.transaction('keys', 'readwrite')
+      tx.objectStore('keys').delete('device')
+      await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error) })
+      db.close()
+    })
+    await page.reload()
+    if (await page.locator('#displayName').isVisible()) {
+      await page.locator('#displayName').fill('Ada')
+      await page.locator('#join').click()
+    }
+    await expect(page.locator('#roomArea')).toBeVisible()
+    await openRoomSearch(page)
+    await page.locator('#messageSearchConversation').selectOption('')
+    await page.locator('#messageSearchQuery').fill('September-approved.pdf')
+    await page.locator('#searchSavedHistory').click()
+    await expect(page.locator('#savedSearchCoverage')).toContainText('device key for saved history is unavailable')
+    await expect(page.locator('#savedSearchCoverage')).not.toContainText('end of the accessible saved history')
     expect(downloaded).toEqual([])
   } finally { await context.close() }
 })

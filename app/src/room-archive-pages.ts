@@ -22,6 +22,10 @@ function done(tx: IDBTransaction): Promise<void> {
   })
 }
 
+export class ArchivePageChanged extends Error {
+  constructor() { super('Saved history changed while reading. Try again.') }
+}
+
 export class BrowserArchivePages {
   constructor(private database: () => Promise<IDBDatabase>) {}
 
@@ -49,7 +53,7 @@ export class BrowserArchivePages {
 
   async #entries(page: Page, stream: string, seal: CryptoKey): Promise<Entry[]> {
     const value = await this.#get(page[0])
-    if (!value) throw Error('A saved history index page is missing.')
+    if (!value) throw new ArchivePageChanged()
     return this.#open(value, page[0], stream, seal)
   }
 
@@ -130,8 +134,8 @@ export class BrowserArchivePages {
   }
 
   async read(dir: Directory, stream: string, seal: CryptoKey, query: ArchiveQuery, handle: (id: string) => Promise<string>): Promise<ArchivedRecord[]> {
-    if (query.checked && !dir.indexed) throw Error('Preparing older saved messages. Search again to continue.')
-    if (query.checked && dir.unreadable) throw Error('Some saved records on this device are unreadable.')
+    if (!dir.indexed && query.checked) throw Error('Preparing older saved messages. Search again to continue.')
+    if (!dir.indexed || dir.unreadable) query.onIncomplete?.()
     const ids: string[] = []
     const before = query.before && [query.before.at, query.before.id, false] as Entry
     for (const page of dir.pages) {
@@ -144,14 +148,14 @@ export class BrowserArchivePages {
       if (ids.length >= query.limit || (query.since !== undefined && page[1] < query.since)) break
     }
     if (!ids.length) {
-      if ((await this.#get(stream))?.revision !== dir.revision) throw Error('The saved history changed. Try again.')
+      if ((await this.#get(stream))?.revision !== dir.revision) throw new ArchivePageChanged()
       return []
     }
     const keys = await Promise.all(ids.map(handle))
     const tx = (await this.database()).transaction(['events', 'pages'])
     const revision = get<Envelope | undefined>(tx.objectStore('pages').get(stream))
     const rows = await Promise.all(keys.map(key => get(tx.objectStore('events').get(key)) as Promise<ArchivedRecord | undefined>))
-    if ((await revision)?.revision !== dir.revision) throw Error('The saved history changed. Try again.')
+    if ((await revision)?.revision !== dir.revision) throw new ArchivePageChanged()
     if (query.checked && rows.some(row => !row)) throw Error('Some saved messages are missing from this device.')
     return rows.filter((row): row is ArchivedRecord => !!row)
   }

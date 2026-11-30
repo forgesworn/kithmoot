@@ -104,9 +104,11 @@ positions that follow you between devices, encrypted files, calls with
 screen share, and agents as attested members, including a scribe that
 writes the minutes. The existing event numbers are frozen by the
 [M2 protocol draft](docs/protocol.md), which is a project draft rather than
-an accepted NIP, with kind registration still pending. Not yet: history
-beyond thirty days and five hundred messages, search beyond what a tab has
-loaded, and a push to a phone in a pocket. Those are next, in that order.
+an accepted NIP, with kind registration still pending. Web and desktop can
+search the older room messages this device has kept. A room migrated to an
+accessible KithMoot node can also search the copy held there. Recovery on a
+fresh device depends on an available copy and the keys to open it. Pocket
+notifications remain a separate goal.
 `CHANGELOG.md` records what has shipped and
 [what does not work yet](#what-does-not-work-yet) is the honest list.
 
@@ -321,14 +323,16 @@ the [workspace delivery](docs/workspace-delivery.md).
   signer, limits, cleanup and remaining acceptance boundaries.
 - **Names, and optionally a real Nostr identity.** Type a name and join, or
   sign in with a key you already have. See below.
-- **Search a conversation.** Open Room details and choose **Search this
-  conversation** to find words, people or file names in the history already
-  loaded in this tab. **Files only** lists messages with shared files, and
-  selecting a result returns to the original message. Search stays on the
-  device, downloads no files and keeps the current call and unfinished
-  message in place. It covers the active conversation's loaded history,
-  bounded by the 30-day query window and 500-message retention cap; it does
-  not query a separate archive or search inside files.
+- **Search a conversation.** Use **Search in room** for all conversations or
+  **Search** in Room details for the current one. Search finds words, people
+  and file names among loaded messages. Choose **Search saved messages** to
+  check older pages in this device’s encrypted archive, then **Search further
+  back** to continue. A result opens the exact message or reply with nearby
+  context. **Return to latest messages** brings back the current conversation.
+  In a persistent room migrated to an accessible KithMoot node, **Room node**
+  searches that copy on request. The node receives stream identifiers and page
+  bounds. Search words and file contents stay off the request. Imported Nostr
+  messages and account notes have a separate search in Account settings.
 - **Drafts stay with their conversation.** Switch between Chat, Agents and
   named conversations without carrying unfinished text or files into the
   wrong place. An upload finishes in the draft it started in, and can be
@@ -750,10 +754,12 @@ because a team is what this is now judged against:
   Android reads every shape but writes only the ones it always did. Threads
   are one level deep on screen: a reply to a reply sits in the same thread
   and says which message it answers.
-- **History is a window, not an archive.** A client asks for thirty days
-  and keeps five hundred messages, edits and reactions included, and search
-  covers only what the tab has loaded. A workspace ninety days old cannot
-  show its first message.
+- **Older history depends on retained copies.** Web and desktop open the
+  latest thirty days, up to five hundred events per conversation. Older
+  search checks retained pages with the epoch keys this device can still
+  use. A missing key, an unavailable node or a copy that never received the
+  message can leave gaps. A search result identifies a shared file by name.
+  Opening the file still needs its encrypted bytes to be available.
 - **Quiet rooms hide what was said, not that you are there.** Presence,
   signalling and epochs stay in the open, calls are not quiet, a message
   waits up to five minutes, a device has eight an hour, relays hand back

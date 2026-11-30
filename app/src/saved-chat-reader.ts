@@ -1,3 +1,6 @@
+import type { EventArchive } from '../../src/archive.js'
+import { peekRekeyEvent } from '../../src/epoch.js'
+import { KINDS } from '../../src/kinds.js'
 import type { ChatMessage } from '../../src/chat.js'
 import { compareMessages } from '../../src/message-order.js'
 import { resolveConversation } from '../../src/messages.js'
@@ -9,6 +12,17 @@ export const archiveOnlyTransport: RelayTransport = {
   subscribe: () => () => {},
   publish: async () => { throw new Error('Reconnect before sending to this room.') },
   close: () => {},
+}
+
+/** A later retained authority decision must never be hidden behind an
+ * incomplete archive read. A full page also requires live admission. */
+export async function savedEpochReadable(archive: EventArchive, roomId: string, authority: string, epoch: number): Promise<boolean> {
+  const limit = 1000
+  let complete = true
+  try {
+    const rekeys = await archive.read({ kind: KINDS.ROOM_REKEY, d: roomId, checked: true, limit, onIncomplete: () => { complete = false } })
+    return complete && rekeys.length < limit && !rekeys.some(event => (peekRekeyEvent(event, { roomId, authority }) ?? 0) > epoch)
+  } catch { return false }
 }
 
 export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], participant: string): void {

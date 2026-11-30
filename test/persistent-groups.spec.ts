@@ -431,6 +431,31 @@ test('a kept room reopens from Chats after an offline browser restart and reconc
     await slow.getByRole('button', { name: 'Open Our group', exact: true }).click()
     await expect(slow.locator('#chatLog')).toContainText('Connected again')
     console.info('Persistent Chromium at 750 ms, 256/128 kbit/s', await slowTiming)
+
+    // The private-invitations account mode permits local reads only.
+    await slow.evaluate(() => localStorage.setItem('kithmoot.account-network.v1', 'private-invitations'))
+    await slow.close()
+    const paused = await context.newPage()
+    const sockets: string[] = []
+    paused.on('websocket', socket => sockets.push(socket.url()))
+    await paused.goto(baseURL!)
+    await paused.getByRole('button', { name: 'Open Our group', exact: true }).click()
+    await expect(paused.locator('#savedChatStatus')).toContainText('Public sync paused')
+    await expect(paused.locator('#chatLog')).toContainText('Connected again')
+    expect(sockets).toEqual([])
+
+    // Another identity has retained this device's old archive and pass.
+    // The room record alone cannot put this identity inside the saved view.
+    await paused.evaluate(() => {
+      const key = Object.keys(localStorage).find(key => key.startsWith('kithmoot.room.') && JSON.parse(localStorage.getItem(key)!).name === 'Our group')!
+      const held = JSON.parse(localStorage.getItem(key)!)
+      localStorage.setItem(key, JSON.stringify({ ...held, joinedAs: 'f'.repeat(64) }))
+    })
+    await paused.goto(baseURL!)
+    await paused.getByRole('button', { name: 'Open Our group', exact: true }).click()
+    await expect(paused.locator('#status')).toContainText(/Account network|public Nostr/)
+    await expect(paused.locator('#savedChatStatus')).toBeHidden()
+    await expect(paused.locator('#chatLog')).not.toContainText('Connected again')
   } finally {
     await peer.close()
     await context.close()

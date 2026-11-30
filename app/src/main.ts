@@ -193,11 +193,10 @@ import { arrangeRooms, loadPins, setPinned } from './room-pins.js'
 import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
-import { archiveOnlyTransport, renderSavedMessages } from './saved-chat-reader.js'
+import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
 import { ChatLog } from '../../src/chat.js'
 import { evaluateAccess } from '../../src/access.js'
 import { verifyDeviceCredential } from '../../src/credential.js'
-import { peekRekeyEvent } from '../../src/epoch.js'
 import { BrowserRoomArchiveStorage, RoomArchive, deleteRoomArchive, reseedRelays, type ReseedTarget } from './room-archive.js'
 import { PresenceAnnouncements } from './presence-announcements.js'
 import { readAgentRequestStatuses, type RequestAgent } from './agent-request-status.js'
@@ -832,7 +831,7 @@ let drafts = new ConversationDrafts()
 const roomDrafts = new Map<string, ConversationDrafts>()
 const roomReadSets = new Map<string, Map<string, Set<string>>>()
 let switchingRoom = false
-let savedReader: { log: ChatLog; generation: number; room: KnownRoom; participant: string; expiry: ReturnType<typeof setTimeout> } | undefined
+let savedReader: { log: ChatLog; room: KnownRoom; participant: string; expiry: ReturnType<typeof setTimeout> } | undefined
 let savedRetry: ReturnType<typeof setTimeout> | undefined
 
 let roomGeneration = 0
@@ -3026,7 +3025,7 @@ function linkRelays(pool: string[]): string[] {
  * invitation or a timeout changes nothing, and it is tried again next visit.
  */
 function readRoomRelaysOnce(invitation: RoomInvitation, roomId: string): void {
-  if (nodeRoom || !invitation.persistent || relayConnections.roomRelays(roomId)?.signed) return
+  if (!accountNetwork.nostr || nodeRoom || !invitation.persistent || relayConnections.roomRelays(roomId)?.signed) return
   if (identityRestoring) {
     const generation = roomGeneration
     void identityReady.then(() => {
@@ -3925,7 +3924,7 @@ function stopInvitationHost(): void {
 
 function serveCurrentInvitation(): void {
   stopInvitationHost()
-  if (nodeRoom) return
+  if (!accountNetwork.nostr || nodeRoom) return
   if (roomUsesBothy) return
   const invitation = roomInvitationCapability
   if (invitation?.persistent && invitationAuthoritySk && invitationDelegation.length === 0 && !roomPolicy?.members?.length) keepGroupInvitationAlive(invitation, roomSecret, invitationAuthoritySk, roomEndsAt, roomDestruct)
@@ -16551,14 +16550,15 @@ function savedConnectionStatus(): void {
   if (!savedReader) return
   const room = savedReader.room
   const when = (value: number) => new Date(value * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  $('savedChatStatus').textContent = (navigator.onLine ? 'Offline copy · Reconnecting…' : 'Offline · Showing saved messages.') +
-    (room.connectedAt ? ' Last connected ' + when(room.connectedAt) + '.' : room.readAt ? ' Last read ' + when(room.readAt) + '.' : ' Last connection time unavailable.')
+  $('savedChatStatus').textContent = (!accountNetwork.nostr ? 'Showing saved messages · Public sync paused.' : navigator.onLine ? 'Offline copy · Reconnecting…' : 'Offline · Showing saved messages.') +
+    (room.connectedAt ? ' Last connected ' + when(room.connectedAt) + '.' : room.readAt ? ' Last read ' + when(room.readAt) + '.' : ' Last connection time unavailable.') +
+    (savedReader.log.recentArchiveIncomplete ? ' Some saved messages are still being indexed or could not be read.' : '')
 }
 
 function reconnectSavedRoom(): void {
   clearTimeout(savedRetry)
   savedConnectionStatus()
-  if (savedReader && navigator.onLine && !joining && !session) void startSession()
+  if (savedReader && accountNetwork.nostr && navigator.onLine && !joining && !session) void startSession()
 }
 window.addEventListener('online', reconnectSavedRoom)
 window.addEventListener('offline', savedConnectionStatus)
@@ -16571,7 +16571,7 @@ async function openRememberedRoom(): Promise<void> {
   const invitation = roomInvitationCapability
   const participant = joinIdentityNow()
   if (!roomArchive || !room?.keep || !participant || !invitation?.persistent || invitation.ownerApprovedRoom ||
-      nodeRoom || roomUsesBothy || isQuietPolicy(roomPolicy) || roomIsEnded(room) || !accountNetwork.nostr) return startSession()
+      nodeRoom || roomUsesBothy || isQuietPolicy(roomPolicy) || roomIsEnded(room)) return startSession()
   await readBothyRoute(roomSecret)
   if (generation !== roomGeneration || joinIdentityNow() !== participant) return
   if (roomUsesBothy) return startSession()
@@ -16585,12 +16585,11 @@ async function openRememberedRoom(): Promise<void> {
   if (!key || !pass || !grant?.ok || grant.device !== getPublicKey(key) || grant.participant !== participant ||
       kept?.removed.includes(participant) || (roomPolicy && !evaluateAccess(roomPolicy, participant, undefined, now, room.roomId).admitted)) return startSession()
   const authority = invitationAuthority(invitation)
-  const rekeys = await roomArchive.read({ kind: KINDS.ROOM_REKEY, d: room.roomId, limit: 1000 })
+  const readable = await savedEpochReadable(roomArchive, room.roomId, authority, epoch?.epoch ?? 0)
   if (generation !== roomGeneration || joinIdentityNow() !== participant) return
   const admission = loadKeptAdmission(store, deriveInvitationId(invitation), nowSeconds())
   const heldSecret = loadInvitationOwner(invitation)?.roomSecret ?? (admission && 'persistent' in admission ? admission.secret : undefined)
-  if (!heldSecret || deriveRoom(heldSecret).roomId !== room.roomId || !joinedRoomHere()?.keep || !$('archiveStorageNotice').hidden ||
-      rekeys.some(event => (peekRekeyEvent(event, { roomId: room.roomId, authority }) ?? 0) > (epoch?.epoch ?? 0))) return startSession()
+  if (!heldSecret || deriveRoom(heldSecret).roomId !== room.roomId || !joinedRoomHere()?.keep || !readable) return startSession()
   const log = new ChatLog({ transport: archiveOnlyTransport, archive: roomArchive, roomId: room.roomId, roomKey: deriveRoom(roomSecret).roomKey,
     policy: roomPolicy, epoch, pastEpochs: kept && kept.epoch.epoch === epoch?.epoch ? pastRootsOf(kept) : [], isBlocked: contactIsBlocked,
     isRemoved: who => !!kept?.removed.includes(who) })
@@ -16600,7 +16599,7 @@ async function openRememberedRoom(): Promise<void> {
     dismissSavedRoom()
     setStatus('The saved room’s access has expired. Reconnect to open it again.')
   }, Math.min(2_147_483_647, Math.max(0, expires * 1000 - Date.now())))
-  savedReader = { log, generation, room, participant, expiry }
+  savedReader = { log, room, participant, expiry }
   $('identity').hidden = true
   $('roomArea').hidden = false
   $('roomArea').inert = false
@@ -16615,12 +16614,13 @@ async function openRememberedRoom(): Promise<void> {
   const paint = () => {
     if (savedReader?.log !== log) return
     const restore = chatScroll.before('')
+    savedConnectionStatus()
     updateConversationSearch()
     const live = log.messages()
     refreshComposerQuote(live)
     renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, participant)
     restore()
-    if ((!log.messages().length || chatScroll.waitingForMessage) && log.hasOlder) void log.loadOlder()
+    if ((!live.length || chatScroll.waitingForMessage) && log.hasOlder) requestAnimationFrame(() => { if (savedReader?.log === log) void log.loadOlder() })
   }
   log.onChange(paint)
   paint()
@@ -17270,7 +17270,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // it from now on, for the same identity only. Local, never bookmarked.
     if (generation === roomGeneration) {
       const joined = currentRoomId()
-      if (joined) { try { markRoomJoined(roomStore(), joined, nowSeconds(), s.participant) } catch { /* Storage may be unavailable; the door is the fallback. */ } }
+      if (joined) { try { markRoomJoined(savedRoomStore(s.participant), joined, nowSeconds(), s.participant) } catch { /* Storage may be unavailable; the door is the fallback. */ } }
     }
 
     if (rotation?.ownerSk) { readyRotationHosts.add(s); serveCurrentInvitation() }
@@ -17767,6 +17767,11 @@ function watchKnownRoom(room: KnownRoom): void {
             removed: [...new Set([...(held.removed ?? []), ...moved.notice.removed])],
           }, nowSeconds())
         }).catch(() => {})
+      },
+      onUnreachable: () => {
+        // An authority rekey already observed here can require fresh access
+        // even when the relay is unreachable on our next visit.
+        clearRoomJoined(savedRoomStore(roomSelf(roomId)), roomId)
       },
       // Closed while this device was not in it: the list says so, and a
       // room that self-destructs is tidied away from here.

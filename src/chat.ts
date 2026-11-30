@@ -1033,6 +1033,7 @@ export class ChatLog {
    *  the archive has answered. */
   #cursor?: ArchiveCursor
   #archiveDone = false
+  #recentArchiveIncomplete = false
   #paging?: Promise<number>
   /** Messages read from the archive, by event id, until a relay's copy says
    *  which lane they travelled. Bounded like `#decoded`. */
@@ -1109,6 +1110,7 @@ export class ChatLog {
     const id = this.#stream = this.#streamOf(this.#epoch)
     this.#cursor = undefined
     this.#archiveDone = !this.#opts.archive
+    this.#recentArchiveIncomplete = false
     if (this.#opts.archive) void this.#readArchive(id, this.#epoch)
   }
 
@@ -1308,19 +1310,28 @@ export class ChatLog {
    *  so a room opens on its history before any relay has answered. */
   async #readArchive(d: string, epoch: EpochRoot | undefined): Promise<void> {
     const since = this.#now() - CHAT_RETENTION_SECONDS
+    let incomplete = false
     let events: Event[] = []
     try {
-      events = await this.#opts.archive!.read({ kind: KINDS.CHAT, d, since, limit: MAX_CHAT_MESSAGES })
+      events = await this.#opts.archive!.read({ kind: KINDS.CHAT, d, since, limit: MAX_CHAT_MESSAGES, onIncomplete: () => { incomplete = true } })
     } catch {
+      incomplete = true
       // An archive that cannot be read is a device without one; relays still answer.
     }
     if (this.#closed || this.#epoch !== epoch) return
+    this.#recentArchiveIncomplete = incomplete
+    // A partially painted first page may still fit the log. Let it settle
+    // before a layout/scroll notification can request an older page.
+    await this.#ingestAll(events, () => this.#epoch === epoch)
+    if (this.#closed || this.#epoch !== epoch) return
     const oldest = events[events.length - 1]
     this.#cursor = oldest ? { at: oldest.created_at, id: oldest.id } : { at: since, id: '' }
-    // Told even when nothing in the window was kept, so a reader can ask
-    // for what lies before it.
-    if (!await this.#ingestAll(events, () => this.#epoch === epoch)) this.#notify()
+    this.#notify()
   }
+
+  /** The recent local read was partial, e.g. while a v1 device index is
+   * still building; live relay results have independent coverage. */
+  get recentArchiveIncomplete(): boolean { return this.#recentArchiveIncomplete }
 
   /** A search page is verified like inbound chat but never enters the live
    * window, advances read state, sends receipts, or publishes quiet events. */
@@ -1333,6 +1344,7 @@ export class ChatLog {
     if (index < 0) throw Error('This device no longer has access to that part of the conversation.')
     const stream = streams[index]!
     let events: Event[]
+    let unreadable = 0
     if (node) {
       if (isQuietPolicy(this.#opts.policy)) throw Error('Quiet room history is only available on this device.')
       const before = cursor?.before
@@ -1349,9 +1361,8 @@ export class ChatLog {
         .filter(e => !before || olderThan(e, before)).slice(0, limit)
       if (before && reply.events.length === requested && events.length < limit)
         throw Error('The room node has more messages at the same second than it can page reliably.')
-    } else events = await archive!.read({ kind: KINDS.CHAT, d: stream, before: cursor?.before, limit, checked: true })
+    } else events = await archive!.read({ kind: KINDS.CHAT, d: stream, before: cursor?.before, limit, checked: true, onIncomplete: () => { unreadable++ } })
     const items: SavedChatMessage[] = []
-    let unreadable = 0
     for (let i = 0; i < events.length; i++) {
       if (i && i % ARCHIVE_DECODE_CHUNK === 0) await new Promise(resolve => setTimeout(resolve, 0))
       if (this.#closed || epoch !== this.#epoch) throw Error(CONVERSATION_MOVED)

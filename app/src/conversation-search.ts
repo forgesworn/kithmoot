@@ -233,16 +233,28 @@ export class ConversationSearch {
       `${label} · ${count} loaded message${count === 1 ? '' : 's'}. Search stays on this device.`
     const saved = this.#saved
     const nodeAvailable = this.#conversations.some(c => c.node)
+    if (this.#conversations.some(c => (scope === '*' || (c.channel ?? '') === scope) && c.log?.recentArchiveIncomplete))
+      this.#dialog.querySelector('#messageSearchScope')!.append(' Some saved messages are still being indexed or could not be read.')
     this.#source.parentElement!.hidden = !nodeAvailable || (!query && !filesOnly)
     if (!nodeAvailable) this.#source.value = 'device'
     this.#savedButton.hidden = !query && !filesOnly
     this.#savedButton.disabled = !!saved && (saved.busy || !saved.more || saved.full)
     this.#savedButton.textContent = saved?.busy ? 'Searching saved messages…' : saved ? 'Search further back' : this.#source.value === 'node' ? 'Search room node' : 'Search saved messages'
-    this.#savedStatus.textContent = !saved ? (nodeAvailable ? 'This device and the room node can each be searched for older messages.' : 'Older messages on this device have not been searched. No remote room archive is available here.')
-      : [`Checked ${saved.scanned} saved record${saved.scanned === 1 ? '' : 's'} on ${saved.source === 'node' ? 'the room node' : 'this device'}.`,
-        saved.issue, saved.busy ? 'Searching…' : saved.full ? 'Result limit reached. Narrow your search.' : saved.more ? 'More saved history may be available.' : saved.source === 'node' ? 'Reached the end of the results returned by this node. Its copy may be incomplete.' : 'Reached the end of the accessible saved history.',
-        saved.unavailable ? 'Some conversations have no available saved source.' : '',
+    if (!saved) {
+      this.#savedStatus.textContent = nodeAvailable ? 'This device and the room node can each be searched for older messages.'
+        : 'Older messages on this device have not been searched. No remote room archive is available here.'
+    } else {
+      let coverage = saved.source === 'node' ? 'Reached the end of the results returned by this node. Its copy may be incomplete.'
+        : 'Reached the end of the accessible saved history.'
+      if (saved.unavailable || saved.unreadable || saved.issue) coverage = 'Coverage is incomplete.'
+      if (saved.more) coverage = 'More saved history may be available.'
+      if (saved.full) coverage = 'Result limit reached. Narrow your search.'
+      if (saved.busy) coverage = 'Searching…'
+      const where = saved.source === 'node' ? 'the room node' : 'this device'
+      this.#savedStatus.textContent = [`Checked ${saved.scanned} saved record${saved.scanned === 1 ? '' : 's'} on ${where}.`,
+        saved.issue, coverage, saved.unavailable ? 'Some conversations have no available saved source.' : '',
         saved.unreadable ? 'Some records could not be opened with the current room access.' : ''].filter(Boolean).join(' ')
+    }
     this.#results.replaceChildren()
     this.#more.hidden = true
     if (!query && !filesOnly) {

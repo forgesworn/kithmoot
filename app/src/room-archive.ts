@@ -28,7 +28,7 @@ import { archiveTag, compareArchived, olderThan, reseedCandidates, MAX_RESEED_EV
 import { verifyEventUncached } from '../../src/verify.js'
 import type { RelayConfig } from '../../src/relay-pool.js'
 
-import { BrowserArchivePages } from './room-archive-pages.js'
+import { ArchivePageChanged, BrowserArchivePages } from './room-archive-pages.js'
 
 const DATABASE_VERSION = 2
 const RECORD_VERSION = 1
@@ -141,19 +141,26 @@ export class RoomArchive implements EventArchive {
     try {
       if (this.storage.pages) {
         const stream = await this.#streamHandle(query.kind, d), { seal } = await this.#deviceKeys()
-        const dir = await this.storage.pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream)
-        const records = await this.storage.pages.read(dir, stream, seal, query, id => this.#eventHandle(id))
+        const page = async () => {
+          const pages = this.storage.pages!
+          const dir = await pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream)
+          return pages.read(dir, stream, seal, query, id => this.#eventHandle(id))
+        }
+        let records: ArchivedRecord[]
+        try { records = await page() }
+        catch (error) { if (!(error instanceof ArchivePageChanged)) throw error; records = await page() }
         for (const record of records) {
           const kept = await this.#unseal(record, stream, seal)
           if (kept && kept.event.kind === query.kind && archiveTag(kept.event) === d) stored.set(kept.event.id, kept)
           else if (query.checked) throw Error('Some saved messages could not be opened.')
+          else query.onIncomplete?.()
         }
       } else stored = await this.#load(query.kind, d)
     } catch (error) {
       if (query.checked) throw error
       this.#storageFailed(error)
     }
-    if (query.checked && this.#warned) throw Error('This device could not save or read part of its encrypted history.')
+    if (this.#warned) query.onIncomplete?.()
     if (this.#forgetting.has(name)) return []
     const events = new Map(stored)
     const session = this.#session.get(name)
@@ -414,7 +421,11 @@ export class RoomArchive implements EventArchive {
     this.#keys ??= (async () => {
       const existing = await this.storage.keys()
       if (existing) return existing
-      if (this.storage.pages && await this.storage.pages.hasSavedRecords()) throw Error('The device key for saved history is unavailable.')
+      if (this.storage.pages && await this.storage.pages.hasSavedRecords()) {
+        const adopted = await this.storage.keys()
+        if (adopted) return adopted
+        throw Error('The device key for saved history is unavailable.')
+      }
       const seal = await this.crypt.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
       const name = await this.crypt.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
       return this.storage.adoptKeys({ seal, name })
