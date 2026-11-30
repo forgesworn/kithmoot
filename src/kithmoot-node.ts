@@ -341,7 +341,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    *  allocation limit (server-wide or this login's share), 508 with no port
    *  free. Never for an authentication refusal. */
   onCallRefused?: (code: 486 | 508) => void
-} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; close(): void }> {
+} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
@@ -356,7 +356,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let retryCurrentRoute = false
   const stopGathering = new WeakMap<RTCPeerConnection, () => void>()
   const prepareRepair = new WeakMap<RTCPeerConnection, () => void>()
-  let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, expiryTimer: ReturnType<typeof setTimeout> | undefined, retryTimer: ReturnType<typeof setTimeout> | undefined
+  let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, expiryTimer: ReturnType<typeof setTimeout> | undefined
+  let retry: { timer: ReturnType<typeof setTimeout>; accessUnavailable: boolean } | undefined
   const monotonic = options.monotonic ?? (() => performance.now())
   let deadline = Infinity, credentialDeadline = Infinity, rotationAt = Infinity
   let latestFullExpiry = 0
@@ -379,7 +380,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay', iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
   }
   const releaseTransports = () => {
-    clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retryTimer)
+    clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retry?.timer); retry = undefined
     for (const peer of peers) peer.close()
     peers.clear(); pendingPeers.clear(); pendingRestarts.clear(); pendingRoutes.clear()
   }
@@ -388,10 +389,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     options.signal?.removeEventListener('abort', close)
     releaseTransports()
   }
-  const obtain = async (): Promise<SpryCredential> => {
+  const obtain = async (onActiveAccess?: () => void): Promise<SpryCredential> => {
     if (!allowed()) throw new KithmootNodeError(403, 'refused')
     const value = await access()
     if (!allowed() || value.state !== 'active') throw new KithmootNodeError(403, 'refused')
+    onActiveAccess?.()
     return nodeTurnCredentials(node, value, device, requestOptions)
   }
   const notify = (error: KithmootNodeError) => { try { options.onUnavailable?.(error) } catch {} }
@@ -438,8 +440,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     if (!allowed()) { close(); return }
     if (remaining() <= 0) expire()
     const reauthorising = expired
+    let checkedAccess = false
     try {
-      const next = await obtain()
+      const next = await obtain(() => { checkedAccess = true })
       if (!allowed()) { close(); return }
       // An answer to a request begun before expiry cannot reopen the call.
       // Ask for current admission again once the room can reach its node.
@@ -489,14 +492,16 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (failure.reason === 'refused') close()
       else if (expired || remaining() <= 0) expire()
       else {
-        clearTimeout(retryTimer)
-        retryTimer = setTimeout(() => { void startRenewal() }, Math.max(1, Math.min(5, remaining()) * 1000))
+        retry = {
+          timer: setTimeout(() => { void startRenewal() }, Math.max(1, Math.min(5, remaining()) * 1000)),
+          accessUnavailable: !checkedAccess && failure.reason === 'unavailable' && failure.status !== 429,
+        }
       }
     }
   }
   const startRenewal = (): Promise<void> => {
     if (renewing) return renewing
-    clearTimeout(retryTimer)
+    clearTimeout(retry?.timer); retry = undefined
     const pending = runRenewal().finally(() => { if (renewing === pending) { renewing = undefined; signalling = undefined } })
     renewing = pending
     return pending
@@ -619,12 +624,15 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     void renew(true, peer, contexts.get(peer))
   }
   factories.set(factory, `${node.event.id}:${device.pubkey}`)
+  const recoverExpired = () => expired && !stopped ? renew() : Promise.resolve()
   return {
     factory,
     reconnect: () => { preferredRoute = undefined; pendingRoutes.clear(); return renew(true) },
-    // The room's authenticated access poll succeeded. Its separate socket
-    // probe owns signalling liveness while the TURN service recovers.
-    recoverExpired: () => expired && !stopped ? renew() : Promise.resolve(),
+    recoverExpired,
+    // A successful signed poll proves the access endpoint is reachable.
+    // Resume the existing repair in its original scope. Credential-endpoint
+    // failures and rate limits keep their scheduled backoff.
+    recoverAfterAccess: () => retry?.accessUnavailable ? startRenewal() : recoverExpired(),
     close,
   }
 }
