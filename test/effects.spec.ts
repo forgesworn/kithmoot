@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 // @ts-expect-error - plain ESM helper, no types, and none wanted for a fixture
 import { writeScene } from './synthetic-scene.mjs'
-import { openRoomUrl, pinToTestRelays } from './relays.js'
-import { openNewRoomForm, openCallEffects, nameCreator } from './browser.js'
+import { testRelaysFor } from './relays.js'
+import { createRoom, openCallEffects } from './browser.js'
 
 /**
  * Does the blur actually blur, and does it survive a camera swap?
@@ -240,17 +240,10 @@ async function openCamera(page: Page): Promise<void> {
  * measures is behind that door.
  */
 async function goIn(page: Page): Promise<void> {
-  await page.goto('/')
-  await openNewRoomForm(page)
-  await nameCreator(page, 'Robin')
-  await page.locator('#create').click()
-  const share = page.locator('#shareUrl')
-  await expect.poll(async () => (await share.inputValue()).length, { timeout: 30_000 }).toBeGreaterThan(0)
-  // Going in is what puts this device on a relay, and nothing measured in
-  // this file has any business depending on which one. Re-opened on the
-  // pinned link, so the room is on the test relay before the door opens.
-  await openRoomUrl(page, pinToTestRelays(await share.inputValue()))
-  await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+  // Configure the relay before creating the room and let the creator finish
+  // joining before opening the call. Its invitation is available earlier.
+  const baseURL = test.info().project.use.baseURL!
+  await createRoom(page, baseURL, testRelaysFor(baseURL), 'Robin')
   // The camera and microphone are behind the call control in the room's bar
   // now: a message screen carries a header, the conversation and the box to
   // type in, and the camera appears when there is a call to point it at.

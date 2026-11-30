@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { test, expect, type Page, type Request } from '@playwright/test'
 // @ts-expect-error - plain ESM helper, no types, and none wanted for a fixture
 import { writeScene } from './synthetic-scene.mjs'
-import { openRoomUrl, pinToTestRelays, TEST_RELAY_HTTP, TEST_RELAY_WS } from './relays.js'
-import { openNewRoomForm, openCallEffects, nameCreator } from './browser.js'
+import { TEST_RELAY_HTTP, TEST_RELAY_WS } from './relays.js'
+import { openCallEffects, startRoom } from './browser.js'
+import { openRoomCreationPage } from './room-creation-startup.js'
 
 /**
  * A camera effect must never phone home.
@@ -24,8 +25,7 @@ test.setTimeout(90_000)
 
 test.beforeEach(async ({ page, baseURL }) => {
   const relay = new URL('/__test-relay', baseURL!); relay.protocol = 'wss:'
-  // Pin the creator before first navigation too. Rewriting only the final
-  // invite lets initial room creation contact the public default relays.
+  // Keep every case on the local relay from its first navigation.
   await page.addInitScript(url => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({
     default: [{ url, read: true, write: true }],
   })), relay.href)
@@ -44,14 +44,8 @@ test.use({
 const LOCAL_VIDEO = '.media.mine video'
 
 async function goIn(page: Page): Promise<void> {
-  await page.goto('/')
-  await openNewRoomForm(page)
-  await nameCreator(page, 'Robin')
-  await page.locator('#create').click()
-  const share = page.locator('#shareUrl')
-  await expect.poll(async () => (await share.inputValue()).length, { timeout: 30_000 }).toBeGreaterThan(0)
-  await openRoomUrl(page, pinToTestRelays(await share.inputValue()))
-  await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+  await openRoomCreationPage(page, test.info().project.use.baseURL!)
+  await startRoom(page, { name: 'Robin' })
   await expect(page.locator('#callToggle')).toBeVisible()
   if (await page.locator('#deviceControls').isHidden()) {
     await page.locator('#callToggle').click()
