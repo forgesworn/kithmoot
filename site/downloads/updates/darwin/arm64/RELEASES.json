@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.196",
+  "currentRelease": "0.1.197",
   "releases": [
     {
-      "version": "0.1.196",
+      "version": "0.1.197",
       "updateTo": {
-        "version": "0.1.196",
-        "name": "0.1.196",
-        "pub_date": "2026-11-29T00:00:00Z",
-        "notes": "If one person loses their connection while another stays connected, KithMoot checks the room relay and keeps the existing signalling connection while it still responds. If the last connected peer loses its route, KithMoot reconnects to room signalling while it requests fresh call relay credentials.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.196/KithMoot-0.1.196-mac-arm64.zip",
-        "sha256": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
-        "size": 200425095
+        "version": "0.1.197",
+        "name": "0.1.197",
+        "pub_date": "2026-11-30T00:07:43Z",
+        "notes": "Hosts can add a weekly meeting time to a room invitation and reuse the same link each week. Guests can see the next meeting in their local time zone and add the recurring meeting to their calendar.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.197/KithMoot-0.1.197-mac-arm64.zip",
+        "sha256": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "size": 200491069
       }
     }
   ]

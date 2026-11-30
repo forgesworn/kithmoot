@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.192",
-  "versionCode": 215,
+  "versionName": "0.6.193",
+  "versionCode": 216,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72578588,
-  "apkSha256": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+  "apkBytes": 72582684,
+  "apkSha256": "33a3e701428048bc7d7b7215278c37daced50a04a86c2e8f1606d96995e664e7",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.192-production.apk",
+  "downloadFilename": "kithmoot-0.6.193-production.apk",
   "releaseNotes": [
-    "Android gives other devices more time to answer before replacing a connection in a node room call.",
-    "An unanswered offer still triggers a retry. A dropped connection still starts recovery."
+    "Room notifications reconnect when your phone switches networks while locked.",
+    "New room messages can alert you on the lock screen after the connection returns."
   ]
 }
