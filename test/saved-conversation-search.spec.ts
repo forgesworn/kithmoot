@@ -5,7 +5,8 @@ import { createDeviceCredential } from '../src/credential.js'
 import { localIdentity } from '../src/identity.js'
 import { encodeRoomLink } from '../src/link.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
-import { openRoomSearch } from './browser.js'
+import { NostrRelayPool } from '../src/relay-pool.js'
+import { openRoomSearch, TEST_RELAY_WS } from './browser.js'
 
 test('finds a 95-day-old saved reply by its edited file name and opens its exact context', async ({ browser, baseURL }) => {
   const secret = generateRoomSecret(), { roomId, roomKey } = deriveRoom(secret)
@@ -79,7 +80,17 @@ test('finds a 95-day-old saved reply by its edited file name and opens its exact
     await page.locator('#searchSavedHistory').click()
     await expect(page.locator('#messageSearchResults li')).toHaveCount(1)
     await expect(page.locator('#savedSearchCoverage')).toContainText('end of the accessible saved history')
-    await page.locator('#messageSearchResults button').click()
+    // A room update between press and release must leave the result clickable.
+    await page.locator('#messageSearchResults button').hover()
+    await page.mouse.down()
+    const publisher = new NostrRelayPool([TEST_RELAY_WS])
+    try {
+      await publisher.publish(message('during-search', 'Arrived while choosing a result', now))
+      await expect(page.locator('#chatLog')).toContainText('Arrived while choosing a result')
+    } finally {
+      publisher.close()
+      await page.mouse.up()
+    }
     const target = page.locator('#chatLog .searchTarget')
     await expect(target).toBeFocused()
     await expect(target).toHaveAttribute('data-message-id', 'old-reply')

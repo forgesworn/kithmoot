@@ -255,9 +255,9 @@ export class ConversationSearch {
         saved.issue, coverage, saved.unavailable ? 'Some conversations have no available saved source.' : '',
         saved.unreadable ? 'Some records could not be opened with the current room access.' : ''].filter(Boolean).join(' ')
     }
-    this.#results.replaceChildren()
     this.#more.hidden = true
     if (!query && !filesOnly) {
+      this.#results.replaceChildren()
       this.#status.textContent = 'Find a message, a person or a file name across this room. Choose Files only to browse shared files.'
       return
     }
@@ -268,40 +268,53 @@ export class ConversationSearch {
     this.#more.hidden = matches.length <= this.#limit
     this.#more.textContent = `Show ${Math.min(100, Math.max(0, matches.length - this.#limit))} more results`
 
-    for (const result of matches.slice(0, this.#limit)) {
+    // Relay replay, edits and profile updates can arrive between pointerdown
+    // and pointerup. Keep a surviving result and its contents attached so
+    // the browser delivers the click to the button the reader pressed.
+    const visible = matches.slice(0, this.#limit)
+    const keys = new Set(visible.map(resultKey))
+    const buttons = new Map<string, HTMLButtonElement>()
+    for (const button of this.#results.querySelectorAll<HTMLButtonElement>('button')) {
+      const key = button.dataset.resultKey!
+      if (keys.has(key)) buttons.set(key, button)
+      else button.parentElement!.remove()
+    }
+    for (const [index, result] of visible.entries()) {
       const { shown: message, original } = result.message
-      const item = document.createElement('li')
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.dataset.resultId = original.id
-      button.dataset.resultKey = resultKey(result)
-      const conversation = document.createElement('span')
-      conversation.className = 'searchConversation'
-      conversation.textContent = result.label
-      const sender = document.createElement('span')
-      sender.className = 'searchSender'
-      sender.textContent = `${this.#name(message)} · ${message.participant.slice(0, 8)}`
-      const time = document.createElement('time')
+      const key = resultKey(result)
+      let button = buttons.get(key)
+      if (!button) {
+        button = document.createElement('button')
+        button.type = 'button'
+        button.dataset.resultId = original.id
+        button.dataset.resultKey = key
+        button.innerHTML = '<span class="searchConversation"></span><span class="searchSender"></span><time></time><span class="searchExcerpt"></span><span class="searchFiles"></span>'
+        const item = document.createElement('li')
+        item.append(button)
+      }
+      const item = button.parentElement!
+      const position = this.#results.children[index] ?? null
+      if (item !== position) this.#results.insertBefore(item, position)
+      const setText = (selector: string, value: string): void => {
+        const element = button.querySelector<HTMLElement>(selector)!
+        if (element.textContent !== value) element.textContent = value
+      }
+      setText('.searchConversation', result.label)
+      setText('.searchSender', `${this.#name(message)} · ${message.participant.slice(0, 8)}`)
+      const time = button.querySelector('time')!
       const date = new Date(original.sentAt * 1000)
       time.dateTime = date.toISOString()
-      time.textContent = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
-      button.append(conversation, sender, time)
-      const text = document.createElement('span')
-      text.className = 'searchExcerpt'
+      setText('time', new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date))
       // A pasted table reads as rows here, as in the other previews.
       const words = plainMessageText(message.text)
       const at = words.toLocaleLowerCase().indexOf(query)
       const start = Math.max(0, at - 60)
       const excerpt = words.slice(start, start + 240)
-      text.textContent = `${start ? '…' : ''}${excerpt}${start + excerpt.length < words.length ? '…' : ''}`
-      button.append(text)
-      if (message.attachments?.length) {
-        const files = document.createElement('span')
-        files.className = 'searchFiles'
-        files.textContent = message.attachments.map(file => file.name ?? 'Encrypted file').join(' · ')
-        button.append(files)
-      }
-      button.addEventListener('click', () => {
+      setText('.searchExcerpt', `${start ? '…' : ''}${excerpt}${start + excerpt.length < words.length ? '…' : ''}`)
+      const files = message.attachments?.map(file => file.name ?? 'Encrypted file').join(' · ') ?? ''
+      setText('.searchFiles', files)
+      button.querySelector<HTMLElement>('.searchFiles')!.hidden = !files
+      button.onclick = () => {
         this.#jump = result
         this.#lastResult = resultKey(result)
         this.#back.hidden = false
@@ -318,10 +331,8 @@ export class ConversationSearch {
         }
         if (oldView || this.readingSaved) this.#repaint()
         this.#dialog.close()
-      })
-      item.append(button)
-      this.#results.append(item)
-      if (focusedKey === resultKey(result)) button.focus({ preventScroll: true })
+      }
+      if (focusedKey === key) button.focus({ preventScroll: true })
     }
     // If a focused result is retracted, do not leave keyboard focus on body.
     if (focusedKey && !this.#results.querySelector('button:focus')) this.#query.focus({ preventScroll: true })
