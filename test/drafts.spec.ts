@@ -3,7 +3,7 @@ import { generateRoomSecret, encodeJoinUrl } from '../src/room.js'
 import { buildFileEvent } from '../src/attachment.js'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 import { RoomAgent } from '../src/agent.js'
-import { withRelays } from './relays.js'
+import { testRelaysFor, withRelays } from './relays.js'
 import { goToConversation, allowTestFileStorage, openWildbloomAttach, TEST_RELAY_WS, showChats, openRoomInfoPage, openSettings } from './browser.js'
 import { fetchFromTestBlossom, routeTestBlossom } from './blossom.js'
 
@@ -610,7 +610,7 @@ test('quit and reopen two saved rooms with their own encrypted reply drafts', as
   try {
     for (const label of ['Monday', 'Friday']) {
       const page = await context.newPage()
-      const url = await createRoom(page, baseURL!)
+      const url = await createRoom(page, baseURL!, testRelaysFor(baseURL!))
       urls.push(url)
       const input = page.locator('#chatInput')
       await input.fill(label + ' question')
