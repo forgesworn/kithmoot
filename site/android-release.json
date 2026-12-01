@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.195",
-  "versionCode": 218,
+  "versionName": "0.6.196",
+  "versionCode": 219,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72607260,
-  "apkSha256": "b79fa678b1fcca4eb7b9811388c106bc43338f6185aa23175e301992d74daa9a",
+  "apkSha256": "9a96d09d5e8081ff9e49191da832dedc3b896553b341857ca987f578cc6fb70c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.195-production.apk",
+  "downloadFilename": "kithmoot-0.6.196-production.apk",
   "releaseNotes": [
-    "Reopen saved conversations offline and recover your draft replies.",
-    "Search earlier saved messages and return to their conversation.",
-    "Opening the app defers the second chat session until you need it beside a call."
+    "Call pictures no longer shrink beside a black band for a moment when someone's video changes resolution.",
+    "Your own picture stays steady too while your camera adjusts to the connection."
   ]
 }
