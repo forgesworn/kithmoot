@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.196",
-  "versionCode": 219,
+  "versionName": "0.6.197",
+  "versionCode": 220,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72607260,
-  "apkSha256": "9a96d09d5e8081ff9e49191da832dedc3b896553b341857ca987f578cc6fb70c",
+  "apkSha256": "df93ee25453ef7b6950b5d3621eccf338414cb0b4a70fbb70d391b27ae437159",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.196-production.apk",
+  "downloadFilename": "kithmoot-0.6.197-production.apk",
   "releaseNotes": [
-    "Call pictures no longer shrink beside a black band for a moment when someone's video changes resolution.",
-    "Your own picture stays steady too while your camera adjusts to the connection."
+    "On loudspeaker, other people's voices coming back through your microphone no longer show you as speaking.",
+    "Your microphone meter reads Quiet while others talk, instead of drawing their sound."
   ]
 }
