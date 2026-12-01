@@ -160,6 +160,7 @@
     "packages/context-tools"
   ],
   "overrides": {
-    "nostr-tools": "$nostr-tools"
+    "nostr-tools": "$nostr-tools",
+    "cross-spawn": "7.1.2"
   }
 }
