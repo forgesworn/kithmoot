@@ -18175,6 +18175,7 @@ function renderRooms(): void {
   // are on their way, not a stranger to welcome, and the rooms this browser
   // holds on its own are not the list they are about to see.
   const restoring = identityRestoring && !!expectedAccount && !nostrSession
+  $('roomListDiagnostics').hidden = accountDisconnected() || !restoring && (!nostrSession || rooms.length > 0)
   const destroyed = tombstones(deviceStore, nowSeconds())
   const returning = rooms.length > 0 || destroyed.length > 0 || !!nostrSession || accountDisconnected() || restoring
   $('home').dataset.state = returning ? 'returning' : 'cold'
@@ -27377,6 +27378,7 @@ function liveDiagnosticRoom(target: DiagnosticTarget, symptom: Symptom): RoomSes
 }
 
 async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, signal: AbortSignal): Promise<Finding[]> {
+  if (symptom === 'rooms') return [checkRoomList(target)]
   const live = liveDiagnosticRoom(target, symptom)
   if (symptom === 'room') {
     if (live) return [finding('room', 'passed', 'ROOM_OPEN', 'This device opened the room.')]
@@ -27491,6 +27493,52 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
   return [signalling, relay, media]
 }
 
+function checkRoomList(target: DiagnosticTarget): Finding {
+  target.account ??= expectedAccount ?? nostrSession?.pubkey
+  if (accountRestoring()) return finding('account', 'unknown', 'ACCOUNT_RESTORING',
+    'KithMoot is still opening your saved account.', 'Give the signer a moment to respond, then check again.')
+  if (accountDisconnected()) return signerFinding()
+  if (nostrSession && target.account && target.account !== nostrSession.pubkey) return finding('account', 'problem', 'ROOM_LIST_ACCOUNT_CHANGED',
+    'A different account is connected.', 'Switch to the account you used for these rooms, then check again.')
+  const source = bookmarks
+  const lookup = source?.lookupState
+  const retry = {
+    label: 'Retry room sync', inPlace: true,
+    run: (signal?: AbortSignal) => source === bookmarks ? source?.retryLookup(
+      signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)) : undefined,
+  }
+  if (lookup === 'decrypt-failed') return {
+    ...finding('rooms', 'problem', 'ROOM_BOOKMARK_DECRYPT_FAILED', 'Your signer could not decrypt a room bookmark.',
+      'Open your signer, allow KithMoot to decrypt private data (NIP-44) and retry room sync.'),
+    action: retry,
+  }
+  if (knownRooms(roomStore()).length || sharedProjects.sharedRooms().length) return finding('rooms', 'passed', 'ROOM_LIST_LOADED', 'Your room list has loaded.',
+    'Return to Chats. If a particular room is missing, check you’re using the same account as on the device where it appears.')
+  if (!nostrSession) return {
+    ...finding('account', 'problem', 'ROOM_LIST_SIGN_IN_REQUIRED', 'There are no rooms saved in this profile and no account is connected.',
+      'Connect the same account you used to join the rooms. Rooms joined without an account stay on the device where you joined.'),
+    action: { label: 'Connect account', run: () => signInWithNostr(true) },
+  }
+  if (!accountNetwork.nostr) return {
+    ...finding('rooms', 'problem', 'ROOM_BOOKMARK_SYNC_PAUSED', 'Account room sync is paused in Private invitations mode.',
+      'Look on a device where you already joined, or review the Account network setting to fetch encrypted bookmarks.'),
+    action: { label: 'Open Account network', run: () => {
+      const dialog = $('accountNetworkDialog') as HTMLDialogElement
+      showAccountNetwork()
+      return new Promise<void>(resolve => dialog.addEventListener('close', () => resolve(), { once: true }))
+    } },
+  }
+  if (!nostrSession.signer.nip44) return finding('account', 'problem', 'ROOM_BOOKMARK_ENCRYPTION_UNAVAILABLE',
+    'This signer cannot read encrypted room bookmarks.', 'Connect a signer for the same account that supports NIP-44 encryption.')
+  if (lookup === 'checking') return finding('rooms', 'unknown', 'ROOM_BOOKMARK_SYNC_IN_PROGRESS',
+    'KithMoot is still looking for your room bookmarks.', 'Approve any request in your signer, then check again.')
+  return {
+    ...finding('rooms', 'unknown', 'ROOM_BOOKMARKS_NOT_FOUND', 'KithMoot couldn’t verify any rooms on the configured relays.',
+      'Retry room sync. If a room appears on another device, check that you’re on the same account and both devices use a common relay for room sync.'),
+    action: retry,
+  }
+}
+
 const diagnosticConfirmedCalls = new WeakMap<RoomSession, string>()
 const diagnostics = new Diagnostics({
   target: diagnosticTarget,
@@ -27517,7 +27565,8 @@ const diagnostics = new Diagnostics({
   },
 })
 
-$('signerDiagnostics').onclick = () => diagnostics.open($('signerDiagnostics'), 'room', { ...diagnosticTarget(true), failed: signerFinding() })
+$('signerDiagnostics').onclick = () => diagnostics.open($('signerDiagnostics'), 'rooms', {})
+$('roomListDiagnostics').onclick = () => diagnostics.open($('roomListDiagnostics'), 'rooms', {})
 $('runDiagnostics').onclick = () => diagnostics.open($('runDiagnostics'), undefined, diagnosticTarget(!session))
 $('mediaDiagnostics').onclick = () => diagnostics.open($('mediaDiagnostics'), 'devices')
 $('relayDiagnostics').onclick = () => {

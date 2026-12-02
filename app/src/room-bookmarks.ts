@@ -108,6 +108,8 @@ export class RoomBookmarks {
    *  save's outcome with news of a lookup that started before it. */
   #reports = 0
   #off?: () => void
+  #lookupEnded = false
+  #finishLookup?: () => void
   #prefix: string
   /** Bookmark events the signer is being asked about. Every relay sends its
    *  own copy of a bookmark, and a remote signer answers each request over
@@ -153,7 +155,14 @@ export class RoomBookmarks {
     }
   }
 
-  start(): void {
+  get lookupState(): 'decrypt-failed' | 'checking' | 'finished' {
+    if (this.#undecryptable.size) return 'decrypt-failed'
+    return this.#lookupEnded && !this.#decrypting.size ? 'finished' : 'checking'
+  }
+
+  start(): void { this.#startLookup(true) }
+
+  #startLookup(repair: boolean): void {
     if (!this.networkEnabled()) return
     if (!this.signer.nip44) {
       this.status('Rooms are saved for this account in this browser only: this signer does not support NIP-44 encryption.')
@@ -161,18 +170,47 @@ export class RoomBookmarks {
     }
     this.status(this.#pending.size ? 'Some room changes are not synced. Retry when your signer and relays are available.' : 'Looking for your encrypted room bookmarks. Relay availability determines what can be restored.')
     this.#off?.()
+    this.#finishLookup?.()
+    this.#lookupEnded = false
     this.#seen.clear()
     const armed = this.#reports
     this.#off = this.relay.subscribe([{ kinds: [KIND], authors: [this.signer.pubkey], '#l': [APP] }], event => {
       void this.receive(event)
     }, () => {
       if (this.#closed) return
-      this.#shareOwners()
-      if (this.#repair()) return
-      // The end of a lookup is not news once a save started after it has
-      // reported: a reconnecting relay can take seconds to answer, and this
-      // weaker message would hide the confirmation the person waited for.
-      if (!this.#pending.size && this.#reports === armed) this.status(this.#upToDate())
+      this.#lookupEnded = true
+      if (repair) { this.#shareOwners(); this.#repair() }
+      // EOSE can arrive while the signer is still decrypting bookmarks.
+      this.#settleLookup(armed)
+    })
+  }
+
+  #settleLookup(armed?: number): void {
+    if (!this.#lookupEnded || this.#decrypting.size || this.#closed) return
+    this.#finishLookup?.()
+    if (this.#undecryptable.size) {
+      if (!this.#pending.size) this.status('Your signer could not decrypt some room bookmarks. Allow NIP-44 decryption for KithMoot, then retry room sync.')
+    } else if (!this.#pending.size && (armed === this.#reports || armed === undefined && !this.#records.size)) {
+      this.status(this.#upToDate())
+    }
+  }
+
+  /** Retry the account's read on its configured relays without requesting
+   * a repair or republishing saved records. */
+  async retryLookup(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || this.#closed || !this.networkEnabled() || !this.signer.nip44) return
+    this.#undecryptable.clear()
+    this.#refusals = 0
+    this.#startLookup(false)
+    if (this.#lookupEnded && !this.#decrypting.size) return
+    await new Promise<void>(resolve => {
+      const finish = () => {
+        this.#finishLookup = undefined
+        signal.removeEventListener('abort', finish)
+        resolve()
+      }
+      this.#finishLookup = finish
+      signal.addEventListener('abort', finish, { once: true })
     })
   }
 
@@ -227,7 +265,10 @@ export class RoomBookmarks {
       if (value.room && !this.#pending.has(value.roomId)) this.#shareOwner(value.room)
       if (!this.#pending.size) this.status('Encrypted room bookmarks loaded. Opening a room may still need an online member to let this device in.')
     } catch { /* Unreadable, malformed or foreign data never reaches the UI. */ }
-    finally { this.#decrypting.delete(event.id) }
+    finally {
+      this.#decrypting.delete(event.id)
+      this.#settleLookup()
+    }
   }
 
   /** One decryption, with a few at a time. Undefined when it was skipped
@@ -421,6 +462,7 @@ export class RoomBookmarks {
   /** How many rooms this account keeps, for the end of a lookup. */
   #upToDate(): string {
     const rooms = [...this.#records.values()].filter(record => record.room).length
+    if (!rooms) return 'No room bookmarks were loaded from the configured relays.'
     return `Up to date: ${rooms === 1 ? '1 room' : `${rooms} rooms`} on your account.`
   }
 
@@ -497,6 +539,7 @@ export class RoomBookmarks {
 
   close(): void {
     this.#closed = true
+    this.#finishLookup?.()
     this.#off?.()
     this.relay.close()
   }

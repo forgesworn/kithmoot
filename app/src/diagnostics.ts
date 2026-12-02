@@ -1,4 +1,5 @@
 export const symptoms = {
+  rooms: 'I can’t see my rooms',
   room: 'I can’t open a room',
   messages: 'Messages aren’t getting through',
   devices: 'My mic, camera or sound isn’t working',
@@ -9,6 +10,7 @@ export type MediaCheck = 'microphone' | 'camera' | 'sound'
 
 const stages = {
   account: 'Account connection',
+  rooms: 'Room list',
   invitation: 'Invitation',
   access: 'Device access',
   node: 'Room node',
@@ -31,9 +33,10 @@ export type Finding = {
   code: string
   happened: string
   next?: string
-  action?: { label: string; run: () => void | Promise<void>; returnFrom?: () => void | Promise<void> }
+  action?: { label: string; run: (signal?: AbortSignal) => void | Promise<void>; returnFrom?: () => void | Promise<void>; inPlace?: boolean }
 }
 export type DiagnosticTarget = {
+  account?: string
   room?: string
   message?: string
   label?: string
@@ -145,7 +148,7 @@ export class Diagnostics {
     try {
       results = await this.options.check(this.symptom, this.target, controller.signal)
     } catch {
-      const stage = this.symptom === 'call' ? 'signalling' : this.symptom === 'messages' ? 'route' : 'room'
+      const stage = this.symptom === 'call' ? 'signalling' : this.symptom === 'messages' ? 'route' : this.symptom === 'rooms' ? 'rooms' : 'room'
       results = [finding(stage, 'unknown', 'CHECK_UNAVAILABLE', 'This check could not finish.', 'Check the connection and try again.')]
     }
     if (controller.signal.aborted) return
@@ -170,6 +173,14 @@ export class Diagnostics {
   private async recover(action: NonNullable<Finding['action']>, button: HTMLButtonElement): Promise<void> {
     const target = this.target
     button.disabled = true
+    if (action.inPlace) {
+      this.stop()
+      const controller = this.run = new AbortController()
+      this.status.textContent = 'Checking…'
+      try { await action.run(controller.signal) } catch { /* Recheck from the actual app state. */ }
+      if (!controller.signal.aborted) await this.check(true)
+      return
+    }
     // Signer and admission already have their own dialogs. Close the top layer
     // during that flow and restore the same diagnostic when it finishes.
     this.dialog.close()
@@ -273,7 +284,7 @@ export class Diagnostics {
           details.append(label, code)
           this.body.append(details)
         }
-      } else this.paragraph('Looking at the route this room uses…', 'note')
+      } else this.paragraph(this.symptom === 'rooms' ? 'Checking what this device can load…' : 'Looking at the route this room uses…', 'note')
       if (this.chosen) this.body.append(this.button('Choose another problem', () => { this.stop(); this.symptom = undefined; this.render() }))
     }
     if (focus) this.title.focus({ preventScroll: true })

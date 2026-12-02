@@ -1,5 +1,72 @@
 import { expect, test } from '@playwright/test'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
+import { encodeRoomLink } from '../src/link.js'
+import { deriveRoom, generateRoomSecret } from '../src/room.js'
+import { NostrRelayPool } from '../src/relay-pool.js'
 import { createRoom, join, newDeviceContext, open, openSettings, SYNTHETIC_MIC } from './browser.js'
+import { accountDevice, signInAccount } from './nostr-account.js'
+import { TEST_RELAY_WS } from './relays.js'
+
+test('a returning account can recover its missing rooms after its signer refuses one bookmark', async ({ browser, baseURL }) => {
+  test.setTimeout(60_000)
+  const secret = generateSecretKey()
+  const pubkey = getPublicKey(secret)
+  const key = getConversationKey(secret, pubkey)
+  let refused = false
+  let allow = false
+  let bookmarkCiphertext: string
+  const context = await accountDevice(browser, baseURL!, secret, true, undefined, undefined, undefined, {
+    decrypt: async (peer, text) => {
+      if (text === bookmarkCiphertext && !allow) {
+        refused = true
+        throw new Error('Synthetic private signer error')
+      }
+      return decrypt(text, getConversationKey(secret, peer))
+    },
+  })
+  const relay = new NostrRelayPool([TEST_RELAY_WS])
+  try {
+    const page = await context.newPage()
+    await signInAccount(page, baseURL!)
+    await expect(page.locator('#homeSyncStatus')).toContainText('No room bookmarks were loaded')
+    await page.close()
+
+    const roomSecret = generateRoomSecret()
+    const { roomId } = deriveRoom(roomSecret)
+    const openedAt = Math.floor(Date.now() / 1000)
+    const name = 'Private saved room'
+    const link = encodeRoomLink(baseURL!, { secret: roomSecret, name, relays: [], iceUrls: [] })
+    bookmarkCiphertext = encrypt(JSON.stringify({ roomId, at: openedAt * 1000, room: { roomId, openedAt, name, link } }), key)
+    await relay.publish(finalizeEvent({ kind: 30078, content: bookmarkCiphertext, created_at: openedAt,
+      tags: [['d', 'kithmoot.rooms.v1.' + crypto.randomUUID()], ['l', 'kithmoot.rooms.v1']] }, secret))
+
+    const returning = await context.newPage()
+    await returning.goto(baseURL!)
+    await expect.poll(() => refused).toBe(true)
+    await expect(returning.locator('#roomList .roomName')).toHaveCount(0)
+    await expect(returning.locator('#roomListDiagnostics')).toBeVisible()
+    await returning.locator('#roomListDiagnostics').press('Enter')
+    const dialog = returning.locator('#diagnostics')
+    await expect(dialog).toContainText('Your signer could not decrypt')
+    await dialog.getByRole('button', { name: 'Preview support summary' }).click()
+    const report = dialog.getByRole('textbox', { name: 'Support summary preview' })
+    await expect(report).toHaveValue(/ROOM_BOOKMARK_DECRYPT_FAILED/)
+    await expect(report).not.toHaveValue(/Private saved room|Synthetic private signer error|https?:/)
+    await dialog.getByRole('button', { name: 'Back to results' }).click()
+
+    allow = true
+    await dialog.getByRole('button', { name: 'Retry room sync' }).click()
+    await expect(dialog).toContainText('Your room list has loaded.')
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(returning.locator('#roomList .roomName')).toHaveText(name)
+    await returning.reload()
+    await expect(returning.locator('#roomList .roomName')).toHaveText(name)
+  } finally {
+    relay.close()
+    await context.close()
+  }
+})
 
 test('a blocked camera can be fixed and checked again in the phone layout', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!, { viewport: { width: 360, height: 640 } })
