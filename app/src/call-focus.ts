@@ -69,6 +69,10 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
   const workspace = document.getElementById('workspaceContent')!
   const controls = document.getElementById('deviceControls')!
   const bar = document.querySelector<HTMLElement>('#roomArea > .roomBar')
+  const layout = document.getElementById('callView')
+  const layoutHome = layout?.parentElement
+  const layoutNext = layout?.nextSibling ?? null
+  const search = document.getElementById('chatSearch')
   const compact = window.matchMedia(COMPACT)
 
   let onCall = false
@@ -218,13 +222,21 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
 
   /** The stage beside the conversation, on a wide screen with pictures. */
   function enter(): void {
+    const focused = document.activeElement
     root.setAttribute('data-call-first', '')
+    // Keep the layout picker in the room header so portrait cameras get
+    // the full height of the stage.
+    if (layout && search) search.before(layout)
+    refocus(focused)
     // Anything that arrived while the chat was on screen has been seen.
     unread.read()
   }
 
   function leave(): void {
+    const focused = document.activeElement
     root.removeAttribute('data-call-first')
+    if (layout && layoutHome) layoutHome.insertBefore(layout, layoutNext)
+    refocus(focused)
     root.removeAttribute('data-call-chat')
     workspace.style.removeProperty('--call-first-top')
     if (document.fullscreenElement === workspace) void document.exitFullscreen().catch(() => {})
