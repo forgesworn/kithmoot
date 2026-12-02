@@ -287,14 +287,28 @@ test('the call has the window: a full-height stage, one bar, one Leave', async (
     const last = await ada.evaluate(() => document.activeElement?.id)
     expect(['callFullscreen', 'callChatToggle']).toContain(last)
 
-    // The layout is behind More, under Layout, and choosing puts the menu away.
+    // The visible picker leaves the camera stage clear at desktop widths
+    // and follows the stage when the window narrows.
+    const views = ada.getByRole('group', { name: 'Call layout' })
+    const speaker = views.getByRole('button', { name: 'Speaker', exact: true })
+    await expect(ada.locator('.roomBar #callView')).toBeVisible()
+    await speaker.focus()
+    await ada.setViewportSize({ width: 850, height: 800 })
+    await expect(ada.locator('#whoIsHere > #callView')).toBeVisible()
+    await expect(speaker).toBeFocused()
+    await ada.setViewportSize({ width: 1280, height: 800 })
+    await expect(ada.locator('.roomBar #callView')).toBeVisible()
+    await expect(speaker).toBeFocused()
+    await speaker.press('Enter')
+    await expect(speaker).toHaveAttribute('aria-pressed', 'true')
+
+    // More also offers Layout, and choosing puts the menu away.
     await openCallMore(ada)
     await shot(ada, 'more-menu-open')
     await ada.keyboard.press('Escape')
-    await chooseCallLayout(ada, 'Speaker')
+    await chooseCallLayout(ada, 'Gallery')
     await expect(ada.locator('#callExtras')).toHaveAttribute('aria-expanded', 'false')
     await expect(ada.locator('#room')).toHaveAttribute('data-layout', 'solo')
-    await chooseCallLayout(ada, 'Gallery')
 
     // Full screen includes both the permanent call surface and conversation.
     if (await ada.locator('#callFullscreen').isVisible()) {
