@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.202",
+  "currentRelease": "0.1.203",
   "releases": [
     {
-      "version": "0.1.202",
+      "version": "0.1.203",
       "updateTo": {
-        "version": "0.1.202",
-        "name": "0.1.202",
-        "pub_date": "2026-12-02T07:46:30Z",
-        "notes": "See who is speaking in voice calls and switch between Gallery, Speaker and Screen in video calls. The layout controls sit in the room header so portrait cameras use the full height of the stage.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.202/KithMoot-0.1.202-mac-arm64.zip",
-        "sha256": "869dddae3a1a9a1f122af1e6214178463be9664dc11254a0c5a47e46aba9eb6c",
-        "size": 200504868
+        "version": "0.1.203",
+        "name": "0.1.203",
+        "pub_date": "2026-12-02T08:12:45Z",
+        "notes": "Gallery, Speaker and Screen keep their keyboard focus when the call layout changes as you resize the window.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.203/KithMoot-0.1.203-mac-arm64.zip",
+        "sha256": "ccba65fbcb2cb5b8ac0848b60907ccd612f7689a48347a135d35f4dc9f493df8",
+        "size": 200504413
       }
     }
   ]

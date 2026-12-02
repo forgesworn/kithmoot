@@ -1645,7 +1645,7 @@ test('Decline puts the banner away and is not a hang-up: the call can still be j
   } finally { await close() }
 })
 
-test('on a phone the call bar\'s Chat swaps the stage for the conversation, over which the call is one line: On the call, Mic, Return, Leave', async ({ browser, baseURL }) => {
+test('on a phone the call bar\'s Chat swaps the stage for the conversation, with the room name and call controls above it', async ({ browser, baseURL }) => {
   const { context, page } = await visitor(browser, baseURL!, { width: 390, height: 844 }, { touch: true })
   try {
     await startCall(page)
@@ -1657,7 +1657,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, over
     await expect(page.locator('#chatForm')).toBeVisible()
     const line = page.locator('#callChatBar')
     await expect(line).toBeVisible()
-    await expect(line).toContainText('On the call')
+    await expect(line.locator('#callChatBarRoom')).toHaveText('On a call in Release workshop')
     await expect(page.locator('#callChatBarElapsed')).toHaveAttribute('aria-live', 'off')
     await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d$/, { timeout: 5_000 })
     // Mic, Return and Leave, one Leave on screen.
