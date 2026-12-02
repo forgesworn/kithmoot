@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.206",
+  "currentRelease": "0.1.207",
   "releases": [
     {
-      "version": "0.1.206",
+      "version": "0.1.207",
       "updateTo": {
-        "version": "0.1.206",
-        "name": "0.1.206",
-        "pub_date": "2026-12-02T12:14:17Z",
-        "notes": "Saved rooms now load when a relay returns empty bookmark records. Empty records no longer trigger a misleading signer decryption error.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.206/KithMoot-0.1.206-mac-arm64.zip",
-        "sha256": "9f304cc45841bafd2f93cb9106c32843e48d71e23eda52f9ca8b2aebb613d751",
-        "size": 200516113
+        "version": "0.1.207",
+        "name": "0.1.207",
+        "pub_date": "2026-12-02T20:17:46Z",
+        "notes": "Call diagnostics can leave a failed call, open its relay settings and check the same room again with the saved address.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.207/KithMoot-0.1.207-mac-arm64.zip",
+        "sha256": "9eae296ac505b8bc6f9cfdd6b1079606943c360ee61ae25c170e0d5e31702219",
+        "size": 200516161
       }
     }
   ]
