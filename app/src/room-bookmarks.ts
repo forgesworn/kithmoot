@@ -221,6 +221,8 @@ export class RoomBookmarks {
     const d = event.tags.find(t => t[0] === 'd')?.[1]
     if (!d || !/^kithmoot\.rooms\.v1\.[0-9a-f-]{36}$/.test(d)) return
     this.#seen.set(d, Math.max(this.#seen.get(d) ?? 0, event.created_at))
+    // An empty signed record can mark a relay address as seen, but has nothing to decrypt.
+    if (!event.content) return
     // Returning on the same browser does not need another signer prompt
     // for an event already decrypted into this account's local cache.
     const cached = [...this.#records.values()].find(record => record.id === event.id)
