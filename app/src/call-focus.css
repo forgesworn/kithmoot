@@ -221,7 +221,8 @@ html[data-call-bar] #deviceControls > :is(.callHead, .toggles, .callBarEnd) { di
 html[data-call-bar] #deviceControls > .callHead { display: contents; }
 html[data-call-bar] #deviceControls > .callBarStatus { display: flex; }
 html[data-call-first] #deviceControls #callChips { display: none; }
-/* Leave advanced view preferences in More, with the three views by the stage. */
+/* Leave advanced view preferences in More. Keep the picker alongside the
+   stage at intermediate widths and in the room header in call-first mode. */
 html[data-call-bar] #callView > :is(#moveSelfView, .callViewOptions) { display: none; }
 html[data-call-bar] #whoIsHere:has(> #room[data-layout]) > #callView:not([hidden]) {
   flex: 0 0 auto;
@@ -229,6 +230,10 @@ html[data-call-bar] #whoIsHere:has(> #room[data-layout]) > #callView:not([hidden
   margin: 0 0 .25rem;
 }
 html[data-call-bar] #callView .callViewChoice button { min-height: 44px; }
+html[data-call-first] .roomBar > #callView:not([hidden]) {
+  display: flex;
+  flex: 0 0 auto;
+}
 /* Said by the tiles and the room bar already; kept for a screen reader. */
 html[data-call-bar] #deviceControls #callWho,
 html[data-call-bar] #callSurfaceHeader:not([hidden]) {
@@ -302,13 +307,13 @@ html[data-call-bar] #deviceControls > .callBarStatus {
 html[data-call-bar] .callBarStatus > * { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 html[data-call-bar] .callBarStatus > #speakingNow { flex: none; font-size: .8rem; }
 html[data-call-bar] .callBarStatus > #micIndicator { font-size: .8rem; }
-html[data-call-bar] #deviceControls:has(#callView[hidden]) #speakingNow { display: none; }
+html[data-call-bar]:has(#callView[hidden]) #deviceControls #speakingNow { display: none; }
 /* The two-device line already says where the microphone is. */
 html[data-call-bar] #deviceControls[data-other-device] #micIndicator { display: none; }
 /* Everyone on the call is a tile on the stage, or a name in the strip. */
 html[data-call-bar] #deviceControls > #speakingLine { order: -2; flex: 1 0 100%; text-align: center; }
 /* The stage's own line, moved into the status above, says it already. */
-html[data-call-bar]:has(#whoIsHere > #callView:not([hidden])) #deviceControls > #speakingLine { display: none; }
+html[data-call-bar]:has(#callView:not([hidden])) #deviceControls > #speakingLine { display: none; }
 
 /* The row. */
 html[data-call-bar] #deviceControls .toggles > #toggleMic { order: 1; }
