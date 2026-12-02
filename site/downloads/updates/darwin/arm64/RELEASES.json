@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.205",
+  "currentRelease": "0.1.206",
   "releases": [
     {
-      "version": "0.1.205",
+      "version": "0.1.206",
       "updateTo": {
-        "version": "0.1.205",
-        "name": "0.1.205",
-        "pub_date": "2026-12-02T10:26:20Z",
-        "notes": "Open Run diagnostics from an empty Chats screen to check why your rooms haven’t loaded. Retry room sync after restoring account access, or copy a support summary if the problem remains.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.205/KithMoot-0.1.205-mac-arm64.zip",
-        "sha256": "c85bee403caf93504bb22b667d91e2951624bbd78a789566c4a9578aa1062293",
-        "size": 200514857
+        "version": "0.1.206",
+        "name": "0.1.206",
+        "pub_date": "2026-12-02T12:14:17Z",
+        "notes": "Saved rooms now load when a relay returns empty bookmark records. Empty records no longer trigger a misleading signer decryption error.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.206/KithMoot-0.1.206-mac-arm64.zip",
+        "sha256": "9f304cc45841bafd2f93cb9106c32843e48d71e23eda52f9ca8b2aebb613d751",
+        "size": 200516113
       }
     }
   ]
