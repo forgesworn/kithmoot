@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.203",
-  "versionCode": 226,
+  "versionName": "0.6.204",
+  "versionCode": 227,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72660508,
-  "apkSha256": "6e3ebc8a01196f69ed2e5ada84e627e5e156fba632bcd5bf68f570b3f2bfc666",
+  "apkSha256": "8f36847a378766d6dc75294aa4e4543b7a79dfce03dcc3f40276d0b358078a14",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.203-production.apk",
+  "downloadFilename": "kithmoot-0.6.204-production.apk",
   "releaseNotes": [
-    "Open relay settings from call diagnostics, even when you joined the room from an invitation while Settings was open.",
-    "The call error explains how to set up a relay while keeping Hide my IP address on calls enabled.",
-    "Relay checks give Android time to find its current network before reporting a failed allocation."
+    "Run diagnostics stays available when a call connection fails after you join.",
+    "If relay settings need changing, diagnostics explains that you’ll leave the call and brings you back to the same check."
   ]
 }
