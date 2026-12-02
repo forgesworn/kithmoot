@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.203",
+  "currentRelease": "0.1.204",
   "releases": [
     {
-      "version": "0.1.203",
+      "version": "0.1.204",
       "updateTo": {
-        "version": "0.1.203",
-        "name": "0.1.203",
-        "pub_date": "2026-12-02T08:12:45Z",
-        "notes": "Gallery, Speaker and Screen keep their keyboard focus when the call layout changes as you resize the window.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.203/KithMoot-0.1.203-mac-arm64.zip",
-        "sha256": "ccba65fbcb2cb5b8ac0848b60907ccd612f7689a48347a135d35f4dc9f493df8",
-        "size": 200504413
+        "version": "0.1.204",
+        "name": "0.1.204",
+        "pub_date": "2026-12-02T08:59:14Z",
+        "notes": "Open Run diagnostics in Settings → About and help or from a room, message or call error. Follow the suggested fix and check again, or preview and copy a support summary.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.204/KithMoot-0.1.204-mac-arm64.zip",
+        "sha256": "08d8e6ee875c9bc546a228f7afa5ea6080537b7deff79e3a69824d9243486b92",
+        "size": 200514616
       }
     }
   ]
