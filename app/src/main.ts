@@ -387,7 +387,12 @@ import { createRelayPage, type RelayCheckCandidate, type RelayCheckRoom } from '
 import { waitForExistingCall } from './call-startup.js'
 import { spryRequest, localTurnUrls, type SpryPairing } from '../../src/spry.js'
 import { INVALID_CALL_RELAY_PROFILE, parseCallRelayProfile } from './call-relay-profile.js'
-import { CALL_RELAY_CHECK_FAILED, checkCallRelay } from './call-relay-check.js'
+import { CALL_RELAY_CHECK_FAILED, checkCallRelay, checkCallRelayPath } from './call-relay-check.js'
+import { Diagnostics, finding, type DiagnosticTarget, type Finding, type Symptom } from './diagnostics.js'
+import { checkDiagnosticDevice } from './diagnostic-devices.js'
+import { messageFindings, routeFinding } from './diagnostic-results.js'
+import './diagnostics.css'
+
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -561,7 +566,8 @@ const tickIds = new Set<string>()
 const outbox = new Outbox(document.getElementById('outbox')!, pendingSends, () => currentRoomId(), () =>
   quietTransport ? `Waiting for this quiet room's next slot, within ${slotWords()}…` : 'Sending…',
   item => editPending(item), item => item.channel === (currentChannel ?? 'Chat') && channelAvailable(currentChannel),
-  item => pendingDoomed(item), WILL_NOT_BE_SENT, item => stopGroupUpload(item))
+  item => pendingDoomed(item), WILL_NOT_BE_SENT, item => stopGroupUpload(item), (button, item) =>
+    diagnostics.open(button, 'messages', { ...diagnosticTarget(), room: item.roomId, message: item.id }))
 
 /** Take an unsent message back into the message box. Only offered while
  *  nothing of it has reached a relay, so the old copy leaves no trace: it
@@ -835,6 +841,8 @@ let savedReader: { log: ChatLog; room: KnownRoom; participant: string; expiry: R
 let savedRetry: ReturnType<typeof setTimeout> | undefined
 
 let roomGeneration = 0
+let diagnosticFailure: Finding | undefined
+let diagnosticNodeRequest: { room: string; attempt: number; accepted: boolean; failure?: Finding } | undefined
 let roomOperation = 0
 /** Open holds on the room-busy panel (`holdRoomBusy`). */
 let roomBusyHolds = 0
@@ -1126,6 +1134,15 @@ function noteRelayMissing(missing: boolean): void {
   const note = $('relayMissingNote')
   note.textContent = callRelayLostNotice ?? RELAY_MISSING_NOTICE
   note.hidden = !missing
+  renderCallDiagnosticsEntry()
+}
+
+const callConnectionTrouble = new WeakSet<RoomSession>()
+function renderCallDiagnosticsEntry(): void {
+  const owner = mediaSession()
+  const visible = !$('relayMissingNote').hidden || !$('nodeCallsFullNote').hidden ||
+    !!owner && callConnectionTrouble.has(owner)
+  $('relayDiagnostics').hidden = !visible
 }
 
 /** When this device joined the call it is on in a node room, for the
@@ -1173,6 +1190,7 @@ function renderNodeCallsFull(others: ParticipantView[]): void {
   }
   if (note.textContent !== NODE_CALLS_FULL_COPY) note.textContent = NODE_CALLS_FULL_COPY
   if (note.hidden !== !show) note.hidden = !show
+  renderCallDiagnosticsEntry()
 }
 /** How often a joined page re-fetches its TURN credential. The credential
  *  service mints for an hour; forty minutes keeps a fresh one in hand. */
@@ -1342,13 +1360,15 @@ let shownShareError: string | undefined
  * working while the button beside it said go. A reader cannot be asked to
  * decide which of those to believe.
  */
-function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem'): void {
+function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem', diagnostic?: { symptom: Symptom; failed?: Finding }): void {
   const el = $('status')
   el.textContent = message
   el.title = ''
   el.classList.toggle('progress', tone === 'progress')
   el.classList.toggle('done', tone === 'done')
   if (message && tone === 'problem') console.error(message)
+  if (diagnostic) offerDiagnostics(diagnostic.symptom, diagnostic.failed)
+  else { $('failureDiagnostics').hidden = true; diagnosticFailure = undefined }
 }
 
 /** How long a send waits on the signer before saying what it is waiting for.
@@ -4117,6 +4137,7 @@ const sessionHasRelayServer = new WeakSet<RoomSession>()
 const callPresenceReadyAt = new WeakMap<RoomSession, number>()
 /** Retry a failed default relay lookup when a person actually needs a call. */
 const sessionIcePrepare = new WeakMap<RoomSession, () => Promise<void>>()
+const diagnosticIceServers = new WeakMap<RoomSession, () => RTCIceServer[]>()
 /** Recording signatures always use the originating session's device key. */
 const recordingDeviceKeys = new WeakMap<RoomSession, Uint8Array>()
 let joining = false
@@ -6119,10 +6140,18 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
       if (!held) {
         if (!ownRoom && !guestConfirmed && !await confirmAction({ title: 'Ask to join this room?', message: `This room is hosted on ${host}. The room host can approve your request. The node sees your IP address.`, confirmLabel: 'Ask to join', isCurrent: current })) throw Error('The request was cancelled.')
         const waiting = $('nodeWaiting') as HTMLDialogElement, controller = new AbortController()
+        const request: NonNullable<typeof diagnosticNodeRequest> = { room: node.room, attempt: generation, accepted: false }
+        diagnosticNodeRequest = request
         $('nodeWaitingHost').textContent = `Hosted on ${host}.`
         const cancel = () => controller.abort(); waiting.addEventListener('close', cancel, { once: true }); waiting.showModal()
-        try { held = await askBrowserNodeRoom(deviceStore, node, participant, { name: joiningName() ?? 'Guest', allowed: current, signal: controller.signal }) }
-        catch (error) { if (controller.signal.aborted) throw new AdmissionPreviewCancelled(true); throw error }
+        try {
+          held = await askBrowserNodeRoom(deviceStore, node, participant, { name: joiningName() ?? 'Guest', allowed: current,
+            signal: controller.signal, onRequestAccepted: () => { request.accepted = true } })
+        } catch (error) {
+          if (controller.signal.aborted) throw new AdmissionPreviewCancelled(true)
+          if (current()) request.failure = roomDiagnosticFailure(error)
+          throw error
+        }
         finally { waiting.removeEventListener('close', cancel); waiting.close() }
       }
       nodeAutoJoin = true
@@ -6893,7 +6922,7 @@ function showRoomUi(): void {
   $('identity').hidden = false
   $('joinRoomForm').hidden = false
   $('arrivalActions').hidden = true
-  $('arrivalActions').before($('status'))
+  $('arrivalActions').before($('status'), $('failureDiagnostics'))
   $('notify').hidden = true
   hideRoomsList()
   // A room, or its door, is the main pane: below 900 px it sits over the list.
@@ -7031,7 +7060,7 @@ function showRoomTools(): void {
   // the rooms list; in a room it moves under the box to write in, because
   // the room takes the whole screen and anything after it is below the
   // fold. Moved rather than duplicated, and leaving a room reloads.
-  $('roomArea').append($('status'))
+  $('roomArea').append($('status'), $('failureDiagnostics'))
 }
 
 /**
@@ -7156,7 +7185,7 @@ $('ringAnswer').addEventListener('click', () => {
     // unless another of this person's devices already has the call.
     const owner = mediaSession()
     if (!micTrack && onCall() && !ownDeviceElsewhereOnCall(owner?.participants() ?? [], owner?.call?.id)) await toggleMic()
-  })().catch(err => noteMediaBlocked('Microphone', err))
+  })().catch(err => onCall() ? noteMediaBlocked('Microphone', err) : showCallDiagnosticFailure(err))
 })
 
 /** The quiet line under the call controls saying the screen might sleep
@@ -7330,7 +7359,7 @@ const callTabLock = new CallTabLock({
 })
 
 $('callTabNoticeTake').addEventListener('click', () => {
-  joinCall().catch((err) => setStatus(describeError(err)))
+  joinCall().catch(showCallDiagnosticFailure)
 })
 
 /** Join the room's call, or start one. A captured screen is a share-only
@@ -16515,7 +16544,7 @@ async function enableEntryMedia(choice: EntryMediaChoice): Promise<void> {
   try {
     await joinCall()
   } catch (error) {
-    setStatus(`You are in, but the call could not start: ${describeError(error)}.`)
+    showCallDiagnosticFailure(error)
     return
   }
 
@@ -16731,7 +16760,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       setStatus('Joining the room…', 'progress')
     }
     if (needsAccountReconnect() && !asVisitor) {
-      setStatus('Your Nostr account is not connected. Continue to reconnect it, or join with just a name.')
+      setStatus('Your Nostr account is not connected. Continue to reconnect it, or join with just a name.', 'problem',
+        { symptom: 'room', failed: signerFinding() })
       ;($('join') as HTMLButtonElement).focus()
       return
     }
@@ -16764,11 +16794,16 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
           if (latestConnections.get(key) === pc) openConnections.set(key, pc)
+          if (created && callConnectionTrouble.delete(created)) renderCallDiagnosticsEntry()
           // The calls-full note goes once the call reaches everybody.
           if (!$('nodeCallsFullNote').hidden) updateUi()
           return
         }
-        if (!roomNode && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !turnRelayConfigured) noteRelayMissing(true)
+        if (created && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) {
+          callConnectionTrouble.add(created)
+          if (!roomNode && !turnRelayConfigured) noteRelayMissing(true)
+          else renderCallDiagnosticsEntry()
+        }
         if (pc.connectionState !== 'closed' && pc.connectionState !== 'failed') return
         if (openConnections.get(key) !== pc) return
         openConnections.delete(key)
@@ -17165,6 +17200,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       if (!hasRelay(resolvedIceServers) && !deviceRelay && isDefaultIceUrls(roomIceUrls)) await refreshIce()
       if (alive()) sessionRelayBlocked.set(s, relayOnly && !hasRelay(resolvedIceServers))
     })
+    diagnosticIceServers.set(s, () => nodeRuntime ? nodeRuntime.currentIceServers() : liveIceServers(resolvedIceServers))
     recordingDeviceKeys.set(s, deviceSk)
     sessionConnections.set(s, ownConnections)
     // Said in the call's More menu, so the person can see what they chose at
@@ -17551,7 +17587,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       retrying = true
       console.error('join waiting for the room key:', describeError(err))
-      setStatus(err.unknown ? EPOCH_LET_IN_NOTICE : EPOCH_WAITING_NOTICE, 'progress')
+      setStatus(err.unknown ? EPOCH_LET_IN_NOTICE : EPOCH_WAITING_NOTICE, 'progress', { symptom: 'room', failed: waitingFinding() })
       await new Promise(resolve => setTimeout(resolve, EPOCH_JOIN_RETRY_MS))
       if (generation === roomGeneration) { await startSession(asVisitor, { deadline: Date.now() + 20_000, signerRetried: retry?.signerRetried }); return }
       return
@@ -17583,6 +17619,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // relay missing, a stale invitation - so it keeps saying it.
       setStatus(`Could not join the room. ${message}. Check your connection or sign-in, then try again.`)
     }
+    offerDiagnostics('room', roomDiagnosticFailure(err) ?? finding('room', 'unknown', 'ROOM_OPEN_FAILED', 'The room didn’t open.', 'Try opening it again.'))
   } finally {
     if (!retrying) {
       disarmStopOpening()
@@ -17924,7 +17961,7 @@ function showRoomsList(): void {
   $('home').hidden = false
   $('identity').hidden = true
   $('identityMore').hidden = true
-  $('homeStatus').append($('status'))
+  $('homeStatus').append($('status'), $('failureDiagnostics'))
   // Notifications & sound lives in Settings now, not loose on the page -
   // see enterSettings, which is the only thing that ever unhides it here.
   $('notify').hidden = true
@@ -21852,10 +21889,10 @@ $('callToggle').addEventListener('click', () => {
     if (!leavingCall) leaveCall().catch((err) => setStatus(describeError(err)))
     return
   }
-  joinCall().catch((err) => setStatus(describeError(err)))
+  joinCall().catch(showCallDiagnosticFailure)
 })
 $('joinCall').addEventListener('click', () => {
-  joinCall().catch((err) => setStatus(describeError(err)))
+  joinCall().catch(showCallDiagnosticFailure)
 })
 $('stopOpening').addEventListener('click', async () => {
   if (dockedCall && !await confirmRoomAction({ title: 'Leave your call?', message: `Going back to your rooms ends your call in ${dockedCall.label}.`, confirmLabel: 'Leave call' })) return
@@ -23071,6 +23108,7 @@ $('openRoomForm').addEventListener('submit', event => {
       ? 'That is not a whole invite link. Copy all of it, including the part after #, and try again.'
       : 'Paste the invite link you were sent.'
     error.hidden = false
+    $('linkDiagnostics').hidden = false
     $('url').setAttribute('aria-invalid', 'true')
     $('url').focus()
   }
@@ -23192,6 +23230,7 @@ $('meetingCodeWordsInput').addEventListener('input', () => {
   $('meetingCodeWordsInput').removeAttribute('aria-invalid')
 })
 $('url').addEventListener('input', () => {
+  $('linkDiagnostics').hidden = true
   $('linkError').hidden = true
   $('linkError').textContent = ''
   $('url').removeAttribute('aria-invalid')
@@ -24121,7 +24160,7 @@ function tryPendingJoin(): void {
   const join = $('join') as HTMLButtonElement
   if (join.hidden || join.disabled || loginBusy || session || joining) return
   pendingJoin = false
-  joinFromDoor().catch((err) => setStatus(describeError(err)))
+  joinFromDoor().catch(err => setStatus(describeError(err), 'problem', { symptom: 'room', failed: roomDiagnosticFailure(err) }))
 }
 $('joinRoomForm').addEventListener('submit', event => {
   event.preventDefault()
@@ -24133,7 +24172,7 @@ $('joinRoomForm').addEventListener('submit', event => {
     setStatus('One moment…', 'progress')
     return
   }
-  joinFromDoor().catch((err) => setStatus(describeError(err)))
+  joinFromDoor().catch(err => setStatus(describeError(err), 'problem', { symptom: 'room', failed: roomDiagnosticFailure(err) }))
 })
 
 /** Leave every local media source before returning to this room's door. */
@@ -25694,7 +25733,10 @@ $('chatForm').addEventListener('submit', async (event) => {
     }
   } catch (err) {
     release()
-    if (session === sendingSession && !(err instanceof CredentialRenewalError && err.reason === 'left')) setStatus(sendFailureWords(err))
+    if (session === sendingSession && !(err instanceof CredentialRenewalError && err.reason === 'left')) {
+      setStatus(sendFailureWords(err), 'problem', { symptom: 'messages', failed: err instanceof CredentialRenewalError && err.reason === 'signer' ? signerFinding() :
+        finding('accepted', 'problem', 'MESSAGE_PREPARATION_FAILED', 'KithMoot couldn’t prepare this message.', 'Your draft is still here. Return to the conversation and try Send again.') })
+    }
     return
   }
   if (waitedForSigner && $('status').textContent === SIGNER_SLOW_WORDS) setStatus('')
@@ -25735,7 +25777,8 @@ $('chatForm').addEventListener('submit', async (event) => {
       ...(groupPublish ? { publish: groupPublish, storage: true } : {}),
     })
   } catch (err) {
-    setStatus(describeError(err))
+    if (session === sendingSession) setStatus(describeError(err), 'problem', { symptom: 'messages',
+      failed: finding('accepted', 'problem', 'MESSAGE_QUEUE_FAILED', 'The message couldn’t be saved to the outbox.', 'Check this device’s storage and retry the draft.') })
     return
   } finally {
     submissions.delete(submissionSnapshot)
@@ -27138,6 +27181,14 @@ roomArrival
   .catch(showArrivalFailure)
 
 function showArrivalFailure(err: unknown): void {
+  paintArrivalFailure(err)
+  const target = diagnosticTarget(true)
+  const problem = roomDiagnosticFailure(err)
+  if (problem) offerDiagnostics('room', accountDisconnected() && inspectNodeRoomLink(location.href, nowSeconds())?.state === 'open'
+    ? signerFinding() : problem, target)
+}
+
+function paintArrivalFailure(err: unknown): void {
   const reason = describeError(err)
   if (reason === OLD_ROOM_KEY_REPLACED || reason === ROOM_KEY_APPROVAL_NEEDED) {
     $('arrivalTitle').textContent = 'This room has a new key'
@@ -27233,6 +27284,249 @@ function showArrivalFailure(err: unknown): void {
   setStatus('')
 }
 
+
+declare const __DIAGNOSTICS_VERSION__: string
+
+function diagnosticTarget(opening = false): DiagnosticTarget {
+  const pending = opening ? switchDestination : undefined
+  const door = opening && !pending ? parseNodeRoomLink(location.href, nowSeconds()) : undefined
+  const room = pending?.roomId ?? door?.room ?? currentRoomId()
+  const known = door && knownRoom(roomStore(), door.room)
+  const label = pending ? knownRoomLabel(pending) : known ? knownRoomLabel(known) : door && session?.roomId !== door.room
+    ? 'Room invitation' : roomName ?? (session ? currentRoomLabel() : undefined)
+  return { room, attempt: roomGeneration, label }
+}
+
+function offerDiagnostics(symptom: Symptom, failed?: Finding, target = diagnosticTarget(symptom === 'room')): void {
+  diagnosticFailure = failed
+  const button = $('failureDiagnostics')
+  button.hidden = false
+  button.onclick = () => diagnostics.open(button, symptom, { ...target, failed })
+}
+
+function signerFinding(): Finding {
+  return {
+    ...finding('account', 'problem', 'SIGNER_UNAVAILABLE', 'Your signer didn’t provide access for this action.',
+      'Open your signer, reconnect the same account and approve the request there.'),
+    action: { label: 'Reconnect account', run: () => reconnectNostr(true) },
+  }
+}
+
+function waitingFinding(): Finding {
+  return finding('access', 'problem', 'DEVICE_ACCESS_PENDING', 'This device is waiting for someone with room access.',
+    'Ask the room owner to open the room, look for your device’s request and approve it. Then check again.')
+}
+
+function roomDiagnosticFailure(error: unknown): Finding | undefined {
+  if (accountNotConnectedRefusal(error) || isSignerTimeout(error) || error instanceof CredentialRenewalError && error.reason === 'signer') return signerFinding()
+  if (error instanceof AdmissionPreviewCancelled || error instanceof InvitationDeclinedError) {
+    return error instanceof InvitationDeclinedError
+      ? finding('access', 'problem', 'DEVICE_ACCESS_DECLINED', 'The room declined this device’s request.', 'Ask the room owner whether they can approve this device.')
+      : undefined
+  }
+  const reason = describeError(error)
+  if (reason === ROOM_KEY_APPROVAL_NEEDED || error instanceof EpochUnreachableError) return waitingFinding()
+  if (reason === OLD_ROOM_KEY_REPLACED || reason === ROOM_ENDED_MESSAGE || reason === SELF_DESTRUCTED_MESSAGE || reason.startsWith(CONFERENCE_ENDED_PREFIX)) {
+    return finding('invitation', 'problem', 'INVITATION_EXPIRED', 'This invitation can no longer open the room.', 'Ask the room owner for the current invite link.')
+  }
+  if (error instanceof KithmootNodeError) {
+    if (error.reason === 'unavailable') return finding('node', 'problem', 'ROOM_NODE_UNREACHABLE', 'This device didn’t get a response from the room node.',
+      'Check your connection. If it still fails, ask the room owner to check that their node is running and reachable.')
+    if (error.reason === 'expired') return finding('access', 'problem', 'DEVICE_ACCESS_EXPIRED', 'This device’s access to the room node expired.',
+      'Ask the room owner to approve access for this device again.')
+  }
+  if (isMissingInvitation(error)) {
+    return reason.includes('could not be loaded')
+      ? finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation lookup didn’t finish.',
+        'Check your connection and retry room access.')
+      : finding('invitation', 'problem', 'INVITATION_NOT_FOUND', 'The invitation wasn’t found on the relays checked.',
+        'Ask the room owner for a fresh invite link.')
+  }
+  const door = inspectNodeRoomLink(location.href, nowSeconds())
+  if (door?.state === 'ended') return finding('invitation', 'problem', 'INVITATION_EXPIRED', 'The room in this invitation has ended.', 'Ask the room owner for a link to the current room.')
+  if (door?.state === 'early') return finding('invitation', 'problem', 'DEVICE_CLOCK_BEHIND', 'This device’s clock is earlier than the invitation.', 'Set your device to update the date and time automatically, then retry.')
+  if (!currentRoomId() && !door) {
+    try { parseRoomLink(location.href) }
+    catch { return cardAtTheDoor() ? undefined : finding('invitation', 'problem', 'INVITATION_INCOMPLETE', 'This invite link is missing or incomplete.', 'Ask the room owner for the whole link, including the part after #.') }
+  }
+  return finding('room', 'unknown', 'ROOM_OPEN_FAILED', 'The room didn’t open.', 'Try opening it again.')
+}
+
+async function retryDiagnosticRoom(target: DiagnosticTarget): Promise<void> {
+  const destination = switchDestination
+  if (destination && destination.roomId === target.room) await switchRoom(destination)
+  else if (target.attempt === roomGeneration) {
+    if (currentRoomId() && !joining) await startSession(visitorChosen())
+    else if (!joining && !admissionController) {
+      await reopenPersonaDoor()
+      if (currentRoomId() && !joining) await joinFromDoor()
+    }
+  }
+  target.attempt = roomGeneration
+  if (!target.room) target.room = currentRoomId()
+  target.failed = $('failureDiagnostics').hidden ? undefined : diagnosticFailure
+}
+
+function showCallDiagnosticFailure(error: unknown): void {
+  setStatus(describeError(error), 'problem', { symptom: 'call' })
+}
+
+function liveDiagnosticRoom(target: DiagnosticTarget, symptom: Symptom): RoomSession | undefined {
+  if (symptom === 'call' && dockedCall?.session.roomId === target.room) return dockedCall?.session
+  return session?.roomId === target.room ? session : undefined
+}
+
+async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, signal: AbortSignal): Promise<Finding[]> {
+  const live = liveDiagnosticRoom(target, symptom)
+  if (symptom === 'room') {
+    if (live) return [finding('room', 'passed', 'ROOM_OPEN', 'This device opened the room.')]
+    if (target.attempt !== roomGeneration) return [finding('room', 'unknown', 'ROOM_CHANGED', 'The room changed while diagnostics was open.', 'Run diagnostics from the affected room.')]
+    if (target.failed?.stage === 'account' || accountDisconnected() && needsAccountReconnect() && !!target.room) {
+      return [{ ...signerFinding(), action: { label: 'Reconnect account', run: async () => {
+        await reconnectNostr(true)
+        if (!accountDisconnected() && nostrSession) {
+          target.reconnected = true
+          target.failed = undefined
+          if (target.room || location.hash) await retryDiagnosticRoom(target)
+        }
+      } } }]
+    }
+    if (target.reconnected && !target.room && !location.hash) return [finding('account', 'passed', 'SIGNER_RECONNECTED',
+      'Your account reconnected to its signer.', 'Open the affected room again.')]
+    const request = diagnosticNodeRequest?.attempt === target.attempt && diagnosticNodeRequest?.room === target.room
+      ? diagnosticNodeRequest : undefined
+    if (request && ($('nodeWaiting') as HTMLDialogElement).open) {
+      return [request.accepted ? waitingFinding() : finding('node', 'unknown', 'NODE_REQUEST_UNCONFIRMED',
+        'The room node hasn’t confirmed the request yet.', 'Wait a moment, then check again.')]
+    }
+    if (guestAdmissionPreview?.requested) return [waitingFinding()]
+    if (target.failed?.code === 'INVITE_FIELD_INCOMPLETE') return [target.failed]
+    const problem = target.failed ?? request?.failure ??
+      (target.room || location.hash ? finding('room', 'unknown', 'ROOM_NOT_OPEN', 'The room hasn’t opened on this device.', 'Retry opening the affected room.')
+        : finding('invitation', 'problem', 'INVITATION_MISSING', 'No room invitation is open.', 'Open the full invite link the room owner sent you.'))
+    if ((target.room || location.hash) && problem.stage !== 'account' &&
+        !['INVITATION_EXPIRED', 'INVITATION_INCOMPLETE', 'DEVICE_ACCESS_DECLINED'].includes(problem.code) && !joining && !admissionController) {
+      return [{ ...problem, action: { label: 'Retry room access', run: () => retryDiagnosticRoom(target) } }]
+    }
+    return [problem]
+  }
+
+  const transport = live && (dockedCall?.session === live && symptom === 'call' ? dockedCall.transport : sessionTransport)
+  const runtime = live && nodeRuntimes.get(live)
+  const route = runtime ? 'the room node’s relay' : roomUsesBothy && live === session ? 'the room’s Bothy route' : 'the room’s relays'
+  if (transport && !transport.publishing) await transport.probe().catch(() => {})
+  const health = transport?.health()
+  if (symptom === 'messages') {
+    const routeResult = routeFinding('route', health, route, true)
+    if (!live) return [routeResult]
+    const pending = pendingSends.items(live.roomId)
+    const id = target.message ?? (target.failed ? undefined : pending.at(-1)?.id ??
+      [...(activeChat() ?? live.chat).messages()].reverse().find(message => message.participant === live.participant)?.id)
+    if (id) target.message = id
+    const item = pending.find(message => message.id === id)
+    const deliveryRecord = id ? delivery.get(live.roomId, id) : undefined
+    const eventId = item?.event.id ?? deliveryRecord?.eventId
+    const evidence = eventId && transport?.publishEvidence(eventId)
+    const received = !!id && deliveredLedger.delivered(live.roomId, id).some(person => !person.agent)
+    const [accepted, receipt] = messageFindings({
+      hasMessage: !!id, accepted: !!deliveryRecord || item?.acknowledged === true || !!evidence && evidence.relays.some(relay => relay.acked),
+      refused: item?.state === 'refused', notKept: deliveryRecord?.state === 'not-kept', received,
+      quiet: isQuietPolicy(roomPolicy), storage: item?.storage === true && !item.acknowledged,
+    })
+    const failed = diagnosticFailure === target.failed &&
+      !(target.failed?.stage === 'account' && !accountDisconnected()) ? target.failed : undefined
+    return failed?.stage === 'account' ? [failed, routeResult, accepted!, receipt!] : [routeResult, failed ?? accepted!, receipt!]
+  }
+
+  const signalling = routeFinding('signalling', health, route)
+  if (!live) return [signalling, finding('turn', 'unknown', 'CALL_ROOM_REQUIRED', 'Open the affected room to check its call route.')]
+  if (roomUsesBothy && live === session) return [signalling, finding('turn', 'problem', 'TEXT_ONLY_ROOM', 'This room uses a text-only route.', 'Ask the room owner which room to use for calls.')]
+  const configured = (diagnosticIceServers.get(live)?.() ?? []).filter(server =>
+    (Array.isArray(server.urls) ? server.urls : [server.urls]).some(url => /^turns?:/i.test(url)))
+  const capacity = runtime?.callCapacity()
+  let relay = finding('turn', 'unknown', 'CALL_RELAY_UNVERIFIED', 'There is no call relay login available to test.',
+    runtime ? 'Check the room node with the owner, then try again.' : 'Check the room’s call setup. A direct call needs another person to test it.')
+  if (capacity?.full) relay = finding('turn', 'problem', 'CALL_RELAY_AT_CAPACITY', 'The room node reports that its call relay is full.',
+    'Wait for a call to finish or ask the room owner to check the call relay’s capacity.')
+  else if (configured.length && typeof RTCPeerConnection !== 'undefined') {
+    const test = await checkCallRelayPath(configured, signal)
+    relay = test.path
+      ? finding('turn', 'passed', 'CALL_RELAY_PATH_CONFIRMED', 'Test data passed through the configured call relay from this device.')
+      : test.allocated
+        ? finding('turn', 'problem', 'CALL_RELAY_DATA_FAILED', 'The configured call relay allocated a connection, but test data didn’t come back.',
+          'Ask the room owner to check the relay’s media ports and routing. Check again from this network.')
+        : finding('turn', 'problem', 'CALL_RELAY_NO_ALLOCATION', 'This device couldn’t get a connection from the configured call relay.',
+          'Check the call relay address and login if you manage it. Otherwise ask the room owner to check the relay is reachable.')
+  } else if (sessionRelayBlocked.get(live)) {
+    relay = finding('turn', 'problem', 'CALL_RELAY_REQUIRED', 'The call needs a relay, and a relay isn’t ready.',
+      'Set up an available call relay, then reopen the room. Your privacy setting can stay on.')
+  }
+  if (!runtime && relay.outcome === 'problem' && (sessionRelayBlocked.get(live) || callPathInput().server.state === 'saved')) {
+    relay.action = { label: 'Open relay server settings', returnFrom: async () => {
+      const room = navigationRooms().find(item => item.roomId === target.room)
+      closeSettings()
+      if (room && session === live && !onCall() && !callIsLive() && await leaveRoomForNewOne() === 'left') await switchRoom(room)
+    }, run: () => {
+      openDestination('settings')
+      showSettingsPage('callServer')
+    } }
+  }
+  if (liveDiagnosticRoom(target, symptom) !== live) return [finding('turn', 'unknown', 'ROOM_CHANGED', 'The room changed during the check.', 'Run diagnostics in the affected room.')]
+  const peers = [...sessionConnections.get(live) ?? []].map(key => openConnections.get(key))
+  const connected = peers.some(peer => peer?.connectionState === 'connected')
+  const others = live.call && live.participants().some(person => person.participant !== live.participant && person.call?.id === live.call?.id)
+  const media = finding('media', 'unknown', connected ? 'CALL_NEEDS_MEDIA_CONFIRMATION' : others ? 'CALL_MEDIA_UNCONFIRMED' : 'CALL_NEEDS_ANOTHER_PERSON',
+    connected ? 'A call connection is open.' : others ? 'Another person is on the call, but a media connection hasn’t been confirmed.' : 'Two-way audio and video need another person.',
+    connected ? 'Ask the other person if they can hear and see you. Check that you can hear and see them too.'
+      : 'Join the same call with someone else. Ask them to check audio and video in both directions.')
+  if (connected && others) {
+    const callId = live.call?.id
+    media.action = { label: 'We could hear and see each other', run: () => {
+      if (callId && live.call?.id === callId) diagnosticConfirmedCalls.set(live, callId)
+    } }
+  }
+  if (connected && live.call && diagnosticConfirmedCalls.get(live) === live.call.id) {
+    return [signalling, relay, finding('media', 'passed', 'CALL_MEDIA_CONFIRMED', 'You confirmed two-way audio and video.')]
+  }
+  return [signalling, relay, media]
+}
+
+const diagnosticConfirmedCalls = new WeakMap<RoomSession, string>()
+const diagnostics = new Diagnostics({
+  target: diagnosticTarget,
+  check: checkDiagnostics,
+  version: __DIAGNOSTICS_VERSION__,
+  platform: window.kithmootDesktop
+    ? ({ darwin: 'Desktop on macOS', win32: 'Desktop on Windows', linux: 'Desktop on Linux' } as Record<string, string>)[window.kithmootDesktop.platform ?? ''] ?? 'Desktop'
+    : /Android/i.test(navigator.userAgent) ? 'Web on Android' : 'Web',
+  device: (kind, view) => {
+    const desktop = window.kithmootDesktop
+    const permissionHelp = desktop?.platform === 'linux'
+      ? kind === 'camera'
+        ? 'Check the camera’s privacy switch and desktop privacy settings. Close other camera apps, then check again.'
+        : 'In Sound settings, check the input device and microphone mute. If the desktop has microphone privacy controls, check those too.'
+      : desktop ? `In system privacy settings, allow KithMoot to use the ${kind}, then return and check again.`
+        : `Open the site permissions beside the browser address. Allow the ${kind} for this site, then return and check again.`
+    const canOpenSettings = desktop?.platform === 'darwin' || desktop?.platform === 'win32' || desktop?.platform === 'linux' && kind !== 'camera'
+    return checkDiagnosticDevice(kind, {
+      ...view, permissionHelp,
+      openSettings: canOpenSettings && desktop?.openDeviceSettings ? () => desktop.openDeviceSettings!(kind) : undefined,
+      selected: kind === 'microphone' ? id => id ? (storeMicDeviceId(deviceStore, id), id) : loadMicDeviceId(deviceStore)
+        : kind === 'camera' ? id => id ? (storeCameraDeviceId(deviceStore, id), id) : loadCameraDeviceId(deviceStore) : undefined,
+    })
+  },
+})
+
+$('signerDiagnostics').onclick = () => diagnostics.open($('signerDiagnostics'), 'room', { ...diagnosticTarget(true), failed: signerFinding() })
+$('runDiagnostics').onclick = () => diagnostics.open($('runDiagnostics'), undefined, diagnosticTarget(!session))
+$('mediaDiagnostics').onclick = () => diagnostics.open($('mediaDiagnostics'), 'devices')
+$('relayDiagnostics').onclick = () => {
+  const owner = mediaSession()
+  diagnostics.open($('relayDiagnostics'), 'call', owner ? { room: owner.roomId, label: callOrigin(owner)?.roomName } : undefined)
+}
+$('nodeWaitingDiagnostics').onclick = () => diagnostics.open($('nodeWaitingDiagnostics'), 'room', diagnosticTarget(true))
+$('linkDiagnostics').onclick = () => diagnostics.open($('linkDiagnostics'), 'room', { attempt: roomGeneration,
+  failed: finding('invitation', 'problem', 'INVITE_FIELD_INCOMPLETE', 'The invite link didn’t open.', 'Go back to the invite field and paste the whole link, including the part after #.') })
 
 // Account-network controls live at the door as well as in Settings, before
 // sign-in. A URL or an ordinary feature can explain the required mode but

@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { deriveRoom, encodeJoinUrl, generateRoomSecret } from '../src/room.js'
-import { leaveToChats } from './browser.js'
+import { leaveToChats, openSettings } from './browser.js'
 
 // The one tick: whether the relays kept a message this device sent. A relay's
 // OK is not enough, so a message shows a clock until a relay that took it has
@@ -90,6 +90,14 @@ test('a message turns to two ticks once the other person\'s device confirms it, 
     await expect(ada.locator('#chatLog')).not.toContainText(/\bRead\b|\bSeen\b/)
     // Bo's own screen shows no tick on Ada's message.
     await expect(bo.locator('#chatLog .msg.theirs .deliveryTick')).toHaveCount(0)
+    await openSettings(ada, 'About and help')
+    await ada.getByRole('button', { name: 'Run diagnostics' }).click()
+    const dialog = ada.locator('#diagnostics')
+    await dialog.getByRole('button', { name: 'Messages aren’t getting through' }).click()
+    await expect(dialog.getByRole('list')).toContainText('Message route · Confirmed')
+    await expect(dialog.getByRole('list')).toContainText('Relay acceptance · Confirmed')
+    await expect(dialog.getByRole('list')).toContainText('Receipt on another device · Confirmed')
+    await expect(bo.locator('#chatLog .msg.theirs')).toHaveCount(1)
   } finally { await context.close(); await other.close() }
 })
 

@@ -1,0 +1,21 @@
+#diagnostics {
+  width: min(31rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+}
+#diagnostics h2 { margin: 0; }
+#diagnostics button { min-height: 44px; white-space: normal; }
+.diagnosticsBody, .diagnosticsChoices, .diagnosticsDevice {
+  display: grid;
+  gap: .75rem;
+}
+.diagnosticsBody p { margin: 0; }
+.diagnosticsRoom { overflow-wrap: anywhere; }
+.diagnosticsChoices button { text-align: start; }
+.diagnosticsDevice:empty { display: none; }
+.diagnosticsDevice video { display: block; width: 100%; max-height: 24dvh; object-fit: contain; }
+.diagnosticsDevice meter, .diagnosticsBody textarea { width: 100%; }
+.diagnosticsActions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.diagnosticsResults { margin: 0; padding: 0; list-style: none; }
+.diagnosticsResults button { width: 100%; text-align: start; }
+.diagnosticsResults [aria-current="step"] { font-weight: bold; }

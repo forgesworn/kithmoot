@@ -341,7 +341,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    *  allocation limit (server-wide or this login's share), 508 with no port
    *  free. Never for an authentication refusal. */
   onCallRefused?: (code: 486 | 508) => void
-} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; close(): void }> {
+} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
@@ -629,6 +629,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     factory,
     reconnect: () => { preferredRoute = undefined; pendingRoutes.clear(); return renew(true) },
     recoverExpired,
+    currentIceServers: () => allowed() && !expired && monotonic() < credentialDeadline
+      ? [{ urls: routes(), username: credential.username, credential: credential.credential }] : [],
     // A successful signed poll proves the access endpoint is reachable.
     // Resume the existing repair in its original scope. Credential-endpoint
     // failures and rate limits keep their scheduled backoff.

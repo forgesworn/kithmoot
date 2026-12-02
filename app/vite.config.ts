@@ -110,6 +110,7 @@ export default defineConfig({
   // as much as the assets, because a service worker registered at `/` would
   // otherwise answer navigations to the marketing page out of its own cache.
   base: BASE,
+  define: { __DIAGNOSTICS_VERSION__: JSON.stringify(desktop ? desktopVersion : releaseNotes.id) },
   // Browser acceptance runs on HTTPS. WebKit correctly refuses an insecure
   // ws:// relay from that page, even on loopback. Terminate test TLS at the
   // preview server and proxy to the same local relay used by the other tests.

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { once } from 'node:events'
 import { connect as connectTls } from 'node:tls'
-import { createRoom, join, open, joinWithMedia, newDeviceContext, turnOnMedia, chooseCallMore, SYNTHETIC_MIC } from './browser.js'
+import { createRoom, join, open, joinWithMedia, newDeviceContext, openCallSettings, closeSettings, openSettings, turnOnMedia, chooseCallMore, SYNTHETIC_MIC } from './browser.js'
 import { RELAY_ONLY_NO_RELAY } from '../app/src/relay-only.js'
 import { automaticCallState, observeAutomaticCallErrors } from './automatic-call-state.js'
 import { rethrowStartupFailure, type StartupIssue } from './automatic-call-startup-diagnostic.js'
@@ -422,6 +422,11 @@ test('issuer refusal preserves chat and refuses a relay-only call without creati
     await page.locator('#callToggle').click()
     await expect(page.locator('#status')).toContainText(RELAY_ONLY_NO_RELAY)
     expect(await page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length)).toBe(0)
+    await page.locator('#failureDiagnostics').click()
+    const diagnostic = page.locator('#diagnostics')
+    await expect(diagnostic.getByRole('heading')).toHaveText('Call relay')
+    await expect(diagnostic).toContainText('a relay isn’t ready')
+    await diagnostic.getByRole('button', { name: 'Close', exact: true }).click()
     await page.locator('#chatInput').fill('Room chat survives issuer refusal')
     await page.locator('#chatInput').press('Enter')
     await expect(page.locator('#chatLog')).toContainText('Room chat survives issuer refusal')
@@ -429,4 +434,69 @@ test('issuer refusal preserves chat and refuses a relay-only call without creati
     await context.close()
     expect((await request.post(`${issuer}/resume`)).ok()).toBe(true)
   }
+})
+
+test('diagnostics rechecks a real call relay after correcting an unreachable address and confirms two-way media', async ({ browser, baseURL, request }) => {
+  const reply = await request.get(`${issuer}/turn`)
+  expect(reply.ok()).toBe(true)
+  const relay = await reply.json() as { urls: string[]; username: string; credential: string }
+  const [context, friendContext] = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    for (const device of [context, friendContext]) {
+      await device.addInitScript(SYNTHETIC_MIC)
+      await device.addInitScript(() => {
+        localStorage.setItem('kithmoot.hide-ip.v1', '1')
+        localStorage.setItem('kithmoot.profiles.enabled', 'false')
+      })
+    }
+    const page = await context.newPage()
+    await page.goto(baseURL!)
+    await openCallSettings(page, 'Relay server')
+    await page.getByLabel('Addresses', { exact: true }).fill('turns:127.0.0.1:1?transport=tcp')
+    await page.getByLabel('Username', { exact: true }).fill(relay.username)
+    await page.getByLabel('Password', { exact: true }).fill(relay.credential)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('#callRelayStatus')).toContainText('Saved.')
+    await closeSettings(page)
+    const link = await createRoom(page, baseURL!, undefined, 'Relay recovery room')
+    await expect(page.locator('#roomArea')).toBeVisible()
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Run diagnostics' }).click()
+    const dialog = page.locator('#diagnostics')
+    await dialog.getByRole('button', { name: 'The call won’t connect' }).click()
+    await expect(dialog).toContainText('couldn’t get a connection from the configured call relay', { timeout: 20_000 })
+    await dialog.getByRole('button', { name: 'Preview support summary' }).click()
+    const summary = await dialog.getByRole('textbox', { name: 'Support summary preview' }).inputValue()
+    expect(summary).toContain('CALL_RELAY_NO_ALLOCATION')
+    for (const hidden of [relay.username, relay.credential, 'Relay recovery room', '127.0.0.1']) expect(summary.includes(hidden)).toBe(false)
+    await dialog.getByRole('button', { name: 'Back to results' }).click()
+    await dialog.getByRole('button', { name: 'Open relay server settings' }).click()
+    await expect(page.locator('#settingsTitle')).toHaveText('Relay server')
+    await page.getByLabel('Addresses', { exact: true }).fill(relay.urls.join(', '))
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('#callRelayStatus')).toContainText('Saved.')
+    await page.getByRole('button', { name: 'Return to diagnostics' }).click()
+    await expect(dialog).toContainText('Test data passed through the configured call relay', { timeout: 25_000 })
+    await dialog.getByRole('button', { name: 'Call media · Couldn’t verify' }).click()
+    await expect(dialog).toContainText('Two-way audio and video need another person.')
+    await expect(dialog.getByRole('button', { name: 'We could hear and see each other' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+    const friend = await friendContext.newPage()
+    await turnOnMedia(page)
+    await joinWithMedia(friend, link, 'Friend')
+    for (const device of [page, friend]) await movingMedia(device, 1)
+
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Run diagnostics' }).click()
+    await dialog.getByRole('button', { name: 'The call won’t connect' }).click()
+    await expect(dialog).toContainText('A call connection is open.', { timeout: 25_000 })
+    await expect(dialog.getByRole('list')).toContainText('Call media · Couldn’t verify')
+    await dialog.getByRole('button', { name: 'We could hear and see each other' }).click()
+    await expect(dialog).toContainText('You confirmed two-way audio and video.', { timeout: 25_000 })
+    await expect(dialog.getByRole('list')).toContainText('Call relay · Confirmed')
+    await expect(dialog.getByRole('list')).toContainText('Call media · Confirmed')
+    await expect(dialog.getByRole('button', { name: 'Preview support summary' })).toHaveCount(0)
+    for (const device of [page, friend]) expect(await device.evaluate(() => localStorage.getItem('kithmoot.hide-ip.v1'))).toBe('1')
+  } finally { await Promise.all([context.close(), friendContext.close()]) }
 })

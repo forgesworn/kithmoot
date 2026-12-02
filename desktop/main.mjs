@@ -16,6 +16,7 @@ import { SPRY_MANIFEST, helperKey, verifiedHelper } from './spry-bundle.mjs'
 import { keepSpellingLocal, usesSystemSpellchecker } from './spellcheck.mjs'
 import { AttachmentWindows, attachmentViewerAsset, registerAttachmentScheme } from './attachment-window.mjs'
 import { applyLocalAddressPolicy } from './local-address-policy.mjs'
+import { spawn } from 'node:child_process'
 import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeTheme, protocol, safeStorage, webContents } from 'electron'
 import { access, readFile } from 'node:fs/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -567,6 +568,30 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     ipcMain.handle('desktop:own-capture-ids', event => trusted(event.sender)
       ? BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()).map(window => window.getMediaSourceId())
       : [])
+    ipcMain.handle('desktop:device-settings', async (event, kind) => {
+      if (!trustedMainFrame(event) || !['microphone', 'camera', 'sound'].includes(kind)) return false
+      if (process.platform === 'linux') {
+        if (kind === 'camera') return false
+        const desktop = process.env.XDG_CURRENT_DESKTOP?.toLowerCase().split(':') ?? []
+        const command = desktop.includes('gnome') ? ['gnome-control-center', 'sound']
+          : desktop.includes('kde') ? ['systemsettings', 'kcm_pulseaudio'] : undefined
+        if (!command) return false
+        return new Promise(resolve => {
+          const settings = spawn(command[0], command.slice(1), { stdio: 'ignore', detached: true })
+          settings.once('error', () => resolve(false))
+          settings.once('spawn', () => { settings.unref(); resolve(true) })
+        })
+      }
+      const urls = process.platform === 'darwin'
+        ? { microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+          camera: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera',
+          sound: 'x-apple.systempreferences:com.apple.Sound-Settings.extension' }
+        : process.platform === 'win32'
+          ? { microphone: 'ms-settings:privacy-microphone', camera: 'ms-settings:privacy-webcam', sound: 'ms-settings:sound' } : {}
+      const url = Object.hasOwn(urls, kind) ? urls[kind] : undefined
+      if (typeof url !== 'string') return false
+      try { await shell.openExternal(url); return true } catch { return false }
+    })
     ipcMain.handle('desktop:screen-access', event => !trusted(event.sender) ? 'unknown' : process.platform === 'darwin' && !testProfile ? systemPreferences.getMediaAccessStatus('screen') : 'granted')
     ipcMain.handle('desktop:update-state', event => trusted(event.sender) && event.senderFrame === win.webContents.mainFrame ? updates.state() : { phase: 'disabled' })
     ipcMain.handle('desktop:update-install', async event => {
