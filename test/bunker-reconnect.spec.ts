@@ -102,7 +102,7 @@ test('Reconnect asks the stored bunker again rather than pairing a new signer', 
     await expect(diagnostic).toContainText('Your signer didn’t provide access')
     bunker.state.awake = true
     await diagnostic.getByRole('button', { name: 'Reconnect account' }).click()
-    await expect(diagnostic).toContainText('Your account reconnected to its signer.')
+    await expect(diagnostic.getByRole('heading')).toHaveText('Room list')
     await diagnostic.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.locator('#accountReconnect')).toBeHidden({ timeout: 30_000 })
     await expect(page.getByRole('button', { name: /Browser extension/ })).toHaveCount(0)
