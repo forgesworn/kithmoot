@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-02-room-list-diagnostics",
+  "id": "2026-12-02-joined-call-diagnostics",
   "date": "2 December 2026",
-  "title": "Find rooms missing from Chats",
+  "title": "Recover from a failed call relay",
   "changes": [
-    "Open Run diagnostics from an empty Chats list, or choose I can’t see my rooms in About and help.",
-    "See whether the signer needs attention or room sync couldn’t find the encrypted bookmarks. Retry sync from the check."
+    "If a call relay fails after you join, diagnostics lets you leave the call, update the relay settings and check the same room again.",
+    "If Chats is empty, use Run diagnostics to check your signer and retry room sync."
   ],
-  "desktopVersion": "0.1.205"
+  "desktopVersion": "0.1.207"
 }

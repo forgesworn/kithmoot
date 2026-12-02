@@ -27464,14 +27464,26 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
       'Set up an available call relay, then reopen the room. Your privacy setting can stay on.')
   }
   if (!runtime && relay.outcome === 'problem' && (sessionRelayBlocked.get(live) || callPathInput().server.state === 'saved')) {
-    relay.action = { label: 'Open relay server settings', returnFrom: async () => {
-      const room = navigationRooms().find(item => item.roomId === target.room)
-      closeSettings()
-      if (room && session === live && !onCall() && !callIsLive() && await leaveRoomForNewOne() === 'left') await switchRoom(room)
-    }, run: () => {
-      openDestination('settings')
-      showSettingsPage('callServer')
-    } }
+    const leaveAffectedCall = mediaSession() === live && (onCall() || callIsLive())
+    const wasDocked = dockedCall?.session === live
+    relay.action = {
+      label: leaveAffectedCall ? 'Leave call and open relay settings' : 'Open relay server settings',
+      run: async () => {
+        if (leaveAffectedCall && mediaSession() === live) await leaveCall()
+        openDestination('settings')
+        showSettingsPage('callServer')
+      },
+      returnFrom: async () => {
+        const room = navigationRooms().find(item => item.roomId === target.room)
+        closeSettings()
+        if (!room || mediaSession() === live && (onCall() || callIsLive())) return
+        if (session === live) {
+          if (await leaveRoomForNewOne() === 'left') await switchRoom(room)
+        } else if (wasDocked && !onCall() && !callIsLive()) {
+          await switchRoom(room)
+        }
+      },
+    }
   }
   if (liveDiagnosticRoom(target, symptom) !== live) return [finding('turn', 'unknown', 'ROOM_CHANGED', 'The room changed during the check.', 'Run diagnostics in the affected room.')]
   const peers = [...sessionConnections.get(live) ?? []].map(key => openConnections.get(key))
