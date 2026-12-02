@@ -222,7 +222,7 @@ test('phone Call and Chat each use the screen, with settings in a sheet', async 
       await expect(page.locator('#callStage')).toBeHidden()
       // On the conversation the call is one line over it: Mic, Return, Leave.
       await expect(page.locator('#callChatBar')).toBeVisible()
-      await expect(page.locator('#callChatBar')).toContainText('On the call')
+      await expect(page.locator('#callChatBarRoom')).toHaveText('On a call in Community garden')
       await expect(page.locator('#callChatBarReturn')).toBeVisible()
       await expect(page.locator('#leaveCall')).toBeHidden()
       await expect(page.locator('#chatForm')).toBeVisible()
