@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.199",
-  "versionCode": 222,
+  "versionName": "0.6.200",
+  "versionCode": 223,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72652316,
-  "apkSha256": "e5877a86ad38a2380c7d3f3328eabb0a088cf4959788a3e326c4e9ab516fc133",
+  "apkBytes": 72660508,
+  "apkSha256": "5b585b2b3af1fe68080be09fd87775bbee2420594f016d01260906a50b4e234e",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.199-production.apk",
+  "downloadFilename": "kithmoot-0.6.200-production.apk",
   "releaseNotes": [
-    "Open Run diagnostics in Settings → About and help or from a room, message or call error.",
-    "Follow the suggested fix and check again, or preview and copy a support summary."
+    "Open Run diagnostics from an empty Chats screen to check why your rooms haven’t loaded.",
+    "Retry room sync after restoring account access, or copy a support summary if the problem remains."
   ]
 }
