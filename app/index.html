@@ -519,6 +519,9 @@
             <span id="callDockText" class="callDockText"></span>
             <span id="callDockElapsed" class="callDockElapsed" aria-live="off"></span>
           </span>
+          <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
+          <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
+          <p class="callShareStatus" data-call-share-remote role="status" hidden></p>
           <span id="callDockRecordingNotice" role="status" hidden></span>
           <span id="callDockRecordingElapsed" aria-live="off" hidden></span>
           <span class="callDockActions">
@@ -611,6 +614,7 @@
             <!-- The node's call relay has no ports left for this call. Set by
                  `renderNodeCallsFull` in app/src/main.ts. -->
             <p id="nodeCallsFullNote" class="indicator broken" role="status" hidden></p>
+            <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
             <div id="mediaRecoveryNote" class="indicator" role="status" hidden>
               <span>Call media was interrupted. Resume it here. If it still fails, turn the affected microphone or camera off and on.</span>
               <button id="retryCallMedia" type="button" class="quiet">Resume call media</button>
@@ -619,6 +623,7 @@
             <!-- Shown only while a screen share is live and the browser gave
                  no audio track: Firefox, Safari, a window share, or the box
                  left unticked. The share still works; it is simply quiet. -->
+            <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
             <p id="screenAudioNote" class="indicator" hidden>No sound is shared. To share sound, share a browser tab and tick Share tab audio.</p>
             <!-- Two of your devices on one call: sound comes out of one of
                  them, and the newest microphone does not take it. One line,
@@ -877,7 +882,7 @@
              `renderDockElapsed` in app/src/main.ts. -->
         <div id="callChatBar" class="callDock callChatBar" role="region" aria-label="Your call" hidden>
           <span class="callDockLine">
-            <span class="callDockText">On the call</span>
+            <span id="callChatBarRoom" class="callDockText">On the call</span>
             <span id="callChatBarElapsed" class="callDockElapsed" aria-live="off"></span>
           </span>
           <span class="callDockActions">
@@ -886,6 +891,9 @@
             <button id="callChatBarLeave" type="button" class="danger" aria-label="Leave call">Leave</button>
           </span>
         </div>
+        <div class="callShareStatus callChatShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
+        <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
+        <p class="callChatShareStatus callShareStatus" data-call-share-remote role="status" hidden></p>
         <div id="chatAudioActivity" data-audio-activity hidden></div>
         <nav id="conversationNav" class="conversationNav" aria-label="Room conversations"></nav>
         <div id="workAttention" class="workAttention" hidden>

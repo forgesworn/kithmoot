@@ -160,7 +160,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     for (const person of everyone) {
       for (const [i, video] of person.shares.entries()) {
         const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : undefined
-        shares.push({ id: `${person.id}#${i}`, aspect, video, owner: person })
+        shares.push({ id: `${person.id}#${video.dataset.shareDevice ?? i}`, aspect, video, owner: person })
       }
     }
     if (shown.length === 0 && shares.length === 0) shown = everyone
@@ -176,17 +176,21 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       else {view = beforeDock ?? prefs.view; beforeDock = undefined}
       dockedView = docked
     }
+    // Retain the shares already on stage in their order when another comes in.
+    const previousShareOrder = new Map([...knownShares].map((id, index) => [id, index]))
+    shares.sort((a, b) => (previousShareOrder.get(a.id) ?? shares.length) - (previousShareOrder.get(b.id) ?? shares.length))
     const shareIds = new Set(shares.map(share => share.id))
     if (!docked && shares.some(share => !share.owner.self && !knownShares.has(share.id))) view = 'share'
     if (shareIds.size === 0 && view === 'share') view = prefs.view
     knownShares = shareIds
 
-    if (pinned !== undefined && !shown.some(person => person.id === pinned)) pinned = undefined
+    if (pinned !== undefined && !everyone.some(person => person.id === pinned && person.onCall)) pinned = undefined
+    const visiblePin = shown.some(person => person.id === pinned) ? pinned : undefined
     const speaking = new Set(everyone.filter(person => person.box.classList.contains('speaking')).map(person => person.id))
     const candidates = shown.filter(person => !person.self).map(person => person.id)
     const now = performance.now()
     const active = speaker.update(speaking, candidates, now)
-    const lead = stripOrder.update(speaking, pinned, now)
+    const lead = stripOrder.update(speaking, visiblePin, now)
     if (recheck) { clearTimeout(recheck); recheck = undefined }
     const wait = Math.min(active.recheckIn ?? Infinity, lead.recheckIn ?? Infinity)
     if (wait !== Infinity) recheck = setTimeout(schedule, wait + 20)
@@ -213,7 +217,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       shares,
       gallery,
       compact: document.documentElement.hasAttribute('data-call-docked'),
-      featured: pinned ?? active.current,
+      featured: visiblePin ?? active.current,
       selfCorner: prefs.corner,
       stripFirst: lead.first,
       scroll: { x: room.scrollLeft, y: room.scrollTop },
@@ -250,13 +254,16 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     for (const share of shares) {
       const slot = out.shares.get(share.id)
       pageVideo(share.video, !slot)
-      const expand = share.owner.box.querySelectorAll<HTMLElement>(':scope > .shareExpand')[share.owner.shares.indexOf(share.video)]
+      const buttons = [...share.owner.box.querySelectorAll<HTMLElement>(':scope > .shareExpand')]
+      const device = share.video.dataset.shareDevice
+      const expand = device ? buttons.find(button => button.dataset.shareDevice === device)
+        : buttons[share.owner.shares.indexOf(share.video)]
       if (expand) setAttr(expand, 'data-gallery-off-page', slot ? null : '')
       if (!slot) continue
       const origin = boxOrigin(share.owner.box)
-      const picture = share.aspect ? fitRect(slot, share.aspect) : slot
+      const picture = expand ? placeExpand(expand, slot, share.aspect, origin)
+        : share.aspect ? fitRect(slot, share.aspect) : slot
       placeVideo(share.video, { x: picture.x - origin.x, y: picture.y - origin.y, width: picture.width, height: picture.height })
-      if (expand) placeExpand(expand, slot, picture, origin)
     }
 
     renderToolbar(everyone, shares.length, out)
@@ -294,7 +301,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         video.removeAttribute('data-camera-index')
       }
       for (const expand of person.box.querySelectorAll<HTMLElement>(':scope > .shareExpand')) {
-        expand.style.removeProperty('left'); expand.style.removeProperty('top'); expand.removeAttribute('data-on-stage')
+        expand.style.removeProperty('left'); expand.style.removeProperty('top'); expand.style.removeProperty('--share-label-width'); expand.removeAttribute('data-on-stage')
         expand.removeAttribute('data-gallery-off-page')
       }
       person.box.querySelector(`:scope > [${LAYOUT_ATTR}]`)?.remove()
@@ -363,22 +370,34 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setStyle(video, 'height', `${rect.height}px`)
   }
 
-  /**
-   * The button that opens a share full size, next to the picture rather
-   * than on it: beside its top right corner when the stage has room there,
-   * above it when it has room there, and only on the picture when neither.
-   */
-  function placeExpand(expand: HTMLElement, slot: Rect, picture: Rect, origin: { x: number; y: number }): void {
+  /** Put the share action beside the picture or reserve a row for it. */
+  function placeExpand(expand: HTMLElement, slot: Rect, aspect: number | undefined, origin: { x: number; y: number }): Rect {
+    setStyle(expand, '--share-label-width', `${Math.max(0, slot.width - 16)}px`)
     const width = expand.offsetWidth || 180
-    const height = expand.offsetHeight || 30
+    const height = expand.offsetHeight || 32
+    let picture = aspect ? fitRect(slot, aspect) : slot
     const right = picture.x + picture.width
-    let place: { x: number; y: number; where: string }
-    if (slot.x + slot.width - right >= width + 8) place = { x: right + 8, y: picture.y, where: 'beside' }
-    else if (picture.y - slot.y >= height + 8) place = { x: right - width, y: picture.y - height - 6, where: 'above' }
-    else place = { x: right - width - 8, y: picture.y + 8, where: 'over' }
-    setStyle(expand, 'left', `${place.x - origin.x}px`)
-    setStyle(expand, 'top', `${place.y - origin.y}px`)
-    setAttr(expand, 'data-on-stage', place.where)
+    let x: number, y: number
+    let position: 'beside' | 'above'
+    if (slot.x + slot.width - right >= width + 8) {
+      x = right + 8; y = picture.y; position = 'beside'
+    } else if (picture.x - slot.x >= width + 8) {
+      x = picture.x - width - 8; y = picture.y; position = 'beside'
+    } else {
+      if (picture.y - slot.y >= height + 8) {
+        x = right - width; y = picture.y - height - 6
+      } else {
+        const inset = Math.min(height + 8, Math.floor(slot.height / 2))
+        const available = { ...slot, y: slot.y + inset, height: slot.height - inset }
+        picture = aspect ? fitRect(available, aspect) : available
+        x = slot.x + slot.width - width - 8; y = slot.y
+      }
+      position = 'above'
+    }
+    setStyle(expand, 'left', `${x - origin.x}px`)
+    setStyle(expand, 'top', `${y - origin.y}px`)
+    setAttr(expand, 'data-on-stage', position)
+    return picture
   }
 
   function unplaceVideo(video: HTMLVideoElement): void {

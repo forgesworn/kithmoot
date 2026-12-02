@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC } from './browser.js'
+import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN } from './browser.js'
 import { nativeMicrophoneBrowser } from './native-microphone.js'
 
 test('measured audio stays visible without cameras, with playback muted and with reduced motion', async ({ browser, baseURL }, info) => {
@@ -129,5 +129,83 @@ test('five callers keep independent microphone traces as speakers change and lea
     throw error
   } finally {
     await fixture.close()
+  }
+})
+
+test('in-call review captures voice, five cameras and sharing alongside chat', async ({ browser, baseURL }, info) => {
+  test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Chromium supplies synthetic camera and display capture')
+  test.setTimeout(180_000)
+  const people = ['Ada', 'Bob', 'Kit', 'Rowan', 'Sam']
+  const contexts = []
+  try {
+    for (const _ of people) {
+      const context = await newDeviceContext(browser, baseURL!, {
+        viewport: { width: 1440, height: 900 },
+        storageState: { cookies: [], origins: [] },
+      })
+      await context.addInitScript(SYNTHETIC_MIC)
+      contexts.push(context)
+    }
+    await contexts[1]!.addInitScript(SYNTHETIC_SCREEN)
+    const pages = await Promise.all(contexts.map(context => context.newPage()))
+    const [ada, bob] = pages
+    const url = await createRoom(ada!, baseURL!)
+    for (const [index, page] of pages.entries()) {
+      await open(page, url, people[index]!)
+      await join(page)
+      await openCall(page)
+    }
+    const meter = ada!.locator('#callAudioActivity')
+    await expect(meter.locator('.audioSignal')).toHaveCount(5)
+    await expect(meter.getByText('Speaking', { exact: true }).first()).toBeVisible()
+    await ada!.screenshot({ path: info.outputPath('review-voice.png') })
+
+    for (const page of pages) {
+      const camera = page.locator('#toggleCamera')
+      await camera.evaluate((el: HTMLButtonElement) => el.click())
+      await expect(camera).toHaveAttribute('aria-pressed', 'true')
+    }
+    const chat = ada!.locator('#callChatToggle')
+    await expect(ada!.locator('#room[data-layout]')).toBeVisible()
+    if (await chat.isVisible() && await chat.getAttribute('aria-expanded') === 'true') await chat.click()
+    await expect.poll(() => ada!.locator('#room video').evaluateAll(videos =>
+      videos.filter(el => (el as HTMLVideoElement).videoWidth > 0 && el.getBoundingClientRect().width > 10).length
+    ), { timeout: 60_000 }).toBeGreaterThanOrEqual(5)
+    await ada!.screenshot({ path: info.outputPath('review-five-video.png') })
+    const bobTile = ada!.locator('#room .participant[data-name="Bob"]')
+    const pin = bobTile.getByRole('button', { name: 'Pin Bob', exact: true })
+    await pin.focus()
+    await pin.press('Shift+Tab')
+    await expect(pin).not.toBeFocused()
+    await ada!.keyboard.press('Tab')
+    await expect(pin).toBeFocused()
+    await expect(pin).toHaveCSS('outline-style', 'solid')
+    await pin.press('Enter')
+    await expect(bobTile).toHaveAttribute('data-featured', '')
+    await bob!.locator('#toggleCamera').evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobTile).toHaveAttribute('data-camera', 'off')
+    await expect(bobTile).toHaveAttribute('data-featured', '')
+    await bob!.locator('#toggleCamera').evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobTile).toHaveAttribute('data-camera', 'on')
+    await expect(bobTile).toHaveAttribute('data-featured', '')
+
+    await bob!.locator('#toggleScreen').click()
+    const expand = ada!.getByRole('button', { name: 'Expand screen share from Bob' })
+    await expect(expand).toBeEnabled()
+    const screen = ada!.locator('#room[data-layout="share"] video.screenPreview:not(.awaitingFrame)').first()
+    await expect.poll(() => screen.evaluate(video => (video as HTMLVideoElement).videoWidth), { timeout: 30_000 }).toBeGreaterThan(0)
+    await expect(expand).toBeVisible()
+    if (await chat.isVisible() && await chat.getAttribute('aria-expanded') !== 'true') await chat.click()
+    await expect(ada!.locator('#chatInput')).toBeVisible()
+    await expect(screen).toBeVisible()
+    await ada!.screenshot({ path: info.outputPath('review-share-chat.png') })
+
+    const shareStatus = bob!.locator('#deviceControls [data-call-share]')
+    await expect(shareStatus).toBeVisible()
+    await shareStatus.getByRole('button', { name: 'Stop sharing' }).click()
+    await expect(shareStatus).toBeHidden()
+    await expect(ada!.getByRole('button', { name: 'Expand screen share from Bob' })).toBeHidden()
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
   }
 })

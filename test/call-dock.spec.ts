@@ -41,8 +41,9 @@ test('a call carries on while its member chats in another room, and comes back w
     await pageB.locator('#toggleCamera').click()
     await pageB.locator('#toggleMic').click()
     await expect(pageB.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
-    await expectToSeeAndHear(pageA, 'Ada')
-    await expectToSeeAndHear(pageB, 'Bo')
+    // Let both fake cameras start moving before exercising the dock.
+    await expect(() => expectToSeeAndHear(pageA, 'Ada')).toPass({ timeout: 25_000 })
+    await expect(() => expectToSeeAndHear(pageB, 'Bo')).toPass({ timeout: 25_000 })
 
     // Away, with no question asked.
     await pageA.keyboard.press('Control+k')
@@ -51,6 +52,10 @@ test('a call carries on while its member chats in another room, and comes back w
     await expect(pageA.locator('#actionConfirm')).toBeHidden()
     await expect(pageA.locator('#callDock')).toBeVisible()
     await expect(pageA.locator('#callDockText')).toHaveText('On a call in Untitled room')
+    await contextA.setOffline(true)
+    await expect(pageA.locator('#callDock [data-call-network]')).toBeVisible()
+    await contextA.setOffline(false)
+    await expect(pageA.locator('#callDock [data-call-network]')).toBeHidden()
     await expect(pageA.locator('#callDockElapsed')).toHaveText(/^· \d\d:\d\d$/)
     await expect(pageA.locator('#callDockElapsed')).toHaveAttribute('aria-live', 'off')
     await expect(pageA.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'true')
