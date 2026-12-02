@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.197",
-  "versionCode": 220,
+  "versionName": "0.6.198",
+  "versionCode": 221,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72607260,
-  "apkSha256": "df93ee25453ef7b6950b5d3621eccf338414cb0b4a70fbb70d391b27ae437159",
+  "apkBytes": 72611356,
+  "apkSha256": "a4f3762e379a9b04ecebd2f9c42a768dbec361547c92e4b9c88375199944e014",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.197-production.apk",
+  "downloadFilename": "kithmoot-0.6.198-production.apk",
   "releaseNotes": [
-    "On loudspeaker, other people's voices coming back through your microphone no longer show you as speaking.",
-    "Your microphone meter reads Quiet while others talk, instead of drawing their sound."
+    "See who is speaking and whether your microphone, camera or screen share is on.",
+    "Reach the call controls from chat, the call dock and compact or landscape layouts."
   ]
 }
