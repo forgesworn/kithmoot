@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.200",
+  "currentRelease": "0.1.201",
   "releases": [
     {
-      "version": "0.1.200",
+      "version": "0.1.201",
       "updateTo": {
-        "version": "0.1.200",
-        "name": "0.1.200",
-        "pub_date": "2026-11-30T12:01:09Z",
-        "notes": "Read recent saved messages and return to your reading place while a remembered room reconnects. Draft text and replies stay with their conversation on this device. Search older saved messages from the room’s search. The web app prepares chat for offline use first. Download the full sticker and emoji pack in Settings → Display.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.200/KithMoot-0.1.200-mac-arm64.zip",
-        "sha256": "540a146baca480de51336b3bb80c5f4a155bd8335c38ed2b590a6a1f9fc87dc5",
-        "size": 200504577
+        "version": "0.1.201",
+        "name": "0.1.201",
+        "pub_date": "2026-12-02T06:52:10Z",
+        "notes": "See who is speaking in voice calls and switch between Gallery, Speaker and Screen in video calls. Keep microphone, camera and sharing controls within reach from chat and the call dock.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.201/KithMoot-0.1.201-mac-arm64.zip",
+        "sha256": "5a26605aab7ce43f45168df5cb4cac09909a93c100aa2de0a114a812e821fdf0",
+        "size": 200505126
       }
     }
   ]
