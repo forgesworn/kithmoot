@@ -98,6 +98,33 @@ describe('private Nostr room bookmarks', () => {
     h.library.close()
   })
 
+  it('restores an encrypted bookmark after three empty signed records', async () => {
+    const source = harness()
+    const target = harness(source.identity)
+    const decrypt = vi.spyOn(source.identity.nip44!, 'decrypt')
+    const savedRoom = room('Restored room')
+    try {
+      source.library.save(savedRoom)
+      await saved(source)
+      const { kind, created_at } = source.events[0]
+      for (let index = 0; index < 3; index++) {
+        const empty = await source.identity.signEvent({
+          kind, created_at, tags: [['d', 'kithmoot.rooms.v1.' + crypto.randomUUID()], ['l', 'kithmoot.rooms.v1']], content: '',
+        })
+        await target.library.receive(empty)
+      }
+      await target.library.receive(source.events[0])
+      target.eose()
+
+      expect(knownRooms(target.library.rooms).map(room => room.roomId)).toEqual([savedRoom.roomId])
+      expect(decrypt).toHaveBeenCalledExactlyOnceWith(source.identity.pubkey, source.events[0].content)
+      expect(target.library.lookupState).toBe('finished')
+    } finally {
+      source.library.close()
+      target.library.close()
+    }
+  })
+
   it('never carries having joined, or as whom, in a bookmark', async () => {
     const h = harness()
     h.library.save({ ...room(), joinedAt: 1_800_000_000, joinedAs: 'a'.repeat(64) })
