@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.202",
-  "versionCode": 225,
+  "versionName": "0.6.203",
+  "versionCode": 226,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72660508,
-  "apkSha256": "303a64556980eb8c6d77f6e888c489296a58a78202b8781ab75f9f0009eed765",
+  "apkSha256": "6e3ebc8a01196f69ed2e5ada84e627e5e156fba632bcd5bf68f570b3f2bfc666",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.202-production.apk",
+  "downloadFilename": "kithmoot-0.6.203-production.apk",
   "releaseNotes": [
-    "Sound diagnostics show whether the tone uses Android’s media output or the current call output.",
-    "Switching call output clears the previous sound result so you can test the output you are using now."
+    "Open relay settings from call diagnostics, even when you joined the room from an invitation while Settings was open.",
+    "The call error explains how to set up a relay while keeping Hide my IP address on calls enabled.",
+    "Relay checks give Android time to find its current network before reporting a failed allocation."
   ]
 }
