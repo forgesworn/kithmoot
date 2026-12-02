@@ -1742,6 +1742,11 @@ test('a guest who knocks on a node room while its owner is on the start page is 
     await expect(card).toContainText('wants to join Knock from afar', { timeout: 60_000 })
     await expect(card).toContainText('Guest')
     await expect(card).toContainText('Letting them in opens the room.')
+    await waiting.getByRole('button', { name: 'Run diagnostics' }).click()
+    const diagnostics = guest.locator('#diagnostics')
+    await expect(diagnostics).toContainText('Room invitation')
+    await expect(diagnostics).toContainText('This device is waiting for someone with room access.')
+    await expect(diagnostics).toContainText('Ask the room owner to open the room')
     log.push('--- owner lets them in from the start page')
     // A guest's device asks the open room for its key, so yes opens the room,
     // and the room lets them in without asking the owner a second time.
@@ -1749,6 +1754,9 @@ test('a guest who knocks on a node room while its owner is on the start page is 
     await expect(owner.locator('#roomTitle')).toHaveText('Knock from afar', { timeout: 60_000 })
     await expect(guest.locator('#chatInput')).toBeVisible({ timeout: 90_000 })
     await expect(owner.locator('.approvalCard.knock')).toHaveCount(0)
+    await diagnostics.getByRole('button', { name: 'Check again' }).click()
+    await expect(diagnostics).toContainText('This device opened the room.')
+    await diagnostics.getByRole('button', { name: 'Close', exact: true }).click()
     await guest.locator('#chatInput').fill('Hello from outside'); await guest.locator('#chatInput').press('Enter')
     await expect(owner.locator('#chatLog')).toContainText('Hello from outside', { timeout: 60_000 })
     await owner.locator('#chatInput').fill('Welcome in'); await owner.locator('#chatInput').press('Enter')

@@ -81,6 +81,7 @@
         <div id="accountReconnect" class="accountReconnect" role="status" hidden>
           <p id="accountReconnectText" class="note"></p>
           <button id="accountReconnectButton" type="button" class="primary">Reconnect</button>
+          <button id="signerDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
         </div>
         <!-- Signed in, still looking: mirrors #roomSyncStatus's own text
              (set where bookmarks reports it) rather than sharing
@@ -170,7 +171,7 @@
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
           </button>
           <button type="button" class="infoRow" id="settingsRowabout" data-settings-open="about">
-            <span class="infoRowText"><span class="infoRowTitle">About and help</span><span class="infoRowSub" id="settingsSubabout">Report abuse</span></span>
+            <span class="infoRowText"><span class="infoRowTitle">About and help</span><span class="infoRowSub" id="settingsSubabout">Diagnostics and support</span></span>
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
           </button>
           <button id="appWhatsNew" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="releaseNotes"><span class="infoRowText"><span class="infoRowTitle">What’s new</span><span class="infoRowSub">Changes in this version</span></span><svg class="i infoChevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
@@ -386,6 +387,7 @@
           <p id="spryAccountSyncStatus" class="note" role="status"></p>
         </section>
         <section class="settingsPage callsPage" data-settings-page="callServer" data-settings-title="Relay server" hidden>
+          <button id="returnToDiagnostics" type="button" hidden>Return to diagnostics</button>
           <div id="callRelayOn" class="relayFacts" hidden>
             <p id="callRelayHead" class="relayHead"></p>
             <p class="relayFact">Your calls use it when they can't connect directly.</p>
@@ -468,6 +470,7 @@
           <p id="relayNote" class="note" hidden></p>
         </section>
         <section class="settingsPage" data-settings-page="about" data-settings-title="About and help" hidden>
+        <button id="runDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
         <p class="note">
           Something unsafe or illegal?
           <a href="https://kithmoot.forgesworn.dev/report/" target="_blank" rel="noopener noreferrer">Report abuse</a>
@@ -606,11 +609,13 @@
                  in app/src/main.ts. -->
             <div id="mediaBlockedNote" class="indicator broken" role="status" hidden>
               <span id="mediaBlockedMessage"></span>
+              <button id="mediaDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
               <button id="retryBlockedMedia" type="button" class="quiet">Try again</button>
             </div>
             <!-- No TURN relay is configured, or the credential mint failed. Set by
                  `noteRelayMissing` in app/src/main.ts. Calls still try peer to peer. -->
             <p id="relayMissingNote" class="indicator" role="status" hidden></p>
+            <button id="relayDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
             <!-- The node's call relay has no ports left for this call. Set by
                  `renderNodeCallsFull` in app/src/main.ts. -->
             <p id="nodeCallsFullNote" class="indicator broken" role="status" hidden></p>
@@ -1173,6 +1178,7 @@
         <h2 id="arrivalTitle">Open your room</h2>
         <p id="arrivalLead" class="lead" hidden></p>
         <p id="status" role="status"></p>
+        <button id="failureDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
         <!-- A room that will not open must never be a reason to quit the
              app. Offered after a few seconds of waiting; see
              `armStopOpening` in app/src/main.ts. -->
@@ -1295,6 +1301,7 @@
     <dialog id="nodeWaiting" class="profileSettings" aria-labelledby="nodeWaitingTitle" aria-describedby="nodeWaitingHost nodeWaitingHelp">
       <h2 id="nodeWaitingTitle">Waiting for the room host</h2>
       <p id="nodeWaitingHost" class="note"></p>
+      <button id="nodeWaitingDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
       <p id="nodeWaitingHelp" class="note">Ask the host to open this room in KithMoot and look for your request. Keep this open for their reply. The request expires after ten minutes.</p>
       <form method="dialog"><button type="submit">Cancel request</button></form>
     </dialog>
@@ -1375,6 +1382,7 @@
           <input id="url" type="url" inputmode="url" placeholder="https://…#…" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-describedby="linkError" />
           <button id="openUrl" type="submit">Open</button>
           <p id="linkError" class="formError" role="alert" hidden></p>
+          <button id="linkDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
         </form>
     </dialog>
 
@@ -2265,6 +2273,15 @@
       <p id="relaySettingsStatus" class="note" role="status"></p>
       <p class="note">Connected means the socket is open. Accepted writes show the latest relay acknowledgement; connection alone does not prove a message was saved.</p>
       <p class="note"><a href="https://github.com/forgesworn/kithmoot/blob/main/docs/run-your-own.md#relays" target="_blank" rel="noopener">How to run your own relay</a></p>
+    </dialog>
+
+    <dialog id="diagnostics" class="profileSettings" aria-labelledby="diagnosticsTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="diagnosticsTitle" tabindex="-1">Run diagnostics</h2>
+        <button type="button">Close</button>
+      </div>
+      <p class="note" role="status" aria-atomic="true"></p>
+      <div class="diagnosticsBody"></div>
     </dialog>
 
     <dialog id="dmRelaySettings" class="profileSettings" aria-labelledby="dmRelaySettingsTitle">

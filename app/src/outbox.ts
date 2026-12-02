@@ -27,7 +27,8 @@ export class Outbox {
      *  what its row says then. */
     private readonly doomed: (item: PendingSend) => boolean = () => false, private readonly doomedText = 'Will not be sent',
     /** Stops a message's upload to the group's storage that is in flight, so the row can be deleted. True when it stopped; false when the message has already begun to go out. */
-    private readonly stopUpload: (item: PendingSend) => Promise<boolean> = async () => false) {
+    private readonly stopUpload: (item: PendingSend) => Promise<boolean> = async () => false,
+    private readonly diagnose?: (button: HTMLElement, item: PendingSend) => void) {
     this.#root = root
   }
 
@@ -132,6 +133,11 @@ export class Outbox {
     if (!item.acknowledged && (item.state === 'waiting' || item.state === 'refused' || item.state === 'unknown') &&
       (pastAutoRetryLimit(item, Date.now()) ? item.renewable : item.ready)) {
       actions.append(this.#button('Retry', 'retry', () => this.queue.retry(item.id)))
+    }
+    if (this.diagnose && ['waiting', 'refused', 'unknown', 'moved'].includes(item.state)) {
+      const diagnostics = this.#button('Run diagnostics', 'diagnostics', () => this.diagnose?.(diagnostics, item))
+      diagnostics.setAttribute('aria-haspopup', 'dialog')
+      actions.append(diagnostics)
     }
     // Edit and Delete only where nothing has left this device, so neither
     // leaves a trace. One that may have arrived can only leave this list.

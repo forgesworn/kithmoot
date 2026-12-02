@@ -46,7 +46,8 @@ export async function resumeBrowserNodeCreation(store: DeviceStore, state: Brows
   } finally { keeper.close() }
 }
 export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecord, participant: ParticipantIdentity,
-  options: NodeClientOptions & { name?: string; existing?: { deviceSk: Uint8Array; credential: Event } } = {}): Promise<BrowserNodeRoom> {
+  options: NodeClientOptions & { name?: string; existing?: { deviceSk: Uint8Array; credential: Event };
+    onRequestAccepted?: () => void } = {}): Promise<BrowserNodeRoom> {
   if (options.signal?.aborted || options.allowed?.() === false) throw Error('The room changed before asking to join.')
   const at = (options.now ?? now)()
   let deviceSk: Uint8Array, credential: Event
@@ -66,7 +67,8 @@ export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecor
       expiresAt: Math.min(at + 86400, node.endsAt ?? Infinity) })
   }
   if (options.signal?.aborted || options.allowed?.() === false) throw Error('The room changed before asking to join.')
-  const attempt = beginNodeJoin({ node, deviceSk, credential, name: options.name, now: options.now, allowed: options.allowed, signal: options.signal })
+  const attempt = beginNodeJoin({ node, deviceSk, credential, name: options.name, now: options.now, allowed: options.allowed,
+    signal: options.signal, onRequestAccepted: options.onRequestAccepted })
   const answer = await attempt.result
   if (answer === 'denied') throw Error('This room could not be joined.')
   if (options.signal?.aborted || options.allowed?.() === false) { answer.secret.fill(0); throw Error('The room changed before admission.') }
@@ -281,6 +283,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
     }
     return {
       state, pool, factory: calls.factory, allowed: () => live() && access!.allowed(), close,
+      currentIceServers: () => calls?.currentIceServers() ?? [],
       observe: (event: unknown) => access!.observe(event),
       /** What is known about this node's calls, without asking it again. */
       callCapacity: (): { full?: boolean; refusal?: { code: 486 | 508; at: number } } => ({ full: callsFull, refusal: callRefusal }),

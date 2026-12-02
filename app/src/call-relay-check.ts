@@ -8,6 +8,12 @@ export const CALL_RELAY_CHECK_FAILED = 'The relay test did not complete. Check t
  * room identifiers, persistence, telemetry, raw error text or direct fallback.
  * A pass qualifies this device's data path, not a call or another network. */
 export async function checkCallRelay(relay: CallRelay, signal: AbortSignal, timeoutMs = 12_000): Promise<void> {
+  const result = await checkCallRelayPath(callRelayServers(relay), signal, timeoutMs)
+  if (!result.path) throw new Error(CALL_RELAY_CHECK_FAILED)
+}
+
+export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortSignal, timeoutMs = 12_000): Promise<{ allocated: boolean; path: boolean }> {
+  let allocated = false
   const peers: RTCPeerConnection[] = []
   const channels: RTCDataChannel[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -18,12 +24,13 @@ export async function checkCallRelay(relay: CallRelay, signal: AbortSignal, time
     // Put the race handler in place before an already-aborted signal rejects.
     const attempt = async () => {
       if (signal.aborted) throw new Error(CALL_RELAY_CHECK_FAILED)
-      const config = relayOnlyIceConfiguration(callRelayServers(relay))
+      const config = relayOnlyIceConfiguration(servers)
       const a = callRelayPeerConnection(config); peers.push(a)
       const b = callRelayPeerConnection(config); peers.push(b)
       const pendingA: RTCIceCandidate[] = [], pendingB: RTCIceCandidate[] = []
       const candidate = (target: RTCPeerConnection, pending: RTCIceCandidate[], value: RTCIceCandidate | null) => {
         if (!value) return
+        if (value.type === 'relay') allocated = true
         if (!target.remoteDescription) pending.push(value)
         else void target.addIceCandidate(value).catch(stop)
       }
@@ -66,7 +73,8 @@ export async function checkCallRelay(relay: CallRelay, signal: AbortSignal, time
     signal.addEventListener('abort', stop, { once: true })
     timer = setTimeout(stop, timeoutMs)
     await Promise.race([attempt(), stopped])
-  } catch { throw new Error(CALL_RELAY_CHECK_FAILED) }
+    return { allocated: true, path: true }
+  } catch { return { allocated, path: false } }
   finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', stop)

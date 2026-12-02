@@ -46,7 +46,8 @@ export interface NodeJoinAttempt {
 /** A link opens only the ask door. The guest already has a local device key
  * and a signed room credential; there is no code or server address to type. */
 export function beginNodeJoin(opts: { node: NodeRoomRecord; deviceSk: Uint8Array; credential: Event; name?: string;
-  now?: () => number; allowed?: () => boolean; signal?: AbortSignal; websocketImplementation?: typeof WebSocket }): NodeJoinAttempt {
+  now?: () => number; allowed?: () => boolean; signal?: AbortSignal; websocketImplementation?: typeof WebSocket;
+  onRequestAccepted?: () => void }): NodeJoinAttempt {
   const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
   if (opts.signal?.aborted || opts.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   const request = encodeNodeJoinRequest({ ...opts, now: now() })
@@ -70,7 +71,9 @@ export function beginNodeJoin(opts: { node: NodeRoomRecord; deviceSk: Uint8Array
     })
     opts.signal?.addEventListener('abort', cancel, { once: true })
     timer = setTimeout(() => finish(undefined, new KithmootNodeError(0, 'expired')), Math.max(1, (request.expiresAt - now()) * 1000))
-    void transport.publish(request.event).catch(error => finish(undefined, error instanceof KithmootNodeError ? error : new KithmootNodeError(0, 'unavailable')))
+    void transport.publish(request.event).then(() => {
+      if (!finished) opts.onRequestAccepted?.()
+    }).catch(error => finish(undefined, error instanceof KithmootNodeError ? error : new KithmootNodeError(0, 'unavailable')))
   } catch { finish(undefined, new KithmootNodeError(0, 'unavailable')) }
   return { requestId: request.requestId, expiresAt: request.expiresAt, result, cancel }
 }
