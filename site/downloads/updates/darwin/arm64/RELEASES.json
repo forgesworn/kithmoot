@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.204",
+  "currentRelease": "0.1.205",
   "releases": [
     {
-      "version": "0.1.204",
+      "version": "0.1.205",
       "updateTo": {
-        "version": "0.1.204",
-        "name": "0.1.204",
-        "pub_date": "2026-12-02T08:59:14Z",
-        "notes": "Open Run diagnostics in Settings → About and help or from a room, message or call error. Follow the suggested fix and check again, or preview and copy a support summary.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.204/KithMoot-0.1.204-mac-arm64.zip",
-        "sha256": "08d8e6ee875c9bc546a228f7afa5ea6080537b7deff79e3a69824d9243486b92",
-        "size": 200514616
+        "version": "0.1.205",
+        "name": "0.1.205",
+        "pub_date": "2026-12-02T10:26:20Z",
+        "notes": "Open Run diagnostics from an empty Chats screen to check why your rooms haven’t loaded. Retry room sync after restoring account access, or copy a support summary if the problem remains.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.205/KithMoot-0.1.205-mac-arm64.zip",
+        "sha256": "c85bee403caf93504bb22b667d91e2951624bbd78a789566c4a9578aa1062293",
+        "size": 200514857
       }
     }
   ]
