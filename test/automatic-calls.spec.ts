@@ -436,13 +436,19 @@ test('issuer refusal preserves chat and refuses a relay-only call without creati
   }
 })
 
-test('diagnostics rechecks a real call relay after correcting an unreachable address', async ({ browser, baseURL, request }) => {
+test('diagnostics rechecks a real call relay after correcting an unreachable address and confirms two-way media', async ({ browser, baseURL, request }) => {
   const reply = await request.get(`${issuer}/turn`)
   expect(reply.ok()).toBe(true)
   const relay = await reply.json() as { urls: string[]; username: string; credential: string }
-  const context = await newDeviceContext(browser, baseURL!)
+  const [context, friendContext] = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
   try {
-    await context.addInitScript(() => { localStorage.setItem('kithmoot.hide-ip.v1', '1') })
+    for (const device of [context, friendContext]) {
+      await device.addInitScript(SYNTHETIC_MIC)
+      await device.addInitScript(() => {
+        localStorage.setItem('kithmoot.hide-ip.v1', '1')
+        localStorage.setItem('kithmoot.profiles.enabled', 'false')
+      })
+    }
     const page = await context.newPage()
     await page.goto(baseURL!)
     await openCallSettings(page, 'Relay server')
@@ -452,7 +458,7 @@ test('diagnostics rechecks a real call relay after correcting an unreachable add
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.locator('#callRelayStatus')).toContainText('Saved.')
     await closeSettings(page)
-    await createRoom(page, baseURL!, undefined, 'Relay recovery room')
+    const link = await createRoom(page, baseURL!, undefined, 'Relay recovery room')
     await expect(page.locator('#roomArea')).toBeVisible()
     await openSettings(page, 'About and help')
     await page.getByRole('button', { name: 'Run diagnostics' }).click()
@@ -471,7 +477,26 @@ test('diagnostics rechecks a real call relay after correcting an unreachable add
     await expect(page.locator('#callRelayStatus')).toContainText('Saved.')
     await page.getByRole('button', { name: 'Return to diagnostics' }).click()
     await expect(dialog).toContainText('Test data passed through the configured call relay', { timeout: 25_000 })
+    await dialog.getByRole('button', { name: 'Call media · Couldn’t verify' }).click()
+    await expect(dialog).toContainText('Two-way audio and video need another person.')
+    await expect(dialog.getByRole('button', { name: 'We could hear and see each other' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+    const friend = await friendContext.newPage()
+    await turnOnMedia(page)
+    await joinWithMedia(friend, link, 'Friend')
+    for (const device of [page, friend]) await movingMedia(device, 1)
+
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Run diagnostics' }).click()
+    await dialog.getByRole('button', { name: 'The call won’t connect' }).click()
+    await expect(dialog).toContainText('A call connection is open.', { timeout: 25_000 })
     await expect(dialog.getByRole('list')).toContainText('Call media · Couldn’t verify')
-    expect(await page.evaluate(() => localStorage.getItem('kithmoot.hide-ip.v1'))).toBe('1')
-  } finally { await context.close() }
+    await dialog.getByRole('button', { name: 'We could hear and see each other' }).click()
+    await expect(dialog).toContainText('You confirmed two-way audio and video.', { timeout: 25_000 })
+    await expect(dialog.getByRole('list')).toContainText('Call relay · Confirmed')
+    await expect(dialog.getByRole('list')).toContainText('Call media · Confirmed')
+    await expect(dialog.getByRole('button', { name: 'Preview support summary' })).toHaveCount(0)
+    for (const device of [page, friend]) expect(await device.evaluate(() => localStorage.getItem('kithmoot.hide-ip.v1'))).toBe('1')
+  } finally { await Promise.all([context.close(), friendContext.close()]) }
 })
