@@ -27,8 +27,8 @@ export function dockSummary(room: string, others: string[]): string {
 
 /** The dock's line: where the call is. The time on it is `callElapsed`, in
  *  its own element so it can change every second without being read out. */
-export function dockLabel(room: string): string {
-  return `On a call in ${room}`
+export function dockLabel(room: string, direct = false): string {
+  return `On a call ${direct ? 'with' : 'in'} ${room}`
 }
 
 /** How long a call has been going, as a clock: 12:03, or 1:02:03 past the

@@ -9362,7 +9362,16 @@ function updateRedactionControls(): void {
   all.title = desktopRedaction.anyOn() ? 'Show every boxed part of the screen in the share' : 'Black out every boxed part of the screen again'
 }
 
+function renderCallNetwork(): void {
+  const offline = !navigator.onLine && onCall()
+  for (const note of document.querySelectorAll<HTMLElement>('[data-call-network]')) note.hidden = !offline
+}
+
+window.addEventListener('offline', renderCallNetwork)
+window.addEventListener('online', renderCallNetwork)
+
 function updateUi(): void {
+  renderCallNetwork()
   paintAudioActivity(true)
   if ((callIsLive() || onCall()) && !docked()) setCallOpen(true)
   setToggle('toggleMic', !!micTrack?.enabled)
@@ -9376,6 +9385,10 @@ function updateUi(): void {
   if (protectedButton) protectedButton.disabled = !!screenTrack
   const share = $('toggleScreen')
   const sharing = !!screenTrack
+  for (const status of document.querySelectorAll<HTMLElement>('[data-call-share]')) status.hidden = !sharing
+  const camera = $('toggleCamera')
+  camera.title = cameraTrack ? 'Turn camera off' : 'Turn camera on'
+  camera.setAttribute('aria-description', camera.title)
   share.setAttribute('aria-label', sharing ? 'Stop screen sharing' : 'Screen share')
   share.title = sharing ? 'Stop sharing your screen' : 'Share your screen'
   const full = share.querySelector('.callFull')
@@ -9513,6 +9526,13 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   }
   callStage.setScope(`${owner?.roomId ?? ''}:${owner?.call?.id ?? owner?.calls()[0]?.id ?? ''}`)
   const mine = views.find((v) => v.participant === me)
+  const presenter = !screenTrack && onCall() ? views.find(view => view.tracks.some(track => track.role === 'screen' && track.device !== myDeviceId)) : undefined
+  const sharingLine = presenter?.participant === me ? 'You’re sharing from another device'
+    : presenter ? `${shownAs(presenter.participant, presenter.name).name ?? 'Somebody'} is sharing their screen` : ''
+  for (const note of document.querySelectorAll<HTMLElement>('[data-call-share-remote]')) {
+    if (note.textContent !== sharingLine) note.textContent = sharingLine
+    note.hidden = !sharingLine
+  }
 
   // A paired phone and laptop are one participant. Whichever device most
   // recently claimed the mic and monitor wins; the others must enforce that
@@ -9764,7 +9784,9 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       // Asked again at the click, because an area can grow to fill the
       // screen after the tile was drawn.
       const mirrored = (): boolean => device === myDeviceId && shareMayShowItself
-      expand.textContent = mirrored() ? 'Preview paused while sharing' : ready ? 'Expand screen share' : 'Screen share arriving…'
+      const attribution = device === myDeviceId ? 'Your screen' : `${shown.name ?? 'Somebody'}’s screen`
+      const expandText = mirrored() ? 'Preview paused while sharing' : ready ? `${attribution} · Expand` : `${attribution} · Connecting…`
+      if (expand.textContent !== expandText) expand.textContent = expandText
       expand.disabled = !ready || mirrored()
       expand.setAttribute('aria-label', `Expand screen share from ${shown.name ?? 'Somebody'}`)
       const openViewer = (): void => { if (!mirrored()) shareViewer.open(source, expand!) }
@@ -9774,6 +9796,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       const preview = device === myDeviceId ? localPreviewEls.get('screen') : remote?.previous?.el ?? remote?.el
       if (preview) {
         preview.classList.add('screenPreview')
+        preview.dataset.shareDevice = device
         if (device === myDeviceId) preview.ondblclick = openViewer
         else preview.onclick = openViewer
         // Marks drawn on this share show over its preview, so the person
@@ -15301,6 +15324,7 @@ function verifyChip(view: ParticipantView, name: string, existing?: HTMLButtonEl
       chip.title = 'They asked to compare words. Open to accept or decline.'
     }
   } catch { /* Saved protocol failure is explained when the dialog opens. */ }
+  chip.toggleAttribute('data-call-neutral', label === 'not checked' || (shown.status === 'verified' && label === shown.label))
   if (chip.textContent !== label) chip.textContent = label
   chip.onclick = () => showVerification(view, name, seen.status)
   return chip
@@ -15364,13 +15388,19 @@ function paintAudioActivity(force = false): void {
           view.tracks.some(track => track.device === device && track.role === 'mic')) return device
         return undefined
       }
+      // Use the same room/profile picture as the corresponding tile or chat line.
+      const audioAvatar = (shown: Shown) => ({
+        key: JSON.stringify([shown.picture, shown.name, shown.sats]),
+        create: () => pictureOf(shown, true, 'Somebody'),
+      })
       const ownMic = micFor(myView)
       const ownOnThisDevice = !ownMic || ownMic === owner.device
       const statusFor = (participant: string, view: ParticipantView | undefined, device: string | undefined) =>
         !meetingAllows(meeting, participant, 'audio') ? 'Listen only'
           : !device ? 'Off' : view && selfMutedMic(view) ? 'Muted' : undefined
       callerMics.push({
-        id: me, label: 'You', self: true,
+        id: me, label: 'You', self: true, localMic: ownOnThisDevice,
+        avatar: audioAvatar(shownAs(me, myView?.name)),
         ...(ownOnThisDevice ? {
           source: LOCAL_SPEAKING_KEY,
           status: meetingAllows(meeting, me, 'audio') ? undefined : 'Listen only',
@@ -15381,6 +15411,7 @@ function paintAudioActivity(force = false): void {
         const device = micFor(view)
         callerMics.push({
           id: view.participant,
+          avatar: audioAvatar(shown),
           label: shown.name && nameCollides(shown.pubkey, shown.name)
             ? `${shown.name} · ${shown.short}` : shown.name ?? 'Somebody',
           source: device && tileKey(device, 'mic'),
@@ -19433,6 +19464,10 @@ function renderDock(): void {
   $('callSurfaceHeader').hidden = !live
   const origin = callOrigin(owner)
   // A private chat's call is with the person, not in a room.
+  const chatRoom = $('callChatBarRoom')
+  const chatRoomText = origin ? dockLabel(origin.roomName, origin.direct) : 'On the call'
+  if (chatRoom.textContent !== chatRoomText) chatRoom.textContent = chatRoomText
+  if (chatRoom.title !== chatRoomText) chatRoom.title = chatRoomText
   const originText = origin ? `Call ${origin.direct ? 'with' : 'in'} ${origin.roomName}${origin.projectName ? ` · ${origin.projectName}` : ''}` : ''
   $('callSurfaceLogo').hidden = !live || !owner
   if (live && owner) {
@@ -23957,6 +23992,17 @@ if (desktopRedaction.supported) {
   $('shareExtras').hidden = false
   $('screenAudioNote').after(note)
   desktopRedaction.onChange(updateRedactionControls)
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-stop-call-share]')) {
+  button.addEventListener('click', () => {
+    if (!screenTrack) return
+    const target = button.closest('#callDock') ? $('callDockBack')
+      : button.closest('#roomArea') ? $('callChatBarReturn') : $('toggleScreen')
+    const focused = document.activeElement === button
+    void toggleScreen().then(() => {
+      if (!screenTrack && focused && document.activeElement === document.body) target.focus()
+    }).catch(showShareError)
+  })
 }
 $('toggleScreen').addEventListener('click', () => {
   toggleScreen().catch(showShareError)

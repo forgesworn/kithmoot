@@ -233,6 +233,12 @@
   overflow: hidden;
   white-space: nowrap;
 }
+#room:is([data-layout="speaker"], [data-layout="share"]) > .participant:not([data-featured], [data-floating]) > h3 {
+  left: 3px;
+  bottom: 4px;
+  max-width: calc(100% - 6px);
+  padding-inline: .25rem;
+}
 #room[data-layout] > .participant.speaking > h3 {
   background: var(--speak-label-bg);
   color: var(--speak-label-fg);
@@ -240,6 +246,8 @@
 }
 #room[data-layout] > .participant > h3 * { color: inherit; }
 #room[data-layout] > .participant > h3 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: system-ui, sans-serif; }
+/* Full identity checks remain in the room roster; give the name the tile's space. */
+#room[data-layout] > .participant > h3 .verifyChip[data-call-neutral] { display: none; }
 #room[data-layout] > .participant > h3 :is(.devices, .pubkey, .nip05, .idkind) { display: none; }
 #room[data-layout] > .participant > h3 :is(.badge, .verifyChip, button) { font-size: .7rem; padding: 0 .3rem; flex: 0 0 auto; background: transparent; border-color: currentColor; }
 #room[data-layout] > .participant > h3 :is(img, .avatar, .picture) { width: 1.1rem; height: 1.1rem; }
@@ -255,10 +263,20 @@
   margin: 0;
   padding: .2rem .55rem;
   font-size: .8rem;
-  min-height: 0;
+  min-height: 32px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-#room[data-layout] > .participant > .shareExpand[data-on-stage] { right: auto; }
+@media (pointer: coarse) {
+  #room[data-layout] > .participant > .shareExpand { min-height: 44px; }
+}
+/* The staged share can be wider than the camera tile that owns it. */
+#room[data-layout] > .participant > .shareExpand[data-on-stage] {
+  right: auto;
+  max-width: var(--share-label-width, 100%);
+}
 
 /* Pin: on hover and focus, and always while it is on. */
 #room[data-layout] > .participant > .tilePin {
@@ -280,6 +298,14 @@
 #room[data-layout] > .participant > .tilePin:focus-visible,
 #room[data-layout] > .participant > .tilePin[aria-pressed="true"] { opacity: 1; }
 #room[data-layout] > .participant > .tilePin[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#room[data-layout] > .participant > .tilePin:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+@media (pointer: coarse) {
+  #room[data-layout] > .participant > .tilePin { min-height: 44px; min-width: 44px; }
+}
 
 /* Not in the picture: hidden, never taken out of the document (a media
    element that leaves is paused). A share of theirs still shows. */

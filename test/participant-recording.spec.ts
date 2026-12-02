@@ -109,6 +109,7 @@ for (const phone of [false, true]) {
         if (leave) {
           await leaveToChats(page)
           await expect(page.locator('#callDock')).toBeVisible()
+          await expect(page.locator('#callDockRecordingNotice')).toContainText('recording')
         }
         holdReceipts = true
         await page.locator(leave ? '#callDockLeave' : '#recordingStop').click()

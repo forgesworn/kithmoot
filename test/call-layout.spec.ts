@@ -324,9 +324,9 @@ for (const phone of [false, true]) {
   })
 }
 
-test('a remote phone camera has a filled portrait tile and follows live rotation', async ({ browser, baseURL }) => {
-  test.fixme(true, 'the stage is narrower beside the rail and list, so a landscape tile no longer exceeds square; revisit with the stage 5 call layout')
+test('a remote phone camera keeps rendering through live rotation', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved')
+  const publishesPortrait = info.project.name !== 'chromium-desktop'
   const contexts: BrowserContext[] = []
   const viewer = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
   const phone = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
@@ -339,7 +339,8 @@ test('a remote phone camera has a filled portrait tile and follows live rotation
       const canvas = document.createElement('canvas')
       const draw = () => {
         const context = canvas.getContext('2d')!
-        context.fillStyle = '#21583d'; context.fillRect(0, 0, canvas.width, canvas.height)
+        context.fillStyle = canvas.height > canvas.width ? '#21583d' : '#273da0'
+        context.fillRect(0, 0, canvas.width, canvas.height)
         context.fillStyle = '#ffc85c'; context.fillRect(0, 0, canvas.width, 35)
         context.fillStyle = '#65dfba'; context.fillRect(0, canvas.height - 35, canvas.width, 35)
         context.fillStyle = '#fff'; context.font = '24px sans-serif'; context.fillText('Synthetic phone', 20, canvas.height / 2)
@@ -370,17 +371,41 @@ test('a remote phone camera has a filled portrait tile and follows live rotation
       const tile = video.closest('.participant')!.getBoundingClientRect(), picture = video.getBoundingClientRect()
       return { natural: video.videoWidth / video.videoHeight, tile: tile.width / tile.height, widthGap: Math.abs(tile.width - picture.width), heightGap: Math.abs(tile.height - picture.height), fit: getComputedStyle(video).objectFit }
     })
+    // The incoming colour proves that frames from the rotated source travelled
+    // over the call even when the web camera publishes the same aspect ratio.
+    const portraitPicture = () => camera.evaluate((video: HTMLVideoElement) => {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 1
+      const context = sample.getContext('2d')!
+      context.drawImage(video, video.videoWidth / 2, video.videoHeight / 3, 1, 1, 0, 0, 1, 1)
+      const [, green, blue] = context.getImageData(0, 0, 1, 1).data
+      if (green! > blue! + 10) return true
+      if (blue! > green! + 10) return false
+      return null
+    })
     await expect.poll(async () => (await shape()).natural, { timeout: 90_000 }).toBeCloseTo(9 / 16, 2)
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
     await expect.poll(shape).toMatchObject({ widthGap: 0, heightGap: 0, fit: 'contain' })
+    await expect.poll(portraitPicture).toBe(true)
     await mkdir(SHOTS, { recursive: true }); await shot(page, 'portrait-camera-solo')
     const stream = await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)
     await source.evaluate(() => (window as unknown as { rotateTestPhone(portrait: boolean): void }).rotateTestPhone(false))
-    await expect.poll(async () => (await shape()).natural).toBeGreaterThan(1)
-    await expect.poll(async () => (await shape()).tile).toBeGreaterThan(1)
+    await expect.poll(portraitPicture).toBe(false)
+    if (publishesPortrait) {
+      await expect.poll(async () => (await shape()).natural).toBeCloseTo(9 / 16, 2)
+      await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
+    } else {
+      await expect.poll(async () => (await shape()).natural).toBeCloseTo(16 / 9, 2)
+      await expect(camera).not.toHaveAttribute('data-camera-orientation', 'portrait')
+      // The chat column can leave the fitted stage narrower than it is tall.
+      await expect.poll(async () => (await shape()).tile).toBeGreaterThan(9 / 16 + 0.1)
+    }
     expect(await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)).toBe(stream)
+    await shot(page, 'portrait-camera-source-rotated')
     await source.evaluate(() => (window as unknown as { rotateTestPhone(portrait: boolean): void }).rotateTestPhone(true))
+    await expect.poll(portraitPicture).toBe(true)
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
+    expect(await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)).toBe(stream)
     await addStandIns(page, [['Friend', false]])
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)

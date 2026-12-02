@@ -6,6 +6,8 @@ export interface ParticipantSignal {
   id: string
   label: string
   self?: boolean
+  localMic?: boolean
+  avatar?: { key: string; create: () => HTMLElement | undefined }
   signal: AudioSignal
   waveform?: readonly number[]
 }
@@ -13,6 +15,8 @@ export interface ParticipantSignal {
 interface SignalView {
   card: HTMLElement
   label: HTMLElement
+  avatar: HTMLElement
+  avatarKey?: string
   state: HTMLElement
   envelope: SVGPathElement
   level: HTMLElement
@@ -23,12 +27,13 @@ function createSignal(person: ParticipantSignal): SignalView {
   card.className = 'audioSignal'
   card.dataset.audioSignal = person.self ? 'mic' : 'participant'
   card.dataset.participant = person.id
-  card.innerHTML = '<span class="audioSignalLabel"></span><span class="audioSignalState"></span>'
+  card.innerHTML = '<span class="audioSignalAvatar" aria-hidden="true"></span><span class="audioSignalLabel"></span><span class="audioSignalState"></span>'
     + '<svg class="audioTrace" viewBox="0 0 128 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12H128" class="audioBaseline"/><path class="audioEnvelope"/></svg>'
     + '<span class="audioLevel" aria-hidden="true"><span></span></span>'
   return {
     card,
     label: card.querySelector('.audioSignalLabel')!,
+    avatar: card.querySelector('.audioSignalAvatar')!,
     state: card.querySelector('.audioSignalState')!,
     envelope: card.querySelector('.audioEnvelope')!,
     level: card.querySelector('.audioLevel > span')!,
@@ -95,8 +100,19 @@ export class AudioActivity {
         if (at !== view.card) element.insertBefore(view.card, at)
         if (view.label.textContent !== person.label) {
           view.label.textContent = person.label
-          view.label.title = person.label
         }
+        if (view.avatarKey !== person.avatar?.key) {
+          view.avatarKey = person.avatar?.key
+          const picture = person.avatar?.create()
+          view.avatar.replaceChildren(...(picture ? [picture] : []))
+        }
+        const source = person.localMic ? 'Microphone input on this device' : null
+        if (view.state.getAttribute('aria-description') !== source) {
+          if (source) view.state.setAttribute('aria-description', source)
+          else view.state.removeAttribute('aria-description')
+        }
+        const title = person.localMic ? `${person.label} · Microphone input on this device` : person.label
+        if (view.label.title !== title) view.label.title = title
         if (view.state.textContent !== state) {
           view.state.textContent = state
           view.card.toggleAttribute('data-speaking', state === 'Speaking')

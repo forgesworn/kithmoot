@@ -14,7 +14,7 @@
 .audioActivity[hidden] { display: none !important; }
 .audioSignal {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto 18px;
   align-items: center;
   gap: .2rem .4rem;
@@ -26,8 +26,12 @@
   font-size: .8rem;
   line-height: 1.25;
 }
-.audioSignalLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.audioSignalState { color: var(--muted); font-size: .75rem; }
+.audioSignalAvatar { grid-column: 1; grid-row: 1; display: flex; align-items: center; }
+.audioSignalAvatar:empty { display: none; }
+.audioSignalAvatar :is(.avatar, .donorRing) { width: 1.25rem; height: 1.25rem; box-sizing: border-box; flex: none; }
+.audioSignalAvatar .initials { font-size: .65rem; }
+.audioSignalLabel { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.audioSignalState { grid-column: 3; grid-row: 1; color: var(--muted); font-size: .75rem; }
 .audioSignal[data-speaking] { border-color: var(--accent); }
 .audioSignal[data-speaking] .audioSignalState { color: var(--text); font-weight: 600; }
 .audioTrace, .audioLevel { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 18px; color: #fff; background: #1b1b1f; border-radius: 3px; }
@@ -36,33 +40,18 @@
 .audioEnvelope { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .audioLevel { display: none; height: 8px; border: 1px solid currentColor; }
 .audioLevel > span { display: block; height: 100%; background: currentColor; }
-#callChatBar[hidden] + #chatAudioActivity { display: none; }
+#callChatBar[hidden] ~ #chatAudioActivity { display: none; }
 html[data-call-docked] #callSurface > .audioActivity { grid-column: 1 / -1; grid-row: 3; }
-/* The desktop voice-call pane keeps the conversation under its controls. */
-html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudioActivity {
-  grid-auto-columns: minmax(10rem, 1fr);
-}
-html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudioActivity .audioSignal {
-  grid-template-columns: minmax(0, 1fr) minmax(2rem, 1.5fr) auto;
-  grid-template-rows: minmax(16px, auto);
-  padding-block: .2rem;
-}
-html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudioActivity .audioSignalState { grid-column: 3; }
-html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudioActivity :is(.audioTrace, .audioLevel) {
-  grid-column: 2;
-  grid-row: 1;
-}
-html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudioActivity .audioTrace { height: 16px; }
 /* Keep the named traces in one row above the short landscape call stage. */
 @media (orientation: landscape) and (max-height: 499px) and (max-width: 1024px) {
-  #callAudioActivity { grid-auto-columns: minmax(10rem, 1fr); }
+  #callAudioActivity { grid-auto-columns: minmax(11rem, 1fr); }
   #callAudioActivity .audioSignal {
-    grid-template-columns: minmax(0, 1fr) minmax(2rem, 1.5fr) auto;
+    grid-template-columns: auto minmax(3rem, 1fr) minmax(1.5rem, 1fr) auto;
     grid-template-rows: minmax(16px, auto);
     padding-block: .2rem;
   }
-  #callAudioActivity .audioSignalState { grid-column: 3; }
-  #callAudioActivity :is(.audioTrace, .audioLevel) { grid-column: 2; grid-row: 1; }
+  #callAudioActivity .audioSignalState { grid-column: 4; }
+  #callAudioActivity :is(.audioTrace, .audioLevel) { grid-column: 3; grid-row: 1; }
   #callAudioActivity .audioTrace { height: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -75,4 +64,18 @@ html[data-desktop][data-call-pane='controls']:not([data-call-docked]) #callAudio
   .audioSignal :is(.audioTrace, .audioLevel) { color: CanvasText; background: Canvas; }
   .audioBaseline, .audioEnvelope { fill: none; stroke: CanvasText; }
   .audioLevel > span { background: CanvasText; }
+}
+
+/* The voice-call meters already name each caller and show simultaneous speech. */
+html[data-call-pane='controls']:has(#callAudioActivity:not([hidden])) #deviceControls :is(#callChips, #speakingNow, #speakingLine) {
+  display: none;
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  html[data-call-pane='controls']:not([data-call-docked]) #callAudioActivity,
+  #chatAudioActivity {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 45%), 1fr));
+    max-height: 28dvh;
+    overflow: auto;
+  }
 }
