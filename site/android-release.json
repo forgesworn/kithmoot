@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.198",
-  "versionCode": 221,
+  "versionName": "0.6.199",
+  "versionCode": 222,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72611356,
-  "apkSha256": "a4f3762e379a9b04ecebd2f9c42a768dbec361547c92e4b9c88375199944e014",
+  "apkBytes": 72652316,
+  "apkSha256": "e5877a86ad38a2380c7d3f3328eabb0a088cf4959788a3e326c4e9ab516fc133",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.198-production.apk",
+  "downloadFilename": "kithmoot-0.6.199-production.apk",
   "releaseNotes": [
-    "See who is speaking and whether your microphone, camera or screen share is on.",
-    "Reach the call controls from chat, the call dock and compact or landscape layouts."
+    "Open Run diagnostics in Settings → About and help or from a room, message or call error.",
+    "Follow the suggested fix and check again, or preview and copy a support summary."
   ]
 }
