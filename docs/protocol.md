@@ -701,7 +701,8 @@ from its `updatedAt`, since a relay replays a dead device's last heartbeat)
 or its media connection to the reader is up. A device that vanished without
 a farewell keeps its entry, `call` and all, for the 100-second presence
 window; pressing Call in that window starts a fresh call with a `start`
-bell instead of joining the dead one with an `answer` nobody rings for.
+bell instead of joining the dead one with an `answer` nobody rings for. A
+device whose own credential has expired publishes no bell at all.
 
 A reader subscribes to `{"kinds":[1464],"#d":[...]}` with today's tag and,
 within 120 seconds after or 60 seconds before UTC midnight, the neighbouring

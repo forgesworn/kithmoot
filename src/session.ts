@@ -888,6 +888,8 @@ export class RoomSession {
    * is counted on our clock.
    */
   readonly #heardAt = new Map<string, number>()
+  /** `credentialLapsed` as subscribers were last told it. */
+  #lapseNoted = false
   /** Devices that said goodbye, and when. An entry stamped at or before a
    *  device's farewell is one a slower relay delivered late, and is not a
    *  return; one stamped after it is a genuine rejoin, and is an arrival
@@ -1686,7 +1688,9 @@ export class RoomSession {
       this.#startOwnedHeartbeat()
       const interval = this.#opts.timing?.sweepIntervalMs ?? SWEEP_INTERVAL_MS
       this.#protocolTimers.schedule('sweep', interval, () => {
-        if (!this.#left && this.#evictLapsed()) this.#notify()
+        if (this.#left) return
+        const evicted = this.#evictLapsed()
+        if (this.#noteLapse() || evicted) this.#notify()
       }, interval)
     } else {
     this.#heartbeatTimer = this.#every(
@@ -1696,7 +1700,8 @@ export class RoomSession {
       },
     )
     this.#sweepTimer = this.#every(this.#opts.timing?.sweepIntervalMs ?? SWEEP_INTERVAL_MS, () => {
-      if (this.#evictLapsed()) this.#notify()
+      const evicted = this.#evictLapsed()
+      if (this.#noteLapse() || evicted) this.#notify()
     })
     }
     if (this.#opts.identity) this.#scheduleRenewal(this.#renewalDelayMs(credential))
@@ -2704,6 +2709,7 @@ export class RoomSession {
     for (const log of this.#channels.values()) log.setCredential(credential)
     this.#announceCredential(credential)
     this.#renewalFailedAt = undefined
+    if (this.#noteLapse()) this.#notify()
     // Scheduled before restating: a relay that is down costs the restatement,
     // which the next heartbeat makes, not a second signature.
     this.#scheduleRenewal(this.#renewalDelayMs(credential))
@@ -2798,6 +2804,34 @@ export class RoomSession {
    *  and renewed on a primary device before it lapses. */
   get credential(): DeviceCredential | undefined {
     return this.#self?.credential
+  }
+
+  /**
+   * Whether this device's own pass (its credential) has run out and has not
+   * been renewed. Every other member refuses an entry under it and sweeps
+   * this device, media connection or not, so this device is no longer in
+   * the room as anybody else sees it, and nothing is published until a
+   * renewal lands: no presence, no call bell. Subscribers are told when it
+   * lapses and again when a renewal brings it back. `ensureCredential` is
+   * how to ask the signer again.
+   */
+  get credentialLapsed(): boolean {
+    const credential = this.#self?.credential
+    return !!credential && !this.#left && !this.#closed && credentialExpiresAt(credential) <= this.#now()
+  }
+
+  /** Whether this device can renew its own pass, rather than a paired one
+   *  whose pass only the device holding its identity can renew. */
+  get renewsOwnCredential(): boolean {
+    return this.#renewsHere()
+  }
+
+  /** Whether `credentialLapsed` has changed since it was last noted. */
+  #noteLapse(): boolean {
+    const lapsed = this.credentialLapsed
+    if (lapsed === this.#lapseNoted) return false
+    this.#lapseNoted = lapsed
+    return true
   }
 
   /**
@@ -3136,6 +3170,9 @@ export class RoomSession {
     if (!this.#ensureLocalAccess(this.#now())) return
     const self = this.#self
     if (!self || this.#left) return
+    // Every reader refuses an entry under an expired pass, so none leaves
+    // this device: a renewal restates it, under the new pass.
+    if (credentialExpiresAt(self.credential) <= this.#now()) return
 
     // Asked fresh every time. The load figure moves as pairs come and go, and
     // a revoked offer must stop being published on the very next thing this
@@ -3233,7 +3270,10 @@ export class RoomSession {
   #heartbeat(execution = this.#opts.protocol): Promise<void> {
     this.checkCredential()
     const credential = this.#self?.credential
-    if (credential && credentialExpiresAt(credential) <= this.#now()) return Promise.resolve()
+    if (credential && credentialExpiresAt(credential) <= this.#now()) {
+      if (this.#noteLapse()) this.#notify()
+      return Promise.resolve()
+    }
     return this.#publishEntry(false, false, this.#currentOutgoingLiveRecording(), undefined, execution)
   }
 
@@ -3486,6 +3526,9 @@ export class RoomSession {
         this.#opts.protocol?.check('call-bell-preparation')
         if (this.#ended() || this.#left) return undefined
         const credential = this.#self?.credential
+        // A device whose pass has run out is not in the room as anybody else
+        // sees it, and rings nobody.
+        if (credential && credentialExpiresAt(credential) <= this.#now()) return undefined
         return encodeCallBellEvent({ roomId: this.roomId, key: this.#epoch.key, deviceSk: this.#opts.deviceSk, state, call, createdAt: this.#now(), expiresAt: this.#eventExpiration(), ...(credential ? { credential } : {}) })
       }
       const event = this.#opts.protocol ? await this.#opts.protocol.run('call-bell-preparation', prepare) : prepare()
@@ -4188,14 +4231,18 @@ export class RoomSession {
         view.assist = view.assist ?? []
         view.assist.push({ ...entry.assist, device: entry.device })
       }
-      if (entry.call) {
+      // Off a call is off at once, here: a device that has stepped off is
+      // not shown on it while its echo is on the way, or for good when its
+      // pass has run out and nothing can be published to echo.
+      const entryCall = self && mine(entry) && !self.call ? undefined : entry.call
+      if (entryCall) {
         const held = callStamp.get(entry.participant)
-        if (!view.call || held === undefined || entry.updatedAt > held.at && entry.call.id !== held.id) {
+        if (!view.call || held === undefined || entry.updatedAt > held.at && entryCall.id !== held.id) {
           // A newer entry on a different call replaces the old answer.
-          view.call = { id: entry.call.id, since: entry.call.since, devices: [entry.device] }
-          callStamp.set(entry.participant, { id: entry.call.id, at: entry.updatedAt })
-        } else if (entry.call.id === view.call.id) {
-          view.call.since = Math.min(view.call.since, entry.call.since)
+          view.call = { id: entryCall.id, since: entryCall.since, devices: [entry.device] }
+          callStamp.set(entry.participant, { id: entryCall.id, at: entry.updatedAt })
+        } else if (entryCall.id === view.call.id) {
+          view.call.since = Math.min(view.call.since, entryCall.since)
           if (!view.call.devices.includes(entry.device)) view.call.devices.push(entry.device)
           if (entry.updatedAt > held.at) callStamp.set(entry.participant, { id: held.id, at: entry.updatedAt })
         }

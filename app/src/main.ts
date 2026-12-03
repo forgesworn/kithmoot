@@ -90,6 +90,7 @@ import { buildMentionCandidates, resolveDraftMentions } from './mention-candidat
 import { playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
 import { IncomingCallTracker, ringBannerSeconds } from './incoming-call.js'
 import { callToConverge, callToDeclare } from './call-declare.js'
+import { passLapseNotice, type RenewalFailure } from './pass-lapse.js'
 import './desktop-layout.js'
 import { showMobileRoomView } from './mobile-room-view.js'
 import { callElapsed, dockLabel, switchIntent } from './call-dock.js'
@@ -3109,6 +3110,17 @@ let roomDestruct = false
 /** When this device made the room, for scaling its countdown. Undefined for
  *  a room it joined: the rooms list then holds when it first knew it. */
 let roomStartsAt: number | undefined
+/** Acceptance builds only (`VITE_TEST_DIAGNOSTICS`): a shorter pass than
+ *  twelve hours, read from this browser's storage, so a spec can watch one
+ *  run out during a call. Only ever shorter. Absent from release builds. */
+function testSessionTiming(): { timing?: { credentialTtlSeconds: number } } {
+  if (import.meta.env.VITE_TEST_DIAGNOSTICS !== 'true') return {}
+  try {
+    const seconds = Math.floor(Number(localStorage.getItem('kithmoot.test.pass-seconds')))
+    return seconds > 0 && seconds < 12 * 60 * 60 ? { timing: { credentialTtlSeconds: seconds } } : {}
+  } catch { return {} }
+}
+
 /** Test builds only (`VITE_TEST_ROOM_END_SECONDS`): an end that many seconds
  *  away is offered at creation, so the suite can watch a room self-destruct. */
 const TEST_ROOM_END_SECONDS = Math.max(0, Math.floor(Number(import.meta.env.VITE_TEST_ROOM_END_SECONDS) || 0))
@@ -7378,6 +7390,13 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (docked()) return
   const s = session
   if (!s || s.call) return
+  // With its pass run out this device is not in the room as anybody else
+  // sees it, and a call joined now would be one nobody can hear. Ask the
+  // signer first; a renewal rejoins.
+  if (s.credentialLapsed) {
+    passLapse ??= { session: s, asking: false }
+    return confirmLapsedPass()
+  }
   const generation = callGeneration
   // Open audio while this call still has the tap's browser activation.
   // Relay preparation and presence can take seconds; Safari may refuse a
@@ -7564,6 +7583,88 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   repaint()
   followPendingExistingNode()
 }
+
+// ---------------------------------------------------------------------------
+// A pass that runs out during a call (app/src/pass-lapse.ts)
+//
+// The session stops publishing the moment this device's pass expires, and
+// every other member sweeps the device. This is the app's half: take this
+// device off the call too, so it never shows itself on a call the others
+// have dropped it from, say why, and offer the signer again. Nothing is
+// published while the pass is out; the renewal restates the device.
+// ---------------------------------------------------------------------------
+
+/** The call this device was taken off because its pass ran out. */
+let passLapse: { session: RoomSession; asking: boolean; failure?: RenewalFailure } | undefined
+
+/** On every render: the session tells its subscribers when its pass lapses
+ *  and when a renewal brings it back. */
+function checkPassLapse(): void {
+  const s = mediaSession()
+  if (passLapse && (passLapse.session.closed || passLapse.session !== s)) passLapse = undefined
+  if (!passLapse && s?.call && s.credentialLapsed) {
+    const docked = dockedCall?.session === s ? dockedCall : undefined
+    if (docked) {
+      // The call's room is not the one on screen: leave it, and say so.
+      queueMicrotask(() => void endDockedCall('user', `Your pass for ${docked.label} has run out, so the others could no longer see or hear you and you have left its call. Open that room and confirm with your signer to rejoin.`))
+    } else {
+      passLapse = { session: s, asking: false }
+      // After this render, never inside it.
+      queueMicrotask(() => { leaveCall().catch(error => setStatus(describeError(error))) })
+    }
+  }
+  // Renewed behind the notice's back: the retry timer reached the signer.
+  if (passLapse && !passLapse.asking && !passLapse.session.credentialLapsed) passLapse = undefined
+  renderPassLapse()
+}
+
+function renderPassLapse(): void {
+  const el = $('passLapsedNotice')
+  el.hidden = !passLapse
+  if (!passLapse) return
+  const notice = passLapseNotice({ renewsHere: passLapse.session.renewsOwnCredential, asking: passLapse.asking, failure: passLapse.failure })
+  if ($('passLapsedText').textContent !== notice.text) $('passLapsedText').textContent = notice.text
+  const button = $('passLapsedConfirm') as HTMLButtonElement
+  button.hidden = !notice.button
+  if (notice.button && button.textContent !== notice.button) button.textContent = notice.button
+  button.setAttribute('aria-busy', String(notice.busy))
+}
+
+function renewalFailure(error: unknown): RenewalFailure {
+  return error instanceof CredentialRenewalError ? error.reason : 'other'
+}
+
+/** The notice's button: ask the signer for a fresh pass, through the same
+ *  renewal a send uses, and rejoin the call once it lands. */
+async function confirmLapsedPass(): Promise<void> {
+  const lapse = passLapse
+  if (!lapse || lapse.asking) return
+  lapse.asking = true
+  lapse.failure = undefined
+  renderPassLapse()
+  try {
+    // Asked by hand, so a stored signer that once answered as somebody else
+    // is asked again: it may have been put right since.
+    bunkerRetryForeign = false
+    if (accountDisconnected()) await retryStoredBunker()
+    await lapse.session.ensureCredential()
+  } catch (error) {
+    if (passLapse === lapse) {
+      lapse.asking = false
+      lapse.failure = renewalFailure(error)
+    }
+    renderPassLapse()
+    return
+  }
+  if (passLapse !== lapse) return
+  passLapse = undefined
+  renderPassLapse()
+  if (session === lapse.session && !lapse.session.closed && !lapse.session.call) await joinCall()
+}
+
+$('passLapsedConfirm').addEventListener('click', () => {
+  confirmLapsedPass().catch(showCallDiagnosticFailure)
+})
 
 /**
  * Which pane the window is drawing, and the clock that lets it shrink.
@@ -9515,6 +9616,7 @@ function render(views: ParticipantView[], me: string): void {
     if (view.requestReceipts) receiptAgents.add(view.participant)
     else receiptAgents.delete(view.participant)
   }
+  checkPassLapse()
   // Beside a docked call the room on screen carries no media, and the tiles,
   // sound and call controls are the call's.
   if (dockedCall) renderCallMedia(dockedCall.session.participants(), dockedCall.me)
@@ -17135,6 +17237,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // room id this session was built for, which a docked call may
           // not share with the screen.
           resume: loadOwnCredentialFor(credentialStore, sessionRoomId, nowSeconds()),
+          ...testSessionTiming(),
           sealKeys: loadOwnSealKeysFor(credentialStore, sessionRoomId),
           onCredential: (minted, sealSk) => {
             try { storeOwnCredentialFor(credentialStore, sessionRoomId, minted, sealSk) } catch { /* storage may be unavailable */ }

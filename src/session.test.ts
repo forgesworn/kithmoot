@@ -357,6 +357,55 @@ describe('RoomSession', () => {
     expect(bells().at(-1)).toMatchObject({ state: 'start', call: { id: dead } })
   })
 
+  it('says when its own pass runs out, publishes nothing under it, and comes back when renewed', async () => {
+    const relay = new SimRelay()
+    let clock = NOW
+    let refuse = false
+    const base = localIdentity(generateSecretKey())
+    const identity = { ...base, signEvent: (template: Parameters<typeof base.signEvent>[0]) => refuse ? Promise.reject(new Error('signer away')) : base.signEvent(template) }
+    const ada = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), identity, deviceSk: generateSecretKey(),
+      now: () => clock, announceJitterMs: 0,
+      timing: { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 5, credentialTtlSeconds: 100 },
+    })
+    const bob = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), identity: localIdentity(generateSecretKey()), deviceSk: generateSecretKey(),
+      now: () => clock, announceJitterMs: 0, timing: { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 1_000_000_000 },
+    })
+    await ada.join([], {})
+    await bob.join([], {})
+    await settle()
+    await ada.setCall({ id: 'c'.repeat(32), since: clock })
+    await settle()
+    const told: boolean[] = []
+    ada.onChange(() => told.push(ada.credentialLapsed))
+    expect(ada.credentialLapsed).toBe(false)
+    expect(ada.renewsOwnCredential).toBe(true)
+
+    refuse = true
+    clock += 101
+    expect(ada.credentialLapsed).toBe(true)
+    await vi.waitFor(() => expect(told).toContain(true))
+    // Bob refuses Ada's expired pass and sweeps her, so nothing is sent
+    // under it: no presence, no bell.
+    const before = relay.published.length
+    await ada.setCall(null)
+    await ada.advertise([], {})
+    await settle()
+    expect(relay.published).toHaveLength(before)
+
+    await expect(ada.ensureCredential()).rejects.toMatchObject({ reason: 'signer' })
+    expect(ada.credentialLapsed).toBe(true)
+
+    refuse = false
+    await ada.ensureCredential()
+    expect(ada.credentialLapsed).toBe(false)
+    expect(told.at(-1)).toBe(false)
+    await settle()
+    expect(relay.published.length).toBeGreaterThan(before)
+    expect(bob.participants().some((v) => v.participant === ada.participant)).toBe(true)
+  })
+
   it('breaks a tie between equal-size, equal-since calls on id, regardless of insertion order', async () => {
     const makeIn = (relay: SimRelay) => new RoomSession({
       transport: new SimTransport(relay),

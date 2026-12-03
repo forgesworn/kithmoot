@@ -882,6 +882,13 @@
           <span id="meetingNoticeText"></span>
           <button id="raiseHand" type="button" aria-pressed="false" hidden>Raise your hand</button>
         </div>
+        <!-- This device's pass for the room ran out during a call, so the
+             others dropped it and it left the call. Filled in by
+             `renderPassLapse` in app/src/main.ts. -->
+        <div id="passLapsedNotice" class="meetingNotice" role="status" hidden>
+          <span id="passLapsedText"></span>
+          <button id="passLapsedConfirm" type="button" class="primary" hidden>Confirm with signer</button>
+        </div>
         <!-- On a phone, on the call in this room but looking at the conversation:
              one line in the shape of the docked bar. Return goes back to the
              stage. Shown by app/src/call-focus.ts; the clock is written by
