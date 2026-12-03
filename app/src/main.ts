@@ -10,7 +10,7 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { holdsNodeRoom, loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, type BrowserNodeRoom } from './node-rooms.js'
+import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, type BrowserNodeRoom } from './node-rooms.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
 import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError } from '../../src/kithmoot-node.js'
@@ -89,7 +89,7 @@ import { appendMessageBlocks, watchScrollingTables } from './message-table-view.
 import { buildMentionCandidates, resolveDraftMentions } from './mention-candidates.js'
 import { playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
 import { IncomingCallTracker, ringBannerSeconds } from './incoming-call.js'
-import { SavedRoomRing, bellOutcome, savedRoomRingSkip, type BellCaller } from './saved-room-ring.js'
+import { SavedRoomRing, bellOutcome, isNodeRoomForBells, removedForBells, savedRoomRingSkip, type BellCaller } from './saved-room-ring.js'
 import type { CallBell } from '../../src/call-bell.js'
 import { callToConverge, callToDeclare } from './call-declare.js'
 import { passLapseNotice, type RenewalFailure } from './pass-lapse.js'
@@ -7152,8 +7152,7 @@ const savedRoomRing = new SavedRoomRing({
   now: nowSeconds,
   allowed: roomId => notifySettings(deviceStore).enabled &&
     roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId)),
-  // Not into the ear of somebody already on a call: the alert still shows.
-  startSound: roomId => { if (!onCall()) void startCallRing(`saved:${roomId}`) },
+  startSound: roomId => { void startCallRing(`saved:${roomId}`) },
   stopSound: roomId => stopCallRing(`saved:${roomId}`),
   alert: (roomId, callId, caller) => {
     const room = knownRoom(roomStore(), roomId)
@@ -18061,17 +18060,14 @@ function watchKnownRoom(room: KnownRoom): void {
   const deviceSk = loadDeviceKeyFor(credentialStore, roomId) ?? loadDeviceKeyFor(roomDeviceStore(browserDeviceStore(sessionStorage)), roomId)
   // Whether this room's bells may be asked for on its relays: see
   // savedRoomRingSkip in app/src/saved-room-ring.ts.
-  const selfParticipant = roomSelf(roomId).toLowerCase()
-  let hostedLink = false
-  try { hostedLink = !!parseNodeRoomLink(room.link, Math.floor(room.openedAt)) } catch { /* Not a node link. */ }
   const bellSkip = savedRoomRingSkip({
     networkOn: accountNetwork.nostr,
     open: roomId === currentRoomId() || dockedCall?.session.roomId === roomId,
     saved: knownRoom(roomStore(), roomId) !== undefined,
     ended: roomIsEnded(room),
     awaitingApproval: !!rotation?.needsApproval || (!rotation && hasRoomRotation(deviceStore, roomId)),
-    removed: [...(rotation?.removed ?? []), ...(kept?.removed ?? [])].some(p => p.toLowerCase() === selfParticipant),
-    nodeRoom: hostedLink || holdsNodeRoom(deviceStore, roomId),
+    removed: removedForBells(roomSelf(roomId), rotation?.removed, kept?.removed),
+    nodeRoom: isNodeRoomForBells(room, deviceStore),
     relays: link.relays,
   })
   const selfDevice = deviceSk ? getPublicKey(deviceSk) : undefined
@@ -18144,8 +18140,11 @@ function watchKnownRoom(room: KnownRoom): void {
         // even when the relay is unreachable on our next visit.
         clearRoomJoined(savedRoomStore(roomSelf(roomId)), roomId)
         // Possibly removed: this device stops asking for the room's bells.
-        watch.stopBells()
-        savedRoomRing.stopRoom(roomId, 'unwatched')
+        // Deferred: a relay can replay a rekey before the watch is built.
+        queueMicrotask(() => {
+          watch.stopBells()
+          savedRoomRing.stopRoom(roomId, 'unwatched')
+        })
       },
       // Closed while this device was not in it: the list says so, and a
       // room that self-destructs is tidied away from here.

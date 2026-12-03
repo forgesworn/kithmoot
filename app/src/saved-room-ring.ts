@@ -18,6 +18,9 @@
  */
 import { callBellDay, CALL_BELL_FUTURE_SKEW_SECONDS, CALL_BELL_TTL_SECONDS, type CallBell } from '../../src/call-bell.js'
 import { ringBannerSeconds } from './incoming-call.js'
+import { parseNodeRoomLink } from '@forgesworn/fold-kit/node-room'
+import { holdsNodeRoom } from './node-rooms.js'
+import type { DeviceStore } from './device-store.js'
 
 /** Why a saved room does not listen for bells. */
 export type SavedRoomRingSkip =
@@ -70,6 +73,24 @@ export function savedRoomRingSkip(facts: SavedRoomRingFacts): SavedRoomRingSkip 
   if (facts.nodeRoom) return 'node-room'
   if (facts.relays.some(onion)) return 'anonymous'
   return undefined
+}
+
+/** Whether a saved room is on a KithMoot node, so its bells are never asked
+ *  for on public relays: its link is a node link, or this device holds a
+ *  node record for it under any identity (a room moved to a node keeps its
+ *  old link). */
+export function isNodeRoomForBells(room: { roomId: string; link: string; openedAt: number }, store: Pick<DeviceStore, 'keys'>): boolean {
+  try {
+    if (parseNodeRoomLink(room.link, Math.floor(room.openedAt))) return true
+  } catch { /* Not a node link. */ }
+  return holdsNodeRoom(store, room.roomId)
+}
+
+/** Whether any of the rekeys this device holds removed this person. */
+export function removedForBells(self: string, ...lists: (readonly string[] | undefined)[]): boolean {
+  const me = self.toLowerCase()
+  if (!me) return false
+  return lists.some(list => list?.some(p => p.toLowerCase() === me) ?? false)
 }
 
 /** What one decoded, verified bell does for this person. */

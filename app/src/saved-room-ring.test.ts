@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { callBellListenTags, type CallBell, type CallBellState } from '../../src/call-bell.js'
-import { bellOutcome, bellTagsDiffer, nextBellTagChange, SavedRoomRing, savedRoomRingSkip, type SavedRoomRingFacts, type BellCaller } from './saved-room-ring.js'
+import { bellOutcome, bellTagsDiffer, isNodeRoomForBells, nextBellTagChange, removedForBells, SavedRoomRing, savedRoomRingSkip, type SavedRoomRingFacts, type BellCaller } from './saved-room-ring.js'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { encodeNodeRoomLink, signNodeRoom } from '@forgesworn/fold-kit/node-room'
+import { memoryDeviceStore } from './device-store.js'
+import { NODE_ROOM_PREFIX } from './node-rooms.js'
+import { encodeRoomLink } from '../../src/link.js'
+import { createRoomInvitation } from '../../src/invitation.js'
+import { deriveRoom } from '../../src/room.js'
 
 const NOW = 1_800_000_000
 const SELF = 'a'.repeat(64)
@@ -54,6 +61,32 @@ describe('which saved rooms listen for bells', () => {
   // Condition 4: node rooms never go near a public relay.
   it('a node room does not listen on public relays', () => {
     expect(savedRoomRingSkip({ ...ok, nodeRoom: true })).toBe('node-room')
+  })
+  it('reads a node room from its node link, or from a node record kept for a room moved to a node, and nothing else', () => {
+    const store = memoryDeviceStore()
+    const secret = new Uint8Array(32).fill(9)
+    const { roomId } = deriveRoom(secret)
+    const event = signNodeRoom({ authoritySk: generateSecretKey(), room: roomId, origin: 'https://node.example', serviceKey: getPublicKey(generateSecretKey()), now: NOW })
+    const nodeLink = encodeNodeRoomLink('https://example.test/j/', event, NOW)
+    expect(isNodeRoomForBells({ roomId, link: nodeLink, openedAt: NOW }, store)).toBe(true)
+    expect(savedRoomRingSkip({ ...ok, nodeRoom: isNodeRoomForBells({ roomId, link: nodeLink, openedAt: NOW + 0.5 }, store) })).toBe('node-room')
+
+    const publicLink = encodeRoomLink('https://example.test/j/', { invitation: createRoomInvitation(true).invitation, relays: ['wss://relay.example'], iceUrls: [] })
+    expect(isNodeRoomForBells({ roomId, link: publicLink, openedAt: NOW }, store)).toBe(false)
+    // Moved to a node: the old public link stays, the node record says where it went.
+    store.set(NODE_ROOM_PREFIX + SELF + '.' + roomId, '{}')
+    expect(isNodeRoomForBells({ roomId, link: publicLink, openedAt: NOW }, store)).toBe(true)
+    expect(isNodeRoomForBells({ roomId, link: 'not a link', openedAt: NOW }, memoryDeviceStore())).toBe(false)
+  })
+
+  it('reads removal from any rekey this device kept, whatever the case', () => {
+    expect(removedForBells(SELF, undefined, undefined)).toBe(false)
+    expect(removedForBells(SELF, [BOB], [])).toBe(false)
+    expect(removedForBells(SELF, [BOB], [SELF.toUpperCase()])).toBe(true)
+    expect(removedForBells(SELF.toUpperCase(), [SELF])).toBe(true)
+    expect(savedRoomRingSkip({ ...ok, removed: removedForBells(SELF, undefined, [SELF]) })).toBe('removed')
+    // No identity yet: nobody is removed.
+    expect(removedForBells('', [''])).toBe(false)
   })
 })
 

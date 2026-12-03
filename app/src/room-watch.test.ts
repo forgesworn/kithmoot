@@ -477,6 +477,34 @@ describe('RoomWatch', () => {
       expect(moved).toEqual([])
       for (const w of [watch, closed, forged, keyless]) w.close()
     })
+
+    it('says a replayed rekey with no copy is unreachable while the watch is still being built, so stopping its bells waits a microtask', async () => {
+      const relay = new SimRelay({ replay: true })
+      const one = { epoch: 1, secret: generateEpochSecret() }
+      await new SimTransport(relay).publish(rekey(zero, one, { recipients: [getPublicKey(generateSecretKey())] }))
+      const transport = new RecordingTransport(relay)
+      let built = false
+      let early = 0
+      // As the list does: the watch is not assigned yet when this fires.
+      // eslint-disable-next-line prefer-const
+      let watch: RoomWatch | undefined
+      watch = new RoomWatch({
+        transport, roomId, roomKey, authority, deviceSk, now: () => NOW,
+        bells: { onBell: () => {} },
+        onUnreachable: () => {
+          if (!built) early++
+          queueMicrotask(() => watch!.stopBells())
+        },
+      })
+      built = true
+      expect(early).toBe(1)
+      expect(watch.listensForBells).toBe(true)
+      await Promise.resolve()
+      expect(watch.listensForBells).toBe(false)
+      expect(bellFilter(transport.reqs.at(-1))).toBeUndefined()
+      expect(transport.reqs.at(-1)!.some(f => f.kinds?.includes(KINDS.ROSTER))).toBe(true)
+      watch.close()
+    })
   })
 })
 
