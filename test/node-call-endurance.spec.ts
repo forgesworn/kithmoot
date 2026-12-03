@@ -238,9 +238,9 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     }
     console.log('Node endurance: all devices joined the call')
     // Two microphones belonging to one person must not feed back. The creator
-    // explicitly takes its microphone and listening roles through the usual controls.
+    // explicitly takes its microphone and listening roles, together, through
+    // the usual control.
     if (await keeper.locator('#claimMic').isVisible()) await keeper.locator('#claimMic').click()
-    if (await keeper.locator('#listenHere').isVisible()) await keeper.locator('#listenHere').click()
     if (await keeper.locator('#toggleMic').getAttribute('data-on') !== 'true') await keeper.locator('#toggleMic').click()
     await expect(keeper.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     // Capture may remain primed on the second device. Its role indicator,
@@ -302,11 +302,15 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     }
     const started = Date.now()
     await matrix('initial')
-    await pages[1]!.locator('#listenHere').click(); monitor = 1
-    await expect(keeper.locator('#listenHere')).toBeVisible()
+    // The sound alone is the deliberate split, behind More (3 December 2026).
+    await pages[1]!.locator('#callExtras').click()
+    await pages[1]!.locator('#callMoreMenu [data-action="listenHere"]').click(); monitor = 1
+    await expect(keeper.locator('#claimMic')).toBeVisible()
     await matrix('sound-on-second-device')
-    await keeper.locator('#listenHere').click(); monitor = 0
-    await expect(pages[1]!.locator('#listenHere')).toBeVisible()
+    // The creator holds the microphone, so the line's one control brings
+    // back just the sound.
+    await keeper.locator('#claimMic').click(); monitor = 0
+    await expect(pages[1]!.locator('#claimMic')).toBeVisible()
     await matrix('sound-on-creator')
     // The creator's second camera can stop and resume without dropping the call.
     await pages[1]!.locator('#toggleCamera').click()

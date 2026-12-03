@@ -9,7 +9,7 @@ import { menuGroups, menuItem, menuSubmenu, wireMenu, type MenuHandle } from './
  * it applies and a switch always says what it is.
  *
  * It works by DOM, not by a second copy of anything. Every switch clicks the
- * button that has always done that job (`#toggleCompanion`, `#toggleMirror`,
+ * button that has always done that job (`#toggleCompanion`, `#micOnlyHere`, `#listenHere`, `#toggleMirror`,
  * `#toggleAgentsHear`, `#recordToggle`, the view buttons in `#callView`), so
  * its handler, its storage and its specs are the ones they were. Those
  * buttons stay where they are in the page, out of sight, in
@@ -180,6 +180,12 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         for (const [id, label, icon] of [['toggleCompanion', 'Use beside another device', 'devices'], ['toggleMirror', 'Mirror my view', 'video'], ['toggleAgentsHear', 'Let agents hear me', 'ear']] as const) {
           const button = byId(id)
           if (button) menuItem(menu, label, () => button.click(), { checked: isOn(button), toggle: true, icon, action: id })
+        }
+        // Mic only here, Sound only here: the split, offered only beside the
+        // call's own control, which moves both.
+        for (const [id, label] of [['micOnlyHere', 'Mic only here'], ['listenHere', 'Sound only here']] as const) {
+          const button = byId(id)
+          if (shown(button)) menuItem(menu, label, () => button.click(), { icon: 'devices', action: id })
         }
         if (shown(floating)) menuItem(menu, 'Show drawings in a floating window', () => floating.click(), { checked: isOn(floating), toggle: true, action: 'floating' })
         for (const button of extras) menuItem(menu, button.textContent?.trim() ?? '', () => button.click(), { action: `share-${button.id}` })

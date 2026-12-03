@@ -1443,7 +1443,7 @@ test('three account devices ring as one: answering on one stops the others, and 
     await expect(declined.locator('#ringBanner')).toBeHidden()
     // A second device of the same account joins quietly: its microphone
     // stays off and the sound stays on the device that answered, until the
-    // person moves them by hand.
+    // person moves them.
     await caller.locator('#callToggle').click()
     await expect(caller.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
     await expect(caller.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
@@ -1451,12 +1451,13 @@ test('three account devices ring as one: answering on one stops the others, and 
     await expect(answered.locator('#micIndicator')).toHaveText('Mic: this device')
     await expect(answered.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await expect(answered.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
-    // By hand, then: the measured device takes the speaker and the mic.
-    await caller.locator('#listenHere').click()
-    await expect(caller.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
+    // By hand, then: one control, and the measured device takes the mic and
+    // the speaker together (3 December 2026).
     await caller.locator('#claimMic').click()
+    await expect(caller.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await expect(caller.locator('#micIndicator')).toHaveText('Mic: this device')
     await expect(answered.locator('#micIndicator')).toHaveText('Your microphone is on your other device.')
+    await expect(answered.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
     for (const page of [caller, guest.page]) await page.locator('#toggleCamera').click()
     const movingMedia = async (page: Page) => {
       await expect.poll(async () => {
@@ -1471,7 +1472,12 @@ test('three account devices ring as one: answering on one stops the others, and 
     }
     for (const page of [caller, guest.page]) await movingMedia(page)
     // A fresh roster from a joined device must not re-ring any of them.
-    await answered.locator('#toggleMic').click()
+    // The microphone only, as the deliberate split: turning it on with the
+    // mute button would take the sound from the measured device too.
+    await answered.locator('#callExtras').click()
+    await answered.locator('#callMoreMenu [data-action="micOnlyHere"]').click()
+    await expect(answered.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(caller.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await expect(declined.locator('#ringBanner')).toBeHidden()
     await expect(caller.locator('#ringBanner')).toBeHidden()
     await expect(answered.locator('#ringBanner')).toBeHidden()

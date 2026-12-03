@@ -420,9 +420,12 @@ test('one person on two devices delivers two live pictures to everybody else', a
     await expect(pagePhone.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await expect(pageLaptop.locator('#monitorIndicator')).toContainText('other device')
 
-    // A listening-only device retains its explicit choice without a local track.
+    // A listening-only device retains its explicit choice without a local
+    // track. The sound alone is the deliberate split, behind More (3 December
+    // 2026); the line's own control would bring the microphone too.
     await pageLaptop.locator('#toggleScreen').click()
-    await pageLaptop.locator('#listenHere').click()
+    await pageLaptop.locator('#callExtras').click()
+    await pageLaptop.locator('#callMoreMenu [data-action="listenHere"]').click()
     await expect(pageLaptop.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await pageLaptop.locator('#toggleScreen').click()
     await expect(pageLaptop.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')

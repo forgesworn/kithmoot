@@ -184,7 +184,9 @@ test('a docked call takes sound back using its own observed monitor claims', asy
     await join(phone)
     await expect(phone.locator('#roomArea')).toBeVisible()
     await openCall(phone)
-    await phone.locator('#listenHere').click()
+    // The sound alone is the deliberate split, behind More (3 December 2026).
+    await phone.locator('#callExtras').click()
+    await phone.locator('#callMoreMenu [data-action="listenHere"]').click()
     await expect(laptop.locator('#monitorIndicator')).toHaveText('Sound plays on your other device.')
 
     await open(guest, url, 'Bo')
