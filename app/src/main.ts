@@ -451,7 +451,7 @@ import { createMadeHere, hostList, lookupHosts } from './profile-lookups.js'
 import { RelayConnections, RelaySettingsPanel, profilePreference, nip05VerifyPreference } from './relay-settings.js'
 import { LARGE_QR_WIDTH, renderQr } from './qr.js'
 import { login, logout, restoreSession, type SignetSession } from 'signet-login'
-import { PersonaSessionStorage, PersonaStore, personaConnection, forgetLegacyPersonaConnection,
+import { PersonaSessionStorage, PersonaStore, personaConnection, personaSessionStorage, pairedAsAnotherPersona, forgetLegacyPersonaConnection,
   type PersonaConnection, type PersonaSelection } from './persona-store.js'
 import { ORDINARY_SIGNET_KEYS } from './ordinary-signet-snapshot.js'
 import { decrypt as nip44Decrypt, getConversationKey } from 'nostr-tools/nip44'
@@ -2184,7 +2184,7 @@ async function reconnectNostr(keepRoomArrival = false): Promise<void> {
     if (!accountDisconnected()) { setStatus(''); return }
     setStatus('Your signer did not answer. Check it is on and online, or sign in another way.')
   }
-  await signInWithNostr(keepRoomArrival)
+  await signInWithNostr(keepRoomArrival, activeSavedPersona()?.pubkey)
 }
 
 interface PreparedPersona {
@@ -2196,7 +2196,7 @@ interface PreparedPersona {
 async function restoreSavedPersona(pubkey: string): Promise<PreparedPersona | undefined> {
   const saved = await personaStore().connection(pubkey)
   if (!saved) return undefined
-  const storage = new PersonaSessionStorage(saved.session)
+  const storage = personaSessionStorage(saved)
   const uri = storage.getItem(ORDINARY_SIGNET_KEYS.bunkerUri)
   const onSignetRelay = uri && withSignetRelay(uri)
   if (onSignetRelay) storage.setItem(ORDINARY_SIGNET_KEYS.bunkerUri, onSignetRelay)
@@ -2216,16 +2216,24 @@ async function restoreSavedPersona(pubkey: string): Promise<PreparedPersona | un
   }
 }
 
-async function connectPersona(label: string, signetOnly = true, keepRoomArrival = false): Promise<void> {
+async function connectPersona(label: string, signetOnly = true, keepRoomArrival = false, reconnecting?: string): Promise<void> {
   await changePersona(async () => {
     await personaStore().selection()
-    const storage = new PersonaSessionStorage()
+    // Reconnecting a saved persona pairs again with that persona's own
+    // client key; anything else starts empty, and the key a new pairing
+    // mints becomes the key of whichever persona answers.
+    const expected = reconnecting ? await personaStore().connection(reconnecting) : undefined
+    const storage = personaSessionStorage(expected, false)
     const account = await login({ appName: 'KithMoot', relayUrls: signinRelays(RELAYS), storage,
       methods: signetOnly ? ['local-signet', 'remote-signet'] : ['nip07', 'amber', 'remote-signet', 'local-signet', 'bunker', 'nostrconnect', 'nsec'] })
     if (!account) return undefined
     try {
       if (!account.signer.capabilities.canSignEvents) {
         throw new Error('Your identity was approved. Turn on Bunker in My Signet and approve a signing connection.')
+      }
+      // Never keep one persona's client key for another.
+      if (pairedAsAnotherPersona(expected, account.pubkey)) {
+        throw new Error('Your signer answered as a different persona. Open Personas and add it there.')
       }
       const connection = personaConnection(storage, account.pubkey, label, location.origin)
       if (!connection && account.method !== 'nsec') throw new Error('Your signer did not return a connection KithMoot could save.')
@@ -2267,7 +2275,7 @@ async function changePersona(prepare: () => Promise<PreparedPersona | undefined>
 
       const legacyKey = previous?.pubkey ?? expectedAccount
       const legacy = !personaSelection && !personaStorageError && legacyKey
-        ? personaConnection(localStorage, legacyKey, shownAs(legacyKey).name ?? '', location.origin) : undefined
+        ? personaConnection(localStorage, legacyKey, shownAs(legacyKey).name ?? '', location.origin, false) : undefined
       const hadRoom = !!session || !!savedReader || !!dockedCall
       reopenDoor = !keepRoomArrival && !hadRoom && !$('identity').hidden && location.hash.length > 1
       if (hadRoom || reopenDoor) {
@@ -2364,8 +2372,8 @@ async function reopenPersonaDoor(): Promise<void> {
   }
 }
 
-async function signInWithNostr(keepRoomArrival = false): Promise<void> {
-  if (personaSelection || personaStorageError) return connectPersona('', false, keepRoomArrival)
+async function signInWithNostr(keepRoomArrival = false, reconnecting?: string): Promise<void> {
+  if (personaSelection || personaStorageError) return connectPersona('', false, keepRoomArrival, reconnecting)
   return withLegacyMessagesClosed(async () => {
     closeContextPanel()
     if (loginBusy) return

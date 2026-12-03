@@ -15,6 +15,17 @@ export interface Persona {
 
 export interface PersonaConnection extends Persona {
   session: Readonly<Record<string, string>>
+  /**
+   * This persona's own long-lived NIP-46 client secret (hex), the one
+   * signet-login keeps as `signet:login.clientSk` for a single account.
+   * Every new pairing for this persona from this browser presents it, so a
+   * hardware signer that binds client keys keeps approving it instead of
+   * asking again and evicting another binding. One per persona, never
+   * shared between them: a shared key would let the signer's relays link
+   * one person's personas. Kept only inside the encrypted store, erased with
+   * the persona, and never logged or shown.
+   */
+  clientSk?: string
 }
 
 export interface PersonaSelection {
@@ -37,7 +48,11 @@ export class PersonaSessionStorage implements SignetStorage {
   removeItem(key: string): void { this.#values.delete(key) }
 }
 
-export function personaConnection(storage: Pick<Storage, 'getItem'>, pubkey: string, label: string, origin: string): PersonaConnection | undefined {
+const CLIENT_SK = /^[0-9a-f]{64}$/
+
+/** `withClientKey: false` for the single-account location in localStorage:
+ *  its `signet:login.clientSk` is the browser's, never copied to a persona. */
+export function personaConnection(storage: Pick<Storage, 'getItem'>, pubkey: string, label: string, origin: string, withClientKey = true): PersonaConnection | undefined {
   const session: Record<string, string> = {}
   for (const key of SESSION_KEYS) {
     const value = storage.getItem(key)
@@ -45,8 +60,27 @@ export function personaConnection(storage: Pick<Storage, 'getItem'>, pubkey: str
   }
   const method = session[keys.method]
   if (session[keys.pubkey] !== pubkey || (method !== 'nip07' && method !== 'bunker')) return undefined
-  validateOrdinarySignetSnapshot(new Map(Object.entries(session)), { kind: 'browser', origin, appName: 'KithMoot', account: pubkey })
-  return { pubkey, method, label: sanitiseDisplayName(label || session[keys.displayName] || '') ?? '', session }
+  const clientSk = withClientKey ? storage.getItem(keys.clientSk)?.toLowerCase() : undefined
+  validateOrdinarySignetSnapshot(new Map(Object.entries({ ...session, ...(clientSk ? { [keys.clientSk]: clientSk } : {}) })),
+    { kind: 'browser', origin, appName: 'KithMoot', account: pubkey })
+  return { pubkey, method, label: sanitiseDisplayName(label || session[keys.displayName] || '') ?? '', session,
+    ...(clientSk && CLIENT_SK.test(clientSk) ? { clientSk } : {}) }
+}
+
+/**
+ * Working storage for signing in as a persona: its saved session, if any,
+ * and its own client key, which signet-login then uses for any new pairing
+ * (`loadOrCreatePersistentClientSkFromStorage`). With no saved persona it
+ * is empty, and a new pairing mints a fresh key that becomes that persona's.
+ */
+export function personaSessionStorage(saved?: Pick<PersonaConnection, 'session' | 'clientSk'>, withSession = true): PersonaSessionStorage {
+  return new PersonaSessionStorage({ ...(saved && withSession ? saved.session : {}), ...(saved?.clientSk ? { [keys.clientSk]: saved.clientSk } : {}) })
+}
+
+/** Whether a pairing seeded with `expected`'s client key came back as a
+ *  different persona: then that key must not be kept for it. */
+export function pairedAsAnotherPersona(expected: PersonaConnection | undefined, pubkey: string): boolean {
+  return expected?.clientSk !== undefined && expected.pubkey !== pubkey
 }
 
 export function forgetLegacyPersonaConnection(storage: Pick<Storage, 'removeItem'>): void {
@@ -79,7 +113,10 @@ export class PersonaStore {
         connections.push(previous)
       }
       const earlier = saved.connections.find(persona => persona.pubkey === selected.pubkey)
-      return this.#write({ active: selected.pubkey, connections: [{ ...selected, label: selected.label || earlier?.label || '' }, ...connections] })
+      // A pairing that minted no key of its own (an extension) keeps the one it had.
+      const clientSk = selected.clientSk ?? earlier?.clientSk
+      return this.#write({ active: selected.pubkey, connections: [
+        { ...selected, label: selected.label || earlier?.label || '', ...(clientSk ? { clientSk } : {}) }, ...connections] })
     })
   }
 
@@ -91,8 +128,9 @@ export class PersonaStore {
           SESSION_KEYS.some(key => current.session[key] !== expected.session[key])) {
         throw new Error('This signer connection changed. Open Personas and choose it again.')
       }
+      const clientSk = restored.clientSk ?? current.clientSk
       return this.#write({ active: restored.pubkey, connections: [
-        { ...restored, label: current.label }, ...saved.connections.filter(persona => persona !== current),
+        { ...restored, label: current.label, ...(clientSk ? { clientSk } : {}) }, ...saved.connections.filter(persona => persona !== current),
       ] })
     })
   }
@@ -121,7 +159,14 @@ export class PersonaStore {
   #validate(saved: SavedPersonas): void {
     if (!saved || !Array.isArray(saved.connections)) throw new Error('The saved persona list is unreadable.')
     const found = new Set<string>()
+    const clientKeys = new Set<string>()
     for (const persona of saved.connections) {
+      // One client key per persona, never shared: see `PersonaConnection.clientSk`.
+      if (persona?.clientSk !== undefined) {
+        if (typeof persona.clientSk !== 'string' || !CLIENT_SK.test(persona.clientSk)) throw new Error('A saved signer connection is unreadable.')
+        if (clientKeys.has(persona.clientSk)) throw new Error('Two personas cannot share a signer client key.')
+        clientKeys.add(persona.clientSk)
+      }
       if (!persona || found.has(persona.pubkey) || typeof persona.label !== 'string' ||
           (sanitiseDisplayName(persona.label) ?? '') !== persona.label || !persona.session ||
           Object.keys(persona.session).some(key => !SESSION_KEYS.includes(key)) ||
