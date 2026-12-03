@@ -451,7 +451,7 @@ import { createMadeHere, hostList, lookupHosts } from './profile-lookups.js'
 import { RelayConnections, RelaySettingsPanel, profilePreference, nip05VerifyPreference } from './relay-settings.js'
 import { LARGE_QR_WIDTH, renderQr } from './qr.js'
 import { login, logout, restoreSession, type SignetSession } from 'signet-login'
-import { PersonaSessionStorage, PersonaStore, personaConnection, personaSessionStorage, pairedAsAnotherPersona, forgetLegacyPersonaConnection,
+import { PersonaSessionStorage, PersonaStore, personaConnection, personaSessionStorage, pairingAnswer, forgetLegacyPersonaConnection,
   type PersonaConnection, type PersonaSelection } from './persona-store.js'
 import { ORDINARY_SIGNET_KEYS } from './ordinary-signet-snapshot.js'
 import { decrypt as nip44Decrypt, getConversationKey } from 'nostr-tools/nip44'
@@ -2231,11 +2231,13 @@ async function connectPersona(label: string, signetOnly = true, keepRoomArrival 
       if (!account.signer.capabilities.canSignEvents) {
         throw new Error('Your identity was approved. Turn on Bunker in My Signet and approve a signing connection.')
       }
-      // Never keep one persona's client key for another.
-      if (pairedAsAnotherPersona(expected, account.pubkey)) {
+      // Never keep one persona's client key for another: see pairingAnswer.
+      const answer = pairingAnswer(expected, account.pubkey, account.method)
+      if (answer === 'another') {
+        await personaStore().retireClientKey(expected!.pubkey, expected!.clientSk!).catch(() => {})
         throw new Error('Your signer answered as a different persona. Open Personas and add it there.')
       }
-      const connection = personaConnection(storage, account.pubkey, label, location.origin)
+      const connection = personaConnection(storage, account.pubkey, label, location.origin, answer === 'own')
       if (!connection && account.method !== 'nsec') throw new Error('Your signer did not return a connection KithMoot could save.')
       return { account, connection }
     } catch (error) {

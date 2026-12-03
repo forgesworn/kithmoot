@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { ORDINARY_SIGNET_KEYS as keys } from './ordinary-signet-snapshot.js'
-import { pairedAsAnotherPersona, personaConnection, personaSessionStorage, PersonaSessionStorage, PersonaStore, type PersonaConnection } from './persona-store.js'
+import { pairingAnswer, personaConnection, personaSessionStorage, PersonaSessionStorage, PersonaStore, type PersonaConnection } from './persona-store.js'
 import { bytesToHex } from '@noble/hashes/utils'
 import type { EncryptedRendezvousRecord, RendezvousVaultStorage } from './rendezvous-vault.js'
 
@@ -88,6 +88,22 @@ function pairedPersona(label: string, clientSk = bytesToHex(generateSecretKey())
   return personaConnection(storage, pubkey, label, origin)!
 }
 
+/** A persona with a remote-signer session saved before personas kept a
+ *  client key of their own: its session reconnects with `bunkerClientSk`. */
+function bunkerPersona(label: string, bunkerClientSk: string) {
+  const secret = generateSecretKey()
+  const pubkey = getPublicKey(secret)
+  const proof = finalizeEvent({ kind: 21236, content: '', created_at: 1024,
+    tags: [['origin', origin], ['challenge', 'a'.repeat(64)], ['app', 'KithMoot']] }, secret)
+  const storage = new PersonaSessionStorage({
+    [keys.pubkey]: pubkey, [keys.authEvent]: JSON.stringify(proof), [keys.method]: 'bunker',
+    [keys.bunkerUri]: `bunker://${getPublicKey(generateSecretKey())}?relay=wss%3A%2F%2Frelay.example`, [keys.bunkerClientSk]: bunkerClientSk,
+  })
+  const connection = personaConnection(storage, pubkey, label, origin)
+  if (!connection) throw new Error('fixture')
+  return connection
+}
+
 /** Everything the store holds, decrypted, as one string. */
 async function plaintext(storage: ReturnType<typeof memoryVault>): Promise<string> {
   const record = await storage.record(), key = await storage.key()
@@ -150,11 +166,77 @@ describe('one signer client key per persona', () => {
     expect((await store.connection(work.pubkey))?.clientSk).toBe(work.clientSk)
   })
 
-  it('never keeps one persona\'s key for another who answered instead', () => {
+  it('never keeps one persona\'s key for another who answered instead, and reads none back from a sign-in that showed none', () => {
     const work = pairedPersona('Work')
-    expect(pairedAsAnotherPersona(work, work.pubkey)).toBe(false)
-    expect(pairedAsAnotherPersona(work, 'f'.repeat(64))).toBe(true)
-    expect(pairedAsAnotherPersona(undefined, 'f'.repeat(64))).toBe(false)
+    const someoneElse = 'f'.repeat(64)
+    expect(pairingAnswer(work, work.pubkey, 'bunker')).toBe('own')
+    expect(pairingAnswer(work, someoneElse, 'bunker')).toBe('another')
+    expect(pairingAnswer(work, someoneElse, 'redirect')).toBe('another')
+    // Signing in another way from Reconnect: an extension, Amber or a pasted
+    // key shows no client key, so whoever answers is accepted without one.
+    for (const method of ['nip07', 'amber', 'nsec']) {
+      expect(pairingAnswer(work, someoneElse, method)).toBe('keyless')
+      expect(pairingAnswer(work, work.pubkey, method)).toBe('keyless')
+    }
+    // A new persona, or one with no key yet, keeps what its pairing minted.
+    expect(pairingAnswer(undefined, someoneElse, 'bunker')).toBe('own')
+    expect(pairingAnswer({ pubkey: work.pubkey }, someoneElse, 'bunker')).toBe('own')
+  })
+
+  it('a sign-in another way from Reconnect saves the persona that answered without the reconnecting persona\'s key', async () => {
+    const work = pairedPersona('Work')
+    const store = new PersonaStore(origin, memoryVault())
+    await store.add(work)
+    const expected = await store.connection(work.pubkey)
+    // The working storage carries Work's key; an extension answers as Personal.
+    const storage = personaSessionStorage(expected, false)
+    const personal = approvedPersona('Personal')
+    for (const [key, value] of Object.entries(personal.session)) storage.setItem(key, value)
+    const answer = pairingAnswer(expected, personal.pubkey, 'nip07')
+    expect(answer).toBe('keyless')
+    const connection = personaConnection(storage, personal.pubkey, 'Personal', origin, answer === 'own')!
+    expect(connection.clientSk).toBeUndefined()
+    await store.add(connection)
+    expect((await store.connection(personal.pubkey))?.clientSk).toBeUndefined()
+    expect((await store.connection(work.pubkey))?.clientSk).toBe(work.clientSk)
+  })
+
+  it('a reconnect the signer answers as another persona retires the reconnecting persona\'s key', async () => {
+    const work = pairedPersona('Work')
+    const personal = pairedPersona('Personal')
+    const store = new PersonaStore(origin, memoryVault())
+    await store.add(personal, work)
+    const expected = (await store.connection(work.pubkey))!
+    expect(pairingAnswer(expected, personal.pubkey, 'bunker')).toBe('another')
+    await store.retireClientKey(expected.pubkey, expected.clientSk!)
+    const after = await store.connection(work.pubkey)
+    expect(after?.clientSk).toBeUndefined()
+    // Its next pairing starts empty and mints a fresh key.
+    expect(personaSessionStorage(after, false).getItem(keys.clientSk)).toBeNull()
+    expect((await store.connection(personal.pubkey))?.clientSk).toBe(personal.clientSk)
+    // A stale retire, for a key the persona no longer holds, changes nothing.
+    await store.retireClientKey(personal.pubkey, work.clientSk!)
+    expect((await store.connection(personal.pubkey))?.clientSk).toBe(personal.clientSk)
+  })
+
+  it('a persona saved before it had a key of its own offers the key its session paired with, unless another persona uses it', async () => {
+    const shared = bytesToHex(generateSecretKey())
+    const work = bunkerPersona('Work', shared)
+    const store = new PersonaStore(origin, memoryVault())
+    await store.add(work)
+    expect(work.clientSk).toBeUndefined()
+    const offered = await store.connection(work.pubkey)
+    expect(offered?.clientSk).toBe(shared)
+    expect(personaSessionStorage(offered, false).getItem(keys.clientSk)).toBe(shared)
+
+    // Two old sessions that paired with one key: neither is offered it.
+    const personal = bunkerPersona('Personal', shared)
+    await store.add(personal)
+    expect((await store.connection(work.pubkey))?.clientSk).toBeUndefined()
+    expect((await store.connection(personal.pubkey))?.clientSk).toBeUndefined()
+    // And no persona may take as its own a key another's session uses.
+    const third = pairedPersona('Third', shared)
+    await expect(store.add(third)).rejects.toThrow('cannot share a signer client key')
   })
 
   it('never copies the browser\'s single-account client key into a persona', () => {

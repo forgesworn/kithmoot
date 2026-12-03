@@ -50,6 +50,11 @@ export class PersonaSessionStorage implements SignetStorage {
 
 const CLIENT_SK = /^[0-9a-f]{64}$/
 
+/** Whether a persona holds `clientSk`, or its session reconnects with it. */
+function usesClientKey(persona: PersonaConnection | undefined, clientSk: string): boolean {
+  return persona?.clientSk === clientSk || persona?.session?.[keys.bunkerClientSk]?.toLowerCase() === clientSk
+}
+
 /** `withClientKey: false` for the single-account location in localStorage:
  *  its `signet:login.clientSk` is the browser's, never copied to a persona. */
 export function personaConnection(storage: Pick<Storage, 'getItem'>, pubkey: string, label: string, origin: string, withClientKey = true): PersonaConnection | undefined {
@@ -77,10 +82,27 @@ export function personaSessionStorage(saved?: Pick<PersonaConnection, 'session' 
   return new PersonaSessionStorage({ ...(saved && withSession ? saved.session : {}), ...(saved?.clientSk ? { [keys.clientSk]: saved.clientSk } : {}) })
 }
 
-/** Whether a pairing seeded with `expected`'s client key came back as a
- *  different persona: then that key must not be kept for it. */
-export function pairedAsAnotherPersona(expected: PersonaConnection | undefined, pubkey: string): boolean {
-  return expected?.clientSk !== undefined && expected.pubkey !== pubkey
+/** Whether a sign-in method showed the signer a NIP-46 client key: a
+ *  remote-signer pairing, or Signet's redirect, which pairs behind it. An
+ *  extension, Amber or a pasted key shows none. */
+export function presentsClientKey(method: string): boolean {
+  return method === 'bunker' || method === 'redirect'
+}
+
+/**
+ * What a sign-in started for `expected` (Reconnect on a saved persona, or
+ * nothing for a new one) means for client keys, from who answered and how:
+ *
+ * - `keyless`: no client key was shown, so none is read back for the
+ *   persona that answered, whoever it is (signing in another way).
+ * - `another`: `expected`'s key was shown and a different persona answered.
+ *   The signer has now seen that key as both, so it is never kept for the
+ *   one that answered and `expected` gives it up (`retireClientKey`).
+ * - `own`: the key read back belongs to the persona that answered.
+ */
+export function pairingAnswer(expected: Pick<PersonaConnection, 'pubkey' | 'clientSk'> | undefined, pubkey: string, method: string): 'own' | 'keyless' | 'another' {
+  if (!presentsClientKey(method)) return 'keyless'
+  return expected?.clientSk !== undefined && expected.pubkey !== pubkey ? 'another' : 'own'
 }
 
 export function forgetLegacyPersonaConnection(storage: Pick<Storage, 'removeItem'>): void {
@@ -101,8 +123,30 @@ export class PersonaStore {
     })
   }
 
+  /** A saved persona. One saved before personas kept a client key of their
+   *  own offers its session's reconnect key instead, which is the key it
+   *  paired with, unless another persona holds or uses that key. */
   async connection(pubkey: string): Promise<PersonaConnection | undefined> {
-    return this.#locked(async () => (await this.#read())?.connections.find(persona => persona.pubkey === pubkey))
+    return this.#locked(async () => {
+      const saved = await this.#read()
+      const persona = saved?.connections.find(found => found.pubkey === pubkey)
+      if (!saved || !persona || persona.clientSk) return persona
+      const seed = persona.session[keys.bunkerClientSk]?.toLowerCase()
+      if (!seed || !CLIENT_SK.test(seed) || saved.connections.some(other => other !== persona && usesClientKey(other, seed))) return persona
+      return { ...persona, clientSk: seed }
+    })
+  }
+
+  /** `pubkey` stops offering `clientSk` to new pairings, after the signer
+   *  answered it as somebody else; its next pairing mints a fresh key. */
+  async retireClientKey(pubkey: string, clientSk: string): Promise<void> {
+    await this.#locked(async () => {
+      const saved = await this.#read()
+      const persona = saved?.connections.find(found => found.pubkey === pubkey)
+      if (!saved || persona?.clientSk !== clientSk) return
+      const { clientSk: _retired, ...kept } = persona
+      await this.#write({ ...saved, connections: saved.connections.map(found => found === persona ? kept : found) })
+    })
   }
 
   async add(selected: PersonaConnection, previous?: PersonaConnection): Promise<PersonaSelection> {
@@ -164,7 +208,10 @@ export class PersonaStore {
       // One client key per persona, never shared: see `PersonaConnection.clientSk`.
       if (persona?.clientSk !== undefined) {
         if (typeof persona.clientSk !== 'string' || !CLIENT_SK.test(persona.clientSk)) throw new Error('A saved signer connection is unreadable.')
-        if (clientKeys.has(persona.clientSk)) throw new Error('Two personas cannot share a signer client key.')
+        if (clientKeys.has(persona.clientSk) ||
+            saved.connections.some(other => other !== persona && usesClientKey(other, persona.clientSk!))) {
+          throw new Error('Two personas cannot share a signer client key.')
+        }
         clientKeys.add(persona.clientSk)
       }
       if (!persona || found.has(persona.pubkey) || typeof persona.label !== 'string' ||
