@@ -631,16 +631,16 @@
                  left unticked. The share still works; it is simply quiet. -->
             <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
             <p id="screenAudioNote" class="indicator" hidden>No sound is shared. To share sound, share a browser tab and tick Share tab audio.</p>
-            <!-- Two of your devices on one call: sound comes out of one of
-                 them, and the newest microphone does not take it. One line,
-                 the words and the buttons that move either of them here
-                 together, so it wraps as a sentence rather than as a stack
-                 of separate rows. `renderCallMedia` in app/src/main.ts says
-                 "Mic and sound are on your other device" when both are. -->
+            <!-- Two of your devices on one call: the microphone and the sound
+                 are on one of them, and move together (app/src/call-roles.ts).
+                 One line, the words and the one button that brings both here,
+                 so it wraps as a sentence rather than as a stack of separate
+                 rows. `renderCallMedia` in app/src/main.ts says "Mic and sound
+                 are on your other device" when both are. Moving only one of
+                 them is a deliberate second choice, behind More. -->
             <div id="otherDevice" class="otherDevice">
               <p id="monitorIndicator" class="indicator" hidden></p>
-              <button id="claimMic" type="button" class="quiet" hidden>Use mic here</button>
-              <button id="listenHere" type="button" class="quiet" hidden>Play sound here</button>
+              <button id="claimMic" type="button" class="quiet" hidden>Use mic and sound here</button>
             </div>
             <!-- Everything past the five controls, behind More: the view,
                  the desktop window's other ways to share, the effects and
@@ -690,6 +690,11 @@
             <details id="callMore" class="callMore">
               <summary>Two devices, mirror, agents</summary>
               <button id="toggleCompanion" class="toggle" data-on="false" aria-pressed="false" title="Silence this device's microphone and speaker; its camera and screen share still work">Use beside another device</button>
+              <!-- The deliberate split, for somebody listening in headphones on
+                   one device and speaking into another. Shown (to the More
+                   menu) only while neither is on this device. -->
+              <button id="micOnlyHere" type="button" hidden>Mic only here</button>
+              <button id="listenHere" type="button" hidden>Sound only here</button>
               <!-- This device's own view of you, from its camera or your other
                    device's. Everybody else always sees it the right way round. -->
               <button id="toggleMirror" type="button" class="toggle" data-on="true" aria-pressed="true" title="Show your own camera like a mirror. Others always see it the right way round.">Mirror my view</button>
@@ -881,6 +886,13 @@
         <div id="meetingNotice" class="meetingNotice" role="status" hidden>
           <span id="meetingNoticeText"></span>
           <button id="raiseHand" type="button" aria-pressed="false" hidden>Raise your hand</button>
+        </div>
+        <!-- This device's pass for the room ran out during a call, so the
+             others dropped it and it left the call. Filled in by
+             `renderPassLapse` in app/src/main.ts. -->
+        <div id="passLapsedNotice" class="meetingNotice" role="status" hidden>
+          <span id="passLapsedText"></span>
+          <button id="passLapsedConfirm" type="button" class="primary" hidden>Confirm with signer</button>
         </div>
         <!-- On a phone, on the call in this room but looking at the conversation:
              one line in the shape of the docked bar. Return goes back to the

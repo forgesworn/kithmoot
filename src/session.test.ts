@@ -11,7 +11,7 @@ import { KINDS } from './kinds.js'
 import { Mesh } from './mesh.js'
 import { deriveRoom } from './room.js'
 import { decodeRosterEvent, encodeRosterEvent } from './roster.js'
-import { CredentialRenewalError, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
+import { CALL_HEARD_SECONDS, CredentialRenewalError, HEARTBEAT_INTERVAL_MS, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
 import { CredentialExpiredError } from './chat.js'
 import type { DeviceCredential } from './types.js'
 import { decodeCallBellEvent } from './call-bell.js'
@@ -298,6 +298,119 @@ describe('RoomSession', () => {
     await carol.setCall({ id: 'd'.repeat(32), since: NOW })
     await settle()
     expect(bells()).toHaveLength(started + 1)
+  })
+
+  it('lets two heartbeats go missing before a call counts as unheard, and lapses presence later still', () => {
+    // One lost or late heartbeat must never make a live call look dead: a
+    // newcomer would be offered no call and start a second one beside it.
+    expect(CALL_HEARD_SECONDS * 1000).toBeGreaterThan(2 * HEARTBEAT_INTERVAL_MS)
+    expect(CALL_HEARD_SECONDS).toBeLessThan(PRESENCE_TTL_SECONDS)
+  })
+
+  it('never offers or joins a call nobody has been heard on lately: pressing Call starts a fresh one that rings', async () => {
+    const relay = new SimRelay()
+    let clock = NOW
+    // No timers: a device is heard only when the test makes it say something.
+    const quiet = { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 1_000_000_000 }
+    const make = () => new RoomSession({
+      transport: new SimTransport(relay),
+      secret: secret(),
+      identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(),
+      now: () => clock,
+      announceJitterMs: 0,
+      timing: quiet,
+    })
+    const bob = make()
+    const ada = make()
+    const cy = make()
+    for (const s of [bob, ada, cy]) await s.join([], {})
+    await settle()
+    const { roomId, roomKey } = deriveRoom(secret())
+    const bells = () => relay.published.filter((e) => e.kind === KINDS.CALL_BELL)
+      .map((e) => decodeCallBellEvent(e, { roomId, key: roomKey, now: clock }))
+
+    const dead = 'a'.repeat(32)
+    await bob.setCall({ id: dead, since: clock })
+    await settle()
+    expect(ada.calls().map((c) => c.id)).toEqual([dead])
+
+    // Restated 25 seconds in, so still heard at 50.
+    clock += 25
+    await bob.advertise([], {})
+    await settle()
+    clock += 25
+    expect(cy.calls().map((c) => c.id)).toEqual([dead])
+
+    // Then Bob's page dies without a farewell. His entry lives on for the
+    // presence window, call and all, but past 45 seconds nobody offers it.
+    clock += 31
+    expect(ada.participants().find((v) => v.participant === bob.participant)?.call?.id).toBe(dead)
+    expect(ada.calls()).toEqual([])
+    expect(cy.calls()).toEqual([])
+
+    // Ada presses Call: a fresh call, rung as a start, which Cy sees as the
+    // room's one call.
+    const fresh = 'b'.repeat(32)
+    await ada.setCall({ id: fresh, since: clock })
+    await settle()
+    expect(bells().at(-1)).toMatchObject({ state: 'start', call: { id: fresh } })
+    expect(cy.calls()).toEqual([{ id: fresh, since: clock, participants: [ada.participant] }])
+
+    // Joining the dead call's id by hand rings a start too: nobody on it
+    // could be ringing.
+    await cy.setCall({ id: dead, since: clock })
+    await settle()
+    expect(bells().at(-1)).toMatchObject({ state: 'start', call: { id: dead } })
+  })
+
+  it('says when its own pass runs out, publishes nothing under it, and comes back when renewed', async () => {
+    const relay = new SimRelay()
+    let clock = NOW
+    let refuse = false
+    const base = localIdentity(generateSecretKey())
+    const identity = { ...base, signEvent: (template: Parameters<typeof base.signEvent>[0]) => refuse ? Promise.reject(new Error('signer away')) : base.signEvent(template) }
+    const ada = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), identity, deviceSk: generateSecretKey(),
+      now: () => clock, announceJitterMs: 0,
+      timing: { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 5, credentialTtlSeconds: 100 },
+    })
+    const bob = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), identity: localIdentity(generateSecretKey()), deviceSk: generateSecretKey(),
+      now: () => clock, announceJitterMs: 0, timing: { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 1_000_000_000 },
+    })
+    await ada.join([], {})
+    await bob.join([], {})
+    await settle()
+    await ada.setCall({ id: 'c'.repeat(32), since: clock })
+    await settle()
+    const told: boolean[] = []
+    ada.onChange(() => told.push(ada.credentialLapsed))
+    expect(ada.credentialLapsed).toBe(false)
+    expect(ada.renewsOwnCredential).toBe(true)
+
+    refuse = true
+    clock += 101
+    expect(ada.credentialLapsed).toBe(true)
+    await vi.waitFor(() => expect(told).toContain(true))
+    // Bob refuses Ada's expired pass and sweeps her, so nothing is sent
+    // under it: no presence, no bell.
+    const before = relay.published.length
+    await ada.setCall(null)
+    await ada.advertise([], {})
+    await settle()
+    expect(relay.published).toHaveLength(before)
+
+    await expect(ada.ensureCredential()).rejects.toMatchObject({ reason: 'signer' })
+    expect(ada.credentialLapsed).toBe(true)
+
+    refuse = false
+    await ada.ensureCredential()
+    expect(ada.credentialLapsed).toBe(false)
+    expect(told.at(-1)).toBe(false)
+    await settle()
+    expect(relay.published.length).toBeGreaterThan(before)
+    expect(bob.participants().some((v) => v.participant === ada.participant)).toBe(true)
   })
 
   it('breaks a tie between equal-size, equal-since calls on id, regardless of insertion order', async () => {

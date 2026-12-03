@@ -694,6 +694,16 @@ periodic bells, and no bell when a call moves between two tabs of one
 device. Publishing never delays going on or off a call; a failure costs only
 the ring.
 
+An endpoint carries a call, for these rules and for which call a device
+offers or joins, only while it has been heard from within the last 45
+seconds (two heartbeats and a margin, so one lost heartbeat never ends a live call) (on the reader's clock; an entry seen for the first time counts
+from its `updatedAt`, since a relay replays a dead device's last heartbeat)
+or its media connection to the reader is up. A device that vanished without
+a farewell keeps its entry, `call` and all, for the 100-second presence
+window; pressing Call in that window starts a fresh call with a `start`
+bell instead of joining the dead one with an `answer` nobody rings for. A
+device whose own credential has expired publishes no bell at all.
+
 A reader subscribes to `{"kinds":[1464],"#d":[...]}` with today's tag and,
 within 120 seconds after or 60 seconds before UTC midnight, the neighbouring
 day's. It rejects a bell whose tag is not the day tag for its `created_at`,

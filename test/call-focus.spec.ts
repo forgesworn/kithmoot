@@ -478,10 +478,11 @@ test('a narrow call column with two of your devices: one row of buttons, nothing
 
     await expect(laptop.locator('html')).toHaveAttribute('data-call-first', '', { timeout: 90_000 })
     await expect(laptop.locator('#micIndicator')).toHaveText('Your microphone is on your other device.', { timeout: 60_000 })
-    await phone.evaluate(() => (document.getElementById('listenHere') as HTMLButtonElement).click())
+    // The phone's microphone brought the sound with it (3 December 2026), and
+    // one control on the line moves both back.
     await expect(laptop.locator('#monitorIndicator')).toHaveText('Mic and sound are on your other device.', { timeout: 60_000 })
     await expect(laptop.locator('#claimMic')).toBeVisible()
-    await expect(laptop.locator('#listenHere')).toBeVisible()
+    await expect(laptop.locator('#claimMic')).toHaveText('Use mic and sound here')
 
     if (await laptop.locator('#callChatToggle').getAttribute('aria-expanded') === 'false') await laptop.locator('#callChatToggle').click()
     const divider = laptop.locator('#callChatDivider')

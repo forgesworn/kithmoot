@@ -90,6 +90,8 @@ import { buildMentionCandidates, resolveDraftMentions } from './mention-candidat
 import { playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
 import { IncomingCallTracker, ringBannerSeconds } from './incoming-call.js'
 import { callToConverge, callToDeclare } from './call-declare.js'
+import { passLapseNotice, type RenewalFailure } from './pass-lapse.js'
+import { micTakesSound, mustGiveUpMic, otherDeviceLine, remotePlaybackMuted } from './call-roles.js'
 import './desktop-layout.js'
 import { showMobileRoomView } from './mobile-room-view.js'
 import { callElapsed, dockLabel, switchIntent } from './call-dock.js'
@@ -3109,6 +3111,17 @@ let roomDestruct = false
 /** When this device made the room, for scaling its countdown. Undefined for
  *  a room it joined: the rooms list then holds when it first knew it. */
 let roomStartsAt: number | undefined
+/** Acceptance builds only (`VITE_TEST_DIAGNOSTICS`): a shorter pass than
+ *  twelve hours, read from this browser's storage, so a spec can watch one
+ *  run out during a call. Only ever shorter. Absent from release builds. */
+function testSessionTiming(): { timing?: { credentialTtlSeconds: number } } {
+  if (import.meta.env.VITE_TEST_DIAGNOSTICS !== 'true') return {}
+  try {
+    const seconds = Math.floor(Number(localStorage.getItem('kithmoot.test.pass-seconds')))
+    return seconds > 0 && seconds < 12 * 60 * 60 ? { timing: { credentialTtlSeconds: seconds } } : {}
+  } catch { return {} }
+}
+
 /** Test builds only (`VITE_TEST_ROOM_END_SECONDS`): an end that many seconds
  *  away is offered at creation, so the suite can watch a room self-destruct. */
 const TEST_ROOM_END_SECONDS = Math.max(0, Math.floor(Number(import.meta.env.VITE_TEST_ROOM_END_SECONDS) || 0))
@@ -7263,9 +7276,10 @@ function newCallId(): string {
 /**
  * Whether another of this person's devices is on `callId`. That device has
  * the call, and with it the microphone and the sound: a second device
- * joining beside it takes neither unless the person moves them by hand
- * (Use mic here, Listen here), and none of the person's devices rings for a
- * call one of them is already on.
+ * joining beside it takes neither until the person moves them, both at
+ * once, with "Use mic and sound here" or by turning its microphone on (see
+ * app/src/call-roles.ts), and none of the person's devices rings for a call
+ * one of them is already on.
  */
 function ownDeviceElsewhereOnCall(views: ParticipantView[], callId: string | undefined): boolean {
   if (!callId) return false
@@ -7378,6 +7392,13 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (docked()) return
   const s = session
   if (!s || s.call) return
+  // With its pass run out this device is not in the room as anybody else
+  // sees it, and a call joined now would be one nobody can hear. Ask the
+  // signer first; a renewal rejoins.
+  if (s.credentialLapsed) {
+    passLapse ??= { session: s, asking: false }
+    return confirmLapsedPass()
+  }
   const generation = callGeneration
   // Open audio while this call still has the tap's browser activation.
   // Relay preparation and presence can take seconds; Safari may refuse a
@@ -7436,9 +7457,9 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   callWanted = true
   const id = existing?.id ?? newCallId()
   // Another of this person's devices is already on it: this one joins
-  // quietly, with its microphone off and the sound left where it is. The
-  // speaker is claimed only weakly, so it comes here if that device leaves
-  // and never before. See `ownDeviceElsewhereOnCall`.
+  // quietly, with no microphone and no sound. The speaker is claimed only
+  // weakly, so it comes here if that device leaves and never before; turning
+  // the microphone on here brings both. See `ownDeviceElsewhereOnCall`.
   const besideOwnDevice = !!existing && ownDeviceElsewhereOnCall(s.participants(), id)
   if (besideOwnDevice && !micTrack) monitorClaimedAt = WEAK_MONITOR_CLAIM
   callProjectContexts.set(s, { call: id, project: roomProjectContext })
@@ -7564,6 +7585,88 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   repaint()
   followPendingExistingNode()
 }
+
+// ---------------------------------------------------------------------------
+// A pass that runs out during a call (app/src/pass-lapse.ts)
+//
+// The session stops publishing the moment this device's pass expires, and
+// every other member sweeps the device. This is the app's half: take this
+// device off the call too, so it never shows itself on a call the others
+// have dropped it from, say why, and offer the signer again. Nothing is
+// published while the pass is out; the renewal restates the device.
+// ---------------------------------------------------------------------------
+
+/** The call this device was taken off because its pass ran out. */
+let passLapse: { session: RoomSession; asking: boolean; failure?: RenewalFailure } | undefined
+
+/** On every render: the session tells its subscribers when its pass lapses
+ *  and when a renewal brings it back. */
+function checkPassLapse(): void {
+  const s = mediaSession()
+  if (passLapse && (passLapse.session.closed || passLapse.session !== s)) passLapse = undefined
+  if (!passLapse && s?.call && s.credentialLapsed) {
+    const docked = dockedCall?.session === s ? dockedCall : undefined
+    if (docked) {
+      // The call's room is not the one on screen: leave it, and say so.
+      queueMicrotask(() => void endDockedCall('user', `Your pass for ${docked.label} has run out, so the others could no longer see or hear you and you have left its call. Open that room and confirm with your signer to rejoin.`))
+    } else {
+      passLapse = { session: s, asking: false }
+      // After this render, never inside it.
+      queueMicrotask(() => { leaveCall().catch(error => setStatus(describeError(error))) })
+    }
+  }
+  // Renewed behind the notice's back: the retry timer reached the signer.
+  if (passLapse && !passLapse.asking && !passLapse.session.credentialLapsed) passLapse = undefined
+  renderPassLapse()
+}
+
+function renderPassLapse(): void {
+  const el = $('passLapsedNotice')
+  el.hidden = !passLapse
+  if (!passLapse) return
+  const notice = passLapseNotice({ renewsHere: passLapse.session.renewsOwnCredential, asking: passLapse.asking, failure: passLapse.failure })
+  if ($('passLapsedText').textContent !== notice.text) $('passLapsedText').textContent = notice.text
+  const button = $('passLapsedConfirm') as HTMLButtonElement
+  button.hidden = !notice.button
+  if (notice.button && button.textContent !== notice.button) button.textContent = notice.button
+  button.setAttribute('aria-busy', String(notice.busy))
+}
+
+function renewalFailure(error: unknown): RenewalFailure {
+  return error instanceof CredentialRenewalError ? error.reason : 'other'
+}
+
+/** The notice's button: ask the signer for a fresh pass, through the same
+ *  renewal a send uses, and rejoin the call once it lands. */
+async function confirmLapsedPass(): Promise<void> {
+  const lapse = passLapse
+  if (!lapse || lapse.asking) return
+  lapse.asking = true
+  lapse.failure = undefined
+  renderPassLapse()
+  try {
+    // Asked by hand, so a stored signer that once answered as somebody else
+    // is asked again: it may have been put right since.
+    bunkerRetryForeign = false
+    if (accountDisconnected()) await retryStoredBunker()
+    await lapse.session.ensureCredential()
+  } catch (error) {
+    if (passLapse === lapse) {
+      lapse.asking = false
+      lapse.failure = renewalFailure(error)
+    }
+    renderPassLapse()
+    return
+  }
+  if (passLapse !== lapse) return
+  passLapse = undefined
+  renderPassLapse()
+  if (session === lapse.session && !lapse.session.closed && !lapse.session.call) await joinCall()
+}
+
+$('passLapsedConfirm').addEventListener('click', () => {
+  confirmLapsedPass().catch(showCallDiagnosticFailure)
+})
 
 /**
  * Which pane the window is drawing, and the clock that lets it shrink.
@@ -8435,7 +8538,13 @@ function adoptMicTrack(): void {
   updateUi()
 }
 
-async function toggleMic(): Promise<void> {
+/**
+ * The microphone on or off. Turned on where this device did not already
+ * hold it, it brings the call's sound here too (`choice` 'both', see
+ * app/src/call-roles.ts); 'mic-only' is the deliberate split behind More.
+ * Unmuting a microphone this device already holds moves nothing.
+ */
+async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
   if (mediaUsesBothy()) throw new Error('Microphone sharing is unavailable on this text-only Bothy route.')
   const generation = callGeneration
   if (switchingRoom) return
@@ -8479,14 +8588,16 @@ async function toggleMic(): Promise<void> {
     if (pipeline.deviceId) storeMicDeviceId(deviceStore, pipeline.deviceId)
     micTrack.addEventListener('ended', onMicEnded)
     // Choosing the microphone is an explicit choice to use this device for
-    // the conversation, even if it was previously in camera-only mode. It
-    // is NOT a claim on the speaker: a phone brought in beside a laptop is
-    // a microphone, and its owner is listening on the laptop. The speaker
-    // is claimed weakly, so it is this device's only when nothing else of
-    // theirs is playing sound - see `WEAK_MONITOR_CLAIM`.
+    // the conversation, even if it was previously in camera-only mode, and
+    // since 3 December 2026 it takes the sound with it: a microphone on one
+    // device and the sound on another feeds the other caller their own
+    // voice back. Only the deliberate "Mic only here" leaves the speaker
+    // claimed weakly, this device's only when nothing else of theirs is
+    // playing sound - see `WEAK_MONITOR_CLAIM`.
     besideAnotherDevice = false
     micClaimedAt = takeRole('mic')
-    monitorClaimedAt ??= WEAK_MONITOR_CLAIM
+    if (micTakesSound(false, choice)) monitorClaimedAt = takeRole('monitor')
+    else monitorClaimedAt ??= WEAK_MONITOR_CLAIM
     // Our own tile lights up too, so a person can see they are being picked
     // up rather than guessing. Muting sets `track.enabled = false`, which
     // feeds the analyser silence, so a muted mic goes dark on its own.
@@ -8494,19 +8605,94 @@ async function toggleMic(): Promise<void> {
     publishActiveTracks()
     renderVoiceState(pipeline.state)
   } else {
+    const roleHere = micRoleHere()
     micTrack.enabled = !micTrack.enabled
     if (micTrack.enabled) {
       // An explicit unmute is how this device takes the mic back from
-      // another paired device. The speaker stays where it was.
+      // another paired device, and the sound comes with it. Unmuting a
+      // microphone this device already held moves nothing, so a split the
+      // person chose survives a mute.
       besideAnotherDevice = false
       micClaimedAt = takeRole('mic')
-      monitorClaimedAt ??= WEAK_MONITOR_CLAIM
+      if (micTakesSound(roleHere, choice)) monitorClaimedAt = takeRole('monitor')
+      else monitorClaimedAt ??= WEAK_MONITOR_CLAIM
     }
     // Either way the roster's mute flag has to follow, so the far end's
     // tile stops guessing from audio energy - see `currentAdverts`.
     publishActiveTracks()
   }
   updateUi()
+}
+
+/** Whether this device holds its person's microphone role on the call. */
+function micRoleHere(): boolean {
+  const mine = mediaSession()?.participants().find(view => view.participant === mediaMe())
+  return mine?.mic === myDeviceId
+}
+
+/**
+ * "Use mic and sound here": the call's one control for moving them, and it
+ * moves both. Nothing moves unless the microphone actually comes on here: a
+ * refused microphone, a meeting that keeps it locked or a declined recording
+ * notice leaves both where they were.
+ */
+async function useMicAndSoundHere(): Promise<void> {
+  if (micTrack?.enabled) {
+    besideAnotherDevice = false
+    micClaimedAt = takeRole('mic')
+    monitorClaimedAt = takeRole('monitor')
+    publishActiveTracks()
+    updateUi()
+    return
+  }
+  await toggleMic('both')
+}
+
+/** "Mic only here", behind More: the deliberate split, for somebody whose
+ *  sound is in headphones on their other device. */
+async function useMicOnlyHere(): Promise<void> {
+  if (micTrack?.enabled) {
+    besideAnotherDevice = false
+    micClaimedAt = takeRole('mic')
+    publishActiveTracks()
+    updateUi()
+    return
+  }
+  await toggleMic('mic-only')
+}
+
+/** "Sound only here", behind More: the other half of the deliberate split. */
+function playSoundOnlyHere(): void {
+  try { monitorClaimedAt = mediaSession()?.nextRoleClaim('monitor') ?? nowSeconds() }
+  catch (error) { setStatus(describeError(error)); return }
+  besideAnotherDevice = false
+  publishActiveTracks()
+  updateUi()
+}
+
+/**
+ * Another of this person's devices has taken the microphone: stop this
+ * one's, not only mute it, so the device that gave it up is not left with a
+ * live microphone that nobody hears and a Mute button still showing it on.
+ * Run after the render that noticed, never inside it.
+ */
+let givingUpMic = false
+function giveUpMic(): void {
+  if (givingUpMic) return
+  givingUpMic = true
+  queueMicrotask(() => {
+    givingUpMic = false
+    const mine = mediaSession()?.participants().find(view => view.participant === mediaMe())
+    if (!mustGiveUpMic(mine?.mic, myDeviceId, !!micTrack)) return
+    micTrack?.removeEventListener('ended', onMicEnded)
+    mic?.stop()
+    micTrack?.stop()
+    mic = undefined
+    micTrack = undefined
+    speakingMonitor.unwatch(LOCAL_SPEAKING_KEY)
+    publishActiveTracks()
+    updateUi()
+  })
 }
 
 async function toggleCamera(): Promise<void> {
@@ -9258,8 +9444,8 @@ function setAgentsMayHear(on: boolean): void {
  *  Stamped when the mic comes on, so a device that has held it since the
  *  start is not outranked by its owner's other device toggling later. */
 let micClaimedAt: number | undefined
-/** Listening is independent of capture. Only Listen here takes an existing
- * speaker role away from another device. */
+/** The call's sound, as a role. It moves with the microphone (see
+ *  app/src/call-roles.ts); only "Sound only here" moves it alone. */
 let monitorClaimedAt: number | undefined
 /** Explicit escape hatch when a phone entered through the ordinary room link.
  * There is no safe way to infer physical proximity from room or network data,
@@ -9312,9 +9498,14 @@ function toggleCompanionMode(): void {
   if (besideAnotherDevice) {
     if (micTrack) micTrack.enabled = false
     micClaimedAt = monitorClaimedAt = undefined
+  } else if (micTrack) {
+    // Back to a full device: the microphone and the sound come back together.
+    micClaimedAt = takeRole('mic')
+    monitorClaimedAt = takeRole('monitor')
   } else {
-    if (micTrack) micClaimedAt = takeRole('mic')
-    if (micTrack || cameraTrack || screenTrack) monitorClaimedAt = takeRole('monitor')
+    // No microphone here, so no claim on the sound either: it stays with
+    // whichever device has it, and comes here only if none does.
+    monitorClaimedAt = undefined
   }
   publishActiveTracks()
   updateUi()
@@ -9515,6 +9706,7 @@ function render(views: ParticipantView[], me: string): void {
     if (view.requestReceipts) receiptAgents.add(view.participant)
     else receiptAgents.delete(view.participant)
   }
+  checkPassLapse()
   // Beside a docked call the room on screen carries no media, and the tiles,
   // sound and call controls are the call's.
   if (dockedCall) renderCallMedia(dockedCall.session.participants(), dockedCall.me)
@@ -9574,7 +9766,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // recently claimed the mic and monitor wins; the others must enforce that
   // answer locally or the role markers are only decoration and two nearby
   // speakers feed two nearby microphones.
-  if (mine?.mic && mine.mic !== myDeviceId && micTrack?.enabled) micTrack.enabled = false
+  if (mustGiveUpMic(mine?.mic, myDeviceId, !!micTrack)) {
+    if (micTrack) micTrack.enabled = false
+    giveUpMic()
+  }
   const monitorHere = !besideAnotherDevice && (!mine?.monitor || mine.monitor === myDeviceId)
   // Never my own voice. A second device of mine on the call sends its
   // microphone to this one like anybody else's, and playing it is how a
@@ -9602,28 +9797,25 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const device = key.slice(0, key.indexOf('|'))
     // Meeting mode: somebody not on the stage is not played, whatever their
     // own app chose to send. See `meetingGated`.
-    const muted = !monitorHere || leftCall || ownDevices.has(device) || meetingGated(device)
+    const muted = remotePlaybackMuted({ soundHere: monitorHere, leftCall, ownDevice: ownDevices.has(device), gated: meetingGated(device) })
     const owner = deviceOwner.get(device)
     const level = owner !== undefined ? volumeLevel(owner) : 1
     remoteVolume.apply(key, audio.el, audio.track, level, muted)
   }
   feedRecorder()
 
-  const micElsewhere = mine?.mic !== undefined && mine.mic !== myDeviceId
+  // Both on the other device: one sentence for the two of them, in place
+  // of the microphone line saying half of it again - see `.otherDevice` in
+  // style.css, and `[data-other-device]` for the line it stands in for. One
+  // control moves them, and it moves both; the split is behind More.
+  const line = otherDeviceLine({ twoDevices: (mine?.devices.length ?? 0) > 1, micHolder: mine?.mic, soundHere: monitorHere, me: myDeviceId })
   {
-    const twoDevices = (mine?.devices.length ?? 0) > 1
-    // Both on the other device: one sentence for the two of them, in place
-    // of the microphone line saying half of it again - see `.otherDevice`
-    // in style.css, and `[data-other-device]` for the line it stands in for.
-    const both = twoDevices && !monitorHere && micElsewhere
     const monEl = $('monitorIndicator')
-    monEl.hidden = !twoDevices
-    monEl.textContent = !twoDevices ? ''
-      : monitorHere ? 'Sound plays on this device.'
-      : both ? 'Mic and sound are on your other device.'
-      : 'Sound plays on your other device.'
-    ;($('listenHere') as HTMLButtonElement).hidden = !twoDevices || monitorHere
-    $('deviceControls').toggleAttribute('data-other-device', both)
+    monEl.hidden = !line.text
+    monEl.textContent = line.text
+    ;($('listenHere') as HTMLButtonElement).hidden = !line.soundOnly
+    ;($('micOnlyHere') as HTMLButtonElement).hidden = !line.micOnly
+    $('deviceControls').toggleAttribute('data-other-device', line.bothElsewhere)
   }
   const micEl = $('micIndicator')
   if (mine?.mic) {
@@ -9635,7 +9827,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     micEl.textContent = micTrack ? 'Mic: on, not yet claimed' : 'Microphone off — turn it on to speak.'
     micEl.classList.remove('mine')
   }
-  ;($('claimMic') as HTMLButtonElement).hidden = !micElsewhere
+  ;($('claimMic') as HTMLButtonElement).hidden = !line.useBoth
 
   peerAssist.render()
 
@@ -15662,7 +15854,7 @@ function previewVolumeLevel(view: ParticipantView, level: number): void {
   for (const device of view.devices) {
     for (const [key, audio] of remoteAudios) {
       if (!key.startsWith(`${device}|`)) continue
-      const muted = !cachedMonitorHere || leftCall || cachedOwnDevices.has(device) || meetingGated(device)
+      const muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
       remoteVolume.apply(key, audio.el, audio.track, level, muted)
     }
   }
@@ -16192,6 +16384,10 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
     const existing = remoteAudios.get(key)
     const el = existing?.el ?? document.createElement('audio')
     if (!existing) {
+      // The rule applies from the first sample, not from the next render:
+      // a voice arriving on the device that does not hold the sound, or from
+      // this person's own other device, must not play in between.
+      el.muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
       el.autoplay = true
       el.dataset.track = track.id
       remoteAudios.set(key, { el, track, last: -1 })
@@ -17135,6 +17331,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // room id this session was built for, which a docked call may
           // not share with the screen.
           resume: loadOwnCredentialFor(credentialStore, sessionRoomId, nowSeconds()),
+          ...testSessionTiming(),
           sealKeys: loadOwnSealKeysFor(credentialStore, sessionRoomId),
           onCredential: (minted, sealSk) => {
             try { storeOwnCredentialFor(credentialStore, sessionRoomId, minted, sealSk) } catch { /* storage may be unavailable */ }
@@ -21920,15 +22117,12 @@ $('callDockLeave').addEventListener('click', () => { void endDockedCall() })
 $('leaveCall').addEventListener('click', () => {
   leaveCall().catch((err) => setStatus(describeError(err)))
 })
-$('listenHere').addEventListener('click', () => {
-  try { monitorClaimedAt = mediaSession()?.nextRoleClaim('monitor') ?? nowSeconds() }
-  catch (error) { setStatus(describeError(error)); return }
-  besideAnotherDevice = false
-  publishActiveTracks()
-  updateUi()
+$('listenHere').addEventListener('click', playSoundOnlyHere)
+$('micOnlyHere').addEventListener('click', () => {
+  useMicOnlyHere().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
 })
 $('claimMic').addEventListener('click', () => {
-  toggleMic().catch((err) => setStatus(describeError(err)))
+  useMicAndSoundHere().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
 })
 
 // The way back into the room this tab just left. A fragment-only change is
