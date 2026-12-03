@@ -33,12 +33,16 @@ export interface CallFirstInput {
   /** What the call pane is showing: `live` when there is a picture to show,
    *  `controls` for a voice call, `resting` for no call. See `CallPane`. */
   pane: string | undefined
+  /** The room's own board is open: it has the room, and the call is a strip
+   *  under it rather than a stage beside the conversation. */
+  board?: boolean
 }
 
 /** Whether the room is laid out call first. */
 export function callFirst(input: CallFirstInput): boolean {
   return input.onCall
     && !input.docked
+    && !input.board
     && input.pane === 'live'
     && input.width >= CALL_FIRST_MIN_WIDTH
     && input.height >= CALL_FIRST_MIN_HEIGHT

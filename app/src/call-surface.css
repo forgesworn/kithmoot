@@ -102,3 +102,28 @@ html[data-call-docked] #callDockRecordingNotice { font-size: .85rem; color: var(
   html[data-call-docked] #callDock .callDockActions button { min-height: 44px; margin: 0; padding-inline: .45rem; font-size: .8rem; }
   html[data-call-docked] #chatViewport { min-height: 3rem; }
 }
+
+/* The room's own board, open during a call in a wide window (set by
+   call-focus.ts): the board has the room and the call is a bounded strip
+   under it, the pictures over the call's controls. Nothing of the call is
+   drawn over the board or takes its clicks. The tiles stay mounted, since
+   they own the remote audio; Hide gallery folds the pictures away. Three
+   ids, so the installed window's own `#callSurface #callStage` rules in
+   desktop.css cannot outrank it whichever file loads last. */
+html[data-call-board] #workspaceContent > #callSurface:not([hidden]) {
+  position: static; order: 1; flex: 0 0 auto; display: flex; flex-direction: column;
+  min-height: 0; margin: 0; padding-top: .35rem; border-top: 1px solid var(--border); background: var(--bg);
+}
+html[data-call-board] #workspaceContent > #callSurface > #callStage {
+  display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; max-height: none; margin: 0; overflow: hidden;
+}
+html[data-call-board] #workspaceContent > #callSurface > #callStage > #whoIsHere:not([hidden]) {
+  order: 0; display: flex; flex-direction: column; flex: 0 0 auto; height: clamp(96px, 15dvh, 170px); min-height: 0; margin: 0; overflow: hidden;
+}
+html[data-call-board] #workspaceContent > #callSurface #whoIsHere > #room[data-layout] { flex: 1 1 0; min-height: 0; height: auto; }
+html[data-call-board] #workspaceContent > #callSurface > #callStage > #callBay { order: 1; position: static; margin: 0; padding: .35rem .75rem; }
+/* The strip is always a gallery (call-stage.ts), so it has no layout picker;
+   and while there are pictures their speaking rings say who is talking, so
+   the audio chips give their row to the board. A voice call keeps them. */
+html[data-call-board] #workspaceContent > #callSurface #callView { display: none !important; }
+html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > #callAudioActivity { display: none; }
