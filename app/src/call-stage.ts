@@ -170,7 +170,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // This device's own share never takes the stage by itself: the sharer
     // is looking at what they share, and a stage-sized copy of their own
     // window, captured, is a picture of itself inside itself.
-    const docked = document.documentElement.hasAttribute('data-call-docked')
+    // A docked call, or one under the room's own board, is a bounded strip:
+    // everyone in a gallery, and nobody's share taking the strip over.
+    const docked = document.documentElement.hasAttribute('data-call-docked') || document.documentElement.hasAttribute('data-call-board')
     if (docked !== dockedView) {
       if (docked) {beforeDock = view; view = 'gallery'}
       else {view = beforeDock ?? prefs.view; beforeDock = undefined}
@@ -199,7 +201,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const mode = effectiveMode({ view, people: shown.map(person => person.id), self: self?.id, shares, compact: docked })
     let gallery: { people: string[]; shares: string[] } | undefined
     if (mode === 'gallery') {
-      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], document.documentElement.hasAttribute('data-call-docked') && pages.count ? pages.size : galleryPageSize(width, height))
+      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], docked && pages.count ? pages.size : galleryPageSize(width, height))
       gallery = { people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)), shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)) }
     }
     const out = layoutCall({
@@ -216,7 +218,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       self: self?.id,
       shares,
       gallery,
-      compact: document.documentElement.hasAttribute('data-call-docked'),
+      compact: docked,
       featured: visiblePin ?? active.current,
       selfCorner: prefs.corner,
       stripFirst: lead.first,

@@ -173,17 +173,24 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
 
   function evaluate(): void {
     const docked = root.hasAttribute('data-call-docked')
+    const board = room.hasAttribute('data-board-open')
     const wantBar = onCall && !docked
     if (wantBar !== barOn) {
       barOn = wantBar
       if (barOn) enterBar()
       else leaveBar()
     }
+    // The room's board open during a call on a wide screen: the board has the
+    // room and the call is a strip under it (call-surface.css), so no picture
+    // is ever drawn over the board or takes its clicks. A phone shows the
+    // board in its chat view and keeps its own call view.
+    root.toggleAttribute('data-call-board', barOn && board && !compact.matches)
     const next = callFirst({
       width: window.innerWidth,
       height: window.innerHeight,
       onCall,
       docked,
+      board,
       pane: root.dataset.callPane,
     })
     if (remembered === undefined) chatOpen = chatPanelOpen(undefined, window.innerWidth)
@@ -617,6 +624,8 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
   // --- What makes it look again ---------------------------------------------
 
   new MutationObserver(evaluate).observe(root, { attributes: true, attributeFilter: ['data-call-docked', 'data-call-pane'] })
+  // The room's board opening or closing hands the room to it or back.
+  new MutationObserver(evaluate).observe(room, { attributes: true, attributeFilter: ['data-board-open'] })
   // The phone's stage and conversation swap, however it was asked for.
   new MutationObserver(() => { if (barOn) renderChat() }).observe(room, { attributes: true, attributeFilter: ['data-mobile-view'] })
   window.addEventListener('resize', evaluate)

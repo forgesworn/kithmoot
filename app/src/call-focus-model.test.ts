@@ -22,6 +22,11 @@ describe('callFirst', () => {
     expect(callFirst({ ...onALaptop, docked: true })).toBe(false)
   })
 
+  test('not while the room board is open: the board has the room and the call is a strip', () => {
+    expect(callFirst({ ...onALaptop, board: true })).toBe(false)
+    expect(callFirst({ ...onALaptop, board: false })).toBe(true)
+  })
+
   test('a voice call keeps its strip, and no call keeps the resting pane', () => {
     expect(callFirst({ ...onALaptop, pane: 'controls' })).toBe(false)
     expect(callFirst({ ...onALaptop, pane: 'resting' })).toBe(false)
