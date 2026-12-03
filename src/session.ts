@@ -635,6 +635,21 @@ export const HEARTBEAT_INTERVAL_MS = 20_000
 /** How often lapsed entries are swept. */
 export const SWEEP_INTERVAL_MS = 5_000
 
+/**
+ * How recently another endpoint must have been heard from for its say-so
+ * about a call to count, in seconds: one heartbeat and ten seconds over.
+ *
+ * Presence lives for `PRESENCE_TTL_SECONDS`, and a device that vanishes
+ * without a farewell (a crashed page, a phone that lost its signal) goes on
+ * saying it is on its call for that long. Pressing Call in that window used
+ * to join the dead call: the device sent an `answer` bell rather than a
+ * `start`, the call's `since` was already old, and nobody rang. A call
+ * nobody has been heard on for this long is not offered, not joined and not
+ * counted when deciding which bell to ring. A device whose media connection
+ * to this one is up is heard by that fact, as it is for presence.
+ */
+export const CALL_HEARD_SECONDS = 30
+
 /** How long `leave()` waits for its farewell to be acknowledged. */
 export const FAREWELL_BOUND_MS = 3_000
 
@@ -716,6 +731,8 @@ export interface SessionTiming {
   /** How long the credential a primary device mints for itself lasts, and
    *  therefore how often it is renewed. Defaults to twelve hours. */
   credentialTtlSeconds?: number
+  /** See `CALL_HEARD_SECONDS`. */
+  callHeardSeconds?: number
 }
 
 /**
@@ -860,6 +877,17 @@ export class RoomSession {
    * answered here.
    */
   readonly #seenAt = new Map<string, number>()
+  /**
+   * When each endpoint last said something new, on our clock, for deciding
+   * whether a call it says it is on is still going - see
+   * `CALL_HEARD_SECONDS`. Unlike `#seenAt`, a first sighting counts from
+   * when the entry was stamped, not when it arrived: a relay replays the
+   * last heartbeat of a device that died without a farewell to every new
+   * subscriber, and that heartbeat is not news. A device whose clock runs
+   * behind ours is judged a little early until its next heartbeat, which
+   * is counted on our clock.
+   */
+  readonly #heardAt = new Map<string, number>()
   /** Devices that said goodbye, and when. An entry stamped at or before a
    *  device's farewell is one a slower relay delivered late, and is not a
    *  return; one stamped after it is a genuine rejoin, and is an arrival
@@ -1938,6 +1966,7 @@ export class RoomSession {
         if (entry.participant !== p) continue
         this.#entries.delete(device)
         this.#seenAt.delete(device)
+        this.#heardAt.delete(device)
         changed = true
       }
     }
@@ -2444,6 +2473,7 @@ export class RoomSession {
       if (!this.#removed.has(entry.participant)) continue
       this.#entries.delete(device)
       this.#seenAt.delete(device)
+      this.#heardAt.delete(device)
     }
     if (this.#unsub) {
       this.#unsub()
@@ -3252,6 +3282,7 @@ export class RoomSession {
       if (!lapsed && !credentialExpired && !accessExpired) continue
       this.#entries.delete(key)
       this.#seenAt.delete(key)
+      this.#heardAt.delete(key)
       // Forgetting a departed device is what lets a genuine rejoin be
       // answered again later without reopening the announce loop: they are
       // gone, so the next thing we hear from them really is an arrival.
@@ -3265,6 +3296,7 @@ export class RoomSession {
         if (evaluateAgentAccess(this.#opts.policy, entry, (p) => this.#isMember(p), this.#now()).admitted) continue
         this.#entries.delete(key)
         this.#seenAt.delete(key)
+        this.#heardAt.delete(key)
         changed = true
       }
     }
@@ -3395,11 +3427,36 @@ export class RoomSession {
   /** Whether any other present endpoint - another device, or another page
    *  session of this one - says it is on `id`. */
   #othersOnCall(id: string): boolean {
+    const now = this.#now()
     for (const [key, entry] of this.#entries) {
       if (key === this.#selfKey() || entry.left) continue
-      if (entry.call?.id === id) return true
+      if (entry.call?.id === id && this.#heardRecently(key, entry, now)) return true
     }
     return false
+  }
+
+  /** Whether what another endpoint says about a call is current: it has
+   *  been heard from within `CALL_HEARD_SECONDS`, or its media connection
+   *  to this device is up. See `CALL_HEARD_SECONDS`. */
+  #heardRecently(key: string, entry: RosterEntry, now: number): boolean {
+    if (key === this.#selfKey()) return true
+    const window = this.#opts.timing?.callHeardSeconds ?? CALL_HEARD_SECONDS
+    if ((this.#heardAt.get(key) ?? entry.updatedAt) >= now - window) return true
+    return this.#isCurrentSession(entry) && this.#mesh?.routes.get(entry.device)?.connected === true
+  }
+
+  /** The calls some present endpoint is still heard on, this device's own
+   *  included. */
+  #heardCalls(): Set<string> {
+    const now = this.#now()
+    const ids = new Set<string>()
+    if (this.#self?.call && !this.#left) ids.add(this.#self.call.id)
+    for (const [key, entry] of this.#entries) {
+      // This page session's own echo may be older than `#self`, above.
+      if (key === this.#selfKey() || entry.left || !entry.call) continue
+      if (this.#heardRecently(key, entry, now)) ids.add(entry.call.id)
+    }
+    return ids
   }
 
   /** Whether a call another endpoint carries began recently enough that a
@@ -3407,8 +3464,9 @@ export class RoomSession {
    *  `CALL_BELL_TTL_SECONDS`, and no ring outlasts that. */
   #callMayBeRinging(id: string): boolean {
     let began: number | undefined
+    const now = this.#now()
     for (const [key, entry] of this.#entries) {
-      if (key === this.#selfKey() || entry.left || entry.call?.id !== id) continue
+      if (key === this.#selfKey() || entry.left || entry.call?.id !== id || !this.#heardRecently(key, entry, now)) continue
       began = Math.min(began ?? entry.call.since, entry.call.since)
     }
     return began !== undefined && this.#now() - began <= CALL_BELL_TTL_SECONDS
@@ -3542,11 +3600,19 @@ export class RoomSession {
    * deterministic tiebreak. Android's roster reader orders calls the same
    * way, key for key, so two clients looking at one room's presence always
    * agree on which call is "the" current one.
+   *
+   * Only calls some endpoint has been heard on within `CALL_HEARD_SECONDS`
+   * (or this device is on) are listed. A call whose every device died
+   * without a farewell would otherwise sort first for as long as presence
+   * lasts, by its old `since`, and draw everybody who pressed Call into it.
    */
   calls(): CallView[] {
     const byId = new Map<string, CallView>()
+    // A call nobody has been heard on lately is one whose devices died
+    // without saying so: not offered, so Call starts a fresh one that rings.
+    const heard = this.#heardCalls()
     for (const view of this.participants()) {
-      if (!view.call) continue
+      if (!view.call || !heard.has(view.call.id)) continue
       let call = byId.get(view.call.id)
       if (!call) byId.set(view.call.id, call = { id: view.call.id, since: view.call.since, participants: [] })
       call.since = Math.min(call.since, view.call.since)
@@ -3834,6 +3900,7 @@ export class RoomSession {
       if (!existing) return
       this.#entries.delete(key)
       this.#seenAt.delete(key)
+      this.#heardAt.delete(key)
       this.#notify()
       return
     }
@@ -3869,7 +3936,13 @@ export class RoomSession {
       }
     }
     this.#seen.add(entry.participant)
-    if (key !== this.#selfKey()) this.#seenAt.set(key, this.#now())
+    if (key !== this.#selfKey()) {
+      const now = this.#now()
+      this.#seenAt.set(key, now)
+      // Only a newer restatement is news: the same event again, from a
+      // second relay or a replay on reconnect, says nothing new.
+      if (!existing || entry.updatedAt > existing.updatedAt) this.#heardAt.set(key, existing ? now : Math.min(now, entry.updatedAt))
+    }
 
     // A device we had not seen before has arrived, so tell it we are here.
     // Never for our own entry echoing back, never for a device we already
@@ -4262,6 +4335,7 @@ export class RoomSession {
     this.#entries.clear()
     this.#roomProfiles.clear()
     this.#seenAt.clear()
+    this.#heardAt.clear()
     const retention = this.#retentionWork?.catch(() => {}).then(() => {
       this.#discardPendingCredential()
     }) ?? Promise.resolve().then(() => { this.#discardPendingCredential() })

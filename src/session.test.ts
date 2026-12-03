@@ -300,6 +300,63 @@ describe('RoomSession', () => {
     expect(bells()).toHaveLength(started + 1)
   })
 
+  it('never offers or joins a call nobody has been heard on lately: pressing Call starts a fresh one that rings', async () => {
+    const relay = new SimRelay()
+    let clock = NOW
+    // No timers: a device is heard only when the test makes it say something.
+    const quiet = { heartbeatIntervalMs: 1_000_000_000, sweepIntervalMs: 1_000_000_000 }
+    const make = () => new RoomSession({
+      transport: new SimTransport(relay),
+      secret: secret(),
+      identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(),
+      now: () => clock,
+      announceJitterMs: 0,
+      timing: quiet,
+    })
+    const bob = make()
+    const ada = make()
+    const cy = make()
+    for (const s of [bob, ada, cy]) await s.join([], {})
+    await settle()
+    const { roomId, roomKey } = deriveRoom(secret())
+    const bells = () => relay.published.filter((e) => e.kind === KINDS.CALL_BELL)
+      .map((e) => decodeCallBellEvent(e, { roomId, key: roomKey, now: clock }))
+
+    const dead = 'a'.repeat(32)
+    await bob.setCall({ id: dead, since: clock })
+    await settle()
+    expect(ada.calls().map((c) => c.id)).toEqual([dead])
+
+    // Restated 25 seconds in, so still heard at 50.
+    clock += 25
+    await bob.advertise([], {})
+    await settle()
+    clock += 25
+    expect(cy.calls().map((c) => c.id)).toEqual([dead])
+
+    // Then Bob's page dies without a farewell. His entry lives on for the
+    // presence window, call and all, but past 30 seconds nobody offers it.
+    clock += 31
+    expect(ada.participants().find((v) => v.participant === bob.participant)?.call?.id).toBe(dead)
+    expect(ada.calls()).toEqual([])
+    expect(cy.calls()).toEqual([])
+
+    // Ada presses Call: a fresh call, rung as a start, which Cy sees as the
+    // room's one call.
+    const fresh = 'b'.repeat(32)
+    await ada.setCall({ id: fresh, since: clock })
+    await settle()
+    expect(bells().at(-1)).toMatchObject({ state: 'start', call: { id: fresh } })
+    expect(cy.calls()).toEqual([{ id: fresh, since: clock, participants: [ada.participant] }])
+
+    // Joining the dead call's id by hand rings a start too: nobody on it
+    // could be ringing.
+    await cy.setCall({ id: dead, since: clock })
+    await settle()
+    expect(bells().at(-1)).toMatchObject({ state: 'start', call: { id: dead } })
+  })
+
   it('breaks a tie between equal-size, equal-since calls on id, regardless of insertion order', async () => {
     const makeIn = (relay: SimRelay) => new RoomSession({
       transport: new SimTransport(relay),
