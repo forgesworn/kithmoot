@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
-  ActiveSpeaker, CORNER_KEY, HIDE_SELF_KEY, MIN_TILE_WIDTH, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, VIEW_KEY,
-  STRIP_FRACTION, StripOrder, bestGrid, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
+  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
+  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
   type Rect,
 } from './call-layout.js'
 
@@ -106,8 +106,8 @@ describe('layoutCall', () => {
     }
   })
 
-  test('portrait tiles fit their gallery and strip slots without moving anybody else', () => {
-    for (const view of ['gallery', 'speaker', 'share'] as const) {
+  test('portrait tiles fit their strip slots without moving anybody else', () => {
+    for (const view of ['speaker', 'share'] as const) {
       const input = { ...room, view, people: ['me', 'phone', 'friend'], self: 'me', featured: 'friend', shares: [{ id: 'screen' }] }
       const before = layoutCall(input)
       const after = layoutCall({ ...input, portraitCameras: new Map([['phone', 3 / 4]]) })
@@ -422,6 +422,202 @@ describe('prefs', () => {
     const throwing = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
     expect(loadPrefs(throwing).view).toBe('gallery')
     expect(() => savePref(throwing, VIEW_KEY, 'speaker')).not.toThrow()
+  })
+})
+
+describe('GalleryShape', () => {
+  const quiet = { reflow: false, joined: false }
+  const reflow = { reflow: true, joined: false }
+  const up = (upright: number, wide = 0) => ({ upright, wide })
+  /** A shape that has settled on `shape` and is well past its settle window. */
+  const settled = (shape: 'wide' | 'upright', hold = SHAPE_HOLD_MS) => {
+    const gallery = new GalleryShape(hold)
+    gallery.update(shape === 'upright' ? up(4) : up(0, 4), 0, reflow)
+    expect(gallery.current).toBe(shape)
+    return gallery
+  }
+  const later = SHAPE_SETTLE_MS + 1000
+
+  test('starts wide with no votes', () => {
+    const gallery = new GalleryShape()
+    expect(gallery.current).toBe('wide')
+    expect(gallery.update(up(0), 0, quiet)).toEqual({ shape: 'wide' })
+  })
+
+  test('the first votes of a call take effect at once', () => {
+    expect(new GalleryShape().update(up(3, 1), 5, quiet)).toEqual({ shape: 'upright' })
+  })
+
+  test('a tie keeps the shape', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(2, 2), later, quiet).shape).toBe('upright')
+    const wide = settled('wide')
+    expect(wide.update(up(2, 2), later, quiet).shape).toBe('wide')
+  })
+
+  test('a tie inside a settle window means wide', () => {
+    const gallery = new GalleryShape()
+    gallery.update(up(3, 0), 0, quiet)
+    expect(gallery.current).toBe('upright')
+    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('wide')
+    // A join opens the window again, even long after the first.
+    const joined = settled('upright')
+    expect(joined.update(up(2, 2), later, { reflow: true, joined: true }).shape).toBe('wide')
+  })
+
+  test('no cameras keeps the shape', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(0), later, quiet).shape).toBe('upright')
+    expect(gallery.update(up(0), later + SHAPE_HOLD_MS * 3, quiet)).toEqual({ shape: 'upright' })
+  })
+
+  test('a new majority waits SHAPE_HOLD_MS and reports recheckIn', () => {
+    const gallery = settled('upright')
+    const first = gallery.update(up(1, 3), later, quiet)
+    expect(first).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS })
+    expect(gallery.update(up(1, 3), later + 3000, quiet)).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS - 3000 })
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS - 1, quiet).shape).toBe('upright')
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)).toEqual({ shape: 'wide' })
+  })
+
+  test('a blip shorter than the hold changes nothing', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
+    expect(gallery.update(up(2, 2), later + 2000, quiet)).toEqual({ shape: 'wide' })
+    // And the clock starts again for the next one, not from the first.
+    expect(gallery.update(up(3, 1), later + 5000, quiet).recheckIn).toBe(SHAPE_HOLD_MS)
+    expect(gallery.update(up(3, 1), later + 5000 + SHAPE_HOLD_MS - 1, quiet).shape).toBe('wide')
+  })
+
+  test('a reflow applies a waiting change at once', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
+    expect(gallery.update(up(3, 1), later + 100, reflow)).toEqual({ shape: 'upright' })
+  })
+
+  test('a join opens a settle window', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, { reflow: true, joined: true }).shape).toBe('upright')
+    // A change inside the window is at once, with no reflow of its own.
+    expect(gallery.update(up(0, 4), later + 2000, quiet).shape).toBe('wide')
+    // Past it, the hold applies again.
+    expect(gallery.update(up(4, 0), later + 2000 + SHAPE_SETTLE_MS + 1, quiet).pending).toBe('upright')
+  })
+
+  test('undoing the change\'s cause does not flip back', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(1, 3), later, quiet).pending).toBe('wide')
+    gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)
+    expect(gallery.current).toBe('wide')
+    // The camera that turned it comes back: a tie, which is not a majority.
+    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS + 1000, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS * 4, quiet)).toEqual({ shape: 'wide' })
+  })
+})
+
+describe('cameraVote', () => {
+  test('one decoded camera votes by its shape; anything else abstains', () => {
+    expect(cameraVote([])).toBeUndefined()
+    expect(cameraVote([9 / 16])).toBe('upright')
+    expect(cameraVote([4 / 3])).toBe('wide')
+    expect(cameraVote([1])).toBe('wide')
+    expect(cameraVote([9 / 16, 9 / 16])).toBeUndefined()
+    expect(cameraVote([4 / 3, 9 / 16, 4 / 3])).toBeUndefined()
+  })
+})
+
+describe('pictureRect', () => {
+  const inside = (box: Rect, cell: Rect) => box.x >= cell.x && box.y >= cell.y && box.x + box.width <= cell.x + cell.width && box.y + box.height <= cell.y + cell.height
+  const upright = { x: 40, y: 30, width: 202, height: 269 }
+  const wide = { x: 40, y: 30, width: 309, height: 173 }
+
+  test('a camera of the slot\'s kind fills the tile', () => {
+    expect(pictureRect(upright, 9 / 16)).toEqual(upright)
+    expect(pictureRect(wide, 4 / 3)).toEqual(wide)
+    expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
+  })
+
+  test('an upright camera in a wide slot is a 3:4 box at full height, centred', () => {
+    const box = pictureRect(wide, 9 / 16)
+    expect(box.height).toBe(wide.height)
+    expect(Math.abs(box.width / box.height - 3 / 4)).toBeLessThan(0.01)
+    expect(Math.abs(box.x + box.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1)
+    expect(box.y).toBe(wide.y)
+  })
+
+  test('a wide camera in an upright slot is a full-width square, centred', () => {
+    const box = pictureRect(upright, 4 / 3)
+    expect(box.width).toBe(upright.width)
+    expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.y + box.height / 2 - (upright.y + upright.height / 2))).toBeLessThanOrEqual(1)
+    expect(box.x).toBe(upright.x)
+  })
+
+  test('an unknown aspect fills the tile', () => {
+    expect(pictureRect(wide)).toEqual(wide)
+    expect(pictureRect(upright, undefined)).toEqual(upright)
+  })
+
+  test('whatever the camera, the picture is in the tile, touches it, and keeps three quarters', () => {
+    for (const cell of [wide, upright]) {
+      for (let aspect = 0.4; aspect <= 2.5001; aspect += 0.05) {
+        const box = pictureRect(cell, aspect)
+        expect(inside(box, cell), `${aspect} in ${cell.width}x${cell.height}`).toBe(true)
+        expect(Math.min(cell.width - box.width, cell.height - box.height), `${aspect} touches an axis`).toBeLessThanOrEqual(1)
+        // What the camera keeps of the axis it is cropped on, once cover-fitted to the box.
+        const boxAspect = box.width / box.height
+        const keeps = aspect < boxAspect ? aspect / boxAspect : boxAspect / aspect
+        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - MAX_PICTURE_CROP - 0.02)
+      }
+    }
+  })
+})
+
+describe('splitAxis', () => {
+  const tile = (width: number, height: number) => ({ x: 0, y: 0, width, height })
+  test('cameras divide an upright tile in the way that keeps each closer to its own shape', () => {
+    expect(splitAxis(tile(240, 320), [9 / 16, 9 / 16])).toBe('columns')
+    expect(splitAxis(tile(240, 320), [4 / 3, 4 / 3])).toBe('rows')
+  })
+  test('in a tile wider than tall, two or three cameras of either kind line up', () => {
+    for (const t of [tile(309, 173), tile(400, 300), tile(300, 200)]) {
+      for (const aspect of [9 / 16, 4 / 3]) for (const n of [2, 3]) expect(splitAxis(t, Array(n).fill(aspect)), `${n} of ${aspect} in ${t.width}x${t.height}`).toBe('columns')
+    }
+  })
+  test('with nothing decoded, a tall tile stacks and a wide one lines up', () => {
+    expect(splitAxis(tile(240, 320), [])).toBe('rows')
+    expect(splitAxis(tile(320, 240), [])).toBe('columns')
+  })
+})
+
+describe('gallery tiles follow the gallery, not the camera', () => {
+  const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
+  for (const shape of ['wide', 'upright'] as const) {
+    test(`every person has the identical ${shape} box, whatever the cameras are`, () => {
+      for (const [width, height] of rooms) {
+        for (const n of [3, 4, 5, 8, 9]) {
+          const base = { width, height, view: 'gallery' as const, people: ids(n), self: 'p0', shares: [], galleryShape: shape, compact: width === 880 }
+          const out = layoutCall(base)
+          const rects = [...out.people.values()]
+          expect(rects, `${n} in ${width}x${height}`).toHaveLength(n)
+          expect(same(rects)).toBe(true)
+          expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
+          const portrait = layoutCall({ ...base, portraitCameras: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
+          expect(portrait.people).toEqual(out.people)
+        }
+      }
+    })
+  }
+  test('with no shape given the gallery is wide', () => {
+    const a = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [] })
+    const b = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [], galleryShape: 'wide' })
+    expect(a).toEqual(b)
+  })
+  test('a crowded upright gallery keeps its floor and scrolls', () => {
+    const out = layoutCall({ width: 300, height: 300, view: 'gallery', people: ids(20), self: 'p0', shares: [], galleryShape: 'upright' })
+    for (const rect of out.people.values()) expect(rect.width).toBeGreaterThanOrEqual(MIN_UPRIGHT_TILE_WIDTH)
+    expect(out.contentHeight).toBeGreaterThan(300)
+    expect(UPRIGHT_TILE_ASPECT).toBe(3 / 4)
   })
 })
 

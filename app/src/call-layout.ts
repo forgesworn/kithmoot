@@ -10,10 +10,12 @@
 //
 // Three promises it keeps, and the tests hold it to:
 //
-//  - Gallery slots stay equal. Upright cameras fit a portrait tile inside
-//    their slot, without changing anybody else's position.
-//  - Camera orientation can change its owner's tile. A share decoding late
-//    cannot move the surrounding slots.
+//  - Gallery tiles are one box per gallery, in one of two shapes chosen by
+//    the gallery's cameras. A camera turning on, off or round changes only
+//    the picture inside its own tile. A change of majority moves every tile
+//    once, after a hold or inside a reflow that is happening anyway.
+//  - In Speaker and Share, camera orientation can change its owner's strip
+//    or stage tile. A share decoding late cannot move the surrounding slots.
 //  - The screen share, when there is one, gets the stage; people keep a
 //    strip beside it at one size.
 
@@ -32,6 +34,22 @@ export const TILE_GAP = 10
 /** Below this a face stops being readable, so the gallery scrolls rather
  *  than shrinking further. */
 export const MIN_TILE_WIDTH = 160
+/** The upright gallery shape: what a phone held upright sends (9:16), drawn
+ *  in a slot cropped by at most a quarter. A 9:16 picture loses exactly a
+ *  quarter of its height in a 3:4 slot, and a 4:3 one a quarter of its
+ *  height in a 16:9 slot, so each house camera fills its own kind of slot. */
+export const UPRIGHT_TILE_ASPECT = 3 / 4
+/** The upright gallery's floor. At 88 by 117 an upright face drawn
+ *  cover-cropped is still taller than one in a 160 by 90 wide tile, and a
+ *  short name still fits under it. */
+export const MIN_UPRIGHT_TILE_WIDTH = 88
+/** The most of one axis a picture gives up to fill its slot. */
+export const MAX_PICTURE_CROP = 0.25
+/** How long a new majority of cameras must last before every tile moves. */
+export const SHAPE_HOLD_MS = 8000
+/** After the first camera of a call decodes, and after anyone joins, the
+ *  grid is moving anyway: changes of shape take effect at once for this long. */
+export const SHAPE_SETTLE_MS = 3000
 /** A strip tile beside a stage: never smaller than the gallery's floor. */
 export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
@@ -43,6 +61,7 @@ export const STRIP_FRACTION = 0.21
  *  enough that a cough across the room does not swap the whole screen. */
 export const SPEAKER_HOLD_MS = 1500
 
+export type SlotShape = 'wide' | 'upright'
 export type CallView = 'gallery' | 'speaker' | 'share'
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 export const CORNERS: readonly Corner[] = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
@@ -156,6 +175,9 @@ export interface LayoutInput {
   /** A manual gallery page. Full membership still determines the mode;
    *  two tiles on a page of a larger call are not a one-to-one call. */
   gallery?: { people: readonly string[]; shares: readonly string[] }
+  /** The shape of every gallery tile, chosen by `GalleryShape`. Wide when
+   *  absent. Only the gallery reads it. */
+  galleryShape?: SlotShape
   /** A compact persistent gallery retains its page while fitting smaller tiles. */
   compact?: boolean
   /** Who the big picture is in Speaker view: a pin, else the voice. */
@@ -188,6 +210,70 @@ export interface LayoutResult {
   /** How wide the content is: wider than the room when a strip under the
    *  stage has more faces than fit across it. */
   contentWidth: number
+}
+
+/** The aspect of a gallery tile in each shape. */
+export function slotAspect(shape: SlotShape): number {
+  return shape === 'upright' ? UPRIGHT_TILE_ASPECT : TILE_ASPECT
+}
+
+/** The narrowest a gallery tile gets in each shape before the room scrolls. */
+export function slotFloor(shape: SlotShape): number {
+  return shape === 'upright' ? MIN_UPRIGHT_TILE_WIDTH : MIN_TILE_WIDTH
+}
+
+/**
+ * One person's vote on the gallery's shape, from the decoded shape of their
+ * cameras. Somebody with no decoded camera, or with two or more cameras,
+ * abstains: their tile is split between cameras of mixed shapes.
+ */
+export function cameraVote(aspects: readonly number[]): SlotShape | undefined {
+  if (aspects.length !== 1) return undefined
+  const [aspect] = aspects
+  if (!Number.isFinite(aspect) || aspect <= 0) return undefined
+  return aspect < 1 ? 'upright' : 'wide'
+}
+
+/**
+ * Where a camera's picture sits inside its tile. It fills the tile when its
+ * shape is within `MAX_PICTURE_CROP` of the tile's; otherwise it fills one
+ * axis and the other is cropped by at most that much, centred, with the
+ * tile's own background as a mat. An unknown aspect fills the tile.
+ */
+export function pictureRect(cell: Rect, cameraAspect?: number): Rect {
+  if (cameraAspect === undefined || !Number.isFinite(cameraAspect) || cameraAspect <= 0 || cell.width <= 0 || cell.height <= 0) return cell
+  const slot = cell.width / cell.height
+  const keep = 1 - MAX_PICTURE_CROP
+  const aspect = cameraAspect < slot ? Math.min(slot, cameraAspect / keep) : Math.max(slot, cameraAspect * keep)
+  // Within a pixel or so of the tile's own shape is the tile: a whole-pixel
+  // tile is never exactly 16:9 or 3:4, and a sliver of mat would say otherwise.
+  if (Math.abs(Math.log(aspect / slot)) < 0.015) return cell
+  const fullHeight = aspect < slot
+  const width = fullHeight ? Math.min(cell.width, Math.round(cell.height * aspect)) : cell.width
+  const height = fullHeight ? cell.height : Math.min(cell.height, Math.round(cell.width / aspect))
+  return {
+    x: cell.x + Math.floor((cell.width - width) / 2),
+    y: cell.y + Math.floor((cell.height - height) / 2),
+    width,
+    height,
+  }
+}
+
+/**
+ * Which way one person's cameras divide their tile: whichever gives equal
+ * cells whose shape is closer, by ratio, to the shape of the pictures. With
+ * nothing decoded to go on, a tall tile stacks and a wide one lines up.
+ */
+export function splitAxis(tile: Rect, cameraAspects: readonly number[]): 'columns' | 'rows' {
+  const fallback = tile.height > tile.width ? 'rows' : 'columns'
+  const known = cameraAspects.filter(aspect => Number.isFinite(aspect) && aspect > 0)
+  if (known.length === 0 || tile.width <= 0 || tile.height <= 0) return fallback
+  const mean = known.reduce((sum, aspect) => sum + Math.log(aspect), 0) / known.length
+  const shape = tile.width / tile.height
+  const columns = Math.abs(Math.log(shape / cameraAspects.length) - mean)
+  const rows = Math.abs(Math.log(shape * cameraAspects.length) - mean)
+  if (Math.abs(columns - rows) < 1e-9) return fallback
+  return columns < rows ? 'columns' : 'rows'
 }
 
 /** The effective view: Share needs a share, and a call of two is a
@@ -242,8 +328,9 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const peopleOnPage = input.gallery?.people ?? input.people
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
     const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
-    const rects = gridRects(area, items.length, { minWidth: input.compact ? 0 : MIN_TILE_WIDTH })
-    for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, item.share ? rects[i] : cameraRect(item.id, rects[i]))
+    const shape = input.galleryShape ?? 'wide'
+    const rects = gridRects(area, items.length, { aspect: slotAspect(shape), minWidth: input.compact ? 0 : slotFloor(shape) })
+    for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result
   }
@@ -412,6 +499,59 @@ export class ActiveSpeaker {
   }
 }
 
+
+/**
+ * The shape of every gallery tile.
+ *
+ * The cameras in the gallery vote (`cameraVote`), and the majority decides:
+ * `'upright'` when more are upright than wide, `'wide'` when more are wide.
+ * A tie keeps the shape, except while the grid is settling after a join or
+ * the first pictures of a call, when it means wide so the answer does not
+ * depend on the order pictures decode in.
+ *
+ * Moving every tile is the most disconcerting thing the gallery does, so a
+ * change waits for `SHAPE_HOLD_MS` of the new majority, unless the grid is
+ * reflowing anyway (a join, a leave, a resize, a view change) or inside a
+ * settle window. A change that is undone inside the hold never happens.
+ */
+export class GalleryShape {
+  #current: SlotShape = 'wide'
+  #settleUntil = -Infinity
+  #started = false
+  #pendingSince: number | undefined
+  readonly #holdMs: number
+  readonly #settleMs: number
+
+  constructor(holdMs = SHAPE_HOLD_MS, settleMs = SHAPE_SETTLE_MS) {
+    this.#holdMs = holdMs
+    this.#settleMs = settleMs
+  }
+
+  get current(): SlotShape { return this.#current }
+
+  update(votes: { upright: number; wide: number }, now: number, change: { reflow: boolean; joined: boolean }): { shape: SlotShape; pending?: SlotShape; recheckIn?: number } {
+    const voted = votes.upright + votes.wide > 0
+    if (voted && !this.#started) { this.#started = true; this.#settleUntil = now + this.#settleMs }
+    if (change.joined) this.#settleUntil = now + this.#settleMs
+    const settling = now < this.#settleUntil
+    const target: SlotShape = !voted ? this.#current
+      : votes.upright > votes.wide ? 'upright'
+      : votes.wide > votes.upright ? 'wide'
+      : settling ? 'wide' : this.#current
+    if (target === this.#current) { this.#pendingSince = undefined; return { shape: this.#current } }
+    if (change.reflow || settling) {
+      this.#current = target
+      this.#pendingSince = undefined
+      return { shape: target }
+    }
+    this.#pendingSince ??= now
+    const wait = this.#pendingSince + this.#holdMs - now
+    if (wait > 0) return { shape: this.#current, pending: target, recheckIn: wait }
+    this.#current = target
+    this.#pendingSince = undefined
+    return { shape: target }
+  }
+}
 
 /**
  * Who leads the strip. The pinned person first, then whoever has been

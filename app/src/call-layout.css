@@ -119,6 +119,11 @@
   box-shadow: none;
   transition: box-shadow 120ms ease-out, left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease;
 }
+/* A gallery picture moves with its tile: the same properties and timing, so
+   a picture never jumps inside a tile that is on its way. */
+#room[data-layout="gallery"] > .participant > .media > video[data-picture]:not(.screenPreview) {
+  transition: left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease;
+}
 /* The stage is moved with the room's scroll (call-stage.ts): an easing on
    it would make the speaker lag behind every scroll. */
 #room[data-layout]:is([data-layout="speaker"], [data-layout="share"]) > .participant[data-featured] { transition: box-shadow 120ms ease-out; }
@@ -129,6 +134,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #room[data-layout] > .participant { transition: none; }
+  #room[data-layout="gallery"] > .participant > .media > video[data-picture]:not(.screenPreview) { transition: none; }
 }
 
 /* Nobody's picture: their initials, in the middle of the same box a camera
@@ -140,14 +146,14 @@
   /* A little above the middle, clear of the name label on a small tile. */
   top: calc(50% - .6rem);
   transform: translate(-50%, -50%);
-  width: clamp(2rem, calc(var(--tile-h, 120px) * .4), 8rem);
+  width: clamp(2rem, calc(min(var(--tile-w, 160px), var(--tile-h, 90px)) * .45), 7.5rem);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: var(--tile-initials-bg);
   color: var(--tile-initials-fg);
-  font: 600 clamp(.9rem, calc(var(--tile-h, 120px) * .15), 2.8rem) / 1 system-ui, sans-serif;
+  font: 600 clamp(.9rem, calc(min(var(--tile-w, 160px), var(--tile-h, 90px)) * .17), 2.6rem) / 1 system-ui, sans-serif;
   letter-spacing: .02em;
   pointer-events: none;
 }
@@ -176,8 +182,9 @@
   background: transparent;
   margin: 0;
 }
-/* Upright cameras stay whole. call-stage.ts also fits their tile to the
-   decoded shape, so this does not leave bands inside a landscape box. */
+/* Upright cameras stay whole outside the gallery. In the gallery a picture
+   is placed by call-stage.ts (`data-picture`, below), cropped by at most a
+   quarter, so this never applies there. */
 #room[data-layout] > .participant > .media > video[data-camera-orientation='portrait']:not(.screenPreview) { object-fit: contain; }
 /* Every camera belonging to one person gets its own slot. Counting cameras
    in call-stage.ts excludes audio-only devices and shares; a third camera
@@ -192,15 +199,29 @@
 #room[data-layout] > .participant > .media > video[data-camera-index]:not([data-camera-index='0']):not(.screenPreview) {
   border-left: 2px solid var(--tile-bg);
 }
-#room[data-layout] > .participant[data-tall='true'] > .media > video:not(.screenPreview) {
+#room[data-layout] > .participant[data-split='rows'] > .media > video:not(.screenPreview) {
   inset: calc(100% * var(--camera-index, 0) / var(--camera-count, 1)) auto auto 0;
   width: 100%;
   height: calc(100% / var(--camera-count, 1));
 }
-#room[data-layout] > .participant[data-tall='true'] > .media > video[data-camera-index]:not([data-camera-index='0']):not(.screenPreview) {
+#room[data-layout] > .participant[data-split='rows'] > .media > video[data-camera-index]:not([data-camera-index='0']):not(.screenPreview) {
   border-left: 0;
   border-top: 2px solid var(--tile-bg);
 }
+/* One camera in a gallery tile: call-stage.ts writes where its picture sits
+   (`pictureRect`). It fills the tile when the shapes agree, and otherwise
+   fills one axis with the tile's own background as a mat. The cut is taken
+   from the bottom more than the top, which keeps foreheads and loses
+   shoulders. Cameras of a person with several keep the equal split above. */
+#room[data-layout="gallery"] > .participant[data-split] > .media > video[data-picture]:not(.screenPreview) {
+  inset: var(--pic-y, 0px) auto auto var(--pic-x, 0px);
+  width: var(--pic-w, 100%);
+  height: var(--pic-h, 100%);
+  object-fit: cover;
+  object-position: 50% 50%;
+  border: 0;
+}
+#room[data-layout="gallery"] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
 /* A shared screen, wherever its place is: the numbers are written on by
    call-stage.ts, measured from its owner's tile. */
 #room[data-layout] > .participant > .media > video.screenPreview {
@@ -245,7 +266,23 @@
   font-weight: var(--speak-label-weight);
 }
 #room[data-layout] > .participant > h3 * { color: inherit; }
-#room[data-layout] > .participant > h3 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: system-ui, sans-serif; }
+#room[data-layout] > .participant > h3 .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: system-ui, sans-serif; }
+#room[data-layout] > .participant > h3 .you { flex: 0 0 auto; white-space: nowrap; }
+/* "One person" is roster information and pushed the name out of a small
+   tile. The Agent badge stays: it is the honest signal that a program is
+   listening. The mute badges are status, not identity, and stay too. */
+#room[data-layout] > .participant > h3 .badge:not(.agent, .muted, .muted-self) { display: none; }
+/* On a narrow tile the name is what matters. "(you)" stays for a screen
+   reader (clipped, not removed) and the little pictures go. */
+#room[data-layout] > .participant[data-narrow] > h3 .you {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#room[data-layout] > .participant[data-narrow] > h3 :is(img, .avatar, .picture) { display: none; }
 /* Full identity checks remain in the room roster; give the name the tile's space. */
 #room[data-layout] > .participant > h3 .verifyChip[data-call-neutral] { display: none; }
 #room[data-layout] > .participant > h3 :is(.devices, .pubkey, .nip05, .idkind) { display: none; }
@@ -329,7 +366,7 @@
 #room[data-layout] > .participant[data-floating].speaking { box-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring), 0 6px 22px var(--drop-shadow); }
 #room[data-layout] > .participant[data-floating][data-dragging] { cursor: grabbing; transition: none; }
 #room[data-layout] > .participant[data-floating] > h3 { font-size: .72rem; left: 6px; bottom: 6px; }
-#room[data-layout] > .participant[data-floating] > h3 > :not(.name) { display: none; }
+#room[data-layout] > .participant[data-floating] > h3 > :not(.name, .you) { display: none; }
 
 /* --- The control in the call bar ------------------------------------ */
 

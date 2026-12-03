@@ -1,3 +1,5 @@
+import { MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, TILE_ASPECT } from './call-layout.js'
+
 /** Stable gallery order belongs to a call, not to roster arrival order or
  *  the person currently speaking. A page change is always deliberate. */
 export class GalleryPages {
@@ -30,9 +32,28 @@ export class GalleryPages {
 }
 
 /** A bounded page fits readable tiles rather than extending below the
- *  stage. Physical room-capacity qualification is a separate measurement. */
-export function galleryPageSize(width: number, height: number): number {
-  const columns = Math.max(1, Math.floor((width - 10) / 170))
-  const rows = Math.max(1, Math.floor((height - 10) / 100))
+ *  stage. Physical room-capacity qualification is a separate measurement.
+ *  A cell is the shape's floor plus a gap wide, and as tall as a tile of
+ *  that width in `aspect`: 170 by 100 wide, 98 by 127 upright. */
+export function galleryPageSize(width: number, height: number, aspect = TILE_ASPECT): number {
+  const floor = aspect < 1 ? MIN_UPRIGHT_TILE_WIDTH : MIN_TILE_WIDTH
+  const columns = Math.max(1, Math.floor((width - 10) / (floor + 10)))
+  const rows = Math.max(1, Math.floor((height - 10) / (Math.floor(floor / aspect) + 10)))
   return Math.min(9, columns * rows)
+}
+
+/**
+ * How many tiles a gallery page holds, given the pager.
+ *
+ * The pager takes height from the room when it shows, which would change the
+ * page size that decides whether it shows. So the size is worked out from
+ * the room's height with the pager added back (`fullHeight`): when everyone
+ * fits that, there is no pager and that is the size; otherwise the pager
+ * takes its height out once.
+ */
+export function galleryPaging(width: number, roomHeight: number, count: number, aspect: number, pager: { showing: boolean; height: number }): number {
+  const fullHeight = roomHeight + (pager.showing ? pager.height : 0)
+  const whole = galleryPageSize(width, fullHeight, aspect)
+  if (count <= whole) return whole
+  return galleryPageSize(width, fullHeight - pager.height, aspect)
 }
