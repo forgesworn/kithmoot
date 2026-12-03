@@ -739,6 +739,15 @@ away. Relays that ignore NIP-40 keep the event, still opaque. Anybody who
 holds the room key can compute the tag and read the bell, exactly as they can
 read the roster.
 
+A listener gives more away than a ringer. The web and desktop apps ask for a
+saved room's bell tags on the same REQ as its roster (`app/src/room-watch.ts`),
+and only on that room's own relays; a room on a KithMoot node is not asked
+for at all. Android's background listener asks on the connections it holds
+for the room. Either way a relay serving the subscription can link that
+day's bell tag to the room's roster tag and to the listening connection, and
+so see when calls start, are answered and end in that room. The tags are not
+unlinkable to their room for a relay that sees the request.
+
 **What it cannot.** Derive the roster's `d` from the bell's tag or the other
 way round, link bells of one room across days without the key, or tie a bell
 to any device or participant key: those are only inside the ciphertext.

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { PresenceLedger, RoomWatch, type WatchedRekey } from './room-watch.js'
 import { deriveRoom } from '../../src/room.js'
@@ -16,6 +16,7 @@ import { issueKindredProof } from '../../src/access.js'
 import { PRESENCE_TTL_SECONDS } from '../../src/session.js'
 import { SimRelay, SimTransport } from '../../test/sim-relay.js'
 import { KINDS } from '../../src/kinds.js'
+import { callBellListenTags, encodeCallBellEvent, type CallBell } from '../../src/call-bell.js'
 import type { Filter } from 'nostr-tools/filter'
 import type { DeviceCredential, KindredProof, RosterEntry } from '../../src/types.js'
 
@@ -476,6 +477,34 @@ describe('RoomWatch', () => {
       expect(moved).toEqual([])
       for (const w of [watch, closed, forged, keyless]) w.close()
     })
+
+    it('says a replayed rekey with no copy is unreachable while the watch is still being built, so stopping its bells waits a microtask', async () => {
+      const relay = new SimRelay({ replay: true })
+      const one = { epoch: 1, secret: generateEpochSecret() }
+      await new SimTransport(relay).publish(rekey(zero, one, { recipients: [getPublicKey(generateSecretKey())] }))
+      const transport = new RecordingTransport(relay)
+      let built = false
+      let early = 0
+      // As the list does: the watch is not assigned yet when this fires.
+      // eslint-disable-next-line prefer-const
+      let watch: RoomWatch | undefined
+      watch = new RoomWatch({
+        transport, roomId, roomKey, authority, deviceSk, now: () => NOW,
+        bells: { onBell: () => {} },
+        onUnreachable: () => {
+          if (!built) early++
+          queueMicrotask(() => watch!.stopBells())
+        },
+      })
+      built = true
+      expect(early).toBe(1)
+      expect(watch.listensForBells).toBe(true)
+      await Promise.resolve()
+      expect(watch.listensForBells).toBe(false)
+      expect(bellFilter(transport.reqs.at(-1))).toBeUndefined()
+      expect(transport.reqs.at(-1)!.some(f => f.kinds?.includes(KINDS.ROSTER))).toBe(true)
+      watch.close()
+    })
   })
 })
 
@@ -595,5 +624,125 @@ describe('RoomWatch delivery receipts', () => {
     await new Promise(r => setTimeout(r, 0))
     expect(offered).toEqual([])
     watch.close()
+  })
+})
+
+/** A transport that remembers every REQ it was asked to open. */
+class RecordingTransport extends SimTransport {
+  readonly reqs: Filter[][] = []
+  override subscribe(filters: Filter[], onEvent: (event: Event) => void, onEose?: () => void): () => void {
+    this.reqs.push(filters)
+    return super.subscribe(filters, onEvent, onEose)
+  }
+}
+const bellFilter = (req: Filter[] | undefined) => req?.find(f => f.kinds?.includes(KINDS.CALL_BELL))
+
+describe('RoomWatch call bells', () => {
+  const call = { id: '3'.repeat(32), since: NOW - 2 }
+
+  it('asks for no bells unless told to, so the workspace observer and other watches send no tags', () => {
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(40))
+    const transport = new RecordingTransport(new SimRelay())
+    const watch = new RoomWatch({ transport, roomId, roomKey, now: () => NOW })
+    expect(transport.reqs.some(req => bellFilter(req))).toBe(false)
+    expect(watch.listensForBells).toBe(false)
+    watch.close()
+  })
+
+  it('asks on the room\'s own REQ for today\'s tags under the epoch key, and hands over what verifies with its caller', async () => {
+    const secret = new Uint8Array(32).fill(41)
+    const { roomId, roomKey } = deriveRoom(secret)
+    const keys = deriveEpoch({ epoch: 3, secret: new Uint8Array(32).fill(42) })
+    const epoch = { epoch: 3, id: keys.id, key: keys.key }
+    const relay = new SimRelay()
+    const transport = new RecordingTransport(relay)
+    const heard: Array<{ bell: CallBell; owner?: { participant: string; name?: string } }> = []
+    const watch = new RoomWatch({ transport, roomId, roomKey, epoch, now: () => NOW, bells: { onBell: (bell, owner) => heard.push({ bell, ...(owner ? { owner } : {}) }) } })
+    // The roster's REQ carries the bells too: no subscription of their own.
+    const withBells = transport.reqs.filter(req => bellFilter(req))
+    expect(withBells).toHaveLength(1)
+    expect(withBells[0]!.some(f => f.kinds?.includes(KINDS.ROSTER))).toBe(true)
+    expect(bellFilter(withBells[0])?.['#d']).toEqual(callBellListenTags(keys.key, NOW))
+    expect(watch.bellTags()).toEqual(callBellListenTags(keys.key, NOW))
+
+    const bob = await member(roomId, 'Bob')
+    const publisher = new SimTransport(relay)
+    // Attributed by the bell's own credential.
+    await publisher.publish(encodeCallBellEvent({ roomId, key: keys.key, deviceSk: bob.deviceSk, state: 'start', call, createdAt: NOW, credential: bob.credential }))
+    expect(heard).toHaveLength(1)
+    expect(heard[0]!.bell.state).toBe('start')
+    expect(heard[0]!.owner?.participant).toBe(bob.participant)
+    // Without a credential, by the roster: and the name comes with it.
+    await publisher.publish(encodeRosterEvent(bob.heartbeat(NOW), { roomId, roomKey, deviceSk: bob.deviceSk, epoch }))
+    await publisher.publish(encodeCallBellEvent({ roomId, key: keys.key, deviceSk: bob.deviceSk, state: 'end', call, createdAt: NOW }))
+    expect(heard[1]?.owner).toEqual({ participant: bob.participant, name: 'Bob' })
+    // A bell under the room's epoch-0 key is another tag and another key: not this epoch's.
+    await publisher.publish(encodeCallBellEvent({ roomId, key: roomKey, deviceSk: bob.deviceSk, state: 'start', call, createdAt: NOW }))
+    expect(heard).toHaveLength(2)
+    watch.close()
+  })
+
+  it('a bell from a device the roster has not seen, with no credential, comes with no caller', async () => {
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(43))
+    const relay = new SimRelay()
+    const heard: Array<{ participant: string } | undefined> = []
+    const watch = new RoomWatch({ transport: new SimTransport(relay), roomId, roomKey, now: () => NOW, bells: { onBell: (_bell, owner) => heard.push(owner) } })
+    await new SimTransport(relay).publish(encodeCallBellEvent({ roomId, key: roomKey, deviceSk: generateSecretKey(), state: 'start', call, createdAt: NOW }))
+    expect(heard).toEqual([undefined])
+    watch.close()
+  })
+
+  it('stopBells drops the bell filter and keeps the roster', async () => {
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(44))
+    const relay = new SimRelay()
+    const transport = new RecordingTransport(relay)
+    let heard = 0
+    const watch = new RoomWatch({ transport, roomId, roomKey, now: () => NOW, bells: { onBell: () => heard++ } })
+    watch.stopBells()
+    expect(bellFilter(transport.reqs.at(-1))).toBeUndefined()
+    expect(transport.reqs.at(-1)?.some(f => f.kinds?.includes(KINDS.ROSTER))).toBe(true)
+    expect(watch.listensForBells).toBe(false)
+    await new SimTransport(relay).publish(encodeCallBellEvent({ roomId, key: roomKey, deviceSk: generateSecretKey(), state: 'start', call, createdAt: NOW }))
+    expect(heard).toBe(0)
+    watch.close()
+  })
+
+  it('re-opens the REQ when the day tags change, at a minute to UTC midnight and two minutes after', () => {
+    vi.useFakeTimers()
+    try {
+      const midnight = Math.floor(NOW / 86_400) * 86_400 + 86_400
+      let clock = midnight - 90
+      const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(45))
+      const transport = new RecordingTransport(new SimRelay())
+      const watch = new RoomWatch({ transport, roomId, roomKey, now: () => clock, bells: { onBell: () => {} } })
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toEqual(callBellListenTags(roomKey, midnight - 90))
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toHaveLength(1)
+      clock = midnight - 60
+      vi.advanceTimersByTime(30_000)
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toHaveLength(2)
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toEqual(callBellListenTags(roomKey, midnight - 60))
+      clock = midnight + 120
+      vi.advanceTimersByTime(180_000)
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toEqual(callBellListenTags(roomKey, midnight + 120))
+      expect(bellFilter(transport.reqs.at(-1))?.['#d']).toHaveLength(1)
+      const opened = transport.reqs.length
+      watch.close()
+      vi.advanceTimersByTime(86_400_000)
+      expect(transport.reqs.length).toBe(opened)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('each room\'s tags go only to that room\'s own transport', () => {
+    const one = deriveRoom(new Uint8Array(32).fill(46))
+    const two = deriveRoom(new Uint8Array(32).fill(47))
+    const a = new RecordingTransport(new SimRelay())
+    const b = new RecordingTransport(new SimRelay())
+    const first = new RoomWatch({ transport: a, roomId: one.roomId, roomKey: one.roomKey, now: () => NOW, bells: { onBell: () => {} } })
+    const second = new RoomWatch({ transport: b, roomId: two.roomId, roomKey: two.roomKey, now: () => NOW, bells: { onBell: () => {} } })
+    const tagsOn = (t: RecordingTransport) => t.reqs.flatMap(req => (bellFilter(req)?.['#d'] ?? []) as string[])
+    expect(tagsOn(a)).toEqual(callBellListenTags(one.roomKey, NOW))
+    expect(tagsOn(b)).toEqual(callBellListenTags(two.roomKey, NOW))
+    expect(tagsOn(a).some(tag => tagsOn(b).includes(tag))).toBe(false)
+    first.close(); second.close()
   })
 })

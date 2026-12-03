@@ -78,3 +78,17 @@ test('a ring from the previous room cannot replace a newer pending ring', async 
   expect(oscillators).toHaveBeenCalledTimes(2)
   expect(vi.getTimerCount()).toBe(1)
 })
+
+test('a saved room ringing beside the open room keeps the sound until both let go', async () => {
+  const { startCallRing, stopCallRing } = await import('./zen-chime.js')
+  const open = startCallRing()
+  const saved = startCallRing('saved:room-r')
+  for (const resume of resumes) resume()
+  await Promise.all([open, saved])
+  expect(vi.getTimerCount()).toBe(1)
+  // The saved room's call ended: the open room is still ringing.
+  stopCallRing('saved:room-r')
+  expect(vi.getTimerCount()).toBe(1)
+  stopCallRing()
+  expect(vi.getTimerCount()).toBe(0)
+})

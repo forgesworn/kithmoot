@@ -10,7 +10,7 @@ import { localIdentity } from '../../src/identity.js'
 import { createBrowserNodeRoom } from './node-room-runtime.js'
 import { NODE_PAIR_PREFIX, NODE_DEVICE_PREFIX, NODE_ROOM_PREFIX, NODE_ACCESS_PREFIX, NODE_KEEPER_PREFIX, NODE_PENDING_CLOSE_PREFIX,
   loadPairedNode, storePairedNode, unpairNode, nodeDeviceKeyFor, loadNodeRoom, storeNodeRoom, nodeCloseStore,
-  nodeCloseReferences, forgetNodeCloseReference, forgetNodeRoom, adoptSharedNodeAuthority, readNodeKeeperLists, type BrowserNodeRoom } from './node-rooms.js'
+  nodeCloseReferences, forgetNodeCloseReference, forgetNodeRoom, adoptSharedNodeAuthority, readNodeKeeperLists, holdsNodeRoom, type BrowserNodeRoom } from './node-rooms.js'
 import { keepSharedOwner, loadSharedOwner } from './room-owner-share.js'
 
 const NOW = 1_900_000_000
@@ -123,5 +123,17 @@ describe('browser node custody', () => {
     expect(JSON.stringify(nodeCloseReferences(f.store, f.participant))).not.toContain(f.room)
     forgetNodeCloseReference(f.store, f.participant, instruction.operation)
     expect(nodeCloseReferences(f.store, f.participant)).toEqual([])
+  })
+})
+
+describe('holdsNodeRoom', () => {
+  it('says a room is on a node from its stored record alone, under any identity, and nothing else', () => {
+    const store = memoryDeviceStore()
+    const room = 'a'.repeat(64), other = 'b'.repeat(64), participant = 'c'.repeat(64)
+    expect(holdsNodeRoom(store, room)).toBe(false)
+    store.set(NODE_ROOM_PREFIX + participant + '.' + room, '{}')
+    expect(holdsNodeRoom(store, room)).toBe(true)
+    expect(holdsNodeRoom(store, other)).toBe(false)
+    expect(holdsNodeRoom(store, 'not-a-room')).toBe(false)
   })
 })

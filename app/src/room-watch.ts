@@ -55,6 +55,8 @@ import { RoomLogoBook, roomLogoFromMessage, type RoomLogoRecord } from '../../sr
 import { HEARTBEAT_INTERVAL_MS, PRESENCE_TTL_SECONDS } from '../../src/session.js'
 import type { RelayTransport } from '../../src/relay-pool.js'
 import type { RoomPolicy, RosterEntry } from '../../src/types.js'
+import { callBellListenTags, decodeCallBellEvent, type CallBell } from '../../src/call-bell.js'
+import { nextBellTagChange } from './saved-room-ring.js'
 
 /** One person in a watched room, however many devices they brought. */
 export interface PresentParticipant {
@@ -223,6 +225,17 @@ export interface RoomWatchOptions {
     expiresAt?: ExpirationDeadline
     onAccepted: (message: ChatMessage, d: string, publisher: ReceiptPublisher) => void
   }
+  /**
+   * Listen for the room's call bells (kind 1464) on the same REQ as its
+   * roster, under the epoch key this watch reads, re-opened when the day
+   * tags change. Opt-in: only a watch the list may ring for asks, and the
+   * tags go nowhere but this watch's own transport. Each bell that decodes
+   * and verifies is handed over with whoever the roster says owns the
+   * device that rang, when the bell's own credential does not say.
+   */
+  bells?: {
+    onBell: (bell: CallBell, owner: { participant: string; name?: string } | undefined) => void
+  }
 }
 
 /** A rekey a watch followed. */
@@ -265,10 +278,20 @@ export class RoomWatch {
   #closedTold = false
   /** What `receipts.onAccepted` publishes through; closed with the watch. */
   readonly #receiptPublisher: ReceiptPublisher
+  /** Whether the REQ carries the bell filter; off for good after `stopBells`. */
+  #bells: boolean
+  /** The bell tags the REQ was opened with, and the timer that re-opens it
+   *  when they change. */
+  #bellTags: string[] = []
+  #bellTimer: ReturnType<typeof setTimeout> | undefined
+  /** Who each device heard in the roster belongs to, kept after it leaves,
+   *  so a bell from a device that rang and went is still attributed. */
+  readonly #owners = new Map<string, { participant: string; name?: string }>()
 
   constructor(opts: RoomWatchOptions) {
     this.#opts = opts
     this.#now = opts.now ?? (() => Math.floor(Date.now() / 1000))
+    this.#bells = opts.bells !== undefined
     const watch = this
     this.#receiptPublisher = {
       publishDeliveryReceipt: receipt => this.#publishReceipt(receipt),
@@ -306,19 +329,30 @@ export class RoomWatch {
     const { authority, deviceSk, roomId } = this.#opts
     const follows = authority !== undefined && deviceSk !== undefined
     this.#unsubRoom()
+    clearTimeout(this.#bellTimer)
+    this.#bellTimer = undefined
+    const now = this.#now()
+    this.#bellTags = this.#bells && !this.#closed ? callBellListenTags(this.#bellKey(), now) : []
     this.#subscribing = true
     try {
       this.#unsubRoom = this.#opts.transport.subscribe(
         [
           { kinds: [KINDS.ROSTER], '#d': [this.#epoch?.id ?? roomId] },
           ...(follows ? [{ kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] }] : []),
+          ...(this.#bellTags.length ? [{ kinds: [KINDS.CALL_BELL], '#d': this.#bellTags }] : []),
         ],
         (event) => {
           if (event.kind === KINDS.ROOM_REKEY) {
             if (follows) this.#ingestRekey(event)
-          } else this.#ingest(event)
+          } else if (event.kind === KINDS.CALL_BELL) this.#ingestBell(event)
+          else this.#ingest(event)
         },
       )
+      // Today's tag, and tomorrow's from a minute before midnight: the REQ
+      // follows the day as `callBellListenTags` does.
+      if (this.#bellTags.length) {
+        this.#bellTimer = setTimeout(() => { if (!this.#closed) this.#watchRoom() }, (nextBellTagChange(now) - now) * 1000)
+      }
     } finally {
       this.#subscribing = false
     }
@@ -393,8 +427,28 @@ export class RoomWatch {
     return this.#now() - this.#startedAt >= HEARTBEAT_INTERVAL_MS / 1000 + 5
   }
 
+  /** Whether the REQ is listening for call bells now. */
+  get listensForBells(): boolean {
+    return this.#bellTags.length > 0
+  }
+
+  /** The call-bell tags the REQ carries now: empty when it carries none. */
+  bellTags(): readonly string[] {
+    return this.#bellTags
+  }
+
+  /** Stop listening for bells, for good: the room went somewhere this
+   *  device may not ring for. The roster and rekeys go on as before. */
+  stopBells(): void {
+    if (!this.#bells) return
+    this.#bells = false
+    if (!this.#closed) this.#watchRoom()
+  }
+
   close(): void {
     this.#closed = true
+    clearTimeout(this.#bellTimer)
+    this.#bellTimer = undefined
     this.#unsubRoom()
     this.#chat?.close()
     this.#control?.close()
@@ -430,6 +484,31 @@ export class RoomWatch {
     })
     await this.#opts.transport.publish(event)
     return event
+  }
+
+  /** The key the room's bells ring under: the epoch's, as the session's. */
+  #bellKey(): Uint8Array {
+    return this.#epoch?.key ?? this.#opts.roomKey
+  }
+
+  #ingestBell(event: Event): void {
+    const onBell = this.#opts.bells?.onBell
+    if (!onBell || !this.#bells || this.#closed) return
+    const tag = event.tags.find(t => t[0] === 'd')?.[1]?.toLowerCase()
+    if (tag === undefined || !this.#bellTags.includes(tag)) return
+    const bell = decodeCallBellEvent(event, { roomId: this.#opts.roomId, key: this.#bellKey(), now: this.#now() })
+    if (!bell) return
+    const owner = bell.participant ? { participant: bell.participant, ...this.#nameOf(bell.participant, bell.device) } : this.#owners.get(bell.device)
+    try {
+      onBell(bell, owner)
+    } catch {
+      // A caller's ring is not allowed to close the watch.
+    }
+  }
+
+  #nameOf(participant: string, device: string): { name?: string } {
+    const known = this.#owners.get(device)
+    return known?.participant === participant && known.name !== undefined ? { name: known.name } : {}
   }
 
   /** What the codecs are told: nothing in epoch 0, as a session does. */
@@ -536,6 +615,11 @@ export class RoomWatch {
     if (this.#opts.policy) {
       const verdict = evaluateAccess(this.#opts.policy, entry.participant, entry.proof, now, this.#opts.roomId)
       if (!verdict.admitted) return
+    }
+    const device = entry.device.toLowerCase()
+    const known = this.#owners.get(device)
+    if (!known || known.participant === entry.participant.toLowerCase()) {
+      this.#owners.set(device, { participant: entry.participant.toLowerCase(), ...(entry.name !== undefined ? { name: entry.name } : known?.name !== undefined ? { name: known.name } : {}) })
     }
     if (!this.#presence.ingest(entry, now)) return
     try {

@@ -89,6 +89,8 @@ import { appendMessageBlocks, watchScrollingTables } from './message-table-view.
 import { buildMentionCandidates, resolveDraftMentions } from './mention-candidates.js'
 import { playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
 import { IncomingCallTracker, ringBannerSeconds } from './incoming-call.js'
+import { SavedRoomRing, bellOutcome, isNodeRoomForBells, removedForBells, savedRoomRingSkip, type BellCaller } from './saved-room-ring.js'
+import type { CallBell } from '../../src/call-bell.js'
 import { callToConverge, callToDeclare } from './call-declare.js'
 import { passLapseNotice, type RenewalFailure } from './pass-lapse.js'
 import { micTakesSound, mustGiveUpMic, otherDeviceLine, remotePlaybackMuted } from './call-roles.js'
@@ -449,7 +451,7 @@ import { createMadeHere, hostList, lookupHosts } from './profile-lookups.js'
 import { RelayConnections, RelaySettingsPanel, profilePreference, nip05VerifyPreference } from './relay-settings.js'
 import { LARGE_QR_WIDTH, renderQr } from './qr.js'
 import { login, logout, restoreSession, type SignetSession } from 'signet-login'
-import { PersonaSessionStorage, PersonaStore, personaConnection, forgetLegacyPersonaConnection,
+import { PersonaSessionStorage, PersonaStore, personaConnection, personaSessionStorage, pairingAnswer, forgetLegacyPersonaConnection,
   type PersonaConnection, type PersonaSelection } from './persona-store.js'
 import { ORDINARY_SIGNET_KEYS } from './ordinary-signet-snapshot.js'
 import { decrypt as nip44Decrypt, getConversationKey } from 'nostr-tools/nip44'
@@ -2182,7 +2184,7 @@ async function reconnectNostr(keepRoomArrival = false): Promise<void> {
     if (!accountDisconnected()) { setStatus(''); return }
     setStatus('Your signer did not answer. Check it is on and online, or sign in another way.')
   }
-  await signInWithNostr(keepRoomArrival)
+  await signInWithNostr(keepRoomArrival, activeSavedPersona()?.pubkey)
 }
 
 interface PreparedPersona {
@@ -2194,7 +2196,7 @@ interface PreparedPersona {
 async function restoreSavedPersona(pubkey: string): Promise<PreparedPersona | undefined> {
   const saved = await personaStore().connection(pubkey)
   if (!saved) return undefined
-  const storage = new PersonaSessionStorage(saved.session)
+  const storage = personaSessionStorage(saved)
   const uri = storage.getItem(ORDINARY_SIGNET_KEYS.bunkerUri)
   const onSignetRelay = uri && withSignetRelay(uri)
   if (onSignetRelay) storage.setItem(ORDINARY_SIGNET_KEYS.bunkerUri, onSignetRelay)
@@ -2214,10 +2216,14 @@ async function restoreSavedPersona(pubkey: string): Promise<PreparedPersona | un
   }
 }
 
-async function connectPersona(label: string, signetOnly = true, keepRoomArrival = false): Promise<void> {
+async function connectPersona(label: string, signetOnly = true, keepRoomArrival = false, reconnecting?: string): Promise<void> {
   await changePersona(async () => {
     await personaStore().selection()
-    const storage = new PersonaSessionStorage()
+    // Reconnecting a saved persona pairs again with that persona's own
+    // client key; anything else starts empty, and the key a new pairing
+    // mints becomes the key of whichever persona answers.
+    const expected = reconnecting ? await personaStore().connection(reconnecting) : undefined
+    const storage = personaSessionStorage(expected, false)
     const account = await login({ appName: 'KithMoot', relayUrls: signinRelays(RELAYS), storage,
       methods: signetOnly ? ['local-signet', 'remote-signet'] : ['nip07', 'amber', 'remote-signet', 'local-signet', 'bunker', 'nostrconnect', 'nsec'] })
     if (!account) return undefined
@@ -2225,7 +2231,13 @@ async function connectPersona(label: string, signetOnly = true, keepRoomArrival 
       if (!account.signer.capabilities.canSignEvents) {
         throw new Error('Your identity was approved. Turn on Bunker in My Signet and approve a signing connection.')
       }
-      const connection = personaConnection(storage, account.pubkey, label, location.origin)
+      // Never keep one persona's client key for another: see pairingAnswer.
+      const answer = pairingAnswer(expected, account.pubkey, account.method)
+      if (answer === 'another') {
+        await personaStore().retireClientKey(expected!.pubkey, expected!.clientSk!).catch(() => {})
+        throw new Error('Your signer answered as a different persona. Open Personas and add it there.')
+      }
+      const connection = personaConnection(storage, account.pubkey, label, location.origin, answer === 'own')
       if (!connection && account.method !== 'nsec') throw new Error('Your signer did not return a connection KithMoot could save.')
       return { account, connection }
     } catch (error) {
@@ -2265,7 +2277,7 @@ async function changePersona(prepare: () => Promise<PreparedPersona | undefined>
 
       const legacyKey = previous?.pubkey ?? expectedAccount
       const legacy = !personaSelection && !personaStorageError && legacyKey
-        ? personaConnection(localStorage, legacyKey, shownAs(legacyKey).name ?? '', location.origin) : undefined
+        ? personaConnection(localStorage, legacyKey, shownAs(legacyKey).name ?? '', location.origin, false) : undefined
       const hadRoom = !!session || !!savedReader || !!dockedCall
       reopenDoor = !keepRoomArrival && !hadRoom && !$('identity').hidden && location.hash.length > 1
       if (hadRoom || reopenDoor) {
@@ -2362,8 +2374,8 @@ async function reopenPersonaDoor(): Promise<void> {
   }
 }
 
-async function signInWithNostr(keepRoomArrival = false): Promise<void> {
-  if (personaSelection || personaStorageError) return connectPersona('', false, keepRoomArrival)
+async function signInWithNostr(keepRoomArrival = false, reconnecting?: string): Promise<void> {
+  if (personaSelection || personaStorageError) return connectPersona('', false, keepRoomArrival, reconnecting)
   return withLegacyMessagesClosed(async () => {
     closeContextPanel()
     if (loginBusy) return
@@ -2643,7 +2655,9 @@ async function stopReadPositions(roomId: string): Promise<void> {
 function refreshAccountRooms(): void {
   for (const roomId of [...roomWatches.keys()]) stopWatching(roomId)
   if (roomsListShown) showRoomsList()
-  else if (window.kithmootDesktop) queueListWatches(knownRooms(roomStore()))
+  // A room on screen: the list column still watches the rest, on the web as
+  // on desktop, so a saved room can ring and notify while this one is open.
+  else queueListWatches(knownRooms(roomStore()))
 }
 
 /** What a room bookmark carries of a group this account has joined: the room
@@ -2758,10 +2772,10 @@ function startRoomBookmarks(account: SignetSession): void {
     },
     spryStatus: message => { $('spryAccountSyncStatus').textContent = message },
     changed: () => {
+      const rooms = knownRooms(roomStore()), ids = new Set(rooms.map(room => room.roomId))
+      for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
+      queueListWatches(rooms)
       if (roomsListShown || window.kithmootDesktop) {
-        const rooms = knownRooms(roomStore()), ids = new Set(rooms.map(room => room.roomId))
-        for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
-        queueListWatches(rooms)
         if (rooms.length && roomsTimer === undefined) roomsTimer = setInterval(renderRooms, 5000)
         renderRooms()
       }
@@ -7132,6 +7146,37 @@ function onCall(): boolean {
 const callWakeLock = new CallWakeLock({ onStateChange: () => renderWakeLockNote() })
 const incomingCallTracker = new IncomingCallTracker()
 
+/** Calls in saved rooms that are not on screen, rung from the list while
+ *  the app is open: see app/src/saved-room-ring.ts. Sound and system alert,
+ *  gated exactly as the open room's are; the alert opens the room, where
+ *  its own ring and Answer take over. */
+const savedRoomRing = new SavedRoomRing({
+  now: nowSeconds,
+  allowed: roomId => notifySettings(deviceStore).enabled &&
+    roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId)),
+  startSound: roomId => { void startCallRing(`saved:${roomId}`) },
+  stopSound: roomId => stopCallRing(`saved:${roomId}`),
+  alert: (roomId, callId, caller) => {
+    const room = knownRoom(roomStore(), roomId)
+    const name = caller ? shownAs(caller.participant, caller.name).name : undefined
+    void deliverIncomingCallAlert({ title: room ? knownRoomLabel(room) : 'KithMoot', body: `${name ?? 'Somebody'} is calling`,
+      tag: `kithmoot:${roomId}:call:${callId}` }, roomId).catch(() => {})
+  },
+  closeAlert: (roomId, callId) => closeAlertTag(`kithmoot:${roomId}:call:${callId}`),
+  storage: sessionStorage,
+})
+
+/** A verified bell from a saved room the list is watching. */
+function savedRoomBell(roomId: string, bell: CallBell, owner: BellCaller | undefined, selfDevice: string | undefined): void {
+  // Private invitations chosen since: every watch is already being stopped.
+  if (!accountNetwork.nostr) { savedRoomRing.stopRoom(roomId, 'unwatched'); return }
+  // Opened since the watch began: the open room rings now, never both.
+  if (roomId === currentRoomId() || dockedCall?.session.roomId === roomId) { savedRoomRing.stopRoom(roomId); return }
+  const outcome = bellOutcome(bell, { device: selfDevice, participant: roomSelf(roomId) }, owner)
+  const result = savedRoomRing.bell(roomId, outcome)
+  if (result) logCall('call-ring', owner?.participant, `saved room ${roomId.slice(0, 8)}: ${result} ${bell.call.id.slice(0, 8)}`)
+}
+
 function resetIncomingCall(): void {
   if (incomingCallTracker.reset()?.type === 'stop') stopCallRing()
   hideRingBanner()
@@ -7143,9 +7188,10 @@ function resetIncomingCall(): void {
 // the top layer, with focus on Answer. Answer is the join path with the
 // microphone on and the camera off, whatever kind of call it is. Decline and
 // Escape stop the ringing and put the banner away: nothing is sent and
-// nobody is told. Out of scope here: rings for rooms that are not open,
-// ringing a contact with no private chat, notification actions, and an
-// outgoing "Ringing Priya…".
+// nobody is told. Saved rooms that are not open ring from the list instead,
+// sound and system alert with no banner (`savedRoomRing` below). Out of
+// scope here: ringing a contact with no private chat, notification actions,
+// and an outgoing "Ringing Priya…".
 // ---------------------------------------------------------------------------
 
 let ringTimer: ReturnType<typeof setTimeout> | undefined
@@ -7157,7 +7203,11 @@ let ringingAlertTag: string | undefined
 function closeIncomingCallAlert(): void {
   const tag = ringingAlertTag
   ringingAlertTag = undefined
-  if (!tag) return
+  if (tag) closeAlertTag(tag)
+}
+
+/** Take one system alert away, wherever it was shown. */
+function closeAlertTag(tag: string): void {
   if (window.kithmootDesktop) { window.kithmootDesktop.clearNotice?.(tag); return }
   if (typeof navigator.serviceWorker === 'undefined') return
   void navigator.serviceWorker.getRegistration()
@@ -7780,6 +7830,8 @@ function renderCallState(views: ParticipantView[]): void {
   // A person's devices answer as one: once any of them is on the call,
   // none of the others rings for it, whoever started it.
   const callChange = incomingCallTracker.update(incoming, mineOn || (!!current && ownDeviceElsewhereOnCall(views, current.id)))
+  // Seen here, so the list never rings for it once this room is left.
+  if (current && session) savedRoomRing.handled(session.roomId, current.id)
   if (callChange && callChange.type !== 'stop') {
     logCall('call-ring', callChange.call.caller, `${callChange.type === 'ring' ? 'rang for' : 'kept quiet, just on a call:'} ${callChange.call.id.slice(0, 8)}`)
   }
@@ -18008,6 +18060,19 @@ function watchKnownRoom(room: KnownRoom): void {
   const authority = link.invitation ? invitationAuthority(link.invitation) : undefined
   const credentialStore = roomDeviceStore()
   const deviceSk = loadDeviceKeyFor(credentialStore, roomId) ?? loadDeviceKeyFor(roomDeviceStore(browserDeviceStore(sessionStorage)), roomId)
+  // Whether this room's bells may be asked for on its relays: see
+  // savedRoomRingSkip in app/src/saved-room-ring.ts.
+  const bellSkip = savedRoomRingSkip({
+    networkOn: accountNetwork.nostr,
+    open: roomId === currentRoomId() || dockedCall?.session.roomId === roomId,
+    saved: knownRoom(roomStore(), roomId) !== undefined,
+    ended: roomIsEnded(room),
+    awaitingApproval: !!rotation?.needsApproval || (!rotation && hasRoomRotation(deviceStore, roomId)),
+    removed: removedForBells(roomSelf(roomId), rotation?.removed, kept?.removed),
+    nodeRoom: isNodeRoomForBells(room, deviceStore),
+    relays: link.relays,
+  })
+  const selfDevice = deviceSk ? getPublicKey(deviceSk) : undefined
   let named: RoomNameRecord | undefined
   const followName = (): void => {
     const name = watch.roomName()
@@ -18076,6 +18141,12 @@ function watchKnownRoom(room: KnownRoom): void {
         // An authority rekey already observed here can require fresh access
         // even when the relay is unreachable on our next visit.
         clearRoomJoined(savedRoomStore(roomSelf(roomId)), roomId)
+        // Possibly removed: this device stops asking for the room's bells.
+        // Deferred: a relay can replay a rekey before the watch is built.
+        queueMicrotask(() => {
+          watch.stopBells()
+          savedRoomRing.stopRoom(roomId, 'unwatched')
+        })
       },
       // Closed while this device was not in it: the list says so, and a
       // room that self-destructs is tidied away from here.
@@ -18089,6 +18160,7 @@ function watchKnownRoom(room: KnownRoom): void {
         })
       },
     } : {}),
+    ...(bellSkip === undefined ? { bells: { onBell: (bell: CallBell, owner: BellCaller | undefined) => savedRoomBell(roomId, bell, owner, selfDevice) } } : {}),
     onChange: () => {
       // The name first, so the redraw below shows it.
       followName()
@@ -18136,6 +18208,8 @@ window.addEventListener('pagehide', () => { clearTimeout(listWatchTimer); pendin
 
 function stopWatching(roomId: string): void {
   pendingListWatches.delete(roomId)
+  // Opened, forgotten, or the account changed: its ring stops with the watch.
+  savedRoomRing.stopRoom(roomId, roomId === currentRoomId() ? 'opened' : 'unwatched')
   const watched = roomWatches.get(roomId)
   if (!watched) return
   roomWatches.delete(roomId)

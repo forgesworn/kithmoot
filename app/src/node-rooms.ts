@@ -143,6 +143,14 @@ export function loadNodeRoom(store: DeviceStore, participant: string, room: stri
   if (!raw || raw.length > 65536) return undefined
   try { return decodeRoom(JSON.parse(raw), store, participant, room, now) } catch { return undefined }
 }
+/** Whether this device keeps a node record for `room` under any identity:
+ *  the room was made on a node or moved to one. Read by key only, so no
+ *  secret is decoded to answer. */
+export function holdsNodeRoom(store: Pick<DeviceStore, 'keys'>, room: string): boolean {
+  if (!KEY.test(room)) return false
+  const suffix = '.' + room
+  return store.keys().some(key => key.startsWith(NODE_ROOM_PREFIX) && key.endsWith(suffix))
+}
 /** Every node room this participant holds on this device, decoded and checked. */
 export function listNodeRooms(store: DeviceStore, participant: string, now = Math.floor(Date.now() / 1000)): BrowserNodeRoom[] {
   if (!KEY.test(participant)) return []
