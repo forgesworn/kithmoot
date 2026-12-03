@@ -219,6 +219,41 @@ describe('one signer client key per persona', () => {
     expect((await store.connection(personal.pubkey))?.clientSk).toBe(personal.clientSk)
   })
 
+  it('a retired key stays retired: the session it reconnects with is not offered again, through restore and select, until a pairing saves a new key', async () => {
+    const key = bytesToHex(generateSecretKey())
+    const work = { ...bunkerPersona('Work', key), clientSk: key }
+    const store = new PersonaStore(origin, memoryVault())
+    await store.add(work)
+    expect((await store.connection(work.pubkey))?.clientSk).toBe(key)
+    await store.retireClientKey(work.pubkey, key)
+    const retired = (await store.connection(work.pubkey))!
+    expect(retired.clientSk).toBeUndefined()
+    expect(personaSessionStorage(retired, false).getItem(keys.clientSk)).toBeNull()
+    // A restore of its saved session, then saving what it returned, does not bring the key back.
+    const restored = personaConnection(personaSessionStorage(retired), work.pubkey, '', origin)!
+    await store.select(retired, restored)
+    expect((await store.connection(work.pubkey))?.clientSk).toBeUndefined()
+    // Nor does a sign-in that showed no key.
+    const { clientSk: _k, ...keyless } = restored
+    await store.add(keyless as PersonaConnection)
+    expect((await store.connection(work.pubkey))?.clientSk).toBeUndefined()
+    // A pairing that minted a fresh key saves it, and the persona offers that from then on.
+    const fresh = bytesToHex(generateSecretKey())
+    await store.add({ ...bunkerPersona('Work', fresh), pubkey: work.pubkey, session: { ...work.session, [keys.bunkerClientSk]: fresh }, clientSk: fresh })
+    expect((await store.connection(work.pubkey))?.clientSk).toBe(fresh)
+  })
+
+  it('retiring a key only offered from an old session stops it being offered', async () => {
+    const key = bytesToHex(generateSecretKey())
+    const work = bunkerPersona('Work', key)
+    const store = new PersonaStore(origin, memoryVault())
+    await store.add(work)
+    const offered = (await store.connection(work.pubkey))!
+    expect(offered.clientSk).toBe(key)
+    await store.retireClientKey(offered.pubkey, offered.clientSk!)
+    expect((await store.connection(work.pubkey))?.clientSk).toBeUndefined()
+  })
+
   it('a persona saved before it had a key of its own offers the key its session paired with, unless another persona uses it', async () => {
     const shared = bytesToHex(generateSecretKey())
     const work = bunkerPersona('Work', shared)

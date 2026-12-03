@@ -26,6 +26,13 @@ export interface PersonaConnection extends Persona {
    * the persona, and never logged or shown.
    */
   clientSk?: string
+  /**
+   * Set when the signer answered this persona's client key as another
+   * persona (`retireClientKey`): its session key is not offered as its
+   * client key again, so its next pairing mints a fresh one. Cleared when
+   * a pairing saves a new key.
+   */
+  clientKeyRetired?: true
 }
 
 export interface PersonaSelection {
@@ -130,7 +137,7 @@ export class PersonaStore {
     return this.#locked(async () => {
       const saved = await this.#read()
       const persona = saved?.connections.find(found => found.pubkey === pubkey)
-      if (!saved || !persona || persona.clientSk) return persona
+      if (!saved || !persona || persona.clientSk || persona.clientKeyRetired) return persona
       const seed = persona.session[keys.bunkerClientSk]?.toLowerCase()
       if (!seed || !CLIENT_SK.test(seed) || saved.connections.some(other => other !== persona && usesClientKey(other, seed))) return persona
       return { ...persona, clientSk: seed }
@@ -138,14 +145,17 @@ export class PersonaStore {
   }
 
   /** `pubkey` stops offering `clientSk` to new pairings, after the signer
-   *  answered it as somebody else; its next pairing mints a fresh key. */
+   *  answered it as somebody else; its next pairing mints a fresh key. The
+   *  key may be its own or the one its session was offering. Its saved
+   *  session still reconnects with the key it holds: a remote-signer
+   *  session cannot be kept without it. */
   async retireClientKey(pubkey: string, clientSk: string): Promise<void> {
     await this.#locked(async () => {
       const saved = await this.#read()
       const persona = saved?.connections.find(found => found.pubkey === pubkey)
-      if (!saved || persona?.clientSk !== clientSk) return
+      if (!saved || !persona || !usesClientKey(persona, clientSk.toLowerCase())) return
       const { clientSk: _retired, ...kept } = persona
-      await this.#write({ ...saved, connections: saved.connections.map(found => found === persona ? kept : found) })
+      await this.#write({ ...saved, connections: saved.connections.map(found => found === persona ? { ...kept, clientKeyRetired: true as const } : found) })
     })
   }
 
@@ -157,10 +167,13 @@ export class PersonaStore {
         connections.push(previous)
       }
       const earlier = saved.connections.find(persona => persona.pubkey === selected.pubkey)
-      // A pairing that minted no key of its own (an extension) keeps the one it had.
+      // A pairing that minted no key of its own (an extension) keeps the one
+      // it had, and a retired key stays retired until a new one is saved.
       const clientSk = selected.clientSk ?? earlier?.clientSk
+      const { clientKeyRetired: _flag, ...fresh } = selected
+      const retired = !clientSk && (selected.clientKeyRetired || earlier?.clientKeyRetired)
       return this.#write({ active: selected.pubkey, connections: [
-        { ...selected, label: selected.label || earlier?.label || '', ...(clientSk ? { clientSk } : {}) }, ...connections] })
+        { ...fresh, label: selected.label || earlier?.label || '', ...(clientSk ? { clientSk } : {}), ...(retired ? { clientKeyRetired: true as const } : {}) }, ...connections] })
     })
   }
 
@@ -173,8 +186,10 @@ export class PersonaStore {
         throw new Error('This signer connection changed. Open Personas and choose it again.')
       }
       const clientSk = restored.clientSk ?? current.clientSk
+      const { clientKeyRetired: _flag, ...fresh } = restored
+      const retired = !clientSk && current.clientKeyRetired
       return this.#write({ active: restored.pubkey, connections: [
-        { ...restored, label: current.label, ...(clientSk ? { clientSk } : {}) }, ...saved.connections.filter(persona => persona !== current),
+        { ...fresh, label: current.label, ...(clientSk ? { clientSk } : {}), ...(retired ? { clientKeyRetired: true as const } : {}) }, ...saved.connections.filter(persona => persona !== current),
       ] })
     })
   }
@@ -206,6 +221,9 @@ export class PersonaStore {
     const clientKeys = new Set<string>()
     for (const persona of saved.connections) {
       // One client key per persona, never shared: see `PersonaConnection.clientSk`.
+      if (persona?.clientKeyRetired !== undefined && (persona.clientKeyRetired !== true || persona.clientSk !== undefined)) {
+        throw new Error('A saved signer connection is unreadable.')
+      }
       if (persona?.clientSk !== undefined) {
         if (typeof persona.clientSk !== 'string' || !CLIENT_SK.test(persona.clientSk)) throw new Error('A saved signer connection is unreadable.')
         if (clientKeys.has(persona.clientSk) ||
