@@ -75,6 +75,12 @@ test('one slider governs every device of a paired person, and nobody else change
     await pagePhone.locator('#toggleMic').click()
     await expect(pagePhone.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
 
+    // The phone's microphone took the laptop's, and the sound with it (3
+    // December 2026): the laptop has given both up before Cara arrives, so
+    // the one voice she hears is the phone's, not the laptop's about to end.
+    await expect(pageLaptop.locator('#toggleMic')).toHaveAttribute('data-on', 'false', { timeout: 30_000 })
+    await expect(pageLaptop.locator('#claimMic')).toHaveText('Use mic and sound here', { timeout: 30_000 })
+
     // Cara: somebody else entirely, and the only screen that matters here.
     await joinWithMic(pageCara, url, 'Cara')
 
@@ -84,7 +90,17 @@ test('one slider governs every device of a paired person, and nobody else change
     const grouped = pageCara.locator('#room .participant.linked')
     await expect(grouped).toHaveCount(1, { timeout: 90_000 })
     await expect(grouped.locator('h3')).toContainText('2 devices')
-    await expect(grouped.locator('audio')).toHaveCount(2, { timeout: 60_000 })
+
+    // Cara hears one voice from Ada, the phone's, however many devices Ada
+    // has on the call.
+    const voices = () => grouped.locator('audio').evaluateAll(els => els.map(el => {
+      const audio = el as HTMLAudioElement
+      const track = (audio.srcObject as MediaStream | null)?.getAudioTracks()[0]
+      return { id: audio.dataset.track ?? '', volume: audio.volume, muted: audio.muted, live: track?.readyState === 'live' }
+    }))
+    await expect(grouped.locator('audio')).toHaveCount(1, { timeout: 60_000 })
+    const [phoneVoice] = await voices()
+    expect(phoneVoice?.live, "the phone's voice is the one arriving").toBe(true)
 
     await openMember(pageCara, 'Ada')
     // Exactly one slider for Ada - the roster already groups her by
@@ -96,11 +112,20 @@ test('one slider governs every device of a paired person, and nobody else change
     await pageCara.locator('#roomSheetClose').click()
 
     await expect
-      .poll(
-        () => grouped.locator('audio').evaluateAll((els) => els.map((e) => (e as HTMLAudioElement).volume)),
-        { message: "Ada's two devices did not both take the new level" },
-      )
-      .toEqual([0.5, 0.5])
+      .poll(async () => (await voices()).map(voice => voice.volume), { message: "Ada's playing voice did not take the new level" })
+      .toEqual([0.5])
+    expect((await voices()).every(voice => voice.live && !voice.muted), "Ada's voice is playing, not silenced").toBe(true)
+
+    // The laptop takes the microphone back. The voice now arriving is a
+    // different one, from the other device, and the one level governs it too.
+    await pageLaptop.locator('#claimMic').click()
+    await expect(pageLaptop.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+    await expect
+      .poll(async () => (await voices()).some(voice => voice.live && !voice.muted && voice.id !== phoneVoice!.id), { message: "the laptop's voice never reached Cara", timeout: 60_000 })
+      .toBe(true)
+    await expect
+      .poll(async () => { const levels = (await voices()).map(voice => voice.volume); return levels.length > 0 && levels.every(level => level === 0.5) }, { message: "the level did not govern every audio element of Ada's group" })
+      .toBe(true)
 
     // Isolation: this is a record about Ada, not a global switch. Only one
     // participant's level is ever written to this device's storage.
