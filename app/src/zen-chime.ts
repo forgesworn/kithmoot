@@ -31,8 +31,15 @@ export async function playZenChime(preview = false): Promise<void> {
   } catch { /* Audio availability must never interrupt messaging. */ }
 }
 
+/** Who wants the ring sound now: the open room ('open', the default) and
+ *  each saved room ringing from the list. One sound, which stops when the
+ *  last of them lets go, so a saved room's call ending does not silence the
+ *  open room's ring, nor the other way round. */
+const callRingOwners = new Set<string>()
+
 /** A short repeating two-note call sound, made locally like the Zen bell. */
-export async function startCallRing(): Promise<void> {
+export async function startCallRing(owner = 'open'): Promise<void> {
+  callRingOwners.add(owner)
   if (callRingRequest !== undefined) return
   const request = {}
   callRingRequest = request
@@ -61,7 +68,9 @@ export async function startCallRing(): Promise<void> {
   callRing = setInterval(pulse, 3_000)
 }
 
-export function stopCallRing(): void {
+export function stopCallRing(owner = 'open'): void {
+  callRingOwners.delete(owner)
+  if (callRingOwners.size) return
   callRingRequest = undefined
   if (callRing === undefined) return
   clearInterval(callRing)
