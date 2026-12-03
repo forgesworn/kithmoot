@@ -11,7 +11,7 @@ import { KINDS } from './kinds.js'
 import { Mesh } from './mesh.js'
 import { deriveRoom } from './room.js'
 import { decodeRosterEvent, encodeRosterEvent } from './roster.js'
-import { CredentialRenewalError, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
+import { CALL_HEARD_SECONDS, CredentialRenewalError, HEARTBEAT_INTERVAL_MS, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
 import { CredentialExpiredError } from './chat.js'
 import type { DeviceCredential } from './types.js'
 import { decodeCallBellEvent } from './call-bell.js'
@@ -300,6 +300,13 @@ describe('RoomSession', () => {
     expect(bells()).toHaveLength(started + 1)
   })
 
+  it('lets two heartbeats go missing before a call counts as unheard, and lapses presence later still', () => {
+    // One lost or late heartbeat must never make a live call look dead: a
+    // newcomer would be offered no call and start a second one beside it.
+    expect(CALL_HEARD_SECONDS * 1000).toBeGreaterThan(2 * HEARTBEAT_INTERVAL_MS)
+    expect(CALL_HEARD_SECONDS).toBeLessThan(PRESENCE_TTL_SECONDS)
+  })
+
   it('never offers or joins a call nobody has been heard on lately: pressing Call starts a fresh one that rings', async () => {
     const relay = new SimRelay()
     let clock = NOW
@@ -336,7 +343,7 @@ describe('RoomSession', () => {
     expect(cy.calls().map((c) => c.id)).toEqual([dead])
 
     // Then Bob's page dies without a farewell. His entry lives on for the
-    // presence window, call and all, but past 30 seconds nobody offers it.
+    // presence window, call and all, but past 45 seconds nobody offers it.
     clock += 31
     expect(ada.participants().find((v) => v.participant === bob.participant)?.call?.id).toBe(dead)
     expect(ada.calls()).toEqual([])

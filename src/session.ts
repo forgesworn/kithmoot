@@ -637,7 +637,12 @@ export const SWEEP_INTERVAL_MS = 5_000
 
 /**
  * How recently another endpoint must have been heard from for its say-so
- * about a call to count, in seconds: one heartbeat and ten seconds over.
+ * about a call to count, in seconds: two heartbeats and five seconds over,
+ * so one lost or late heartbeat never makes a live call look dead. A live
+ * call that looked dead would be offered to nobody, and the next person to
+ * press Call would start a second call beside it. Kept above two
+ * `HEARTBEAT_INTERVAL_MS` (a test holds it there): if heartbeats slow, as
+ * `PRESENCE_TTL_SECONDS` allows, this must grow with them.
  *
  * Presence lives for `PRESENCE_TTL_SECONDS`, and a device that vanishes
  * without a farewell (a crashed page, a phone that lost its signal) goes on
@@ -648,7 +653,7 @@ export const SWEEP_INTERVAL_MS = 5_000
  * counted when deciding which bell to ring. A device whose media connection
  * to this one is up is heard by that fact, as it is for presence.
  */
-export const CALL_HEARD_SECONDS = 30
+export const CALL_HEARD_SECONDS = 45
 
 /** How long `leave()` waits for its farewell to be acknowledged. */
 export const FAREWELL_BOUND_MS = 3_000

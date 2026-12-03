@@ -314,7 +314,7 @@ test('a call whose only device crashed is never joined: Call starts a fresh one,
 
     // Bob's entry, call and all, lives for the 100-second presence window.
     // Within it, and long before it ends, the room stops offering his call.
-    await expect(ada.page.locator('#callStripText')).toHaveText('Nobody is on a call.', { timeout: 60_000 })
+    await expect(ada.page.locator('#callStripText')).toHaveText('Nobody is on a call.', { timeout: 90_000 })
     const judged = Date.now() - crashedAt
     expect(judged, 'judged dead by its silence, not by presence lapsing').toBeLessThan(60_000)
 

@@ -695,8 +695,8 @@ device. Publishing never delays going on or off a call; a failure costs only
 the ring.
 
 An endpoint carries a call, for these rules and for which call a device
-offers or joins, only while it has been heard from within the last 30
-seconds (on the reader's clock; an entry seen for the first time counts
+offers or joins, only while it has been heard from within the last 45
+seconds (two heartbeats and a margin, so one lost heartbeat never ends a live call) (on the reader's clock; an entry seen for the first time counts
 from its `updatedAt`, since a relay replays a dead device's last heartbeat)
 or its media connection to the reader is up. A device that vanished without
 a farewell keeps its entry, `call` and all, for the 100-second presence
