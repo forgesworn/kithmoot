@@ -72,6 +72,12 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
   const layout = document.getElementById('callView')
   const layoutHome = layout?.parentElement
   const layoutNext = layout?.nextSibling ?? null
+  // The callers' traces: above the call everywhere else, under the pictures
+  // and above the controls while the call has the stage (call-focus.css).
+  const traces = document.getElementById('callAudioActivity')
+  const tracesHome = traces?.parentElement
+  const tracesNext = traces?.nextSibling ?? null
+  const bay = document.getElementById('callBay')
   const search = document.getElementById('chatSearch')
   const compact = window.matchMedia(COMPACT)
 
@@ -234,6 +240,7 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
     // Keep the layout picker in the room header so portrait cameras get
     // the full height of the stage.
     if (layout && search) search.before(layout)
+    if (traces && bay?.parentElement === stage) stage.insertBefore(traces, bay)
     refocus(focused)
     // Anything that arrived while the chat was on screen has been seen.
     unread.read()
@@ -243,6 +250,7 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
     const focused = document.activeElement
     root.removeAttribute('data-call-first')
     if (layout && layoutHome) layoutHome.insertBefore(layout, layoutNext)
+    if (traces && tracesHome) tracesHome.insertBefore(traces, tracesNext)
     refocus(focused)
     root.removeAttribute('data-call-chat')
     workspace.style.removeProperty('--call-first-top')
