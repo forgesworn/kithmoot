@@ -4780,7 +4780,14 @@ function identityRun(shown: Shown, isSelf: boolean, withAvatarFallback = false, 
     run.append(chip)
   }
 
-  if (isSelf) run.append(' (you)')
+  if (isSelf) {
+    // Its own element so a narrow call tile can keep the name and hide this
+    // visually while a screen reader still hears it. The text is unchanged.
+    const you = document.createElement('span')
+    you.className = 'you'
+    you.textContent = ' (you)'
+    run.append(you)
+  }
   return run
 }
 

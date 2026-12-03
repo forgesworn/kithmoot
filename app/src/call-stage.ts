@@ -1,10 +1,10 @@
 import './call-layout.css'
 import {
-  ActiveSpeaker, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, VIEW_KEY,
-  effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref,
+  ActiveSpeaker, GalleryShape, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, VIEW_KEY,
+  cameraVote, effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, slotAspect, splitAxis,
   type CallView, type LayoutPrefs, type LayoutResult, type Rect, type ShareInput,
 } from './call-layout.js'
-import { GalleryPages, galleryPageSize } from './gallery-pages.js'
+import { GalleryPages, galleryPaging } from './gallery-pages.js'
 
 /**
  * The call stage on a desktop-sized window: measures the room, asks
@@ -18,9 +18,10 @@ import { GalleryPages, galleryPageSize } from './gallery-pages.js'
  * absolutely inside `#room`, and a shared screen, which lives in its owner's
  * tile, is positioned from there onto the stage.
  *
- * Gallery slots depend on the room and who is in it. Decoded camera
- * orientation changes only its owner's tile inside its slot; a portrait
- * phone gets a tall tile instead of bands inside a landscape box.
+ * Gallery slots depend on the room, who is in it and the shape the
+ * gallery's cameras vote for. Every tile is one box; a camera's own shape
+ * changes only the picture inside its tile (`pictureRect`), and a change of
+ * majority moves every tile once (`GalleryShape`).
  *
  * Phones keep their own tile layout (`#roomArea[data-mobile-view]` in
  * style.css), with smaller gallery pages and the same audio ownership.
@@ -43,6 +44,8 @@ interface Person {
 }
 
 const LAYOUT_ATTR = 'data-call-layout'
+/** A gallery tile narrower than this drops what the label can do without. */
+const NARROW_TILE = 160
 
 export interface CallStage {
   /** Navigation retains the same owner; a different call starts fresh. */
@@ -67,6 +70,10 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   let recheck: ReturnType<typeof setTimeout> | undefined
   const styled = new Set<HTMLVideoElement>()
   const pages = new GalleryPages()
+  let galleryShape = new GalleryShape()
+  let shapeSignature: string | undefined
+  let shownBefore: Set<string> | undefined
+  let pagerHeight = 76
   const pausedVideos = new Set<HTMLVideoElement>()
   let scope: string | undefined
 
@@ -197,11 +204,35 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const wait = Math.min(active.recheckIn ?? Infinity, lead.recheckIn ?? Infinity)
     if (wait !== Infinity) recheck = setTimeout(schedule, wait + 20)
 
+    // The shape of every gallery tile, decided in every mode so the answer
+    // is ready when the view returns to Gallery. Every person in the gallery
+    // votes, on every page, so turning a page never reshapes anything.
+    const votes = { upright: 0, wide: 0 }
+    for (const person of shown) {
+      const [camera] = person.cameras
+      const vote = cameraVote(person.cameras.length === 1 && camera.videoWidth > 0 && camera.videoHeight > 0 ? [camera.videoWidth / camera.videoHeight] : [])
+      if (vote) votes[vote]++
+    }
+    const shownIds = new Set(shown.map(person => person.id))
+    const signature = [view, docked, width, height, prefs.hideSelf, prefs.hideNoVideo, [...shownIds].join(), shares.map(share => share.id).join()].join('|')
+    const reflow = signature !== shapeSignature
+    const joined = shownBefore !== undefined && [...shownIds].some(id => !shownBefore!.has(id))
+    shapeSignature = signature
+    shownBefore = shownIds
+    const decided = galleryShape.update(votes, now, { reflow, joined })
+    const shape = decided.shape
+    if (decided.recheckIn !== undefined) {
+      if (recheck) clearTimeout(recheck)
+      recheck = setTimeout(schedule, Math.min(wait, decided.recheckIn) + 20)
+    }
+
     const self = shown.find(person => person.self)
     const mode = effectiveMode({ view, people: shown.map(person => person.id), self: self?.id, shares, compact: docked })
     let gallery: { people: string[]; shares: string[] } | undefined
     if (mode === 'gallery') {
-      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], docked && pages.count ? pages.size : galleryPageSize(width, height))
+      if (!pager.root.hidden) pagerHeight = Math.round(pager.root.getBoundingClientRect().height + (parseFloat(getComputedStyle(pager.root).marginTop) || 0) + (parseFloat(getComputedStyle(pager.root).marginBottom) || 0)) || pagerHeight
+      const tiles = shown.length + shares.length
+      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], docked && pages.count ? pages.size : galleryPaging(width, height, tiles, slotAspect(shape), { showing: !pager.root.hidden, height: pagerHeight }))
       gallery = { people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)), shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)) }
     }
     const out = layoutCall({
@@ -219,6 +250,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       shares,
       gallery,
       compact: docked,
+      galleryShape: shape,
       featured: visiblePin ?? active.current,
       selfCorner: prefs.corner,
       stripFirst: lead.first,
@@ -226,6 +258,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     })
     last = out
     room.setAttribute('data-layout', out.mode)
+    setAttr(room, 'data-slot-shape', out.mode === 'gallery' ? shape : null)
+    setAttr(room, 'data-slot-shape-pending', out.mode === 'gallery' && decided.pending ? decided.pending : null)
 
     for (const person of everyone) {
       const rect = out.people.get(person.id)
@@ -237,6 +271,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         box.removeAttribute('data-layout-hidden')
         if (!(dragging && out.floating === person.id)) place(box, rect)
       }
+      // Which way one person's cameras split their tile: see call-layout.css.
+      const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
+      const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
+      setAttr(box, 'data-split', person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns')
+      setAttr(box, 'data-narrow', out.mode === 'gallery' && rect && rect.width < NARROW_TILE ? '' : null)
       setAttr(box, 'data-floating', out.floating === person.id ? '' : null)
       setAttr(box, 'data-featured', out.featured === person.id ? '' : null)
       setAttr(box, 'data-initials', initialsOf(person.name))
@@ -248,6 +287,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setAttr(video, 'data-camera-index', String(index))
         setAttr(video, 'data-camera-orientation', video.videoWidth > 0 && video.videoHeight > video.videoWidth ? 'portrait' : null)
         pageVideo(video, !rect)
+        placePicture(video, rect, out.mode === 'gallery' && person.cameras.length === 1)
       }
     }
 
@@ -290,6 +330,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     }
     if (!room.hasAttribute('data-layout')) { bar.root.hidden = true; return }
     room.removeAttribute('data-layout')
+    room.removeAttribute('data-slot-shape')
+    room.removeAttribute('data-slot-shape-pending')
     room.style.removeProperty('--call-stage-top')
     bar.root.hidden = true
     last = undefined
@@ -297,10 +339,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     styled.clear()
     for (const person of everyone) {
       for (const name of ['left', 'top', 'width', 'height', '--tile-w', '--tile-h', '--camera-count']) person.box.style.removeProperty(name)
-      for (const attr of ['data-layout-hidden', 'data-floating', 'data-featured', 'data-initials', 'data-camera', 'data-tall']) person.box.removeAttribute(attr)
+      for (const attr of ['data-layout-hidden', 'data-floating', 'data-featured', 'data-initials', 'data-camera', 'data-split', 'data-narrow']) person.box.removeAttribute(attr)
       for (const video of person.cameras) {
         video.style.removeProperty('--camera-index')
         video.removeAttribute('data-camera-index')
+        clearPicture(video)
       }
       for (const expand of person.box.querySelectorAll<HTMLElement>(':scope > .shareExpand')) {
         expand.style.removeProperty('left'); expand.style.removeProperty('top'); expand.style.removeProperty('--share-label-width'); expand.removeAttribute('data-on-stage')
@@ -353,6 +396,26 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     return { x: parseFloat(box.style.left) || 0, y: parseFloat(box.style.top) || 0 }
   }
 
+  /** A single camera's picture inside its gallery tile. Everything else
+   *  keeps the stylesheet's equal split. */
+  function placePicture(video: HTMLVideoElement, tile: Rect | undefined, on: boolean): void {
+    if (!on || !tile) { clearPicture(video); return }
+    const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : undefined
+    const picture = pictureRect(tile, aspect)
+    setAttr(video, 'data-picture', '')
+    setStyle(video, '--pic-x', `${picture.x - tile.x}px`)
+    setStyle(video, '--pic-y', `${picture.y - tile.y}px`)
+    setStyle(video, '--pic-w', `${picture.width}px`)
+    setStyle(video, '--pic-h', `${picture.height}px`)
+    setAttr(video, 'data-crop', aspect !== undefined && picture.width > 0 && aspect < picture.width / picture.height ? 'vertical' : null)
+  }
+
+  function clearPicture(video: HTMLVideoElement): void {
+    for (const name of ['--pic-x', '--pic-y', '--pic-w', '--pic-h']) video.style.removeProperty(name)
+    video.removeAttribute('data-picture')
+    video.removeAttribute('data-crop')
+  }
+
   function place(box: HTMLElement, rect: Rect): void {
     setStyle(box, 'left', `${rect.x}px`)
     setStyle(box, 'top', `${rect.y}px`)
@@ -360,9 +423,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setStyle(box, 'height', `${rect.height}px`)
     setStyle(box, '--tile-w', `${rect.width}px`)
     setStyle(box, '--tile-h', `${rect.height}px`)
-    // Which way one person's cameras split their tile: see call-layout.css.
-    const tall = String(rect.height > rect.width)
-    if (box.getAttribute('data-tall') !== tall) box.setAttribute('data-tall', tall)
   }
 
   function placeVideo(video: HTMLVideoElement, rect: Rect): void {
@@ -613,6 +673,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       if (scope === next) return
       scope = next
       pages.clear(); knownShares.clear(); pinned = undefined
+      galleryShape = new GalleryShape(); shapeSignature = undefined; shownBefore = undefined
       speaker = new ActiveSpeaker(); stripOrder = new StripOrder(); view = prefs.view
       dockedView = false; beforeDock = undefined
     },

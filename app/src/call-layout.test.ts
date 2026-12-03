@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
-  ActiveSpeaker, CORNER_KEY, HIDE_SELF_KEY, MIN_TILE_WIDTH, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, VIEW_KEY,
-  STRIP_FRACTION, StripOrder, bestGrid, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
+  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
+  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
   type Rect,
 } from './call-layout.js'
 
@@ -106,8 +106,8 @@ describe('layoutCall', () => {
     }
   })
 
-  test('portrait tiles fit their gallery and strip slots without moving anybody else', () => {
-    for (const view of ['gallery', 'speaker', 'share'] as const) {
+  test('portrait tiles fit their strip slots without moving anybody else', () => {
+    for (const view of ['speaker', 'share'] as const) {
       const input = { ...room, view, people: ['me', 'phone', 'friend'], self: 'me', featured: 'friend', shares: [{ id: 'screen' }] }
       const before = layoutCall(input)
       const after = layoutCall({ ...input, portraitCameras: new Map([['phone', 3 / 4]]) })
@@ -424,3 +424,335 @@ describe('prefs', () => {
     expect(() => savePref(throwing, VIEW_KEY, 'speaker')).not.toThrow()
   })
 })
+
+describe('GalleryShape', () => {
+  const quiet = { reflow: false, joined: false }
+  const reflow = { reflow: true, joined: false }
+  const up = (upright: number, wide = 0) => ({ upright, wide })
+  /** A shape that has settled on `shape` and is well past its settle window. */
+  const settled = (shape: 'wide' | 'upright', hold = SHAPE_HOLD_MS) => {
+    const gallery = new GalleryShape(hold)
+    gallery.update(shape === 'upright' ? up(4) : up(0, 4), 0, reflow)
+    expect(gallery.current).toBe(shape)
+    return gallery
+  }
+  const later = SHAPE_SETTLE_MS + 1000
+
+  test('starts wide with no votes', () => {
+    const gallery = new GalleryShape()
+    expect(gallery.current).toBe('wide')
+    expect(gallery.update(up(0), 0, quiet)).toEqual({ shape: 'wide' })
+  })
+
+  test('the first votes of a call take effect at once', () => {
+    expect(new GalleryShape().update(up(3, 1), 5, quiet)).toEqual({ shape: 'upright' })
+  })
+
+  test('a tie keeps the shape', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(2, 2), later, quiet).shape).toBe('upright')
+    const wide = settled('wide')
+    expect(wide.update(up(2, 2), later, quiet).shape).toBe('wide')
+  })
+
+  test('a tie inside a settle window means wide', () => {
+    const gallery = new GalleryShape()
+    gallery.update(up(3, 0), 0, quiet)
+    expect(gallery.current).toBe('upright')
+    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('wide')
+    // A join opens the window again, even long after the first.
+    const joined = settled('upright')
+    expect(joined.update(up(2, 2), later, { reflow: true, joined: true }).shape).toBe('wide')
+  })
+
+  test('no cameras keeps the shape', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(0), later, quiet).shape).toBe('upright')
+    expect(gallery.update(up(0), later + SHAPE_HOLD_MS * 3, quiet)).toEqual({ shape: 'upright' })
+  })
+
+  test('a new majority waits SHAPE_HOLD_MS and reports recheckIn', () => {
+    const gallery = settled('upright')
+    const first = gallery.update(up(1, 3), later, quiet)
+    expect(first).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS })
+    expect(gallery.update(up(1, 3), later + 3000, quiet)).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS - 3000 })
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS - 1, quiet).shape).toBe('upright')
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)).toEqual({ shape: 'wide' })
+  })
+
+  test('a blip shorter than the hold changes nothing', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
+    expect(gallery.update(up(2, 2), later + 2000, quiet)).toEqual({ shape: 'wide' })
+    // And the clock starts again for the next one, not from the first.
+    expect(gallery.update(up(3, 1), later + 5000, quiet).recheckIn).toBe(SHAPE_HOLD_MS)
+    expect(gallery.update(up(3, 1), later + 5000 + SHAPE_HOLD_MS - 1, quiet).shape).toBe('wide')
+  })
+
+  test('a reflow applies a waiting change at once', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
+    expect(gallery.update(up(3, 1), later + 100, reflow)).toEqual({ shape: 'upright' })
+  })
+
+  test('a join opens a settle window', () => {
+    const gallery = settled('wide')
+    expect(gallery.update(up(3, 1), later, { reflow: true, joined: true }).shape).toBe('upright')
+    // A change inside the window is at once, with no reflow of its own.
+    expect(gallery.update(up(0, 4), later + 2000, quiet).shape).toBe('wide')
+    // Past it, the hold applies again.
+    expect(gallery.update(up(4, 0), later + 2000 + SHAPE_SETTLE_MS + 1, quiet).pending).toBe('upright')
+  })
+
+  test('undoing the change\'s cause does not flip back', () => {
+    const gallery = settled('upright')
+    expect(gallery.update(up(1, 3), later, quiet).pending).toBe('wide')
+    gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)
+    expect(gallery.current).toBe('wide')
+    // The camera that turned it comes back: a tie, which is not a majority.
+    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS + 1000, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS * 4, quiet)).toEqual({ shape: 'wide' })
+  })
+})
+
+describe('cameraVote', () => {
+  test('one decoded camera votes by its shape; anything else abstains', () => {
+    expect(cameraVote([])).toBeUndefined()
+    expect(cameraVote([9 / 16])).toBe('upright')
+    expect(cameraVote([4 / 3])).toBe('wide')
+    expect(cameraVote([1])).toBe('wide')
+    expect(cameraVote([9 / 16, 9 / 16])).toBeUndefined()
+    expect(cameraVote([4 / 3, 9 / 16, 4 / 3])).toBeUndefined()
+  })
+})
+
+describe('pictureRect', () => {
+  const inside = (box: Rect, cell: Rect) => box.x >= cell.x && box.y >= cell.y && box.x + box.width <= cell.x + cell.width && box.y + box.height <= cell.y + cell.height
+  const upright = { x: 40, y: 30, width: 202, height: 269 }
+  const wide = { x: 40, y: 30, width: 309, height: 173 }
+
+  test('a camera of the slot\'s kind fills the tile', () => {
+    expect(pictureRect(upright, 9 / 16)).toEqual(upright)
+    expect(pictureRect(wide, 4 / 3)).toEqual(wide)
+    expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
+  })
+
+  test('an upright camera in a wide slot is a 3:4 box at full height, centred', () => {
+    const box = pictureRect(wide, 9 / 16)
+    expect(box.height).toBe(wide.height)
+    expect(Math.abs(box.width / box.height - 3 / 4)).toBeLessThan(0.01)
+    expect(Math.abs(box.x + box.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1)
+    expect(box.y).toBe(wide.y)
+  })
+
+  test('a wide camera in an upright slot is a full-width square, centred', () => {
+    const box = pictureRect(upright, 4 / 3)
+    expect(box.width).toBe(upright.width)
+    expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.y + box.height / 2 - (upright.y + upright.height / 2))).toBeLessThanOrEqual(1)
+    expect(box.x).toBe(upright.x)
+  })
+
+  test('an unknown aspect fills the tile', () => {
+    expect(pictureRect(wide)).toEqual(wide)
+    expect(pictureRect(upright, undefined)).toEqual(upright)
+  })
+
+  test('whatever the camera, the picture is in the tile, touches it, and keeps three quarters', () => {
+    for (const cell of [wide, upright]) {
+      for (let aspect = 0.4; aspect <= 2.5001; aspect += 0.05) {
+        const box = pictureRect(cell, aspect)
+        expect(inside(box, cell), `${aspect} in ${cell.width}x${cell.height}`).toBe(true)
+        expect(Math.min(cell.width - box.width, cell.height - box.height), `${aspect} touches an axis`).toBeLessThanOrEqual(1)
+        // What the camera keeps of the axis it is cropped on, once cover-fitted to the box.
+        const boxAspect = box.width / box.height
+        const keeps = aspect < boxAspect ? aspect / boxAspect : boxAspect / aspect
+        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - MAX_PICTURE_CROP - 0.02)
+      }
+    }
+  })
+})
+
+describe('splitAxis', () => {
+  const tile = (width: number, height: number) => ({ x: 0, y: 0, width, height })
+  test('cameras divide an upright tile in the way that keeps each closer to its own shape', () => {
+    expect(splitAxis(tile(240, 320), [9 / 16, 9 / 16])).toBe('columns')
+    expect(splitAxis(tile(240, 320), [4 / 3, 4 / 3])).toBe('rows')
+  })
+  test('in a tile wider than tall, two or three cameras of either kind line up', () => {
+    for (const t of [tile(309, 173), tile(400, 300), tile(300, 200)]) {
+      for (const aspect of [9 / 16, 4 / 3]) for (const n of [2, 3]) expect(splitAxis(t, Array(n).fill(aspect)), `${n} of ${aspect} in ${t.width}x${t.height}`).toBe('columns')
+    }
+  })
+  test('with nothing decoded, a tall tile stacks and a wide one lines up', () => {
+    expect(splitAxis(tile(240, 320), [])).toBe('rows')
+    expect(splitAxis(tile(320, 240), [])).toBe('columns')
+  })
+})
+
+describe('gallery tiles follow the gallery, not the camera', () => {
+  const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
+  for (const shape of ['wide', 'upright'] as const) {
+    test(`every person has the identical ${shape} box, whatever the cameras are`, () => {
+      for (const [width, height] of rooms) {
+        for (const n of [3, 4, 5, 8, 9]) {
+          const base = { width, height, view: 'gallery' as const, people: ids(n), self: 'p0', shares: [], galleryShape: shape, compact: width === 880 }
+          const out = layoutCall(base)
+          const rects = [...out.people.values()]
+          expect(rects, `${n} in ${width}x${height}`).toHaveLength(n)
+          expect(same(rects)).toBe(true)
+          expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
+          const portrait = layoutCall({ ...base, portraitCameras: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
+          expect(portrait.people).toEqual(out.people)
+        }
+      }
+    })
+  }
+  test('with no shape given the gallery is wide', () => {
+    const a = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [] })
+    const b = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [], galleryShape: 'wide' })
+    expect(a).toEqual(b)
+  })
+  test('a crowded upright gallery keeps its floor and scrolls', () => {
+    const out = layoutCall({ width: 300, height: 300, view: 'gallery', people: ids(20), self: 'p0', shares: [], galleryShape: 'upright' })
+    for (const rect of out.people.values()) expect(rect.width).toBeGreaterThanOrEqual(MIN_UPRIGHT_TILE_WIDTH)
+    expect(out.contentHeight).toBeGreaterThan(300)
+    expect(UPRIGHT_TILE_ASPECT).toBe(3 / 4)
+  })
+})
+
+// Golden values for everything except the gallery, recorded from the layout
+// as it stood before gallery slots followed cameras. Speaker, Share and the
+// call of two must not move: if one of these fails, the answer to give is
+// "why did that change", never "regenerate".
+describe('speaker, share and solo are unchanged', () => {
+  const rooms: [number, number][] = [[1000, 700], [1400, 700], [790, 450]]
+  const cameras = (n: number) => new Map(ids(n).flatMap((id, i) => i % 3 === 1 ? [[id, 9 / 16] as const] : i % 3 === 2 ? [[id, 3 / 4] as const] : []))
+  const text = (out: ReturnType<typeof layoutCall>) => {
+    const box = (r: Rect) => `${r.x},${r.y},${r.width},${r.height}`
+    const entries = (m: Map<string, Rect>) => [...m].map(([id, r]) => `${id}=${box(r)}`).join(';')
+    return `${out.mode}|f:${out.featured ?? '-'}|s:${out.floating ?? '-'}|${out.contentWidth}x${out.contentHeight}|${entries(out.people)}|${entries(out.shares)}`
+  }
+  const cases: [string, Parameters<typeof layoutCall>[0]][] = []
+  for (const [width, height] of rooms) {
+    for (const n of [3, 6, 9]) {
+      const base = { width, height, people: ids(n), self: 'p0', portraitCameras: cameras(n) }
+      cases.push([`speaker ${n} in ${width}x${height}`, { ...base, view: 'speaker', shares: [], featured: 'p2' }])
+      cases.push([`speaker ${n} unfeatured in ${width}x${height}`, { ...base, view: 'speaker', shares: [] }])
+      cases.push([`speaker ${n} with a share in ${width}x${height}`, { ...base, view: 'speaker', shares: [{ id: 's' }], featured: 'p1', stripFirst: ['p2'] }])
+      cases.push([`share ${n} in ${width}x${height}`, { ...base, view: 'share', shares: [{ id: 's' }] }])
+      cases.push([`share ${n} two shares in ${width}x${height}`, { ...base, view: 'share', shares: [{ id: 's', aspect: 16 / 9 }, { id: 't', aspect: 9 / 16 }], stripFirst: ['p4'] }])
+      cases.push([`share ${n} scrolled in ${width}x${height}`, { ...base, view: 'share', shares: [{ id: 's' }], scroll: { x: 0, y: 120 } }])
+    }
+    for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      cases.push([`solo ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner }])
+      cases.push([`solo portrait both ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner, portraitCameras: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }])
+    }
+    cases.push([`solo portrait other in ${width}x${height}`, { width, height, view: 'speaker', people: ['me', 'phone'], self: 'me', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+  }
+  cases.push(['solo narrow pane', { width: 430, height: 720, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
+  cases.push(['solo tall pane', { width: 300, height: 1400, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
+  cases.push(['speaker six wide', { width: 1400, height: 700, view: 'speaker', people: ids(6), self: 'p0', shares: [], featured: 'p3' }])
+  cases.push(['speaker portrait featured', { width: 1000, height: 700, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+  cases.push(['share five wide', { width: 1400, height: 700, view: 'share', people: ids(5), self: 'p0', shares: [{ id: 's' }] }])
+  cases.push(['share eight in 790x450', { width: 790, height: 450, view: 'share', people: ids(8), self: 'p0', shares: [{ id: 's' }] }])
+  cases.push(['share of two with a share', { width: 1000, height: 700, view: 'share', people: ['me', 'you'], self: 'me', shares: [{ id: 's' }] }])
+
+  test('the golden values were recorded before the gallery change', () => {
+    const got = Object.fromEntries(cases.map(([label, input]) => [label, text(layoutCall(input))]))
+    if (process.env.PRINT_GOLDEN) console.log(`GOLDEN${JSON.stringify(got, null, 1)}ENDGOLDEN`)
+    expect(Object.keys(GOLDEN).length).toBe(cases.length)
+    for (const [label, value] of Object.entries(got)) expect(value, label).toBe(GOLDEN[label])
+  })
+})
+
+const GOLDEN: Record<string, string> = {
+  "speaker 3 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=292,10,416,554;p0=289,575,206,115;p1=576,576,64,113|",
+  "speaker 3 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=344,10,312,554;p0=289,575,206,115;p2=565,575,86,114|",
+  "speaker 3 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=344,10,312,554;p2=241,575,86,114;p0=397,575,206,115|s=613,575,206,115",
+  "share 3 in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,10,980,555",
+  "share 3 two shares in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,151,485,272;t=505,151,485,272",
+  "share 3 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,130,980,555",
+  "speaker 6 in 1000x700": "speaker|f:p2|s:-|1090x700|p2=292,10,416,554;p0=10,575,206,115;p1=297,576,64,113;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|",
+  "speaker 6 unfeatured in 1000x700": "speaker|f:p1|s:-|1090x700|p1=344,10,312,554;p0=10,575,206,115;p2=286,575,86,114;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|",
+  "speaker 6 with a share in 1000x700": "speaker|f:p1|s:-|1306x700|p1=344,10,312,554;p2=70,575,86,114;p0=226,575,206,115;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|s=1090,575,206,115",
+  "share 6 in 1000x700": "share|f:-|s:-|1306x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114|s=10,10,980,555",
+  "share 6 two shares in 1000x700": "share|f:-|s:-|1306x700|p4=81,576,64,113;p0=226,575,206,115;p1=513,576,64,113;p2=718,575,86,114;p3=874,575,206,115;p5=1150,575,86,114|s=10,151,485,272;t=505,151,485,272",
+  "share 6 scrolled in 1000x700": "share|f:-|s:-|1306x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114|s=10,130,980,555",
+  "speaker 9 in 1000x700": "speaker|f:p2|s:-|1738x700|p2=292,10,416,554;p0=10,575,206,115;p1=297,576,64,113;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|",
+  "speaker 9 unfeatured in 1000x700": "speaker|f:p1|s:-|1738x700|p1=344,10,312,554;p0=10,575,206,115;p2=286,575,86,114;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|",
+  "speaker 9 with a share in 1000x700": "speaker|f:p1|s:-|1954x700|p1=344,10,312,554;p2=70,575,86,114;p0=226,575,206,115;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|s=1738,575,206,115",
+  "share 9 in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,10,980,555",
+  "share 9 two shares in 1000x700": "share|f:-|s:-|1954x700|p4=81,576,64,113;p0=226,575,206,115;p1=513,576,64,113;p2=718,575,86,114;p3=874,575,206,115;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,151,485,272;t=505,151,485,272",
+  "share 9 scrolled in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,130,980,555",
+  "solo top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,26,216,122|",
+  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,26,160,284|",
+  "solo top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=758,26,216,122|",
+  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=515,26,160,284|",
+  "solo bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,552,216,122|",
+  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,389,160,284|",
+  "solo bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=758,552,216,122|",
+  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=515,389,160,284|",
+  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=515,583,160,90|",
+  "speaker 3 in 1400x700": "speaker|f:p2|s:-|1400x700|p2=312,10,510,680;p0=1134,201,256,144;p1=1221,355,81,144|",
+  "speaker 3 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p0=1134,201,256,144;p2=1208,355,108,144|",
+  "speaker 3 with a share in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p2=1208,124,108,144;p0=1134,278,256,144|s=1134,432,256,144",
+  "share 3 in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=10,10,1114,680",
+  "share 3 two shares in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=269,11,595,334;t=269,355,595,334",
+  "share 3 scrolled in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=10,130,1114,680",
+  "speaker 6 in 1400x700": "speaker|f:p2|s:-|1400x780|p2=312,10,510,680;p0=1134,10,256,144;p1=1221,164,81,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|",
+  "speaker 6 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x780|p1=376,10,382,679;p0=1134,10,256,144;p2=1208,164,108,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|",
+  "speaker 6 with a share in 1400x700": "speaker|f:p1|s:-|1400x934|p1=376,10,382,679;p2=1208,10,108,144;p0=1134,164,256,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|s=1134,780,256,144",
+  "share 6 in 1400x700": "share|f:-|s:-|1400x934|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144|s=10,10,1114,680",
+  "share 6 two shares in 1400x700": "share|f:-|s:-|1400x934|p4=1221,10,81,144;p0=1134,164,256,144;p1=1221,318,81,144;p2=1208,472,108,144;p3=1134,626,256,144;p5=1208,780,108,144|s=269,11,595,334;t=269,355,595,334",
+  "share 6 scrolled in 1400x700": "share|f:-|s:-|1400x934|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144|s=10,130,1114,680",
+  "speaker 9 in 1400x700": "speaker|f:p2|s:-|1400x1242|p2=312,10,510,680;p0=1134,10,256,144;p1=1221,164,81,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|",
+  "speaker 9 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x1242|p1=376,10,382,679;p0=1134,10,256,144;p2=1208,164,108,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|",
+  "speaker 9 with a share in 1400x700": "speaker|f:p1|s:-|1400x1396|p1=376,10,382,679;p2=1208,10,108,144;p0=1134,164,256,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|s=1134,1242,256,144",
+  "share 9 in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=10,10,1114,680",
+  "share 9 two shares in 1400x700": "share|f:-|s:-|1400x1396|p4=1221,10,81,144;p0=1134,164,256,144;p1=1221,318,81,144;p2=1208,472,108,144;p3=1134,626,256,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=269,11,595,334;t=269,355,595,334",
+  "share 9 scrolled in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=10,130,1114,680",
+  "solo top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,26,266,150|",
+  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,26,160,284|",
+  "solo top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1022,26,266,150|",
+  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=715,26,160,284|",
+  "solo bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,523,266,150|",
+  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,389,160,284|",
+  "solo bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1022,523,266,150|",
+  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=715,389,160,284|",
+  "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=715,583,160,90|",
+  "speaker 3 in 790x450": "speaker|f:p2|s:-|790x450|p2=148,10,322,429;p0=618,129,162,91;p1=673,230,51,90|",
+  "speaker 3 unfeatured in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p0=618,129,162,91;p2=665,230,68,90|",
+  "speaker 3 with a share in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p2=665,78,68,90;p0=618,179,162,91|s=618,280,162,91",
+  "share 3 in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=10,10,598,430",
+  "share 3 two shares in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=122,11,373,209;t=122,230,373,209",
+  "share 3 scrolled in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=10,130,598,430",
+  "speaker 6 in 790x450": "speaker|f:p2|s:-|790x515|p2=148,10,322,429;p0=618,10,162,91;p1=673,111,51,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|",
+  "speaker 6 unfeatured in 790x450": "speaker|f:p1|s:-|790x515|p1=188,11,241,428;p0=618,10,162,91;p2=665,111,68,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|",
+  "speaker 6 with a share in 790x450": "speaker|f:p1|s:-|790x616|p1=188,11,241,428;p2=665,10,68,90;p0=618,111,162,91;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|s=618,515,162,91",
+  "share 6 in 790x450": "share|f:-|s:-|790x616|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90|s=10,10,598,430",
+  "share 6 two shares in 790x450": "share|f:-|s:-|790x616|p4=673,10,51,90;p0=618,111,162,91;p1=673,212,51,90;p2=665,313,68,90;p3=618,414,162,91;p5=665,515,68,90|s=122,11,373,209;t=122,230,373,209",
+  "share 6 scrolled in 790x450": "share|f:-|s:-|790x616|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90|s=10,130,598,430",
+  "speaker 9 in 790x450": "speaker|f:p2|s:-|790x818|p2=148,10,322,429;p0=618,10,162,91;p1=673,111,51,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|",
+  "speaker 9 unfeatured in 790x450": "speaker|f:p1|s:-|790x818|p1=188,11,241,428;p0=618,10,162,91;p2=665,111,68,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|",
+  "speaker 9 with a share in 790x450": "speaker|f:p1|s:-|790x919|p1=188,11,241,428;p2=665,10,68,90;p0=618,111,162,91;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|s=618,818,162,91",
+  "share 9 in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=10,10,598,430",
+  "share 9 two shares in 790x450": "share|f:-|s:-|790x919|p4=673,10,51,90;p0=618,111,162,91;p1=673,212,51,90;p2=665,313,68,90;p3=618,414,162,91;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=122,11,373,209;t=122,230,373,209",
+  "share 9 scrolled in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=10,130,598,430",
+  "solo top-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,26,168,95|",
+  "solo portrait both top-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,27,160,284|",
+  "solo top-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=593,26,168,95|",
+  "solo portrait both top-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=339,27,160,284|",
+  "solo bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,328,168,95|",
+  "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,139,160,284|",
+  "solo bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=593,328,168,95|",
+  "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=339,139,160,284|",
+  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=339,333,160,90|",
+  "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=244,604,160,90|",
+  "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=114,842,160,90|",
+  "speaker six wide": "speaker|f:p3|s:-|1400x780|p3=10,37,1114,626;p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p4=1134,472,256,144;p5=1134,626,256,144|",
+  "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=344,10,312,554;friend=289,575,206,115;me=505,575,206,115|",
+  "share five wide": "share|f:-|s:-|1400x780|p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p3=1134,472,256,144;p4=1134,626,256,144|s=10,10,1114,680",
+  "share eight in 790x450": "share|f:-|s:-|790x818|p0=618,10,162,91;p1=618,111,162,91;p2=618,212,162,91;p3=618,313,162,91;p4=618,414,162,91;p5=618,515,162,91;p6=618,616,162,91;p7=618,717,162,91|s=10,10,598,430",
+  "share of two with a share": "share|f:-|s:-|1000x700|me=289,575,206,115;you=505,575,206,115|s=10,10,980,555",
+}

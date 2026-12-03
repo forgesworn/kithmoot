@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { GalleryPages, galleryPageSize } from './gallery-pages.js'
+import { GalleryPages, galleryPageSize, galleryPaging } from './gallery-pages.js'
 
 test('roster reorder and a newcomer cannot reorder existing pages or follow a speaker', () => {
   const pages = new GalleryPages()
@@ -50,4 +50,32 @@ test('page capacity is bounded and responds to the actual stage dimensions', () 
   expect(galleryPageSize(540, 220)).toBe(6)
   expect(galleryPageSize(330, 220)).toBe(2)
   expect(galleryPageSize(0, 0)).toBe(1)
+})
+
+test('the default shape pages exactly as the 170 by 100 wide cell always did', () => {
+  for (let width = 0; width <= 1900; width += 37) {
+    for (let height = 0; height <= 1100; height += 29) {
+      const old = Math.min(9, Math.max(1, Math.floor((width - 10) / 170)) * Math.max(1, Math.floor((height - 10) / 100)))
+      expect(galleryPageSize(width, height), `${width}x${height}`).toBe(old)
+    }
+  }
+})
+
+test('an upright page cell is 98 by 127', () => {
+  expect(galleryPageSize(98 + 10, 127 + 10, 3 / 4)).toBe(1)
+  expect(galleryPageSize(2 * 98 + 10, 127 + 10, 3 / 4)).toBe(2)
+  expect(galleryPageSize(2 * 98 + 10, 2 * 127 + 10, 3 / 4)).toBe(4)
+  expect(galleryPageSize(2 * 98 + 9, 2 * 127 + 10, 3 / 4)).toBe(2)
+})
+
+test('the pager leaves when everyone fits, and its height cannot feed back into the size', () => {
+  const pager = { showing: false, height: 76 }
+  // 232 wide, 399 tall with no pager: six upright tiles fit, so five need none.
+  expect(galleryPaging(232, 399, 5, 3 / 4, pager)).toBe(6)
+  // Eight do not fit; the pager takes its height once, leaving four a page.
+  expect(galleryPaging(232, 399, 8, 3 / 4, pager)).toBe(4)
+  // With the pager showing the room is 76 shorter, and the answer is the same.
+  expect(galleryPaging(232, 323, 8, 3 / 4, { ...pager, showing: true })).toBe(4)
+  // Three people leave: the pager hides and all five fit.
+  expect(galleryPaging(232, 323, 5, 3 / 4, { ...pager, showing: true })).toBe(6)
 })
