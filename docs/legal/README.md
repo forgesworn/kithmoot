@@ -1,9 +1,12 @@
 # Legal cover: index
 
-ForgeSworn publishes KithMoot's software. Since 1 November 2026 it again
-runs a public call relay (TURN) with an anonymous credential issuer, used
-by the apps by default. relay.trotters.cc, the Nostr relay ForgeSworn runs
-for the project's own work, closed again at 00:33 UTC on 2 November 2026
+ForgeSworn publishes KithMoot's software. It ran a public call relay
+(TURN) with an anonymous credential issuer, used by the apps by default,
+from 1 November 2026 until 23:40 UTC on 8 November 2026, when it closed at
+the owner's request together with ForgeSworn's public STUN. It runs no
+call relay for KithMoot users now: a call needs a direct path or a relay
+that a device, member, room or node provides. relay.trotters.cc, the Nostr
+relay ForgeSworn runs for the project's own work, closed again at 00:33 UTC on 2 November 2026
 after the recorded open window of 1-2 November 2026: reads and ordinary
 writes need a sign-in with a key on its list, and from anyone else it
 accepts only sealed messages and signer requests addressed to those keys,
@@ -16,10 +19,12 @@ store, meeting codes and message-drop service stay closed. A separate
 authenticated private call relay is recorded below.
 
 - [`call-transport-position.md`](call-transport-position.md) opens with
-  the 2 November 2026 correction removing Google from the automatic web STUN
-  fallback while retaining public TURN and the older-client disclosures.
-  The next section of that date records the relay closing again, the default-relay
-  divergence settled as decision (a), and the position this leaves. Its
+  the 8 November 2026 closure of the public call relay, which supersedes
+  every older statement that it is open. Then come the 3 November private
+  node candidate and the 2 November 2026 correction removing Google from
+  the automatic web STUN fallback, written while public TURN was still
+  open. The next section of that date records the relay closing again, the
+  default-relay divergence settled as decision (a), and the position this leaves. Its
   1 November 2026 section records the reopening as written on that date;
   where they disagree, the newer section governs. It then distinguishes
   the current private deployment, the public software and the planned choice
@@ -39,7 +44,8 @@ authenticated private call relay is recorded below.
   what would bring KithMoot back into scope. Section 7 records the
   reopening on 1 November 2026, which is such a change; section 8 records
   the relay closing again on 2 November 2026 and the default-relay
-  decision of that date. Section 9 records the web STUN fallback correction.
+  decision of that date. Section 9 records the web STUN fallback correction,
+  and section 10 the public STUN and TURN switch-off on 8 November 2026.
 
 It is a draft for the owner to check. It is not legal advice, and no lawyer
 has read it. The law is in jurisdiction-kit's `law/gb/online-services.md`.
