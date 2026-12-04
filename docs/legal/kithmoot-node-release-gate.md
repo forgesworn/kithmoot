@@ -87,3 +87,16 @@ the app is open, not only when the room is. No new party receives anything
 and no ForgeSworn service is involved. Android's background listener already
 behaves this way. The privacy notice (sections 2.1 and 7), the desktop
 connections page and `docs/protocol.md` say so.
+
+This amends the "Access metadata" row above: the timing a node sees now
+includes app-open time on the web and desktop, and background-listener time
+on Android, not only room-open time. On Android a device with several saved
+rooms on one node connects for each at once from one address, so the node
+can link those rooms' device keys to one device. The web and desktop hold one
+bell connection per node, for the room opened most recently, so the same
+linking there needs connections seen over time. No other row changes. Android's
+background listener holds its node connection while it runs, even with
+KithMoot closed (`BackgroundCallListenerService.kt` in the Android
+repository); the privacy notice now says so. The same review narrowed
+"nothing about those rooms goes to public relays" to bells and messages,
+because this review tested only bell and room traffic.

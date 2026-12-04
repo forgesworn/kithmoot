@@ -3,7 +3,7 @@ import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
 import { readNodeRoom, signNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import { NODE_BELL_WATCH_CAP, NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
+import { NODE_BELL_HOLDER_LOCK, NODE_BELL_WATCH_CAP, NODE_ROOM_OPEN_LOCK, NodeBellTabs, NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
 import { nodeRoomTransport } from '../../src/kithmoot-node.js'
 import { localIdentity } from '../../src/identity.js'
 import { NostrRelayPool } from '../../src/relay-pool.js'
@@ -85,15 +85,172 @@ async function until(check: () => boolean, ms = 3000): Promise<void> {
 }
 
 describe('which node rooms get a bell watch', () => {
-  it('takes rooms in the order given, most recently opened first, up to the cap of eight', () => {
+  /** A room on the node at `origin`, as its signed record names it. */
+  const onNode = (origin: string) => readNodeRoom(signNodeRoom({ authoritySk: generateSecretKey(), room: deriveRoom(generateSecretKey()).roomId,
+    serviceKey: getPublicKey(generateSecretKey()), origin, now: NOW }), NOW)!
+
+  it('two rooms on one node name the same relay, and rooms on two nodes do not', () => {
+    const [a, b, c] = [onNode('https://node.example'), onNode('https://node.example'), onNode('https://other.example')]
+    expect(a.room).not.toBe(b.room)
+    expect(a.relay).toBe(b.relay)
+    expect(a.relay).not.toBe(c.relay)
+  })
+
+  it('keeps one room per node: the first in the order given (most recently opened) that may ring', () => {
+    const newer = onNode('https://node.example'), older = onNode('https://node.example')
+    const asked: string[] = []
+    const pick = (rooms: NodeRoomRecord[], eligible: (r: NodeRoomRecord) => boolean = () => true) =>
+      pickNodeBellRooms(rooms, r => { asked.push(r.room); return eligible(r) }, r => r.relay)
+    expect(pick([newer, older])).toEqual([newer])
+    // The older room on that node is not even looked at.
+    expect(asked).toEqual([newer.room])
+    // The newer one may not ring: the next on the same node takes its place.
+    expect(pick([newer, older], r => r !== newer)).toEqual([older])
+    // The same on every refresh.
+    expect(pick([newer, older])).toEqual(pick([newer, older]))
+  })
+
+  it('keeps a room on each of two nodes', () => {
+    const here = onNode('https://node.example'), there = onNode('https://other.example'), alsoHere = onNode('https://node.example')
+    expect(pickNodeBellRooms([here, alsoHere, there], () => true, r => r.relay)).toEqual([here, there])
+  })
+
+  it('still takes no more than eight nodes, and skips a room with no node', () => {
     expect(NODE_BELL_WATCH_CAP).toBe(8)
     const rooms = Array.from({ length: 12 }, (_, i) => i)
     const asked: number[] = []
-    const picked = pickNodeBellRooms(rooms, i => { asked.push(i); return i !== 2 })
-    expect(picked).toEqual([0, 1, 3, 4, 5, 6, 7, 8])
+    const picked = pickNodeBellRooms(rooms, i => { asked.push(i); return i !== 2 }, i => i === 5 ? undefined : `node-${i}`)
+    expect(picked).toEqual([0, 1, 3, 4, 6, 7, 8, 9])
     // Rooms past the cap are not even looked at.
-    expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
-    expect(pickNodeBellRooms(rooms, () => false)).toEqual([])
+    expect(asked).toEqual([0, 1, 2, 3, 4, 6, 7, 8, 9])
+    expect(pickNodeBellRooms(rooms, () => false, i => `node-${i}`)).toEqual([])
+  })
+})
+
+/**
+ * Web Locks as a browser keeps them, for one origin: exclusive and shared
+ * modes, a queue in order, abort of a request still waiting, and `query`.
+ */
+class FakeLocks {
+  #held: Array<{ name: string; mode: LockMode }> = []
+  #queue: Array<{ name: string; mode: LockMode; grant: () => void }> = []
+  request(name: string, ...args: unknown[]): Promise<unknown> {
+    const callback = args.at(-1) as (lock: Lock | null) => Promise<unknown>
+    const options = (args.length > 1 ? args[0] : {}) as LockOptions
+    const mode = options.mode ?? 'exclusive'
+    return new Promise((resolve, reject) => {
+      const entry = {
+        name, mode,
+        grant: () => {
+          const lock = { name, mode }
+          this.#held.push(lock)
+          void Promise.resolve().then(() => callback(lock as Lock)).then(resolve, reject).finally(() => {
+            this.#held.splice(this.#held.indexOf(lock), 1)
+            this.#pump()
+          })
+        },
+      }
+      options.signal?.addEventListener('abort', () => {
+        const at = this.#queue.indexOf(entry)
+        if (at >= 0) { this.#queue.splice(at, 1); reject(new DOMException('aborted', 'AbortError')) }
+      }, { once: true })
+      this.#queue.push(entry)
+      this.#pump()
+    })
+  }
+  async query(): Promise<LockManagerSnapshot> {
+    return { held: this.#held.map(l => ({ name: l.name, mode: l.mode })), pending: this.#queue.map(l => ({ name: l.name, mode: l.mode })) }
+  }
+  #pump(): void {
+    for (let i = 0; i < this.#queue.length; i++) {
+      const entry = this.#queue[i]!
+      const ahead = this.#queue.slice(0, i).filter(e => e.name === entry.name)
+      const held = this.#held.filter(l => l.name === entry.name)
+      const free = entry.mode === 'shared'
+        ? !held.some(l => l.mode === 'exclusive') && !ahead.some(e => e.mode === 'exclusive')
+        : held.length === 0 && ahead.length === 0
+      if (!free) continue
+      this.#queue.splice(i--, 1)
+      entry.grant()
+    }
+  }
+}
+
+describe('one tab holds the bells', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+  let channelName = 0
+  const tabsOn = (locks: FakeLocks, name: string, rereadMs?: number) => {
+    let changes = 0
+    const tabs = new NodeBellTabs({ locks: locks as unknown as LockManager, channel: () => new BroadcastChannel(name), onChange: () => changes++, ...(rereadMs ? { rereadMs } : {}) })
+    return { tabs, changes: () => changes }
+  }
+
+  it('the first tab holds; the next holds only when it goes, and is told', async () => {
+    const locks = new FakeLocks(), name = `bells-${channelName++}`
+    const first = tabsOn(locks, name), second = tabsOn(locks, name)
+    try {
+      await settle()
+      expect(first.tabs.holder).toBe(true)
+      expect(first.changes()).toBe(1)
+      expect(second.tabs.holder).toBe(false)
+      expect(second.changes()).toBe(0)
+      expect((await locks.query()).held!.filter(l => l.name === NODE_BELL_HOLDER_LOCK)).toHaveLength(1)
+      first.tabs.close()
+      await settle()
+      expect(first.tabs.holder).toBe(false)
+      expect(second.tabs.holder).toBe(true)
+      expect(second.changes()).toBe(1)
+    } finally { first.tabs.close(); second.tabs.close() }
+  })
+
+  it('a browser that refuses the lock leaves the tab holding, as without Web Locks', async () => {
+    let changes = 0
+    const refusing = { request: () => Promise.reject(new DOMException('refused', 'SecurityError')), query: async () => ({ held: [], pending: [] }) }
+    const tabs = new NodeBellTabs({ locks: refusing as unknown as LockManager, onChange: () => changes++ })
+    await settle()
+    expect(tabs.holder).toBe(true)
+    expect(changes).toBe(1)
+    tabs.close()
+  })
+
+  it('without Web Locks the tab holds, as if alone', () => {
+    const tabs = new NodeBellTabs({ onChange: () => {} })
+    expect(tabs.holder).toBe(true)
+    tabs.setOpen(['a'.repeat(64)])
+    expect(tabs.openElsewhere('a'.repeat(64))).toBe(false)
+    tabs.close()
+  })
+
+  it('the holder learns which node rooms another tab has open, and when it lets them go', async () => {
+    const locks = new FakeLocks(), name = `bells-${channelName++}`
+    const holder = tabsOn(locks, name, 50), other = tabsOn(locks, name)
+    const room = 'a'.repeat(64), mine = 'b'.repeat(64)
+    try {
+      await settle()
+      expect(holder.tabs.holder).toBe(true)
+      other.tabs.setOpen([room])
+      await settle()
+      expect(holder.tabs.openElsewhere(room)).toBe(true)
+      expect(holder.changes()).toBeGreaterThan(1)
+      expect((await locks.query()).held!.map(l => l.name)).toContain(NODE_ROOM_OPEN_LOCK + room)
+      // The holder's own open room is its own business, not another tab's.
+      holder.tabs.setOpen([mine])
+      await settle()
+      expect(holder.tabs.openElsewhere(mine)).toBe(false)
+      other.tabs.setOpen([])
+      await settle()
+      expect(holder.tabs.openElsewhere(room)).toBe(false)
+      // A tab that goes without a word takes its open rooms with it: the
+      // holder sees so at its next read.
+      other.tabs.setOpen([room])
+      await settle()
+      expect(holder.tabs.openElsewhere(room)).toBe(true)
+      const before = holder.changes()
+      other.tabs.close()
+      await new Promise(resolve => setTimeout(resolve, 150))
+      expect(holder.tabs.openElsewhere(room)).toBe(false)
+      expect(holder.changes()).toBeGreaterThan(before)
+    } finally { holder.tabs.close(); other.tabs.close() }
   })
 })
 

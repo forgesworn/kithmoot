@@ -11,7 +11,7 @@ import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesE
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
 import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
-import { NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
+import { NODE_BELL_CHANNEL, NodeBellTabs, NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
 import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError } from '../../src/kithmoot-node.js'
@@ -513,6 +513,18 @@ const nodeBellWatches = new Map<string, { watch: NodeBellWatch; secret: Uint8Arr
  *  sign-in, or a rekey left it out or closed the room. Keyed by room and node
  *  record; opening the room clears it. */
 const nodeBellsHeldOff = new Set<string>()
+/** Whether this tab is the one in the browser that keeps node-room bell
+ *  connections, and which node rooms the other tabs have open. A node has
+ *  few sockets; a browser takes one per node, however many tabs it has. */
+const nodeBellTabs = new NodeBellTabs({
+  onChange: () => syncNodeBells(),
+  ...(typeof navigator !== 'undefined' && navigator.locks ? { locks: navigator.locks } : {}),
+  ...(typeof BroadcastChannel !== 'undefined' ? { channel: () => new BroadcastChannel(NODE_BELL_CHANNEL) } : {}),
+})
+// A tab going away lets its open node rooms go at once, for the holder to
+// take up; coming back from the back-forward cache, it says them again.
+window.addEventListener('pagehide', () => nodeBellTabs.setOpen([]))
+window.addEventListener('pageshow', event => { if (event.persisted) syncNodeBells() })
 let openingNodeRuntime: BrowserNodeRuntime | undefined
 let nodeAutoJoin = false
 const nodeRuntimes = new WeakMap<RoomSession, BrowserNodeRuntime>()
@@ -6825,6 +6837,8 @@ function adoptNodeRoom(held: BrowserNodeRoom): void {
   stopInvitationHost()
   pauseProfileLookups()
   nodeRoom = held; roomSecret = held.secret; roomEndsAt = held.node.endsAt; roomDestruct = held.node.existing?.destruct ?? true
+  // The tab that holds the bells, if it is another, lets this room go too.
+  nodeBellTabs.setOpen(openNodeRoomsHere())
   roomStartsAt = held.startsAt; roomName = nodeRoomName(held)
   if (held.node.existing) roomPolicy = held.node.existing.policy
   else { roomPolicy = undefined; roomInvitationCapability = undefined; invitationDelegation = []; admittedRoom = undefined }
@@ -18254,13 +18268,15 @@ function stopWatching(roomId: string): void {
 // Saved node rooms' bells (app/src/node-room-bells.ts)
 //
 // A room on a KithMoot node is never asked for on public relays. While the
-// app is open, each saved node room that may ring keeps one connection to
-// its own node, signed in with this device's key for the room, asking for
-// its presence, call bells and rekeys, and publishing nothing. Opened only for a room
-// allowed to ring (notifications on, not muted, not open, not ended, not
-// removed, a grant held) and closed as soon as that stops being true. Nothing
-// is asked to decide: not the signer, not the node's access endpoint. Off in
-// Private invitations mode, as on Android.
+// app is open, a saved node room that may ring keeps one connection to its
+// own node, signed in with this device's key for the room, asking for its
+// presence, call bells and rekeys, and publishing nothing. One per node, the
+// most recently opened room on it that may ring, and only from the one tab
+// that holds the bells (`nodeBellTabs`): a node has few sockets to give.
+// Opened only for a room allowed to ring (notifications on, not muted, not
+// open in any tab, not ended, not removed, a grant held) and closed as soon
+// as that stops being true. Nothing is asked to decide: not the signer, not
+// the node's access endpoint. Off in Private invitations mode, as on Android.
 // ---------------------------------------------------------------------------
 
 /** The node record a saved room's link names, when it is a node link. */
@@ -18287,7 +18303,7 @@ function nodeBellRecord(room: KnownRoom): BrowserNodeRoom | undefined {
     keep = savedRoomRingSkip({
       route: 'node',
       networkOn: accountNetwork.nostr,
-      open: room.roomId === currentRoomId() || dockedCall?.session.roomId === room.roomId,
+      open: room.roomId === currentRoomId() || dockedCall?.session.roomId === room.roomId || nodeBellTabs.openElsewhere(room.roomId),
       saved: knownRoom(roomStore(), room.roomId) !== undefined,
       ended: roomIsEnded(room) || (held.node.endsAt !== undefined && held.node.endsAt <= now) ||
         loadPendingNodeClose(deviceStore, held.participant, room.roomId, now) !== undefined,
@@ -18305,15 +18321,31 @@ function nodeBellRecord(room: KnownRoom): BrowserNodeRoom | undefined {
   }
 }
 
-/** Open a bell listener for each saved node room that may ring, up to the
- *  cap (most recently opened first), and close every other. */
+/** The node rooms this tab has open: on screen, or behind a docked call. */
+function openNodeRoomsHere(): string[] {
+  const open = nodeRoom ? [nodeRoom.node.room] : []
+  const docked = dockedCall?.session
+  if (docked && nodeRuntimes.has(docked) && !open.includes(docked.roomId)) open.push(docked.roomId)
+  return open
+}
+
+/** In the tab that holds the bells: open a bell listener for one saved node
+ *  room per node that may ring, the most recently opened on it, up to the
+ *  cap, and close every other. In any other tab, close them all. */
 function syncNodeBells(): void {
+  nodeBellTabs.setOpen(openNodeRoomsHere())
   const wanted = new Set<string>()
   const start: BrowserNodeRoom[] = []
-  if (accountNetwork.nostr) {
+  if (accountNetwork.nostr && nodeBellTabs.holder) {
     // Only rooms this device keeps a node record for are looked at closely.
     const held = new Set(deviceStore.keys().filter(key => key.startsWith(NODE_ROOM_PREFIX)).map(key => key.slice(-64)))
     const rooms = navigationRooms().filter(room => held.has(room.roomId)).sort((a, b) => b.openedAt - a.openedAt || (a.roomId < b.roomId ? -1 : 1))
+    // A node is its relay: every room on one node names the same one.
+    const nodes = new Map<string, string | undefined>()
+    const nodeOf = (room: KnownRoom) => {
+      if (!nodes.has(room.roomId)) nodes.set(room.roomId, nodeRoomOfLink(room)?.relay)
+      return nodes.get(room.roomId)
+    }
     pickNodeBellRooms(rooms, room => {
       const record = nodeBellRecord(room)
       if (!record) return false
@@ -18321,7 +18353,7 @@ function syncNodeBells(): void {
       if (nodeBellWatches.has(room.roomId)) { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
       else start.push(record)
       return true
-    })
+    }, nodeOf)
   }
   for (const roomId of [...nodeBellWatches.keys()]) if (!wanted.has(roomId)) stopNodeBells(roomId)
   for (const record of start) {
@@ -18366,12 +18398,13 @@ function startNodeBells(held: BrowserNodeRoom): void {
       onBell: (bell, owner) => savedRoomBell(roomId, bell, owner, watch.device, participant),
       onEpoch: moved => keepWatchedRekey(roomId, secret, moved),
       // Possibly removed, or the room closed: it stops ringing here, and
-      // opening it is what finds out, as for a public room.
-      onUnreachable: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
-      onClosed: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
+      // opening it is what finds out, as for a public room. Its node's next
+      // room that may ring takes its place.
+      onUnreachable: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId); syncNodeBells() },
+      onClosed: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId); syncNodeBells() },
       // The node said no to this device, to its sign-in or its REQ: never
       // asked again from the list until the room is opened.
-      onRefused: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
+      onRefused: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId); syncNodeBells() },
     })
   } catch {
     stop()
@@ -19937,7 +19970,12 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   await boardsClosing
   if (reason === 'preempted') await c.session.farewellCall().catch(() => {})
   void (recordingStop ? recordingStop.then(() => c.session.leave()) : c.session.leave())
-    .finally(() => { nodeRuntimes.get(c.session)?.close(); c.transport?.close() }).catch(() => {})
+    .finally(() => {
+      nodeRuntimes.get(c.session)?.close(); c.transport?.close()
+      // Its room's own connection is closed: it may ring again, from here or
+      // from the tab that holds the bells.
+      syncNodeBells()
+    }).catch(() => {})
 }
 
 /** The call surface is a permanent sibling of the route panels. Navigation

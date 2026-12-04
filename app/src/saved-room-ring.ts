@@ -10,8 +10,9 @@
  * each bell here.
  *
  * A room on a KithMoot node is asked on its own node and nowhere else
- * (`node-room-bells.ts`): one connection per room that may ring, signed in
- * with this device's key for the room. Its bell tags never go to a public
+ * (`node-room-bells.ts`): one connection per node, for its most recently
+ * opened room that may ring, signed in with this device's key for that
+ * room, from one tab of the browser. Its bell tags never go to a public
  * relay: on the public route a node room is always skipped ('node-room').
  *
  * This file decides, and is pure apart from the effects it is given:

@@ -743,13 +743,21 @@ A listener gives more away than a ringer. The web and desktop apps ask for a
 saved room's bell tags on the same REQ as its roster (`app/src/room-watch.ts`),
 and only on that room's own relays. A room on a KithMoot node is asked on
 its own node and nowhere else (`app/src/node-room-bells.ts`): while the app
-is open, each saved node room that may ring keeps one connection to its
-node, signed in with the device's key for the room, and asks there for what
-the list asks of a public room's relays: the room's presence, its bells and
-its authority's rekeys. It reads no chat and publishes nothing. At most eight such
-rooms keep a connection per page, the most recently opened first. The node
+is open, a saved node room that may ring keeps one connection to its node,
+signed in with the device's key for the room, and asks there for what the
+list asks of a public room's relays: the room's presence, its bells and its
+authority's rekeys. It reads no chat and publishes nothing. A node has few
+sockets, one per device per room, so the web and desktop keep one such
+connection per node, for the most recently opened room on it that may ring,
+and for no more than eight nodes; a node's other rooms ring on Android but
+not here. Only one tab or window of the browser holds them, elected with a
+Web Lock, and it leaves alone a node room another tab has open. The node
 learns the device's key for the room, its IP address and that the app is
-open, for as long as it is open. Android's background listener asks on the
+open, for as long as it is open. On Android a device with several saved
+rooms on one node connects for each at once, from one address, so the node
+can link those rooms' device keys to one device; the web and desktop connect
+for one room per node, so there the same linking needs connections seen over
+time. Android's background listener asks on the
 connections it holds for the room. Either way a relay serving the subscription can link that
 day's bell tag to the room's roster tag and to the listening connection, and
 so see when calls start, are answered and end in that room. The tags are not
