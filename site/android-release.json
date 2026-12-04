@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.205",
-  "versionCode": 228,
+  "versionName": "0.6.206",
+  "versionCode": 229,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72668700,
-  "apkSha256": "3cbe75523f987013cfb9259dba0a6451f99bf056d2ae77c9b0683d056298fd08",
+  "apkSha256": "faa98349321b5dcd32d42d5afc5a8a179a364483497c953876dce514b21e14c0",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.205-production.apk",
+  "downloadFilename": "kithmoot-0.6.206-production.apk",
   "releaseNotes": [
-    "Calls ring again when KithMoot is in the background, including calls in rooms on a node.",
-    "Your microphone and sound move between your devices together, so a phone and a computer in one call no longer echo.",
-    "A late end for an earlier call no longer silences a new one."
+    "Calling again after everyone has dropped out starts a fresh call that rings, instead of joining one nobody is in.",
+    "A device counts as on a call only if it was heard from in the last 45 seconds, or its media is connected."
   ]
 }
