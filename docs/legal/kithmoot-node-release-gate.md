@@ -74,3 +74,16 @@ live service is performed by this gap check. It identifies no new present
 statutory deadline or cost for the unpublished candidate. Existing operated
 services retain their separately documented questions and obligations. This
 is a release gate record, not a finding of compliance or adoption of terms.
+
+## Changes since this check
+
+**4 December 2026: node-room call bells on the web and desktop.** While the
+app is open, a saved node room that may ring now asks for its call bells,
+presence and rekeys, on the room's own node only, signed in with the device's key
+for the room (`app/src/node-room-bells.ts`). Public relays never receive a
+node room's bell tags. The new exposure is the continuous connection to that
+node while the app is open: the node sees the device's IP address and when
+the app is open, not only when the room is. No new party receives anything
+and no ForgeSworn service is involved. Android's background listener already
+behaves this way. The privacy notice (sections 2.1 and 7), the desktop
+connections page and `docs/protocol.md` say so.

@@ -10,7 +10,8 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, type BrowserNodeRoom } from './node-rooms.js'
+import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
+import { NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
 import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError } from '../../src/kithmoot-node.js'
@@ -504,6 +505,14 @@ const spryPairingHash = location.hash.startsWith('#spry=') ? location.hash : und
 let nodePairingHash = location.hash.startsWith('#kithmoot-node=') ? location.hash : undefined
 let nodeSettings: NodeSettings | undefined
 let nodeRoom: BrowserNodeRoom | undefined
+/** Saved node rooms listening for their bells on their own node
+ *  (app/src/node-room-bells.ts). Apart from the list's `roomWatches`: a node room is
+ *  not read from the list, only rung. */
+const nodeBellWatches = new Map<string, { watch: NodeBellWatch; secret: Uint8Array; stop: () => void }>()
+/** Node rooms not dialled again this page: the node refused this device's
+ *  sign-in, or a rekey left it out or closed the room. Keyed by room and node
+ *  record; opening the room clears it. */
+const nodeBellsHeldOff = new Set<string>()
 let openingNodeRuntime: BrowserNodeRuntime | undefined
 let nodeAutoJoin = false
 const nodeRuntimes = new WeakMap<RoomSession, BrowserNodeRuntime>()
@@ -1091,11 +1100,11 @@ function configuredPool(urls: string[]): ManagedRelayPool {
 // while still hidden.
 let lastHiddenAt = 0
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { void relayConnections.probeAll(); checkCredentials() }
+  if (document.visibilityState === 'visible') { void relayConnections.probeAll(); probeNodeBells(); checkCredentials() }
   else lastHiddenAt = Date.now()
 })
-window.addEventListener('pageshow', event => { if (event.persisted) void relayConnections.probeAll(); checkCredentials() })
-window.addEventListener('online', () => { void relayConnections.probeAll(); checkCredentials() })
+window.addEventListener('pageshow', event => { if (event.persisted) { void relayConnections.probeAll(); probeNodeBells() } checkCredentials() })
+window.addEventListener('online', () => { void relayConnections.probeAll(); probeNodeBells(); checkCredentials() })
 window.addEventListener('focus', () => checkCredentials())
 
 /**
@@ -1565,6 +1574,8 @@ function refreshMutes(): void {
   const now = nowSeconds()
   pruneMutes(deviceStore, now)
   muteEnd = nextMuteEnd(deviceStore, now)
+  // A node room's bells keep a connection open only while it may ring.
+  syncNodeBells()
   renderRooms()
   renderRoomMuted()
   publishDesktopMenu()
@@ -2314,7 +2325,7 @@ async function changePersona(prepare: () => Promise<PreparedPersona | undefined>
       bookmarks?.close(); bookmarks = undefined
       readSync?.close(); readSync = undefined
       lastRoomOrder = undefined
-      for (const room of roomWatches.keys()) stopWatching(room)
+      for (const room of watchedRoomIds()) stopWatching(room)
       closeContactInbox()
       nostrSession = undefined
       closedRoomKeepers.refresh()
@@ -2653,7 +2664,7 @@ async function stopReadPositions(roomId: string): Promise<void> {
 }
 
 function refreshAccountRooms(): void {
-  for (const roomId of [...roomWatches.keys()]) stopWatching(roomId)
+  for (const roomId of watchedRoomIds()) stopWatching(roomId)
   if (roomsListShown) showRoomsList()
   // A room on screen: the list column still watches the rest, on the web as
   // on desktop, so a saved room can ring and notify while this one is open.
@@ -2773,7 +2784,7 @@ function startRoomBookmarks(account: SignetSession): void {
     spryStatus: message => { $('spryAccountSyncStatus').textContent = message },
     changed: () => {
       const rooms = knownRooms(roomStore()), ids = new Set(rooms.map(room => room.roomId))
-      for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
+      for (const roomId of watchedRoomIds()) if (!ids.has(roomId)) stopWatching(roomId)
       queueListWatches(rooms)
       if (roomsListShown || window.kithmootDesktop) {
         if (rooms.length && roomsTimer === undefined) roomsTimer = setInterval(renderRooms, 5000)
@@ -6807,6 +6818,10 @@ function restoreExistingNodeRoom(): void {
 }
 
 function adoptNodeRoom(held: BrowserNodeRoom): void {
+  // The room's own connection takes over: its bell listener goes first, and
+  // a refusal it met no longer holds the room off.
+  stopNodeBells(held.node.room)
+  for (const key of nodeBellsHeldOff) if (key.startsWith(held.node.room + ':')) nodeBellsHeldOff.delete(key)
   stopInvitationHost()
   pauseProfileLookups()
   nodeRoom = held; roomSecret = held.secret; roomEndsAt = held.node.endsAt; roomDestruct = held.node.existing?.destruct ?? true
@@ -7152,8 +7167,7 @@ const incomingCallTracker = new IncomingCallTracker()
  *  its own ring and Answer take over. */
 const savedRoomRing = new SavedRoomRing({
   now: nowSeconds,
-  allowed: roomId => notifySettings(deviceStore).enabled &&
-    roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId)),
+  allowed: roomId => savedRoomMayRing(roomId),
   startSound: roomId => { void startCallRing(`saved:${roomId}`) },
   stopSound: roomId => stopCallRing(`saved:${roomId}`),
   alert: (roomId, callId, caller) => {
@@ -7166,13 +7180,22 @@ const savedRoomRing = new SavedRoomRing({
   storage: sessionStorage,
 })
 
-/** A verified bell from a saved room the list is watching. */
-function savedRoomBell(roomId: string, bell: CallBell, owner: BellCaller | undefined, selfDevice: string | undefined): void {
+/** Whether a saved room's call may ring here now: notifications on, and
+ *  the room not muted or set to Nothing. */
+function savedRoomMayRing(roomId: string): boolean {
+  return notifySettings(deviceStore).enabled &&
+    roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId))
+}
+
+/** A verified bell from a saved room the list is watching. `participant`
+ *  is who this device is in the room, when the caller knows better than
+ *  the list: a node room's record does. */
+function savedRoomBell(roomId: string, bell: CallBell, owner: BellCaller | undefined, selfDevice: string | undefined, participant = roomSelf(roomId)): void {
   // Private invitations chosen since: every watch is already being stopped.
   if (!accountNetwork.nostr) { savedRoomRing.stopRoom(roomId, 'unwatched'); return }
   // Opened since the watch began: the open room rings now, never both.
   if (roomId === currentRoomId() || dockedCall?.session.roomId === roomId) { savedRoomRing.stopRoom(roomId); return }
-  const outcome = bellOutcome(bell, { device: selfDevice, participant: roomSelf(roomId) }, owner)
+  const outcome = bellOutcome(bell, { device: selfDevice, participant }, owner)
   const result = savedRoomRing.bell(roomId, outcome)
   if (result) logCall('call-ring', owner?.participant, `saved room ${roomId.slice(0, 8)}: ${result} ${bell.call.id.slice(0, 8)}`)
 }
@@ -17068,6 +17091,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     let created: RoomSession | undefined
     let nodeRuntime: BrowserNodeRuntime | undefined
     if (roomNode) {
+      // Never two connections to the node for one room: the bell listener
+      // is closed before the room's own opens.
+      stopNodeBells(roomNode.node.room)
       nodeRuntime = await openBrowserNodeRoom(deviceStore, roomNode, {
         onPeer: registerConnection,
         callsChanged: () => updateUi(),
@@ -17948,6 +17974,10 @@ $('chatLog').addEventListener('scroll', () => {
 // ---------------------------------------------------------------------------
 
 const roomWatches = new Map<string, { pool: ManagedRelayPool; watch: RoomWatch }>()
+/** Every room the list has a connection open for. */
+function watchedRoomIds(): string[] {
+  return [...new Set([...roomWatches.keys(), ...nodeBellWatches.keys()])]
+}
 let watchRoomsTimer: ReturnType<typeof setTimeout> | undefined
 function scheduleWatchRoomsRender(): void {
   if (watchRoomsTimer !== undefined) return
@@ -18181,6 +18211,7 @@ function watchKnownRoom(room: KnownRoom): void {
 let listWatchTimer: ReturnType<typeof setTimeout> | undefined
 const pendingListWatches = new Set<string>()
 function queueListWatches(rooms: KnownRoom[]): void {
+  syncNodeBells()
   clearTimeout(listWatchTimer)
   pendingListWatches.clear()
   const store = roomStore(), generation = identityGeneration
@@ -18210,6 +18241,7 @@ function stopWatching(roomId: string): void {
   pendingListWatches.delete(roomId)
   // Opened, forgotten, or the account changed: its ring stops with the watch.
   savedRoomRing.stopRoom(roomId, roomId === currentRoomId() ? 'opened' : 'unwatched')
+  stopNodeBells(roomId)
   const watched = roomWatches.get(roomId)
   if (!watched) return
   roomWatches.delete(roomId)
@@ -18218,13 +18250,158 @@ function stopWatching(roomId: string): void {
   try { watched.pool.close() } catch { /* Nor is closing its pool. */ }
 }
 
+// ---------------------------------------------------------------------------
+// Saved node rooms' bells (app/src/node-room-bells.ts)
+//
+// A room on a KithMoot node is never asked for on public relays. While the
+// app is open, each saved node room that may ring keeps one connection to
+// its own node, signed in with this device's key for the room, asking for
+// its presence, call bells and rekeys, and publishing nothing. Opened only for a room
+// allowed to ring (notifications on, not muted, not open, not ended, not
+// removed, a grant held) and closed as soon as that stops being true. Nothing
+// is asked to decide: not the signer, not the node's access endpoint. Off in
+// Private invitations mode, as on Android.
+// ---------------------------------------------------------------------------
+
+/** The node record a saved room's link names, when it is a node link. */
+function nodeRoomOfLink(room: KnownRoom): NodeRoomRecord | undefined {
+  try {
+    const hosted = parseNodeRoomLink(room.link, Math.floor(room.openedAt))
+    return hosted && hosted.room === room.roomId ? hosted : undefined
+  } catch { return undefined }
+}
+
+/** This device's record for a saved node room, when the room may ring here
+ *  now: see savedRoomRingSkip's node route. The caller wipes what it gets. */
+function nodeBellRecord(room: KnownRoom): BrowserNodeRoom | undefined {
+  const hosted = nodeRoomOfLink(room)
+  if (!hosted || nodeBellsHeldOff.has(`${room.roomId}:${hosted.event.id}`)) return undefined
+  // Who opening the room would be: roomFromLocation asks the same.
+  const participant = nostrSession?.pubkey ?? expectedAccount ?? currentParticipant()
+  const held = participant ? loadNodeRoom(deviceStore, participant, room.roomId, nowSeconds()) : undefined
+  if (!held) return undefined
+  let keep = false
+  try {
+    const now = nowSeconds()
+    const kept = loadKeptRoomEpoch(deviceStore, room.roomId)
+    keep = savedRoomRingSkip({
+      route: 'node',
+      networkOn: accountNetwork.nostr,
+      open: room.roomId === currentRoomId() || dockedCall?.session.roomId === room.roomId,
+      saved: knownRoom(roomStore(), room.roomId) !== undefined,
+      ended: roomIsEnded(room) || (held.node.endsAt !== undefined && held.node.endsAt <= now) ||
+        loadPendingNodeClose(deviceStore, held.participant, room.roomId, now) !== undefined,
+      awaitingApproval: hasRoomRotation(deviceStore, room.roomId),
+      removed: removedForBells(held.participant, kept?.removed, readNodeKeeperLists(deviceStore, held.participant, room.roomId)?.removed),
+      // The record must be the link's, and a moved room's move complete.
+      nodeRoom: held.node.event.id === hosted.event.id && held.source?.activated !== false,
+      relays: [held.node.relay],
+      ringAllowed: savedRoomMayRing(room.roomId),
+      nodeAccess: nodeGrantHeld(deviceStore, held, now),
+    }) === undefined
+    return keep ? held : undefined
+  } finally {
+    if (!keep) { held.secret.fill(0); held.deviceSk.fill(0); held.authoritySk?.fill(0) }
+  }
+}
+
+/** Open a bell listener for each saved node room that may ring, up to the
+ *  cap (most recently opened first), and close every other. */
+function syncNodeBells(): void {
+  const wanted = new Set<string>()
+  const start: BrowserNodeRoom[] = []
+  if (accountNetwork.nostr) {
+    // Only rooms this device keeps a node record for are looked at closely.
+    const held = new Set(deviceStore.keys().filter(key => key.startsWith(NODE_ROOM_PREFIX)).map(key => key.slice(-64)))
+    const rooms = navigationRooms().filter(room => held.has(room.roomId)).sort((a, b) => b.openedAt - a.openedAt || (a.roomId < b.roomId ? -1 : 1))
+    pickNodeBellRooms(rooms, room => {
+      const record = nodeBellRecord(room)
+      if (!record) return false
+      wanted.add(room.roomId)
+      if (nodeBellWatches.has(room.roomId)) { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
+      else start.push(record)
+      return true
+    })
+  }
+  for (const roomId of [...nodeBellWatches.keys()]) if (!wanted.has(roomId)) stopNodeBells(roomId)
+  for (const record of start) {
+    try { startNodeBells(record) } finally { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
+  }
+}
+
+function startNodeBells(held: BrowserNodeRoom): void {
+  const roomId = held.node.room
+  if (nodeBellWatches.has(roomId)) return
+  const heldOff = `${roomId}:${held.node.event.id}`
+  const participant = held.participant
+  const credentialStore = roomDeviceStore()
+  const { roomKey } = deriveRoom(held.secret)
+  const epoch = loadRoomEpoch(roomId)
+  const secret = held.secret.slice()
+  let live = true
+  // A room or grant that ends by the clock stops ringing then, not at the
+  // next look at the list. Restarted after, so a renewed grant carries on.
+  const grantEnd = Number(held.grant?.tags.find(tag => tag[0] === 'expiration')?.[1])
+  const endsAt = Math.min(held.node.endsAt ?? Infinity, Number.isSafeInteger(grantEnd) ? grantEnd : Infinity)
+  let endTimer: ReturnType<typeof setTimeout> | undefined
+  const untilEnd = (): void => {
+    const left = endsAt - nowSeconds()
+    if (left > 0) { endTimer = setTimeout(untilEnd, Math.min(left * 1000, 2 ** 31 - 1)); return }
+    stopNodeBells(roomId)
+    syncNodeBells()
+  }
+  if (Number.isFinite(endsAt) && endsAt > nowSeconds()) endTimer = setTimeout(untilEnd, Math.min((endsAt - nowSeconds()) * 1000, 2 ** 31 - 1))
+  const stop = () => { live = false; clearTimeout(endTimer); secret.fill(0) }
+  let watch: NodeBellWatch
+  try {
+    watch = new NodeBellWatch({
+      node: held.node,
+      roomKey,
+      ...(held.node.existing?.policy ? { policy: held.node.existing.policy } : {}),
+      ...(epoch ? { epoch } : {}),
+      deviceSk: held.deviceSk,
+      sealSks: () => loadOwnSealKeysFor(credentialStore, roomId).reverse(),
+      allowed: () => live && accountNetwork.nostr && roomId !== currentRoomId() && dockedCall?.session.roomId !== roomId,
+      now: nowSeconds,
+      onBell: (bell, owner) => savedRoomBell(roomId, bell, owner, watch.device, participant),
+      onEpoch: moved => keepWatchedRekey(roomId, secret, moved),
+      // Possibly removed, or the room closed: it stops ringing here, and
+      // opening it is what finds out, as for a public room.
+      onUnreachable: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
+      onClosed: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
+      // The node said no to this device, to its sign-in or its REQ: never
+      // asked again from the list until the room is opened.
+      onRefused: () => { nodeBellsHeldOff.add(heldOff); stopNodeBells(roomId) },
+    })
+  } catch {
+    stop()
+    return
+  } finally {
+    roomKey.fill(0)
+  }
+  nodeBellWatches.set(roomId, { watch, secret, stop })
+}
+
+function stopNodeBells(roomId: string): void {
+  const entry = nodeBellWatches.get(roomId)
+  if (!entry) return
+  nodeBellWatches.delete(roomId)
+  entry.stop()
+  try { entry.watch.close() } catch { /* Closing a closed watch is not news. */ }
+  savedRoomRing.stopRoom(roomId, roomId === currentRoomId() ? 'opened' : 'unwatched')
+}
+
+function probeNodeBells(): void {
+  for (const { watch } of nodeBellWatches.values()) watch.probe()
+}
+
 /** Chats the list is watching: a relay connection each, so the previews,
  *  times and counts are the room's own and not a guess. Run from the start
  *  page and from inside a room alike, because the list is in both. */
 function startListWatches(): void {
   const rooms = navigationRooms()
   const ids = new Set(rooms.map(room => room.roomId))
-  for (const roomId of roomWatches.keys()) if (!ids.has(roomId)) stopWatching(roomId)
+  for (const roomId of watchedRoomIds()) if (!ids.has(roomId)) stopWatching(roomId)
   const current = currentRoomId()
   if (current) stopWatching(current)
   queueListWatches(rooms)
@@ -20350,6 +20527,7 @@ async function setNotify(on: boolean): Promise<void> {
   setNotifySettings(deviceStore, { enabled: on })
   renderNotifyChoice()
   updateDesktopUnread()
+  syncNodeBells()
 }
 
 // ---------------------------------------------------------------------------
@@ -23231,6 +23409,7 @@ $('notificationScope').addEventListener('focus', renderNotificationScopes)
 $('notificationMode').addEventListener('change', () => {
   setNotificationMode(deviceStore, nostrSession?.pubkey, selectedNotificationScope(), ($('notificationMode') as HTMLSelectElement).value as NotificationMode)
   renderNotificationScopes()
+  syncNodeBells()
 })
 $('toggleNotifyText').addEventListener('click', () => {
   setNotifySettings(deviceStore, { showText: $('toggleNotifyText').dataset.on !== 'true' })
@@ -25451,7 +25630,7 @@ window.addEventListener('pagehide', () => {
   session?.leave()
   dockedCall?.session.leave()
   stopInvitationHost()
-  for (const roomId of [...roomWatches.keys()]) stopWatching(roomId)
+  for (const roomId of watchedRoomIds()) stopWatching(roomId)
   void callWakeLock.release()
 })
 
@@ -27929,7 +28108,7 @@ function reconcileAccountNetwork(): void {
   follows.setEnabled(enabled && profilesEnabled)
   donations.close(); donations = accountDonationLedger()
   projectInboxes.clear()
-  for (const roomId of [...roomWatches.keys()]) stopWatching(roomId)
+  for (const roomId of watchedRoomIds()) stopWatching(roomId)
   if (!enabled) {
     participantCard.close()
     void forgetPeoplePictures()
