@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.208",
+  "currentRelease": "0.1.209",
   "releases": [
     {
-      "version": "0.1.208",
+      "version": "0.1.209",
       "updateTo": {
-        "version": "0.1.208",
-        "name": "0.1.208",
-        "pub_date": "2026-12-04T06:48:01Z",
-        "notes": "Your microphone and sound move between your devices together, so a phone and a computer in one call no longer echo. Calling again after everyone has dropped out starts a fresh call that rings. KithMoot says when your room pass lapses during a call. Saved rooms ring while KithMoot is open, and each persona keeps one signer connection.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.208/KithMoot-0.1.208-mac-arm64.zip",
-        "sha256": "f52bfd51d7e6f0fe444eae9d2470531f4f176c2dbdefb37bcddb921b6346d075",
-        "size": 200524217
+        "version": "0.1.209",
+        "name": "0.1.209",
+        "pub_date": "2026-12-04T11:58:03Z",
+        "notes": "Saved rooms on a KithMoot node now ring on the web and desktop while KithMoot is open: on each node, the room you opened most recently. For it, your device stays connected to that node while the app is open, so the node sees your IP address and when the app is open. Its bells and messages never go to public relays.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.209/KithMoot-0.1.209-mac-arm64.zip",
+        "sha256": "95fe6d1d7544779af01a804a3e4b000544808b441f9a1b0bb43089366975282e",
+        "size": 200529107
       }
     }
   ]
