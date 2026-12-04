@@ -73,7 +73,7 @@ those builds. The earlier dated sections remain historical records; this
 section supersedes their current-web STUN rows. It adds no new legal
 classification to the existing note, verified 28 September 2026.
 
-## 2 November 2026: the relay closed again; the default-relay divergence settled
+## 2 November 2026: the relay closed again; the default-relay divergence settled (the call relay row and the position's call transport sentence are superseded on 8 November 2026, above)
 
 relay.trotters.cc's open window ended at 00:33 UTC on 2 November 2026, just
 under three hours after it began: the sign-in gates were restored, the
