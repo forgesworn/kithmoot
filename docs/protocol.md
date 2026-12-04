@@ -753,9 +753,11 @@ and for no more than eight nodes; a node's other rooms ring on Android but
 not here. Only one tab or window of the browser holds them, elected with a
 Web Lock, and it leaves alone a node room another tab has open. The node
 learns the device's key for the room, its IP address and that the app is
-open, for as long as it is open. A device with several saved rooms on one
-node connects for each at once, from one address, so the node can link
-those rooms' device keys to one device. Android's background listener asks on the
+open, for as long as it is open. On Android a device with several saved
+rooms on one node connects for each at once, from one address, so the node
+can link those rooms' device keys to one device; the web and desktop connect
+for one room per node, so there the same linking needs connections seen over
+time. Android's background listener asks on the
 connections it holds for the room. Either way a relay serving the subscription can link that
 day's bell tag to the room's roster tag and to the listening connection, and
 so see when calls start, are answered and end in that room. The tags are not
