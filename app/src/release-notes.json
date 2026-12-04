@@ -6,7 +6,7 @@
     "Your microphone and sound now move together. Use mic and sound here takes both to this device, so a phone and a computer in the same call no longer echo. Mic only and Sound only are under More.",
     "Calling again after everyone has dropped out starts a fresh call that rings, instead of rejoining one nobody is in.",
     "If your room pass lapses during a call, KithMoot says so and offers Confirm with signer.",
-    "Saved rooms ring while KithMoot is open, even with another room on screen, and now that includes rooms on a KithMoot node. For those, your device stays connected to the room’s node while the app is open, so the node sees your IP address and when the app is open. Nothing about them goes to public relays.",
+    "Saved rooms ring while KithMoot is open, even with another room on screen, and now that includes rooms on a KithMoot node: on each node, the room you opened most recently. For it, your device stays connected to that node while the app is open, so the node sees your IP address and when the app is open. Its bells and messages never go to public relays.",
     "Each persona keeps its own signer connection, so your signer stops asking again on every reconnect. It may ask once more after this update.",
     "Video tiles take one shape chosen by the cameras in the call, each person’s sound trace sits under their picture on a wide call, and the room board stays usable during a call."
   ],
