@@ -4,9 +4,17 @@
  *
  * A public room's bells ride the list's own watch, on the room's relays
  * (`saved-room-ring.ts`). A room on a node has no public relays: everything
- * it says goes through its node, and its bell tags must too. So each node
- * room that may ring gets a connection of its own to its own node, signed
- * in (NIP-42) with this device's key for the room, as the open room is. On
+ * it says goes through its node, and its bell tags must too. So a node room
+ * that may ring gets a connection of its own to its own node, signed in
+ * (NIP-42) with this device's key for the room, as the open room is.
+ *
+ * A node has few sockets to give (32 for the whole node), one per device
+ * per room, and Android already holds one for each saved node room. So the
+ * web and desktop keep at most one bell connection per node: the most
+ * recently opened room on it that may ring (`pickNodeBellRooms`). A node's
+ * other rooms do not ring on the web or desktop; Android still rings them.
+ * And only one tab or window of the browser holds bell connections at all
+ * (`NodeBellTabs`), skipping the node rooms another tab has open. On
  * it goes one REQ, the one the list's watch sends for a public room: the
  * room's presence (kind 20461), its call bells (kind 1464) and its
  * authority's rekeys (kind 1462). Presence says whose device rang when the
@@ -38,12 +46,12 @@ import type { RoomPolicy } from '../../src/types.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 
 /**
- * At most this many node rooms keep a connection open for their bells, in
- * each page. Past it, the rooms opened least recently simply do not ring
- * here until they are opened or another room drops out: the choice is made
- * by `pickNodeBellRooms`, most recently opened first, so it is the same on
- * every refresh. A connection per room is what a node room costs; eight
- * keeps a long list from holding dozens of sockets open.
+ * At most this many nodes get a bell connection, one room each, from the
+ * one tab that holds them (`NodeBellTabs`). Past it, the nodes whose rooms
+ * were opened least recently simply do not ring here until one of their
+ * rooms is opened or another drops out: the choice is made by
+ * `pickNodeBellRooms`, most recently opened first, so it is the same on
+ * every refresh.
  */
 export const NODE_BELL_WATCH_CAP = 8
 
@@ -51,17 +59,144 @@ export const NODE_BELL_WATCH_CAP = 8
 const REFUSAL_CHECK_MS = 5_000
 
 /**
- * The rooms that get a bell watch: those `eligible` says may ring, in the
- * order given (the list's order, most recently opened first), up to
- * `NODE_BELL_WATCH_CAP`. `eligible` is not asked about rooms past the cap.
+ * The rooms that get a bell watch, in the order given (most recently opened
+ * first): on each node, the first room `eligible` says may ring, and no
+ * more than `NODE_BELL_WATCH_CAP` in all. `nodeOf` names a room's node: the
+ * relay URL its record names, which every room on one node shares and which
+ * is what holds the socket. A room with no node is skipped. `eligible` is
+ * not asked about a room on a node already taken, or past the cap.
  */
-export function pickNodeBellRooms<T>(rooms: readonly T[], eligible: (room: T) => boolean, cap = NODE_BELL_WATCH_CAP): T[] {
+export function pickNodeBellRooms<T>(rooms: readonly T[], eligible: (room: T) => boolean, nodeOf: (room: T) => string | undefined,
+  cap = NODE_BELL_WATCH_CAP): T[] {
   const picked: T[] = []
+  const taken = new Set<string>()
   for (const room of rooms) {
     if (picked.length >= cap) break
-    if (eligible(room)) picked.push(room)
+    const node = nodeOf(room)
+    if (node === undefined || taken.has(node) || !eligible(room)) continue
+    taken.add(node)
+    picked.push(room)
   }
   return picked
+}
+
+/** Held by one tab, for its life: the tab that keeps the bell connections. */
+export const NODE_BELL_HOLDER_LOCK = 'kithmoot.node-bells.holder.v1'
+/** Held, shared, by every tab for each node room it has open. */
+export const NODE_ROOM_OPEN_LOCK = 'kithmoot.node-room-open.v1.'
+/** Wakes the holder to look at those locks again. Carries nothing. */
+export const NODE_BELL_CHANNEL = 'kithmoot.node-bells.v1'
+
+type BellLocks = Pick<LockManager, 'request' | 'query'>
+type BellChannel = Pick<BroadcastChannel, 'postMessage' | 'close'> & { onmessage: ((event: MessageEvent) => void) | null }
+
+/**
+ * Which tab of the browser keeps node-room bell connections, so a browser
+ * holds one per node however many tabs or windows are open. Elected with a
+ * Web Lock each tab asks for and the holder keeps until it goes; the next
+ * tab in line then holds it and is told (`onChange`). Without Web Locks the
+ * tab holds it, as if alone.
+ *
+ * Each tab also holds a shared Web Lock per node room it has open
+ * (`setOpen`), so the holder does not dial a room another tab has open
+ * (`openElsewhere`). The locks are the record: they go with a tab that
+ * closes or crashes. The channel only wakes the holder to read them again,
+ * and the holder reads them every half minute anyway, for a tab that went
+ * without a word.
+ */
+export class NodeBellTabs {
+  readonly #locks: BellLocks | undefined
+  readonly #channel: BellChannel | undefined
+  readonly #onChange: () => void
+  readonly #abort = new AbortController()
+  #holder: boolean
+  #openElsewhere = new Set<string>()
+  readonly #open = new Map<string, () => void>()
+  #timer: ReturnType<typeof setInterval> | undefined
+  #closed = false
+
+  constructor(opts: { onChange: () => void; locks?: BellLocks; channel?: () => BellChannel; rereadMs?: number }) {
+    this.#onChange = opts.onChange
+    this.#locks = opts.locks
+    this.#holder = !this.#locks
+    if (!this.#locks) return
+    try { this.#channel = opts.channel?.() } catch { this.#channel = undefined }
+    if (this.#channel) this.#channel.onmessage = () => { if (this.#holder) void this.#reread() }
+    void this.#locks.request(NODE_BELL_HOLDER_LOCK, { signal: this.#abort.signal }, async () => {
+      if (this.#closed) return
+      this.#holder = true
+      this.#timer = setInterval(() => { void this.#reread() }, opts.rereadMs ?? 30_000)
+      await this.#reread(true)
+      await new Promise<void>(resolve => this.#abort.signal.addEventListener('abort', () => resolve(), { once: true }))
+    }).catch(() => {
+      // Refused by the browser, not given up here: hold, as without Web Locks.
+      if (this.#closed || this.#holder) return
+      this.#holder = true
+      try { this.#onChange() } catch { /* Tried again at the next change. */ }
+    })
+  }
+
+  /** Whether this tab keeps the bell connections. */
+  get holder(): boolean { return this.#holder && !this.#closed }
+
+  /** Whether another tab has this node room open. */
+  openElsewhere(roomId: string): boolean { return this.#openElsewhere.has(roomId) && !this.#open.has(roomId) }
+
+  /** The node rooms this tab has open now. */
+  setOpen(roomIds: readonly string[]): void {
+    if (!this.#locks || this.#closed) return
+    const wanted = new Set(roomIds)
+    let changed = false
+    for (const [roomId, release] of this.#open) if (!wanted.has(roomId)) { this.#open.delete(roomId); release(); changed = true }
+    for (const roomId of wanted) {
+      if (this.#open.has(roomId)) continue
+      let release!: () => void
+      const gone = new Promise<void>(resolve => { release = resolve })
+      this.#open.set(roomId, release)
+      changed = true
+      void this.#locks.request(NODE_ROOM_OPEN_LOCK + roomId, { mode: 'shared', signal: this.#abort.signal }, async () => {
+        this.#wake()
+        await gone
+      }).then(() => this.#wake(), () => {})
+    }
+    if (changed) this.#wake()
+  }
+
+  /** Tell the holder, wherever it is, to look again: this tab too, when
+   *  it holds, since a tab does not hear its own channel. */
+  #wake(): void {
+    if (this.#closed) return
+    try { this.#channel?.postMessage('changed') } catch { /* A closed channel wakes nobody. */ }
+    if (this.#holder) void this.#reread()
+  }
+
+  /** Read which node rooms the tabs have open; say so when it changed. */
+  async #reread(force = false): Promise<void> {
+    let next = new Set<string>()
+    try {
+      const state = await this.#locks!.query()
+      for (const lock of [...state.held ?? [], ...state.pending ?? []]) {
+        if (lock.name?.startsWith(NODE_ROOM_OPEN_LOCK)) next.add(lock.name.slice(NODE_ROOM_OPEN_LOCK.length))
+      }
+    } catch { next = this.#openElsewhere }
+    if (this.#closed) return
+    const same = next.size === this.#openElsewhere.size && [...next].every(id => this.#openElsewhere.has(id))
+    this.#openElsewhere = next
+    if (force || !same) {
+      // The caller's failure must not end the holder's lock.
+      try { this.#onChange() } catch { /* Tried again at the next change. */ }
+    }
+  }
+
+  close(): void {
+    if (this.#closed) return
+    this.#closed = true
+    clearInterval(this.#timer)
+    this.#abort.abort()
+    for (const release of this.#open.values()) release()
+    this.#open.clear()
+    try { this.#channel?.close() } catch { /* Already closed. */ }
+  }
 }
 
 export interface NodeBellWatchOptions {
