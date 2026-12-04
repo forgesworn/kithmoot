@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.206",
-  "versionCode": 229,
+  "versionName": "0.6.207",
+  "versionCode": 230,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72668700,
-  "apkSha256": "faa98349321b5dcd32d42d5afc5a8a179a364483497c953876dce514b21e14c0",
+  "apkSha256": "2645872e6bc63e5b9035f878e612499d39c7eb1f7dfcdba478777b3377db9582",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.206-production.apk",
+  "downloadFilename": "kithmoot-0.6.207-production.apk",
   "releaseNotes": [
-    "Calling again after everyone has dropped out starts a fresh call that rings, instead of joining one nobody is in.",
-    "A device counts as on a call only if it was heard from in the last 45 seconds, or its media is connected."
+    "Drawings on a shared screen now land where they were drawn in the call view, instead of being stretched across the tile.",
+    "A box drawn on a shared screen keeps its shape on Android, whatever the shape of the tile showing it."
   ]
 }
