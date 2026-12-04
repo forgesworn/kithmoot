@@ -611,7 +611,11 @@ jobs:
     # 25 minutes of its 30, and once 29; on 25 November 2026 it was stopped at
     # 30 twice on slow runners with no test failed, the second time with 246
     # of 249 tests finished.
-    timeout-minutes: ${{ startsWith(matrix.name, 'chromium rest ') && 40 || ((startsWith(matrix.name, 'chromium desktop ') || startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'webkit ')) && 30 || 20) }}
+    # Both Chromium desktop halves have 40 for the same reason. The first half
+    # usually takes about 25 minutes of its 30; on 3 December 2026 it was
+    # stopped at 30 twice on slow runners with the same commit and tests, and
+    # finished in 25 on the third run.
+    timeout-minutes: ${{ (startsWith(matrix.name, 'chromium rest ') || startsWith(matrix.name, 'chromium desktop ')) && 40 || ((startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'webkit ')) && 30 || 20) }}
     strategy:
       fail-fast: false
       matrix:
