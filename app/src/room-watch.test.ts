@@ -732,34 +732,6 @@ describe('RoomWatch call bells', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('with roster false asks for bells and rekeys only, and no presence', async () => {
-    const secret = new Uint8Array(32).fill(48)
-    const { roomId, roomKey } = deriveRoom(secret)
-    const authority = getPublicKey(generateSecretKey())
-    const relay = new SimRelay()
-    const transport = new RecordingTransport(relay)
-    const heard: CallBell[] = []
-    const watch = new RoomWatch({ transport, roomId, roomKey, now: () => NOW, quiet: true, roster: false, authority, deviceSk: generateSecretKey(),
-      bells: { onBell: bell => heard.push(bell) } })
-    expect(transport.reqs).toHaveLength(1)
-    expect(transport.reqs[0]!.map(f => f.kinds)).toEqual([[KINDS.ROOM_REKEY], [KINDS.CALL_BELL]])
-    expect(transport.reqs[0]![0]).toEqual({ kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] })
-    expect(bellFilter(transport.reqs[0])?.['#d']).toEqual(callBellListenTags(roomKey, NOW))
-    expect(watch.readsChat).toBe(false)
-    const bob = await member(roomId, 'Bob')
-    await new SimTransport(relay).publish(encodeCallBellEvent({ roomId, key: roomKey, deviceSk: bob.deviceSk, state: 'start', call, createdAt: NOW, credential: bob.credential }))
-    expect(heard.map(b => b.state)).toEqual(['start'])
-    // Bells stopped and nothing else to ask for: no REQ is left open.
-    const opened = transport.reqs.length
-    const bare = new RecordingTransport(new SimRelay())
-    const quietOnly = new RoomWatch({ transport: bare, roomId, roomKey, now: () => NOW, quiet: true, roster: false, bells: { onBell: () => {} } })
-    quietOnly.stopBells()
-    expect(bare.reqs).toHaveLength(1)
-    expect(transport.reqs).toHaveLength(opened)
-    quietOnly.close()
-    watch.close()
-  })
-
   it('each room\'s tags go only to that room\'s own transport', () => {
     const one = deriveRoom(new Uint8Array(32).fill(46))
     const two = deriveRoom(new Uint8Array(32).fill(47))

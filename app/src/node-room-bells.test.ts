@@ -10,6 +10,10 @@ import { NostrRelayPool } from '../../src/relay-pool.js'
 import { deriveRoom } from '../../src/room.js'
 import { deriveEpoch, encodeRekeyEvent, generateEpochSecret } from '../../src/epoch.js'
 import { callBellListenTags, encodeCallBellEvent, type CallBell } from '../../src/call-bell.js'
+import { createDeviceCredential } from '../../src/credential.js'
+import { encodeRosterEvent } from '../../src/roster.js'
+import type { RosterEntry } from '../../src/types.js'
+import { bellOutcome, type BellCaller } from './saved-room-ring.js'
 import { KINDS } from '../../src/kinds.js'
 import { verifyEventUncached } from '../../src/verify.js'
 import { SimRelay, SimTransport } from '../../test/sim-relay.js'
@@ -126,7 +130,7 @@ describe('a node room\'s bells go to its own node only', () => {
     expect(node.urls).toEqual([])
   })
 
-  it('dials only the room\'s node, signs in as this device for the room, asks for bells and rekeys only, and publishes nothing', async () => {
+  it('dials only the room\'s node, signs in as this device for the room, asks for presence, bells and rekeys, and publishes nothing', async () => {
     const r = room(), node = await nodeRelay()
     const heard: CallBell[] = []
     const deviceSk = r.deviceSk.slice()
@@ -139,8 +143,10 @@ describe('a node room\'s bells go to its own node only', () => {
       expect(node.auths[0]!.pubkey).toBe(r.device)
       expect(node.auths[0]!.tags).toEqual(expect.arrayContaining([['room', r.roomId], ['mode', 'room']]))
       expect(watch.device).toBe(r.device)
-      for (const req of node.reqs) for (const filter of req) expect([[KINDS.ROOM_REKEY], [KINDS.CALL_BELL]]).toContainEqual(filter.kinds)
+      // The list watch's REQ for a public room, and no chat.
+      for (const req of node.reqs) for (const filter of req) expect([[KINDS.ROSTER], [KINDS.ROOM_REKEY], [KINDS.CALL_BELL]]).toContainEqual(filter.kinds)
       expect(node.reqs[0]).toEqual([
+        { kinds: [KINDS.ROSTER], '#d': [r.roomId] },
         { kinds: [KINDS.ROOM_REKEY], '#d': [r.roomId], authors: [r.node.authority] },
         { kinds: [KINDS.CALL_BELL], '#d': callBellListenTags(r.roomKey, NOW) },
       ])
@@ -155,6 +161,45 @@ describe('a node room\'s bells go to its own node only', () => {
     expect(deviceSk).toEqual(r.deviceSk)
     expect(watch.closed).toBe(true)
     expect(watch.bellTags()).toEqual([])
+  })
+
+  it('puts a bell without a credential to whoever presence says owns the device that rang', async () => {
+    const r = room(), node = await nodeRelay()
+    // This person's own phone, an app that attaches no credential to its bells, and Bob.
+    const selfSk = generateSecretKey(), self = getPublicKey(selfSk), bobSk = generateSecretKey()
+    const device = async (participantSk: Uint8Array, name: string) => {
+      const deviceSk = generateSecretKey()
+      const credential = await createDeviceCredential({ identity: localIdentity(participantSk), devicePubkey: getPublicKey(deviceSk), roomId: r.roomId, expiresAt: NOW + 3600 })
+      const entry: RosterEntry = { participant: getPublicKey(participantSk), device: getPublicKey(deviceSk), credential, name, tracks: [], claims: {}, updatedAt: NOW }
+      return { deviceSk, presence: () => encodeRosterEvent(entry, { roomId: r.roomId, roomKey: r.roomKey, deviceSk }) }
+    }
+    const phone = await device(selfSk, 'Me'), bob = await device(bobSk, 'Bob')
+    const heard: Array<{ bell: CallBell; owner?: BellCaller }> = []
+    const watch = new NodeBellWatch({ node: r.node, roomKey: r.roomKey, deviceSk: r.deviceSk, allowed: () => true, now: () => NOW,
+      onBell: (bell, owner) => heard.push({ bell, ...(owner ? { owner } : {}) }), websocketImplementation: node.Socket })
+    const ring = (from: { deviceSk: Uint8Array }, state: 'start' | 'answer') =>
+      node.relay.publish(encodeCallBellEvent({ roomId: r.roomId, key: r.roomKey, deviceSk: from.deviceSk, state, call, createdAt: NOW }))
+    const outcome = (i: number) => bellOutcome(heard[i]!.bell, { device: watch.device, participant: self }, heard[i]!.owner)
+    try {
+      await until(() => node.reqs.length > 0)
+      node.relay.publish(phone.presence())
+      node.relay.publish(bob.presence())
+      // Started on this person's own phone: not a ring here.
+      ring(phone, 'start')
+      await until(() => heard.length === 1)
+      expect(heard[0]!.owner).toEqual({ participant: self, name: 'Me' })
+      expect(outcome(0)).toEqual({ type: 'ignore', reason: 'own-person' })
+      // Answered on the phone: the ring here stops, as answered elsewhere.
+      ring(phone, 'answer')
+      await until(() => heard.length === 2)
+      expect(outcome(1)).toEqual({ type: 'answered-elsewhere', callId: call.id })
+      // Bob's call rings, with his name.
+      ring(bob, 'start')
+      await until(() => heard.length === 3)
+      expect(heard[2]!.owner).toEqual({ participant: getPublicKey(bobSk), name: 'Bob' })
+      expect(outcome(2)).toEqual({ type: 'ring', callId: call.id, since: call.since, caller: { participant: getPublicKey(bobSk), name: 'Bob' } })
+      expect(node.published).toEqual([])
+    } finally { watch.close() }
   })
 
   it('follows a rekey with this device\'s copy, and asks for the new epoch\'s tags', async () => {

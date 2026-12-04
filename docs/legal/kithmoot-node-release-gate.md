@@ -79,7 +79,7 @@ is a release gate record, not a finding of compliance or adoption of terms.
 
 **4 December 2026: node-room call bells on the web and desktop.** While the
 app is open, a saved node room that may ring now asks for its call bells,
-and its rekeys, on the room's own node only, signed in with the device's key
+presence and rekeys, on the room's own node only, signed in with the device's key
 for the room (`app/src/node-room-bells.ts`). Public relays never receive a
 node room's bell tags. The new exposure is the continuous connection to that
 node while the app is open: the node sees the device's IP address and when

@@ -35,7 +35,6 @@
  * no relay.
  */
 import type { Event } from 'nostr-tools/pure'
-import type { Filter } from 'nostr-tools/filter'
 import { classifyMessage, resolveConversation, type UnreadSplit } from '../../src/messages.js'
 import { dmPeer } from '../../src/dm.js'
 import { KINDS } from '../../src/kinds.js'
@@ -177,11 +176,6 @@ export interface RoomWatchOptions {
    *  whole stream per room in the background; opening the room reads
    *  it. Presence is still watched, since it is in the open. */
   quiet?: boolean
-  /** False: ask for no presence. A watch kept only for bells and rekeys,
-   *  such as a node room's (`node-room-bells.ts`), reads nothing else, so
-   *  its REQ carries nothing else. Without the roster a bell is attributed
-   *  by its own credential only. */
-  roster?: false
   /** The epoch the room was in when this device was last inside it, and
    *  its keys: omit for epoch 0. Chat, presence and the name are read
    *  under it, and a rekey is followed from it: see `onEpoch`. */
@@ -339,16 +333,14 @@ export class RoomWatch {
     this.#bellTimer = undefined
     const now = this.#now()
     this.#bellTags = this.#bells && !this.#closed ? callBellListenTags(this.#bellKey(), now) : []
-    const filters: Filter[] = [
-      ...(this.#opts.roster === false ? [] : [{ kinds: [KINDS.ROSTER], '#d': [this.#epoch?.id ?? roomId] }]),
-      ...(follows ? [{ kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority!] }] : []),
-      ...(this.#bellTags.length ? [{ kinds: [KINDS.CALL_BELL], '#d': this.#bellTags }] : []),
-    ]
-    if (!filters.length) { this.#unsubRoom = () => {}; return }
     this.#subscribing = true
     try {
       this.#unsubRoom = this.#opts.transport.subscribe(
-        filters,
+        [
+          { kinds: [KINDS.ROSTER], '#d': [this.#epoch?.id ?? roomId] },
+          ...(follows ? [{ kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] }] : []),
+          ...(this.#bellTags.length ? [{ kinds: [KINDS.CALL_BELL], '#d': this.#bellTags }] : []),
+        ],
         (event) => {
           if (event.kind === KINDS.ROOM_REKEY) {
             if (follows) this.#ingestRekey(event)

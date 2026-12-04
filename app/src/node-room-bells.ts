@@ -7,9 +7,13 @@
  * it says goes through its node, and its bell tags must too. So each node
  * room that may ring gets a connection of its own to its own node, signed
  * in (NIP-42) with this device's key for the room, as the open room is. On
- * it goes one REQ: the room's call bells (kind 1464) and its authority's
- * rekeys (kind 1462), so a person removed from the room stops ringing. No
- * presence, no chat, and nothing is ever published.
+ * it goes one REQ, the one the list's watch sends for a public room: the
+ * room's presence (kind 20461), its call bells (kind 1464) and its
+ * authority's rekeys (kind 1462). Presence says whose device rang when the
+ * bell itself does not (older Android builds attach no credential), so a
+ * call this person starts or answers on another of their devices does not
+ * ring here; rekeys mean a person removed from the room stops ringing. No
+ * chat is read, and nothing is ever published.
  *
  * Nothing is asked to decide whether to connect: not the signer, not the
  * node's access endpoint. The device's own record and access journal say
@@ -30,6 +34,7 @@ import type { RelayTransport } from '../../src/relay-pool.js'
 import type { EpochRoot } from '../../src/chat.js'
 import type { RekeyNotice } from '../../src/epoch.js'
 import type { CallBell } from '../../src/call-bell.js'
+import type { RoomPolicy } from '../../src/types.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 
 /**
@@ -64,6 +69,9 @@ export interface NodeBellWatchOptions {
   node: NodeRoomRecord
   /** The room's key: epoch 0's. Copied. */
   roomKey: Uint8Array
+  /** The room's admission rule, when it has one: presence is read under it,
+   *  as the open room reads it. */
+  policy?: RoomPolicy
   /** The epoch this device last knew the room in, when later than 0. */
   epoch?: EpochRoot & { epoch: number }
   /** This device's key for the room on its node: what it signs in with and
@@ -102,7 +110,7 @@ function nodeRefused(relay: NodeRelayHealth): boolean {
   return relay.authentication === 'failed' || relay.readEvidence === 'refused' || relay.readEvidence === 'authentication-required'
 }
 
-/** One node room's bells and rekeys, on its own node. */
+/** One node room's bells, with its presence and rekeys, on its own node. */
 export class NodeBellWatch {
   readonly roomId: string
   /** This device's public key for the room: whose bells are its own. */
@@ -138,9 +146,9 @@ export class NodeBellWatch {
         transport,
         roomId: opts.node.room,
         roomKey: this.#roomKey,
-        // Bells and rekeys only: no chat, no presence.
+        // Presence, bells and rekeys: no chat.
         quiet: true,
-        roster: false,
+        ...(opts.policy ? { policy: opts.policy } : {}),
         ...(opts.epoch ? { epoch: opts.epoch } : {}),
         ...(opts.now ? { now: opts.now } : {}),
         authority: opts.node.authority,

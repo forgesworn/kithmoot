@@ -18256,7 +18256,7 @@ function stopWatching(roomId: string): void {
 // A room on a KithMoot node is never asked for on public relays. While the
 // app is open, each saved node room that may ring keeps one connection to
 // its own node, signed in with this device's key for the room, asking for
-// its call bells and its rekeys and nothing else. Opened only for a room
+// its presence, call bells and rekeys, and publishing nothing. Opened only for a room
 // allowed to ring (notifications on, not muted, not open, not ended, not
 // removed, a grant held) and closed as soon as that stops being true. Nothing
 // is asked to decide: not the signer, not the node's access endpoint. Off in
@@ -18357,6 +18357,7 @@ function startNodeBells(held: BrowserNodeRoom): void {
     watch = new NodeBellWatch({
       node: held.node,
       roomKey,
+      ...(held.node.existing?.policy ? { policy: held.node.existing.policy } : {}),
       ...(epoch ? { epoch } : {}),
       deviceSk: held.deviceSk,
       sealSks: () => loadOwnSealKeysFor(credentialStore, roomId).reverse(),
