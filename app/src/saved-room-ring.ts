@@ -7,10 +7,17 @@
  * REQ per room on that room's own relays). A watch that is allowed to ring
  * adds the room's call-bell tags (kind 1464, see "Call bell" in
  * `docs/protocol.md`) to that same REQ, decodes what comes back, and hands
- * each bell here. This file decides, and is pure apart from the effects it
- * is given:
+ * each bell here.
  *
- * - `savedRoomRingSkip`: whether a room may have its bell tags sent at all.
+ * A room on a KithMoot node is asked on its own node and nowhere else
+ * (`node-room-bells.ts`): one connection per room that may ring, signed in
+ * with this device's key for the room. Its bell tags never go to a public
+ * relay: on the public route a node room is always skipped ('node-room').
+ *
+ * This file decides, and is pure apart from the effects it is given:
+ *
+ * - `savedRoomRingSkip`: whether a room may have its bell tags sent at all,
+ *   and on which route.
  * - `bellOutcome`: what one verified bell means for this person.
  * - `SavedRoomRing`: one ring per call, stopped by its `end`, by an answer
  *   on another of this person's devices, by the minute running out, or by
@@ -36,10 +43,19 @@ export type SavedRoomRingSkip =
   | 'awaiting-approval'
   /** A rekey removed this person, or the next one could not be opened here. */
   | 'removed'
-  /** A room on a KithMoot node: its traffic goes through the node only. */
+  /** A room on a KithMoot node, on the public route: it is asked on its own
+   *  node only, never on public relays. */
   | 'node-room'
   /** A room reached only over Tor, which a browser cannot dial. */
   | 'anonymous'
+  /** On the node route: not a room on a KithMoot node. */
+  | 'not-node-room'
+  /** On the node route: this device holds no live grant for the room on its
+   *  node, as far as it knows. Nothing is asked of the node to find out. */
+  | 'no-access'
+  /** On the node route: the ring is not allowed (notifications off, the room
+   *  muted or set to Nothing), so no connection is opened for it. */
+  | 'muted'
 
 export interface SavedRoomRingFacts {
   /** `accountNetwork.nostr`. */
@@ -50,8 +66,16 @@ export interface SavedRoomRingFacts {
   awaitingApproval: boolean
   removed: boolean
   nodeRoom: boolean
-  /** The relays the room's link names. */
+  /** The relays the room's link names; for the node route, the node's relay. */
   relays: readonly string[]
+  /** Where the bells would be asked: the room's relays (the default), or its
+   *  KithMoot node. */
+  route?: 'public' | 'node'
+  /** Node route: this device holds a usable node record and a live grant. */
+  nodeAccess?: boolean
+  /** Node route: the ring is allowed now. A public room's REQ goes out for
+   *  the list anyway, so only the node route asks. */
+  ringAllowed?: boolean
 }
 
 function onion(url: string): boolean {
@@ -62,6 +86,11 @@ function onion(url: string): boolean {
  * Whether a saved room may listen for call bells, and if not, why. The
  * conditions are the ones the list's own watch uses (`watchKnownRoom`) plus
  * what the Android listener skips. Undefined means it may.
+ *
+ * Two routes. On the public route (the room's own relays) a node room never
+ * listens. On the node route only a node room listens, and only while this
+ * device holds a grant for it and the ring is allowed: Android likewise
+ * watches only rooms set to ring, and stays off in Private invitations mode.
  */
 export function savedRoomRingSkip(facts: SavedRoomRingFacts): SavedRoomRingSkip | undefined {
   if (!facts.networkOn) return 'network-off'
@@ -70,6 +99,13 @@ export function savedRoomRingSkip(facts: SavedRoomRingFacts): SavedRoomRingSkip 
   if (facts.ended) return 'ended'
   if (facts.awaitingApproval) return 'awaiting-approval'
   if (facts.removed) return 'removed'
+  if (facts.route === 'node') {
+    if (!facts.nodeRoom) return 'not-node-room'
+    if (facts.relays.some(onion)) return 'anonymous'
+    if (!facts.ringAllowed) return 'muted'
+    if (!facts.nodeAccess) return 'no-access'
+    return undefined
+  }
   if (facts.nodeRoom) return 'node-room'
   if (facts.relays.some(onion)) return 'anonymous'
   return undefined

@@ -79,6 +79,40 @@ describe('which saved rooms listen for bells', () => {
     expect(isNodeRoomForBells({ roomId, link: 'not a link', openedAt: NOW }, memoryDeviceStore())).toBe(false)
   })
 
+  it('the public route never takes a node room, whatever else holds', () => {
+    // Every other fact allows it: the node-room skip alone keeps its tags off public relays.
+    expect(savedRoomRingSkip({ ...ok, nodeRoom: true, route: 'public', ringAllowed: true, nodeAccess: true })).toBe('node-room')
+    expect(savedRoomRingSkip({ ...ok, nodeRoom: true, relays: ['wss://node.example/relay'] })).toBe('node-room')
+  })
+
+  // The node route: a node room asked on its own node only.
+  describe('on the node route', () => {
+    const node: SavedRoomRingFacts = { ...ok, route: 'node', nodeRoom: true, relays: ['wss://node.example/relay'], ringAllowed: true, nodeAccess: true }
+    it('a saved node room that may ring, with a grant held, listens', () => {
+      expect(savedRoomRingSkip(node)).toBeUndefined()
+    })
+    it('takes no room that is not on a node', () => {
+      expect(savedRoomRingSkip({ ...node, nodeRoom: false })).toBe('not-node-room')
+    })
+    it('opens nothing for a room that may not ring: notifications off, muted or set to Nothing', () => {
+      expect(savedRoomRingSkip({ ...node, ringAllowed: false })).toBe('muted')
+      expect(savedRoomRingSkip({ ...node, ringAllowed: undefined })).toBe('muted')
+    })
+    it('opens nothing without a grant this device holds', () => {
+      expect(savedRoomRingSkip({ ...node, nodeAccess: false })).toBe('no-access')
+      expect(savedRoomRingSkip({ ...node, nodeAccess: undefined })).toBe('no-access')
+    })
+    it('keeps every condition the public route has', () => {
+      expect(savedRoomRingSkip({ ...node, networkOn: false })).toBe('network-off')
+      expect(savedRoomRingSkip({ ...node, open: true })).toBe('open')
+      expect(savedRoomRingSkip({ ...node, saved: false })).toBe('not-saved')
+      expect(savedRoomRingSkip({ ...node, ended: true })).toBe('ended')
+      expect(savedRoomRingSkip({ ...node, awaitingApproval: true })).toBe('awaiting-approval')
+      expect(savedRoomRingSkip({ ...node, removed: true })).toBe('removed')
+      expect(savedRoomRingSkip({ ...node, relays: ['ws://abcdefghijklmnop.onion'] })).toBe('anonymous')
+    })
+  })
+
   it('reads removal from any rekey this device kept, whatever the case', () => {
     expect(removedForBells(SELF, undefined, undefined)).toBe(false)
     expect(removedForBells(SELF, [BOB], [])).toBe(false)

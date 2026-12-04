@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
 import { signNodeRoom, readNodeRoom } from '@forgesworn/fold-kit/node-room'
-import { buildGrant } from '../../src/group-grants.js'
+import { buildGrant, buildReset, buildRevocation, parseGroupEvent } from '../../src/group-grants.js'
 import { pendingNodeRoomClose, prepareNodeRoomClose } from '../../src/node-room-close.js'
 import { memoryDeviceStore } from './device-store.js'
 import { deriveRoom } from '../../src/room.js'
@@ -10,7 +10,7 @@ import { localIdentity } from '../../src/identity.js'
 import { createBrowserNodeRoom } from './node-room-runtime.js'
 import { NODE_PAIR_PREFIX, NODE_DEVICE_PREFIX, NODE_ROOM_PREFIX, NODE_ACCESS_PREFIX, NODE_KEEPER_PREFIX, NODE_PENDING_CLOSE_PREFIX,
   loadPairedNode, storePairedNode, unpairNode, nodeDeviceKeyFor, loadNodeRoom, storeNodeRoom, nodeCloseStore,
-  nodeCloseReferences, forgetNodeCloseReference, forgetNodeRoom, adoptSharedNodeAuthority, readNodeKeeperLists, holdsNodeRoom, type BrowserNodeRoom } from './node-rooms.js'
+  nodeCloseReferences, forgetNodeCloseReference, forgetNodeRoom, adoptSharedNodeAuthority, readNodeKeeperLists, holdsNodeRoom, nodeGrantHeld, type BrowserNodeRoom } from './node-rooms.js'
 import { keepSharedOwner, loadSharedOwner } from './room-owner-share.js'
 
 const NOW = 1_900_000_000
@@ -123,6 +123,51 @@ describe('browser node custody', () => {
     expect(JSON.stringify(nodeCloseReferences(f.store, f.participant))).not.toContain(f.room)
     forgetNodeCloseReference(f.store, f.participant, instruction.operation)
     expect(nodeCloseReferences(f.store, f.participant)).toEqual([])
+  })
+})
+
+describe('nodeGrantHeld', () => {
+  const journal = (f: ReturnType<typeof fixture>, events: unknown[], extra: object = {}) =>
+    f.store.set(NODE_ACCESS_PREFIX + f.participant + '.' + f.room, JSON.stringify({ v: 1, descriptor: f.node.event.id, device: getPublicKey(f.deviceSk), grants: { events, acknowledged: [] }, ...extra }))
+  const parsedGrant = (f: ReturnType<typeof fixture>) => {
+    const parsed = parseGroupEvent(f.grant)
+    if (!parsed.ok || parsed.parsed.type !== 'grant') throw Error('fixture grant')
+    return parsed.parsed
+  }
+
+  it('an active record whose grant has not ended holds one, with or without a journal', () => {
+    const f = fixture()
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(true)
+    journal(f, [f.grant])
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(true)
+  })
+  it('nothing is held before enrolment, after the grant ends, or after the node record ends', () => {
+    const f = fixture()
+    expect(nodeGrantHeld(f.store, { ...f.state, phase: 'creating' }, NOW)).toBe(false)
+    expect(nodeGrantHeld(f.store, { ...f.state, grant: undefined }, NOW)).toBe(false)
+    expect(nodeGrantHeld(f.store, f.state, NOW + 30 * 86400)).toBe(false)
+    // A grant for another device is not this device's.
+    const other = buildGrant({ authoritySk: f.authoritySk, roomId: f.room, device: getPublicKey(generateSecretKey()), server: 'node.example', scopes: ['turn', 'relay-read', 'relay-write'],
+      grantId: '02'.repeat(16), createdAt: NOW, expiration: NOW + 86400 })
+    expect(nodeGrantHeld(f.store, { ...f.state, grant: other }, NOW)).toBe(false)
+  })
+  it('a revocation, reset or closure the journal carries wins over the record\'s copy', () => {
+    const f = fixture()
+    journal(f, [f.grant, buildRevocation(parsedGrant(f), f.authoritySk, NOW + 1)])
+    expect(nodeGrantHeld(f.store, f.state, NOW + 2)).toBe(false)
+    journal(f, [f.grant, buildReset({ authoritySk: f.authoritySk, roomId: f.room, server: 'node.example', createdAt: NOW + 1 })])
+    expect(nodeGrantHeld(f.store, f.state, NOW + 2)).toBe(false)
+    journal(f, [f.grant], { closure: { kind: 27543 } })
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(false)
+  })
+  it('a journal for another node record or device, or one that does not read, holds nothing', () => {
+    const f = fixture()
+    journal(f, [f.grant], { descriptor: '00'.repeat(32) })
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(false)
+    journal(f, [f.grant], { device: getPublicKey(generateSecretKey()) })
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(false)
+    f.store.set(NODE_ACCESS_PREFIX + f.participant + '.' + f.room, 'not json')
+    expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(false)
   })
 })
 
