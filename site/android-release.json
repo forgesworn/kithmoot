@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.204",
-  "versionCode": 227,
+  "versionName": "0.6.205",
+  "versionCode": 228,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72660508,
-  "apkSha256": "8f36847a378766d6dc75294aa4e4543b7a79dfce03dcc3f40276d0b358078a14",
+  "apkBytes": 72668700,
+  "apkSha256": "3cbe75523f987013cfb9259dba0a6451f99bf056d2ae77c9b0683d056298fd08",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.204-production.apk",
+  "downloadFilename": "kithmoot-0.6.205-production.apk",
   "releaseNotes": [
-    "Run diagnostics stays available when a call connection fails after you join.",
-    "If relay settings need changing, diagnostics explains that you’ll leave the call and brings you back to the same check."
+    "Calls ring again when KithMoot is in the background, including calls in rooms on a node.",
+    "Your microphone and sound move between your devices together, so a phone and a computer in one call no longer echo.",
+    "A late end for an earlier call no longer silences a new one."
   ]
 }

@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.207",
+  "currentRelease": "0.1.208",
   "releases": [
     {
-      "version": "0.1.207",
+      "version": "0.1.208",
       "updateTo": {
-        "version": "0.1.207",
-        "name": "0.1.207",
-        "pub_date": "2026-12-02T20:17:46Z",
-        "notes": "Call diagnostics can leave a failed call, open its relay settings and check the same room again with the saved address.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.207/KithMoot-0.1.207-mac-arm64.zip",
-        "sha256": "9eae296ac505b8bc6f9cfdd6b1079606943c360ee61ae25c170e0d5e31702219",
-        "size": 200516161
+        "version": "0.1.208",
+        "name": "0.1.208",
+        "pub_date": "2026-12-04T06:48:01Z",
+        "notes": "Your microphone and sound move between your devices together, so a phone and a computer in one call no longer echo. Calling again after everyone has dropped out starts a fresh call that rings. KithMoot says when your room pass lapses during a call. Saved rooms ring while KithMoot is open, and each persona keeps one signer connection.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.208/KithMoot-0.1.208-mac-arm64.zip",
+        "sha256": "f52bfd51d7e6f0fe444eae9d2470531f4f176c2dbdefb37bcddb921b6346d075",
+        "size": 200524217
       }
     }
   ]
