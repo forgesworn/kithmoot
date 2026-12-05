@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.207",
-  "versionCode": 230,
+  "versionName": "0.6.208",
+  "versionCode": 231,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72668700,
-  "apkSha256": "2645872e6bc63e5b9035f878e612499d39c7eb1f7dfcdba478777b3377db9582",
+  "apkSha256": "9e612c3092b9eae0e0cc9fe4f223ec375da4ff3599e7fc976a950b34ba7dc55d",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.207-production.apk",
+  "downloadFilename": "kithmoot-0.6.208-production.apk",
   "releaseNotes": [
-    "Drawings on a shared screen now land where they were drawn in the call view, instead of being stretched across the tile.",
-    "A box drawn on a shared screen keeps its shape on Android, whatever the shape of the tile showing it."
+    "Rooms hosted on a KithMoot node show their shared logo.",
+    "Open Room info → Name and picture to choose, change or remove it."
   ]
 }

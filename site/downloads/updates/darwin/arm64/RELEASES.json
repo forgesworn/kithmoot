@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.209",
+  "currentRelease": "0.1.210",
   "releases": [
     {
-      "version": "0.1.209",
+      "version": "0.1.210",
       "updateTo": {
-        "version": "0.1.209",
-        "name": "0.1.209",
-        "pub_date": "2026-12-04T11:58:03Z",
-        "notes": "Saved rooms on a KithMoot node now ring on the web and desktop while KithMoot is open: on each node, the room you opened most recently. For it, your device stays connected to that node while the app is open, so the node sees your IP address and when the app is open. Its bells and messages never go to public relays.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.209/KithMoot-0.1.209-mac-arm64.zip",
-        "sha256": "95fe6d1d7544779af01a804a3e4b000544808b441f9a1b0bb43089366975282e",
-        "size": 200529107
+        "version": "0.1.210",
+        "name": "0.1.210",
+        "pub_date": "2026-12-05T08:48:02Z",
+        "notes": "Rooms hosted on a KithMoot node show their shared logo in the room header and Chats. Open Room info → Name and picture to choose, change or remove it.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.210/KithMoot-0.1.210-mac-arm64.zip",
+        "sha256": "4fa8e1c44c900829d2f480f0eaef15ae6cbc0f526819507ea366c18a856e38b8",
+        "size": 200528248
       }
     }
   ]
