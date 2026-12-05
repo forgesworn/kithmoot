@@ -61,7 +61,8 @@ hash; the image travels in `roomLogo` inside the same credential-bound,
 encrypted chat event. It is accepted only on the control channel, beside a
 matching operation, without chat attachments, reactions, replies or other
 statements. `null` deliberately removes the override and restores inheritance.
-There is no extra relay, upload host or public image URL.
+Node rooms use the same encrypted control channel on their pinned relay, even
+when room files are off. There is no extra relay, upload host or public image URL.
 
 `RoomLogoBook` uses deterministic time/id/hash ordering. Old-epoch writes
 stamped after the room-name rekey grace period are discounted. A current

@@ -1,14 +1,10 @@
 {
-  "id": "2026-12-04-node-rooms-ring",
-  "date": "4 December 2026",
-  "title": "Calls across your devices",
+  "id": "2026-12-05-node-room-logos",
+  "date": "5 December 2026",
+  "title": "Room logos on KithMoot nodes",
   "changes": [
-    "Your microphone and sound now move together. Use mic and sound here takes both to this device, so a phone and a computer in the same call no longer echo. Mic only and Sound only are under More.",
-    "Calling again after everyone has dropped out starts a fresh call that rings, instead of rejoining one nobody is in.",
-    "If your room pass lapses during a call, KithMoot says so and offers Confirm with signer.",
-    "Saved rooms ring while KithMoot is open, even with another room on screen, and now that includes rooms on a KithMoot node: on each node, the room you opened most recently. For it, your device stays connected to that node while the app is open, so the node sees your IP address and when the app is open. Its bells and messages never go to public relays.",
-    "Each persona keeps its own signer connection, so your signer stops asking again on every reconnect. It may ask once more after this update.",
-    "Video tiles take one shape chosen by the cameras in the call, each person’s sound trace sits under their picture on a wide call, and the room board stays usable during a call."
+    "Rooms hosted on a KithMoot node can show their logo in the room header and Chats.",
+    "Open Room info → Name and picture to change or remove the logo."
   ],
-  "desktopVersion": "0.1.209"
+  "desktopVersion": "0.1.210"
 }

@@ -1659,6 +1659,52 @@ test('a hosted invite can connect a Nostr signer before asking to join', async (
   }
 })
 
+test('admitted members can share and remove a logo in a room created on a node', async ({ browser, baseURL, browserName }, info) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
+  test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
+  test.setTimeout(90_000)
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
+  const contexts: BrowserContext[] = []
+  try {
+    const { owner, link } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, [], 'Room logo on the node')
+    const guest = await nodeGuest(browser, baseURL!, fixture, contexts, [], generateSecretKey())
+    await openRoomUrl(guest, link)
+    await guest.getByRole('button', { name: 'Sign in with Nostr', exact: true }).click()
+    await guest.getByRole('button', { name: /Browser extension/ }).click()
+    await guest.getByRole('button', { name: 'Ask to join', exact: true }).click()
+    await expect(guest.locator('#chatInput')).toBeHidden()
+    await owner.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(guest.locator('#chatInput')).toBeVisible()
+
+    await openRoomInfoPage(owner, 'Name and picture')
+    const changeLogo = owner.getByRole('button', { name: 'Change room logo' })
+    await expect(changeLogo).toBeVisible({ timeout: 5000 })
+    await owner.screenshot({ path: info.outputPath('node-room-logo-settings.png') })
+    await changeLogo.click()
+    const editor = owner.locator('.logoEditor')
+    await editor.locator('input[type=file]').setInputFiles({
+      name: 'node-room-logo.png', mimeType: 'image/png',
+      buffer: readFileSync(new URL('../app/public/emoji/rainbow.png', import.meta.url)),
+    })
+    await editor.locator('[data-action=save]').click()
+    await expect(editor).toHaveCount(0)
+    const roomLogo = guest.locator('#roomLogo img')
+    await expect(roomLogo).toHaveAttribute('src', /^data:image\/(?:png|webp);base64,/)
+    const src = await roomLogo.getAttribute('src')
+    await guest.reload()
+    await expect(roomLogo).toHaveAttribute('src', src!, { timeout: 30000 })
+    await expect(guest.locator('#attachToggle')).toBeHidden()
+    await guest.screenshot({ path: info.outputPath('node-room-logo.png') })
+
+    await changeLogo.click()
+    await editor.getByRole('button', { name: 'Remove room logo' }).click()
+    await expect(roomLogo).toHaveCount(0)
+  } finally {
+    await Promise.all(contexts.map(context => context.close().catch(() => {})))
+    await fixture.close()
+  }
+})
+
 test('a node room participant photo stays on the device and survives reopening', async ({ browser, baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(browserName !== 'chromium', 'one browser is enough for this flow')

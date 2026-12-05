@@ -11115,7 +11115,6 @@ function logoForRoom(roomId: string): RoomLogoRecord | undefined {
 }
 
 function displayedRoomLogo(roomId: string, selected?: string) {
-  if (nodeRoom?.node.room === roomId) return undefined
   return inheritedRoomLogo(roomId, logoForRoom(roomId)?.image, sharedProjects.forRoom(roomId), selected)
 }
 
@@ -11147,7 +11146,7 @@ function renderCurrentRoomLogo(): void {
 function renderRoomLogoControls(): void {
   const s = session, me = meParticipant || currentParticipant()
   // A bookmark can be accepted while this session is still joining.
-  const permitted = !nodeRoom && !!s && roomLogoFollowers.has(s) && !isQuietPolicy(roomPolicy) &&
+  const permitted = !!s && roomLogoFollowers.has(s) && !isQuietPolicy(roomPolicy) &&
     !(me && dmPeer(roomPolicy, me)) && !s.channel(CONTROL_CHANNEL).readOnly
   $('roomLogoControls').hidden = !permitted
   if (permitted) renderLogo($('roomLogoPreview'), displayedRoomLogo(s!.roomId, roomProjectContext), currentRoomLabel())
