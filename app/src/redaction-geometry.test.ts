@@ -108,8 +108,8 @@ describe('redaction inside an area share', () => {
 describe('starting a share with boxes on', () => {
   it('refuses a single app while a box is on, and allows it with none on', () => {
     const on = state({ boxes: [box('a', 0, 0, 100, 100)], source: { kind: 'window' } })
-    expect(refuseShare(on, undefined)).toMatch(/cannot follow a single app/)
-    expect(refuseShare({ ...on, source: { kind: 'screen', displayId: '1' } }, 'window')).toMatch(/cannot follow a single app/)
+    expect(refuseShare(on, undefined)).toMatch(/Share a window with redaction/)
+    expect(refuseShare({ ...on, source: { kind: 'screen', displayId: '1' } }, 'window')).toMatch(/Share a window with redaction/)
     expect(refuseShare({ ...on, boxes: [box('a', 0, 0, 100, 100, false)] }, undefined)).toBeUndefined()
     expect(refuseShare({ ...on, source: { kind: 'screen', displayId: '1' } }, 'monitor')).toBeUndefined()
   })

@@ -3,6 +3,45 @@ import { createRoom, newDeviceContext, open, openCall, SYNTHETIC_MIC, switchToRo
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
 import { testRelaysFor } from './relays.js'
+import { build } from 'esbuild'
+
+test('the expanded share keeps its decoded picture until the replacement delivers a frame', async ({ page }) => {
+  const module = await build({ entryPoints: ['app/src/share-viewer.ts'], bundle: true, format: 'iife', globalName: 'KithMootShare', write: false })
+  await page.addScriptTag({ content: module.outputFiles[0]!.text })
+  await page.addScriptTag({ content: `
+    function capture() {
+      const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 60;
+      const context = canvas.getContext('2d'), track = canvas.captureStream(0).getVideoTracks()[0];
+      return { track, frame(colour) { track.requestFrame(); context.fillStyle = colour; context.fillRect(0, 0, 80, 60); } };
+    }
+    const first = capture(), replacement = capture(), interrupted = capture();
+    const viewer = new KithMootShare.ShareViewer();
+    const source = { id: 'window-1', title: 'Shared window', track: first.track, status: 'live' };
+    viewer.open(() => source);
+    window.handoff = {
+      first: () => first.frame('lime'),
+      swap: () => { source.track = replacement.track; },
+      next: () => replacement.frame('blue'),
+      interrupt: () => { source.track = interrupted.track; },
+      end: () => { source.status = 'ended'; source.track = undefined; },
+    };
+  ` })
+  const control = (action: string) => page.evaluate(name => (window as unknown as { handoff: Record<string, () => void> }).handoff[name]!(), action)
+  const video = page.locator('.shareStage > video')
+  const retained = page.locator('.shareLastFrame')
+  await expect(video).toBeAttached()
+  await expect.poll(async () => { await control('first'); return video.evaluate((el: HTMLVideoElement) => el.readyState) }).toBeGreaterThanOrEqual(2)
+  await control('swap')
+  await expect(retained).not.toHaveAttribute('hidden', '')
+  const green = await retained.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data[1])
+  expect(green).toBeGreaterThan(200)
+  await expect.poll(async () => { await control('next'); return video.evaluate((el: HTMLVideoElement) => el.readyState) }).toBeGreaterThanOrEqual(2)
+  await expect(retained).toHaveAttribute('hidden', '')
+  await control('interrupt')
+  await expect(retained).not.toHaveAttribute('hidden', '')
+  await control('end')
+  await expect(retained).toHaveAttribute('hidden', '')
+})
 
 /** Wait for presence so the viewer joins this call instead of starting another. */
 async function openExistingCall(page: Page): Promise<void> {

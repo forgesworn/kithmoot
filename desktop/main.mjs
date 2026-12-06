@@ -25,7 +25,7 @@ import { dirname, extname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DesktopNotices } from './notifications.mjs'
 import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
-import { SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
+import { PROTECTED_SHARE_URL, SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
 import platformFeatures from './platform-features.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -263,6 +263,9 @@ function applyAppMenu() {
 
 const DESKTOP_PARTITION = 'persist:kithmoot-desktop-v1'
 const attachments = new AttachmentWindows({ icon: join(here, 'web/pwa-512x512.png') })
+let protectedShareWindow
+const protectedShareContents = contents => Boolean(contents && contents === protectedShareWindow?.webContents
+  && contents.getURL() === PROTECTED_SHARE_URL)
 
 async function desktopStartupFailed(error) {
   console.error('Desktop startup failed:', error.message)
@@ -291,6 +294,7 @@ async function createWindow() {
       } catch { return new Response('Not found', { status: 404 }) }
     })
     ses.setPermissionCheckHandler((contents, permission, origin, details) => {
+      if (permission === 'display-capture' && protectedShareContents(contents) && details.isMainFrame !== false) return true
       if (contents === shareArea.window?.webContents && ['media', 'display-capture'].includes(permission) && details.isMainFrame !== false) return true
       try { origin = new URL(origin).origin } catch { return false }
       if (permission === 'notifications') return origin === ORIGIN && (!contents || trusted(contents))
@@ -300,6 +304,12 @@ async function createWindow() {
       return allowedPermissions.has(permission)
     })
     ses.setPermissionRequestHandler(async (contents, permission, callback, details) => {
+      if (protectedShareContents(contents) && details.isMainFrame === true) {
+        // Electron also reports getDisplayMedia as a media request with
+        // no device types. Camera and microphone requests have device types.
+        return callback(permission === 'display-capture'
+          || (permission === 'media' && details.mediaTypes?.length === 0))
+      }
       if (contents === shareArea.window?.webContents && ['media', 'display-capture'].includes(permission) && details.isMainFrame !== false) return callback(true)
       if (!trusted(contents) || !isAppUrl(details.requestingUrl) || details.isMainFrame === false || (!allowedPermissions.has(permission) && !networkPermissions.has(permission))) return callback(false)
       try {
@@ -336,8 +346,10 @@ async function createWindow() {
     configureDisplayCapture = (area = false) => ses.setDisplayMediaRequestHandler(async (request, callback) => {
       const areaFrame = area && request.frame === shareArea.window?.webContents.mainFrame
       const mainFrame = request.frame === win?.webContents.mainFrame && isAppUrl(request.frame?.url ?? '')
-      if (!request.frame || !(areaFrame || mainFrame) || !request.userGesture) return refuse(callback)
-      if (area) {
+      const protectedFrame = protectedShareWindow && request.frame === protectedShareWindow.webContents.mainFrame
+        && protectedShareContents(protectedShareWindow.webContents)
+      if (!request.frame || !(areaFrame || mainFrame || protectedFrame) || !request.userGesture) return refuse(callback)
+      if (area && !protectedFrame) {
         configureDisplayCapture()
         try {
           if (!await hasScreenAccess()) return refuse(callback)
@@ -351,13 +363,20 @@ async function createWindow() {
         return
       }
       await answerDisplayRequest(request, callback, displayChoice({
-        request, platform: process.platform, areaMode, redaction,
+        request, platform: process.platform, areaMode, redaction: protectedFrame ? undefined : redaction,
+        allowWindow: protectedFrame ? source => {
+          // Never preview a window that can contain the preview itself or any
+          // other KithMoot surface. This check is repeated when the menu is picked.
+          return protectedShareContents(protectedShareWindow?.webContents)
+            && request.frame === protectedShareWindow.webContents.mainFrame
+            && !BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && window.getMediaSourceId() === source.id)
+        } : undefined,
         screenAccessGranted: hasScreenAccess,
-        listSources: () => desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 120, height: 75 } }),
+        listSources: () => desktopCapturer.getSources({ types: protectedFrame ? ['window'] : ['screen', 'window'], thumbnailSize: { width: 120, height: 75 } }),
         showMenu: (items, cancel) => Menu.buildFromTemplate([
           ...items.map(({ source, ...item }) => source ? { ...item, icon: source.thumbnail.resize({ width: 80 }) } : item),
           { type: 'separator' }, { label: 'Cancel', click: cancel },
-        ]).popup({ window: win, callback: () => setTimeout(cancel, 250) }),
+        ]).popup({ window: protectedFrame ? protectedShareWindow : win, callback: () => setTimeout(cancel, 250) }),
       }))
     // The native macOS picker withholds the chosen window's identity. Use
     // our source chooser so the renderer can safely preview another app's
@@ -440,6 +459,17 @@ async function createWindow() {
         },
       }
     }
+    if (url === PROTECTED_SHARE_URL) {
+      if (protectedShareWindow) return { action: 'deny' }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          title: 'Prepare a protected share', autoHideMenuBar: true,
+          webPreferences: { session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true,
+            webSecurity: true, backgroundThrottling: false },
+        },
+      }
+    }
     if (url === AREA_URL || windowOpenAction(url) === 'own-window') {
       return {
         action: 'allow',
@@ -459,6 +489,13 @@ async function createWindow() {
     return { action: 'deny' }
   })
   win.webContents.on('did-create-window', (child, details) => {
+    if (details.url === PROTECTED_SHARE_URL) {
+      protectedShareWindow = child
+      child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      child.webContents.on('will-navigate', event => event.preventDefault())
+      child.webContents.on('will-redirect', event => event.preventDefault())
+      child.once('closed', () => { if (protectedShareWindow === child) protectedShareWindow = undefined })
+    }
     if (details.url === AREA_URL) shareArea.attach(child)
     const id = boxId(details.url)
     if (id && redaction) redaction.attach(child, id)
@@ -514,7 +551,7 @@ async function createWindow() {
   })
   win.on('focus', applyUnreadBadge)
   win.on('show', applyUnreadBadge)
-  win.on('closed', () => { releaseCall(); notices.clear(); unreadCount = 0; applyUnreadBadge(); win = undefined })
+  win.on('closed', () => { protectedShareWindow?.destroy(); releaseCall(); notices.clear(); unreadCount = 0; applyUnreadBadge(); win = undefined })
   win.webContents.on('render-process-gone', () => { releaseCall(); void hosting.stop() })
   const start = pendingInvitation ?? HOME
   pendingInvitation = undefined

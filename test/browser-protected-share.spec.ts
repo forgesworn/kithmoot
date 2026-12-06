@@ -8,12 +8,12 @@ test.beforeAll(async () => {
   moduleCode = result.outputFiles[0]!.text
 })
 
-async function fixture(page: Page, baseURL: string): Promise<void> {
+async function fixture(page: Page, baseURL: string, desktopWindow = false): Promise<void> {
   await page.route('**/__share-module.js', route => route.fulfill({ contentType: 'text/javascript', body: moduleCode }))
   await page.route('**/__share-fixture', route => route.fulfill({ contentType: 'text/html', body: `
     <button id="start">Prepare protected share</button><script type="module">
     import { BrowserShare } from '/__share-module.js';
-    window.ended = 0; window.share = new BrowserShare(() => window.ended++);
+    window.ended = 0; window.share = new BrowserShare(() => window.ended++, ${desktopWindow});
     document.querySelector('button').onclick = () => {
       window.result = undefined; window.error = undefined;
       window.share.start(window.area === true).then(stream => window.result = stream, error => window.error = error.message);
@@ -31,17 +31,13 @@ async function prepare(page: Page): Promise<Page> {
   return popup
 }
 
-async function connectReceiver(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+async function displayProtectedOutput(page: Page, throughPeer = true): Promise<void> {
+  await page.evaluate(async throughPeer => {
     const w = window as unknown as { result: MediaStream; receiver: HTMLVideoElement; pcs: RTCPeerConnection[]; samples: { leaked: boolean; frames: number } }
-    const sender = new RTCPeerConnection({ iceServers: [] }), receiver = new RTCPeerConnection({ iceServers: [] })
-    sender.onicecandidate = e => { if (e.candidate) void receiver.addIceCandidate(e.candidate) }
-    receiver.onicecandidate = e => { if (e.candidate) void sender.addIceCandidate(e.candidate) }
     const video = document.createElement('video'); video.autoplay = true; video.muted = true; document.body.append(video)
-    receiver.ontrack = e => { if (e.track.kind === 'video') video.srcObject = new MediaStream([e.track]) }
     const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 36
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-    w.samples = { leaked: false, frames: 0 }; w.receiver = video; w.pcs = [sender, receiver]
+    w.samples = { leaked: false, frames: 0 }; w.receiver = video
     const frame = () => {
       ctx.drawImage(video, 0, 0, 64, 36)
       const d = ctx.getImageData(0, 0, 64, 36).data
@@ -50,11 +46,21 @@ async function connectReceiver(page: Page): Promise<void> {
       video.requestVideoFrameCallback(frame)
     }
     video.requestVideoFrameCallback(frame)
+    if (!throughPeer) {
+      video.srcObject = w.result
+      await video.play()
+      return
+    }
+    const sender = new RTCPeerConnection({ iceServers: [] }), receiver = new RTCPeerConnection({ iceServers: [] })
+    w.pcs = [sender, receiver]
+    sender.onicecandidate = e => { if (e.candidate) void receiver.addIceCandidate(e.candidate) }
+    receiver.onicecandidate = e => { if (e.candidate) void sender.addIceCandidate(e.candidate) }
+    receiver.ontrack = e => { if (e.track.kind === 'video') video.srcObject = new MediaStream([e.track]) }
     for (const track of w.result.getTracks()) sender.addTrack(track)
     await sender.setLocalDescription(await sender.createOffer()); await receiver.setRemoteDescription(sender.localDescription!)
     await receiver.setLocalDescription(await receiver.createAnswer()); await sender.setRemoteDescription(receiver.localDescription!)
     await video.play()
-  })
+  }, throughPeer)
 }
 
 async function pixels(page: Page): Promise<{ centre: number[]; edge: number[]; frames: number; leaked: boolean }> {
@@ -79,7 +85,7 @@ test('protected sharing sends only the cropped/redacted canvas, hides sound and 
   const rawId = await popup.evaluate(() => (window as unknown as { raw: MediaStream }).raw.getVideoTracks()[0]!.id)
   expect(await page.evaluate(() => (window as unknown as { result: MediaStream }).result.getVideoTracks()[0]!.id)).not.toBe(rawId)
   expect(await page.evaluate(() => (window as unknown as { result: MediaStream }).result.getVideoTracks()[0]!.getSettings().width)).toBeLessThan(640)
-  await connectReceiver(page)
+  await displayProtectedOutput(page)
   await expect.poll(async () => (await pixels(page)).edge[1]).toBeGreaterThan(130)
   expect((await pixels(page)).centre[0]).toBeLessThan(80)
   const frames = (await pixels(page)).frames
@@ -123,6 +129,35 @@ test('cancelling while the picker is pending stops every track in a late result'
   await page.evaluate(() => { const w = window as unknown as { late: MediaStream; settle: (s: MediaStream) => void }; w.settle(w.late) })
   await expect.poll(() => page.evaluate(() => (window as unknown as { late: MediaStream }).late.getTracks().every(t => t.readyState === 'ended'))).toBe(true)
   await expect.poll(() => page.evaluate(() => (window as unknown as { error?: string }).error)).toBe('Sharing cancelled.')
+})
+
+test('desktop window masks cover two private regions and keep the local editor visible while hiding the output', async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, true)
+  const opened = page.waitForEvent('popup')
+  await page.locator('#start').click()
+  const popup = await opened
+  await syntheticSource(popup, true)
+  await popup.getByRole('button', { name: 'Choose a window', exact: true }).click()
+  const add = popup.getByRole('button', { name: 'Hide a region', exact: true })
+  await add.click()
+  await add.click()
+  const second = popup.getByRole('group', { name: 'Hidden region 2', exact: true })
+  const bounds = (await second.boundingBox())!
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2
+  await popup.mouse.move(x, y)
+  await popup.mouse.down()
+  await popup.mouse.move(x + bounds.width * .87, y, { steps: 6 })
+  await popup.mouse.up()
+  await popup.getByRole('button', { name: 'Start protected sharing' }).click()
+  expect(await page.evaluate(() => (window as unknown as { result: MediaStream }).result.getAudioTracks().length)).toBe(0)
+  await displayProtectedOutput(page, false)
+  await expect.poll(async () => (await pixels(page)).edge[1]).toBeGreaterThan(130)
+  expect((await pixels(page)).leaked).toBe(false)
+  await popup.getByRole('button', { name: 'Hide my share', exact: true }).click()
+  await expect.poll(async () => (await pixels(page)).edge[1]).toBeLessThan(80)
+  const editorGreen = await popup.locator('main > canvas').evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(20, 20, 1, 1).data[1])
+  expect(editorGreen).toBeGreaterThan(130)
 })
 
 test('source closure and compositor failure stop protected output and raw capture', async ({ page, baseURL }) => {

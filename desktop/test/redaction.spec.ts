@@ -294,7 +294,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     // A single app cannot carry boxes: refused while one is on.
     await standIn(native, { id: 'window:77:0', display_id: '' })
     await mac.locator('#toggleScreen').click()
-    await expect(mac.locator('#status')).toContainText('cannot follow a single app')
+    await expect(mac.locator('#status')).toContainText('Share a window with redaction')
     await expect(mac.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
     // Started with every box off, then a box turned on: the whole picture is covered.
     await mac.locator('#toggleRedaction').click()
@@ -310,7 +310,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       const shot = await published(mac, [...inside, ...outside])
       return shot ? shot.pixels.every(covered) : false
     }).toBe(true)
-    await expect(mac.locator('#redactionNote')).toContainText('cannot follow a single app')
+    await expect(mac.locator('#redactionNote')).toContainText('Share a window with redaction')
     await mac.locator('#toggleScreen').click()
     await expect(mac.locator('#redactionNote')).toBeHidden()
     console.log('PASS: window share refused with a box on, and covered when a box turns on mid-share')

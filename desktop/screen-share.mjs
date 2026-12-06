@@ -2,6 +2,7 @@
 // the decisions can be tested without a window.
 
 export const SCREEN_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
+export const PROTECTED_SHARE_URL = 'about:blank#kithmoot-protected-share'
 
 // Electron 44 throws "Video was requested, but no video stream was provided"
 // for callback({}), and a throw from the menu's close callback left the
@@ -34,25 +35,28 @@ const isScreen = source => typeof source?.id === 'string' && source.id.startsWit
  * `redaction` records the source actually answered with, and while any box
  * is on only whole screens are offered: a box cannot follow an app's window.
  */
-export function displayChoice({ request, platform, areaMode, redaction, screenAccessGranted, listSources, showMenu }) {
+export function displayChoice({ request, platform, areaMode, redaction, allowWindow, screenAccessGranted, listSources, showMenu }) {
+  const allowedWindow = source => /^window:\d+:\d+$/.test(source?.id ?? '') && allowWindow(source)
   return {
     allowed: () => true,
     screenAccessGranted,
     listSources,
     selection: source => {
       redaction?.captured(source)
-      return { video: source, ...(request.audioRequested && ['darwin', 'win32'].includes(platform) ? { audio: 'loopback' } : {}) }
+      return { video: source, ...(!allowWindow && request.audioRequested && ['darwin', 'win32'].includes(platform) ? { audio: 'loopback' } : {}) }
     },
     choose: (sources, chosen) => {
       let picked = false
       const hiding = redaction?.anyOn() ?? false
-      const offered = hiding ? sources.filter(isScreen) : sources
+      const eligible = source => allowWindow ? allowedWindow(source) : !hiding || isScreen(source)
+      const offered = sources.filter(eligible)
       const left = sources.length - offered.length
-      const pick = source => { if (!picked) { picked = true; chosen(hiding && source && !isScreen(source) ? undefined : source) } }
+      const pick = source => { if (!picked) { picked = true; chosen(source && eligible(source) ? source : undefined) } }
       // On Wayland the portal already asked; a menu of its one answer is a second prompt.
-      if (areaMode === 'preview' && sources.length === 1) return pick(sources[0])
+      if (areaMode === 'preview' && sources.length === 1) return pick(offered[0])
+      if (allowWindow && offered.length === 0) return pick()
       showMenu([
-        { label: 'Choose what to share', enabled: false },
+        { label: allowWindow ? 'Choose a window to redact' : 'Choose what to share', enabled: false },
         ...offered.map(source => ({ label: source.name, source, click: () => pick(source) })),
         // Said beneath the screens, where the windows would have been.
         ...(hiding && left > 0 ? [{ label: `${left === 1 ? '1 window is' : `${left} windows are`} not listed: a window cannot be shared while part of the screen is hidden`, enabled: false }] : []),
