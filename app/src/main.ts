@@ -69,7 +69,7 @@ import { PeopleNostrInbox, type NostrPeopleThread, peopleInboxEnabledKey, people
 import { PeopleProfileCache } from './people-profile-cache.js'
 import { PeopleView, INVITE_NOTE, shortNpub as personKey, type InviteOptions, type PeopleModel, type Person } from './people.js'
 import type { Availability, ThreadHost } from './people-thread.js'
-import { PEOPLE_PROFILE_RELAY, PEOPLE_SEARCH_RELAY, peopleSearchKey, searchNostrPeople } from './people-search.js'
+import { PEOPLE_PROFILE_RELAY, PEOPLE_SEARCH_RELAY, peopleSearchAddress, peopleSearchKey, resolvePeopleAddress, searchNostrPeople } from './people-search.js'
 import { cancelPeoplePictureLoads, forgetPeoplePictures, setPeoplePicture } from './people-pictures.js'
 import { OwnRoomProfile, roomProfileDisplay } from './own-room-profile.js'
 import { readRoomProfile } from '../../src/room-profile.js'
@@ -21515,12 +21515,16 @@ function linkSignetContacts(opener: HTMLElement): void {
     canSearchNostr: canSearchNostrPeople,
     searchNostr: async (query, signal) => {
       const account = nostrSession, network = accountNetwork.current()
-      const peer = peopleSearchKey(query)
+      const current = () => nostrSession === account && network() && canSearchNostrPeople()
+      const address = peopleSearchAddress(query)
+      const peer = address ? await resolvePeopleAddress(address, signal) : peopleSearchKey(query)
+      signal.throwIfAborted()
+      if (!current() || address && !peer) return []
       if (peer && (peer === account?.pubkey || contactIsBlocked(peer))) return []
       const urls = (peer ? [PEOPLE_PROFILE_RELAY, PEOPLE_SEARCH_RELAY] : [PEOPLE_SEARCH_RELAY]).filter(publicPeopleRelay)
-      const rows = await searchNostrPeople(query, urls, () => relayConnections.pool('people-search',
-        urls.map(url => ({ url, read: true, write: false }))), signal)
-      if (nostrSession !== account || !network() || !canSearchNostrPeople()) return []
+      const rows = await searchNostrPeople(peer ?? query, urls, () => relayConnections.pool('people-search',
+        urls.map(url => ({ url, read: true, write: false }))), signal, address?.value)
+      if (!current()) return []
       const model = peopleModel()
       const local = new Set([...model.contacts, ...model.following, ...model.conversations].map(person => person.pubkey))
       for (const row of rows) {

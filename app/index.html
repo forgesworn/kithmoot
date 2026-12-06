@@ -2215,7 +2215,7 @@
       <label class="profileChoice"><input id="lookupProfiles" type="checkbox" /> Show public profile pictures, names and Nostr addresses in People</label>
       <p class="note">People and the Nostr inbox can look up public profiles and load pictures from their hosts. Those services can connect the requests with your visit. Turning this off stops those lookups and clears their cache. Rooms use profiles supplied by their participants over the encrypted room connection.</p>
       <p id="lookupHosts" class="note"></p>
-      <p class="note">Choosing Search Nostr in People sends the name you enter to relay.ditto.pub.</p>
+      <p class="note">A name search in People asks relay.ditto.pub. Looking up a Nostr address asks the domain you entered. Opening a new profile by its public key asks the public profile relays.</p>
       <p class="note">While Nostr account networking is enabled, your signed-in account can load its own name and picture separately. Opening a private node room pauses these lookups.</p>
       <label class="profileChoice"><input id="verifyAddresses" type="checkbox" /> Verify Nostr addresses</label>
       <p class="note">Checks a Nostr address with the domain it names, and shows the address only if the domain confirms it for that person’s key. That domain is chosen by the person being looked up: its operator learns your address, timing and rough browser. The check is off until you ask for it; turning it off stops checks in flight. Verified addresses are remembered until profiles are turned off above. Your choice is saved on this device.</p>

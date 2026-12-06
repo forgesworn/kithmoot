@@ -36,6 +36,7 @@ export interface ThreadSubject {
   name: string
   picture?: string
   address?: string
+  about?: string
   request: boolean
   hasChat: boolean
   /** Opens the saved private chat. */
@@ -468,7 +469,7 @@ export class PeopleThreadView {
 
   #paintIntro(subject: ThreadSubject): void {
     // Drawn again only when what it says changes, so its buttons survive a redraw of the thread.
-    const shown = JSON.stringify([subject.pubkey, subject.name, subject.address, subject.picture, subject.request, subject.hasChat])
+    const shown = JSON.stringify([subject.pubkey, subject.name, subject.address, subject.picture, subject.about, subject.request, subject.hasChat])
     if (shown === this.#introKey && this.#intro.childElementCount) return
     this.#introKey = shown
     const card = document.createDocumentFragment()
@@ -487,6 +488,12 @@ export class PeopleThreadView {
     head.append(personAvatar(subject.pubkey, subject.request ? undefined : subject.name, subject.picture, 'peopleIntroAvatar'), words)
     const lines = document.createElement('div')
     lines.className = 'peopleIntroLines'
+    if (subject.about) {
+      const about = document.createElement('p')
+      about.className = 'peopleProfileAbout'
+      about.textContent = subject.about
+      lines.append(about)
+    }
     const add = (text: string, strong = false) => { const p = document.createElement('p'); p.className = strong ? 'peopleIntroStrong' : 'note'; p.textContent = text; lines.append(p) }
     if (subject.request) { add('Message request', true); add('You don’t follow this person. Their name and picture stay hidden unless you reply.') }
     add('Encrypted Nostr messages. Relays can see who a message is for and when it arrives, not what it says.')

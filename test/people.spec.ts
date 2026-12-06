@@ -238,6 +238,49 @@ test('pasted npub opens a thread, with its signed profile name and no search', a
   } finally { publisher.close(); await context.close() }
 })
 
+for (const searchBy of ['npub', 'Nostr address'] as const) test(`a pasted ${searchBy} opens a stranger’s signed profile details`, async ({ browser, baseURL }) => {
+  const peerKey = generateSecretKey(), peer = getPublicKey(peerKey)
+  const publisher = new NostrRelayPool([TEST_RELAY_WS])
+  const context = await accountWithProfiles(browser, baseURL!)
+  const address = '_@ellis.test'
+  const name = 'Ellis Studio'
+  const about = 'Illustration and printmaking'
+  const picture = new URL('ellis.png', baseURL!).href
+  try {
+    await publisher.publish(finalizeEvent({ kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+      content: JSON.stringify({ display_name: name, nip05: address, about, picture }) }, peerKey))
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    let domainQueries = 0
+    await page.route('https://ellis.test/.well-known/nostr.json?name=_', async route => {
+      domainQueries += 1
+      await route.fulfill({ json: { names: { _: peer } } })
+    })
+    await page.route(picture, route => route.fulfill({ contentType: 'image/png', body: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64') }))
+    await configureAccountTestRelay(page, baseURL!)
+    await signInAccount(page, baseURL!)
+    await openPeople(page)
+    const search = page.getByRole('searchbox', { name: 'Find a person' })
+    const row = page.locator(`#peopleRows li[data-person="${peer}"]`)
+
+    await search.fill(searchBy === 'npub' ? npubEncode(peer) : address)
+    expect(domainQueries).toBe(0)
+    if (searchBy === 'Nostr address') {
+      await search.press('Enter')
+      await expect(row).toContainText(name)
+    }
+    await row.getByRole('button').click()
+    await expect(page.locator('#peoplePaneTitle')).toHaveText(name)
+    await expect(page.locator('#peopleThread')).toContainText(about)
+    if (searchBy === 'Nostr address') await expect(page.locator('#peopleThread')).toContainText(address)
+    await openContactInfo(page)
+    await expect(page.locator('.peopleInfo')).toContainText(about)
+    await expect(page.locator('.peopleInfo .contactAvatar img')).toHaveJSProperty('naturalWidth', 1)
+    expect(domainQueries).toBe(searchBy === 'Nostr address' ? 1 : 0)
+  } finally { publisher.close(); await context.close() }
+})
+
 test('an invitation from somebody you follow carries their name, before People has ever been opened', async ({ browser, baseURL }) => {
   const aKey = generateSecretKey(), bKey = generateSecretKey()
   const a = getPublicKey(aKey), b = getPublicKey(bKey)
