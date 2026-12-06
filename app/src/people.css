@@ -272,6 +272,11 @@
 }
 .peoplePane .contactMeta .iconButton { width: 32px; min-width: 32px; height: 32px; }
 .peoplePane .contactMeta .iconButton svg.i { width: 16px; height: 16px; }
+.peopleProfileAbout {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  unicode-bidi: plaintext;
+}
 
 .peoplePane #peopleActionNote {
   min-height: 1.35em;

@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-06-protected-window-share",
+  "id": "2026-12-06-people-address-profile",
   "date": "6 December 2026",
-  "title": "Window redaction and steadier screen shares",
+  "title": "Find people by their Nostr address",
   "changes": [
-    "Desktop can hide several regions in a shared window before it sends the picture.",
-    "The expanded share viewer holds the last picture while a replacement track starts."
+    "In People, look up a Nostr address such as name@example.com.",
+    "Open a result to see their public name, picture and bio when available. This also works when you paste their npub."
   ],
-  "desktopVersion": "0.1.213"
+  "desktopVersion": "0.1.214"
 }

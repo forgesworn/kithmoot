@@ -3,7 +3,7 @@ import { npubEncode } from 'nostr-tools/nip19'
 import { icon, type IconName } from './icons.js'
 import { avatarInitial, avatarSlot } from './room-sections.js'
 import { setPeoplePicture } from './people-pictures.js'
-import { peopleSearchKey, peopleSearchQuery, type PeopleSearchResult } from './people-search.js'
+import { peopleSearchAddress, peopleSearchKey, peopleSearchQuery, type PeopleSearchResult } from './people-search.js'
 import { menuGroups, menuItem, wireMenu, type MenuHandle } from './menu.js'
 import { PeopleThreadView, timeWords, type ThreadHost, type ThreadSubject } from './people-thread.js'
 
@@ -25,6 +25,7 @@ export interface Person {
   /** The best name known: a Signet grant, then a contact card, then a profile. */
   name?: string
   picture?: string
+  about?: string
   /** Signet's Kin, Kith or Ken, when the grant shares tiers. */
   tier?: string
   /** A Signet check, or a word check done here. */
@@ -192,11 +193,16 @@ export class PeopleView {
     this.#query.id = 'peopleQuery'
     this.#query.type = 'search'
     this.#query.autocomplete = 'off'
-    this.#query.placeholder = 'Name or npub'
+    this.#query.placeholder = 'Name, Nostr address or npub'
     this.#query.addEventListener('input', () => { this.#order = undefined; this.#note = ''; this.resetSearch(); this.render() })
     // Enter opens the one person the box has narrowed the list to (a pasted key, a unique name).
     this.#query.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || !event.isTrusted || event.isComposing) return
+      if (peopleSearchAddress(this.#query.value.trim()) && !this.#searchResults.length) {
+        event.preventDefault()
+        void this.#searchNostr()
+        return
+      }
       const only = this.#rows.querySelectorAll<HTMLButtonElement>('li[data-person] button[data-action="person"]')
       if (only.length === 1) { event.preventDefault(); only[0].click() }
     })
@@ -254,23 +260,28 @@ export class PeopleView {
   async #searchNostr(): Promise<void> {
     const query = peopleSearchQuery(this.#query.value)
     if (!query || !this.#actions.canSearchNostr() || this.#searchRequest) return
-    if (performance.now() - this.#lastSearch < SEARCH_MIN_GAP) {
-      this.#searchNote = 'Wait a moment and try again.'
-      this.render()
-      return
+    if (!peopleSearchKey(query)) {
+      if (performance.now() - this.#lastSearch < SEARCH_MIN_GAP) {
+        this.#searchNote = 'Wait a moment and try again.'
+        this.render()
+        return
+      }
+      this.#lastSearch = performance.now()
     }
-    this.#lastSearch = performance.now()
     const request = new AbortController()
     this.#searchRequest = request
-    this.#searchNote = 'Searching Nostr…'
+    const address = peopleSearchAddress(query)
+    this.#searchNote = address ? 'Looking up Nostr address…' : 'Searching Nostr…'
     this.render()
     try {
       const rows = await this.#actions.searchNostr(query, request.signal)
       if (request !== this.#searchRequest) return
       this.#searchResults = rows
-      this.#searchNote = rows.some(row => !this.#actions.isBlocked(row.pubkey)) ? '' : 'No matching Nostr profiles found.'
+      this.#searchNote = rows.some(row => !this.#actions.isBlocked(row.pubkey)) ? ''
+        : address ? 'No profile found for that Nostr address.' : 'No matching Nostr profiles found.'
     } catch {
-      if (request === this.#searchRequest) this.#searchNote = 'The Nostr search relay could not be reached. Try again.'
+      if (request === this.#searchRequest) this.#searchNote = address ? 'Could not look up that Nostr address. Try again.'
+        : 'The Nostr search relay could not be reached. Try again.'
     } finally {
       if (request === this.#searchRequest) { this.#searchRequest = undefined; this.render() }
     }
@@ -278,7 +289,7 @@ export class PeopleView {
 
   #publicPeople(): Person[] {
     return this.#searchResults.filter(row => !this.#actions.isBlocked(row.pubkey))
-      .map(({ pubkey, name }) => ({ pubkey, name, section: 'nostr' }))
+      .map(({ pubkey, name, address }) => ({ pubkey, name, address, section: 'nostr' }))
   }
 
   /** Redraw from the model. Cheap enough to call on every change. */
@@ -316,7 +327,8 @@ export class PeopleView {
     const messages = claim(messagePeople.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)))
     const contacts = claim([...model.contacts, ...model.conversations, ...model.following.filter(person => person.chatName)].sort(byName))
     const following = claim(model.following.sort(byName))
-    const pasted: Person[] = exactKey && !localKeys.has(exactKey) && !this.#actions.isBlocked(exactKey) ? [{ pubkey: exactKey, section: 'nostr' }] : []
+    const pasted: Person[] = exactKey && !localKeys.has(exactKey) && !publicKeys.has(exactKey) && !this.#actions.isBlocked(exactKey)
+      ? [{ pubkey: exactKey, section: 'nostr' }] : []
     const found = claim([...pasted, ...publicPeople.filter(person => !localKeys.has(person.pubkey))])
     const sections: [string, Person[]][] = [['Messages', messages], ['Contacts', contacts], ['Following', following], ['On Nostr', found]]
     // Names for everyone listed, a batch at a time. The follow list is
@@ -397,6 +409,8 @@ export class PeopleView {
     this.#selected = pubkey
     this.#note = ''
     this.render()
+    if (pubkey && peopleSearchKey(this.#query.value.trim()) === pubkey && this.#find(pubkey)?.section === 'nostr'
+      && !this.#searchResults.some(row => row.pubkey === pubkey)) void this.#searchNostr()
   }
 
   /** Open a thread for a key that may not be listed yet, as if its npub had been pasted. */
@@ -422,10 +436,11 @@ export class PeopleView {
     button.disabled = !!this.#searchRequest
     const words = document.createElement('span')
     words.className = 'personName'
-    words.textContent = `Search Nostr for “${query}”`
+    const address = peopleSearchAddress(query)
+    words.textContent = address ? `Look up ${address.value}` : `Search Nostr for “${query}”`
     const sub = document.createElement('span')
     sub.className = 'personSub'
-    sub.textContent = 'Asks relay.ditto.pub'
+    sub.textContent = `Asks ${address?.domain ?? 'relay.ditto.pub'}`
     const text = document.createElement('span')
     text.className = 'personText'
     text.append(words, sub)
@@ -540,8 +555,14 @@ export class PeopleView {
 
   #find(pubkey: string | undefined): Person | undefined {
     const model = this.#model()
-    return [...model.contacts, ...model.following, ...model.conversations, ...this.#publicPeople()].find(entry => entry.pubkey === pubkey)
-      ?? (pubkey && peopleSearchKey(this.#query.value.trim()) === pubkey ? { pubkey, section: 'nostr' as const } : undefined)
+    const person = [...model.contacts, ...model.following, ...model.conversations, ...this.#publicPeople()].find(entry => entry.pubkey === pubkey)
+      ?? (pubkey && peopleSearchKey(this.#query.value.trim()) === pubkey && !this.#actions.isBlocked(pubkey)
+        ? { pubkey, section: 'nostr' as const } : undefined)
+    const profile = this.#searchResults.find(row => row.pubkey === pubkey)
+    return person && profile && !person.request
+      ? { ...person, name: person.name ?? profile.name, picture: person.picture ?? profile.picture,
+        address: profile.address ?? person.address, about: profile.about }
+      : person
   }
 
   #subject(person: Person): ThreadSubject {
@@ -549,6 +570,7 @@ export class PeopleView {
     return {
       pubkey: person.pubkey, name, ...(person.request || !person.picture ? {} : { picture: person.picture }),
       ...(person.address && !person.request ? { address: person.address } : {}),
+      ...(!person.request && person.about ? { about: person.about } : {}),
       request: !!person.request, hasChat: !!this.#actions.privateChat(person.pubkey),
       openChat: () => this.#actions.privateChat(person.pubkey)?.open(),
       invite: opener => this.#openInvite(person, opener),
@@ -578,7 +600,7 @@ export class PeopleView {
     const check = person ? this.#actions.check(person) : undefined
     // Only what is drawn goes in: a day word changes at midnight, not every tick.
     const today = Date.now()
-    const key = person ? JSON.stringify([person.pubkey, person.name, person.picture, person.address, person.request, person.checked, person.tier, this.#info,
+    const key = person ? JSON.stringify([person.pubkey, person.name, person.picture, person.address, person.about, person.request, person.checked, person.tier, this.#info,
       this.#actions.blockedReason(person.pubkey), this.#busy, this.#note, this.#actions.privateChat(person.pubkey)?.label,
       check, shared.map(room => [room.roomId, room.label]), sent.map(invite => [invite.roomId, invite.label, invite.joined, invite.at === undefined ? '' : dayWords(invite.at, today)])]) : 'none'
     if (!person) {
@@ -779,6 +801,12 @@ export class PeopleView {
     note.setAttribute('role', 'status')
     note.textContent = this.#note
     card.append(personAvatar(person.pubkey, person.request ? undefined : person.name, person.request ? undefined : person.picture, 'contactAvatar'), heading, meta, note)
+    if (subject.about) {
+      const about = document.createElement('p')
+      about.className = 'peopleProfileAbout'
+      about.textContent = subject.about
+      card.append(about)
+    }
     const chat = this.#actions.privateChat(person.pubkey)
     if (chat) {
       const section = document.createElement('section')
@@ -1023,7 +1051,7 @@ export function shortNpub(pubkey: string): string {
  *  when Signet shares them, else where the contact came from; for someone
  *  followed, their Nostr address once checked, else nothing. */
 function subline(person: Person): string {
-  if (person.section === 'nostr') return person.name ? shortNpub(person.pubkey) : ''
+  if (person.section === 'nostr') return person.address ?? (person.name ? shortNpub(person.pubkey) : '')
   if (person.section === 'conversations') return person.chatName ? 'Private chat' : 'Nostr messages'
   if (person.section === 'following') return person.chatName ? 'Private chat' : person.address ?? ''
   const trust = [person.tier ? person.tier[0]!.toUpperCase() + person.tier.slice(1) : '', person.checked ? 'checked' : ''].filter(Boolean).join(' · ')
