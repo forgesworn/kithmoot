@@ -1215,3 +1215,13 @@ it('reads only the node\'s full-or-not word on calls from device access, and not
   expect(await query({ v: 1, full: false })).toMatchObject({ state: 'active', callsFull: false })
   for (const ignored of [undefined, { v: 2, full: true }, { v: 1, full: 'yes' }, true]) expect(await query(ignored)).not.toHaveProperty('callsFull')
 })
+
+it('takes a second-watch opt-in only from a valid room access response', async () => {
+  const f = fixture()
+  const query = (secondBellWatch?: unknown, event = f.grant) => queryNodeAccess(f.node, '01'.repeat(16), f.identity, {
+    now: () => NOW, fetcher: async () => response({ state: 'active', event, offer: f.access.offer, secondBellWatch }),
+  })
+  expect(await query(true)).toMatchObject({ state: 'active', secondBellWatch: true })
+  for (const ignored of [undefined, false, 'true', 2]) expect(await query(ignored)).not.toHaveProperty('secondBellWatch')
+  await expect(query(true, { ...f.grant, sig: '0'.repeat(128) })).rejects.toMatchObject({ reason: 'invalid' })
+})

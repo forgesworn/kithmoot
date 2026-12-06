@@ -22,7 +22,9 @@ type Rate = { start: number; count: number; strangers: number }
 /** Per-minute budgets. `perAddress` bounds signature checks from one address;
  * `strangers` counts only requests not refunded as the owner's or a granted device's. */
 export const LIMITS = { inFlight: 64, perAddress: 1200, strangers: 240, addresses: 2048 }
-export function nodeHttp(supervisor: NodeSupervisor, options: { origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; limits?: typeof LIMITS }): Server {
+export function nodeHttp(supervisor: NodeSupervisor, options: {
+  origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; secondBellWatch?: boolean; limits?: typeof LIMITS
+}): Server {
   const limits = options.limits ?? LIMITS
   const audience = new URL(options.origin), ports = readNodeTurnPorts(options.turnPorts)
   if (!ports) throw Error('Invalid node TURN ports')
@@ -48,6 +50,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: { origin: string; 
   // A device holding a live call grant learns only whether new calls fit,
   // never the counts. The public info and status answers carry nothing.
   const callsFull = () => { const capacity = supervisor.callCapacity(); return capacity ? { callCapacity: { v: 1, full: capacity.full } } : {} }
+  const bellPolicy = options.secondBellWatch === true ? { secondBellWatch: true } : {}
   const dispatch = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
@@ -117,7 +120,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: { origin: string; 
           const own = supervisor.ledger.active().filter(g => g.roomId === value.room && g.device === actor)
             .sort((a, b) => b.createdAt - a.createdAt)[0]
           if (!own) throw new NodeRefusal(403, 'access-required')
-          return reply({ state: 'active', event: own.event, ...(own.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
+          return reply({ state: 'active', event: own.event, ...bellPolicy, ...(own.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
         }
         const closed = supervisor.ledger.closedProof(value.room)
         if (closed) return reply({ state: 'closed', ...closed })
@@ -129,7 +132,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: { origin: string; 
           if (reset) return reply({ state: 'reset', event: reset })
           throw new NodeRefusal(403, 'access-required')
         }
-        return reply({ state: 'active', event: grant.event, ...(grant.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
+        return reply({ state: 'active', event: grant.event, ...bellPolicy, ...(grant.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
       }
       case '/node/v1/close': {
         object(value, ['operation', 'room', 'deadline', 'reset', 'closure', 'events'])

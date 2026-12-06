@@ -11,7 +11,7 @@ import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesE
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
 import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
-import { NODE_BELL_CHANNEL, NodeBellTabs, NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
+import { NODE_BELL_CHANNEL, NODE_BELL_POLICY_PREFIX, NodeBellTabs, NodeBellWatch, pickNodeBellRooms, rememberNodeBellPolicy, secondNodeBellUntil } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
 import { nodeRoomTransport, nodeQuietRoomTransport, queryNodeAccess, KithmootNodeError } from '../../src/kithmoot-node.js'
@@ -513,9 +513,9 @@ const nodeBellWatches = new Map<string, { watch: NodeBellWatch; secret: Uint8Arr
  *  sign-in, or a rekey left it out or closed the room. Keyed by room and node
  *  record; opening the room clears it. */
 const nodeBellsHeldOff = new Set<string>()
+let nodeBellPolicyTimer: ReturnType<typeof setTimeout> | undefined
 /** Whether this tab is the one in the browser that keeps node-room bell
- *  connections, and which node rooms the other tabs have open. A node has
- *  few sockets; a browser takes one per node, however many tabs it has. */
+ *  connections, and which node rooms the other tabs have open. */
 const nodeBellTabs = new NodeBellTabs({
   onChange: () => syncNodeBells(),
   ...(typeof navigator !== 'undefined' && navigator.locks ? { locks: navigator.locks } : {}),
@@ -525,6 +525,9 @@ const nodeBellTabs = new NodeBellTabs({
 // take up; coming back from the back-forward cache, it says them again.
 window.addEventListener('pagehide', () => nodeBellTabs.setOpen([]))
 window.addEventListener('pageshow', event => { if (event.persisted) syncNodeBells() })
+window.addEventListener('storage', event => {
+  if (event.key?.startsWith(NODE_BELL_POLICY_PREFIX)) syncNodeBells()
+})
 let openingNodeRuntime: BrowserNodeRuntime | undefined
 let nodeAutoJoin = false
 const nodeRuntimes = new WeakMap<RoomSession, BrowserNodeRuntime>()
@@ -17110,6 +17113,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       nodeRuntime = await openBrowserNodeRoom(deviceStore, roomNode, {
         onPeer: registerConnection,
         callsChanged: () => updateUi(),
+        bellPolicy: allowed => {
+          if (rememberNodeBellPolicy(deviceStore, roomNode.participant, roomNode.node, allowed, nowSeconds())) syncNodeBells()
+        },
         allowed: () => currentParticipant() === roomNode.participant && (generation === roomGeneration || !!created && (session === created || dockedCall?.session === created)),
         blocked: contactIsBlocked,
         // Its own room's knocks, even while another room is on screen beside its docked call.
@@ -18269,9 +18275,9 @@ function stopWatching(roomId: string): void {
 // A room on a KithMoot node is never asked for on public relays. While the
 // app is open, a saved node room that may ring keeps one connection to its
 // own node, signed in with this device's key for the room, asking for its
-// presence, call bells and rekeys, and publishing nothing. One per node, the
-// most recently opened room on it that may ring, and only from the one tab
-// that holds the bells (`nodeBellTabs`): a node has few sockets to give.
+// presence, call bells and rekeys, and publishing nothing. One per node by
+// default, or a second on an opted-in node, within eight total and only
+// from the one tab that holds the bells (`nodeBellTabs`).
 // Opened only for a room allowed to ring (notifications on, not muted, not
 // open in any tab, not ended, not removed, a grant held) and closed as soon
 // as that stops being true. Nothing is asked to decide: not the signer, not
@@ -18288,12 +18294,9 @@ function nodeRoomOfLink(room: KnownRoom): NodeRoomRecord | undefined {
 
 /** This device's record for a saved node room, when the room may ring here
  *  now: see savedRoomRingSkip's node route. The caller wipes what it gets. */
-function nodeBellRecord(room: KnownRoom): BrowserNodeRoom | undefined {
-  const hosted = nodeRoomOfLink(room)
+function nodeBellRecord(room: KnownRoom, hosted: NodeRoomRecord | undefined, participant: string): BrowserNodeRoom | undefined {
   if (!hosted || nodeBellsHeldOff.has(`${room.roomId}:${hosted.event.id}`)) return undefined
-  // Who opening the room would be: roomFromLocation asks the same.
-  const participant = nostrSession?.pubkey ?? expectedAccount ?? currentParticipant()
-  const held = participant ? loadNodeRoom(deviceStore, participant, room.roomId, nowSeconds()) : undefined
+  const held = loadNodeRoom(deviceStore, participant, room.roomId, nowSeconds())
   if (!held) return undefined
   let keep = false
   try {
@@ -18328,35 +18331,48 @@ function openNodeRoomsHere(): string[] {
   return open
 }
 
-/** In the tab that holds the bells: open a bell listener for one saved node
- *  room per node that may ring, the most recently opened on it, up to the
- *  cap, and close every other. In any other tab, close them all. */
+/** In the tab that holds the bells, open watches for the selected eligible
+ *  rooms and close the others. In any other tab, close them all. */
 function syncNodeBells(): void {
+  clearTimeout(nodeBellPolicyTimer)
   nodeBellTabs.setOpen(openNodeRoomsHere())
   const wanted = new Set<string>()
   const start: BrowserNodeRoom[] = []
-  if (accountNetwork.nostr && nodeBellTabs.holder) {
-    // Only rooms this device keeps a node record for are looked at closely.
-    const held = new Set(deviceStore.keys().filter(key => key.startsWith(NODE_ROOM_PREFIX)).map(key => key.slice(-64)))
-    const rooms = navigationRooms().filter(room => held.has(room.roomId)).sort((a, b) => b.openedAt - a.openedAt || (a.roomId < b.roomId ? -1 : 1))
-    // A node is its relay: every room on one node names the same one.
-    const nodes = new Map<string, string | undefined>()
-    const nodeOf = (room: KnownRoom) => {
-      if (!nodes.has(room.roomId)) nodes.set(room.roomId, nodeRoomOfLink(room)?.relay)
-      return nodes.get(room.roomId)
+  try {
+    // Who opening the room would be: roomFromLocation asks the same.
+    const participant = accountNetwork.nostr && nodeBellTabs.holder
+      ? nostrSession?.pubkey ?? expectedAccount ?? currentParticipant()
+      : undefined
+    if (participant) {
+      const held = new Set(deviceStore.keys().filter(key => key.startsWith(NODE_ROOM_PREFIX)).map(key => key.slice(-64)))
+      const rooms = navigationRooms().filter(room => held.has(room.roomId)).sort((a, b) => b.openedAt - a.openedAt || (a.roomId < b.roomId ? -1 : 1))
+      const nodes = new Map<string, NodeRoomRecord | undefined>()
+      const nodeOf = (room: KnownRoom) => {
+        if (!nodes.has(room.roomId)) nodes.set(room.roomId, nodeRoomOfLink(room))
+        return nodes.get(room.roomId)?.relay
+      }
+      const now = nowSeconds()
+      let policyExpires = Infinity
+      pickNodeBellRooms(rooms, room => {
+        const record = nodeBellRecord(room, nodes.get(room.roomId), participant)
+        if (!record) return false
+        wanted.add(room.roomId)
+        if (nodeBellWatches.has(room.roomId)) { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
+        else start.push(record)
+        return true
+      }, nodeOf, { allowsSecond: room => {
+        const node = nodes.get(room.roomId)
+        const until = node && secondNodeBellUntil(deviceStore, participant, node, now)
+        if (until === undefined) return false
+        policyExpires = Math.min(policyExpires, until)
+        return true
+      } })
+      if (Number.isFinite(policyExpires)) nodeBellPolicyTimer = setTimeout(syncNodeBells, Math.max(0, policyExpires * 1000 - Date.now()))
     }
-    pickNodeBellRooms(rooms, room => {
-      const record = nodeBellRecord(room)
-      if (!record) return false
-      wanted.add(room.roomId)
-      if (nodeBellWatches.has(room.roomId)) { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
-      else start.push(record)
-      return true
-    }, nodeOf)
-  }
-  for (const roomId of [...nodeBellWatches.keys()]) if (!wanted.has(roomId)) stopNodeBells(roomId)
-  for (const record of start) {
-    try { startNodeBells(record) } finally { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
+    for (const roomId of [...nodeBellWatches.keys()]) if (!wanted.has(roomId)) stopNodeBells(roomId)
+    for (const record of start) startNodeBells(record)
+  } finally {
+    for (const record of start) { record.secret.fill(0); record.deviceSk.fill(0); record.authoritySk?.fill(0) }
   }
 }
 

@@ -28,6 +28,16 @@ overlap the public TURN listeners or allocation range. The host and
 private and must be owned by the service user. Hosting selection is an
 operator assertion; it does not discover an ISP or prove a machine is rented.
 
+Set `"secondBellWatch": true` in the private `node.json` to offer web and
+desktop devices a second saved-room call bell on this node. Enable it only
+with a room relay configured for at least 128 simultaneous WebSockets
+and enough spare capacity for the population using the node. Relay capacity
+is configured separately. Restart the supervisor to apply the bell setting.
+Clients learn the setting when they open a room and remember it for up to
+24 hours. Removing the setting or setting it to `false` returns a client
+to one watch after its next successful room access or when the hint
+expires. Check the relay's capacity reports when enabling it.
+
 Run `run --state DIRECTORY` as an unprivileged service user. It holds one
 durable writer lock, starts the two backends with explicit environments and
 disconnected output, and restarts a failed child with bounded backoff. Every
@@ -88,6 +98,7 @@ codes. Unknown request fields and routes fail closed.
   pending and the identical signed event is safe to retry.
 * `POST /node/v1/access` takes `room` and `grant`. A device can retrieve only
   its own current grant and Spry offer, signed revocation, or room reset.
+  When enabled, an active reply includes `secondBellWatch: true`.
   For an existing-room partition, `grant` may be omitted: the NIP-98
   signing device can retrieve only its own already-authorised active grant.
   Strict partitions, unknown devices, expired/revoked access and another

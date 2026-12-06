@@ -8,11 +8,10 @@
  * that may ring gets a connection of its own to its own node, signed in
  * (NIP-42) with this device's key for the room, as the open room is.
  *
- * A node has few sockets to give (32 for the whole node), one per device
- * per room, and Android already holds one for each saved node room. So the
- * web and desktop keep at most one bell connection per node: the most
- * recently opened room on it that may ring (`pickNodeBellRooms`). A node's
- * other rooms do not ring on the web or desktop; Android still rings them.
+ * A node's rooms and devices share its sockets. Web and desktop keep one
+ * bell connection per node by default. A node that opts in can get a second
+ * after every eligible node has a slot, within the same eight-socket cap
+ * (`pickNodeBellRooms`). Android can hold one for each saved node room.
  * And only one tab or window of the browser holds bell connections at all
  * (`NodeBellTabs`), skipping the node rooms another tab has open. On
  * it goes one REQ, the one the list's watch sends for a public room: the
@@ -33,7 +32,8 @@
  * What the node learns: this device's key for the room, its IP address,
  * and that the app is open. It learned all three already whenever the room
  * was open; the difference is that it now learns them for as long as the
- * app is open. See "Call bell" in `docs/protocol.md`.
+ * app is open. An opted-in node can see two room device keys from the same
+ * IP at once. See "Call bell" in `docs/protocol.md`.
  */
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { localIdentity, type ParticipantIdentity } from '../../src/identity.js'
@@ -43,38 +43,73 @@ import type { EpochRoot } from '../../src/chat.js'
 import type { RekeyNotice } from '../../src/epoch.js'
 import type { CallBell } from '../../src/call-bell.js'
 import type { RoomPolicy } from '../../src/types.js'
+import type { DeviceStore } from './device-store.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 
-/**
- * At most this many nodes get a bell connection, one room each, from the
- * one tab that holds them (`NodeBellTabs`). Past it, the nodes whose rooms
- * were opened least recently simply do not ring here until one of their
- * rooms is opened or another drops out: the choice is made by
- * `pickNodeBellRooms`, most recently opened first, so it is the same on
- * every refresh.
- */
+/** Total bell sockets held by the browser or desktop, across all nodes. */
 export const NODE_BELL_WATCH_CAP = 8
+
+export const NODE_BELL_POLICY_PREFIX = 'kithmoot.node-bell-policy.v1.'
+const NODE_BELL_POLICY_TTL = 24 * 60 * 60
+type BellNode = Pick<NodeRoomRecord, 'origin' | 'serviceKey'>
+
+function bellPolicyKey(participant: string, node: BellNode): string {
+  return `${NODE_BELL_POLICY_PREFIX}${participant}.${node.serviceKey}.${node.origin}`
+}
+
+/** The last hint from an active room's authenticated access response. */
+export function secondNodeBellUntil(store: DeviceStore, participant: string, node: BellNode, now: number): number | undefined {
+  const expires = Number(store.get(bellPolicyKey(participant, node)))
+  return Number.isSafeInteger(expires) && expires > now && expires <= now + NODE_BELL_POLICY_TTL ? expires : undefined
+}
+
+/** Keep the hint across app restarts and tabs. A normal successful room
+ * access can renew it or withdraw it when an operator disables the setting. */
+export function rememberNodeBellPolicy(store: DeviceStore, participant: string, node: BellNode, allowed: boolean, now: number): boolean {
+  const key = bellPolicyKey(participant, node)
+  if (!allowed) {
+    if (store.get(key) === null) return false
+    store.remove(key)
+    return true
+  }
+  if ((secondNodeBellUntil(store, participant, node, now) ?? 0) > now + NODE_BELL_POLICY_TTL / 2) return false
+  store.set(key, String(now + NODE_BELL_POLICY_TTL))
+  return true
+}
 
 /** How often a watch looks at whether the node refused it. */
 const REFUSAL_CHECK_MS = 5_000
 
 /**
- * The rooms that get a bell watch, in the order given (most recently opened
- * first): on each node, the first room `eligible` says may ring, and no
- * more than `NODE_BELL_WATCH_CAP` in all. `nodeOf` names a room's node: the
- * relay URL its record names, which every room on one node shares and which
- * is what holds the socket. A room with no node is skipped. `eligible` is
- * not asked about a room on a node already taken, or past the cap.
+ * Give each relay one eligible room first, most recently opened first.
+ * With spare slots, give an opted-in relay a second room, also by recency.
+ * `nodeOf` names the relay holding the socket. Both rooms must recognise
+ * the policy for their pinned node before starting a second watch.
  */
 export function pickNodeBellRooms<T>(rooms: readonly T[], eligible: (room: T) => boolean, nodeOf: (room: T) => string | undefined,
-  cap = NODE_BELL_WATCH_CAP): T[] {
+  { cap = NODE_BELL_WATCH_CAP, allowsSecond }: { cap?: number; allowsSecond?: (room: T) => boolean } = {}): T[] {
   const picked: T[] = []
-  const taken = new Set<string>()
+  const first = new Map<string, { room: T }>()
+  const deferred: { room: T; node: string; primary: T }[] = []
   for (const room of rooms) {
-    if (picked.length >= cap) break
+    if (picked.length >= cap) return picked
     const node = nodeOf(room)
-    if (node === undefined || taken.has(node) || !eligible(room)) continue
-    taken.add(node)
+    if (node === undefined) continue
+    const primary = first.get(node)
+    if (primary) {
+      if (allowsSecond) deferred.push({ room, node, primary: primary.room })
+      continue
+    }
+    if (!eligible(room)) continue
+    first.set(node, { room })
+    picked.push(room)
+  }
+  if (!allowsSecond) return picked
+  const seconds = new Set<string>()
+  for (const { room, node, primary } of deferred) {
+    if (picked.length >= cap) break
+    if (seconds.has(node) || !allowsSecond(primary) || !allowsSecond(room) || !eligible(room)) continue
+    seconds.add(node)
     picked.push(room)
   }
   return picked
@@ -92,7 +127,7 @@ type BellChannel = Pick<BroadcastChannel, 'postMessage' | 'close'> & { onmessage
 
 /**
  * Which tab of the browser keeps node-room bell connections, so a browser
- * holds one per node however many tabs or windows are open. Elected with a
+ * keeps one set of watches however many tabs or windows are open. Elected with a
  * Web Lock each tab asks for and the holder keeps until it goes; the next
  * tab in line then holds it and is told (`onChange`). Without Web Locks the
  * tab holds it, as if alone.

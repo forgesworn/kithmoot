@@ -23,7 +23,7 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
     return { rooms: 0, devices: 0, usedBytes: 4096, leaseActive: relayLease }
   } }
   const supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', nodeKey)
-  const server = nodeHttp(supervisor, { origin: 'https://node.example', origins: ['https://app.example'], serviceKey, turnPorts: { udpTcp: 34790, tls: 53499 }, limits })
+  const server = nodeHttp(supervisor, { origin: 'https://node.example', origins: ['https://app.example'], serviceKey, turnPorts: { udpTcp: 34790, tls: 53499 }, secondBellWatch: true, limits })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); cleanup.push(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
   const address = server.address(); if (!address || typeof address === 'string') throw Error('listener')
   const base = `http://127.0.0.1:${address.port}`, owner = generateSecretKey(), foreign = generateSecretKey()
@@ -33,7 +33,9 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
     ] }, key))).toString('base64')}`
   }
   const post = (path: string, body: string, auth: string, origin?: string) => fetch(base + path, { method: 'POST', body, headers: { 'content-type': 'application/json', authorization: auth, ...(origin ? { origin } : {}) } })
-  expect(await (await fetch(base + '/node/v1/info')).json()).toMatchObject({ turnPorts: { udpTcp: 34790, tls: 53499 }, calls: 'relay-only', files: 'off' })
+  const info = await (await fetch(base + '/node/v1/info')).json()
+  expect(info).toMatchObject({ turnPorts: { udpTcp: 34790, tls: 53499 }, calls: 'relay-only', files: 'off' })
+  expect(info).not.toHaveProperty('secondBellWatch')
   const pair = preparePairing(supervisor), body = JSON.stringify({ code: pair.code }), auth = proof('/node/v1/claim', body)
   expect((await post('/node/v1/claim', body, auth, 'https://evil.example')).status).toBe(403)
   expect((await post('/node/v1/claim', body.replace(pair.code, 'A'.repeat(43)), auth)).status).toBe(401)
@@ -78,7 +80,7 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
   expect((await post('/groups/v1/events', stale, proof('/groups/v1/events', stale, authority))).status).toBe(409)
   const access = JSON.stringify({ room: JSON.parse(room).room, grant: '01'.repeat(16) })
   const accepted = await (await post('/node/v1/access', access, proof('/node/v1/access', access, device))).json()
-  expect(accepted).toMatchObject({ state: 'active', event: confirmation, offer: { expiresAt: now + 3600 } })
+  expect(accepted).toMatchObject({ state: 'active', event: confirmation, offer: { expiresAt: now + 3600 }, secondBellWatch: true })
   expect(ledger.devices()[0]?.expires).toBe(now + 3600)
   // A pre-authorised migrating device knows its room and owns its device key;
   // it need not receive another encrypted grant message from an online keeper.
@@ -92,7 +94,8 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
     scopes: ['turn', 'relay-read', 'relay-write'], grantId: '02'.repeat(16), createdAt: now, expiration: now + 3600 })
   const existingGrantBody = JSON.stringify(existingGrant)
   expect((await post('/groups/v1/events', existingGrantBody, proof('/groups/v1/events', existingGrantBody, authority))).status).toBe(200)
-  expect(await (await post('/node/v1/access', lookup, proof('/node/v1/access', lookup, existingDevice))).json()).toMatchObject({ state: 'active', event: existingGrant })
+  expect(await (await post('/node/v1/access', lookup, proof('/node/v1/access', lookup, existingDevice))).json())
+    .toMatchObject({ state: 'active', event: existingGrant, secondBellWatch: true })
   for (const actor of [owner, foreign, device]) expect((await post('/node/v1/access', lookup, proof('/node/v1/access', lookup, actor))).status).toBe(403)
   const revokedExisting = buildGrant({ authoritySk: authority, roomId: existingRoom, device: getPublicKey(existingDevice), server: 'node.example',
     scopes: ['turn', 'relay-read', 'relay-write'], grantId: '02'.repeat(16), createdAt: now + 1, expiration: now + 3600, status: 'revoked' })
