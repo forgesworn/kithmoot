@@ -264,6 +264,8 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
 @media (forced-colors: active) {
   .microphoneSettings input[type="range"] { appearance: auto; }
 }
+#micGateCalibration { margin-block: var(--s2) 0; }
+#micGateCalibration:empty { margin: 0; }
 #micGateMessage:empty { display: none; }
 .microphoneSettings audio { margin-block-start: var(--s3); }
 @media (prefers-reduced-motion: reduce) { .gateMeterFill { transition: none; } }

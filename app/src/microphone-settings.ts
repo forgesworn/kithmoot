@@ -1,6 +1,9 @@
 import { NOISE_GATE_DEFAULT_DB, NOISE_GATE_MAX_DB, NOISE_GATE_MIN_DB } from '../../src/noise-gate.js'
 import type { MicInputMeter, MicPipeline } from './voice-pipeline.js'
 
+const CALIBRATION_MS = 3_000
+const MIN_CALIBRATION_READINGS = 10
+
 interface Hooks {
   call(): string | undefined
   microphone(): MicPipeline | undefined
@@ -23,6 +26,9 @@ export function installMicrophoneSettings(hooks: Hooks) {
   const status = dialog.querySelector<HTMLElement>('#micGateStatus')!
   const message = dialog.querySelector<HTMLElement>('#micGateMessage')!
   const soundcheck = dialog.querySelector<HTMLButtonElement>('#micGateSoundcheck')!
+  const calibrate = dialog.querySelector<HTMLButtonElement>('#micGateCalibrate')!
+  const reset = dialog.querySelector<HTMLButtonElement>('#micGateReset')!
+  const calibrationStatus = dialog.querySelector<HTMLElement>('#micGateCalibration')!
   const player = dialog.querySelector<HTMLAudioElement>('#micGateAudio')!
   const setup = dialog.querySelector<HTMLElement>('#micTestSetup')!
   const device = dialog.querySelector<HTMLSelectElement>('#micTestInput')!
@@ -31,6 +37,8 @@ export function installMicrophoneSettings(hooks: Hooks) {
   let call: string | undefined
   let watched: MicPipeline | undefined
   let recording: AbortController | undefined
+  let calibration: { timer: number; peaks: number[] } | undefined
+  let calibrationResult = ''
   let localTest: AbortController | undefined
   let localPipeline: MicPipeline | undefined
   let testError = ''
@@ -50,6 +58,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
 
   function paintMeter(reading: MicInputMeter): void {
     if (!dialog.open || !watched || hooks.call() !== call || (call && !hooks.live())) return
+    if (calibration && Number.isFinite(reading.db)) calibration.peaks.push(reading.db)
     meter.value = reading.db
     track.style.setProperty('--mic-level', percentage(meter.value))
     track.toggleAttribute('data-overload', meter.value >= -1)
@@ -75,6 +84,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
     const live = pipeline && !pipeline.state.blocked && (call ? hooks.live() : !!localTest)
     const input = live && pipeline.state.status === 'ready' ? pipeline : undefined
     if (input !== watched) {
+      if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
       watched?.watchInput()
       watched = input
       watched?.watchInput(paintMeter)
@@ -94,7 +104,12 @@ export function installMicrophoneSettings(hooks: Hooks) {
       ? live ? 'Live meter unavailable on this device.' : 'Turn on your microphone to hear a soundcheck.'
       : testError || (localTest ? 'Starting microphone…' : '')
     test.textContent = localTest ? 'Stop test' : 'Test microphone'
-    soundcheck.disabled = !watched || !!recording
+    soundcheck.disabled = !watched || !!recording || !!calibration
+    calibrate.disabled = !watched || !!recording
+    const instruction = call ? 'Turn on your microphone to calibrate.' : 'Test your microphone to calibrate.'
+    const status = calibration ? 'Stay quiet for 3 seconds while we measure background noise.'
+      : calibrationResult || (watched ? '' : instruction)
+    if (calibrationStatus.textContent !== status) calibrationStatus.textContent = status
   }
 
   async function listInputs(): Promise<void> {
@@ -119,6 +134,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   }
 
   function stopTest(): void {
+    if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
     localTest?.abort()
     localTest = undefined
     if (watched === localPipeline) {
@@ -169,6 +185,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
     track.dataset.enabled = String(enabled.checked)
     track.style.setProperty('--mic-threshold', percentage(db))
     threshold.disabled = !enabled.checked
+    reset.disabled = !enabled.checked || db === NOISE_GATE_DEFAULT_DB
   }
 
   function setThreshold(): void {
@@ -179,10 +196,65 @@ export function installMicrophoneSettings(hooks: Hooks) {
     localPipeline?.setNoiseGate(setting)
   }
 
-  enabled.addEventListener('change', setThreshold)
-  threshold.addEventListener('input', setThreshold)
+  function endCalibration(result: string): void {
+    window.clearTimeout(calibration?.timer)
+    calibration = undefined
+    calibrationResult = result
+    calibrate.textContent = 'Calibrate automatically'
+  }
+
+  function finishCalibration(): void {
+    refresh()
+    if (!calibration) return
+    if (!dialog.open || document.hidden || hooks.call() !== call || (call && !hooks.live())) {
+      endCalibration('Calibration stopped. Your threshold was kept.')
+      refresh()
+      return
+    }
+    const { peaks } = calibration
+    if (peaks.length < MIN_CALIBRATION_READINGS) {
+      endCalibration('Couldn’t measure enough microphone input. Try again.')
+    } else {
+      // Leave room for gate hysteresis and ignore brief bumps during the measurement.
+      peaks.sort((a, b) => a - b)
+      const db = Math.max(NOISE_GATE_MIN_DB, Math.ceil(peaks[Math.ceil(peaks.length * .9) - 1]! + 6))
+      if (db > NOISE_GATE_MAX_DB) {
+        endCalibration('It was too loud to calibrate. Try again when it’s quieter.')
+      } else {
+        enabled.checked = true
+        threshold.value = String(db)
+        setThreshold()
+        endCalibration(`Threshold set to ${db} dBFS.`)
+      }
+    }
+    refresh()
+  }
+
+  function manualAdjustment(): void {
+    endCalibration('')
+    setThreshold()
+    refresh()
+  }
+
+  enabled.addEventListener('change', manualAdjustment)
+  threshold.addEventListener('input', manualAdjustment)
+  reset.addEventListener('click', () => {
+    threshold.value = String(NOISE_GATE_DEFAULT_DB)
+    manualAdjustment()
+    calibrationResult = `Threshold reset to ${NOISE_GATE_DEFAULT_DB} dBFS.`
+    refresh()
+  })
+  calibrate.addEventListener('click', () => {
+    if (calibration) endCalibration('Calibration cancelled. Your threshold was kept.')
+    else if (watched && !recording) {
+      calibration = { timer: window.setTimeout(finishCalibration, CALIBRATION_MS), peaks: [] }
+      calibrate.textContent = 'Cancel calibration'
+    }
+    refresh()
+  })
   dialog.addEventListener('close', () => {
     stopTest()
+    endCalibration('')
     watched?.watchInput()
     watched = undefined
     cancelRecording()
@@ -207,21 +279,26 @@ export function installMicrophoneSettings(hooks: Hooks) {
   })
   navigator.mediaDevices?.addEventListener('devicechange', () => { if (!setup.hidden && dialog.open) void listInputs() })
   function suspendTest(): void {
-    if (call || !dialog.open) return
-    stopTest()
-    clearClip()
+    if (!dialog.open) return
+    if (call) {
+      if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
+    } else {
+      stopTest()
+      clearClip()
+    }
     refresh()
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspendTest() })
   window.addEventListener('pagehide', suspendTest)
   soundcheck.addEventListener('click', async () => {
-    if (!watched || recording) return
+    if (!watched || recording || calibration) return
     const pipeline = watched
     const started = recording = new AbortController()
     clearClip()
     message.textContent = ''
     soundcheck.disabled = true
     soundcheck.textContent = 'Recording soundcheck…'
+    refresh()
     let failed = false
     try {
       const audio = await pipeline.preview(undefined, started.signal)

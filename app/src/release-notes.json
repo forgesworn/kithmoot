@@ -1,12 +1,10 @@
 {
-  "id": "2026-12-06-landscape-call-menu",
+  "id": "2026-12-06-microphone-gate-calibration",
   "date": "6 December 2026",
-  "title": "Call menu in phone landscape",
+  "title": "Calibrate your microphone noise gate",
   "changes": [
-    "The call’s More menu scrolls on short landscape screens so you can reach My microphone and the other actions.",
-    "Keyboard navigation scrolls the focused action into view.",
-    "Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join.",
-    "Record and play back a private soundcheck to hear how your microphone will sound."
+    "In Settings → Calls → My microphone, start a microphone test and choose Calibrate automatically. Stay quiet for three seconds while KithMoot measures your background noise and sets the gate.",
+    "Fine-tune the threshold with the slider or restore the default with Reset to default."
   ],
-  "desktopVersion": "0.1.219"
+  "desktopVersion": "0.1.220"
 }
