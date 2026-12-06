@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.213",
+  "currentRelease": "0.1.214",
   "releases": [
     {
-      "version": "0.1.213",
+      "version": "0.1.214",
       "updateTo": {
-        "version": "0.1.213",
-        "name": "0.1.213",
-        "pub_date": "2026-12-06T11:05:11Z",
-        "notes": "Share a window with several redaction masks. The expanded viewer keeps its last frame briefly during track changes.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.213/KithMoot-0.1.213-mac-arm64.zip",
-        "sha256": "e583a5952fde4c5e420665837f8683bfc40e3c22050e2b6695aeb4e35c3a5cbf",
-        "size": 200530865
+        "version": "0.1.214",
+        "name": "0.1.214",
+        "pub_date": "2026-12-06T13:12:25Z",
+        "notes": "Look up a Nostr address in People. Open a result or a pasted npub to see the public profile details they publish.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.214/KithMoot-0.1.214-mac-arm64.zip",
+        "sha256": "e538f1870941e29b86956ce4bb2b7e6be79d08cf442ccce90499149254ce75d8",
+        "size": 200531098
       }
     }
   ]
