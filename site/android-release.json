@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.208",
-  "versionCode": 231,
+  "versionName": "0.6.209",
+  "versionCode": 232,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72668700,
-  "apkSha256": "9e612c3092b9eae0e0cc9fe4f223ec375da4ff3599e7fc976a950b34ba7dc55d",
+  "apkSha256": "ed69985277b36a335761e630eaab5e3427f71c234ff19048dda915fead040f18",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.208-production.apk",
+  "downloadFilename": "kithmoot-0.6.209-production.apk",
   "releaseNotes": [
-    "Rooms hosted on a KithMoot node show their shared logo.",
-    "Open Room info → Name and picture to choose, change or remove it."
+    "Calls can ring after you save your first room and leave the app.",
+    "The listener follows your existing notification permissions and room ring settings."
   ]
 }
