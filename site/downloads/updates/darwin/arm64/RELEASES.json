@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.219",
+  "currentRelease": "0.1.220",
   "releases": [
     {
-      "version": "0.1.219",
+      "version": "0.1.220",
       "updateTo": {
-        "version": "0.1.219",
-        "name": "0.1.219",
-        "pub_date": "2026-12-06T17:49:50Z",
-        "notes": "The call’s More menu scrolls on short landscape screens so you can reach My microphone and the other actions. Keyboard navigation scrolls the focused action into view. Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join. Record and play back a private soundcheck to hear how your microphone will sound.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.219/KithMoot-0.1.219-mac-arm64.zip",
-        "sha256": "b914c525bba07b8f6c8dca6433212d0f356cfff6a4a6ae77c24c2d99e2408949",
-        "size": 200544831
+        "version": "0.1.220",
+        "name": "0.1.220",
+        "pub_date": "2026-12-06T21:53:35Z",
+        "notes": "In Settings → Calls → My microphone, start a microphone test and choose Calibrate automatically. Stay quiet for three seconds while KithMoot measures your background noise and sets the gate. Fine-tune the threshold with the slider or restore the default with Reset to default.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.220/KithMoot-0.1.220-mac-arm64.zip",
+        "sha256": "92a5c93d0859b4262b138054c6b275f84e008232798c116012dcf074b99e42ec",
+        "size": 200544229
       }
     }
   ]
