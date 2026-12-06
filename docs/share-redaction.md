@@ -95,8 +95,18 @@ any box existed has no recorded source, so it is wholly covered (and stays so)
 once a box is turned on. That is the fail-closed answer; stopping and sharing
 again with a box present uses KithMoot's own chooser and works normally.
 
-A window share is refused while any box is on. A window share started with
-every box off is wholly covered the moment one is turned on, and says why.
+A plain window share is refused while any screen box is on. A plain window
+share started with every box off is wholly covered when a screen box is turned on.
+
+For masks inside a window, use **More → Share a window with redaction** on
+desktop. Choose another app's window, add and position as many regions as
+needed, then start sharing. The large preview is local. The small preview
+shows what others receive. Edits made during sharing cover the outgoing
+picture until **Show my share** is pressed. After a source size change,
+check the regions and confirm the new picture. Masks cover fixed parts of
+the picture, so move a mask if the content moves. This mode shares no sound.
+KithMoot windows and sources that the OS cannot identify as windows are
+excluded from this chooser.
 
 Boxes are not offered on Wayland, where an app cannot place its own window or
 read screen coordinates; the preview area share is the way to keep things
@@ -107,12 +117,13 @@ track, and of the picture the far end decodes, to check the boxed region is
 covered and the rest is not, for a screen share and an area share, and that a
 hidden share is covered everywhere, here and at the far end, on one track.
 
-## Stage 2 design note: single-app shares
+## Design note: mapping screen boxes to single-app shares
 
 Electron's `desktopCapturer` names a window but never says where it is, so a
-box cannot yet be mapped into a single app's picture. Stage 2 adds an in-house
-window locator per OS, with no third-party dependency, that returns the chosen
-window's bounds in screen coordinates while it is shared:
+screen box cannot be mapped into a single app's picture. The
+window-redaction preview positions its masks relative to the captured
+picture, so it does not depend on screen coordinates. Mapping the separate
+screen boxes onto a window would need a locator per OS:
 
 - **macOS:** `CGWindowListCopyWindowInfo` through JXA (`osascript -l
   JavaScript` with the ObjC bridge), matching the source's `CGWindowID` (the

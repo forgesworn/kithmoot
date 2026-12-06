@@ -157,7 +157,7 @@ export function refuseShare(state: RedactionState, surface: string | undefined):
   return undefined
 }
 
-export const WINDOW_SHARE_COPY = 'Redaction boxes cannot follow a single app yet. Share your screen or an area instead, or turn the boxes off.'
+export const WINDOW_SHARE_COPY = 'Screen redaction boxes need a screen or area share. For an app window, choose Share a window with redaction.'
 
 /** A share hidden on purpose: all of it covered, whatever else is so. */
 export const HIDDEN_PLAN: RedactionPlan = { mode: 'cover', reason: 'hidden' }
@@ -168,7 +168,7 @@ export function coverCopy(reason: CoverReason): string {
   if (reason === 'settling') return 'Your share is covered for a moment while your displays change.'
   if (reason === 'moving') return 'Your share is covered for a moment while the whole screen changes, such as switching desktops.'
   if (reason === 'crossing') return 'Your share is covered while a redaction box spans two screens at different scales. Move it onto one screen.'
-  if (reason === 'window') return 'Your app share is covered while a redaction box is on: boxes cannot follow a single app yet. Share your screen or an area instead.'
+  if (reason === 'window') return 'Your app share is covered while a screen redaction box is on. To add masks inside the window, stop sharing and choose Share a window with redaction.'
   if (reason === 'unknown') return 'Your share is covered while a redaction box is on, because KithMoot could not tell which screen is shared. Stop and share the screen again.'
   return 'Your share is covered while a redaction box is on, because the screen changed shape. Stop and share again.'
 }

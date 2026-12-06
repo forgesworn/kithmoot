@@ -112,3 +112,36 @@ test('cancelling the chooser refuses and records nothing', async () => {
   assert.deepEqual(calls, [[]])
   assert.equal(redaction.capture, 'untouched')
 })
+
+test('protected sharing offers only other apps’ windows and never shares loopback audio', async () => {
+  const own = { id: 'window:88:0', name: 'KithMoot' }
+  const unknown = { id: 'other:10:0', name: 'Unknown' }
+  const shown = []
+  const request = { audioRequested: true }
+  const deps = displayChoice({
+    request, platform: 'darwin', areaMode: 'frame',
+    allowWindow: source => source.id !== own.id,
+    screenAccessGranted: async () => true,
+    listSources: async () => [...screens, own, unknown, ...windows],
+    showMenu: items => {
+      shown.push(...items.filter(item => item.source).map(item => item.source.id))
+      items.find(item => item.source?.id === windows[0].id).click()
+    },
+  })
+  const { calls, callback } = recorder()
+  await answerDisplayRequest(request, callback, deps)
+  assert.deepEqual(shown, ['window:77:0'])
+  assert.deepEqual(calls, [[{ video: windows[0] }]])
+})
+
+test('protected sharing refuses a Wayland portal result that identifies itself as a screen', async () => {
+  const request = {}
+  const deps = displayChoice({
+    request, platform: 'linux', areaMode: 'preview', allowWindow: () => true,
+    screenAccessGranted: async () => true, listSources: async () => [screens[0]],
+    showMenu: () => assert.fail('a portal answer should not open a second chooser'),
+  })
+  const { calls, callback } = recorder()
+  await answerDisplayRequest(request, callback, deps)
+  assert.deepEqual(calls, [[]])
+})

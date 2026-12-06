@@ -86,6 +86,7 @@ interface Viewer {
 /** Credited to nobody in particular - only reached if a caller never
  *  supplies `author`, which every real caller in main.ts does. */
 const UNKNOWN_AUTHOR: MarkAuthor = { key: '', label: '' }
+const FRAME_HANDOFF_MS = 3_000
 
 export interface ShareViewerOptions {
   onAnnotation?: (annotation: ScreenAnnotation, source?: ShareSource) => void
@@ -267,8 +268,10 @@ export class ShareViewer {
     viewport.setAttribute('aria-label', 'Shared screen. Use plus and minus to zoom, arrow keys to pan, and zero to fit.')
     const stage = doc.createElement('div'); stage.className = 'shareStage'
     const video = doc.createElement('video'); video.autoplay = true; video.muted = true; video.playsInline = true
+    const lastFrame = doc.createElement('canvas'); lastFrame.className = 'shareLastFrame'
+    lastFrame.hidden = true; lastFrame.setAttribute('aria-hidden', 'true')
     const canvas = doc.createElement('canvas'); canvas.className = 'shareAnnotations'; canvas.setAttribute('aria-hidden', 'true')
-    stage.append(video, canvas); viewport.append(stage)
+    stage.append(video, lastFrame, canvas); viewport.append(stage)
     const ownerCamera = doc.createElement('aside'); ownerCamera.className = 'shareOwnerCamera'
     const cameraVideo = doc.createElement('video'); cameraVideo.autoplay = true; cameraVideo.muted = true; cameraVideo.playsInline = true
     const ownerName = doc.createElement('span'); ownerName.className = 'shareOwnerName'
@@ -277,6 +280,8 @@ export class ShareViewer {
     const notice = doc.createElement('p'); notice.className = 'shareViewerNotice'; notice.setAttribute('role', 'status')
     host.append(bar, viewport, notice)
     let track: MediaStreamTrack | undefined
+    let shareId: string | undefined
+    let holdUntil = 0
     let camera: MediaStreamTrack | undefined
     let showCamera = true
     let zoom = 1, x = 0, y = 0, width = 0, height = 0
@@ -343,8 +348,9 @@ export class ShareViewer {
     })
     const renderAnnotations = () => {
       const current = view.source()
-      const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
-      const pixelWidth = Math.max(640, Math.min(1920, video.videoWidth || 1280))
+      const picture = pictureSize()
+      const ratio = picture.width && picture.height ? picture.width / picture.height : 16 / 9
+      const pixelWidth = Math.max(640, Math.min(1920, picture.width || 1280))
       const pixelHeight = Math.round(pixelWidth / ratio)
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) { canvas.width = pixelWidth; canvas.height = pixelHeight }
       const marks = current ? this.#marks.alive(current.id) : []
@@ -357,7 +363,8 @@ export class ShareViewer {
     }
     const paint = () => {
       const vw = viewport.clientWidth, vh = viewport.clientHeight
-      const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
+      const picture = pictureSize()
+      const ratio = picture.width && picture.height ? picture.width / picture.height : 16 / 9
       width = Math.min(vw, vh * ratio); height = width / ratio
       const limitX = Math.max(0, (width * zoom - vw) / 2), limitY = Math.max(0, (height * zoom - vh) / 2)
       x = Math.max(-limitX, Math.min(limitX, x)); y = Math.max(-limitY, Math.min(limitY, y))
@@ -446,16 +453,43 @@ export class ShareViewer {
       else return
       event.preventDefault()
     })
+    const pictureSize = () => lastFrame.hidden
+      ? { width: video.videoWidth, height: video.videoHeight } : lastFrame
+    const hasFrame = () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0
+    const clearLastFrame = () => {
+      if (lastFrame.hidden) return
+      lastFrame.hidden = true
+      lastFrame.width = lastFrame.height = 0
+    }
+    const holdLastFrame = () => {
+      if (!hasFrame()) return
+      const context = lastFrame.getContext('2d')
+      if (!context) return
+      const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight))
+      lastFrame.width = Math.max(1, Math.round(video.videoWidth * scale))
+      lastFrame.height = Math.max(1, Math.round(video.videoHeight * scale))
+      try { context.drawImage(video, 0, 0, lastFrame.width, lastFrame.height) }
+      catch { clearLastFrame(); return }
+      holdUntil = performance.now() + FRAME_HANDOFF_MS
+      lastFrame.hidden = false
+    }
     const refresh = () => {
       if (popped && win.closed) { this.#closeView(view); return }
       const current = view.source()
       const next = current?.track?.readyState === 'live' ? current.track : undefined
-      if (next !== track) {
+      const canHold = current?.id === shareId && (next || current?.status === 'reconnecting')
+      if (!canHold || performance.now() >= holdUntil) clearLastFrame()
+      if (next !== track || current?.id !== shareId) {
+        // Rebinding clears the decoded picture before the new track has
+        // a frame. Keep the previous picture briefly, only for this share.
+        if (canHold && track) holdLastFrame()
+        shareId = current?.id
         track = next
         video.srcObject = next ? new MediaStream([next]) : null
         notice.textContent = next ? `${idleHint()} Fit to screen resets the view.` : endedNotice(current)
         if (next) void video.play().catch(() => { notice.textContent = 'Press the shared screen to start its video.' })
       }
+      if (track && hasFrame()) clearLastFrame()
       if (!next) notice.textContent = endedNotice(current)
       if (current) {
         title.textContent = current.title
@@ -483,6 +517,7 @@ export class ShareViewer {
       paint()
     }
     video.addEventListener('loadedmetadata', paint)
+    video.addEventListener('loadeddata', () => { if (hasFrame()) { clearLastFrame(); paint() } })
     doc.addEventListener('fullscreenchange', paint)
     viewport.addEventListener('click', () => { if (track) void video.play().catch(() => {}) })
     const size = new ResizeObserver(paint); size.observe(viewport)
@@ -496,6 +531,7 @@ export class ShareViewer {
       win.removeEventListener('pointerup', stopDragging); win.removeEventListener('pointercancel', stopDragging)
       win.removeEventListener('touchend', stopTouch); win.removeEventListener('touchcancel', stopTouch)
       window.clearInterval(timer); size.disconnect(); doc.removeEventListener('fullscreenchange', paint); video.pause(); video.srcObject = null
+      clearLastFrame()
       cameraVideo.pause(); cameraVideo.srcObject = null
     }
   }
