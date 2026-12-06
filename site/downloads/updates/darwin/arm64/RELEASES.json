@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.217",
+  "currentRelease": "0.1.218",
   "releases": [
     {
-      "version": "0.1.217",
+      "version": "0.1.218",
       "updateTo": {
-        "version": "0.1.217",
-        "name": "0.1.217",
-        "pub_date": "2026-12-06T16:43:11Z",
-        "notes": "The audio activity strip stays compact so there is more room for video and the landscape call controls stay on screen. Participant names stay readable on narrow tiles. Open More and choose My microphone to adjust your microphone settings.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.217/KithMoot-0.1.217-mac-arm64.zip",
-        "sha256": "2a1697ad2dfe16d6031ca7be1babfbaf47a07339252722859e4f4f60c8d1c2ec",
-        "size": 200541776
+        "version": "0.1.218",
+        "name": "0.1.218",
+        "pub_date": "2026-12-06T17:31:33Z",
+        "notes": "Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join. Record and play back a private soundcheck to hear how your microphone will sound.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.218/KithMoot-0.1.218-mac-arm64.zip",
+        "sha256": "f93fa1cad1a06394907c2e709f18da3046d7e5d8d5d9401a9d24d1f7c1ccde77",
+        "size": 200543430
       }
     }
   ]
