@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.212",
-  "versionCode": 235,
+  "versionName": "0.6.213",
+  "versionCode": 236,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72680988,
-  "apkSha256": "b85aaf26e0ca7a626184184bf5425626baeb84fd3890af0c17d3ab70cc698d1c",
+  "apkBytes": 72689180,
+  "apkSha256": "c66ebe089fdd9b6d7015d73feb16c587498c5c474fe7752fd2a5a79373047f00",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.212-production.apk",
+  "downloadFilename": "kithmoot-0.6.213-production.apk",
   "releaseNotes": [
-    "The top bar and chat stay clear of system bars while a saved room connects.",
-    "Answering an incoming call opens the call controls sooner."
+    "Open Settings → Calls → My microphone to see your input level before joining a call.",
+    "Adjust the noise gate and use the same setting in every call on this phone."
   ]
 }
