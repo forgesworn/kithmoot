@@ -81,6 +81,10 @@ html[data-call-pane='controls']:has(#callAudioActivity:not([hidden])) #deviceCon
 }
 
 button.audioSignalAvatar {
+  justify-content: center;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  margin: 0;
   background: transparent;
   padding: 0;
   border-color: transparent;
