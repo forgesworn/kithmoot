@@ -134,7 +134,8 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
 .micInputPicker { display: grid; gap: var(--s1); }
 .micInputPicker label { font-size: var(--fs-2); font-weight: 600; }
 .micInputPicker select { min-width: 0; min-height: 44px; }
-.microphoneSettings .studioFooter button { min-height: 44px; }
+.microphoneSettings .studioFooter { justify-content: flex-start; }
+.microphoneSettings button { min-height: 44px; }
 #settingsMicrophone { margin-block-end: var(--s4); }
 .gateCard, .studioEq, .studioSignal {
   margin-block-start: var(--s4);
