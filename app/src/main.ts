@@ -818,7 +818,7 @@ const desktopShareArea = new DesktopShareArea({
   ended: () => screenTrack?.dispatchEvent(new Event('ended')),
   wholeDisplay: whole => { shareMayShowItself = whole; applySelfMirrorGuard() },
 })
-const browserShare = new BrowserShare(() => screenTrack?.dispatchEvent(new Event('ended')))
+const browserShare = new BrowserShare(() => screenTrack?.dispatchEvent(new Event('ended')), Boolean(window.kithmootDesktop))
 // Drawings over the native window or display being shared.
 const shareMarksOverlay = new ShareMarksOverlay(window.kithmootDesktop, {
   watch: (id, paint) => shareViewer.watchMarks(id, paint),
@@ -9171,7 +9171,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
       // canvas, boxes or not, so the raw capture itself is never published.
       // Awaited only in the desktop app: a browser's own chooser keeps the
       // click's activation without a round trip in front of it.
-      if (desktopRedaction.supported) await desktopRedaction.begin()
+      if (desktopRedaction.supported && !protectedShare) await desktopRedaction.begin()
       if (!captureIsCurrent()) return
       stream = protectedShare ? await browserShare.start(area) : area ? await desktopShareArea.start() : await navigator.mediaDevices.getDisplayMedia(options)
       if (!captureIsCurrent()) return
@@ -9182,7 +9182,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
         deviceId: stream.getVideoTracks()[0]?.getSettings().deviceId,
         ownIds: await window.kithmootDesktop?.ownCaptureIds?.().catch(() => undefined),
       }
-      if (desktopRedaction.supported) {
+      if (desktopRedaction.supported && !protectedShare) {
         const state = await desktopRedaction.refresh()
         if (state.source?.kind === 'window') capture.chosenId = state.source.captureId
       }
@@ -9231,7 +9231,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     // plain share carries the standard hint on the captured track, read
     // before any redaction canvas stood in for it, and needs checking only
     // the once, here.
-    if (!area) shareMayShowItself = mayShowItself(surface, capture)
+    if (!area) shareMayShowItself = !(protectedShare && window.kithmootDesktop) && mayShowItself(surface, capture)
     // Fires when the user stops sharing through the browser's own UI.
     shared.addEventListener('ended', () => {
       if (generation !== callGeneration || screenTrack !== shared) return
@@ -9266,10 +9266,10 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     // Native drawings follow the selected window or display. The
     // main process's record of what was captured has to agree with the
     // track's own idea of it, as it does for redaction.
-    if (!area && window.kithmootDesktop?.supportsCompositorMarks) {
+    if (!area && !protectedShare && window.kithmootDesktop?.supportsCompositorMarks) {
       void shareMarksOverlay.openCompositor(surface === 'window' ? 'window' : 'screen', () => screenTrack === shared ? screenSource(meParticipant, myDeviceId)?.id ?? shared.id : undefined)
     }
-    if (!area && shareMarksOverlay.supported) {
+    if (!area && !protectedShare && shareMarksOverlay.supported) {
       void desktopRedaction.refresh().then(state => {
         if (screenTrack !== shared || !effectiveSource(state.source, surface)) return
         shareMarksOverlay.open(() => screenSource(meParticipant, myDeviceId)?.id ?? shared.id)
@@ -9658,10 +9658,11 @@ function setShareHidden(hidden: boolean): void {
 }
 
 function updateRedactionControls(): void {
+  const usingPreview = !!screenTrack && browserShare.open
   const hide = document.getElementById('hideShare')
   if (hide) {
     const hidden = desktopRedaction.hidden
-    hide.hidden = !screenTrack
+    hide.hidden = !screenTrack || usingPreview
     setToggle('hideShare', hidden)
     hide.textContent = hidden ? 'Show my share' : 'Hide my share'
     hide.title = hidden ? 'Let people see your share again' : 'Cover your whole share, and silence its sound, until you show it again'
@@ -9674,8 +9675,11 @@ function updateRedactionControls(): void {
   if (!all) return
   // Each press adds a box, and the button says so once there is one.
   const add = document.getElementById('addRedaction')
-  if (add) add.textContent = desktopRedaction.count === 0 ? 'Hide part of the screen' : 'Hide another part'
-  all.hidden = desktopRedaction.count === 0
+  if (add) {
+    add.hidden = usingPreview
+    add.textContent = desktopRedaction.count === 0 ? 'Hide part of the screen' : 'Hide another part'
+  }
+  all.hidden = usingPreview || desktopRedaction.count === 0
   setToggle('toggleRedaction', desktopRedaction.anyOn())
   all.textContent = desktopRedaction.anyOn() ? 'Redaction on' : 'Redaction off'
   all.title = desktopRedaction.anyOn() ? 'Show every boxed part of the screen in the share' : 'Black out every boxed part of the screen again'
@@ -24497,11 +24501,11 @@ if (window.kithmootDesktop?.supportsShareArea || (!window.kithmootDesktop && typ
   $('shareExtras').append(area)
   $('shareExtras').hidden = false
 }
-if (!window.kithmootDesktop && typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
+if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
   const protect = document.createElement('button')
   protect.id = 'shareProtected'
   protect.className = 'toggle'
-  protect.textContent = 'Share with redaction'
+  protect.textContent = window.kithmootDesktop ? 'Share a window with redaction' : 'Share with redaction'
   protect.onclick = () => { toggleScreen(false, true).catch(showShareError) }
   $('shareExtras').append(protect)
   $('shareExtras').hidden = false

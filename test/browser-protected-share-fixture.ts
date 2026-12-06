@@ -1,13 +1,14 @@
 import type { Page } from '@playwright/test'
 
 /** Synthetic private marker at the centre, allowed green at the edges. */
-export async function syntheticSource(popup: Page): Promise<void> {
-  await popup.evaluate(() => {
+export async function syntheticSource(popup: Page, secondMarker = false): Promise<void> {
+  await popup.evaluate(second => {
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360
     const context = canvas.getContext('2d')!
     const paint = () => {
       context.fillStyle = '#00dd00'; context.fillRect(0, 0, canvas.width, canvas.height)
       context.fillStyle = '#ff0000'; context.fillRect(canvas.width * .4, canvas.height * .4, canvas.width * .2, canvas.height * .2)
+      if (second) context.fillRect(canvas.width * .75, canvas.height * .45, canvas.width * .08, canvas.height * .1)
     }
     paint(); const timer = setInterval(paint, 25)
     const stream = canvas.captureStream(30)
@@ -21,5 +22,5 @@ export async function syntheticSource(popup: Page): Promise<void> {
     stream.getVideoTracks()[0]!.stop = () => { clearInterval(timer); originalStop(); osc.stop(); void audio.close() }
     Object.assign(window, { raw: stream, sourceCanvas: canvas })
     navigator.mediaDevices.getDisplayMedia = async () => stream
-  })
+  }, secondMarker)
 }

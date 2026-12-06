@@ -3,10 +3,12 @@ import { moveSelection, resizeSelection, videoBox, WHOLE_PICTURE } from './share
 import type { AreaRect } from './share-area.js'
 import { coverAll, coverFill } from './share-cover.js'
 
-/** Explicit browser-local protected sharing. No raw track is ever returned. */
+/** Local protected sharing. No raw video track is ever returned. */
 export class BrowserShare {
   #finish?: () => void
-  constructor(private readonly ended: () => void) {}
+  constructor(private readonly ended: () => void, private readonly desktopWindow = false) {}
+
+  get open(): boolean { return this.#finish !== undefined }
 
   stop(): void { this.#finish?.() }
 
@@ -32,7 +34,7 @@ export class BrowserShare {
     doc.head.append(style)
     const bar = doc.createElement('header')
     const button = (text: string) => { const el = doc.createElement('button'); el.type = 'button'; el.textContent = text; return el }
-    const choose = button('Choose a window or tab')
+    const choose = button(this.desktopWindow ? 'Choose a window' : 'Choose a window or tab')
     const cropMode = button('Adjust shared area')
     const add = button('Hide a region')
     const remove = button('Remove selected mask')
@@ -55,7 +57,8 @@ export class BrowserShare {
     const output = doc.createElement('canvas'); output.id = 'outgoing'; output.width = 2; output.height = 2
     output.setAttribute('aria-label', 'Picture sent to friends')
     const warning = doc.createElement('small')
-    warning.textContent = 'Blue selects what to share. Yellow masks hide fixed regions, not moving content. Masks do not hide sound. The small preview is the picture sent to friends.'
+    const sound = this.desktopWindow ? 'Protected window sharing is silent.' : 'Masks do not hide sound.'
+    warning.textContent = `Blue selects what to share. Yellow masks hide fixed regions, not moving content. ${sound} The small preview is the picture sent to friends.`
     footer.append(status, output)
     doc.body.replaceChildren(bar, stage, footer, warning)
     const context = output.getContext('2d')
@@ -177,7 +180,14 @@ export class BrowserShare {
             context.fillStyle = coverFill(context)
             for (const mask of plan.masks) context.fillRect(mask.x, mask.y, mask.width, mask.height)
           }
-          const previewPlan = failed ? { cover: true } as const : browserSharePlan({ ...state, crop: WHOLE_PICTURE }, video.videoWidth, video.videoHeight)
+          const previewState = { ...state, crop: WHOLE_PICTURE }
+          // The desktop picker excludes all KithMoot windows, so the local
+          // editing preview can stay visible while peers receive the cover.
+          if (this.desktopWindow && source?.readyState === 'live' && !source.muted) {
+            previewState.hidden = false
+            previewState.confirmedSize = { width: video.videoWidth, height: video.videoHeight }
+          }
+          const previewPlan = failed ? { cover: true } as const : browserSharePlan(previewState, video.videoWidth, video.videoHeight)
           if (previewPlan.cover) coverAll(previewContext, sourcePreview.width, sourcePreview.height)
           else {
             if (sourcePreview.width !== previewPlan.width || sourcePreview.height !== previewPlan.height) {
@@ -254,7 +264,8 @@ export class BrowserShare {
         choosing = true; choose.disabled = true
         const request = ++generation
         // The popup's own click supplies user activation to the browser picker.
-        popup.navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        popup.navigator.mediaDevices.getDisplayMedia({ video: true,
+          audio: this.desktopWindow ? false : { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
           surfaceSwitching: 'exclude', selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'exclude' } as DisplayMediaStreamOptions).then(async stream => {
           if (finished || popup.closed || request !== generation) { stream.getTracks().forEach(t => t.stop()); return }
           raw = stream
@@ -264,11 +275,16 @@ export class BrowserShare {
           // This browser path cannot establish monitor/window coordinates or
           // safely exclude its own controls from a monitor capture. Refuse,
           // rather than treating picker hints as an enforceable guarantee.
-          if (!['window', 'browser'].includes(surface ?? '') || source.label.includes(doc.title)) {
+          const supportedSource = surface === 'window' || (!this.desktopWindow && surface === 'browser')
+          if (!supportedSource || source.label.includes(doc.title)) {
             raw.getTracks().forEach(t => t.stop()); raw = undefined
             choosing = false; choose.disabled = false
-            status.textContent = 'Choose another window or browser tab. Protected whole-screen and unknown-source capture need the desktop app.'
+            status.textContent = this.desktopWindow ? 'Choose an app window other than KithMoot.'
+              : 'Choose another window or browser tab. Protected whole-screen and unknown-source capture need the desktop app.'
             return
+          }
+          if (this.desktopWindow) {
+            for (const track of raw.getAudioTracks()) { track.stop(); raw.removeTrack(track) }
           }
           for (const audio of raw.getAudioTracks()) audio.enabled = false
           source.addEventListener('ended', closed, { once: true })
