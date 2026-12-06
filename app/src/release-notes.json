@@ -1,10 +1,11 @@
 {
-  "id": "2026-12-06-people-address-profile",
+  "id": "2026-12-06-call-studio",
   "date": "6 December 2026",
-  "title": "Find people by their Nostr address",
+  "title": "Set up your call sound and mix a show",
   "changes": [
-    "In People, look up a Nostr address such as name@example.com.",
-    "Open a result to see their public name, picture and bio when available. This also works when you paste their npub."
+    "Open your own call tile to set a personal microphone noise gate and play back a private soundcheck.",
+    "Open Room mixer to set individual channel levels and the show master, shape the EQ and mute channels.",
+    "In moderated calls, assign production roles and preview or record the programme."
   ],
-  "desktopVersion": "0.1.214"
+  "desktopVersion": "0.1.215"
 }

@@ -127,3 +127,241 @@ html[data-call-board] #workspaceContent > #callSurface > #callStage > #callBay {
    the audio chips give their row to the board. A voice call keeps them. */
 html[data-call-board] #workspaceContent > #callSurface #callView { display: none !important; }
 html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > #callAudioActivity { display: none; }
+
+.microphoneSettings { width: min(28rem, calc(100vw - 2rem)); }
+.microphoneSettings h2, .studioHeader h2 { margin: 0; font-size: var(--fs-4); }
+.gateCard, .studioEq, .studioSignal {
+  margin-block-start: var(--s4);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--bg);
+}
+.gateRow { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.gateSwitch { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; font-weight: 600; cursor: pointer; }
+.gateSwitch input {
+  appearance: none;
+  position: relative;
+  width: 2.35rem;
+  height: 1.35rem;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-full);
+  background: var(--selected);
+  cursor: pointer;
+}
+.gateSwitch input::after {
+  content: "";
+  position: absolute;
+  inset-block-start: .18rem;
+  inset-inline-start: .18rem;
+  width: .92rem;
+  height: .92rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.gateSwitch input:checked { background: var(--accent); border-color: var(--accent); }
+.gateSwitch input:checked::after { inset-inline-start: 1.15rem; background: var(--on-accent); }
+.gateStatus {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--muted);
+  padding: var(--s1) var(--s2);
+  background: var(--raised);
+  border-radius: var(--r-full);
+}
+.gateStatus[data-state="open"] { color: var(--ok); }
+.gateStatus[data-state="closed"] { color: var(--warn); }
+.gateCard p { margin: var(--s1) 0 var(--s4); }
+.gateMeterLabel { margin-block-end: var(--s2); }
+.gateMeterLabel, .gateThresholdLabel { font-size: var(--fs-2); }
+#micGateInputValue, #micGateValue, .gateScale, .callStudio output { font-variant-numeric: tabular-nums; }
+.gateMeter {
+  position: relative;
+  height: .7rem;
+  border-radius: var(--r-full);
+  background: var(--selected);
+}
+.gateAccessibleMeter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.gateMeterFill {
+  display: block;
+  width: var(--mic-level, 0%);
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width .09s linear;
+}
+.gateMeter[data-overload] .gateMeterFill { background: var(--danger); }
+.gateMeterMark {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: var(--mic-threshold, 0%);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--warn);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+.gateMeter:not([data-enabled="true"]) .gateMeterMark { display: none; }
+.gateScale { display: flex; justify-content: space-between; color: var(--muted); margin-block: var(--s1) var(--s4); font-size: var(--fs-1); }
+#micGateValue { color: var(--warn); }
+.microphoneSettings :is(input[type="range"], audio) { width: 100%; margin-inline: 0; }
+.microphoneSettings input[type="range"] { min-height: 32px; accent-color: var(--warn); }
+#micGateMessage:empty { display: none; }
+.microphoneSettings audio { margin-block-start: var(--s3); }
+@media (prefers-reduced-motion: reduce) { .gateMeterFill { transition: none; } }
+
+.callStudio { width: min(59rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); }
+.studioHeader, .studioSectionHeader, .studioActions, .studioFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.studioHeader, .studioSectionHeader, .studioFooter { justify-content: space-between; }
+.studioHeader p, .studioFooter p { margin: 0; }
+.studioSourceLabel { display: grid; gap: var(--s1); font-size: var(--fs-1); color: var(--muted); }
+.callStudio #studioSource { max-width: min(18rem, 68vw); min-width: 10rem; }
+.studioChannels {
+  min-width: 0;
+  margin-block-start: var(--s4);
+  padding: var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+.studioChannels summary { font-weight: 600; cursor: pointer; min-height: 32px; align-content: center; }
+.studioChannels ul {
+  margin: 0;
+  padding: 0;
+  max-height: min(64dvh, 36rem);
+  overflow-y: auto;
+  list-style: none;
+}
+.studioChannels li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--s2);
+  padding: var(--s1) var(--s2);
+  border: 1px solid transparent;
+  border-block-start-color: var(--line);
+}
+.studioChannels li:has(.studioChannelSelect[aria-current="true"]) {
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+}
+.studioChannels .studioChannelSelect {
+  overflow: hidden;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studioChannelSelect[aria-current="true"] { color: var(--link); }
+.studioChannelMute { min-height: 32px; padding-inline: var(--s2); font-size: var(--fs-1); }
+.studioChannelMute[data-muted="true"] { color: var(--warn); }
+.studioChannels input { width: 100%; min-width: 0; min-height: 30px; margin: 0; accent-color: var(--accent); }
+.studioChannels output { font-size: var(--fs-1); justify-self: end; }
+.studioSelectedChannel { min-width: 0; }
+@media (min-width: 800px) {
+  .studioMixer { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 3fr); align-items: start; gap: var(--s3); }
+}
+.studioChannels :is(.studioChannelMute, .studioChannelSelect) { touch-action: manipulation; }
+@media (any-pointer: coarse) {
+  .studioChannels :is(summary, button, input) { min-height: 44px; }
+}
+.studioSectionHeader h3 { margin: 0; font-size: var(--fs-3); }
+.studioEq { padding-block-end: var(--s3); }
+#studioEqGraph {
+  display: block;
+  width: 100%;
+  height: clamp(11rem, 28dvh, 15rem);
+  margin-block: var(--s2);
+  direction: ltr;
+}
+#studioEqGraph[data-editable="true"] { touch-action: none; }
+#studioEqControls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+.studioEqBand {
+  --band-colour: var(--warn);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+}
+.studioEqBand[data-control="mid"] { --band-colour: var(--link); }
+.studioEqBand[data-control="high"] { --band-colour: var(--agent); }
+.studioEqBand label { grid-area: 1 / 1; font-weight: 600; font-size: var(--fs-2); }
+.studioEqBand small { grid-area: 2 / 1; color: var(--muted); }
+.studioEqBand output { grid-area: 1 / 2; justify-self: end; font-size: var(--fs-1); color: var(--band-colour); }
+.studioEqBand input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  accent-color: var(--band-colour);
+}
+.studioEqBand span { grid-column: 1 / -1; font-size: var(--fs-1); }
+.studioEqBand span:empty, .studioFooter p:empty { display: none; }
+.studioEqBand button { grid-column: 1 / -1; justify-self: start; }
+.studioSignal .studioSectionHeader { margin-block-end: var(--s2); }
+.callStudio .studioControl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 2fr) minmax(3rem, 3fr) 5.25rem;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-height: 40px;
+  padding-block: var(--s1);
+  border-block-start: 1px solid var(--line);
+}
+.callStudio .studioControl input[type="range"] { min-width: 0; width: 100%; accent-color: var(--accent); }
+.callStudio .studioControl input[type="checkbox"] { justify-self: start; }
+.callStudio .studioControl output { justify-self: end; }
+.callStudio .studioControl .note { grid-column: 1 / 3; }
+.callStudio .studioControl .note:empty { display: none; }
+.callStudio .studioControl button { grid-column: 3; justify-self: end; }
+.callStudio fieldset { margin: var(--s4) 0; border: 1px solid var(--line); border-radius: var(--r-m); }
+.studioActions { margin-block-start: var(--s4); }
+.studioFooter { margin-block-start: var(--s4); }
+.studioFooter button[type="submit"] { margin-inline-start: auto; }
+.callStudio #studioPreviewVideo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--video-bg);
+  border-radius: .5rem;
+  margin: .65rem 0 0;
+}
+@media (max-width: 500px) {
+  .callStudio, .microphoneSettings { padding: var(--s3); }
+  .studioEq, .studioSignal { padding: var(--s2); }
+  #studioEqGraph { height: clamp(9rem, 24dvh, 12rem); }
+  .studioEqBand { gap: var(--s1); }
+  .studioEqBand label { grid-column: 1 / -1; }
+  .studioEqBand output { grid-area: 2 / 2; }
+  .callStudio .studioControl { grid-template-columns: minmax(5rem, 2fr) minmax(2rem, 3fr) 4rem; font-size: var(--fs-1); }
+}
+@media (max-width: 365px) {
+  #studioEqControls { grid-template-columns: 1fr; }
+  .studioEqBand label { grid-column: 1; }
+}

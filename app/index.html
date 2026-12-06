@@ -664,6 +664,8 @@
                  them. -->
             <div id="shareExtras" class="toggles shareExtras" hidden></div>
             <section id="callConnections"><div id="callConnectionsContent"></div></section>
+            <button id="openCallStudio" type="button" hidden>Room mixer</button>
+            <button id="openMicrophoneSettings" type="button" hidden>My microphone</button>
             <button id="resumeCallMedia" type="button">Resume call media</button>
             <button id="toggleFloatingMarks" class="toggle" data-on="false" aria-pressed="false" hidden>Show drawings in a floating window</button>
             <!-- Filled in by `renderWakeLockNote` in app/src/main.ts. It is
@@ -1308,9 +1310,85 @@
          `renderApprovals` in app/src/main.ts. -->
     <div id="awayKnocks" class="awayKnocks" role="region" aria-label="People asking to join" aria-live="polite" hidden></div>
 
-    <!-- New room, and the two ways of opening a room somebody else made.
-         Each is the form that used to sit on the start page, now a sheet the
-         New menu opens from any screen, in a room or out of one. -->
+    <dialog id="callStudio" class="profileSettings callStudio" aria-labelledby="callStudioTitle">
+      <div class="studioHeader">
+        <div>
+          <h2 id="callStudioTitle">Room mixer</h2>
+          <p id="studioAccess" class="note"></p>
+        </div>
+        <label class="studioSourceLabel" for="studioSource">Source <select id="studioSource"></select></label>
+      </div>
+      <div class="studioMixer">
+        <details id="studioChannelPanel" class="studioChannels">
+          <summary>Channels</summary>
+          <ul id="studioChannels"></ul>
+        </details>
+        <div class="studioSelectedChannel">
+          <section class="studioEq" aria-labelledby="studioEqTitle">
+            <div class="studioSectionHeader">
+              <h3 id="studioEqTitle">Equaliser</h3>
+              <span class="note">Gain in dB · Frequency in Hz</span>
+            </div>
+            <canvas id="studioEqGraph" role="img" aria-label="Combined frequency response. Drag a band point vertically, or use the gain sliders below."></canvas>
+            <div id="studioEqControls"></div>
+          </section>
+          <section class="studioSignal" aria-labelledby="studioSignalTitle">
+            <div class="studioSectionHeader"><h3 id="studioSignalTitle">Signal and programme</h3></div>
+            <div id="studioControls"></div>
+          </section>
+        </div>
+      </div>
+      <fieldset id="studioRoles" hidden>
+        <legend>Moderation roles</legend>
+        <p class="note">Changing roles resets the moderated mix.</p>
+        <label for="studioMember">Participant</label><select id="studioMember"></select>
+        <label for="studioRole">Role</label><select id="studioRole"></select>
+        <button id="studioAssign" type="button">Apply role</button>
+      </fieldset>
+      <div class="studioActions">
+        <button id="studioPreview" type="button" aria-expanded="false" aria-controls="studioPreviewArea">Preview programme</button>
+        <button id="studioRecord" type="button">Record programme…</button>
+      </div>
+      <div id="studioPreviewArea" hidden>
+        <label id="studioPreviewShareLabel" hidden>Screen share <select id="studioPreviewShare"></select></label>
+        <video id="studioPreviewVideo" aria-label="Programme preview" muted autoplay playsinline></video>
+      </div>
+      <form class="studioFooter" method="dialog">
+        <p id="callStudioStatus" class="note" role="status"></p>
+        <button type="submit">Done</button>
+      </form>
+    </dialog>
+    <dialog id="microphoneSettings" class="profileSettings microphoneSettings" aria-labelledby="microphoneSettingsTitle">
+      <h2 id="microphoneSettingsTitle">My microphone</h2>
+      <div class="gateCard">
+        <div class="gateRow">
+          <label class="gateSwitch"><input id="micGateEnabled" type="checkbox"> Noise gate</label>
+          <span id="micGateStatus" class="gateStatus"></span>
+        </div>
+        <p id="micGateHelp" class="note">Raise the threshold until the gate closes when you pause and opens when you speak softly.</p>
+        <div class="gateRow gateMeterLabel">
+          <label for="micGateMeter">Input level</label>
+          <span id="micGateInputValue" aria-hidden="true">—</span>
+        </div>
+        <div id="micGateTrack" class="gateMeter">
+          <meter id="micGateMeter" class="gateAccessibleMeter" min="-90" max="0" value="-90"></meter>
+          <span class="gateMeterFill" aria-hidden="true"></span>
+          <span class="gateMeterMark" aria-hidden="true"></span>
+        </div>
+        <div class="gateScale" aria-hidden="true"><span>−90</span><span>−60</span><span>−30</span><span>0 dBFS</span></div>
+        <div class="gateRow gateThresholdLabel">
+          <label for="micGateThreshold">Threshold</label>
+          <output id="micGateValue" for="micGateThreshold"></output>
+        </div>
+        <input id="micGateThreshold" type="range" step="1" aria-describedby="micGateHelp">
+      </div>
+      <p id="micGateMessage" class="note" role="status"></p>
+      <audio id="micGateAudio" controls hidden aria-label="Your soundcheck"></audio>
+      <form class="studioFooter" method="dialog">
+        <button id="micGateSoundcheck" type="button">Record a soundcheck</button>
+        <button type="submit">Done</button>
+      </form>
+    </dialog>
     <dialog id="nodeWaiting" class="profileSettings" aria-labelledby="nodeWaitingTitle" aria-describedby="nodeWaitingHost nodeWaitingHelp">
       <h2 id="nodeWaitingTitle">Waiting for the room host</h2>
       <p id="nodeWaitingHost" class="note"></p>
@@ -1318,6 +1396,7 @@
       <p id="nodeWaitingHelp" class="note">Ask the host to open this room in KithMoot and look for your request. Keep this open for their reply. The request expires after ten minutes.</p>
       <form method="dialog"><button type="submit">Cancel request</button></form>
     </dialog>
+    <!-- The room creation form opens from the New menu on any screen. -->
     <dialog id="newRoomDialog" class="profileSettings" aria-labelledby="newRoomHeading">
     <section id="setup">
       <!-- autocomplete off on the form itself: Firefox restores every control

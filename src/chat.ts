@@ -1004,6 +1004,7 @@ export class ChatLog {
    *  Undefined on a log that only reads. */
   #credential: DeviceCredential | undefined
   #messages: ChatMessage[] = []
+  readonly #messageStreams = new WeakMap<ChatMessage, string>()
   readonly #seen = new Set<string>()
   /** Events already decoded, by event id. Decoding is the expensive part of
    *  a message, a signature, a credential and a decryption, and every relay
@@ -1712,6 +1713,11 @@ export class ChatLog {
       && (!message.speaker || !this.#blocked(message.speaker)))
   }
 
+  /** Live control consumers must not apply messages received under a retired key. */
+  currentMessages(): ChatMessage[] {
+    return this.messages().filter(message => this.#messageStreams.get(message) === this.#stream && !this.#removed(message.participant))
+  }
+
   refreshPolicy(): void {
     const snapshot = this.messages()
     for (const listener of this.#listeners) {
@@ -1792,6 +1798,7 @@ export class ChatLog {
       if (this.#laneless.size > this.#window) this.#laneless.delete(this.#laneless.keys().next().value!)
     }
 
+    if (d !== undefined) this.#messageStreams.set(msg, d)
     this.#messages.push(msg)
     this.#messages.sort(compareMessages)
     if (this.#opts.onAccepted && d !== undefined) {

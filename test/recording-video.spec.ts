@@ -121,6 +121,81 @@ async function exportedMedia(page: Page): Promise<{ duration: number; videoDurat
   })
 }
 
+test('programme preview and recording use the shared scene and live master mute', async ({ browser, baseURL }) => {
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage(), b = await guest.newPage()
+    await syntheticMedia(a, '#ed2020'); await syntheticMedia(b, '#2020ed')
+    const url = await createRoom(a, baseURL!)
+    await joinWithMedia(a, url, 'Ada')
+    await joinWithMedia(b, url, 'Bob')
+    await expect.poll(async () => (await a.evaluate(remotePictures)).length).toBeGreaterThan(0)
+
+    const openMixer = () => chooseCallMore(a, 'Room mixer…')
+    await openMixer()
+    await a.getByRole('combobox', { name: 'Programme scene' }).selectOption({ label: 'Speaker' })
+    await expect(a.getByText('Mix updated', { exact: true })).toBeVisible()
+    await a.getByRole('button', { name: 'Preview programme' }).click()
+    const preview = a.locator('#studioPreviewVideo')
+    await expect.poll(() => preview.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(1280)
+    await expect(b.locator('#recordingBanner')).toBeHidden()
+
+    await a.getByRole('checkbox', { name: 'Mute in mix' }).check()
+    await expect(a.getByText('Mix updated', { exact: true })).toBeVisible()
+    await a.getByRole('button', { name: 'Record programme…' }).click()
+    await expect(a.locator('input[name="recording-layout"][value="speaker"]')).toBeChecked()
+    await expect.poll(() => preview.evaluate((video: HTMLVideoElement) => video.srcObject === null)).toBe(true)
+    await a.locator('#actionConfirm').click()
+    await expect(b.locator('#recordingBannerText')).toContainText('speaker video')
+    const elapsed = async () => {
+      const match = (await a.locator('#recordingElapsed').textContent())?.match(/^(\d+):(\d+) recorded$/)
+      return match ? Number(match[1]) * 60 + Number(match[2]) : 0
+    }
+    await expect.poll(elapsed).toBeGreaterThanOrEqual(2)
+    await openMixer()
+    await a.getByRole('checkbox', { name: 'Mute in mix' }).uncheck()
+    await expect(a.getByText('Mix updated', { exact: true })).toBeVisible()
+    await a.getByRole('dialog', { name: 'Room mixer' }).getByRole('button', { name: 'Done' }).click()
+    const unmutedAt = await elapsed()
+    await expect.poll(elapsed).toBeGreaterThanOrEqual(unmutedAt + 2)
+    await a.locator('#recordingStop').click()
+    await expect(a.locator('#recordingReady')).toBeVisible()
+    await expect(b.locator('#recordingBanner')).toBeHidden()
+    const energy = await a.locator('#recordingSave').evaluate(async (link: HTMLAnchorElement) => {
+      const bytes = await (await fetch(link.href)).arrayBuffer()
+      const picture = document.createElement('video')
+      picture.muted = true
+      const loaded = new Promise<void>((resolve, reject) => {
+        picture.onloadeddata = () => resolve()
+        picture.onerror = () => reject(new Error('Saved programme video did not decode'))
+      })
+      picture.src = link.href
+      await loaded
+      const context = new AudioContext()
+      try {
+        const audio = await context.decodeAudioData(bytes)
+        const channel = audio.getChannelData(0)
+        const rms = (at: number) => {
+          const start = Math.floor(at * audio.sampleRate)
+          const length = Math.floor(audio.sampleRate / 2)
+          let sum = 0
+          for (const sample of channel.subarray(start, start + length)) sum += sample * sample
+          return Math.sqrt(sum / length)
+        }
+        return { muted: rms(.5), live: rms(audio.duration - 1), width: picture.videoWidth, height: picture.videoHeight }
+      } finally {
+        picture.removeAttribute('src')
+        picture.load()
+        await context.close()
+      }
+    })
+    expect(energy.muted).toBeLessThan(.001)
+    expect(energy.live).toBeGreaterThan(.002)
+    expect([energy.width, energy.height]).toEqual([1280, 720])
+  } finally { await Promise.all([host.close(), guest.close()]) }
+})
+
 for (const { layout, phone } of [
   { layout: 'gallery', phone: false }, { layout: 'gallery', phone: true },
   { layout: 'speaker', phone: false }, { layout: 'screen-camera', phone: false },

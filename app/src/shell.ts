@@ -116,15 +116,9 @@ export function closeSettings(): void {
   if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true })
 }
 
-/** At one-pane widths, push the main pane over the list: a full screen with
- *  a back arrow. Where the list and the main pane already sit side by side
- *  there is nothing to push, and this does nothing.
- *
- *  Stage 2 deviation, noted in the report: the brief asked for a no-op at
- *  medium widths too, but the medium layout is one pane (rail plus the list
- *  or the room), so opening a room has to push there as well. */
+/** Remember the open detail even while both panes are visible. At one-pane
+ *  widths it takes over from the list, including when the window is resized. */
 export function openDetail(): void {
-  if (!ONE_PANE.matches) return
   level = 'detail'
   render()
 }

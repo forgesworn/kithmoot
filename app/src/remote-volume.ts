@@ -1,3 +1,5 @@
+import { StudioStrip, type StudioAudioSettings } from './studio-audio.js'
+
 /**
  * Per-person volume, laid over the one-speaker rule and Leave.
  *
@@ -42,6 +44,7 @@ interface Route {
   usingGain: boolean
   source?: MediaStreamAudioSourceNode
   gain?: GainNode
+  strip?: StudioStrip
 }
 
 export class RemoteVolume {
@@ -50,6 +53,9 @@ export class RemoteVolume {
   readonly #isIOS: boolean
   #context: AudioContext | null = null
   #gainFailed = false
+  #master?: StudioStrip
+  #masterEnabled = false
+  #onStudioError?: () => void
 
   constructor(options: RemoteVolumeOptions = {}) {
     this.#createContext = options.createContext ?? (() => new AudioContext())
@@ -91,8 +97,27 @@ export class RemoteVolume {
    * renegotiation - the element kept, a new object in its `track` field -
    * is picked up here the same way `SpeakingMonitor.watch` picks it up.
    */
-  apply(key: string, el: HTMLAudioElement, track: MediaStreamTrack, level: number, muted: boolean): void {
-    const wantGain = this.#needsGain(level)
+  setStudioMaster(settings: StudioAudioSettings | undefined, onError?: () => void): void {
+    this.#onStudioError = onError
+    if (settings && !this.#master && !this.#gainFailed) {
+      try {
+        const context = this.#ensureContext()
+        this.#master = new StudioStrip(context, onError)
+        this.#master.output.connect(context.destination)
+        for (const route of this.#routes.values()) {
+          if (!route.gain) continue
+          route.gain.disconnect()
+          route.gain.connect(this.#master.input)
+        }
+      } catch { onError?.() }
+    }
+    this.#masterEnabled = !!settings
+    this.#master?.configure(settings)
+  }
+
+  apply(key: string, el: HTMLAudioElement, track: MediaStreamTrack, level: number, muted: boolean, studio?: StudioAudioSettings, studioMuted = false): void {
+    const wantGain = !this.#gainFailed && (!!studio || this.#masterEnabled || this.#needsGain(level))
+    muted ||= studioMuted || !!studio?.mute
     let route = this.#routes.get(key)
 
     if (route && (route.track !== track || route.el !== el || route.usingGain !== wantGain)) {
@@ -110,11 +135,20 @@ export class RemoteVolume {
       // path to the destination while this route is active.
       el.muted = true
       route.gain.gain.value = muted ? 0 : level
+      if (studio && !route.strip && route.source && this.#context) {
+        try {
+          route.strip = new StudioStrip(this.#context, this.#onStudioError)
+          route.strip.output.connect(route.gain)
+          route.source.disconnect()
+          route.source.connect(route.strip.input)
+        } catch { this.#onStudioError?.() }
+      }
+      route.strip?.configure(studio)
     } else {
       // A rule-muted element must stay muted whatever `.volume` says, so
       // `.muted` still carries the rule's answer even on the plain path.
       el.muted = muted
-      el.volume = Math.min(Math.max(level, 0), 1)
+      el.volume = Math.min(Math.max(level * 10 ** ((studio?.gain ?? 0) / 20), 0), 1)
     }
   }
 
@@ -135,6 +169,9 @@ export class RemoteVolume {
   /** Tears everything down and closes the context, if one was ever opened. */
   close(): void {
     for (const key of [...this.#routes.keys()]) this.detach(key)
+    this.#master?.close()
+    this.#master = undefined
+    this.#masterEnabled = false
     void this.#context?.close().catch(() => {})
     this.#context = null
   }
@@ -158,7 +195,7 @@ export class RemoteVolume {
       const source = ctx.createMediaStreamSource(new MediaStream([track]))
       const gain = ctx.createGain()
       source.connect(gain)
-      gain.connect(ctx.destination)
+      gain.connect(this.#master?.input ?? ctx.destination)
       if (ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {})
       return { el, track, usingGain: true, source, gain }
     } catch {
@@ -166,6 +203,7 @@ export class RemoteVolume {
       // reach falls back to whatever `.volume` can do instead, capped at
       // 1.0 - the caller shows the cap, see `gainAvailable`.
       this.#gainFailed = true
+      this.#onStudioError?.()
       return { el, track, usingGain: false }
     }
   }
@@ -174,6 +212,7 @@ export class RemoteVolume {
     try {
       route.source?.disconnect()
       route.gain?.disconnect()
+      route.strip?.close()
     } catch {
       // A node belonging to a context that has already closed throws on
       // disconnect. Nothing to do about it: the graph is gone either way.

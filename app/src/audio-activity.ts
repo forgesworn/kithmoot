@@ -22,7 +22,7 @@ interface SignalView {
   level: HTMLElement
 }
 
-function createSignal(person: ParticipantSignal): SignalView {
+function createSignal(person: ParticipantSignal, openMicrophone?: (opener: HTMLElement) => void): SignalView {
   const card = document.createElement('div')
   card.className = 'audioSignal'
   card.dataset.audioSignal = person.self ? 'mic' : 'participant'
@@ -30,10 +30,21 @@ function createSignal(person: ParticipantSignal): SignalView {
   card.innerHTML = '<span class="audioSignalAvatar" aria-hidden="true"></span><span class="audioSignalLabel"></span><span class="audioSignalState"></span>'
     + '<svg class="audioTrace" viewBox="0 0 128 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12H128" class="audioBaseline"/><path class="audioEnvelope"/></svg>'
     + '<span class="audioLevel" aria-hidden="true"><span></span></span>'
+  let avatar = card.querySelector<HTMLElement>('.audioSignalAvatar')!
+  if (person.self && openMicrophone) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = avatar.className
+    button.setAttribute('aria-label', 'Microphone settings for this call')
+    button.setAttribute('aria-haspopup', 'dialog')
+    button.onclick = () => openMicrophone(button)
+    avatar.replaceWith(button)
+    avatar = button
+  }
   return {
     card,
     label: card.querySelector('.audioSignalLabel')!,
-    avatar: card.querySelector('.audioSignalAvatar')!,
+    avatar,
     state: card.querySelector('.audioSignalState')!,
     envelope: card.querySelector('.audioEnvelope')!,
     level: card.querySelector('.audioLevel > span')!,
@@ -46,7 +57,7 @@ export class AudioActivity {
   #scope = ''
   #last = -Infinity
 
-  constructor(hosts: Iterable<HTMLElement>) {
+  constructor(hosts: Iterable<HTMLElement>, private readonly openMicrophone?: (opener: HTMLElement) => void) {
     this.#hosts = Array.from(hosts, element => {
       element.classList.add('audioActivity')
       element.setAttribute('role', 'region')
@@ -93,7 +104,7 @@ export class AudioActivity {
       for (const { element, views } of this.#hosts) {
         let view = views.get(person.id)
         if (!view) {
-          view = createSignal(person)
+          view = createSignal(person, this.openMicrophone)
           views.set(person.id, view)
         }
         const at = element.children[index] ?? null

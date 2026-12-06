@@ -366,7 +366,7 @@
 #room[data-layout] > .participant[data-floating].speaking { box-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring), 0 6px 22px var(--drop-shadow); }
 #room[data-layout] > .participant[data-floating][data-dragging] { cursor: grabbing; transition: none; }
 #room[data-layout] > .participant[data-floating] > h3 { font-size: .72rem; left: 6px; bottom: 6px; }
-#room[data-layout] > .participant[data-floating] > h3 > :not(.name, .you) { display: none; }
+#room[data-layout] > .participant[data-floating] > h3 > :not(.name, .you, .micSettingsAvatar) { display: none; }
 
 /* --- The control in the call bar ------------------------------------ */
 
@@ -438,3 +438,17 @@
     color: HighlightText;
   }
 }
+
+#room .participant > h3 .micSettingsAvatar {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  flex: 0 0 auto;
+  padding: .13rem;
+  background: transparent;
+  color: inherit;
+  border-color: transparent;
+}
+#room .participant > h3 .micSettingsAvatar:is(:hover, :focus-visible) { border-color: currentColor; }
+#room[data-layout] > .participant[data-narrow] > h3 .micSettingsAvatar :is(img, .avatar, .picture) { display: inline-flex; }

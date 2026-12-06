@@ -440,10 +440,17 @@ import type { CameraPipeline } from './video-pipeline.js'
 import { facePrivacyMode } from '../../src/face-privacy.js'
 import type { FacePrivacyState } from './face-privacy.js'
 import type { MicPipeline, MicState } from './voice-pipeline.js'
+import { installMicrophoneSettings } from './microphone-settings.js'
+import { installCallStudioPanel } from './call-studio-panel.js'
+import { studioAudioSettings } from './studio-audio.js'
+import {
+  CALL_STUDIO_CHANNEL, STUDIO_LAYOUTS, CallStudioState, mayMix, signStudioRoles,
+  type MixControl, type StudioMessage, type StudioMode, type StudioRole, type StudioSource,
+} from '../../src/call-studio.js'
 import {
   loadBackgroundId, loadBlurStrength, loadCameraDeviceId, loadEffectMode, loadMicDeviceId, loadMicOnJoin, loadVoicePreset,
   storeBackgroundId, storeBlurStrength, storeCameraDeviceId, storeEffectMode, storeMicDeviceId, storeVoicePreset,
-  loadFacePrivacyMode, storeFacePrivacyMode,
+  loadFacePrivacyMode, storeFacePrivacyMode, loadNoiseGate, storeNoiseGate,
 } from './call-prefs.js'
 import { installCallShortcuts, modifierGlyph } from './call-shortcuts.js'
 import { ProfileBook, type Profile } from './profiles.js'
@@ -8656,11 +8663,13 @@ async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
     const { MicPipeline: MicPipelineCtor } = await import('./voice-pipeline.js')
     const pipeline = new MicPipelineCtor({
       preset: savedVoicePreset,
+      noiseGate: savedNoiseGate,
       onSourceEnded: () => { if (generation === callGeneration) void recoverCallMedia() },
       onStateChange: (state) => {
         if (generation !== callGeneration) return
         renderVoiceState(state)
         adoptMicTrack()
+        microphoneSettings.refresh()
         if (mic === pipeline && state.blocked) { publishActiveTracks(); updateUi() }
       },
     })
@@ -8978,6 +8987,24 @@ function renderEffectFailureNotice(): void {
         ? 'Others see a plain cover, not you. This browser cannot blur the camera picture.'
         : 'Others see a full blur, not you. Background cut-outs are unavailable.'
 }
+
+let savedNoiseGate = loadNoiseGate(deviceStore)
+const microphoneSettings = installMicrophoneSettings({
+  call: () => {
+    const owner = mediaSession()
+    return owner?.call && `${owner.roomId}:${owner.call.id}`
+  },
+  microphone: () => mic,
+  live: () => micTrack?.enabled === true && micTrack.readyState === 'live',
+  threshold: () => savedNoiseGate,
+  setThreshold: threshold => {
+    savedNoiseGate = threshold
+    storeNoiseGate(deviceStore, threshold)
+    const pipeline = mic ?? [...pendingMedia].find((pending): pending is MicPipeline => 'setNoiseGate' in pending)
+    pipeline?.setNoiseGate(threshold)
+  },
+})
+$('openMicrophoneSettings').addEventListener('click', () => microphoneSettings.open($('callExtras')))
 
 function renderVoiceState(state: MicState): void {
   $('voiceMode').textContent = state.preset
@@ -9698,6 +9725,9 @@ function updateUi(): void {
   paintAudioActivity(true)
   if ((callIsLive() || onCall()) && !docked()) setCallOpen(true)
   setToggle('toggleMic', !!micTrack?.enabled)
+  $('openMicrophoneSettings').hidden = !onCall()
+  $('openCallStudio').hidden = !onCall() || !studioBinding
+  microphoneSettings.refresh()
   setToggle('toggleCamera', !!cameraTrack)
   setToggle('toggleScreen', !!screenTrack)
 
@@ -9834,6 +9864,7 @@ function render(views: ParticipantView[], me: string): void {
 const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
+  bindCallStudio(owner)
   const preferred = owner?.calls()[0]
   const convergence = callToConverge(owner?.call?.id, preferred,
     !!activeRecording || currentRecordingView(owner).state !== 'off')
@@ -9889,15 +9920,18 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // lookup while a slider is mid-drag, between renders.
   const deviceOwner = new Map<string, string>()
   for (const view of views) for (const device of view.devices) deviceOwner.set(device, view.participant)
+  const studio = mixState(owner)
+  remoteVolume.setStudioMaster(studioAudioSettings(studio, 'room'), studioPanel.mediaError)
   for (const [key, audio] of remoteAudios) {
-    const device = key.slice(0, key.indexOf('|'))
+    const device = tileDevice(key)
     // Meeting mode: somebody not on the stage is not played, whatever their
     // own app chose to send. See `meetingGated`.
     const muted = remotePlaybackMuted({ soundHere: monitorHere, leftCall, ownDevice: ownDevices.has(device), gated: meetingGated(device) })
     const owner = deviceOwner.get(device)
     const level = owner !== undefined ? volumeLevel(owner) : 1
-    remoteVolume.apply(key, audio.el, audio.track, level, muted)
+    applyCallVolume(key, audio, owner, level, muted, studio)
   }
+  studioPanel.refresh()
   feedRecorder()
 
   // Both on the other device: one sentence for the two of them, in place
@@ -10006,7 +10040,20 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const heading = document.createElement('h3')
     // The picture comes with the identity run now, ringed by what this
     // person has put in - see `pictureOf`.
-    heading.append(identityRun(shown, view.participant === me, false, false, true))
+    const selfOnCall = view.participant === me && onCall()
+    const identity = identityRun(shown, view.participant === me, selfOnCall, false, true)
+    if (selfOnCall && identity.firstElementChild && !identity.firstElementChild.classList.contains('name')) {
+      const opener = document.createElement('button')
+      opener.className = 'micSettingsAvatar'
+      opener.type = 'button'
+      opener.setAttribute('aria-label', 'My microphone settings')
+      opener.setAttribute('aria-haspopup', 'dialog')
+      opener.title = 'My microphone settings'
+      opener.append(identity.firstElementChild)
+      opener.onclick = () => microphoneSettings.open(opener)
+      heading.append(opener)
+    }
+    heading.append(identity)
     // In its own element so a tile with no picture in it can drop the
     // device count and stay one line wide. See `#room .participant` in
     // style.css for why that matters more than it sounds like it does.
@@ -11849,6 +11896,193 @@ interface SignedMeeting extends MeetingPolicy { sig: string }
 interface SignedRecording extends RecordingNotice { sig: string; live?: LiveRecordingState }
 interface HeardRecording extends SignedRecording { since: number; heardAt: number }
 
+interface StudioBinding {
+  session: RoomSession
+  state: CallStudioState
+  log: ReturnType<RoomSession['channel']>
+  unsubscribe(): void
+  handled: Set<string>
+  work: Promise<void>
+}
+
+let studioBinding: StudioBinding | undefined
+const studioMode = (s: RoomSession): StudioMode => roomMeeting(s)?.on ? 'moderated' : 'open'
+const studioRole = (held: StudioBinding) => held.session === session && isRoomAuthority()
+  ? 'owner' as const : held.state.role(held.session.participant)
+const studioStageRole = (role: StudioRole | 'owner' | undefined) => role === 'owner' || role === 'admin' || role === 'moderator'
+
+function mixState(s = mediaSession()): CallStudioState | undefined {
+  const held = studioBinding
+  return held && held.session === s && held.state.scope.call === s?.call?.id && held.state.scope.epoch === s?.epoch ? held.state : undefined
+}
+
+function studioAuthority(s: RoomSession): string | undefined {
+  if (s === session) return roomAuthority()
+  if (dockedCall?.session !== s) return undefined
+  const ui = dockedCall.ui
+  return ui.nodeRoom?.node.authority ?? (ui.roomInvitationCapability && invitationAuthority(ui.roomInvitationCapability))
+}
+
+function applyCallVolume(
+  key: string, audio: { el: HTMLAudioElement; track: MediaStreamTrack },
+  participant: string | undefined, level: number, muted: boolean, studio: CallStudioState | undefined,
+): void {
+  const role = tileRole(key)
+  const source = participant && (role === 'mic' || role === 'screen-audio') ? studioAudioSettings(studio, `${participant}:${role}`) : undefined
+  remoteVolume.apply(key, audio.el, audio.track, level, muted, source, studio?.get('room', 'mute') === 1)
+}
+
+function bindCallStudio(s?: RoomSession): void {
+  if (mixState(s)) return
+  studioBinding?.unsubscribe()
+  studioBinding = undefined
+  if (!s?.call || s.closed) {
+    $('openCallStudio').hidden = true
+    studioPanel.refresh()
+    return
+  }
+  try {
+    const log = s.channel(CALL_STUDIO_CHANNEL)
+    const state = new CallStudioState(s.roomId, { call: s.call.id, epoch: s.epoch }, studioAuthority(s))
+    const held: StudioBinding = { session: s, state, log, unsubscribe: () => {}, handled: new Set(), work: Promise.resolve() }
+    studioBinding = held
+    held.unsubscribe = log.onChange(() => {
+      if (studioBinding !== held || !mixState(s)) return
+      readCallStudio(held)
+      if (mediaSession() === s) renderCallMedia(s.participants(), s.participant)
+      if (session === s) renderMeeting()
+    })
+    readCallStudio(held)
+    $('openCallStudio').hidden = false
+  } catch {
+    $('openCallStudio').hidden = true
+  }
+}
+
+function readCallStudio(held = studioBinding): void {
+  if (!held) return
+  const s = held.session
+  const requests = held.state.ingest(held.log.currentMessages(), studioMode(s), nowSeconds())
+  if (s !== session || !isRoomAuthority() || studioMode(s) !== 'moderated') return
+  for (const { message, payload } of requests) {
+    if (held.handled.has(message.id)) continue
+    held.handled.add(message.id)
+    if (held.handled.size > 500) held.handled.delete(held.handled.values().next().value!)
+    held.work = held.work.then(async () => {
+      if (studioBinding !== held || session !== s || !mixState(s) || !isRoomAuthority() || !roomMeeting(s)?.on ||
+          message.sentAt < nowSeconds() - 15 || !s.participants().some(person => person.participant === message.participant && person.call?.devices.includes(message.device))) return
+      const role = held.state.role(message.participant)
+      if (payload.op === 'studio-stage' && studioStageRole(role) && s.participants().some(person => person.participant === payload.participant) &&
+          payload.participant !== s.participant && stagePolicy().version === payload.meetingVersion) {
+        await publishMeeting(withSpeaker(stagePolicy(), payload.participant, payload.speaking, Date.now()))
+      }
+      if (payload.op === 'studio-role-request' && role === 'admin' && payload.revision === held.state.revision &&
+          held.state.role(payload.participant) !== 'admin' && held.state.role(payload.participant) !== 'owner' &&
+          payload.participant !== message.participant && s.participants().some(person => person.participant === payload.participant)) {
+        await publishStudioRole(held, payload.participant, payload.role)
+      }
+    }).catch(error => { if (session === s) setStatus(describeError(error)) })
+  }
+}
+
+function studioForWrite(): StudioBinding {
+  const held = studioBinding
+  if (!held || !mixState() || held.session !== mediaSession() || held.log.readOnly ||
+      (held.session !== session && studioMode(held.session) === 'moderated')) {
+    throw new Error('Return to the call to edit its mixer.')
+  }
+  return held
+}
+
+async function sendStudio(held: StudioBinding, payload: StudioMessage): Promise<void> {
+  if (studioForWrite() !== held) throw new Error('The call changed.')
+  await held.log.send(JSON.stringify(payload))
+  if (studioBinding !== held) return
+  readCallStudio(held)
+  studioPanel.refresh()
+}
+
+async function publishStudioRole(held: StudioBinding, participant?: string, role?: StudioRole | null): Promise<void> {
+  const authoritySk = invitationAuthoritySk
+  const s = held.session
+  if (s !== session || !authoritySk || !isRoomAuthority() || studioMode(s) !== 'moderated') throw new Error('Only the room owner can sign moderation roles.')
+  const roles = new Map(held.state.roles)
+  if (participant) {
+    if (participant === s.participant || !s.participants().some(person => person.participant === participant)) throw new Error('Choose another room member.')
+    if (role) roles.set(participant, role)
+    else roles.delete(participant)
+  }
+  const policy = signStudioRoles(s.roomId, held.state.scope, s.participant, roles, Math.max(Date.now(), held.state.revision + 1), authoritySk)
+  await sendStudio(held, policy)
+}
+
+async function editStudio(source: StudioSource, control: MixControl, value: number): Promise<void> {
+  const held = studioForWrite(), mode = studioMode(held.session)
+  if (!mayMix(mode, studioRole(held), control)) throw new Error('This role cannot change that control.')
+  if (mode === 'moderated' && !held.state.revision) await publishStudioRole(held)
+  await sendStudio(held, { ...held.state.scope, op: 'studio-mix', source, control, value, moderated: mode === 'moderated', roleRevision: held.state.revision })
+  if (mixState(held.session) !== held.state || held.state.get(source, control) !== value) {
+    throw new Error('The shared mix changed before your edit could apply.')
+  }
+}
+
+async function assignStudioRole(participant: string, role: StudioRole | null): Promise<void> {
+  const held = studioForWrite()
+  if (studioRole(held) === 'owner') return publishStudioRole(held, participant, role)
+  if (studioRole(held) !== 'admin' || role === 'admin' || studioMode(held.session) !== 'moderated' ||
+      held.state.role(participant) === 'admin' || held.state.role(participant) === 'owner') throw new Error('This role assignment requires the room owner.')
+  await sendStudio(held, { ...held.state.scope, op: 'studio-role-request', participant, role, revision: held.state.revision })
+}
+
+function canRecordProgramme(s: RoomSession): boolean {
+  return !!studioBinding && studioBinding.session === s && !!mixState(s) && mayMix(studioMode(s), studioRole(studioBinding), 'scene')
+}
+
+const studioPanel = installCallStudioPanel({
+  view: () => {
+    const held = studioBinding
+    if (!held || !mixState()) return undefined
+    const s = held.session
+    const role = studioRole(held)
+    return {
+      person: s.participant, state: held.state, mode: studioMode(s), owner: role === 'owner',
+      canAssign: role === 'owner' || role === 'admin',
+      ready: !held.log.readOnly && (session === s || studioMode(s) === 'open'),
+      people: s.participants().filter(person => person.participant === s.participant || person.call?.id === s.call?.id).map(person => ({
+        participant: person.participant,
+        name: shownAs(person.participant, person.name).name ?? shortKey(person.participant),
+        screen: person.tracks.some(track => track.role === 'screen-audio') || (person.participant === s.participant && !!screenAudioTrack),
+      })),
+    }
+  },
+  edit: editStudio,
+  assign: assignStudioRole,
+  shares: () => {
+    const s = studioBinding?.session
+    return s ? recordingShareChoices(s).map(share => [`${share.participant}:${share.device}`, share.label]) : []
+  },
+  preview: (layout, share, failed) => {
+    const held = studioBinding
+    const s = held?.session
+    if (!s?.call || !mixState(s)) throw new Error('Join the call to preview the programme.')
+    const call = s.call.id, epoch = s.epoch, origin = callOrigin(s)
+    const selected = layout === 'screen-camera' && share
+      ? recordingShareChoices(s).find(choice => `${choice.participant}:${choice.device}` === share) : undefined
+    return new RecordingVideo({
+      layout,
+      snapshot: () => studioBinding === held && s.epoch === epoch
+        ? recordingVideoSnapshot(s, call, origin, selected) : undefined,
+      onFailure: failed,
+    })
+  },
+  record: async () => {
+    studioPanel.close()
+    try { await startRecording(true) }
+    catch (error) { setStatus(describeError(error)) }
+  },
+})
+$('openCallStudio').addEventListener('click', () => studioPanel.open($('callExtras')))
+
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()
 const recordingCaptures = new Map<string, RecordingCaptureNotice & { sig: string }>()
@@ -11944,6 +12178,7 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
   const before = meetings.get(s.roomId)
   if (before && before.version >= next.version) return
   meetings.set(s.roomId, next)
+  if (studioBinding?.session === s) readCallStudio(studioBinding)
   if (s === mediaSession()) {
     const me = mediaMe()
     const could = meetingAllows(before, me, 'audio')
@@ -12003,8 +12238,16 @@ async function setMeetingMode(on: boolean): Promise<void> {
   await publishMeeting(next)
 }
 
-async function setSpeaker(participant: string, speaking: boolean): Promise<void> {
-  await publishMeeting(withSpeaker(stagePolicy(), participant, speaking, Date.now()))
+async function setSpeaker(participant: string, speaking: boolean): Promise<'applied' | 'requested'> {
+  if (isRoomAuthority()) {
+    await publishMeeting(withSpeaker(stagePolicy(), participant, speaking, Date.now()))
+    return 'applied'
+  }
+  const held = studioForWrite()
+  const policy = stagePolicy()
+  if (!policy.on || !studioStageRole(studioRole(held))) throw new Error('This role cannot manage the stage.')
+  await sendStudio(held, { ...held.state.scope, op: 'studio-stage', participant, speaking, meetingVersion: policy.version })
+  return 'requested'
 }
 
 function scheduleMeetingRepost(s: RoomSession): void {
@@ -12278,17 +12521,18 @@ function recordingVideoSnapshot(s: RoomSession, callId: string, origin: ReturnTy
 }
 
 let recordingStartPending = false
-async function startRecording(): Promise<void> {
+async function startRecording(production = false): Promise<void> {
   if (recordingStartPending) return
   recordingStartPending = true
-  try { await beginRecording() }
+  try { await beginRecording(production) }
   finally { recordingStartPending = false }
 }
 
-async function beginRecording(): Promise<void> {
+async function beginRecording(production: boolean): Promise<void> {
   const s = mediaSession(), useLive = participantRecordingReady(s)
   const authoritySk = useLive && s ? recordingDeviceKeys.get(s) : legacyRecordingReady(s) ? callRecordingAuthority() : undefined
   if (!s || !authoritySk) throw new Error(recordingPermissionHint(s))
+  if (production && !canRecordProgramme(s)) throw new Error('This role cannot record the programme.')
   if (activeRecording) return
   if (recordingStops.size) throw new Error('The previous recording is finishing. Try again when it is ready.')
   const replacing = pendingRecording
@@ -12303,7 +12547,9 @@ async function beginRecording(): Promise<void> {
   const availableAudio = !!recordingMimeType()
   const availableVideo = !!recordingMimeType(true) && typeof HTMLCanvasElement.prototype.captureStream === 'function'
   if (!availableAudio && !availableVideo) throw new Error('This browser cannot record call audio or video.')
-  let layout: 'audio' | VideoRecordingLayout = availableAudio ? 'audio' : 'gallery'
+  const scene = mixState(s)?.get('room', 'scene') ?? 0
+  let layout: 'audio' | VideoRecordingLayout = production && availableVideo && (scene !== 2 || shares.length > 0)
+    ? STUDIO_LAYOUTS[scene] ?? 'gallery' : availableAudio ? 'audio' : 'gallery'
   for (const [value, label] of [['audio', 'Audio only'], ['gallery', 'Gallery and audio'], ['speaker', 'Speaker and audio'], ['screen-camera', 'Screen share with camera and audio']] as const) {
     const row = document.createElement('label')
     const input = document.createElement('input')
@@ -12314,7 +12560,7 @@ async function beginRecording(): Promise<void> {
     options.append(row)
   }
   const sharePicker = document.createElement('label')
-  sharePicker.hidden = true
+  sharePicker.hidden = layout !== 'screen-camera'
   sharePicker.textContent = 'Whose screen '
   const shareSelect = document.createElement('select')
   shareSelect.id = 'recordingShareSource'
@@ -12341,7 +12587,10 @@ async function beginRecording(): Promise<void> {
   const excluded = recordingVideoPeople(s).filter(person => person.fallback.startsWith('Update'))
   const capabilities = document.createElement('p')
   capabilities.className = 'note'
-  capabilities.textContent = 'Video is composed locally at 720p, 15 frames per second. Only the selected layout is captured. Pausing removes that interval from the saved file. Video recording pauses when this app is hidden; return and press Resume.'
+  capabilities.textContent = (production
+    ? 'Programme video is composed locally at 720p, targeting 30 frames per second. Audio follows the room mixer. Production files reach the recording limit sooner.'
+    : 'Video is composed locally at 720p, 15 frames per second.') +
+    ' Only the selected layout is captured. Pausing removes that interval from the saved file. Video recording pauses when this app is hidden; return and press Resume.'
     + (excluded.length ? ` Video excluded for older clients: ${excluded.map(person => person.label).join(', ')}. They appear by name and can still contribute call audio.` : '')
   options.append(capabilities)
   const temporary = dockedCall?.session === s ? dockedCall.ui.roomDestruct : roomDestruct
@@ -12356,7 +12605,7 @@ async function beginRecording(): Promise<void> {
     confirmLabel: 'Start recording',
   }) } finally { clearInterval(shareTimer) }
   if (!confirmed) return
-  if (mediaSession() !== s || s.call?.id !== callId || s.epoch !== epoch || s.closed || activeRecording) return
+  if (mediaSession() !== s || s.call?.id !== callId || s.epoch !== epoch || s.closed || activeRecording || (production && !canRecordProgramme(s))) return
   const chosen = layout as 'audio' | VideoRecordingLayout
   const selectedShare = shares.find(share => `${share.participant}:${share.device}` === shareSelect.value)
   if (chosen === 'screen-camera' && !selectedShare) throw new Error('Choose an eligible screen share before recording.')
@@ -12380,19 +12629,24 @@ async function beginRecording(): Promise<void> {
     await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'recording', ...signed }))
     recordingCaptures.set(s.roomId, capture)
   }
-  if (mediaSession() !== s || s.call?.id !== callId || s.epoch !== epoch || s.closed) { await postRecordingOff(s, authoritySk, signed); return }
+  if (mediaSession() !== s || s.call?.id !== callId || s.epoch !== epoch || s.closed || (production && !canRecordProgramme(s))) {
+    await postRecordingOff(s, authoritySk, signed)
+    return
+  }
   if (!useLive) adoptRecording(s, signed, nowSeconds())
   let recorder: CallRecorder
   let video: RecordingVideo | undefined
   try {
     if (chosen !== 'audio') video = new RecordingVideo({
       layout: chosen,
+      production,
       snapshot: () => recordingVideoSnapshot(s, callId, origin, selectedShare),
       onFailure: reason => { void stopRecording(reason) },
     })
     recorder = new CallRecorder({
       maxBytes: Math.floor(MAX_UPLOAD_SOURCE_BYTES * 0.95),
       video: video?.track,
+      production,
       onLimit: (reason) => { void stopRecording(reason) },
     })
   } catch (err) {
@@ -12479,21 +12733,29 @@ function feedRecorder(): void {
   const active = activeRecording
   if (!active || active.session !== mediaSession()) return
   if (active.session.closed || active.session.epoch !== active.epoch || active.session.call?.id !== active.callId ||
-      (active.notice.live && !participantRecordingReady(active.session))) {
+      (active.notice.live && !participantRecordingReady(active.session)) ||
+      (active.recorder.programme && !canRecordProgramme(active.session))) {
     active.recorder.setTracks([])
     void stopRecording('the original call or recording permission changed')
     return
   }
-  const tracks: MediaStreamTrack[] = []
+  const studio = active.recorder.programme ? mixState(active.session) : undefined
+  const tracks = new Map<MediaStreamTrack, ReturnType<typeof studioAudioSettings>>()
   const callId = active.session.call?.id
   const callDevices = new Set(active.session.participants().filter(view => callId && view.call?.id === callId).flatMap(view => view.call!.devices))
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
     const person = active.session.participants().find(view => view.devices.includes(device))
-    if (callDevices.has(device) && (!active.notice.live || person?.recordingProfiles?.[device] === 4) && cachedMonitorHere && !cachedOwnDevices.has(device) && !meetingGated(device) && (!person || volumeLevel(person.participant) > 0)) tracks.push(audio.track)
+    if (!callDevices.has(device) || (active.notice.live && person?.recordingProfiles?.[device] !== 4) || meetingGated(device)) continue
+    const role = tileRole(key)
+    if (studio && person && (role === 'mic' || role === 'screen-audio')) {
+      if (person.participant === mediaMe() && (role === 'mic' ? micTrack?.enabled : screenAudioTrack?.enabled)) continue
+      tracks.set(audio.track, studioAudioSettings(studio, `${person.participant}:${role}`))
+    } else if (!studio && cachedMonitorHere && !cachedOwnDevices.has(device) && (!person || volumeLevel(person.participant) > 0)) tracks.set(audio.track, undefined)
   }
-  if (micTrack?.enabled && meetingLetsMeSend()) tracks.push(micTrack)
-  active.recorder.setTracks(tracks)
+  if (micTrack?.enabled && meetingLetsMeSend()) tracks.set(micTrack, studioAudioSettings(studio, `${mediaMe()}:mic`))
+  if (studio && screenAudioTrack?.enabled && meetingLetsMeSend()) tracks.set(screenAudioTrack, studioAudioSettings(studio, `${mediaMe()}:screen-audio`))
+  active.recorder.setProgrammeTracks(tracks, studioAudioSettings(studio, 'room'))
 }
 
 /** Recording ids whose stale notice this device is already taking down. */
@@ -12653,7 +12915,8 @@ function renderMeeting(): void {
   const on = !!policy?.on
   const me = meParticipant
   const speaker = meetingAllows(policy, me, 'audio')
-  const moderator = session !== undefined && isRoomAuthority()
+  const owner = session !== undefined && isRoomAuthority()
+  const moderator = owner || (on && studioBinding?.session === session && studioStageRole(studioBinding && studioRole(studioBinding)))
 
   const notice = $('meetingNotice')
   notice.hidden = !on
@@ -12696,6 +12959,7 @@ function renderMeeting(): void {
   panel.hidden = !moderator
   if (!moderator) return
   const mode = $('meetingModeToggle') as HTMLButtonElement
+  mode.hidden = !owner
   mode.textContent = on ? 'End meeting mode' : 'Start meeting mode'
   mode.setAttribute('aria-pressed', String(on))
 
@@ -12705,7 +12969,7 @@ function renderMeeting(): void {
   // Raised hands first, oldest first: who has waited longest.
   const order = (p: string): number => handsUp.get(p) ?? Infinity
   for (const view of [...views].sort((a, b) => order(a.participant) - order(b.participant))) {
-    if (view.participant === me) continue
+    if (view.participant === me || (!owner && studioBinding?.state.role(view.participant) === 'owner')) continue
     const row = document.createElement('div')
     row.className = 'hostRow'
     const who = document.createElement('span')
@@ -12727,7 +12991,8 @@ function renderMeeting(): void {
     const label = personLabel(view.participant)
     toggle.addEventListener('click', () => {
       setSpeaker(view.participant, !isSpeaker)
-        .then(() => setStatus(isSpeaker ? `${label} is no longer a speaker.` : `${label} is a speaker now.`))
+        .then(result => setStatus(result === 'requested' ? `Stage change requested for ${label}.`
+          : isSpeaker ? `${label} is no longer a speaker.` : `${label} is a speaker now.`))
         .catch((err) => setStatus(describeError(err)))
     })
     row.append(toggle)
@@ -15678,7 +15943,7 @@ function showVerification(view: ParticipantView, name: string, status: string): 
 }
 
 const LOCAL_SPEAKING_KEY = 'self'
-const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('[data-audio-activity]'))
+const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('[data-audio-activity]'), opener => microphoneSettings.open(opener))
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
 let audioWaveforms: ReadonlyMap<string, readonly number[]> = new Map()
 let audioActivityScope = ''
@@ -15950,7 +16215,7 @@ function previewVolumeLevel(view: ParticipantView, level: number): void {
     for (const [key, audio] of remoteAudios) {
       if (!key.startsWith(`${device}|`)) continue
       const muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
-      remoteVolume.apply(key, audio.el, audio.track, level, muted)
+      applyCallVolume(key, audio, view.participant, level, muted, mixState())
     }
   }
   paintVolumeMute(view.participant, level === 0)

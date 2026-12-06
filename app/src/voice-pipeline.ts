@@ -1,3 +1,4 @@
+import { isNoiseGateThreshold } from '../../src/noise-gate.js'
 import {
   DEFAULT_VOICE_PRESET,
   VOICE_PRESETS,
@@ -30,7 +31,10 @@ export interface MicPipelineOptions {
   /** Start on this preset rather than `DEFAULT_VOICE_PRESET` - a
    *  remembered choice from `call-prefs.ts`. */
   preset?: VoicePreset
+  noiseGate?: number | null
 }
+
+export interface MicInputMeter { db: number; open: boolean }
 
 export interface MicState {
   preset: VoicePreset
@@ -84,6 +88,8 @@ export class MicPipeline {
   #error: string | undefined
   #blocked = false
   #rendered = 0
+  #noiseGate: number | null = null
+  #meter?: (meter: MicInputMeter) => void
   /** Raw audio is available only while the person explicitly selects Off. */
   #fallback: MediaStreamTrack | null = null
   #watchdog: ReturnType<typeof setInterval> | undefined
@@ -95,6 +101,7 @@ export class MicPipeline {
     this.#onStateChange = opts.onStateChange
     this.#onSourceEnded = opts.onSourceEnded
     this.#preset = opts.preset ?? DEFAULT_VOICE_PRESET
+    this.#noiseGate = isNoiseGateThreshold(opts.noiseGate) ? opts.noiseGate : null
   }
 
   /** The microphone actually in use, for `call-prefs.ts` to remember. */
@@ -247,11 +254,15 @@ export class MicPipeline {
     this.#node?.disconnect()
     this.#node?.port.postMessage({ type: 'stop' })
     this.#node?.port.close()
-    const node = new AudioWorkletNode(context, WORKLET_NAME, { processorOptions: { settings: VOICE_PRESETS[this.#preset] } })
+    const node = new AudioWorkletNode(context, WORKLET_NAME, {
+      processorOptions: { settings: VOICE_PRESETS[this.#preset], gate: this.#noiseGate, meter: !!this.#meter },
+    })
     this.#node = node
     this.#rendered = 0
-    node.port.onmessage = (event: MessageEvent<{ type: string; frames: number }>) => {
-      if (!this.#stopped && this.#node === node && event.data.type === 'rendered') this.#rendered = event.data.frames
+    node.port.onmessage = (event: MessageEvent<({ type: 'input-meter' } & MicInputMeter) | { type: 'rendered'; frames: number }>) => {
+      if (this.#stopped || this.#node !== node) return
+      if (event.data.type === 'rendered') this.#rendered = event.data.frames
+      if (event.data.type === 'input-meter' && this.#status === 'ready') this.#meter?.(event.data)
     }
     node.addEventListener('processorerror', () => {
       if (!this.#stopped && this.#node === node) this.#fail('the voice processor failed')
@@ -348,8 +359,19 @@ export class MicPipeline {
     this.#emit()
   }
 
+  setNoiseGate(threshold: number | null): void {
+    this.#noiseGate = isNoiseGateThreshold(threshold) ? threshold : null
+    this.#node?.port.postMessage({ type: 'noise-gate', threshold: this.#noiseGate })
+  }
+
+  watchInput(listener?: (meter: MicInputMeter) => void): void {
+    this.#meter = listener
+    this.#node?.port.postMessage({ type: 'input-meter', enabled: !!listener })
+  }
+
   stop(): void {
     this.#stopped = true
+    this.#meter = undefined
     if (this.#watchdog !== undefined) clearInterval(this.#watchdog)
     this.#watchdog = undefined
     this.#fallback = null
