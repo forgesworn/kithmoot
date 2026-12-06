@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.209",
-  "versionCode": 232,
+  "versionName": "0.6.210",
+  "versionCode": 233,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72668700,
-  "apkSha256": "ed69985277b36a335761e630eaab5e3427f71c234ff19048dda915fead040f18",
+  "apkBytes": 72672796,
+  "apkSha256": "51bb170b1e8bcae6d67a0d2c4604c4af1d8b73a6e6a42564610efa809ab45cb9",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.209-production.apk",
+  "downloadFilename": "kithmoot-0.6.210-production.apk",
   "releaseNotes": [
-    "Calls can ring after you save your first room and leave the app.",
-    "The listener follows your existing notification permissions and room ring settings."
+    "Look up a Nostr address in People.",
+    "Open a result or a pasted npub to see the public profile details they publish."
   ]
 }
