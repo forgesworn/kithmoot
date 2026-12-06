@@ -226,8 +226,14 @@
 .peoplePane {
   position: relative;
   display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+.peoplePane .peoplePaneBody {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .peoplePane .peopleBlank {
   display: grid;
@@ -279,9 +285,13 @@
 }
 
 .peoplePane #peopleActionNote {
-  min-height: 1.35em;
+  flex: none;
   margin: 0;
-  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+.peoplePane #peopleActionNote:not(:empty) {
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
 }
 
 .peoplePane .contactSection {
