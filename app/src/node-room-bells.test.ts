@@ -3,7 +3,8 @@ import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
 import { readNodeRoom, signNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import { NODE_BELL_HOLDER_LOCK, NODE_BELL_WATCH_CAP, NODE_ROOM_OPEN_LOCK, NodeBellTabs, NodeBellWatch, pickNodeBellRooms } from './node-room-bells.js'
+import { NODE_BELL_HOLDER_LOCK, NODE_BELL_WATCH_CAP, NODE_ROOM_OPEN_LOCK, NodeBellTabs, NodeBellWatch, pickNodeBellRooms, rememberNodeBellPolicy, secondNodeBellUntil } from './node-room-bells.js'
+import { memoryDeviceStore } from './device-store.js'
 import { nodeRoomTransport } from '../../src/kithmoot-node.js'
 import { localIdentity } from '../../src/identity.js'
 import { NostrRelayPool } from '../../src/relay-pool.js'
@@ -30,9 +31,9 @@ class RecordingTransport extends SimTransport {
   }
 }
 
-function room() {
+function room(serviceKey = getPublicKey(generateSecretKey())) {
   const secret = generateSecretKey(), { roomId, roomKey } = deriveRoom(secret), authoritySk = generateSecretKey(), deviceSk = generateSecretKey()
-  const node = readNodeRoom(signNodeRoom({ authoritySk, room: roomId, serviceKey: getPublicKey(generateSecretKey()), origin: 'https://node.example', now: NOW }), NOW)!
+  const node = readNodeRoom(signNodeRoom({ authoritySk, room: roomId, serviceKey, origin: 'https://node.example', now: NOW }), NOW)!
   return { secret, roomId, roomKey, authoritySk, deviceSk, device: getPublicKey(deviceSk), node }
 }
 
@@ -125,6 +126,31 @@ describe('which node rooms get a bell watch', () => {
     expect(asked).toEqual([0, 1, 2, 3, 4, 6, 7, 8, 9])
     expect(pickNodeBellRooms(rooms, () => false, i => `node-${i}`)).toEqual([])
   })
+
+  it('fills the first slot on each node before using spare slots for second rooms', () => {
+    const rooms = ['a1', 'a-muted', 'a-unrecognised', 'a2', 'a3', 'b1', 'b2', 'c1', 'c2']
+    const nodeOf = (room: string) => room[0]
+    const allowsSecond = (room: string) => nodeOf(room) !== 'b' && room !== 'a-unrecognised'
+    const eligible = (room: string) => room !== 'a-muted'
+    expect(pickNodeBellRooms(rooms, eligible, nodeOf, { allowsSecond })).toEqual(['a1', 'b1', 'c1', 'a2', 'c2'])
+    expect(pickNodeBellRooms(rooms, eligible, nodeOf, { cap: 4, allowsSecond })).toEqual(['a1', 'b1', 'c1', 'a2'])
+    expect(pickNodeBellRooms(rooms, eligible, nodeOf, { allowsSecond: room => room !== 'a1' })).not.toContain('a2')
+  })
+})
+
+it('expires the second-watch policy and isolates it by account and pinned node', () => {
+  const store = memoryDeviceStore(), participant = 'a'.repeat(64)
+  const node = { origin: 'https://node.example', serviceKey: 'b'.repeat(64) }
+  expect(secondNodeBellUntil(store, participant, node, NOW)).toBeUndefined()
+  expect(rememberNodeBellPolicy(store, participant, node, true, NOW)).toBe(true)
+  expect(rememberNodeBellPolicy(store, participant, node, true, NOW + 1)).toBe(false)
+  expect(secondNodeBellUntil(store, participant, node, NOW)).toBe(NOW + 86400)
+  expect(secondNodeBellUntil(store, participant, node, NOW + 86400)).toBeUndefined()
+  expect(secondNodeBellUntil(store, participant, { ...node, origin: 'https://other.example' }, NOW)).toBeUndefined()
+  expect(secondNodeBellUntil(store, participant, { ...node, serviceKey: 'c'.repeat(64) }, NOW)).toBeUndefined()
+  expect(secondNodeBellUntil(store, 'd'.repeat(64), node, NOW)).toBeUndefined()
+  expect(rememberNodeBellPolicy(store, participant, node, false, NOW)).toBe(true)
+  expect(secondNodeBellUntil(store, participant, node, NOW)).toBeUndefined()
 })
 
 /**
@@ -255,6 +281,35 @@ describe('one tab holds the bells', () => {
 })
 
 describe('a node room\'s bells go to its own node only', () => {
+  it('receives both selected rooms\' bells over separate authenticated sockets on one opted-in node', async () => {
+    const a = room(), b = room(a.node.serviceKey), relay = await nodeRelay()
+    const store = memoryDeviceStore(), participant = getPublicKey(generateSecretKey())
+    rememberNodeBellPolicy(store, participant, a.node, true, NOW)
+    const picked = pickNodeBellRooms([a, b], () => true, r => r.node.relay, {
+      allowsSecond: r => secondNodeBellUntil(store, participant, r.node, NOW) !== undefined,
+    })
+    const heard = new Map<string, string[]>()
+    const watches = picked.map(r => new NodeBellWatch({
+      node: r.node, roomKey: r.roomKey, deviceSk: r.deviceSk, allowed: () => true, now: () => NOW,
+      onBell: bell => heard.set(r.roomId, [...heard.get(r.roomId) ?? [], bell.device]),
+      websocketImplementation: relay.Socket,
+    }))
+    try {
+      await until(() => relay.reqs.length === 2)
+      expect(relay.connections()).toBe(2)
+      expect(relay.auths.map(event => event.pubkey).sort()).toEqual([a.device, b.device].sort())
+      const callers = [generateSecretKey(), generateSecretKey()]
+      for (const [i, r] of [a, b].entries()) {
+        relay.relay.publish(encodeCallBellEvent({ roomId: r.roomId, key: r.roomKey, deviceSk: callers[i]!, state: 'start', call, createdAt: NOW }))
+      }
+      await until(() => heard.size === 2)
+      expect(heard.get(a.roomId)).toEqual([getPublicKey(callers[0]!)])
+      expect(heard.get(b.roomId)).toEqual([getPublicKey(callers[1]!)])
+      expect(relay.urls).toEqual([a.node.relay, a.node.relay])
+      expect(relay.published).toEqual([])
+    } finally { for (const watch of watches) watch.close() }
+  })
+
   it('refuses a public relay transport before a single REQ: no bell tag reaches it', () => {
     const r = room()
     const publicRelay = new RecordingTransport(new SimRelay())

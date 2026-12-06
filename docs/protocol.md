@@ -746,18 +746,20 @@ its own node and nowhere else (`app/src/node-room-bells.ts`): while the app
 is open, a saved node room that may ring keeps one connection to its node,
 signed in with the device's key for the room, and asks there for what the
 list asks of a public room's relays: the room's presence, its bells and its
-authority's rekeys. It reads no chat and publishes nothing. A node has few
-sockets, one per device per room, so the web and desktop keep one such
-connection per node, for the most recently opened room on it that may ring,
-and for no more than eight nodes; a node's other rooms ring on Android but
-not here. Only one tab or window of the browser holds them, elected with a
-Web Lock, and it leaves alone a node room another tab has open. The node
+authority's rekeys. It reads no chat and publishes nothing. Web and desktop
+allow eight connections across all nodes. Each node gets its most recently
+opened eligible room first. With slots to spare, a node that enables
+`secondBellWatch` can get its next eligible room. The device learns that
+setting in its usual authenticated room-access response. It keeps the
+hint for the same account and pinned node for up to 24 hours. Background
+bells continue to use each room's existing WebSocket grant.
+Only one browser tab or window holds the watches where Web Locks are
+available. It leaves alone a node room another tab has open. The node
 learns the device's key for the room, its IP address and that the app is
-open, for as long as it is open. On Android a device with several saved
-rooms on one node connects for each at once, from one address, so the node
-can link those rooms' device keys to one device; the web and desktop connect
-for one room per node, so there the same linking needs connections seen over
-time. Android's background listener asks on the
+open, for as long as it is open. Where it sees two simultaneous watches,
+it can use the IP address and timing to associate the two room device keys.
+On Android a device with several saved rooms on one node can connect for
+each at once. Android's background listener asks on the
 connections it holds for the room. Either way a relay serving the subscription can link that
 day's bell tag to the room's roster tag and to the listening connection, and
 so see when calls start, are answered and end in that room. The tags are not

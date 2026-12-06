@@ -125,6 +125,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
   /** The node said its calls are full or no longer full, or the call relay
    *  turned one of this device's connections away for capacity. */
   callsChanged?: () => void
+  bellPolicy?: (secondBellWatch: boolean) => void
 }) {
   if (state.phase !== 'active' || !state.grant) throw Error('Finish creating this room before entering.')
   const device = localIdentity(state.deviceSk), controller = new AbortController()
@@ -170,6 +171,9 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
   }
   const refresh = async () => {
     const next = notify(await access!.refresh())
+    if (next.state === 'active' && live()) {
+      try { options.bellPolicy?.(next.secondBellWatch === true) } catch { /* A bell hint must not interrupt room access. */ }
+    }
     if (next.state === 'active' && connectionLost) { connectionLost = false; options.available?.() }
     const full = next.state === 'active' ? next.callsFull : undefined
     if (full !== callsFull) { callsFull = full; callsChanged() }

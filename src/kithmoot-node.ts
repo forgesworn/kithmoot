@@ -36,7 +36,7 @@ export interface NodePairingLink { origin: string; code: string; expiresAt: numb
 export type NodeDeviceAccess =
   /** `callsFull` is the node's word on whether another call can start; absent
    *  when it does not say, as an older node does not. */
-  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean }
+  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean; secondBellWatch?: true }
   | { state: 'removed'; grant: ParsedGrant }
   | { state: 'reset'; reset: ParsedReset }
   | { state: 'closed'; closure: Event }
@@ -190,7 +190,8 @@ export async function queryNodeAccess(record: NodeRoomRecord, grantId: string | 
   if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now) || !offer || offer.v !== 1 || offer.endpoint !== node.origin
     || typeof offer.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(offer.token) || !Number.isSafeInteger(offer.expiresAt)
     || offer.expiresAt! <= now || offer.expiresAt! > now + 30 * 86400 + 30) return invalid()
-  return { state: 'active', grant, offer: { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! }, ...memberCallsFull(value.callCapacity) }
+  return { state: 'active', grant, offer: { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! },
+    ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}) }
 }
 /** Four TURN URLs are accepted only for the keeper-signed node record.
  * Existing Spry issuers retain their independent URL rules. */

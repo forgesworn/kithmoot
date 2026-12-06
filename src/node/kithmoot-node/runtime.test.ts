@@ -35,9 +35,11 @@ async function fixturePorts(): Promise<number[]> {
 }
 it('requires explicit hosted deployment and resource choices, refusing unsafe or colliding settings', () => {
   expect(validateConfiguration(configuration()).maxRooms).toBe(8)
+  expect(validateConfiguration(configuration()).secondBellWatch).toBeUndefined()
+  expect(validateConfiguration({ ...configuration(), secondBellWatch: true }).secondBellWatch).toBe(true)
   for (const patch of [{ hosting: 'home' }, { relayIp: '192.168.1.1' }, { relayIp: '100.64.0.1' }, { relayIp: '192.0.2.1' },
     { relayIp: '203.0.113.2' }, { publicIp: '127.0.0.1' }, { aggregateBytesPerSecond: 0 }, { maxBytes: 1 }, { minFreeBytes: 0 },
-    { maxRooms: 65 }, { deskPort: 3744 }, { deskPort: 5349 }, { origins: ['https://app.example/path'] }, { turnSecret: 'not a configuration field' }]) {
+    { maxRooms: 65 }, { secondBellWatch: 'true' }, { deskPort: 3744 }, { deskPort: 5349 }, { origins: ['https://app.example/path'] }, { turnSecret: 'not a configuration field' }]) {
     expect(() => validateConfiguration({ ...configuration(), ...patch })).toThrow()
   }
 })
