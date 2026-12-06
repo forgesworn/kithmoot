@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-06-second-node-room-bell",
+  "id": "2026-12-06-call-duplicate-mic",
   "date": "6 December 2026",
-  "title": "Bells for a second room on your node",
+  "title": "One copy of your voice when a call reconnects",
   "changes": [
-    "If your node operator enables it, KithMoot can listen for bells from a second saved room on that node while the app is open.",
-    "KithMoot gives each node one watched room first. Nodes without the setting keep one watched room each."
+    "Web and desktop keep one copy of a microphone playing when a call reconnects."
   ],
-  "desktopVersion": "0.1.211"
+  "desktopVersion": "0.1.212"
 }

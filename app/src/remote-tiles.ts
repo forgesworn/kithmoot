@@ -175,6 +175,12 @@ export function bindRoles({ kind, adverts, receivers, bound, prefer }: BindInput
     eligible.forEach((track, trackAt) => {
       const fixed = receivers.find((facts) => facts.track === track)?.role
       if (fixed !== undefined && fixed !== role) return
+      if (fixed === undefined && role === 'screen-audio') {
+        // A connection handover can leave two receivers carrying the same
+        // microphone. Guessing screen sound would play both copies at once.
+        if (advertFor.get('mic')?.trackId === track.id) return
+        if (!advertFor.has(role) && bound?.get(role) !== track) return
+      }
       let score = 0
       if (fixed === role) score += 32
       if (advertFor.get(role)?.trackId === track.id) score += 8
