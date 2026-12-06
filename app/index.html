@@ -1397,6 +1397,11 @@
           <output id="micGateValue" for="micGateThreshold"></output>
         </div>
         <input id="micGateThreshold" type="range" step="1" aria-describedby="micGateHelp">
+        <div class="studioActions">
+          <button id="micGateCalibrate" type="button" aria-describedby="micGateCalibration">Calibrate automatically</button>
+          <button id="micGateReset" type="button">Reset to default</button>
+        </div>
+        <p id="micGateCalibration" class="note" role="status"></p>
       </div>
       <p id="micGateMessage" class="note" role="status"></p>
       <audio id="micGateAudio" controls hidden aria-label="Your soundcheck"></audio>

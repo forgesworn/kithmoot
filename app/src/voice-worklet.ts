@@ -100,7 +100,7 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
         this.#gated = new Float32Array(frameCount)
       }
       this.#gate.envelope(peak, this.#gains)
-      if (this.#meter) {
+      if (this.#meter && input?.length) {
         this.#peak = Math.max(peak, this.#peak)
         if (this.#frames >= this.#nextMeter) {
           this.port.postMessage({ type: 'input-meter', db: Math.max(-90, 20 * Math.log10(this.#peak)), open: this.#gate.open })
