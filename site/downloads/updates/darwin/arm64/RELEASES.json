@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.215",
+  "currentRelease": "0.1.216",
   "releases": [
     {
-      "version": "0.1.215",
+      "version": "0.1.216",
       "updateTo": {
-        "version": "0.1.215",
-        "name": "0.1.215",
-        "pub_date": "2026-12-06T13:58:49Z",
-        "notes": "Open your own call tile to set a personal microphone noise gate and play back a private soundcheck. Open Room mixer to set individual channel levels and the show master, shape the EQ and mute channels. In moderated calls, assign production roles and preview or record the programme.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.215/KithMoot-0.1.215-mac-arm64.zip",
-        "sha256": "f92bcc632228cd2752792c97f1361ab8f3af93ea345d774b8e13f928f82420eb",
-        "size": 200541866
+        "version": "0.1.216",
+        "name": "0.1.216",
+        "pub_date": "2026-12-06T15:30:41Z",
+        "notes": "People now shows why a private chat invitation could not be sent in the conversation pane, including when an inbox relay is missing.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.216/KithMoot-0.1.216-mac-arm64.zip",
+        "sha256": "8d7208eec975bc5ac879048d9e09cf065308900cfd84881ff76847d582d81fc7",
+        "size": 200542105
       }
     }
   ]
