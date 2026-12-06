@@ -537,7 +537,7 @@ test('a failed bundled segmenter uses a full blur and says so outside the folded
 
 test('voice masking states what it is, and offers the four presets', async ({ page }) => {
   await goIn(page)
-  await page.getByRole('button', { name: 'Microphone' }).click()
+  await page.getByRole('button', { name: 'Microphone', exact: true }).click()
   await openCallEffects(page, 'Voice')
   await expect(page.locator('#voiceEffects')).toBeVisible()
 
