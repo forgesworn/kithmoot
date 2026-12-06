@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.218",
+  "currentRelease": "0.1.219",
   "releases": [
     {
-      "version": "0.1.218",
+      "version": "0.1.219",
       "updateTo": {
-        "version": "0.1.218",
-        "name": "0.1.218",
-        "pub_date": "2026-12-06T17:31:33Z",
-        "notes": "Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join. Record and play back a private soundcheck to hear how your microphone will sound.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.218/KithMoot-0.1.218-mac-arm64.zip",
-        "sha256": "f93fa1cad1a06394907c2e709f18da3046d7e5d8d5d9401a9d24d1f7c1ccde77",
-        "size": 200543430
+        "version": "0.1.219",
+        "name": "0.1.219",
+        "pub_date": "2026-12-06T17:49:50Z",
+        "notes": "The call’s More menu scrolls on short landscape screens so you can reach My microphone and the other actions. Keyboard navigation scrolls the focused action into view. Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join. Record and play back a private soundcheck to hear how your microphone will sound.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.219/KithMoot-0.1.219-mac-arm64.zip",
+        "sha256": "b914c525bba07b8f6c8dca6433212d0f356cfff6a4a6ae77c24c2d99e2408949",
+        "size": 200544831
       }
     }
   ]
