@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.214",
+  "currentRelease": "0.1.215",
   "releases": [
     {
-      "version": "0.1.214",
+      "version": "0.1.215",
       "updateTo": {
-        "version": "0.1.214",
-        "name": "0.1.214",
-        "pub_date": "2026-12-06T13:12:25Z",
-        "notes": "Look up a Nostr address in People. Open a result or a pasted npub to see the public profile details they publish.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.214/KithMoot-0.1.214-mac-arm64.zip",
-        "sha256": "e538f1870941e29b86956ce4bb2b7e6be79d08cf442ccce90499149254ce75d8",
-        "size": 200531098
+        "version": "0.1.215",
+        "name": "0.1.215",
+        "pub_date": "2026-12-06T13:58:49Z",
+        "notes": "Open your own call tile to set a personal microphone noise gate and play back a private soundcheck. Open Room mixer to set individual channel levels and the show master, shape the EQ and mute channels. In moderated calls, assign production roles and preview or record the programme.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.215/KithMoot-0.1.215-mac-arm64.zip",
+        "sha256": "f92bcc632228cd2752792c97f1361ab8f3af93ea345d774b8e13f928f82420eb",
+        "size": 200541866
       }
     }
   ]
