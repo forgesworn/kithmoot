@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { SYNTHETIC_MIC, chooseCallLayout, createRoom, inbound, joinWithMedia, nameCreator, newDeviceContext, offerPairing, open, openCall, openCallMore, openNewRoomForm, join } from './browser.js'
-import { testRelays, withRelays } from './relays.js'
+import { testRelays, testRelaysFor, withRelays } from './relays.js'
 
 /**
  * The call first, on a wide screen.
@@ -534,5 +534,48 @@ test('a narrow call column with two of your devices: one row of buttons, nothing
     }
   } finally {
     for (const context of contexts) await context.close()
+  }
+})
+
+test('More call controls can be scrolled and used in phone landscape', async ({ browser, baseURL }) => {
+  const viewport = { width: 844, height: 390 }
+  const context = await newDeviceContext(browser, baseURL!, { viewport, hasTouch: true, isMobile: true })
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!, testRelaysFor(baseURL!), 'Ada')
+    await openCall(page)
+
+    const opener = page.getByRole('button', { name: 'More call controls' })
+    const menu = page.getByRole('menu', { name: 'More call controls' })
+    const microphone = menu.getByRole('menuitem', { name: 'My microphone…' })
+    const settings = page.getByRole('dialog', { name: 'My microphone' })
+
+    await opener.tap()
+    await microphone.tap({ timeout: 5_000 })
+    await expect(settings).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
+
+    await opener.tap()
+    await expect(menu.getByRole('menuitem', { name: 'Effects…' })).toBeFocused()
+    await page.keyboard.press('End')
+    const details = menu.getByRole('menuitem', { name: 'Connection details…' })
+    await expect(details).toBeFocused()
+    await expect(details).toBeInViewport({ ratio: 1 })
+
+    await page.keyboard.press('Home')
+    await menu.getByRole('menuitem', { name: 'Layout' }).tap()
+    const layout = menu.getByRole('menu', { name: 'Layout' })
+    await expect(layout).toBeInViewport({ ratio: 1 })
+    await layout.getByRole('menuitem', { name: /Back/ }).tap()
+    await expect(menu.getByRole('menuitem', { name: 'Layout' })).toBeInViewport({ ratio: 1 })
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(menu).toBeHidden()
+    await expect(opener).toBeFocused()
+    await opener.tap()
+    await expect(microphone).toBeInViewport({ ratio: 1 })
+  } finally {
+    await context.close()
   }
 })

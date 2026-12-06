@@ -190,6 +190,10 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
 
   const sheetQuery = options.sheet ? window.matchMedia(options.sheet) : undefined
   const asSheet = (): boolean => Boolean(sheetQuery?.matches)
+  // Let keyboard focus bring a clipped item into view inside a sheet.
+  const focusItem = (item: HTMLElement | undefined): void => {
+    item?.focus({ preventScroll: !menu.classList.contains('menuSheetOn') })
+  }
   // The items a narrow screen's submenu has hidden to take their place.
   let covered: HTMLElement[] = []
 
@@ -219,7 +223,7 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
       sub.classList.toggle('menuSubLeft', room < sub.getBoundingClientRect().width + 8)
       sub.style.top = `${parent.offsetTop - 6}px`
     }
-    if (focus) visibleItems(sub)[0]?.focus({ preventScroll: true })
+    if (focus) focusItem(visibleItems(sub)[0])
   }
   const closeSubmenus = (focusParent?: HTMLElement): void => {
     for (const child of covered) child.hidden = false
@@ -229,7 +233,7 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
       sub.hidden = true
       sub.previousElementSibling?.setAttribute('aria-expanded', 'false')
     }
-    focusParent?.focus({ preventScroll: true })
+    focusItem(focusParent)
   }
 
   // An item chosen closes the menu BEFORE its own handler runs, so a dialog
@@ -249,8 +253,6 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
   let focusFirst = true
   let typed = ''
   let typedAt = 0
-
-  const focusItem = (item: HTMLElement | undefined): void => { item?.focus({ preventScroll: true }) }
 
   // A click or touch anywhere outside closes it; focus is left where the
   // person put it. A sheet's backdrop belongs to the menu element itself, so
