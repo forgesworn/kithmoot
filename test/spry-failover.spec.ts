@@ -58,25 +58,32 @@ async function selectedMedia(page: Page, login: CallRelayLogin) {
   }, login)
 }
 
-async function waitForMedia(page: Page, login: CallRelayLogin, since: number, audio: boolean) {
+async function waitForMedia(page: Page, login: CallRelayLogin, since: number, audio: boolean, stage: string) {
   let baseline: Awaited<ReturnType<typeof selectedMedia>>
   let allocation = ''
   let videoMs: number | undefined
   let audioMs: number | undefined
   await expect.poll(async () => {
     const sample = await selectedMedia(page, login)
-    if (!sample) return false
+    if (!sample) return { selectedRelay: false, freshVideo: false, freshAudio: false }
     if (!baseline || sample.epoch !== baseline.epoch || sample.allocation !== baseline.allocation) {
       baseline = sample
       allocation = sample.allocation
       videoMs = undefined
       audioMs = undefined
-      return false
     }
     if (videoMs === undefined && sample.frames > baseline.frames + 2) videoMs = Math.ceil(performance.now() - since)
     if (audio && audioMs === undefined && sample.audioEnergy > baseline.audioEnergy) audioMs = Math.ceil(performance.now() - since)
-    return videoMs !== undefined && (!audio || audioMs !== undefined)
-  }, { timeout: 50_000, intervals: [100, 200, 300], message: 'selected approved TLS allocation with fresh decoded media' }).toBe(true)
+    return {
+      selectedRelay: true,
+      freshVideo: videoMs !== undefined,
+      freshAudio: audioMs !== undefined,
+    }
+  }, { timeout: 50_000, intervals: [100, 200, 300], message: stage }).toMatchObject({
+    selectedRelay: true,
+    freshVideo: true,
+    ...(audio ? { freshAudio: true } : {}),
+  })
   return { allocation, videoMs, audioMs }
 }
 
@@ -146,13 +153,16 @@ for (const fault of ['stop', 'blackhole'] as const) {
       }
       const [ada, rowan] = await Promise.all(contexts.map(context => context.newPage()))
       const pages = [ada, rowan]
+      const names = ['Ada', 'Rowan']
       await Promise.all(pages.map(page => page.goto(baseURL!)))
       await Promise.all(pages.map((page, index) => saveApprovedRelays(page, profiles[index])))
       expect((await fixture<FixtureStats>('/stats')).connections).toEqual([0, 0])
       const link = await createRoom(ada, baseURL!)
       await joinWithMedia(ada, link, 'Ada')
       await joinWithMedia(rowan, link, 'Rowan')
-      const primary = await Promise.all(pages.map((page, index) => waitForMedia(page, profiles[index], performance.now(), true)))
+      const primary = await Promise.all(pages.map((page, index) =>
+        waitForMedia(page, profiles[index], performance.now(), true,
+          `${names[index]} receives media on the primary relay`)))
       const pageStarts = await Promise.all(pages.map(page => page.evaluate(() => performance.timeOrigin)))
       const roomLinks = await Promise.all(pages.map(page => page.locator('#shareUrl').inputValue()))
       for (const roomLink of roomLinks) {
@@ -172,7 +182,9 @@ for (const fault of ['stop', 'blackhole'] as const) {
 
       const failedAt = performance.now()
       await fixture('/' + fault, 'POST')
-      const recovered = Promise.all(pages.map((page, index) => waitForMedia(page, profiles[index].standby, failedAt, !muted || index === 0)))
+      const recovered = Promise.all(pages.map((page, index) =>
+        waitForMedia(page, profiles[index].standby, failedAt, !muted || index === 0,
+          `${names[index]} receives media on the standby relay after ${fault}`)))
       const chatDuringOutage = chat(ada, rowan, 'Chat continues during a Spry outage')
       const [standby] = await Promise.all([recovered, chatDuringOutage])
       for (const [index, result] of standby.entries()) expect(result.allocation).not.toBe(primary[index].allocation)
@@ -188,13 +200,13 @@ for (const fault of ['stop', 'blackhole'] as const) {
             .every(pc => pc.getSenders().every(({ track }) => track?.kind !== 'audio' || !track.enabled)),
         )).toBe(true)
         const silence = await selectedMedia(rowan, profiles[1].standby)
-        await waitForMedia(rowan, profiles[1].standby, failedAt, false)
+        await waitForMedia(rowan, profiles[1].standby, failedAt, false, 'Rowan receives video while Ada stays muted')
         const after = await selectedMedia(rowan, profiles[1].standby)
         expect(after!.audioEnergy).toBe(silence!.audioEnergy)
         const unmutedAt = performance.now()
         await ada.locator('#toggleMic').click()
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
-        unmuteAudioMs = (await waitForMedia(rowan, profiles[1].standby, unmutedAt, true)).audioMs
+        unmuteAudioMs = (await waitForMedia(rowan, profiles[1].standby, unmutedAt, true, 'Rowan receives audio and video after Ada unmutes')).audioMs
       }
       await chat(rowan, ada, 'Same room after automatic recovery')
       for (const [index, page] of pages.entries()) {
