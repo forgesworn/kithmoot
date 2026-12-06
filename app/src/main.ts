@@ -5037,8 +5037,8 @@ async function inviteToNodeChat(peer: string, name?: string, note?: () => Promis
     const lists = await lookUpOrdinaryInboxLists([account.pubkey, peer], current, ordinaryInboxDirectory())
     const destinations = (author: string) => ordinaryInboxRelays(lists, author, nowSeconds()).filter(publicPeopleRelay)
     const theirs = destinations(peer), own = destinations(account.pubkey)
-    if (!theirs.length) return 'This person needs to publish a public Nostr inbox relay before you can send an invitation.'
-    if (!own.length) return 'Publish your public Nostr inbox relays before sending an invitation.'
+    if (!theirs.length) return 'Invitation not sent. KithMoot could not find a public Nostr inbox relay for this person. Ask them to publish their inbox relays, then try again.'
+    if (!own.length) return 'Invitation not sent. Publish your public Nostr inbox relays, then try again.'
     if (!current() || JSON.stringify(loadPairedNode(deviceStore, account.pubkey)) !== JSON.stringify(pair)) return 'Your account, contact or node pairing changed.'
     const held = preferredDm(listNodeRooms(deviceStore, account.pubkey).filter(state => state.authoritySk && !state.node.endsAt && !bookmarks?.forgotten(state.node.room)
       && state.node.origin === pair.origin && state.node.serviceKey === pair.serviceKey && dmPeer(state.node.existing?.policy, account.pubkey) === peer)

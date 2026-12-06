@@ -323,6 +323,51 @@ test('People offers a private node chat through the public inbox, then asks befo
   } finally { pool.close(); await Promise.all([ownerContext.close(), guestContext.close()]) }
 })
 
+test('People shows a failed invitation to a new key beside its thread', async ({ browser, baseURL }, info) => {
+  const creator = generateSecretKey(), newKey = generateSecretKey()
+  const sender = getPublicKey(creator), recipient = getPublicKey(newKey)
+  const oldPeer = getPublicKey(generateSecretKey()), secret = generateRoomSecret()
+  const { roomId } = deriveRoom(secret)
+  const link = encodeRoomLink(baseURL!, { secret, relays: [TEST_RELAY_WS], iceUrls: [], policy: dmPolicy(sender, oldPeer) })
+  const name = 'Ellis Moore', node = 'https://node.example', serviceKey = getPublicKey(generateSecretKey())
+  const context = await accountDevice(browser, baseURL!, creator), pool = new NostrRelayPool([TEST_RELAY_WS])
+  try {
+    await context.addInitScript(({ sender, roomId, link, name, node, serviceKey }) => {
+      localStorage.setItem('kithmoot.profiles.enabled', 'true')
+      localStorage.setItem(`kithmoot.account.${sender}.kithmoot.room.${roomId}`,
+        JSON.stringify({ roomId, link, chatLabel: name, openedAt: Math.floor(Date.now() / 1000), readAt: 0 }))
+      localStorage.setItem('kithmoot.node-pair.v1.' + sender, JSON.stringify({ v: 1, owner: sender, origin: node, serviceKey }))
+    }, { sender, roomId, link, name, node, serviceKey })
+    await inboxList(pool, creator, baseURL!)
+    await pool.publish(finalizeEvent({ kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+      content: JSON.stringify({ name }) }, newKey))
+    const page = await context.newPage(), sent = writes(page), nodeRequests: string[] = []
+    if (info.project.name === 'chromium') await page.setViewportSize({ width: 390, height: 844 })
+    if (info.project.name === 'chromium-desktop') await page.setViewportSize({ width: 1100, height: 840 })
+    await page.route(`${node}/**`, route => { nodeRequests.push(route.request().method()); return route.abort() })
+    await signInAccount(page, baseURL!)
+    await openNpubThread(page, npubEncode(recipient), recipient)
+    await expect(page.locator('#peoplePaneTitle')).toHaveText(name)
+    await page.locator('#peopleInvite').click()
+    const choice = page.getByRole('menuitem', { name: /^A private chat/ })
+    await expect(choice).toContainText(`Starts a KithMoot chat with ${name}`)
+    await choice.click()
+    await page.getByRole('button', { name: 'Send invitation', exact: true }).click()
+
+    const notice = page.locator('#peoplePane').getByRole('status').filter({ hasText: /public Nostr inbox relay/ })
+    await expect(notice).toBeVisible({ timeout: 15_000 })
+    await expect(notice).toContainText('Invitation not sent.')
+    expect(sent).toEqual([])
+    expect(nodeRequests).toEqual([])
+    const back = page.getByRole('button', { name: 'Back to people', exact: true })
+    if (await back.isVisible()) await back.click()
+    await page.locator('#railChats').click({ timeout: 5_000 })
+    const list = page.locator('#roomList')
+    await expect(list.getByRole('button', { name: `Open ${name}`, exact: true })).toHaveCount(1)
+    await expect(list.locator(`[data-room="${roomId}"]`)).toContainText(name)
+  } finally { pool.close(); await context.close() }
+})
+
 test('People authenticates only with the published Nostr inbox relay that asks', async ({ browser, baseURL }) => {
   const account = generateSecretKey(), peer = generateSecretKey(), self = getPublicKey(account)
   const context = await accountDevice(browser, baseURL!, account), pool = new NostrRelayPool([TEST_RELAY_WS])

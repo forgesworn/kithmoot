@@ -1,11 +1,12 @@
 {
-  "id": "2026-12-06-call-studio",
+  "id": "2026-12-06-people-invitation-feedback",
   "date": "6 December 2026",
-  "title": "Set up your call sound and mix a show",
+  "title": "Private chat invitations and Call Studio",
   "changes": [
+    "People now shows why a private chat invitation could not be sent in the conversation pane, including when an inbox relay is missing.",
     "Open your own call tile to set a personal microphone noise gate and play back a private soundcheck.",
     "Open Room mixer to set individual channel levels and the show master, shape the EQ and mute channels.",
     "In moderated calls, assign production roles and preview or record the programme."
   ],
-  "desktopVersion": "0.1.215"
+  "desktopVersion": "0.1.216"
 }

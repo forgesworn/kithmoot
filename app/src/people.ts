@@ -123,6 +123,8 @@ const SEARCH_MIN_GAP = 1_500
 export class PeopleView {
   readonly #list: HTMLElement
   readonly #pane: HTMLElement
+  readonly #paneBody = document.createElement('div')
+  readonly #actionNote = document.createElement('p')
   readonly #model: () => PeopleModel
   readonly #actions: PeopleActions
   readonly #query: HTMLInputElement
@@ -160,6 +162,11 @@ export class PeopleView {
     this.#thread = new PeopleThreadView(actions.thread)
     list.classList.add('peopleList')
     pane.classList.add('peoplePane')
+    this.#paneBody.className = 'peoplePaneBody'
+    this.#actionNote.id = 'peopleActionNote'
+    this.#actionNote.className = 'note'
+    this.#actionNote.setAttribute('role', 'status')
+    pane.replaceChildren(this.#actionNote, this.#paneBody)
     pane.addEventListener('thread:back', () => this.#back())
 
     const head = document.createElement('div')
@@ -395,11 +402,11 @@ export class PeopleView {
     for (const button of buttons) button.tabIndex = button === stop ? 0 : -1
 
     this.#empty.hidden = !!query || local.length > 0 || model.followStatus === 'loading'
-    this.#status.textContent = this.#note || this.#searchNote
-      || (query && !people.length && !askable ? 'No matching contacts or conversations.' : model.contactsNote ?? '')
-    this.#status.hidden = !this.#status.textContent
     if (this.#selected && !people.some(person => person.pubkey === this.#selected)
       && !localKeys.has(this.#selected)) { this.#selected = undefined; this.#info = false }
+    this.#status.textContent = (!this.#selected && this.#note) || this.#searchNote
+      || (query && !people.length && !askable ? 'No matching contacts or conversations.' : model.contactsNote ?? '')
+    this.#status.hidden = !this.#status.textContent
     this.#paintPane()
   }
 
@@ -595,13 +602,15 @@ export class PeopleView {
 
   #paintPane(): void {
     const person = this.#find(this.#selected)
+    const note = person ? this.#note : ''
+    if (this.#actionNote.textContent !== note) this.#actionNote.textContent = note
     const shared = person ? this.#actions.sharedRooms(person.pubkey) : []
     const sent = person ? this.#actions.sentInvitations(person.pubkey) : []
     const check = person ? this.#actions.check(person) : undefined
     // Only what is drawn goes in: a day word changes at midnight, not every tick.
     const today = Date.now()
     const key = person ? JSON.stringify([person.pubkey, person.name, person.picture, person.address, person.about, person.request, person.checked, person.tier, this.#info,
-      this.#actions.blockedReason(person.pubkey), this.#busy, this.#note, this.#actions.privateChat(person.pubkey)?.label,
+      this.#actions.blockedReason(person.pubkey), this.#busy, this.#actions.privateChat(person.pubkey)?.label,
       check, shared.map(room => [room.roomId, room.label]), sent.map(invite => [invite.roomId, invite.label, invite.joined, invite.at === undefined ? '' : dayWords(invite.at, today)])]) : 'none'
     if (!person) {
       this.#painted = key
@@ -611,7 +620,7 @@ export class PeopleView {
       const line = document.createElement('p')
       line.textContent = 'Pick someone to message or call.'
       blank.append(line)
-      this.#pane.replaceChildren(blank)
+      this.#paneBody.replaceChildren(blank)
       return
     }
     if (key === this.#painted && this.#pane.contains(this.#thread.element)) { this.#thread.show(this.#subject(person)); return }
@@ -627,7 +636,7 @@ export class PeopleView {
     if (this.#info) frame.append(this.#infoPanel(person, subject, shared, sent, check))
     const focusInside = this.#pane.contains(document.activeElement) ? document.activeElement : undefined
     const keep = focusInside === this.#thread.field
-    this.#pane.replaceChildren(frame)
+    this.#paneBody.replaceChildren(frame)
     this.#thread.show(subject)
     if (keep) this.#thread.field.focus({ preventScroll: true })
   }
@@ -680,8 +689,10 @@ export class PeopleView {
   }
 
   #run(promise: Promise<string | undefined>): void {
+    const selected = this.#selected
+    const show = (note: string) => { if (this.#selected === selected) this.#note = note }
     this.#busy = true
-    void promise.then(note => { this.#note = note ?? '' }, error => { this.#note = error instanceof Error ? error.message : String(error) })
+    void promise.then(note => show(note ?? ''), error => show(error instanceof Error ? error.message : String(error)))
       .finally(() => { this.#busy = false; this.render() })
   }
 
@@ -795,12 +806,7 @@ export class PeopleView {
     key.textContent = shortNpub(person.pubkey)
     key.title = npub
     meta.append(key)
-    const note = document.createElement('p')
-    note.id = 'peopleActionNote'
-    note.className = 'note'
-    note.setAttribute('role', 'status')
-    note.textContent = this.#note
-    card.append(personAvatar(person.pubkey, person.request ? undefined : person.name, person.request ? undefined : person.picture, 'contactAvatar'), heading, meta, note)
+    card.append(personAvatar(person.pubkey, person.request ? undefined : person.name, person.request ? undefined : person.picture, 'contactAvatar'), heading, meta)
     if (subject.about) {
       const about = document.createElement('p')
       about.className = 'peopleProfileAbout'
