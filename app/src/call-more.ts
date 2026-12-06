@@ -28,6 +28,8 @@ export interface CallMoreHooks {
 }
 
 const COMPACT = '(max-width: 599px)'
+// The toolbar keeps Share in landscape, but the menu still needs room to scroll.
+const SHEET = `${COMPACT}, (orientation: landscape) and (max-height: 540px) and (max-width: 1024px)`
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T | null => document.getElementById(id) as T | null
 const isOn = (el: HTMLElement | null): boolean => el?.getAttribute('aria-pressed') === 'true' || el?.dataset.on === 'true'
@@ -205,7 +207,8 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     menuGroups(menuEl, groups)
   }
 
-  const menu = wireMenu(opener, menuEl, { beforeOpen: build, sheet: COMPACT })
+  const menu = wireMenu(opener, menuEl, { beforeOpen: build, sheet: SHEET })
+  window.matchMedia(SHEET).addEventListener('change', () => menu.close())
   menuEl.setAttribute('aria-label', 'More call controls')
 
   return {

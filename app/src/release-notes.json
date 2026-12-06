@@ -1,10 +1,12 @@
 {
-  "id": "2026-12-06-microphone-settings",
+  "id": "2026-12-06-landscape-call-menu",
   "date": "6 December 2026",
-  "title": "Check your microphone before a call",
+  "title": "Call menu in phone landscape",
   "changes": [
+    "The call’s More menu scrolls on short landscape screens so you can reach My microphone and the other actions.",
+    "Keyboard navigation scrolls the focused action into view.",
     "Open Settings → Calls → My microphone to choose an input, check your levels and set the noise gate before you join.",
     "Record and play back a private soundcheck to hear how your microphone will sound."
   ],
-  "desktopVersion": "0.1.218"
+  "desktopVersion": "0.1.219"
 }
