@@ -304,7 +304,12 @@ async function createWindow() {
       return allowedPermissions.has(permission)
     })
     ses.setPermissionRequestHandler(async (contents, permission, callback, details) => {
-      if (permission === 'display-capture' && protectedShareContents(contents) && details.isMainFrame !== false) return callback(true)
+      if (protectedShareContents(contents) && details.isMainFrame === true) {
+        // Electron also reports getDisplayMedia as a media request with
+        // no device types. Camera and microphone requests have device types.
+        return callback(permission === 'display-capture'
+          || (permission === 'media' && details.mediaTypes?.length === 0))
+      }
       if (contents === shareArea.window?.webContents && ['media', 'display-capture'].includes(permission) && details.isMainFrame !== false) return callback(true)
       if (!trusted(contents) || !isAppUrl(details.requestingUrl) || details.isMainFrame === false || (!allowedPermissions.has(permission) && !networkPermissions.has(permission))) return callback(false)
       try {
