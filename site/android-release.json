@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.210",
-  "versionCode": 233,
+  "versionName": "0.6.211",
+  "versionCode": 234,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72672796,
-  "apkSha256": "51bb170b1e8bcae6d67a0d2c4604c4af1d8b73a6e6a42564610efa809ab45cb9",
+  "apkBytes": 72680988,
+  "apkSha256": "87940a6503bd63ffaf1ba3eaa09480dc7f97e2b59919cc04e156e0bd3e490fe9",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.210-production.apk",
+  "downloadFilename": "kithmoot-0.6.211-production.apk",
   "releaseNotes": [
-    "Look up a Nostr address in People.",
-    "Open a result or a pasted npub to see the public profile details they publish."
+    "Tap your own tile in a call to set a microphone noise gate.",
+    "Use the live meter to set the threshold. The app remembers it for your next call."
   ]
 }
