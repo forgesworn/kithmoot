@@ -243,6 +243,36 @@ describe('bindRoles', () => {
     expect(bindRoles({ kind: 'audio', adverts: [], receivers: [receiving(sound)] }).get('mic')).toBe(sound)
   })
 
+  it.each(['sender-mic', 'browser-minted'])('plays one microphone during a connection handover (%s)', id => {
+    const old = track('sender-mic', 'audio')
+    const replacement = track(id, 'audio')
+    const binding = bindRoles({
+      kind: 'audio',
+      adverts: [advert('mic', 'sender-mic')],
+      receivers: [receiving(old, true), receiving(replacement, true)],
+      bound: new Map([['mic', old]]),
+      prefer: replacement,
+    })
+    expect(binding.get('mic')).toBe(old)
+    expect(binding.has('screen-audio')).toBe(false)
+  })
+
+  it('keeps a second receiver for the microphone out of the advertised screen audio slot', () => {
+    const old = track('sender-mic', 'audio')
+    const replacement = track('sender-mic', 'audio')
+    const share = track('browser-minted-share', 'audio')
+    const input = {
+      kind: 'audio' as const,
+      adverts: [advert('mic', 'sender-mic'), advert('screen-audio', 'sender-share')],
+      receivers: [receiving(old, true), receiving(replacement, true)],
+      bound: new Map([['mic' as const, old]]),
+    }
+    expect(bindRoles(input).has('screen-audio')).toBe(false)
+    const binding = bindRoles({ ...input, receivers: [...input.receivers, receiving(share, true)] })
+    expect(binding.get('mic')).toBe(old)
+    expect(binding.get('screen-audio')).toBe(share)
+  })
+
   it('gives an arriving track a slot even though its transceiver cannot be found yet', () => {
     // `ontrack` is proof the far end is sending; the app may not be able to
     // read a direction for it until the connection settles.
