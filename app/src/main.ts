@@ -8686,7 +8686,6 @@ async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
       pendingMedia.delete(pipeline)
     }
     mic = pipeline
-    if (pipeline.deviceId) storeMicDeviceId(deviceStore, pipeline.deviceId)
     micTrack.addEventListener('ended', onMicEnded)
     // Choosing the microphone is an explicit choice to use this device for
     // the conversation, even if it was previously in camera-only mode, and
@@ -8997,6 +8996,12 @@ const microphoneSettings = installMicrophoneSettings({
   microphone: () => mic,
   live: () => micTrack?.enabled === true && micTrack.readyState === 'live',
   threshold: () => savedNoiseGate,
+  device: () => loadMicDeviceId(deviceStore),
+  setDevice: id => storeMicDeviceId(deviceStore, id),
+  createTest: async onFailure => {
+    const { MicPipeline: TestPipeline } = await import('./voice-pipeline.js')
+    return new TestPipeline({ preset: savedVoicePreset, noiseGate: savedNoiseGate, onSourceEnded: onFailure })
+  },
   setThreshold: threshold => {
     savedNoiseGate = threshold
     storeNoiseGate(deviceStore, threshold)
@@ -9005,6 +9010,7 @@ const microphoneSettings = installMicrophoneSettings({
   },
 })
 $('openMicrophoneSettings').addEventListener('click', () => microphoneSettings.open($('callExtras')))
+$('settingsMicrophone').addEventListener('click', () => microphoneSettings.open($('settingsMicrophone')))
 
 function renderVoiceState(state: MicState): void {
   $('voiceMode').textContent = state.preset
