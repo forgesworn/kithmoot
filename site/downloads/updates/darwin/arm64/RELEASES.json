@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.211",
+  "currentRelease": "0.1.212",
   "releases": [
     {
-      "version": "0.1.211",
+      "version": "0.1.212",
       "updateTo": {
-        "version": "0.1.211",
-        "name": "0.1.211",
-        "pub_date": "2026-12-06T09:15:21Z",
-        "notes": "KithMoot can listen for bells from a second saved room while the app is open, when the node operator enables it.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.211/KithMoot-0.1.211-mac-arm64.zip",
-        "sha256": "411badbf4b6e0aa01a909411d439b74e5ffde428d7731852f8eadeba8a35e3cd",
-        "size": 199153686
+        "version": "0.1.212",
+        "name": "0.1.212",
+        "pub_date": "2026-12-06T10:10:20Z",
+        "notes": "KithMoot keeps one copy of a microphone playing when a call reconnects.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.212/KithMoot-0.1.212-mac-arm64.zip",
+        "sha256": "ebd51d0022d2cf321ca56988486b3cfbd0d2fd6b20176d2c03a2a4b1a93a6eb9",
+        "size": 200529329
       }
     }
   ]
