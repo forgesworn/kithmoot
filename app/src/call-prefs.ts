@@ -1,3 +1,4 @@
+import { isNoiseGateThreshold } from '../../src/noise-gate.js'
 /**
  * Call choices remembered per device: whether the background effect is on
  * and which one, its blur strength, the voice preset, and which camera and
@@ -38,6 +39,17 @@ const BACKGROUND_KEY = 'kithmoot.call.background'
 const BLUR_STRENGTH_KEY = 'kithmoot.call.blurStrength'
 const VOICE_PRESET_KEY = 'kithmoot.call.voicePreset'
 const CAMERA_DEVICE_KEY = 'kithmoot.call.cameraDeviceId'
+const NOISE_GATE_KEY = 'kithmoot.call.noiseGate'
+
+export function loadNoiseGate(store: DeviceStore): number | null {
+  const value = Number(readString(store, NOISE_GATE_KEY))
+  return isNoiseGateThreshold(value) ? value : null
+}
+
+export function storeNoiseGate(store: DeviceStore, threshold: number | null): void {
+  writeString(store, NOISE_GATE_KEY, isNoiseGateThreshold(threshold) ? String(threshold) : 'off')
+}
+
 const MIC_DEVICE_KEY = 'kithmoot.call.micDeviceId'
 const MIC_ON_JOIN_KEY = 'kithmoot.call.micOnJoin'
 

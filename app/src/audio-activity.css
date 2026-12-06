@@ -79,3 +79,10 @@ html[data-call-pane='controls']:has(#callAudioActivity:not([hidden])) #deviceCon
     overflow: auto;
   }
 }
+
+button.audioSignalAvatar {
+  background: transparent;
+  padding: 0;
+  border-color: transparent;
+}
+button.audioSignalAvatar:is(:hover, :focus-visible) { border-color: currentColor; }

@@ -25,7 +25,7 @@ interface Decoder {
   callback?: number
 }
 
-const WIDTH = 1280, HEIGHT = 720, FRAME_MS = 1000 / 15
+const WIDTH = 1280, HEIGHT = 720
 const MAX_GALLERY_TILES = 24
 
 /** One local, muted canvas composition. It never captures the page or display.
@@ -38,16 +38,19 @@ export class RecordingVideo {
   readonly #layout: VideoRecordingLayout
   readonly #snapshot: () => RecordingVideoSnapshot | undefined
   readonly #onFailure: (reason: string) => void
+  readonly #frameMs: number
   readonly #decoders = new Map<MediaStreamTrack, Decoder>()
   readonly #speaker = new ActiveSpeaker()
   #timer?: ReturnType<typeof setTimeout>
   #paused = false
   #closed = false
 
-  constructor(options: { layout: VideoRecordingLayout; snapshot: () => RecordingVideoSnapshot | undefined; onFailure: (reason: string) => void }) {
+  constructor(options: { layout: VideoRecordingLayout; production?: boolean; snapshot: () => RecordingVideoSnapshot | undefined; onFailure: (reason: string) => void }) {
     this.#layout = options.layout
     this.#snapshot = options.snapshot
     this.#onFailure = options.onFailure
+    const fps = options.production ? 30 : 15
+    this.#frameMs = 1000 / fps
     this.#canvas = document.createElement('canvas')
     this.#canvas.width = WIDTH; this.#canvas.height = HEIGHT
     const context = this.#canvas.getContext('2d', { alpha: false })
@@ -55,7 +58,7 @@ export class RecordingVideo {
     this.#context = context
     try {
       this.#paint()
-      const track = this.#canvas.captureStream(15).getVideoTracks()[0]
+      const track = this.#canvas.captureStream(fps).getVideoTracks()[0]
       if (!track) throw new Error('This browser did not provide a recording video track.')
       this.track = track
     } catch (error) { this.#retain(new Set()); throw error }
@@ -91,7 +94,7 @@ export class RecordingVideo {
         this.#paint(); this.#schedule()
       }
       catch { this.pause(); this.#onFailure('video composition failed') }
-    }, FRAME_MS)
+    }, this.#frameMs)
   }
 
   #paint(): void {

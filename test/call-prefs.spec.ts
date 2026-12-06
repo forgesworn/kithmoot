@@ -74,3 +74,73 @@ test('a voice preset survives a reload and reapplies the next time the microphon
   await expect(page.locator('#voiceMode')).toHaveText('deep')
   await expect(page.locator('#voicePresets button[data-preset="deep"]')).toHaveAttribute('aria-checked', 'true')
 })
+
+test('your tile opens the live gate and remembers the threshold without muting', async ({ page, baseURL }) => {
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      if (!constraints?.audio) return original(constraints)
+      const context = new AudioContext()
+      const tone = context.createOscillator()
+      const gain = context.createGain()
+      gain.gain.value = .006
+      const output = context.createMediaStreamDestination()
+      tone.connect(gain).connect(output)
+      tone.start()
+      const stream = constraints.video ? await original({ video: constraints.video }) : new MediaStream()
+      stream.addTrack(output.stream.getAudioTracks()[0]!)
+      return stream
+    }
+  })
+  const url = await createRoom(page, baseURL!)
+  await joinWithMedia(page, url, 'Ada')
+  await openCall(page)
+
+  await page.getByRole('button', { name: 'My microphone settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'My microphone' })
+  await expect(settings.getByText('Gate off')).toBeVisible()
+  const soundcheck = async () => {
+    await settings.getByRole('button', { name: 'Record a soundcheck' }).click()
+    const player = settings.locator('#micGateAudio')
+    await expect(player).toBeVisible({ timeout: 10_000 })
+    return player.evaluate(async (audio: HTMLAudioElement) => {
+      const context = new AudioContext()
+      try {
+        const data = await (await fetch(audio.src)).arrayBuffer()
+        const samples = (await context.decodeAudioData(data)).getChannelData(0)
+        let sum = 0
+        for (const sample of samples) sum += sample * sample
+        return Math.sqrt(sum / samples.length)
+      } finally { await context.close() }
+    })
+  }
+  const bypassed = await soundcheck()
+  expect(bypassed).toBeGreaterThan(.002)
+  await settings.getByRole('checkbox', { name: 'Noise gate' }).check()
+  await settings.getByRole('slider', { name: 'Threshold' }).fill('-39')
+  await expect(settings.locator('#micGateValue')).toHaveText('-39 dBFS')
+  await expect(settings.getByText('Gate closed')).toBeVisible()
+  await expect(settings.locator('#micGateTrack')).toHaveAttribute('data-enabled', 'true')
+  await expect(settings.locator('#micGateInputValue')).toHaveText(/^-\d+ dBFS$/)
+  expect(await soundcheck()).toBeLessThan(bypassed * .2)
+  await settings.getByRole('button', { name: 'Done' }).click()
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+
+  await page.reload()
+  await join(page)
+  await openCall(page)
+  await page.getByRole('button', { name: 'More call controls' }).click()
+  await page.getByRole('menuitem', { name: 'My microphone…' }).click()
+  await expect(settings.getByRole('checkbox', { name: 'Noise gate' })).toBeChecked()
+  await expect(settings.getByRole('slider', { name: 'Threshold' })).toHaveValue('-39')
+  await settings.getByRole('button', { name: 'Done' }).click()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'More call controls' }).click()
+  await page.getByRole('menuitem', { name: 'Room mixer…' }).click()
+  const mixer = page.getByRole('dialog', { name: 'Room mixer' })
+  await expect(mixer.getByRole('img', { name: /Combined frequency response/ })).toBeVisible()
+  expect(await mixer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await mixer.getByText('Channels', { exact: true }).click()
+  await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
+})

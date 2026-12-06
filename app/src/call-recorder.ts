@@ -1,3 +1,5 @@
+import { StudioStrip, type StudioAudioSettings } from './studio-audio.js'
+
 /**
  * The call's authorised sound and optional composed video, recorded here.
  *
@@ -30,6 +32,7 @@ export interface CallRecorderOptions {
   onLimit?: (reason: string) => void
   /** The local compositor's owned output, never a raw capture track. */
   video?: MediaStreamTrack
+  production?: boolean
   /** Injected for a test. */
   createContext?: () => AudioContext
 }
@@ -55,7 +58,9 @@ export class CallRecorder {
   readonly #context: AudioContext
   readonly #destination: MediaStreamAudioDestinationNode
   readonly #recorder: MediaRecorder
-  readonly #sources = new Map<MediaStreamTrack, MediaStreamAudioSourceNode>()
+  readonly #sources = new Map<MediaStreamTrack, { source: MediaStreamAudioSourceNode; strip?: StudioStrip }>()
+  readonly #master?: StudioStrip
+  readonly #peakCeiling?: WaveShaperNode
   readonly #chunks: Blob[] = []
   readonly #maxBytes: number
   readonly #onLimit?: (reason: string) => void
@@ -74,6 +79,19 @@ export class CallRecorder {
     this.#context = options.createContext?.() ?? new AudioContext()
     try {
       this.#destination = this.#context.createMediaStreamDestination()
+      if (options.production) {
+        this.#master = new StudioStrip(this.#context, () => this.#limit('the programme audio processor stopped'))
+        this.#peakCeiling = this.#context.createWaveShaper()
+        this.#peakCeiling.curve = Float32Array.from({ length: 1025 }, (_, i) => {
+          const input = (i - 512) / 512
+          const magnitude = Math.abs(input)
+          // A soft knee from -3 dBFS to a sample peak ceiling of -1 dBFS.
+          const knee = 0.708, ceiling = 10 ** (-1 / 20)
+          return magnitude <= knee ? input : Math.sign(input) *
+            (knee + (ceiling - knee) * Math.tanh((magnitude - knee) / (ceiling - knee)))
+        })
+        this.#master.output.connect(this.#peakCeiling).connect(this.#destination)
+      }
       // A silent source keeps the recorder's clock running through a pause
       // with nobody connected, so the file's timeline matches the call's.
       const silence = this.#context.createConstantSource()
@@ -81,7 +99,11 @@ export class CallRecorder {
       silence.connect(this.#destination)
       silence.start()
       const stream = options.video ? new MediaStream([...this.#destination.stream.getAudioTracks(), options.video]) : this.#destination.stream
-      this.#recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND, ...(options.video ? { videoBitsPerSecond: 640_000 } : {}) })
+      this.#recorder = new MediaRecorder(stream, {
+        mimeType,
+        audioBitsPerSecond: options.production ? 192_000 : AUDIO_BITS_PER_SECOND,
+        ...(options.video ? { videoBitsPerSecond: options.production ? 3_000_000 : 640_000 } : {}),
+      })
       // Subscribe before any stop (including an automatic limit). Final data
       // arrives asynchronously after state has already become inactive.
       this.#stopped = new Promise(resolve => this.#recorder.addEventListener('stop', () => resolve(), { once: true }))
@@ -105,6 +127,8 @@ export class CallRecorder {
   get bytes(): number {
     return this.#bytes
   }
+
+  get programme(): boolean { return this.#master !== undefined }
 
   get recording(): boolean {
     return this.#recorder.state === 'recording'
@@ -146,21 +170,35 @@ export class CallRecorder {
    * longer listed taken out. Safe to call on every render.
    */
   setTracks(tracks: Iterable<MediaStreamTrack>): void {
-    const want = new Set([...tracks].filter(track => track.kind === 'audio' && track.readyState === 'live'))
-    for (const [track, source] of this.#sources) {
+    this.setProgrammeTracks(new Map([...tracks].map(track => [track, undefined])))
+  }
+
+  setProgrammeTracks(tracks: ReadonlyMap<MediaStreamTrack, StudioAudioSettings | undefined>, master?: StudioAudioSettings): void {
+    const want = new Map([...tracks].filter(([track]) => track.kind === 'audio' && track.readyState === 'live'))
+    this.#master?.configure(master)
+    for (const [track, route] of this.#sources) {
       if (want.has(track)) continue
-      try { source.disconnect() } catch { /* Already gone with its context. */ }
+      try { route.source.disconnect(); route.strip?.close() } catch { /* Already gone with its context. */ }
       this.#sources.delete(track)
     }
-    for (const track of want) {
-      if (this.#sources.has(track)) continue
+    for (const [track, settings] of want) {
+      const held = this.#sources.get(track)
+      if (held) { held.strip?.configure(settings); continue }
+      let source: MediaStreamAudioSourceNode | undefined
+      let strip: StudioStrip | undefined
       try {
-        const source = this.#context.createMediaStreamSource(new MediaStream([track]))
-        source.connect(this.#destination)
-        this.#sources.set(track, source)
+        source = this.#context.createMediaStreamSource(new MediaStream([track]))
+        if (this.#master) {
+          strip = new StudioStrip(this.#context, () => this.#limit('a programme channel processor stopped'))
+          strip.configure(settings)
+          source.connect(strip.input)
+          strip.output.connect(this.#master.input)
+        } else source.connect(this.#destination)
+        this.#sources.set(track, { source, strip })
       } catch {
-        // A track this context cannot open is a voice missing from the
-        // recording, not a reason to stop recording everybody else.
+        source?.disconnect()
+        strip?.close()
+        if (this.#master) this.#limit('a programme channel could not open')
       }
     }
   }
@@ -173,6 +211,8 @@ export class CallRecorder {
     }
     await this.#stopped
     this.setTracks([])
+    this.#master?.close()
+    this.#peakCeiling?.disconnect()
     void this.#context.close().catch(() => {})
     return new Blob(this.#chunks, { type: this.mimeType })
   }

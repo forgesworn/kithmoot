@@ -1,3 +1,4 @@
+import { NoiseGate, isNoiseGateThreshold } from '../../src/noise-gate.js'
 import {
   VoiceMasker,
   clampVoiceSettings,
@@ -32,7 +33,7 @@ interface StopMessage {
   type: 'stop'
 }
 
-type WorkletMessage = StopMessage
+type WorkletMessage = StopMessage | { type: 'noise-gate'; threshold: number | null } | { type: 'input-meter'; enabled: boolean }
 
 class VoiceMaskProcessor extends AudioWorkletProcessor {
   /** One masker per channel. A conference microphone is mono and this is
@@ -40,21 +41,36 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
    *  get channel 0 duplicated across both ears, which is a different sound
    *  from the one the person previewed. */
   readonly #maskers: VoiceMasker[] = []
+  readonly #gate: NoiseGate
+  #gains = new Float32Array(0)
+  #gated = new Float32Array(0)
+  #meter = false
+  #peak = 0
+  #nextMeter = 0
   #settings: VoiceSettings | undefined
   #alive = true
   #frames = 0
   #lastReport = 0
 
-  constructor(options?: { processorOptions?: { settings?: VoiceSettings } }) {
+  constructor(options?: { processorOptions?: { settings?: VoiceSettings; gate?: number | null; meter?: boolean } }) {
     super()
     const settings = options?.processorOptions?.settings
+    this.#gate = new NoiseGate(sampleRate, options?.processorOptions?.gate)
+    this.#meter = options?.processorOptions?.meter === true
     if (settings && Number.isFinite(settings.semitones) && Number.isFinite(settings.formantRatio)) {
       this.#settings = clampVoiceSettings(settings)
     }
     this.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
       const message = event.data
-      if (message.type === 'stop') {
-        this.#alive = false
+      if (message.type === 'stop') this.#alive = false
+      if (message.type === 'noise-gate' && (message.threshold === null || isNoiseGateThreshold(message.threshold))) {
+        this.#gate.setThreshold(message.threshold)
+        if (message.threshold === null) this.#gate.envelope(0, this.#gains)
+      }
+      if (message.type === 'input-meter') {
+        this.#meter = message.enabled
+        this.#peak = 0
+        this.#nextMeter = 0
       }
     }
   }
@@ -72,6 +88,27 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
       this.#lastReport = this.#frames
       this.port.postMessage({ type: 'rendered', frames: this.#frames })
     }
+    const frameCount = output[0]?.length ?? 0
+    const gated = this.#gate.enabled
+    if (gated || this.#meter) {
+      let peak = 0
+      for (const channel of input ?? []) {
+        for (const sample of channel) peak = Math.max(peak, Math.abs(sample))
+      }
+      if (this.#gains.length !== frameCount) {
+        this.#gains = new Float32Array(frameCount)
+        this.#gated = new Float32Array(frameCount)
+      }
+      this.#gate.envelope(peak, this.#gains)
+      if (this.#meter) {
+        this.#peak = Math.max(peak, this.#peak)
+        if (this.#frames >= this.#nextMeter) {
+          this.port.postMessage({ type: 'input-meter', db: Math.max(-90, 20 * Math.log10(this.#peak)), open: this.#gate.open })
+          this.#nextMeter = this.#frames + Math.round(sampleRate / 12)
+          this.#peak = 0
+        }
+      }
+    }
     for (let channel = 0; channel < output.length; channel += 1) {
       const source = input?.[channel] ?? input?.[0]
       const target = output[channel]
@@ -85,7 +122,10 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
         masker = new VoiceMasker({ sampleRate, settings: this.#settings })
         this.#maskers[channel] = masker
       }
-      masker.process(source, target)
+      if (gated) {
+        for (let i = 0; i < frameCount; i++) this.#gated[i] = source[i]! * this.#gains[i]!
+      }
+      masker.process(gated ? this.#gated : source, target)
     }
     return this.#alive
   }

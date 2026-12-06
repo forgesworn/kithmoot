@@ -174,6 +174,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         if (record && !record.hidden && !record.disabled) {
           menuItem(menu, isOn(record) ? 'Stop recording' : 'Record call…', () => record.click(), { icon: 'record', action: 'record' })
         }
+        if (shown(byId('openCallStudio'))) menuItem(menu, 'Room mixer…', click('openCallStudio'), { action: 'room-mixer' })
         if (shown(meeting)) menuItem(menu, 'Run as a meeting…', () => showPanel(panels[1]), { icon: 'people', action: 'meeting' })
       },
       menu => {
@@ -189,6 +190,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         }
         if (shown(floating)) menuItem(menu, 'Show drawings in a floating window', () => floating.click(), { checked: isOn(floating), toggle: true, action: 'floating' })
         for (const button of extras) menuItem(menu, button.textContent?.trim() ?? '', () => button.click(), { action: `share-${button.id}` })
+        if (shown(byId('openMicrophoneSettings'))) menuItem(menu, 'My microphone…', click('openMicrophoneSettings'), { action: 'my-mic' })
         if (!byId('mediaRecoveryNote')?.hidden) menuItem(menu, 'Resume call media', click('resumeCallMedia'), { action: 'resume' })
       },
       menu => {
