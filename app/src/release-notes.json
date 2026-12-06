@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-05-node-room-logos",
-  "date": "5 December 2026",
-  "title": "Room logos on KithMoot nodes",
+  "id": "2026-12-06-second-node-room-bell",
+  "date": "6 December 2026",
+  "title": "Bells for a second room on your node",
   "changes": [
-    "Rooms hosted on a KithMoot node can show their logo in the room header and Chats.",
-    "Open Room info → Name and picture to change or remove the logo."
+    "If your node operator enables it, KithMoot can listen for bells from a second saved room on that node while the app is open.",
+    "KithMoot gives each node one watched room first. Nodes without the setting keep one watched room each."
   ],
-  "desktopVersion": "0.1.210"
+  "desktopVersion": "0.1.211"
 }
