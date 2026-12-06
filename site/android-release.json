@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.213",
-  "versionCode": 236,
+  "versionName": "0.6.214",
+  "versionCode": 237,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72689180,
-  "apkSha256": "c66ebe089fdd9b6d7015d73feb16c587498c5c474fe7752fd2a5a79373047f00",
+  "apkBytes": 72693276,
+  "apkSha256": "2ba1ee9d05b6cc5e097f61fc33ca7b67d72620528d303be2fd6c665dbd878358",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.213-production.apk",
+  "downloadFilename": "kithmoot-0.6.214-production.apk",
   "releaseNotes": [
-    "Open Settings → Calls → My microphone to see your input level before joining a call.",
-    "Adjust the noise gate and use the same setting in every call on this phone."
+    "Calibrate the microphone noise gate in Settings → Calls → My microphone by staying quiet for three seconds.",
+    "Fine-tune the threshold with the slider or restore the default with Reset to default."
   ]
 }
