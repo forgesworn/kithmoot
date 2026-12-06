@@ -142,11 +142,11 @@ export class MicPipeline {
    * A failed selected mask rejects startup and mutes capture. Off may use
    * the raw microphone if the browser's audio graph is unavailable.
    */
-  async start(opts: { deviceId?: string } = {}): Promise<MediaStreamTrack> {
+  async start(opts: { deviceId?: string; requireDevice?: boolean } = {}): Promise<MediaStreamTrack> {
     if (this.#stopped) throw new Error('Microphone was stopped.')
     if (this.#blocked) throw new Error(this.#failureMessage())
     if (this.track) return this.track
-    const stream = await this.#openMic(opts.deviceId)
+    const stream = await this.#openMic(opts.deviceId, opts.requireDevice)
     if (this.#stopped) {
       for (const track of stream.getTracks()) track.stop()
       throw new Error('Microphone was stopped.')
@@ -280,12 +280,13 @@ export class MicPipeline {
   /** The microphone to open: a remembered device if one was given and
    *  still opens, the default microphone otherwise - see
    *  `CameraPipeline.#openInitialCamera` for the same fallback. */
-  async #openMic(deviceId: string | undefined): Promise<MediaStream> {
+  async #openMic(deviceId: string | undefined, requireDevice = false): Promise<MediaStream> {
     const base: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     if (deviceId) {
       try {
         return await navigator.mediaDevices.getUserMedia({ audio: { ...base, deviceId: { exact: deviceId } } })
-      } catch {
+      } catch (error) {
+        if (requireDevice || this.#stopped) throw error
         // The remembered microphone is gone. Fall through to the default
         // one rather than failing to join the call with audio at all.
       }
@@ -399,7 +400,8 @@ export class MicPipeline {
    * what the room actually hears rather than what your own skull tells you
    * it hears.
    */
-  async preview(seconds = PREVIEW_SECONDS): Promise<Blob> {
+  async preview(seconds = PREVIEW_SECONDS, signal?: AbortSignal): Promise<Blob> {
+    signal?.throwIfAborted()
     if (this.#blocked) throw new Error(this.#failureMessage())
     const track = this.track
     if (!track) throw new Error('the microphone is not on')
@@ -409,17 +411,27 @@ export class MicPipeline {
     }
     const recorder = new MediaRecorder(stream)
     const chunks: Blob[] = []
-    const done = new Promise<Blob>((resolve, reject) => {
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data)
-      }
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }))
-      recorder.onerror = () => reject(new Error('the recording failed'))
-    })
-    recorder.start()
-    await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
-    recorder.stop()
-    return done
+    const stop = () => { if (recorder.state !== 'inactive') recorder.stop() }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await new Promise<Blob>((resolve, reject) => {
+        recorder.ondataavailable = (event) => {
+          if (event.data.size > 0) chunks.push(event.data)
+        }
+        recorder.onstop = () => {
+          if (signal?.aborted) reject(signal.reason)
+          else resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }))
+        }
+        recorder.onerror = () => reject(new Error('the recording failed'))
+        recorder.start()
+        signal?.addEventListener('abort', stop, { once: true })
+        timer = setTimeout(stop, seconds * 1000)
+      })
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', stop)
+      stop()
+    }
   }
 
   #setStatus(status: MicState['status']): void {

@@ -310,6 +310,12 @@
         <!-- Calls: how this device's calls connect, then the rows that change it. The summary head is the live
              region and is present, empty, before the first render so the first change is announced. -->
         <section class="settingsPage callsPage" data-settings-page="calls" data-settings-title="Calls" hidden>
+          <div class="infoRows">
+            <button id="settingsMicrophone" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="microphoneSettings">
+              <span class="infoRowText"><span class="infoRowTitle">My microphone</span><span class="infoRowSub">Choose your input, set the noise gate and run a soundcheck</span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
           <div class="relayFacts">
             <p id="callsHead" class="relayHead" aria-live="polite"></p>
             <p id="callsBody" class="relayFact"></p>
@@ -1360,6 +1366,13 @@
     </dialog>
     <dialog id="microphoneSettings" class="profileSettings microphoneSettings" aria-labelledby="microphoneSettingsTitle">
       <h2 id="microphoneSettingsTitle">My microphone</h2>
+      <div id="micTestSetup" class="micTestSetup" hidden>
+        <p class="note" id="micTestNote">Test privately on this device. Your settings apply to future calls.</p>
+        <div class="micInputPicker">
+          <label for="micTestInput">Microphone input</label>
+          <select id="micTestInput" aria-describedby="micTestNote"></select>
+        </div>
+      </div>
       <div class="gateCard">
         <div class="gateRow">
           <label class="gateSwitch"><input id="micGateEnabled" type="checkbox"> Noise gate</label>
@@ -1385,6 +1398,7 @@
       <p id="micGateMessage" class="note" role="status"></p>
       <audio id="micGateAudio" controls hidden aria-label="Your soundcheck"></audio>
       <form class="studioFooter" method="dialog">
+        <button id="micTestToggle" class="primary" type="button" hidden>Test microphone</button>
         <button id="micGateSoundcheck" type="button">Record a soundcheck</button>
         <button type="submit">Done</button>
       </form>

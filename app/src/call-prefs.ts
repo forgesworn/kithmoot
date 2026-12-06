@@ -138,6 +138,6 @@ export function loadMicDeviceId(store: DeviceStore): string | undefined {
 }
 
 export function storeMicDeviceId(store: DeviceStore, id: string): void {
-  if (!id) return
-  writeString(store, MIC_DEVICE_KEY, id)
+  if (id) writeString(store, MIC_DEVICE_KEY, id)
+  else store.remove(MIC_DEVICE_KEY)
 }

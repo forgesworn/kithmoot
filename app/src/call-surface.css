@@ -130,6 +130,12 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
 
 .microphoneSettings { width: min(28rem, calc(100vw - 2rem)); }
 .microphoneSettings h2, .studioHeader h2 { margin: 0; font-size: var(--fs-4); }
+.micTestSetup p { margin-block: var(--s2) var(--s3); }
+.micInputPicker { display: grid; gap: var(--s1); }
+.micInputPicker label { font-size: var(--fs-2); font-weight: 600; }
+.micInputPicker select { min-width: 0; min-height: 44px; }
+.microphoneSettings .studioFooter button { min-height: 44px; }
+#settingsMicrophone { margin-block-end: var(--s4); }
 .gateCard, .studioEq, .studioSignal {
   margin-block-start: var(--s4);
   padding: var(--s4);
@@ -183,6 +189,15 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
   height: .7rem;
   border-radius: var(--r-full);
   background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.gateMeter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(to right, transparent 0 calc(100% / 9 - 1px), var(--bg) calc(100% / 9 - 1px) calc(100% / 9));
+  pointer-events: none;
 }
 .gateAccessibleMeter {
   position: absolute;
@@ -202,6 +217,7 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
 .gateMeter[data-overload] .gateMeterFill { background: var(--danger); }
 .gateMeterMark {
   position: absolute;
+  z-index: 1;
   inset-block: -3px;
   inset-inline-start: var(--mic-threshold, 0%);
   width: 2px;
@@ -213,7 +229,40 @@ html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > 
 .gateScale { display: flex; justify-content: space-between; color: var(--muted); margin-block: var(--s1) var(--s4); font-size: var(--fs-1); }
 #micGateValue { color: var(--warn); }
 .microphoneSettings :is(input[type="range"], audio) { width: 100%; margin-inline: 0; }
-.microphoneSettings input[type="range"] { min-height: 32px; accent-color: var(--warn); }
+.microphoneSettings input[type="range"] {
+  appearance: none;
+  min-height: 44px;
+  margin-block: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--warn);
+}
+.microphoneSettings input[type="range"]:disabled { opacity: .5; cursor: default; }
+#micGateThreshold::-webkit-slider-runnable-track { height: 6px; border-radius: var(--r-full); background: var(--selected); }
+#micGateThreshold::-moz-range-track { height: 6px; border-radius: var(--r-full); background: var(--selected); }
+#micGateThreshold::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 20px;
+  margin-top: -7px;
+  border: 2px solid var(--bg);
+  border-radius: var(--r-s);
+  background: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+#micGateThreshold::-moz-range-thumb {
+  width: 12px;
+  height: 16px;
+  border: 2px solid var(--bg);
+  border-radius: var(--r-s);
+  background: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+@media (forced-colors: active) {
+  .microphoneSettings input[type="range"] { appearance: auto; }
+}
 #micGateMessage:empty { display: none; }
 .microphoneSettings audio { margin-block-start: var(--s3); }
 @media (prefers-reduced-motion: reduce) { .gateMeterFill { transition: none; } }

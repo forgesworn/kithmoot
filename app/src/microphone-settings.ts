@@ -7,6 +7,9 @@ interface Hooks {
   live(): boolean
   threshold(): number | null
   setThreshold(threshold: number | null): void
+  device(): string | undefined
+  setDevice(deviceId: string): void
+  createTest(onFailure: () => void): Promise<MicPipeline>
 }
 
 export function installMicrophoneSettings(hooks: Hooks) {
@@ -21,11 +24,17 @@ export function installMicrophoneSettings(hooks: Hooks) {
   const message = dialog.querySelector<HTMLElement>('#micGateMessage')!
   const soundcheck = dialog.querySelector<HTMLButtonElement>('#micGateSoundcheck')!
   const player = dialog.querySelector<HTMLAudioElement>('#micGateAudio')!
+  const setup = dialog.querySelector<HTMLElement>('#micTestSetup')!
+  const device = dialog.querySelector<HTMLSelectElement>('#micTestInput')!
+  const test = dialog.querySelector<HTMLButtonElement>('#micTestToggle')!
   let anchor: HTMLElement | undefined
   let call: string | undefined
   let watched: MicPipeline | undefined
-  let inProgress = false
-  let run = 0
+  let recording: AbortController | undefined
+  let localTest: AbortController | undefined
+  let localPipeline: MicPipeline | undefined
+  let testError = ''
+  let inputList = 0
   let clip: string | undefined
   threshold.min = String(NOISE_GATE_MIN_DB)
   threshold.max = String(NOISE_GATE_MAX_DB)
@@ -40,7 +49,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   }
 
   function paintMeter(reading: MicInputMeter): void {
-    if (!dialog.open || !watched || !hooks.live() || hooks.call() !== call) return
+    if (!dialog.open || !watched || hooks.call() !== call || (call && !hooks.live())) return
     meter.value = reading.db
     track.style.setProperty('--mic-level', percentage(meter.value))
     track.toggleAttribute('data-overload', meter.value >= -1)
@@ -61,9 +70,9 @@ export function installMicrophoneSettings(hooks: Hooks) {
 
   function refresh(): void {
     if (!dialog.open) return
-    if (hooks.call() !== call) { dialog.close(); return }
-    const pipeline = hooks.microphone()
-    const live = pipeline && !pipeline.state.blocked && hooks.live()
+    if (hooks.call() !== call) { stopTest(); dialog.close(); return }
+    const pipeline = call ? hooks.microphone() : localPipeline
+    const live = pipeline && !pipeline.state.blocked && (call ? hooks.live() : !!localTest)
     const input = live && pipeline.state.status === 'ready' ? pipeline : undefined
     if (input !== watched) {
       watched?.watchInput()
@@ -80,9 +89,77 @@ export function installMicrophoneSettings(hooks: Hooks) {
       track.removeAttribute('data-overload')
       inputValue.textContent = '—'
       paintStatus(enabled.checked ? 'waiting' : 'off')
-      message.textContent = live ? 'Live meter unavailable on this device.' : 'Turn on your microphone to hear a soundcheck.'
     }
-    soundcheck.disabled = !watched || inProgress
+    message.textContent = watched ? '' : call
+      ? live ? 'Live meter unavailable on this device.' : 'Turn on your microphone to hear a soundcheck.'
+      : testError || (localTest ? 'Starting microphone…' : '')
+    test.textContent = localTest ? 'Stop test' : 'Test microphone'
+    soundcheck.disabled = !watched || !!recording
+  }
+
+  async function listInputs(): Promise<void> {
+    const listed = ++inputList
+    const selected = hooks.device() ?? ''
+    const inputs = await navigator.mediaDevices?.enumerateDevices().catch(() => []) ?? []
+    if (inputList !== listed || !dialog.open || call) return
+    const choices = inputs.filter(input => input.kind === 'audioinput' && input.deviceId &&
+      input.deviceId !== 'default' && input.deviceId !== 'communications')
+    device.replaceChildren(new Option('System default', ''))
+    if (selected && !choices.some(input => input.deviceId === selected)) {
+      device.add(new Option(selected === 'default' ? 'Browser default' : 'Saved microphone', selected))
+    }
+    choices.forEach((input, index) => device.add(new Option(input.label || `Microphone ${index + 1}`, input.deviceId)))
+    device.value = selected
+  }
+
+  function cancelRecording(): void {
+    recording?.abort()
+    recording = undefined
+    soundcheck.textContent = 'Record a soundcheck'
+  }
+
+  function stopTest(): void {
+    localTest?.abort()
+    localTest = undefined
+    if (watched === localPipeline) {
+      watched?.watchInput()
+      watched = undefined
+    }
+    localPipeline?.stop()
+    localPipeline = undefined
+    if (!call) cancelRecording()
+  }
+
+  async function startTest(): Promise<void> {
+    if (!dialog.open || call || localTest || document.hidden) return
+    const active = localTest = new AbortController()
+    let pipeline: MicPipeline | undefined
+    testError = ''
+    clearClip()
+    refresh()
+    try {
+      pipeline = await hooks.createTest(() => {
+        if (active.signal.aborted) return
+        stopTest()
+        testError = 'The microphone stopped. Check the input and try again.'
+        refresh()
+      })
+      if (active.signal.aborted) { pipeline.stop(); return }
+      localPipeline = pipeline
+      const deviceId = hooks.device()
+      await pipeline.start({ deviceId, requireDevice: !!deviceId && deviceId !== 'default' })
+      if (active.signal.aborted) return
+      if (pipeline.state.status !== 'ready') throw new Error('The audio processor is unavailable.')
+      void listInputs()
+    } catch (error) {
+      if (active.signal.aborted) return
+      stopTest()
+      const name = error instanceof DOMException ? error.name : ''
+      testError = name === 'NotAllowedError'
+        ? 'Allow microphone access in your browser or system settings, then try again.'
+        : 'Couldn’t test this microphone. Check that it’s connected, or choose another input.'
+    }
+    refresh()
   }
 
   function showThreshold(): void {
@@ -97,45 +174,68 @@ export function installMicrophoneSettings(hooks: Hooks) {
   function setThreshold(): void {
     showThreshold()
     if (!enabled.checked) paintStatus('off')
-    hooks.setThreshold(enabled.checked ? threshold.valueAsNumber : null)
+    const setting = enabled.checked ? threshold.valueAsNumber : null
+    hooks.setThreshold(setting)
+    localPipeline?.setNoiseGate(setting)
   }
 
   enabled.addEventListener('change', setThreshold)
   threshold.addEventListener('input', setThreshold)
   dialog.addEventListener('close', () => {
-    run++
+    stopTest()
     watched?.watchInput()
     watched = undefined
+    cancelRecording()
     clearClip()
     message.textContent = ''
-    inProgress = false
-    soundcheck.textContent = 'Record a soundcheck'
     if (anchor?.isConnected) anchor.focus({ preventScroll: true })
     anchor = undefined
     call = undefined
   })
+  test.addEventListener('click', () => {
+    if (localTest) { stopTest(); refresh() }
+    else void startTest()
+  })
+  device.addEventListener('change', () => {
+    const testing = !!localTest
+    stopTest()
+    clearClip()
+    testError = ''
+    hooks.setDevice(device.value)
+    refresh()
+    if (testing) void startTest()
+  })
+  navigator.mediaDevices?.addEventListener('devicechange', () => { if (!setup.hidden && dialog.open) void listInputs() })
+  function suspendTest(): void {
+    if (call || !dialog.open) return
+    stopTest()
+    clearClip()
+    refresh()
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) suspendTest() })
+  window.addEventListener('pagehide', suspendTest)
   soundcheck.addEventListener('click', async () => {
-    if (!watched || inProgress) return
+    if (!watched || recording) return
     const pipeline = watched
-    const started = ++run
+    const started = recording = new AbortController()
     clearClip()
     message.textContent = ''
-    inProgress = true
     soundcheck.disabled = true
     soundcheck.textContent = 'Recording soundcheck…'
+    let failed = false
     try {
-      const audio = await pipeline.preview()
-      if (run !== started || !dialog.open || watched !== pipeline || hooks.call() !== call) return
+      const audio = await pipeline.preview(undefined, started.signal)
+      if (recording !== started || !dialog.open || watched !== pipeline || hooks.call() !== call) return
       clip = URL.createObjectURL(audio)
       player.src = clip
       player.hidden = false
     } catch {
-      if (run === started && dialog.open) message.textContent = 'This device could not record a soundcheck.'
+      failed = !started.signal.aborted
     } finally {
-      if (run === started) {
-        inProgress = false
-        soundcheck.textContent = 'Record a soundcheck'
+      if (recording === started) {
+        cancelRecording()
         refresh()
+        if (failed && dialog.open) message.textContent = 'This device could not record a soundcheck.'
       }
     }
   })
@@ -143,14 +243,17 @@ export function installMicrophoneSettings(hooks: Hooks) {
   return {
     open(opener: HTMLElement): void {
       const current = hooks.call()
-      if (!current || dialog.open) return
+      if (dialog.open) return
       call = current
       anchor = opener
       const saved = hooks.threshold()
       enabled.checked = saved !== null
       threshold.value = String(saved ?? NOISE_GATE_DEFAULT_DB)
+      setup.hidden = test.hidden = !!current
+      testError = ''
       showThreshold()
       dialog.showModal()
+      if (!current) void listInputs()
       refresh()
     },
     refresh,

@@ -32,9 +32,9 @@ test('the list has Calls after Messages and a fresh device explains automatic re
     await openSettings(page, 'Calls')
     await expect(page.locator('#callsHead')).toHaveText('Direct, with automatic relay fallback')
     await expect(page.locator('#callsBody')).toHaveText(FRESH_BODY)
-    // A browser has no built-in relay: five rows, in order.
+    // A browser has no built-in relay.
     const rows = page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')
-    await expect(rows).toHaveText(['Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(rows).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
     await expect(page.locator('#callsSubSpry')).toHaveText('Not paired')
     await expect(page.locator('#callsSubServer')).toHaveText('Not set up')
     await expect(page.locator('#callsSubPublic')).toHaveText('Off')
@@ -49,12 +49,68 @@ test('the list has Calls after Messages and a fresh device explains automatic re
   } finally { await close() }
 })
 
-test('the same five rows on a phone', async ({ browser, baseURL }) => {
+test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
   try {
     await openSettings(page, 'Calls')
-    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
     await expect(page.locator('#settingsRowCallRelay')).toBeHidden()
+  } finally { await close() }
+})
+
+test('a private soundcheck meters the noise gate and releases the microphone when closed', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
+  try {
+    const input = await page.evaluateHandle(() => {
+      const captures: { track: MediaStreamTrack; gain: GainNode; context: AudioContext; input: MediaTrackConstraints }[] = []
+      navigator.mediaDevices.enumerateDevices = async () => [
+        { kind: 'audioinput', deviceId: 'studio-mic', label: 'Studio microphone' } as MediaDeviceInfo,
+      ]
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        const context = new AudioContext()
+        await context.resume()
+        const tone = context.createOscillator()
+        const gain = context.createGain()
+        gain.gain.value = 0.0005
+        const output = context.createMediaStreamDestination()
+        tone.connect(gain).connect(output)
+        tone.start()
+        const track = output.stream.getAudioTracks()[0]!
+        captures.push({ track, gain, context, input: constraints!.audio as MediaTrackConstraints })
+        const stop = track.stop.bind(track)
+        track.stop = () => { stop(); void context.close() }
+        return output.stream
+      }
+      return captures
+    })
+    await openSettings(page, 'Calls')
+    const row = page.getByRole('button', { name: /My microphone/ })
+    await row.click()
+    const dialog = page.getByRole('dialog', { name: 'My microphone' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Microphone input').selectOption({ label: 'Studio microphone' })
+    await dialog.getByLabel('Noise gate', { exact: true }).check()
+    await dialog.getByRole('slider', { name: 'Threshold' }).fill('-45')
+    expect(await input.evaluate(captures => captures.length)).toBe(0)
+
+    await dialog.getByRole('button', { name: 'Test microphone' }).click()
+    await expect(dialog.getByText('Gate closed')).toBeVisible()
+    expect(await input.evaluate(captures => captures[0]!.input.deviceId)).toEqual({ exact: 'studio-mic' })
+    await input.evaluate(captures => { captures[0]!.gain.gain.value = 0.12 })
+    await expect(dialog.getByText('Gate open')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Record a soundcheck' }).click()
+    await expect(dialog.locator('audio')).toHaveAttribute('src', /^blob:/)
+    await expect(dialog.locator('audio')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    await expect(row).toBeFocused()
+    await expect.poll(() => input.evaluate(captures => captures[0]!.track.readyState)).toBe('ended')
+    await expect(dialog).toBeHidden()
+
+    await page.reload()
+    await openSettings(page, 'Calls')
+    await row.click()
+    await expect(dialog.getByRole('slider', { name: 'Threshold' })).toHaveValue('-45')
+    await expect(dialog.getByLabel('Microphone input')).toHaveValue('studio-mic')
   } finally { await close() }
 })
 
