@@ -19022,6 +19022,24 @@ function renderRooms(): void {
   }
   // A repaint must not replace a row between a press and its click.
   if (roomListPress) { roomListPaintPending = true; return }
+  // Compare all saved chats so a search or collapsed section cannot hide the
+  // reason two people with the same name need distinct labels.
+  const peersByLabel = new Map<string, Set<string>>()
+  const labels = new Map<string, { name: string; peer?: string }>()
+  for (const room of rooms) {
+    const name = knownRoomLabel(room), peer = dmPeerOf(room)
+    labels.set(room.roomId, { name, peer })
+    if (!peer) continue
+    const key = name.toLocaleLowerCase()
+    const peers = peersByLabel.get(key) ?? new Set<string>()
+    peers.add(peer)
+    peersByLabel.set(key, peers)
+  }
+  const appendRoom = (room: KnownRoom): void => {
+    const { name, peer } = labels.get(room.roomId)!
+    const showPeer = peer !== undefined && (peersByLabel.get(name.toLocaleLowerCase())?.size ?? 0) > 1
+    list.append(roomRow(room, project, name, showPeer ? peer : undefined))
+  }
   list.innerHTML = ''
   // Rooms that self-destructed, greyed, naming none (D2), until dismissed or
   // a week has passed: nobody is left wondering where a room went.
@@ -19036,7 +19054,7 @@ function renderRooms(): void {
     for (const room of filtered) {
       const here = pinned(room) ? 'Pinned' : 'Chats'
       if (heads && here !== section) { section = here; list.append(listHeading(here)) }
-      list.append(roomRow(room, project))
+      appendRoom(room)
     }
   } else {
     const now = nowSeconds()
@@ -19049,14 +19067,14 @@ function renderRooms(): void {
     const where = (room: KnownRoom): RoomSection => sectionFor(room)
     const pinnedRooms = filtered.filter(room => where(room) === 'pinned')
     const chats = filtered.filter(room => ['unread', 'recent', 'other'].includes(where(room)))
-    if (pinnedRooms.length) { list.append(listHeading('Pinned')); for (const room of pinnedRooms) list.append(roomRow(room, project)) }
-    if (chats.length) { list.append(listHeading('Chats')); for (const room of chats) list.append(roomRow(room, project)) }
+    if (pinnedRooms.length) { list.append(listHeading('Pinned')); pinnedRooms.forEach(appendRoom) }
+    if (chats.length) { list.append(listHeading('Chats')); chats.forEach(appendRoom) }
     for (const fold of ['older', 'ended'] as const) {
       const members = filtered.filter(room => where(room) === fold)
       if (!members.length) continue
       const folded = sectionFolded(fold)
       list.append(sectionHead(fold, members.length, folded))
-      if (!folded) for (const room of members) list.append(roomRow(room, project))
+      if (!folded) members.forEach(appendRoom)
     }
   }
   // The list is one tab stop. Arrow keys move between rows; the row in the
@@ -19202,13 +19220,11 @@ function roomRowState(room: KnownRoom): RoomRowState {
   return { preview, time, unreadVisible, unreadSpoken, unreadCount: split.people, agentCount: split.agents, presence, presenceCount: present.length, mention, description }
 }
 
-/** One row of the rooms list: the whole name and preview area is a single
- *  button (kept as `data-action="open"` and `aria-label="Open {room}"`, for
- *  the specs that already read that), a `⋯` menu for the actions that used
- *  to sit on the row at the same weight as opening it, and a hidden
- *  description carrying the fuller sentence a screen reader wants. */
-function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
-  const label = knownRoomLabel(room)
+/** A room row has one button to open it, a separate actions menu and a
+ *  screen-reader description of its latest activity. */
+function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?: string): HTMLLIElement {
+  const peerLabel = duplicatePeer ? shortNpub(duplicatePeer) : undefined
+  const actionLabel = peerLabel ? `${label}, ${peerLabel}` : label
   const state = roomRowState(room)
   const row = document.createElement('li')
   row.className = 'roomRow'
@@ -19220,7 +19236,7 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   open.type = 'button'
   open.className = 'open'
   open.dataset.action = 'open'
-  open.setAttribute('aria-label', `Open ${label}`)
+  open.setAttribute('aria-label', `Open ${actionLabel}`)
   open.setAttribute('aria-describedby', descId)
   // Nothing is switched while a send or an upload is in flight, and a room
   // being deleted from this device is not opened while it goes.
@@ -19261,6 +19277,13 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   name.className = 'roomName'
   name.textContent = label
   text.append(name)
+  if (duplicatePeer && peerLabel) {
+    const identity = document.createElement('span')
+    identity.className = 'roomPeerIdentity'
+    identity.textContent = peerLabel
+    identity.title = npubOf(duplicatePeer)
+    text.append(identity)
+  }
   // An empty room is one line: "No messages yet" under every quiet room was
   // most of what a long list said. The description below still says it.
   if (state.preview !== NO_MESSAGES && state.preview !== CATCH_UP) {
@@ -19335,7 +19358,7 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   const spoken = [pinned ? 'Pinned' : '', mute !== undefined ? mutedUntilText(mute, nowSeconds()) : '', spokenFuse ?? '', state.description].filter(Boolean).map(unstopped)
   description.textContent = spoken.join('. ') + (state.description || !spoken.length ? '' : '.')
 
-  const [menuOpener, menu] = roomRowMenu(room, label)
+  const [menuOpener, menu] = roomRowMenu(room, actionLabel)
   row.append(open, aside, menuOpener, menu)
   // Right-click, and the Menu key or Shift+F10 on the focused row, open the
   // same menu where the pointer is (or the row, for a key).
@@ -19599,8 +19622,10 @@ function matchesRoom(room: KnownRoom, query: string, project = '*'): boolean {
   const shared = sharedProjects.forRoom(room.roomId)
   const local = roomProject(deviceStore, nostrSession?.pubkey, room.roomId)
   const inProject = project === '*' || (project.startsWith('shared:') ? shared.some(p => `shared:${p.key}` === project) : project === '' ? !shared.length && !local : !shared.length && `project:${local}` === project)
-  return inProject
-    && `${knownRoomLabel(room)} ${room.roomId} ${projectOf(room) ?? ''}`.toLocaleLowerCase().includes(query)
+  if (!inProject) return false
+  if (`${knownRoomLabel(room)} ${room.roomId} ${projectOf(room) ?? ''}`.toLocaleLowerCase().includes(query)) return true
+  const peer = dmPeerOf(room)
+  return peer !== undefined && (npubOf(peer).includes(query) || shortNpub(peer).includes(query))
 }
 
 function projectNames(rooms: KnownRoom[]): string[] {
@@ -21595,7 +21620,7 @@ function inPrivateChatWith(peer: string): boolean {
 async function messagePerson(person: Person, note?: () => Promise<void>): Promise<string | undefined> {
   contactInboxMessage = ''
   await messageContact(person.pubkey, person.name, note)
-  if (inPrivateChatWith(person.pubkey)) { openDestination('chats'); return undefined }
+  if (inPrivateChatWith(person.pubkey)) { showRoomPane(); return undefined }
   return contactInboxMessage || 'The private chat did not open. Try again.'
 }
 
