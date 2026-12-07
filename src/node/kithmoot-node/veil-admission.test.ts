@@ -17,6 +17,7 @@ it('requires a Veil proof and a keeper grant for the same room device, then pers
   const nodeKey = generateSecretKey(), owner = generateSecretKey(), authority = generateSecretKey()
   const device = generateSecretKey(), outsider = generateSecretKey(), member = generateSecretKey()
   const room = '17'.repeat(32), otherRoom = '18'.repeat(32)
+  const ordinaryRoom = '19'.repeat(32)
   const startsAt = Math.floor(Date.now() / 1000), endsAt = startsAt + 300
   let now = startsAt
   const members = [member, generateSecretKey()].map(getPublicKey)
@@ -83,6 +84,11 @@ it('requires a Veil proof and a keeper grant for the same room device, then pers
     expect((await post('/node/v1/enrol', { ...withoutGate, veil: { ...veil, members: members.slice().reverse() } }, owner)).status).toBe(200)
     expect((await post('/node/v1/enrol', withoutGate, owner)).status).toBe(409)
     expect((await post('/node/v1/enrol', enrol(otherRoom), owner)).status).toBe(200)
+    expect((await post('/node/v1/enrol', { ...withoutGate, room: ordinaryRoom }, owner)).status).toBe(200)
+    const ungated = await post('/node/v1/veil/challenge', { room: ordinaryRoom, resume: true }, device)
+    expect(ungated.status).toBe(404)
+    expect(await ungated.json()).toEqual({ error: 'veil-not-enabled' })
+    expect((await post('/node/v1/veil/challenge', { room, resume: 'true' }, device)).status).toBe(400)
     expect((await publish()).status).toBe(403)
 
     const request = await prove(device)
@@ -93,11 +99,15 @@ it('requires a Veil proof and a keeper grant for the same room device, then pers
       expect(result.status).toBe(200)
       expect(await result.json()).toEqual({ sessionPubkey: getPublicKey(device), expiresAt: endsAt })
     }
+    const resume = (signer = device) => post('/node/v1/veil/challenge', { room, resume: true }, signer)
+    expect(await (await resume()).json()).toEqual({ sessionPubkey: getPublicKey(device), expiresAt: endsAt })
+    expect(await (await resume(outsider)).json()).toMatchObject({ applicantPubkey: getPublicKey(outsider), audience: `wok-room:${room}` })
     expect(projected).toEqual([])
     expect((await access()).status).toBe(403)
     expect((await post('/node/v1/veil/admit', { room, request: await prove(outsider) }, outsider)).status).toBe(409)
     now = request.challenge.expiresAt
     expect((await admit()).status).toBe(403)
+    expect(await (await resume()).json()).toEqual({ sessionPubkey: getPublicKey(device), expiresAt: endsAt })
     const freshRequest = await prove(device)
     const readmission = await post('/node/v1/veil/admit', { room, request: freshRequest }, device)
     expect(readmission.status).toBe(200)
@@ -126,6 +136,7 @@ it('requires a Veil proof and a keeper grant for the same room device, then pers
     expect(projected).toEqual([])
     expect(await (await access()).json()).toMatchObject({ state: 'removed', event: revoked })
     expect((await publish(grant(device, endsAt, '28'.repeat(16)))).status).toBe(403)
+    expect((await resume()).status).toBe(409)
     expect((await post('/node/v1/veil/admit', { room, request: freshRequest }, device)).status).toBe(409)
     expect((await post('/node/v1/veil/admit', { room, request: await prove(outsider) }, outsider)).status).toBe(409)
     now = endsAt

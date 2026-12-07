@@ -115,8 +115,8 @@ export class NodeSupervisor {
     return this.#serial(async () => { this.ledger.setMeta('deleting', '0'); return { deleteReady: false } })
   }
   enrol(room: NodeRoom, admission?: unknown): Promise<void> { return this.#serial(async () => { this.ledger.enrol(room, admission) }).then(() => this.#reconcile()) }
-  issueVeilChallenge(room: string, device: string) {
-    return this.#serial(async () => this.ledger.issueVeilChallenge(room, device))
+  issueVeilChallenge(room: string, device: string, resume?: boolean) {
+    return this.#serial(async () => this.ledger.issueVeilChallenge(room, device, resume))
   }
   admitVeil(room: string, device: string, request: unknown) {
     return this.#serial(() => this.ledger.admitVeil(room, device, request))

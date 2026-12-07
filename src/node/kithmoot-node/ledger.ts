@@ -14,6 +14,7 @@ export interface DeviceAccess { room: string; device: string; expires: number; t
 export interface NodeOperation { id: string; room: string; binding: string; phase: string; payload: Record<string, unknown>; result: Record<string, unknown> }
 type RoomRow = NodeRoom & { state: 'active' | 'closing' }
 type VeilPolicy = { startsAt: number; members: string[] }
+type VeilAdmissionReceipt = { sessionPubkey: string; expiresAt: number }
 const KEY = /^[0-9a-f]{64}$/
 const SCOPES = new Set(['turn', 'relay-read', 'relay-write'])
 const VEIL_CHALLENGE_LIMIT = 256
@@ -169,13 +170,21 @@ export class NodeLedger {
   }
 
   #veilGate(roomId: string, now: number) {
-    const room = this.room(roomId), row = this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(roomId)
-    if (!row || room?.state !== 'active' || room.ends === undefined || room.ends <= now) refusal(403, 'veil-admission-refused')
+    const room = this.room(roomId)
+    if (room?.state !== 'active' || (room.ends !== undefined && room.ends <= now)) refusal(403, 'veil-admission-refused')
+    const row = this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(roomId)
+    if (!row) refusal(404, 'veil-not-enabled')
+    if (room.ends === undefined) refusal(403, 'veil-admission-refused')
     return veilGate(roomId, room.ends, JSON.parse(String(row.policy)) as VeilPolicy)
   }
 
-  issueVeilChallenge(room: string, device: string): AdmissionChallenge {
+  issueVeilChallenge(room: string, device: string, resume = false): AdmissionChallenge | VeilAdmissionReceipt {
     const now = this.#clock(), gate = this.#veilGate(room, now)
+    if (resume) {
+      const previous = this.#db.prepare('SELECT expires,revoked FROM veil_admissions WHERE room=? AND device=?').get(room, device)
+      if (previous?.revoked === 1) refusal(409, 'veil-admission-unavailable')
+      if (typeof previous?.expires === 'number' && previous.expires > now) return { sessionPubkey: device, expiresAt: previous.expires }
+    }
     let challenge: AdmissionChallenge
     try { challenge = gate.createChallenge(device, now) } catch { return refusal(403, 'veil-admission-refused') }
     return this.#transaction(() => {
@@ -188,7 +197,7 @@ export class NodeLedger {
     })
   }
 
-  async admitVeil(room: string, device: string, value: unknown): Promise<{ sessionPubkey: string; expiresAt: number }> {
+  async admitVeil(room: string, device: string, value: unknown): Promise<VeilAdmissionReceipt> {
     const now = this.#clock(), gate = this.#veilGate(room, now)
     const request = value as AnonymousAdmissionRequest | null | undefined
     if (request?.challenge?.applicantPubkey !== device) refusal(403, 'veil-admission-refused')

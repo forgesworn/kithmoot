@@ -91,7 +91,10 @@ codes. Unknown request fields and routes fail closed.
   `ends`. Only the owner can enrol. In node v1 the inviter is the authority.
   Existing enrolment is immutable. Room keys are never accepted.
 * `POST /node/v1/veil/challenge` takes `room` and issues a short-lived Veil
-  challenge for the NIP-98 signing device in a Veil-enabled room.
+  challenge for the NIP-98 signing device in a Veil-enabled room. With
+  `resume: true`, a device already admitted receives its `sessionPubkey` and
+  `expiresAt`. A withdrawn device receives 409. An active room without Veil
+  returns 404 `veil-not-enabled`.
 * `POST /node/v1/veil/admit` takes `room` and the signed Veil `request`. It
   returns the admitted device's `sessionPubkey` and `expiresAt` after committing
   the membership proof. The same device still needs the keeper's room grant.

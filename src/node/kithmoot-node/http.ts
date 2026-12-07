@@ -109,9 +109,10 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
       case '/node/v1/veil/challenge':
       case '/node/v1/veil/admit': {
         const issuing = path === '/node/v1/veil/challenge'
-        object(value, issuing ? ['room'] : ['room', 'request'])
+        object(value, issuing ? ['room', 'resume'] : ['room', 'request'])
         if (typeof value.room !== 'string' || !/^[0-9a-f]{64}$/.test(value.room)) throw new NodeRefusal(400, 'invalid-request')
-        return reply(issuing ? await supervisor.issueVeilChallenge(value.room, actor) : await supervisor.admitVeil(value.room, actor, value.request))
+        if (issuing && value.resume !== undefined && typeof value.resume !== 'boolean') throw new NodeRefusal(400, 'invalid-request')
+        return reply(issuing ? await supervisor.issueVeilChallenge(value.room, actor, value.resume === true) : await supervisor.admitVeil(value.room, actor, value.request))
       }
       case '/groups/v1/events': {
         if (!value || typeof value !== 'object' || (value as Event).pubkey !== actor) throw new NodeRefusal(403, 'room-authority-required')
