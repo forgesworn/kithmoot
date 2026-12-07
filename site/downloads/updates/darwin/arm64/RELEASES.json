@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.226",
+  "currentRelease": "0.1.227",
   "releases": [
     {
-      "version": "0.1.226",
+      "version": "0.1.227",
       "updateTo": {
-        "version": "0.1.226",
-        "name": "0.1.226",
-        "pub_date": "2026-12-07T10:44:13Z",
-        "notes": "Room info updates immediately when someone adds, changes or removes the room logo.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.226/KithMoot-0.1.226-mac-arm64.zip",
-        "sha256": "1538220702fc144a45b26b52d9c9f9c8510f307ba6155ed296979fa5c5857c13",
-        "size": 200544411
+        "version": "0.1.227",
+        "name": "0.1.227",
+        "pub_date": "2026-12-07T11:43:07Z",
+        "notes": "Look up a Nostr address in People even when a message arrives while you click.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.227/KithMoot-0.1.227-mac-arm64.zip",
+        "sha256": "4ed6f1584d797b7f6c42963d5c31b5e72febd11fb94947d9d6dd76079ac859db",
+        "size": 200544594
       }
     }
   ]
