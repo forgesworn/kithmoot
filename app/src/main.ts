@@ -14462,25 +14462,29 @@ function unreadBadge(className: string, count: number, label: string, opts: { st
 }
 
 function renderConversationNav(): void {
+  // New tabs or the unread control can move the message under the pointer.
+  if (messageActions.deferRedraw(renderConversationNav)) return
   const hasBoard = roomHasOwnBoard()
   $('roomBoardButton').hidden = !hasBoard
   if (!hasBoard) closeRoomBoardView()
   roomBoardPanel?.sync()
   workspaceWork?.render()
   renderWorkspace()
-  renderedTabKey = navTabs().map(([name]) => name ?? '').join('\n')
+  const tabs = navTabs()
+  renderedTabKey = tabs.map(([name]) => name ?? '').join('\n')
   const next = nextUnreadConversation()
   $('nextUnread').hidden = !next
   $('nextUnread').textContent = next ? `Next unread: ${next[1]} (${conversationUnread(next[0])})` : ''
   $('nextUnread').title = $('nextUnread').textContent ?? ''
   const nav = $('conversationNav')
+  const board = (!hasBoard || assignmentSummary.total > 0) && boardTab()
+  const hidden = tabs.length + (board ? 1 : 0) < 2
+  const visibilityChanged = nav.hidden !== hidden
   const focused = document.activeElement as HTMLElement | null
   const focusedChannel = focused && nav.contains(focused) ? focused.closest<HTMLElement>('[data-channel]')?.dataset.channel : undefined
   const scroll = nav.scrollLeft
   nav.replaceChildren()
-  const tabs = navTabs()
-  const board = (!hasBoard || assignmentSummary.total > 0) && boardTab()
-  nav.inert = tabs.length + (board ? 1 : 0) < 2
+  nav.hidden = hidden
   for (const [name, label] of tabs) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -14530,6 +14534,7 @@ function renderConversationNav(): void {
   } else if (focused?.dataset.board && nav.contains(focused)) {
     nav.querySelector<HTMLButtonElement>('button[data-board]')?.focus({ preventScroll: true })
   }
+  if (visibilityChanged) messageActions.refresh()
 }
 
 function renderChannels(): void {
