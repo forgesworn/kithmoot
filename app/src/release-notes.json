@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-07-call-relay-diagnostics",
+  "id": "2026-12-07-stable-chat-actions",
   "date": "7 December 2026",
-  "title": "More reliable call relay diagnostics",
+  "title": "Message actions stay under your pointer",
   "changes": [
-    "Call diagnostics recognise a working relay while the browser is still updating its connection statistics."
+    "Reply and other message actions stay in place when the Agents tab appears in a room."
   ],
-  "desktopVersion": "0.1.222"
+  "desktopVersion": "0.1.223"
 }

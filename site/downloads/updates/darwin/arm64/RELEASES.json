@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.222",
+  "currentRelease": "0.1.223",
   "releases": [
     {
-      "version": "0.1.222",
+      "version": "0.1.223",
       "updateTo": {
-        "version": "0.1.222",
-        "name": "0.1.222",
-        "pub_date": "2026-12-07T04:30:19Z",
-        "notes": "Call diagnostics recognise a working relay while the browser is still updating its connection statistics.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.222/KithMoot-0.1.222-mac-arm64.zip",
-        "sha256": "f7661ff16b4de2d8fb78a0e84b6d925c6958ceca39641c066f799a558b69f309",
-        "size": 200544426
+        "version": "0.1.223",
+        "name": "0.1.223",
+        "pub_date": "2026-12-07T06:30:34Z",
+        "notes": "Reply and other message actions stay in place when the Agents tab appears in a room.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.223/KithMoot-0.1.223-mac-arm64.zip",
+        "sha256": "b0c2506d1ef82a8a55da11ee0c2d01b679196f5834fbd34345b7aca18840e5b4",
+        "size": 200544348
       }
     }
   ]
