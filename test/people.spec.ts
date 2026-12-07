@@ -302,15 +302,22 @@ test('People looks up a Nostr address when a message arrives during the click', 
     await configureAccountTestRelay(page, baseURL!)
     await signInAccount(page, baseURL!)
     await openPeople(page)
+    const inboxLine = page.locator('#peopleInboxLine')
+    await expect(inboxLine).toBeHidden()
+    // Only change what the status line reads. Keep the fixture websocket open.
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }))
     await page.getByRole('searchbox', { name: 'Find a person' }).fill(address)
+    await expect(inboxLine).toHaveText('Offline. New messages arrive when you reconnect.')
     const lookup = page.getByRole('button', { name: /Look up _@ellis\.test/ })
-    await expect(lookup).toBeVisible()
+    await lookup.click({ trial: true })
     const box = (await lookup.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down()
+    await page.evaluate(() => Reflect.deleteProperty(navigator, 'onLine'))
     await publisher.publish(wrapEvent({ kind: 14, created_at: Math.floor(Date.now() / 1000),
       tags: [['p', self]], content: 'Arrived during address lookup' }, sender, self))
     await expect(page.locator('#railPeopleCount')).toHaveText('1')
+    await expect(inboxLine).toBeHidden()
     expect(lookups).toBe(0)
     await page.mouse.up()
     await expect.poll(() => lookups, { timeout: 4000 }).toBe(1)
