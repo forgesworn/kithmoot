@@ -154,6 +154,10 @@ export function bindRoles({ kind, adverts, receivers, bound, prefer }: BindInput
    */
   const receiving: TrackLike[] = []
   const arrivingOnly: TrackLike[] = []
+  // The track event confirms reception before currentDirection catches up.
+  // Count it here so a stopped receiver cannot take the camera slot and
+  // push the returning camera into the screen-share slot.
+  if (prefer && kindOf(prefer.kind) === kind && prefer.readyState !== 'ended') receiving.push(prefer)
   for (const facts of receivers) {
     if (kindOf(facts.track.kind) !== kind) continue
     if (facts.track === prefer) continue
@@ -162,10 +166,6 @@ export function bindRoles({ kind, adverts, receivers, bound, prefer }: BindInput
     else if (facts.progressing === true) arrivingOnly.push(facts.track)
   }
   const eligible = receiving.length > 0 ? receiving : arrivingOnly
-  // `ontrack` is proof in itself: the browser has just handed this track
-  // over, so it is receiving whatever a transceiver the app cannot find yet
-  // would have said.
-  if (prefer && kindOf(prefer.kind) === kind) eligible.unshift(prefer)
 
   const progressing = new Set<TrackLike>()
   for (const facts of receivers) if (facts.progressing) progressing.add(facts.track)

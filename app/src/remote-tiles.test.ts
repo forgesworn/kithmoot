@@ -297,6 +297,22 @@ describe('bindRoles', () => {
     expect([...binding.values()].filter(t => t === arriving)).toHaveLength(1)
   })
 
+  it('replaces a stopped camera as soon as the new receiver fires track', () => {
+    const stopped = track('previous-browser-id', 'video')
+    const resumed = track('resumed-browser-id', 'video')
+    const binding = bindRoles({
+      kind: 'video',
+      adverts: [advert('camera', 'sender-camera-id')],
+      receivers: [
+        { track: stopped, direction: 'inactive', progressing: true },
+        { track: resumed, direction: null },
+      ],
+      bound: new Map([['camera', stopped]]),
+      prefer: resumed,
+    })
+    expect([...binding]).toEqual([['camera', resumed]])
+  })
+
   it('takes at most one advert per role, so a duplicate cannot open a second slot', () => {
     const first = track('first', 'video'), second = track('second', 'video')
     const binding = bindRoles({
