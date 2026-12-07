@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from 'nostr-tools/pure'
+import { createAnonymousAdmissionGate } from 'nostr-veil/profiles'
 import { NodeLedger } from '../dist/src/node/kithmoot-node/ledger.js'
 import { NodeSupervisor } from '../dist/src/node/kithmoot-node/supervisor.js'
 import { nodeHttp, preparePairing } from '../dist/src/node/kithmoot-node/http.js'
@@ -22,7 +23,8 @@ import { localIdentity } from '../dist/src/identity.js'
 import { createDeviceCredential } from '../dist/src/credential.js'
 import { hostRoomEpoch } from '../dist/src/epoch.js'
 import { RoomSession } from '../dist/src/session.js'
-import { enrolNodeRoom, nodeRoomTransport, nodeKeeperInbox, queryNodeAccess, queryNodeCloseOperation } from '../dist/src/kithmoot-node.js'
+import { enrolNodeRoom, nodeRoomTransport, nodeKeeperInbox, queryNodeAccess, queryNodeCloseOperation,
+  requestNodeVeilChallenge, submitNodeVeilAdmission } from '../dist/src/kithmoot-node.js'
 import { openNodeKeeperAdmissions, beginNodeJoin } from '../dist/src/node-admission.js'
 import { openNodeDeviceAccess } from '../dist/src/node-device-access.js'
 import { prepareNodeRoomClose, pendingNodeRoomClose, submitPendingNodeRoomClose } from '../dist/src/node-room-close.js'
@@ -84,8 +86,16 @@ try {
   const desk = `http://127.0.0.1:${http.address().port}`, owner = generateSecretKey(), authority = generateSecretKey(), device = generateSecretKey(), otherDevice = generateSecretKey()
   assert.equal((await signed(desk, '/node/v1/claim', { code: preparePairing(supervisor).code }, owner)).status, 200)
   const rooms = ['01'.repeat(32), '02'.repeat(32)]
-  for (const room of rooms) assert.equal((await signed(desk, '/node/v1/enrol', { room, authority: getPublicKey(authority), inviter: getPublicKey(authority) }, owner)).status, 200)
   const now = Math.floor(Date.now() / 1000)
+  const member = generateSecretKey(), policy = { startsAt: now, members: [getPublicKey(member), getPublicKey(generateSecretKey())] }
+  const roomGate = createAnonymousAdmissionGate({ ...policy, endsAt: now + 120, audience: `wok-room:${rooms[0]}` })
+  for (const room of rooms) assert.equal((await signed(desk, '/node/v1/enrol', { room, authority: getPublicKey(authority), inviter: getPublicKey(authority),
+    ...(room === rooms[0] ? { ends: now + 120, veil: policy } : {}) }, owner)).status, 200)
+  const issued = await signed(desk, '/node/v1/veil/challenge', { room: rooms[0] }, device)
+  assert.equal(issued.status, 200)
+  const challenge = await issued.json()
+  const admission = roomGate.createRequest(challenge, Buffer.from(device).toString('hex'), Buffer.from(member).toString('hex'), challenge.issuedAt)
+  assert.equal((await signed(desk, '/node/v1/veil/admit', { room: rooms[0], request: admission }, device)).status, 200)
   const grants = rooms.map((room, i) => buildGrant({ authoritySk: authority, roomId: room, device: getPublicKey(i ? otherDevice : device), server: 'node.example',
     scopes: ['turn', 'relay-read', 'relay-write'], createdAt: now, expiration: now + 120, grantId: String(i + 1).padStart(32, '0') }))
   for (const grant of grants) {
@@ -134,6 +144,9 @@ try {
   }
   assert.equal((await otherTurn.request(4)).type, 0x0104)
   await until(() => a.socket.readyState === WebSocket.CLOSED, 'revoked WebSocket closure')
+  const replacement = buildGrant({ authoritySk: authority, roomId: rooms[0], device: getPublicKey(device), server: 'node.example',
+    scopes: ['turn', 'relay-read', 'relay-write'], createdAt: now + 2, expiration: now + 120, grantId: '19'.repeat(16) })
+  assert.equal((await signed(desk, '/groups/v1/events', replacement, authority)).status, 403)
   assert.equal((await signed(`http://127.0.0.1:${spryPort}`, '/v1/credentials', { grant: access.offer.token }, device)).status, 403)
   assert.equal((await relay.status()).rooms, 2)
   const operation = randomBytes(16).toString('hex'), at = Math.floor(Date.now() / 1000)
@@ -173,9 +186,20 @@ try {
   const root = generateSecretKey(), keeperKey = generateSecretKey(), keeperDevice = generateSecretKey(), guestDevice = generateSecretKey()
   const keeperPerson = localIdentity(generateSecretKey()), guestPerson = localIdentity(generateSecretKey()), guestIdentity = localIdentity(guestDevice)
   const sdkRoom = deriveRoom(root).roomId, sdkNow = () => Math.floor(Date.now() / 1000)
-  const node = readNodeRoom(signNodeRoom({ authoritySk: keeperKey, room: sdkRoom, serviceKey, origin, now: sdkNow() }), sdkNow())
+  const keeperMember = generateSecretKey(), guestMember = generateSecretKey()
+  const veilPolicy = { startsAt: sdkNow(), members: [getPublicKey(keeperMember), getPublicKey(guestMember)] }
+  const endsAt = veilPolicy.startsAt + 3600
+  const gate = createAnonymousAdmissionGate({ ...veilPolicy, endsAt, audience: `wok-room:${sdkRoom}` })
+  const node = readNodeRoom(signNodeRoom({ authoritySk: keeperKey, room: sdkRoom, serviceKey, origin, now: sdkNow(), endsAt }), sdkNow())
   const pair = { v: 1, origin, serviceKey, owner: getPublicKey(owner) }, ownerIdentity = localIdentity(owner), options = { fetcher: sdkFetch }
-  await enrolNodeRoom(pair, node, ownerIdentity, options)
+  await enrolNodeRoom(pair, node, ownerIdentity, { ...options, veil: veilPolicy })
+  async function proveMembership(deviceKey, memberKey) {
+    const signer = localIdentity(deviceKey)
+    const challenge = await requestNodeVeilChallenge(node, signer, options)
+    const request = gate.createRequest(challenge, Buffer.from(deviceKey).toString('hex'), Buffer.from(memberKey).toString('hex'), sdkNow())
+    assert.deepEqual(await submitNodeVeilAdmission(node, signer, request, options), { sessionPubkey: signer.pubkey, expiresAt: endsAt })
+  }
+  await proveMembership(keeperDevice, keeperMember)
   let journal
   const keeper = await openNodeKeeperAdmissions({ ...options, node, authoritySk: keeperKey, roomSecret: root, keeperParticipant: keeperPerson.pubkey,
     epochHint: () => 0, store: { load: async () => journal, save: async value => { journal = structuredClone(value) } } })
@@ -189,7 +213,7 @@ try {
   const rootKeys = deriveRoom(root)
   const epochDesk = hostRoomEpoch({ transport: keeperTransport, roomId: sdkRoom, authoritySk: keeperKey, roomKey: rootKeys.roomKey,
     current: () => ({ epoch: 0, secret: root }), removed: () => new Set(), members: () => [keeperPerson.pubkey, guestPerson.pubkey],
-    replyDelayMs: [0, 0], expiresAt: () => sdkNow() + 30 * 86400 })
+    replyDelayMs: [0, 0], expiresAt: () => Math.min(sdkNow() + 30 * 86400, node.endsAt ?? Infinity) })
   sdkCleanups.push(() => { epochDesk.close(); rootKeys.roomKey.fill(0) })
   let admitted, admissionError, asksReady = false, asksSeen = 0
   const offAsks = keeperInbox.subscribe([{ kinds: [1059], '#p': [node.authority] }], event => {
@@ -200,12 +224,17 @@ try {
   sdkCleanups.push(offAsks)
   await until(() => asksReady, 'SDK keeper ask subscription authenticated')
   const guestCredential = await createDeviceCredential({ identity: guestPerson, devicePubkey: guestIdentity.pubkey, roomId: sdkRoom, expiresAt: sdkNow() + 86400 })
+  await proveMembership(guestDevice, guestMember)
   const attempt = beginNodeJoin({ node, deviceSk: guestDevice, credential: guestCredential, signal: AbortSignal.timeout(12000), websocketImplementation: SdkSocket })
   sdkCleanups.push(() => attempt.cancel())
   try { admitted = await attempt.result }
   catch (error) { throw Error(`SDK join: ${error.reason}; keeper error=${admissionError?.reason ?? 'none'}; asks=${asksSeen}; frames=${JSON.stringify(sdkFrames)}`) }
   assert.notEqual(admitted, 'denied'); assert.equal(admissionError, undefined)
   assert.deepEqual(admitted.secret, root)
+  const parsedGuestGrant = parseGroupEvent(admitted.grant)
+  assert.ok(parsedGuestGrant.ok && parsedGuestGrant.parsed.type === 'grant')
+  assert.equal(parsedGuestGrant.parsed.device, guestIdentity.pubkey)
+  assert.equal(parsedGuestGrant.parsed.expiration, endsAt)
   let deviceState
   const deviceAccess = await openNodeDeviceAccess(node, guestIdentity, admitted.grant,
     { load: async () => deviceState, save: async value => { deviceState = structuredClone(value) } }, options)
@@ -217,7 +246,9 @@ try {
     secret: admitted.secret, name: 'Guest', expectedEpoch: 0, requireFreshEpoch: true, announceJitterMs: 0, epochSettleMs: 0,
     onClosed: notice => { closedNotice = notice } })
   sdkCleanups.push(() => session.leave())
-  await session.join([], {}); await session.chat.send('encrypted SDK fixture')
+  try { await session.join([], {}) }
+  catch (error) { throw Error(`SDK room join: ${error.message}; frames=${JSON.stringify(sdkFrames)}`, { cause: error }) }
+  await session.chat.send('encrypted SDK fixture')
   assert.ok(session.chat.messages().some(message => message.text === 'encrypted SDK fixture'))
   const resetFloor = keeper.close(), current = session.currentEpoch()
   let instruction
@@ -241,9 +272,9 @@ try {
     groupBudget: groupBudget ? { allocationPorts: Number(groupBudget), concurrentAuthenticatedAllocations: 42 } : null,
     binaryHashes: { spry: hash(readFileSync(spry)), shelter: hash(readFileSync(shelter)) },
     checks: ['owner pairing', 'authority grants', 'both child acknowledgements', 'four TURN URLs', 'signed expiry clamp', 'room partition isolation',
-      'rotating event author', 'removed WebSocket closure', 'removed credential refusal', 'UDP/TCP/TLS allocations', 'cached UDP Allocate/Refresh refused', 'cached TCP/TLS Allocate refused',
+      'rotating event author', 'revoked Veil device loses Wok access', 'keeper cannot regrant a withdrawn Veil device', 'removed credential refusal', 'UDP/TCP/TLS allocations', 'cached UDP Allocate/Refresh refused', 'cached TCP/TLS Allocate refused',
       'active TCP/TLS removal under one second', 'other room TURN refresh survives', 'signed closing event delivery', 'scoped purge', 'durable close retry',
-      'SDK keeper grant journal', 'SDK guest ask door', 'SDK fresh root epoch admission', 'SDK encrypted chat', 'SDK durable close',
+      'SDK Veil verification for keeper and guest devices', 'SDK keeper grant journal', 'SDK guest ask door', 'SDK fresh root epoch admission', 'SDK encrypted chat', 'SDK durable close',
       'SDK self-destruct rekey delivery', 'SDK public owner completion reference', 'SDK signed closure proof after purge'],
     revocationAcknowledgementToClosedStreamsMs: revocationMs,
     internetNode: false, physicalGrapheneOS: false, tls443PublicRoute: false }))

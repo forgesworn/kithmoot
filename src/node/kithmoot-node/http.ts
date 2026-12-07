@@ -70,7 +70,8 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     if (request.method === 'GET' && path === '/node/v1/info') return reply({ v: 1, profile: 'kithmoot-node/1', version: NODE_VERSION, origin: options.origin,
       serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
-    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation', '/node/v1/status'].includes(path)) throw new NodeRefusal(404, 'not-found')
+    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
+      '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit'].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
     const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : 65536
     const chunks: Buffer[] = []; let bytes = 0
@@ -101,8 +102,16 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         return reply({ paired: true })
       }
       case '/node/v1/enrol': {
-        owner(); object(value, ['room', 'authority', 'inviter', 'ends', 'existing'])
-        await supervisor.enrol(value as unknown as NodeRoom); return reply({ enrolled: true })
+        owner(); object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil'])
+        const { veil, ...room } = value
+        await supervisor.enrol(room as unknown as NodeRoom, veil); return reply({ enrolled: true })
+      }
+      case '/node/v1/veil/challenge':
+      case '/node/v1/veil/admit': {
+        const issuing = path === '/node/v1/veil/challenge'
+        object(value, issuing ? ['room'] : ['room', 'request'])
+        if (typeof value.room !== 'string' || !/^[0-9a-f]{64}$/.test(value.room)) throw new NodeRefusal(400, 'invalid-request')
+        return reply(issuing ? await supervisor.issueVeilChallenge(value.room, actor) : await supervisor.admitVeil(value.room, actor, value.request))
       }
       case '/groups/v1/events': {
         if (!value || typeof value !== 'object' || (value as Event).pubkey !== actor) throw new NodeRefusal(403, 'room-authority-required')
