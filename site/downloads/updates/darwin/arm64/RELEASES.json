@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.220",
+  "currentRelease": "0.1.221",
   "releases": [
     {
-      "version": "0.1.220",
+      "version": "0.1.221",
       "updateTo": {
-        "version": "0.1.220",
-        "name": "0.1.220",
-        "pub_date": "2026-12-06T21:53:35Z",
-        "notes": "In Settings → Calls → My microphone, start a microphone test and choose Calibrate automatically. Stay quiet for three seconds while KithMoot measures your background noise and sets the gate. Fine-tune the threshold with the slider or restore the default with Reset to default.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.220/KithMoot-0.1.220-mac-arm64.zip",
-        "sha256": "92a5c93d0859b4262b138054c6b275f84e008232798c116012dcf074b99e42ec",
-        "size": 200544229
+        "version": "0.1.221",
+        "name": "0.1.221",
+        "pub_date": "2026-12-07T00:34:41Z",
+        "notes": "An incoming message no longer interrupts Retry or Retry sync on an unchanged message in People.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.221/KithMoot-0.1.221-mac-arm64.zip",
+        "sha256": "5f5a78fca50d4c661be837e686e0ea1f1f221ca7c36fb698e78636a1b9b26881",
+        "size": 200544261
       }
     }
   ]
