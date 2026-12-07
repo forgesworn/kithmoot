@@ -10017,9 +10017,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const shareButtons = new Map([...box.querySelectorAll<HTMLButtonElement>(':scope > .shareExpand')].map(button => [button.dataset.shareDevice, button]))
     // Keep media holders and live share controls in place. Replacing an
     // Expand button during presence updates can interrupt a phone tap.
+    const heading = box.querySelector<HTMLHeadingElement>(':scope > h3') ?? document.createElement('h3')
     for (const child of [...box.children]) {
-      // The call stage's own controls (see call-stage.ts) are its to keep.
-      if (child.hasAttribute('data-call-layout')) continue
+      // Keep the heading and the call stage's own controls attached.
+      if (child === heading || child.hasAttribute('data-call-layout')) continue
       if (child instanceof HTMLButtonElement && child.classList.contains('shareExpand') && sharedDevices.has(child.dataset.shareDevice ?? '')) continue
       if (!child.classList.contains('media') || child.childElementCount === 0) child.remove()
     }
@@ -10042,35 +10043,44 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const shown = shownAs(view.participant, view.name)
     box.dataset.name = shown.name ?? 'Somebody'
 
-    const heading = document.createElement('h3')
+    // Keep heading buttons attached so keyboard focus and dialog return
+    // focus both survive updates from other people in the room.
+    const existingOpener = heading.querySelector<HTMLButtonElement>(':scope > .micSettingsAvatar')
+    const existingCheck = heading.querySelector<HTMLButtonElement>(':scope > .verifyChip')
+    for (const child of [...heading.childNodes]) {
+      if (child !== existingOpener && child !== existingCheck) child.remove()
+    }
     // The picture comes with the identity run now, ringed by what this
     // person has put in - see `pictureOf`.
     const selfOnCall = view.participant === me && onCall()
     const identity = identityRun(shown, view.participant === me, selfOnCall, false, true)
-    if (selfOnCall && identity.firstElementChild && !identity.firstElementChild.classList.contains('name')) {
-      const opener = document.createElement('button')
-      opener.className = 'micSettingsAvatar'
-      opener.type = 'button'
-      opener.setAttribute('aria-label', 'My microphone settings')
-      opener.setAttribute('aria-haspopup', 'dialog')
-      opener.title = 'My microphone settings'
-      opener.append(identity.firstElementChild)
-      opener.onclick = () => microphoneSettings.open(opener)
-      heading.append(opener)
-    }
-    heading.append(identity)
+    const avatar = identity.firstElementChild
+    if (selfOnCall && avatar && !avatar.classList.contains('name')) {
+      const opener = existingOpener ?? document.createElement('button')
+      if (!existingOpener) {
+        opener.className = 'micSettingsAvatar'
+        opener.type = 'button'
+        opener.setAttribute('aria-label', 'My microphone settings')
+        opener.setAttribute('aria-haspopup', 'dialog')
+        opener.title = 'My microphone settings'
+        opener.onclick = () => microphoneSettings.open(opener)
+        heading.prepend(opener)
+      }
+      if (opener.firstElementChild?.isEqualNode(avatar)) avatar.remove()
+      else opener.replaceChildren(avatar)
+    } else existingOpener?.remove()
     // In its own element so a tile with no picture in it can drop the
     // device count and stay one line wide. See `#room .participant` in
     // style.css for why that matters more than it sounds like it does.
     const devices = document.createElement('span')
     devices.className = 'devices'
     devices.textContent = ` · ${view.devices.length} device${view.devices.length === 1 ? '' : 's'}`
-    heading.append(devices)
+    identity.append(devices)
     if (view.devices.length > 1) {
       const badge = document.createElement('span')
       badge.className = 'badge'
       badge.textContent = 'one person'
-      heading.append(badge)
+      identity.append(badge)
     }
     if (view.agent) {
       // Self-declared, like a name: it says what this participant claims to
@@ -10079,17 +10089,22 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       badge.className = 'badge agent'
       badge.textContent = 'Agent'
       badge.title = 'This participant says it is an automated agent'
-      heading.append(badge)
-      if (agentsMayHear) heading.append(hearsYouNote())
-      if (view.owner) heading.append(ownerRun(view.owner, true))
-      else if (view.ownerClaim) heading.append(ownerClaimRun(view.ownerClaim, true))
+      identity.append(badge)
+      if (agentsMayHear) identity.append(hearsYouNote())
+      if (view.owner) identity.append(ownerRun(view.owner, true))
+      else if (view.ownerClaim) identity.append(ownerClaimRun(view.ownerClaim, true))
     }
-    if (view.participant !== me) {
-      heading.append(verifyChip(view, shown.name ?? ''))
+    if (view.participant === me) {
+      existingCheck?.remove()
+      heading.append(identity)
+    } else {
+      const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
+      if (!existingCheck) heading.append(check)
+      heading.insertBefore(identity, check)
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
     }
-    box.prepend(heading)
+    if (heading.parentElement !== box) box.prepend(heading)
     const place = (mediaEl: HTMLDivElement | undefined, label = ''): void => {
       if (!mediaEl || mediaEl.childElementCount === 0) { if (mediaEl?.parentElement === box) mediaEl.remove(); return }
       mediaEl.dataset.cameraLabel = label
