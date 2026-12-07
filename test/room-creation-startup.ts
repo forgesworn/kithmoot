@@ -14,15 +14,17 @@ export async function openRoomCreationPage(page: Page, baseURL: string): Promise
     }
     page.on('requestfailed', failed)
     try {
-      try { await page.goto(baseURL) }
+      // A stalled resource can keep the load event pending after the document
+      // arrives. Observe the application's own startup state from commit.
+      try { await page.goto(baseURL, { waitUntil: 'commit', timeout: 30_000 }) }
       catch (error) {
-        if (!String(error).includes('net::ERR_NETWORK_CHANGED')) throw error
+        if (!networkChanged && !String(error).includes('net::ERR_NETWORK_CHANGED')) throw error
         networkChanged = true
       }
       let state = 'checking'
       await expect.poll(async () => {
         if (networkChanged) return 'network-changed'
-        state = await page.evaluate(() => document.documentElement.dataset.ordinaryStartup ?? 'ready')
+        state = await page.evaluate(() => document.documentElement?.dataset.ordinaryStartup ?? 'checking')
         return state
       }, { timeout: 30_000 }).not.toBe('checking')
       if (networkChanged && attempt < attempts - 1) {
