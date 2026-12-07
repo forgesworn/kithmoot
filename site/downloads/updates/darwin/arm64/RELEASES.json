@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.223",
+  "currentRelease": "0.1.224",
   "releases": [
     {
-      "version": "0.1.223",
+      "version": "0.1.224",
       "updateTo": {
-        "version": "0.1.223",
-        "name": "0.1.223",
-        "pub_date": "2026-12-07T06:30:34Z",
-        "notes": "Reply and other message actions stay in place when the Agents tab appears in a room.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.223/KithMoot-0.1.223-mac-arm64.zip",
-        "sha256": "b0c2506d1ef82a8a55da11ee0c2d01b679196f5834fbd34345b7aca18840e5b4",
-        "size": 200544348
+        "version": "0.1.224",
+        "name": "0.1.224",
+        "pub_date": "2026-12-07T07:31:19Z",
+        "notes": "When someone turns their camera back on, their picture returns to their camera tile without briefly appearing as a screen share.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.224/KithMoot-0.1.224-mac-arm64.zip",
+        "sha256": "a3865ca18c9b6c1426f6a8279f031c6564ac5a12c518af688125ae139378e449",
+        "size": 200544456
       }
     }
   ]
