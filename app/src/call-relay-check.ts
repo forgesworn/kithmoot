@@ -1,4 +1,5 @@
 import { callRelayPeerConnection } from '../../src/turn-configuration.js'
+import { selectedCallPair } from './call-connection.js'
 import { callRelayServers, type CallRelay } from './call-relay.js'
 import { relayOnlyIceConfiguration } from './relay-only.js'
 
@@ -10,6 +11,26 @@ export const CALL_RELAY_CHECK_FAILED = 'The relay test did not complete. Check t
 export async function checkCallRelay(relay: CallRelay, signal: AbortSignal, timeoutMs = 12_000): Promise<void> {
   const result = await checkCallRelayPath(callRelayServers(relay), signal, timeoutMs)
   if (!result.path) throw new Error(CALL_RELAY_CHECK_FAILED)
+}
+
+function hasRelayedPath(stats: RTCStatsReport): boolean {
+  const records: Record<string, unknown>[] = []
+  stats.forEach(stat => records.push(stat))
+  const hasRelayTraffic = (pair: Record<string, unknown>) =>
+    typeof pair.bytesReceived === 'number' && pair.bytesReceived > 0 &&
+    typeof pair.localCandidateId === 'string' && stats.get(pair.localCandidateId)?.candidateType === 'relay' &&
+    typeof pair.remoteCandidateId === 'string' && stats.get(pair.remoteCandidateId)?.candidateType === 'relay'
+
+  // After the echo, libwebrtc can still report a selected pair as unnominated
+  // or in progress. The transport's selection and received bytes prove the path.
+  const selected = selectedCallPair(records)
+  if (selected) return selected.state !== 'failed' && hasRelayTraffic(selected)
+
+  // Fall back to nomination only when the browser provides no selection.
+  if (records.some(stat => (stat.type === 'transport' && typeof stat.selectedCandidatePairId === 'string') ||
+    (stat.type === 'candidate-pair' && stat.selected === true))) return false
+  return records.some(stat => stat.type === 'candidate-pair' && stat.state === 'succeeded' &&
+    stat.nominated === true && hasRelayTraffic(stat))
 }
 
 export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortSignal, timeoutMs = 12_000): Promise<{ allocated: boolean; path: boolean }> {
@@ -58,16 +79,8 @@ export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortS
       // still gathering or timing out. Prove that path without waiting for
       // every network interface to finish its ICE probes.
       await echoed
-      // Verify the path, not merely candidate gathering or an open socket.
       for (const pc of peers) {
-        const stats = await pc.getStats()
-        let relayed = false
-        stats.forEach(stat => {
-          if (stat.type !== 'candidate-pair' || stat.state !== 'succeeded' || !stat.nominated) return
-          const local = stats.get(stat.localCandidateId), remote = stats.get(stat.remoteCandidateId)
-          if (local?.candidateType === 'relay' && remote?.candidateType === 'relay' && stat.bytesReceived > 0) relayed = true
-        })
-        if (!relayed) throw new Error()
+        if (!hasRelayedPath(await pc.getStats())) throw new Error()
       }
     }
     signal.addEventListener('abort', stop, { once: true })

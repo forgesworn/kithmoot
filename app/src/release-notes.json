@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-07-people-message-retry",
+  "id": "2026-12-07-call-relay-diagnostics",
   "date": "7 December 2026",
-  "title": "Retry People messages during inbox updates",
+  "title": "More reliable call relay diagnostics",
   "changes": [
-    "An incoming message no longer interrupts Retry or Retry sync on an unchanged message in People."
+    "Call diagnostics recognise a working relay while the browser is still updating its connection statistics."
   ],
-  "desktopVersion": "0.1.221"
+  "desktopVersion": "0.1.222"
 }

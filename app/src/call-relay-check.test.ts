@@ -9,8 +9,19 @@ class Channel {
   close() {}
 }
 
+function selectedRelayStats(pair: Record<string, unknown> = {}, selectedCandidatePairId = 'pair') {
+  return new Map<string, Record<string, unknown>>([
+    ['transport', { type: 'transport', selectedCandidatePairId }],
+    ['pair', { id: 'pair', type: 'candidate-pair', state: 'succeeded', nominated: true, bytesReceived: 64,
+      localCandidateId: 'local', remoteCandidateId: 'remote', ...pair }],
+    ['local', { candidateType: 'relay' }],
+    ['remote', { candidateType: 'relay' }],
+  ])
+}
+
 class Connection {
   static instances: Connection[] = []
+  static reports: ReturnType<typeof selectedRelayStats>[] = []
   static relayed = true
   static connect = true
   static rejectCandidate = false
@@ -50,12 +61,12 @@ class Connection {
     this.candidates++
   }
   async getStats() {
-    return new Map([
-      ['pair', { type: 'candidate-pair', state: 'succeeded', nominated: true, bytesReceived: 64,
-        localCandidateId: 'local', remoteCandidateId: 'remote' }],
-      ['local', { candidateType: Connection.relayed ? 'relay' : 'host' }],
-      ['remote', { candidateType: 'relay' }],
-    ])
+    const report = Connection.reports[Connection.instances.indexOf(this)]
+    if (report) return report
+    const fallback = selectedRelayStats()
+    fallback.delete('transport')
+    fallback.set('local', { candidateType: Connection.relayed ? 'relay' : 'host' })
+    return fallback
   }
   close() { this.closed = true }
 }
@@ -63,6 +74,7 @@ class Connection {
 const relay = { urls: ['turn:relay.example:3478?transport=udp'], username: 'fixture', credential: 'fixture-password' }
 beforeEach(() => {
   Connection.instances = []; Connection.relayed = true; Connection.connect = true; Connection.rejectCandidate = false
+  Connection.reports = []
   vi.stubGlobal('RTCPeerConnection', Connection)
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -77,6 +89,31 @@ describe('call relay path check', () => {
     Connection.relayed = false
     await expect(checkCallRelay(relay, new AbortController().signal, 1000)).rejects.toThrow(CALL_RELAY_CHECK_FAILED)
     expect(Connection.instances.every(pc => pc.closed)).toBe(true)
+  })
+  it.each([{ nominated: false }, { state: 'in-progress' }])('accepts the selected relay after an echo with %j', async pair => {
+    Connection.reports = [selectedRelayStats(pair), selectedRelayStats()]
+    await expect(checkCallRelay(relay, new AbortController().signal, 1000)).resolves.toBeUndefined()
+  })
+  it('accepts an explicit selection in a legacy report', async () => {
+    const report = selectedRelayStats({ selected: true, nominated: false })
+    report.delete('transport')
+    Connection.reports = [report, selectedRelayStats()]
+    await expect(checkCallRelay(relay, new AbortController().signal, 1000)).resolves.toBeUndefined()
+  })
+  it('checks the selected path even when a nominated backup uses a relay', async () => {
+    const report = selectedRelayStats({ remoteCandidateId: 'host' })
+    report.set('host', { candidateType: 'host' })
+    report.set('backup', { ...report.get('pair'), id: 'backup', remoteCandidateId: 'remote' })
+    Connection.reports = [selectedRelayStats(), report]
+    await expect(checkCallRelay(relay, new AbortController().signal, 1000)).rejects.toThrow(CALL_RELAY_CHECK_FAILED)
+  })
+  it.each([
+    ['missing', selectedRelayStats({}, 'absent')],
+    ['failed', selectedRelayStats({ state: 'failed' })],
+    ['missing received traffic', selectedRelayStats({ bytesReceived: 0 })],
+  ] as const)('rejects an answering peer whose selected path is %s', async (_name, report) => {
+    Connection.reports = [selectedRelayStats(), report]
+    await expect(checkCallRelay(relay, new AbortController().signal, 1000)).rejects.toThrow(CALL_RELAY_CHECK_FAILED)
   })
   it('cancels an unfinished attempt and closes both temporary peers', async () => {
     Connection.connect = false
