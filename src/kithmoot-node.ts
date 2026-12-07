@@ -141,9 +141,10 @@ export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRe
   const pairedPorts = readNodeTurnPorts(pair.turnPorts), roomPorts = readNodeTurnPorts(node.turnPorts)
   if (pair.owner !== owner.pubkey || pair.origin !== node.origin || pair.serviceKey !== node.serviceKey || !pairedPorts || !roomPorts
     || pairedPorts.udpTcp !== roomPorts.udpTcp || pairedPorts.tls !== roomPorts.tls) return invalid()
+  const veil = options.veil
   const result = await request(node.origin, '/node/v1/enrol', { room: node.room, authority: node.authority, inviter: node.authority,
     ...(node.endsAt === undefined ? {} : { ends: node.endsAt }), ...(node.existing ? { existing: true } : {}),
-    ...(options.veil === undefined ? {} : { veil: options.veil }) }, owner, options)
+    ...(veil === undefined ? {} : { veil: { startsAt: veil.startsAt, members: veil.members } }) }, owner, options)
   if (result.enrolled !== true) return invalid()
 }
 
@@ -166,8 +167,17 @@ export async function submitNodeVeilAdmission(record: NodeRoomRecord, device: Pa
   admission: AnonymousAdmissionRequest, options: NodeClientOptions = {}): Promise<{ sessionPubkey: string; expiresAt: number }> {
   const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, clock())
   if (node.endsAt === undefined || node.endsAt <= clock()) throw new KithmootNodeError(0, 'expired')
-  if (admission.challenge.applicantPubkey !== device.pubkey || admission.challenge.audience !== `wok-room:${node.room}`) return invalid()
-  const answer = await request(node.origin, '/node/v1/veil/admit', { room: node.room, request: admission }, device, options)
+  const { challenge, presentation, proof } = admission
+  if (challenge.applicantPubkey !== device.pubkey || challenge.audience !== `wok-room:${node.room}`) return invalid()
+  // Only serialise the wire fields. The caller can attach local state to its objects.
+  const outgoing: AnonymousAdmissionRequest = {
+    challenge: { version: challenge.version, type: challenge.type, id: challenge.id, applicantPubkey: challenge.applicantPubkey,
+      audience: challenge.audience, issuedAt: challenge.issuedAt, expiresAt: challenge.expiresAt, nonce: challenge.nonce },
+    presentation: { version: presentation.version, type: presentation.type, applicantPubkey: presentation.applicantPubkey,
+      audience: presentation.audience, challengeId: presentation.challengeId, createdAt: presentation.createdAt, signature: presentation.signature },
+    proof: { keyImage: proof.keyImage, c0: proof.c0, responses: proof.responses },
+  }
+  const answer = await request(node.origin, '/node/v1/veil/admit', { room: node.room, request: outgoing }, device, options)
   if (answer.sessionPubkey !== device.pubkey || answer.expiresAt !== node.endsAt || node.endsAt <= clock()) return invalid()
   return { sessionPubkey: device.pubkey, expiresAt: node.endsAt }
 }
