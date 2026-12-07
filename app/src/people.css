@@ -374,6 +374,7 @@
 .peopleList .peopleInboxLine .quiet,
 .peopleList .peopleSection .peopleTurnOn { min-height: 44px; margin: 0 var(--s2); }
 .peopleList .peopleSection .peopleTurnOn[hidden] { display: none; }
+.peopleList .peopleSearchRow { margin-inline: var(--s2); }
 .peopleList .peopleSearchRow button {
   display: flex;
   align-items: center;

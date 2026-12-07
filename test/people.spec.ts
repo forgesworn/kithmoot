@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { npubEncode } from 'nostr-tools/nip19'
+import { wrapEvent } from 'nostr-tools/nip59'
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { encodeRoomLink, parseRoomLink } from '../src/link.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
@@ -257,7 +258,7 @@ for (const searchBy of ['npub', 'Nostr address'] as const) test(`a pasted ${sear
       await route.fulfill({ json: { names: { _: peer } } })
     })
     await page.route(picture, route => route.fulfill({ contentType: 'image/png', body: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64') }))
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOw7Mn8DwAEXgIuYNZitQAAAABJRU5ErkJggg==', 'base64') }))
     await configureAccountTestRelay(page, baseURL!)
     await signInAccount(page, baseURL!)
     await openPeople(page)
@@ -278,6 +279,50 @@ for (const searchBy of ['npub', 'Nostr address'] as const) test(`a pasted ${sear
     await expect(page.locator('.peopleInfo')).toContainText(about)
     await expect(page.locator('.peopleInfo .contactAvatar img')).toHaveJSProperty('naturalWidth', 1)
     expect(domainQueries).toBe(searchBy === 'Nostr address' ? 1 : 0)
+  } finally { publisher.close(); await context.close() }
+})
+
+test('People looks up a Nostr address when a message arrives during the click', async ({ browser, baseURL }) => {
+  const account = generateSecretKey(), self = getPublicKey(account)
+  const peerKey = generateSecretKey(), peer = getPublicKey(peerKey)
+  const sender = generateSecretKey()
+  const publisher = new NostrRelayPool([TEST_RELAY_WS])
+  const context = await accountWithProfiles(browser, baseURL!, account)
+  const address = '_@ellis.test', name = 'Ellis Studio'
+  try {
+    await seed(publisher, baseURL!, { account, peers: [] }, [], new Map())
+    await publisher.publish(finalizeEvent({ kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+      content: JSON.stringify({ display_name: name, nip05: address }) }, peerKey))
+    let lookups = 0
+    await context.route('https://ellis.test/.well-known/nostr.json?name=_', route => {
+      lookups += 1
+      return route.fulfill({ json: { names: { _: peer } } })
+    })
+    const page = await context.newPage()
+    await configureAccountTestRelay(page, baseURL!)
+    await signInAccount(page, baseURL!)
+    await openPeople(page)
+    const inboxLine = page.locator('#peopleInboxLine')
+    await expect(inboxLine).toBeHidden()
+    // Only change what the status line reads. Keep the fixture websocket open.
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, value: false }))
+    await page.getByRole('searchbox', { name: 'Find a person' }).fill(address)
+    await expect(inboxLine).toHaveText('Offline. New messages arrive when you reconnect.')
+    const lookup = page.getByRole('button', { name: /Look up _@ellis\.test/ })
+    await lookup.click({ trial: true })
+    const box = (await lookup.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.evaluate(() => Reflect.deleteProperty(navigator, 'onLine'))
+    await publisher.publish(wrapEvent({ kind: 14, created_at: Math.floor(Date.now() / 1000),
+      tags: [['p', self]], content: 'Arrived during address lookup' }, sender, self))
+    await expect(page.locator('#railPeopleCount')).toHaveText('1')
+    await expect(inboxLine).toBeHidden()
+    expect(lookups).toBe(0)
+    await page.mouse.up()
+    await expect.poll(() => lookups, { timeout: 4000 }).toBe(1)
+    const result = page.locator(`#peopleRows li[data-person="${peer}"]`)
+    await expect(result.getByRole('button')).toHaveAccessibleName(`${name}, ${address}`)
   } finally { publisher.close(); await context.close() }
 })
 
