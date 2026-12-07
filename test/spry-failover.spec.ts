@@ -87,6 +87,30 @@ async function waitForMedia(page: Page, login: CallRelayLogin, since: number, au
   return { allocation, videoMs, audioMs }
 }
 
+async function expectMutedVideo(page: Page, login: CallRelayLogin): Promise<void> {
+  type MediaSample = NonNullable<Awaited<ReturnType<typeof selectedMedia>>>
+  let baseline: (MediaSample & { observedAt: number }) | undefined
+  await expect.poll(async () => {
+    const sample = await selectedMedia(page, login)
+    if (!sample) {
+      baseline = undefined
+      return false
+    }
+    const now = performance.now()
+    // Peer replacement can change the allocation or restart the inbound counters.
+    if (!baseline || sample.allocation !== baseline.allocation || sample.epoch !== baseline.epoch) {
+      baseline = { ...sample, observedAt: now }
+      return false
+    }
+    expect(sample.audioEnergy, 'Rowan receives no microphone audio while Ada is muted').toBe(baseline.audioEnergy)
+    return now - baseline.observedAt >= 500 && sample.frames > baseline.frames + 2
+  }, {
+    timeout: 50_000,
+    intervals: [100, 200, 300],
+    message: 'Rowan receives fresh standby video while Ada stays muted',
+  }).toBe(true)
+}
+
 async function chat(sender: Page, receiver: Page, message: string): Promise<void> {
   await sender.locator('#chatInput').fill(message)
   await sender.locator('#chatInput').press('Enter')
@@ -199,10 +223,7 @@ for (const fault of ['stop', 'blackhole'] as const) {
             .filter(pc => pc.connectionState === 'connected')
             .every(pc => pc.getSenders().every(({ track }) => track?.kind !== 'audio' || !track.enabled)),
         )).toBe(true)
-        const silence = await selectedMedia(rowan, profiles[1].standby)
-        await waitForMedia(rowan, profiles[1].standby, failedAt, false, 'Rowan receives video while Ada stays muted')
-        const after = await selectedMedia(rowan, profiles[1].standby)
-        expect(after!.audioEnergy).toBe(silence!.audioEnergy)
+        await expectMutedVideo(rowan, profiles[1].standby)
         const unmutedAt = performance.now()
         await ada.locator('#toggleMic').click()
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
