@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-07-people-lookup",
+  "id": "2026-12-07-room-chat-space",
   "date": "7 December 2026",
-  "title": "Nostr address lookup stays responsive",
+  "title": "Conversation has more room",
   "changes": [
-    "Look up a Nostr address in People even when a message arrives while you click."
+    "The tab bar stays hidden when Chat is the only tab.",
+    "New conversation tabs wait until you finish clicking a message action."
   ],
-  "desktopVersion": "0.1.227"
+  "desktopVersion": "0.1.228"
 }
