@@ -8007,7 +8007,6 @@ function renderRoomInfo(): void {
   if (!roomId) return
   const me = meParticipant || currentParticipant()
   const peer = me ? dmPeer(roomPolicy, me) : undefined
-  renderLogo($('infoAvatar'), displayedRoomLogo(roomId, roomProjectContext), currentRoomLabel())
   $('infoName').textContent = currentRoomLabel()
   const views = session?.participants() ?? []
   const agents = views.filter(view => view.agent).length
@@ -11197,10 +11196,13 @@ function renderCurrentRoomLogo(): void {
   const me = meParticipant || currentParticipant()
   const roomId = currentRoomId(), image = roomId ? displayedRoomLogo(roomId, roomProjectContext) : undefined
   const show = !!roomId && (!!session || !!image) && !isQuietPolicy(roomPolicy) && !(me && dmPeer(roomPolicy, me))
+  const label = currentRoomLabel()
   const icon = $('roomLogo')
   icon.hidden = !show
-  if (show) renderLogo(icon, image, currentRoomLabel())
+  if (show) renderLogo(icon, image, label)
   else clearLogo(icon)
+  if (roomId) renderLogo($('infoAvatar'), show ? image : undefined, label)
+  else clearLogo($('infoAvatar'))
 }
 
 function renderRoomLogoControls(): void {
