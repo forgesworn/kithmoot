@@ -14478,7 +14478,7 @@ function renderConversationNav(): void {
   nav.replaceChildren()
   const tabs = navTabs()
   const board = (!hasBoard || assignmentSummary.total > 0) && boardTab()
-  nav.hidden = tabs.length + (board ? 1 : 0) < 2
+  nav.inert = tabs.length + (board ? 1 : 0) < 2
   for (const [name, label] of tabs) {
     const button = document.createElement('button')
     button.type = 'button'
