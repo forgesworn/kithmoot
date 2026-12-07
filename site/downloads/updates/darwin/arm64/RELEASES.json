@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.224",
+  "currentRelease": "0.1.225",
   "releases": [
     {
-      "version": "0.1.224",
+      "version": "0.1.225",
       "updateTo": {
-        "version": "0.1.224",
-        "name": "0.1.224",
-        "pub_date": "2026-12-07T07:31:19Z",
-        "notes": "When someone turns their camera back on, their picture returns to their camera tile without briefly appearing as a screen share.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.224/KithMoot-0.1.224-mac-arm64.zip",
-        "sha256": "a3865ca18c9b6c1426f6a8279f031c6564ac5a12c518af688125ae139378e449",
-        "size": 200544456
+        "version": "0.1.225",
+        "name": "0.1.225",
+        "pub_date": "2026-12-07T08:22:45Z",
+        "notes": "A new private chat stays open after you send an invitation from People. Chats show a short npub when two contacts have the same name. Paste an npub into Chats search to find the conversation.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.225/KithMoot-0.1.225-mac-arm64.zip",
+        "sha256": "5a1c0c668bf37cc175344650343edc80e4bef8807b5d5662ab08a4ddd68c8775",
+        "size": 200544664
       }
     }
   ]
