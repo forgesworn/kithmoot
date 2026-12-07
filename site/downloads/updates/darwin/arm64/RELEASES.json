@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.225",
+  "currentRelease": "0.1.226",
   "releases": [
     {
-      "version": "0.1.225",
+      "version": "0.1.226",
       "updateTo": {
-        "version": "0.1.225",
-        "name": "0.1.225",
-        "pub_date": "2026-12-07T08:22:45Z",
-        "notes": "A new private chat stays open after you send an invitation from People. Chats show a short npub when two contacts have the same name. Paste an npub into Chats search to find the conversation.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.225/KithMoot-0.1.225-mac-arm64.zip",
-        "sha256": "5a1c0c668bf37cc175344650343edc80e4bef8807b5d5662ab08a4ddd68c8775",
-        "size": 200544664
+        "version": "0.1.226",
+        "name": "0.1.226",
+        "pub_date": "2026-12-07T10:44:13Z",
+        "notes": "Room info updates immediately when someone adds, changes or removes the room logo.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.226/KithMoot-0.1.226-mac-arm64.zip",
+        "sha256": "1538220702fc144a45b26b52d9c9f9c8510f307ba6155ed296979fa5c5857c13",
+        "size": 200544411
       }
     }
   ]
