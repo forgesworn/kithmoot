@@ -128,6 +128,7 @@ export class PeopleView {
   readonly #model: () => PeopleModel
   readonly #actions: PeopleActions
   readonly #query: HTMLInputElement
+  readonly #lookup = document.createElement('div')
   readonly #thread: PeopleThreadView
   #searchRequest?: AbortController
   #searchResults: PeopleSearchResult[] = []
@@ -217,6 +218,7 @@ export class PeopleView {
     form.append(label, search)
     form.addEventListener('submit', event => event.preventDefault())
 
+    this.#lookup.className = 'peopleSearchRow'
     this.#line = document.createElement('p')
     this.#line.id = 'peopleInboxLine'
     this.#line.className = 'note peopleInboxLine'
@@ -243,7 +245,8 @@ export class PeopleView {
     const link = this.#textButton('Link Signet contacts', opener => this.#actions.linkSignet(opener))
     this.#empty.append(none, addCard, link)
 
-    list.replaceChildren(head, this.#menu, form, this.#line, this.#status, this.#rows, this.#empty)
+    // Inbox notices can appear or clear while the search button is pressed.
+    list.replaceChildren(head, this.#menu, form, this.#lookup, this.#line, this.#status, this.#rows, this.#empty)
     this.#add.addEventListener('click', () => this.#openMenu(this.#add))
     this.#paintPane()
   }
@@ -362,9 +365,8 @@ export class PeopleView {
     const previous = new Map([...this.#rows.querySelectorAll<HTMLLIElement>('li[data-person]')].map(row => [row.dataset.person!, row]))
     const heads = new Map([...this.#rows.querySelectorAll<HTMLLIElement>('li[data-section]')].map(row => [row.dataset.section!, row]))
     const children: HTMLLIElement[] = []
-    // The search row sits first, under the box, once there is a name to ask for.
     const searchQuery = peopleSearchQuery(query), askable = !!searchQuery && !exactKey && this.#actions.canSearchNostr()
-    if (askable) children.push(this.#searchRow(searchQuery!))
+    this.#renderLookup(askable ? searchQuery : undefined)
     const now = Date.now()
     for (const [name, list] of sections) {
       const followingNote = name === 'Following' ? this.#followingNote(model, query, profiles.available) : undefined
@@ -433,19 +435,20 @@ export class PeopleView {
     await this.#thread.sendNote(this.#subject(person), text)
   }
 
-  #searchRow(query: string): HTMLLIElement {
-    // A list update can land before a pointer or keyboard press is released.
-    const current = this.#rows.querySelector<HTMLLIElement>('.peopleSearchRow')
-    if (current?.dataset.query === query) {
-      current.querySelector('button')!.disabled = !!this.#searchRequest
-      return current
+  #renderLookup(query: string | undefined): void {
+    if (!query) {
+      this.#lookup.replaceChildren()
+      return
     }
-    const row = document.createElement('li')
-    row.className = 'peopleSearchRow'
-    row.dataset.query = query
+    const current = this.#lookup.querySelector('button')
+    if (current?.dataset.query === query) {
+      current.disabled = !!this.#searchRequest
+      return
+    }
     const button = document.createElement('button')
     button.type = 'button'
     button.id = 'peopleSearchNostr'
+    button.dataset.query = query
     button.disabled = !!this.#searchRequest
     const words = document.createElement('span')
     words.className = 'personName'
@@ -459,8 +462,7 @@ export class PeopleView {
     text.append(words, sub)
     button.append(icon('search'), text)
     button.addEventListener('click', event => { if (event.isTrusted) void this.#searchNostr() })
-    row.append(button)
-    return row
+    this.#lookup.replaceChildren(button)
   }
 
   #followingNote(model: PeopleModel, query: string, profilesAvailable: boolean): string | undefined {
