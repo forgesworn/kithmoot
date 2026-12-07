@@ -3604,7 +3604,7 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
    sideways. The full name is always the row's accessible name regardless
    of where the visible text is cut. */
 #roomList .roomName { display: block; font-size: var(--fs-2); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-#roomList .roomPreview { font-size: var(--fs-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#roomList :is(.roomPreview, .roomPeerIdentity) { font-size: var(--fs-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 #roomList .hasUnread .roomName { font-weight: 600; }
 #roomList .hasUnread .roomTime { font-weight: 600; color: var(--text); }
 #roomList .roomPin { display: inline-flex; vertical-align: -2px; margin-right: .3rem; color: var(--muted); }

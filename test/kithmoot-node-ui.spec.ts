@@ -23,6 +23,7 @@ import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom } from '.
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
+import { npubEncode } from 'nostr-tools/nip19'
 
 /** Modules across the invite QR as drawn: the finder's top row is seven
  * modules after a four-module quiet zone, so its run gives the scale. */
@@ -1141,10 +1142,10 @@ test('a People invitation leads to a two-way chat on the private node relay', as
     await owner.getByRole('button', { name: 'Send invitation', exact: true }).click()
     const accept = guest.locator('#chatInvitations').getByRole('button', { name: /^Accept private chat with / })
     await expect(accept).toBeVisible({ timeout: 30_000 })
-    const wrapped = publicWrites.find(event => event.kind === 1059 && event.tags[0]?.[1] === guestPubkey)
-    expect(wrapped).toBeDefined()
-    const pinned = parseNodeRoomLink(unwrapEvent(wrapped!, guestKey).content, now)!
-    expect(pinned.relay).toBe('wss://node.example/events')
+    const invitation = publicWrites.filter(event => event.kind === 1059 && event.tags[0]?.[1] === guestPubkey)
+      .map(event => unwrapEvent(event, guestKey)).find(rumor => rumor.tags.some(tag => tag[0] === 'kithmoot-invitation'))
+    const pinned = invitation && parseNodeRoomLink(invitation.content, Math.floor(Date.now() / 1000))
+    expect(pinned?.relay).toBe('wss://node.example/events')
     await accept.click()
     await expect(guest.getByText(/This room is hosted on node\.example/)).toBeVisible()
     expect(guestNodeSockets).toHaveLength(0)
@@ -1160,7 +1161,13 @@ test('a People invitation leads to a two-way chat on the private node relay', as
     }
     expect(publicWrites.filter(event => event.kind === 1059)).toHaveLength(wrappedCount)
     expect(publicWrites.filter(event => event.kind === 1460)).toEqual([])
-    expect(publicFrames.filter(frame => frame.includes(pinned.room))).toEqual([])
+    expect(publicFrames.filter(frame => frame.includes(pinned!.room))).toEqual([])
+
+    await owner.locator('#railChats').click()
+    await owner.locator('#homeRoomQuery').fill(npubEncode(guestPubkey))
+    const savedChats = owner.locator('#roomList [data-room]')
+    await expect(savedChats).toHaveCount(1)
+    await expect(savedChats).toHaveAttribute('data-room', pinned!.room)
   } catch (error) {
     console.log(log.join('\n'))
     throw error
