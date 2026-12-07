@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { RoomAgent } from '../src/agent.js'
-import { newDeviceContext, open, leaveToChats, openRoomInfoPage } from './browser.js'
+import { newDeviceContext, open, leaveToChats, openRoomDetails, openRoomInfoPage } from './browser.js'
 import { agentRelaysFor } from './relays.js'
 import { createLogoImage, logoFromCanvasEncoding, type LogoImage } from '../src/logo-image.js'
 import { followRoomLogo } from '../src/room-logo.js'
@@ -175,6 +175,9 @@ test('admitted members crop, share, recover, replace and remove an inline room l
     await openRoomInfoPage(ada, 'Name and picture')
     await ada.locator('#roomRenameInput').fill('Workshop'); await ada.locator('#roomRenameSave').click()
     await expect(bob.locator('#roomTitle')).toHaveText('Workshop')
+    await openRoomDetails(bob)
+    await expect(bob.locator('#infoAvatar')).toBeVisible()
+    await expect(bob.locator('#infoAvatar')).toHaveText('W')
     const png = await splitImage(ada)
     await ada.getByRole('button', { name: 'Change room logo', exact: true }).click()
     await choose(ada, png, 'Home')
@@ -183,6 +186,8 @@ test('admitted members crop, share, recover, replace and remove an inline room l
     const red = await ada.locator('#roomLogo img').getAttribute('src')
     expect(red).toMatch(/^data:image\/(webp|png);base64,/)
     await expect(bob.locator('#roomLogo img')).toHaveAttribute('src', red!)
+    await expect(bob.locator('#infoAvatar img')).toHaveAttribute('src', red!, { timeout: 3000 })
+    await bob.locator('#roomSheetClose').click()
     expect((await pixel(bob))[0]).toBeGreaterThan(220)
     expect((await pixel(bob))[2]).toBeLessThan(30)
     await expect(ada.locator('#roomTitle')).toHaveText('Workshop')
@@ -218,10 +223,14 @@ test('admitted members crop, share, recover, replace and remove an inline room l
     await row.getByRole('button', { name: 'Open Workshop', exact: true }).click()
     await expect(ada.locator('#roomLogo img')).toHaveAttribute('src', blue!)
     expect((await pixel(ada))[2]).toBeGreaterThan(220)
+    await openRoomDetails(ada)
+    await expect(ada.locator('#infoAvatar img')).toHaveAttribute('src', blue!)
     await bob.getByRole('button', { name: 'Change room logo', exact: true }).click()
     await bob.getByRole('button', { name: 'Remove room logo', exact: true }).click()
     await expect(bob.locator('.logoEditor')).toHaveCount(0)
     await expect(ada.locator('#roomLogo img')).toHaveCount(0)
+    await expect(ada.locator('#infoAvatar img')).toHaveCount(0, { timeout: 3000 })
+    await expect(ada.locator('#infoAvatar')).toHaveText('W')
     await expect(bob.locator('#roomLogo')).toHaveText('W')
     await ada.reload()
     await expect(ada.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
