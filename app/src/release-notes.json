@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-07-same-name-private-chats",
+  "id": "2026-12-07-live-room-info-logo",
   "date": "7 December 2026",
-  "title": "Find private chats when contacts share a name",
+  "title": "Room info stays up to date with your room logo",
   "changes": [
-    "A new private chat stays open after you send an invitation from People.",
-    "Chats show a short npub when two contacts have the same name. Paste an npub into Chats search to find the conversation."
+    "Room info updates immediately when someone adds, changes or removes the room logo."
   ],
-  "desktopVersion": "0.1.225"
+  "desktopVersion": "0.1.226"
 }
