@@ -364,7 +364,7 @@ export class PeopleView {
     const children: HTMLLIElement[] = []
     // The search row sits first, under the box, once there is a name to ask for.
     const searchQuery = peopleSearchQuery(query), askable = !!searchQuery && !exactKey && this.#actions.canSearchNostr()
-    if (askable) children.push(this.#searchRow(searchQuery!, previous))
+    if (askable) children.push(this.#searchRow(searchQuery!))
     const now = Date.now()
     for (const [name, list] of sections) {
       const followingNote = name === 'Following' ? this.#followingNote(model, query, profiles.available) : undefined
@@ -433,10 +433,16 @@ export class PeopleView {
     await this.#thread.sendNote(this.#subject(person), text)
   }
 
-  #searchRow(query: string, previous: Map<string, HTMLLIElement>): HTMLLIElement {
+  #searchRow(query: string): HTMLLIElement {
+    // A list update can land before a pointer or keyboard press is released.
+    const current = this.#rows.querySelector<HTMLLIElement>('.peopleSearchRow')
+    if (current?.dataset.query === query) {
+      current.querySelector('button')!.disabled = !!this.#searchRequest
+      return current
+    }
     const row = document.createElement('li')
     row.className = 'peopleSearchRow'
-    void previous
+    row.dataset.query = query
     const button = document.createElement('button')
     button.type = 'button'
     button.id = 'peopleSearchNostr'
