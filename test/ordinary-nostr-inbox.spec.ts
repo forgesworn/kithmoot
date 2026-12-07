@@ -144,8 +144,15 @@ for (const waitingFor of ['recipient', 'sender copy'] as const) {
       const first = [...writes]
       expect(first).toHaveLength(2)
       refuse = false
-      await retry.click()
-      await expect.poll(() => writes.length).toBeGreaterThan(2)
+      // An unrelated inbox update can arrive while the Retry button is pressed.
+      await retry.focus()
+      await page.keyboard.down('Space')
+      const incoming = 'An incoming message during retry'
+      const now = Math.floor(Date.now() / 1000)
+      await pool.publish(wrapEvent({ kind: 14, created_at: now + 1, tags: [['p', self]], content: incoming }, peer, self))
+      await expect(thread.getByText(incoming, { exact: true })).toBeVisible()
+      await page.keyboard.up('Space')
+      await expect.poll(() => writes.length, { timeout: 5000 }).toBe(3)
       await expect(thread).toContainText('Sent to their inbox relay')
       await expect(thread).not.toContainText('Syncing')
       expect(writes.slice(2)).toEqual([first.find(event => event.tags[0]?.[1] === refused)])
