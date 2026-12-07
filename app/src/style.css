@@ -4238,9 +4238,6 @@ button.primary:hover:not(:disabled) {
 #identity #joinNostr.linkish:hover { color: var(--text); }
 #identity #joinNostr.linkish:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
 
-/* Keep the message targets in place when a late roster reveals more tabs. */
-.conversationNav[inert] { visibility: hidden; }
-
 /* File options fold away under the picker. */
 .attachOptions summary { cursor: pointer; color: var(--muted); font-size: var(--fs-2); }
 .attachOptions > * + * { margin-top: .4rem; }

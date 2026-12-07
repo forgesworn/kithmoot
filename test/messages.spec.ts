@@ -120,17 +120,23 @@ test('a late agent roster keeps the message action under the pointer on a narrow
     await rowan.chat.send('Keep this message in reach')
     const more = page.locator('#chatLog .msg').filter({ hasText: 'Keep this message in reach' }).locator('.messageMore')
     const nav = page.getByRole('navigation', { name: 'Room conversations' })
-    await expect(nav).toBeHidden()
+    const viewport = page.locator('#chatViewport')
+    const navRow = page.locator('#conversationNav')
+    expect(await navRow.boundingBox()).toBeNull()
     await more.hover()
     const bounds = (await more.boundingBox())!
+    const chatBounds = (await viewport.boundingBox())!
     await page.mouse.down()
     try {
       reviewer = await RoomAgent.join({ link, relays: [TEST_RELAY_WS], name: 'Reviewer' })
-      await expect(nav.getByRole('button', { name: 'Agents', exact: true })).toBeVisible()
+      await expect(page.locator('#roomWho')).toContainText('1 agent')
       await expect(page.locator('#presenceNotice')).toBeHidden()
+      expect(await navRow.boundingBox()).toBeNull()
       const moved = (await more.boundingBox())!
       expect(Math.abs(moved.y - bounds.y)).toBeLessThan(1)
     } finally { await page.mouse.up() }
+    await expect(nav.getByRole('button', { name: 'Agents', exact: true })).toBeVisible()
+    expect((await viewport.boundingBox())!.height).toBeLessThan(chatBounds.height)
     const reply = page.getByRole('dialog', { name: 'Message actions' }).getByRole('button', { name: 'Reply to Rowan' })
     await reply.click()
     await expect(page.locator('#composerContext')).toContainText('Replying to Rowan')
