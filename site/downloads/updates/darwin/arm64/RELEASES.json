@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.227",
+  "currentRelease": "0.1.228",
   "releases": [
     {
-      "version": "0.1.227",
+      "version": "0.1.228",
       "updateTo": {
-        "version": "0.1.227",
-        "name": "0.1.227",
-        "pub_date": "2026-12-07T11:43:07Z",
-        "notes": "Look up a Nostr address in People even when a message arrives while you click.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.227/KithMoot-0.1.227-mac-arm64.zip",
-        "sha256": "4ed6f1584d797b7f6c42963d5c31b5e72febd11fb94947d9d6dd76079ac859db",
-        "size": 200544594
+        "version": "0.1.228",
+        "name": "0.1.228",
+        "pub_date": "2026-12-07T22:22:33Z",
+        "notes": "The tab bar stays hidden when Chat is the only tab. New conversation tabs wait until you finish clicking a message action.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.228/KithMoot-0.1.228-mac-arm64.zip",
+        "sha256": "14f08537da6f207ac6d8eacf61ba3b5fa21ffc736b83f01a1adbd588e0b03d9a",
+        "size": 200544689
       }
     }
   ]
