@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-06-microphone-gate-calibration",
-  "date": "6 December 2026",
-  "title": "Calibrate your microphone noise gate",
+  "id": "2026-12-07-people-message-retry",
+  "date": "7 December 2026",
+  "title": "Retry People messages during inbox updates",
   "changes": [
-    "In Settings → Calls → My microphone, start a microphone test and choose Calibrate automatically. Stay quiet for three seconds while KithMoot measures your background noise and sets the gate.",
-    "Fine-tune the threshold with the slider or restore the default with Reset to default."
+    "An incoming message no longer interrupts Retry or Retry sync on an unchanged message in People."
   ],
-  "desktopVersion": "0.1.220"
+  "desktopVersion": "0.1.221"
 }

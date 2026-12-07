@@ -192,32 +192,35 @@ export class PeopleThreadView {
     this.#seen.set(subject.pubkey, new Set(incoming.map(message => message.id)))
 
     this.#paintIntro(subject)
-    const items: HTMLElement[] = []
+    const items: HTMLLIElement[] = []
     let day = ''
     const now = Date.now()
     const newestMine = [...messages].reverse().find(message => message.author === self)?.id
-    const add = (at: number, bubble: HTMLElement) => {
+    const add = (key: string, at: number, bubble: HTMLLIElement) => {
       const label = dayWords(at, now)
       if (label !== day) {
         day = label
         const divider = document.createElement('li')
         divider.className = 'peopleDay'
+        divider.dataset.key = `day:${key}`
         divider.textContent = label
         items.push(divider)
       }
-      items.push(bubble as HTMLLIElement)
+      bubble.dataset.key = key
+      items.push(bubble)
     }
     for (const message of messages) {
       const mine = message.author === self
       const live = merged.get(message.id)
-      add(message.sentAt, this.#bubble(subject, message.text, message.sentAt, mine, mine ? {
+      add(live ? `pending:${live.key}` : `message:${message.id}`, message.sentAt, this.#bubble(message.text, message.sentAt, mine, mine ? {
         entry: live, saved: message.sendStatus, newest: message.id === newestMine,
       } : undefined))
     }
     for (const entry of pending) if (!entry.last.messageId || !messages.some(message => message.id === entry.last.messageId)) {
-      add(Math.floor(entry.startedAt / 1000), this.#bubble(subject, entry.text, Math.floor(entry.startedAt / 1000), true, { entry, newest: true }))
+      const sentAt = Math.floor(entry.startedAt / 1000)
+      add(`pending:${entry.key}`, sentAt, this.#bubble(entry.text, sentAt, true, { entry, newest: true }))
     }
-    this.#log.replaceChildren(...items)
+    this.#paintLog(items)
     if (near) {
       this.#scroll.scrollTop = this.#scroll.scrollHeight
       // A pane that has no height yet is scrolled again once it has one.
@@ -235,6 +238,26 @@ export class PeopleThreadView {
     if (this.#focusFor === subject.pubkey && this.#host.visible() && this.#host.focusField() && this.#input.offsetParent) {
       this.#focusFor = undefined
       this.#input.focus({ preventScroll: true })
+    }
+  }
+
+  #paintLog(items: HTMLLIElement[]): void {
+    // Leave unchanged rows attached so inbox updates preserve presses and focus.
+    const previous = new Map(Array.from(this.#log.children, child => {
+      const row = child as HTMLLIElement
+      return [row.dataset.key, row] as const
+    }))
+    const rows = items.map(item => {
+      const row = previous.get(item.dataset.key)
+      if (!row?.isEqualNode(item)) return item
+      previous.delete(item.dataset.key)
+      return row
+    })
+    for (const row of previous.values()) row.remove()
+    let next = this.#log.firstElementChild
+    for (const row of rows) {
+      if (row === next) next = next.nextElementSibling
+      else this.#log.insertBefore(row, next)
     }
   }
 
@@ -278,7 +301,7 @@ export class PeopleThreadView {
     }
   }
 
-  #bubble(subject: ThreadSubject, text: string, at: number, mine: boolean,
+  #bubble(text: string, at: number, mine: boolean,
     outcome?: { entry?: Pending; saved?: string; newest: boolean }): HTMLLIElement {
     const item = document.createElement('li')
     item.className = `msg ${mine ? 'mine' : 'theirs'} peopleMsg`
@@ -295,11 +318,11 @@ export class PeopleThreadView {
     meta.append(time)
     bubble.append(body, meta)
     item.append(bubble)
-    if (outcome) this.#outcome(item, subject, text, outcome)
+    if (outcome) this.#outcome(item, outcome)
     return item
   }
 
-  #outcome(item: HTMLLIElement, subject: ThreadSubject, text: string, outcome: { entry?: Pending; saved?: string; newest: boolean }): void {
+  #outcome(item: HTMLLIElement, outcome: { entry?: Pending; saved?: string; newest: boolean }): void {
     const line = document.createElement('div')
     line.className = 'deliveryLine peopleOutcome'
     const say = (words: string) => { const span = document.createElement('span'); span.textContent = words; line.append(span) }
@@ -327,9 +350,9 @@ export class PeopleThreadView {
         this.#relays(line, entry)
       } else if (snap.phase === 'not-sent') {
         say(`Not sent. ${snap.status}`)
-        button('Retry', () => { void this.#retry(subject, entry) })
-        button('Edit', () => this.#edit(subject, entry))
-        if (/inbox relays/.test(snap.status) && /needs usable|published in their/.test(snap.status)) button('Invite to KithMoot', () => subject.invite(item))
+        button('Retry', () => { if (this.#subject) void this.#retry(this.#subject, entry) })
+        button('Edit', () => { if (this.#subject) this.#edit(this.#subject, entry) })
+        if (/inbox relays/.test(snap.status) && /needs usable|published in their/.test(snap.status)) button('Invite to KithMoot', () => this.#subject?.invite(item))
       } else if (snap.review === undefined && !snap.attempted) say('Sending…')
       else if (snap.busy === false && snap.phase === 'closed') say('Not sent')
     } else if (outcome.saved && outcome.newest) {
