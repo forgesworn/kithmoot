@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-07-stable-chat-actions",
+  "id": "2026-12-07-camera-tile-restart",
   "date": "7 December 2026",
-  "title": "Message actions stay under your pointer",
+  "title": "Restarted cameras return to the same tile",
   "changes": [
-    "Reply and other message actions stay in place when the Agents tab appears in a room."
+    "When someone turns their camera back on, their picture returns to their camera tile without briefly appearing as a screen share."
   ],
-  "desktopVersion": "0.1.223"
+  "desktopVersion": "0.1.224"
 }
