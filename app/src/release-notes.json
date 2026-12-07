@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-07-room-chat-space",
+  "id": "2026-12-07-call-gallery-focus",
   "date": "7 December 2026",
-  "title": "Conversation has more room",
+  "title": "Keyboard focus stays in the call gallery",
   "changes": [
-    "The tab bar stays hidden when Chat is the only tab.",
-    "New conversation tabs wait until you finish clicking a message action."
+    "When someone mutes or unmutes, the gallery keeps your keyboard focus. Press Escape to close My microphone and return to its button."
   ],
-  "desktopVersion": "0.1.228"
+  "desktopVersion": "0.1.229"
 }
