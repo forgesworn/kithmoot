@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-07-live-room-info-logo",
+  "id": "2026-12-07-people-lookup",
   "date": "7 December 2026",
-  "title": "Room info stays up to date with your room logo",
+  "title": "Nostr address lookup stays responsive",
   "changes": [
-    "Room info updates immediately when someone adds, changes or removes the room logo."
+    "Look up a Nostr address in People even when a message arrives while you click."
   ],
-  "desktopVersion": "0.1.226"
+  "desktopVersion": "0.1.227"
 }
