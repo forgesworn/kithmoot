@@ -2342,7 +2342,7 @@ export class Mesh {
       if (!this.#annotationDevices.has(unwrapped.from) || !this.#annotationGuard.admitSender(unwrapped.from, now)) return
     } else if (unwrapped.body.type === 'relay-test' || unwrapped.body.type === 'relay-test-result') {
       if (!this.#annotationDevices.has(unwrapped.from) || !this.#relayTestGuard.admitSender(unwrapped.from, now)) return
-    } else if (!this.#guard.admitSender(unwrapped.from, now)) return
+    } else if (!this.#guard.admitSender(unwrapped.from, now, unwrapped.body.type === 'ice')) return
 
     this.#diagnose({ kind: 'signal-received', device: unwrapped.from, detail: unwrapped.body.type })
 

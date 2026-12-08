@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   SignalGuard,
+  CONTROL_SIGNAL_RESERVE,
   MAX_REMEMBERED_SIGNALS,
   MAX_SIGNALS_PER_WINDOW,
   RATE_WINDOW_SECONDS,
@@ -40,6 +41,24 @@ describe('SignalGuard', () => {
     expect(guard.admitSender(SENDER, now)).toBe(false)
     // A flood from one device must not deafen the room to everybody else.
     expect(guard.admitSender(OTHER, now)).toBe(true)
+  })
+
+  it('keeps part of the sender budget for signalling after a burst of ICE candidates', () => {
+    const guard = new SignalGuard()
+    const now = 1_000_000
+    const candidates = Array.from({ length: MAX_SIGNALS_PER_WINDOW }, () => guard.admitSender(SENDER, now, true))
+    const offerAccepted = guard.admitSender(SENDER, now)
+    const answerAccepted = guard.admitSender(SENDER, now)
+
+    expect(offerAccepted).toBe(true)
+    expect(answerAccepted).toBe(true)
+    const admittedCandidates = candidates.filter(Boolean).length
+    expect(admittedCandidates).toBe(MAX_SIGNALS_PER_WINDOW - CONTROL_SIGNAL_RESERVE)
+    const remaining = MAX_SIGNALS_PER_WINDOW - admittedCandidates - 2
+    for (let i = 0; i < remaining; i++) expect(guard.admitSender(SENDER, now)).toBe(true)
+    expect(guard.admitSender(SENDER, now)).toBe(false)
+    expect(guard.admitSender(SENDER, now, true)).toBe(false)
+    expect(guard.admitSender(SENDER, now + RATE_WINDOW_SECONDS, true)).toBe(true)
   })
 
   it('gives a sender its budget back once the window has passed', () => {
