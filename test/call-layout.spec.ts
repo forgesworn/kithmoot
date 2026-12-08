@@ -57,10 +57,10 @@ async function join(browser: Browser, baseURL: string, url: string, name: string
  * Somebody on the call, as far as the stage can tell: a tile shaped the way
  * `render()` shapes one, with a canvas standing in for a camera.
  */
-async function addStandIns(page: Page, people: [string, boolean][]): Promise<void> {
+async function addStandIns(page: Page, people: [string, boolean, 'portrait'?][]): Promise<void> {
   await page.evaluate(list => {
     const room = document.getElementById('room')!
-    for (const [index, [name, camera]] of list.entries()) {
+    for (const [index, [name, camera, orientation]] of list.entries()) {
       const box = document.createElement('div')
       box.className = 'participant onCall'
       box.dataset.participant = `stand-in-${name}`
@@ -74,12 +74,13 @@ async function addStandIns(page: Page, people: [string, boolean][]): Promise<voi
       box.append(heading)
       if (camera) {
         const canvas = document.createElement('canvas')
-        canvas.width = 640; canvas.height = 480
+        canvas.width = orientation === 'portrait' ? 270 : 640
+        canvas.height = 480
         const ctx = canvas.getContext('2d')!
         const hue = (index * 67) % 360
         const draw = () => {
-          ctx.fillStyle = `hsl(${hue} 35% 30%)`; ctx.fillRect(0, 0, 640, 480)
-          ctx.fillStyle = `hsl(${hue} 45% 70%)`; ctx.beginPath(); ctx.arc(320, 260, 110, 0, Math.PI * 2); ctx.fill()
+          ctx.fillStyle = `hsl(${hue} 35% 30%)`; ctx.fillRect(0, 0, canvas.width, canvas.height)
+          ctx.fillStyle = `hsl(${hue} 45% 70%)`; ctx.beginPath(); ctx.arc(canvas.width / 2, 260, 110, 0, Math.PI * 2); ctx.fill()
         }
         draw(); setInterval(draw, 500)
         const video = document.createElement('video')
@@ -396,7 +397,7 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     const url = await createRoom(viewer, baseURL!)
     await joinWithMedia(viewer, url, 'Ada')
     const sharer = await join(browser, baseURL!, url, 'Bob', contexts)
-    await addStandIns(viewer, [['Cleo', true]])
+    await addStandIns(viewer, [['Cleo', true, 'portrait']])
     const stage = viewer.locator('#room')
     const cameras = stage.locator('video:not(.screenPreview, .awaitingFrame, [data-gallery-off-page]):visible')
     const rooms = viewer.locator('#listColumn')
@@ -416,6 +417,28 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     await expect.poll(async () => (await presentation.boundingBox())?.width ?? 0).toBeGreaterThan(300)
     await expect(presentation).toBeInViewport({ ratio: 1 })
     await expect(viewer.locator('#chatInput')).toBeInViewport({ ratio: 1 })
+    const portrait = stage.locator('[data-name="Cleo"] video:not(.screenPreview)')
+    const thumbnail = () => portrait.evaluate((video: HTMLVideoElement) => {
+      const tile = video.closest('.participant')!.getBoundingClientRect()
+      const picture = video.getBoundingClientRect()
+      return { width: tile.width, height: tile.height, fill: picture.width / tile.width, stream: (video.srcObject as MediaStream).id }
+    })
+    await expect.poll(async () => (await thumbnail()).fill).toBe(1)
+    const upright = await thumbnail()
+    expect(upright.height).toBeGreaterThan(upright.width)
+    const stageBeforeRotation = await presentation.boundingBox()
+    await portrait.evaluate((video: HTMLVideoElement) => {
+      const camera = (video.srcObject as MediaStream).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      camera.canvas.width = 640
+    })
+    await expect.poll(async () => (await thumbnail()).width).toBeGreaterThan(upright.width)
+    expect(await presentation.boundingBox()).toEqual(stageBeforeRotation)
+    expect((await thumbnail()).stream).toBe(upright.stream)
+    await portrait.evaluate((video: HTMLVideoElement) => {
+      const camera = (video.srcObject as MediaStream).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      camera.canvas.width = 270
+    })
+    await expect.poll(thumbnail).toEqual(upright)
 
     await viewer.locator('#backToRooms').click()
     await expect(rooms).toBeVisible()
@@ -425,13 +448,16 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     await expect(rooms).toBeHidden()
     await expect(presentation).toBeInViewport({ ratio: 1 })
 
-    await viewer.setViewportSize({ width: 1200, height: 710 })
-    await expect(rooms).toBeVisible()
-    await expect(presentation).toBeInViewport({ ratio: 1 })
-    await expect(cameras).toHaveCount(3)
-    for (const camera of await cameras.all()) {
-      await expect(camera).toBeInViewport({ ratio: 0.95 })
+    for (const width of [1090, 1100, 1110, 1120, 1200]) {
+      await viewer.setViewportSize({ width, height: 710 })
+      await expect(presentation).toBeInViewport({ ratio: 1 })
+      await expect(cameras).toHaveCount(3)
+      await expect.poll(async () => (await thumbnail()).fill).toBe(1)
+      for (const camera of await cameras.all()) {
+        await expect(camera).toBeInViewport({ ratio: 0.95 })
+      }
     }
+    await expect(rooms).toBeVisible()
 
     await viewer.setViewportSize({ width: 1440, height: 900 })
     await expect(rooms).toBeVisible()

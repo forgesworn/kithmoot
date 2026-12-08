@@ -13,10 +13,11 @@
 //  - Gallery tiles share the shape chosen for the current mix of cameras.
 //    A camera turning on, off or round changes its own picture immediately.
 //    The grid waits for the new mix to hold or for a reflow already due.
-//  - In Speaker and Share, orientation changes the picture inside a strip
-//    tile. A share decoding late cannot move the surrounding slots.
-//  - The screen share, when there is one, gets the stage; people keep a
-//    strip beside it at one size.
+//  - In Speaker and Share, the strip uses a common thumbnail height and
+//    narrower cards for upright cameras. Camera orientation can change the
+//    strip's cards without resizing the stage.
+//  - The screen share, when there is one, gets the stage. A share decoding
+//    late cannot move the surrounding slots.
 
 /** Reference aspect for a presentation or a featured landscape camera. */
 export const TILE_ASPECT = 16 / 9
@@ -52,6 +53,10 @@ export const SHAPE_SETTLE_MS = 3000
 /** The default minimum width of a strip tile beside a stage. */
 export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
+/** Leave more height for faces than the 16:9 presentation needs. */
+const STRIP_ASPECT = 3 / 2
+/** Leave room for a compact name and the thumbnail's touch controls. */
+const MIN_PORTRAIT_STRIP_WIDTH = 64
 /** The smallest a horizontal thumbnail can be when the full row fits. */
 const MIN_FITTED_STRIP_WIDTH = 112
 /** Keep three cameras together through the narrow desktop stage breakpoints. */
@@ -360,7 +365,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
   // The stage rides along with the scroll, so paging through the faces
   // never takes the share or the speaker off the screen.
   const stage: Rect = { ...split.stage, x: split.stage.x + scroll.x, y: split.stage.y + scroll.y }
-  const strip = split.strip
+  const strip = frameStrip(area, split, inStrip.map(id => input.cameraAspects?.get(id)), gap)
   if (mode === 'speaker') {
     result.featured = onStage[0]
     if (onStage[0] !== undefined) people.set(onStage[0], cameraRect(onStage[0], stage, TILE_ASPECT))
@@ -412,14 +417,14 @@ export function splitStage(area: Rect, count: number, gap = TILE_GAP): { stage: 
 /** How wide a strip tile is, from the stage's long side. */
 export function stripTileWidth(area: Rect): number {
   return Math.min(
-    Math.floor(Math.min(area.width * .48, area.height * .28 * TILE_ASPECT)),
+    Math.floor(Math.min(area.width * .48, area.height * .28 * STRIP_ASPECT)),
     Math.max(STRIP_MIN_WIDTH, Math.min(STRIP_MAX_WIDTH, Math.round(Math.max(area.width, area.height) * STRIP_FRACTION))),
   )
 }
 
 export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
   const tileWidth = stripTileWidth(area)
-  const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
+  const tileHeight = Math.floor(tileWidth / STRIP_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: Math.max(0, area.width - tileWidth - gap), height: area.height }
   const blockHeight = count * tileHeight + (count - 1) * gap
   // Centred while it fits; from the top once it scrolls.
@@ -438,7 +443,7 @@ export function underStrip(area: Rect, count: number, gap: number): { stage: Rec
   let tileWidth = preferredWidth
   if (count <= 3) tileWidth = Math.min(preferredWidth, Math.max(MIN_SMALL_STRIP_WIDTH, fittingWidth))
   else if (count <= 5 && fittingWidth >= MIN_FITTED_STRIP_WIDTH) tileWidth = Math.min(preferredWidth, fittingWidth)
-  const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
+  const tileHeight = Math.floor(tileWidth / STRIP_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: area.width, height: Math.max(0, area.height - tileHeight - gap) }
   const rowWidth = count * tileWidth + (count - 1) * gap
   const left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
@@ -446,6 +451,32 @@ export function underStrip(area: Rect, count: number, gap: number): { stage: Rec
   const strip: Rect[] = []
   for (let i = 0; i < count; i++) strip.push({ x: left + i * (tileWidth + gap), y: top, width: tileWidth, height: tileHeight })
   return { stage, strip }
+}
+
+/** Fit the portrait cards inside the space reserved for the strip, so a
+ * camera turning or decoding its first frame cannot resize the main picture. */
+function frameStrip(
+  area: Rect,
+  split: { stage: Rect; strip: Rect[] },
+  cameraAspects: readonly (number | undefined)[],
+  gap: number,
+): Rect[] {
+  const { stage, strip } = split
+  const cards = strip.map((tile, index) => {
+    const aspect = cameraAspects[index]
+    if (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0 || aspect >= 1) return tile
+    const preferredWidth = Math.round(tile.height * Math.max(UPRIGHT_TILE_ASPECT, aspect))
+    const width = Math.min(tile.width, Math.max(MIN_PORTRAIT_STRIP_WIDTH, preferredWidth))
+    return { ...tile, x: tile.x + Math.floor((tile.width - width) / 2), width }
+  })
+  if (cards.length < 2 || strip[0].y <= stage.y + stage.height) return cards
+  const rowWidth = cards.reduce((sum, card) => sum + card.width, (cards.length - 1) * gap)
+  let left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
+  return cards.map(card => {
+    const x = left
+    left += card.width + gap
+    return { ...card, x }
+  })
 }
 
 /** A `width` by `height` box in one corner of `area`, `margin` in from its edges. */
