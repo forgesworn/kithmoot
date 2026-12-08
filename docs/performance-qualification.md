@@ -59,6 +59,13 @@ start and elapsed time, including when setup fails. Run it separately from norma
 E2E_PORT=4273 PERF_DEVICES=2 PERF_SECONDS=45 npx playwright test -c playwright.performance.config.ts
 ```
 
+For a late-join check, use `PERF_LATE_JOIN=1` with video or share and at least
+three clients. The collector waits for audio and decoded video in the existing
+call before opening the last client's invite. In the share workload the
+presentation is already active when that client opens the link. Join records
+give the furthest stage reached and time spent opening the link, entering the
+room, finding the call and starting media.
+
 The default remains a video call. Run the complete synthetic workload matrix
 with `PERF_WORKLOADS=idle,chat,audio,video,share`. Chat sends one message per
 collection step, rotates the sender and waits for delivery to every client;
