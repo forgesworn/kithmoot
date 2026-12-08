@@ -97,10 +97,11 @@ export interface BrowserNodeRoom {
   epochHint: number
   startsAt: number
   name?: string
+  pendingModerationAt?: number
 }
 interface StoredNodeRoom {
   v: 1; node: Event; source?: { link: string; activated: boolean }; participant: string; secret: string; authoritySk?: string
-  phase: 'creating' | 'active'; grant?: Event; epochHint: number; startsAt: number; name?: string
+  phase: 'creating' | 'active'; grant?: Event; epochHint: number; startsAt: number; name?: string; pendingModerationAt?: number
 }
 function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string, room: string, now: number): BrowserNodeRoom | undefined {
   let secret: Uint8Array | undefined, authoritySk: Uint8Array | undefined, deviceSk: Uint8Array | undefined
@@ -127,13 +128,16 @@ function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string
       if (getPublicKey(authoritySk) !== node.authority) return undefined
     }
     if (raw.phase === 'creating' && !authoritySk) return undefined
+    if (raw.pendingModerationAt !== undefined &&
+      (!authoritySk || !Number.isSafeInteger(raw.pendingModerationAt) || raw.pendingModerationAt <= 0)) return undefined
     if (raw.phase === 'active' || raw.grant !== undefined) {
       const expiration = raw.grant?.tags.find(tag => tag[0] === 'expiration')?.[1]
       if (!expiration || !verifyNodeRoomGrant(raw.grant, node, getPublicKey(deviceSk), Math.min(now, Number(expiration) - 1))) return undefined
     }
     const value: BrowserNodeRoom = { node, ...(raw.source ? { source: { ...raw.source } } : {}), participant, secret, deviceSk, ...(authoritySk ? { authoritySk } : {}), phase: raw.phase,
       ...(raw.grant ? { grant: raw.grant } : {}), epochHint: raw.epochHint, startsAt: raw.startsAt,
-      ...(sanitiseDisplayName(raw.name) ? { name: sanitiseDisplayName(raw.name) } : {}) }
+      ...(sanitiseDisplayName(raw.name) ? { name: sanitiseDisplayName(raw.name) } : {}),
+      ...(raw.pendingModerationAt === undefined ? {} : { pendingModerationAt: raw.pendingModerationAt }) }
     secret = undefined; authoritySk = undefined; deviceSk = undefined
     return value
   } catch { return undefined } finally { secret?.fill(0); authoritySk?.fill(0); deviceSk?.fill(0) }
@@ -162,13 +166,28 @@ export function listNodeRooms(store: DeviceStore, participant: string, now = Mat
 export function storeNodeRoom(store: DeviceStore, value: BrowserNodeRoom, now = Math.floor(Date.now() / 1000)): void {
   const raw: StoredNodeRoom = { v: 1, node: value.node.event, ...(value.source ? { source: { ...value.source } } : {}), participant: value.participant, secret: bytesToHex(value.secret),
     ...(value.authoritySk ? { authoritySk: bytesToHex(value.authoritySk) } : {}), phase: value.phase, ...(value.grant ? { grant: value.grant } : {}),
-    epochHint: value.epochHint, startsAt: value.startsAt, ...(value.name ? { name: sanitiseDisplayName(value.name) } : {}) }
+    epochHint: value.epochHint, startsAt: value.startsAt, ...(value.name ? { name: sanitiseDisplayName(value.name) } : {}),
+    ...(value.pendingModerationAt === undefined ? {} : { pendingModerationAt: value.pendingModerationAt }) }
   const checked = decodeRoom(raw, store, value.participant, value.node.room, now)
   if (!checked) throw Error('Node room recovery could not be saved')
   try {
     if (getPublicKey(checked.deviceSk) !== getPublicKey(value.deviceSk)) throw Error('Node room recovery could not be saved')
     store.set(slot(NODE_ROOM_PREFIX, value.participant, value.node.room), JSON.stringify(raw))
   } finally { checked.secret.fill(0); checked.authoritySk?.fill(0); checked.deviceSk.fill(0) }
+}
+/** Leave later changes to custody intact when a signed policy is confirmed. */
+export function clearNodeRoomModeration(store: DeviceStore, room: BrowserNodeRoom): void {
+  if (room.pendingModerationAt === undefined) return
+  const key = slot(NODE_ROOM_PREFIX, room.participant, room.node.room)
+  const raw = store.get(key)
+  if (raw !== null) {
+    const saved = JSON.parse(raw) as StoredNodeRoom
+    if (saved.node.id === room.node.event.id && saved.pendingModerationAt === room.pendingModerationAt) {
+      delete saved.pendingModerationAt
+      store.set(key, JSON.stringify(saved))
+    }
+  }
+  delete room.pendingModerationAt
 }
 function jsonStore<T>(store: DeviceStore, key: string): { load(): Promise<T | undefined>; save(value: T): Promise<void> } {
   return {

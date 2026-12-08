@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join } from './browser.js'
+import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, nameCreator, openNewRoomForm } from './browser.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
+import { openRoomCreationPage } from './room-creation-startup.js'
 
 /**
  * Meeting mode and recording, from both sides of the call.
@@ -65,6 +66,39 @@ async function openMeetingPanel(page: Page): Promise<void> {
   // Behind More, as Run as a meeting…, beside the call's other less-used controls.
   await openCallMeeting(page)
 }
+
+test('creates a room with its call already moderated', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  const guests = await newDeviceContext(browser, baseURL!)
+  try {
+    const owner = await context.newPage()
+    await openRoomCreationPage(owner, baseURL!)
+    await openNewRoomForm(owner)
+    const form = owner.getByRole('dialog', { name: 'New room' })
+    await expect(form.getByRole('radio', { name: 'Open call', exact: true })).toBeChecked()
+    await form.getByRole('radio', { name: 'Moderated call' }).check()
+    await expect(form.getByRole('checkbox', { name: 'Ask me before anyone joins' })).not.toBeChecked()
+    await form.getByRole('textbox', { name: 'Room name' }).fill('Moderated from creation')
+    await nameCreator(owner, 'Ada')
+    await form.getByRole('button', { name: 'Start a room' }).click()
+    await expect(owner.locator('#roomArea')).toBeVisible()
+    await expect(owner.locator('#meetingModeToggle')).toHaveAttribute('aria-pressed', 'true')
+    const link = await owner.locator('#shareUrl').inputValue()
+
+    const attendee = await guests.newPage()
+    await open(attendee, link, 'Bob')
+    await join(attendee)
+    await expect(attendee.locator('#roomArea')).toBeVisible()
+    await openCall(attendee)
+    await expect(attendee.getByRole('button', { name: 'Raise your hand' })).toBeVisible()
+    await expect(attendee.locator('#toggleMic')).toHaveClass(/meetingLocked/)
+
+    await openNewRoomForm(owner)
+    await expect(form.getByRole('radio', { name: 'Open call', exact: true })).toBeChecked()
+  } finally {
+    await Promise.all([guests.close(), context.close()])
+  }
+})
 
 test('meeting mode locks an attendee, and holds when the attendee\'s app ignores it', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
