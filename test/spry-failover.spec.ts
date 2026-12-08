@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { CallRelay, CallRelayLogin } from '../app/src/call-relay.js'
 import { syntheticSource } from './browser-protected-share-fixture.js'
 import { chooseCallMore, closeSettings, createRoom, joinWithMedia, newDeviceContext, openCallSettings, SYNTHETIC_MIC } from './browser.js'
+import { mediaFailureSnapshot } from './performance-sample.js'
 
 const api = 'http://127.0.0.1:' + (process.env.E2E_SPRY_FAILOVER_PORT ?? 7797)
 type Profile = CallRelay & { standby: CallRelayLogin }
@@ -154,6 +155,7 @@ for (const fault of ['stop', 'blackhole'] as const) {
     expect(new Set(logins).size).toBe(4)
     const contexts = await Promise.all(profiles.map(() => newDeviceContext(browser, baseURL!, { serviceWorkers: 'block' })))
     const denied = new Set<string>()
+    let pages: Page[] = []
     try {
       for (const context of contexts) {
         await context.route('**/*', route => {
@@ -176,7 +178,7 @@ for (const fault of ['stop', 'blackhole'] as const) {
         })
       }
       const [ada, rowan] = await Promise.all(contexts.map(context => context.newPage()))
-      const pages = [ada, rowan]
+      pages = [ada, rowan]
       const names = ['Ada', 'Rowan']
       await Promise.all(pages.map(page => page.goto(baseURL!)))
       await Promise.all(pages.map((page, index) => saveApprovedRelays(page, profiles[index])))
@@ -249,6 +251,15 @@ for (const fault of ['stop', 'blackhole'] as const) {
       const evidence = { fault, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, unmuteAudioMs }
       await test.info().attach('spry-failover', { contentType: 'application/json', body: JSON.stringify(evidence) })
       console.log('Local Spry failover', JSON.stringify(evidence))
+    } catch (error) {
+      if (pages.length) {
+        // Two readings distinguish a live microphone from a stationary RTP stream.
+        const before = await mediaFailureSnapshot(pages)
+        await new Promise(resolve => setTimeout(resolve, 500))
+        const after = await mediaFailureSnapshot(pages)
+        console.log('Spry failover media on failure', JSON.stringify({ fault, before, after }))
+      }
+      throw error
     } finally {
       await Promise.all(contexts.map(context => context.close()))
     }
