@@ -37,6 +37,33 @@ test('an undecoded receiver does not halve an existing camera', async ({ browser
   } finally { await context.close() }
 })
 
+test('a remote camera becomes visible when its first frame is ready', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  await b.addInitScript(() => {
+    const browserWindow: Window = window
+    const schedule = browserWindow.setInterval.bind(browserWindow)
+    browserWindow.setInterval = (handler, delay, ...args) => {
+      // Hold the periodic tile check so only the browser's media events can
+      // reveal this picture. Leave other timers and real decoding running.
+      if (delay === 1_000 && typeof handler === 'function' && handler.toString().includes('tile-orphaned')) {
+        document.documentElement.dataset.videoWatchdogHeld = 'true'
+        return schedule(() => {}, delay)
+      }
+      return schedule(handler, delay, ...args)
+    }
+  })
+  try {
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+    await expect(bob.locator('html')).toHaveAttribute('data-video-watchdog-held', 'true')
+    const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
+    await expect.poll(() => camera.evaluate(el => (el as HTMLVideoElement).videoWidth)).toBeGreaterThan(0)
+    await expect(camera).not.toHaveClass(/\bawaitingFrame\b/, { timeout: 2_000 })
+  } finally { await a.close(); await b.close() }
+})
+
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
   test.setTimeout(150_000)
   const a = await newDeviceContext(browser, baseURL!)
