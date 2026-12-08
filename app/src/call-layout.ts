@@ -55,6 +55,8 @@ export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
 /** The smallest a horizontal thumbnail can be when the full row fits. */
 const MIN_FITTED_STRIP_WIDTH = 112
+/** Keep three cameras together through the narrow desktop stage breakpoints. */
+const MIN_SMALL_STRIP_WIDTH = 88
 /** A strip is at most this share of the stage's long side: the share or
  *  the speaker is what the room is looking at, and the faces are context. */
 export const STRIP_FRACTION = 0.21
@@ -429,10 +431,11 @@ export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect
 export function underStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
   const preferredWidth = stripTileWidth(area)
   const fittingWidth = Math.floor((area.width - (count - 1) * gap) / count)
-  // Keep a small call together when its faces have room. Crowded strips scroll.
-  const tileWidth = count <= 5 && fittingWidth >= MIN_FITTED_STRIP_WIDTH
-    ? Math.min(preferredWidth, fittingWidth)
-    : preferredWidth
+  // Give a short strip room to shrink before it needs to scroll. Once it
+  // reaches its floor, keep that width as the window gets narrower.
+  let tileWidth = preferredWidth
+  if (count <= 3) tileWidth = Math.min(preferredWidth, Math.max(MIN_SMALL_STRIP_WIDTH, fittingWidth))
+  else if (count <= 5 && fittingWidth >= MIN_FITTED_STRIP_WIDTH) tileWidth = Math.min(preferredWidth, fittingWidth)
   const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: area.width, height: Math.max(0, area.height - tileHeight - gap) }
   const rowWidth = count * tileWidth + (count - 1) * gap

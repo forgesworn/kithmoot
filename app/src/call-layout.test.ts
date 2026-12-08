@@ -285,6 +285,16 @@ describe('the stage dominates', () => {
     expect(three.contentWidth).toBe(room.width)
     expect([...three.people.values()].map(rect => rect.width)).toEqual([122, 122, 122])
 
+    for (const width of [380, 375, 360, 340, 304]) {
+      const narrow = layoutCall({ ...room, width, people: ids(3) })
+      const last = narrow.people.get('p2')!
+      expect(narrow.contentWidth).toBe(width)
+      expect(last.x + last.width).toBeLessThanOrEqual(width - TILE_GAP)
+    }
+    const belowFloor = layoutCall({ ...room, width: 270, people: ids(3) })
+    expect(belowFloor.contentWidth).toBeGreaterThan(270)
+    expect(belowFloor.people.get('p2')!.width).toBe(88)
+
     const eight = layoutCall({ ...room, people: ids(8) })
     expect(eight.contentWidth).toBeGreaterThan(room.width)
     expect(eight.people.get('p0')!.width).toBe(stripTileWidth({ x: 0, y: 0, width: 388, height: 360 }))
