@@ -158,6 +158,19 @@ export function signMeetingPolicy(opts: { roomId: string; policy: MeetingPolicy;
   return sign(meetingMessage(opts.roomId, policy), opts.authoritySk)
 }
 
+/** A separate signature lets older clients keep enforcing the speaker list. */
+function audioMeetingMessage(roomId: string, version: number): Uint8Array {
+  return digest(`kithmoot/v1/audio-meeting:${requireRoomId(roomId)}:${requireVersion(version)}`)
+}
+
+export function signAudioMeeting(roomId: string, version: number, authoritySk: Uint8Array): string {
+  return sign(audioMeetingMessage(roomId, version), authoritySk)
+}
+
+export function verifyAudioMeeting(roomId: string, version: number, sig: string, authority: string): boolean {
+  return verify(() => audioMeetingMessage(roomId, version), sig, authority)
+}
+
 /** Never throws: this runs on anything a relay hands over. A list that is
  *  not already canonical is refused rather than mended, so the list a client
  *  verifies is the list it enforces. */

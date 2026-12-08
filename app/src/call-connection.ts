@@ -24,7 +24,7 @@ const protocol = (v: unknown): string | undefined => typeof v === 'string' && /^
 
 /** Read-only, local observation. Configured ICE servers never imply use. */
 export function observedCallConnection(state: string, stats: readonly Stat[], context: { via?: string; nodeHost?: string } = {}): {
-  state: string; route: string; traffic: string; video: string
+  state: string; route: string; traffic: string; audio: string; video: string
 } {
   const pair = selectedCallPair(stats)
   const local = pair && stats.find(s => s.type === 'local-candidate' && s.id === pair.localCandidateId)
@@ -48,10 +48,15 @@ export function observedCallConnection(state: string, stats: readonly Stat[], co
   }
   const rtt = typeof pair?.currentRoundTripTime === 'number' && Number.isFinite(pair.currentRoundTripTime) && pair.currentRoundTripTime >= 0
     ? ` · round trip ${Math.round(pair.currentRoundTripTime * 1000)} ms` : ''
-  const videos = stats.filter(s => s.type === 'inbound-rtp' && (s.kind ?? s.mediaType) === 'video' && !s.isRemote)
+  const inbound = stats.filter(s => s.type === 'inbound-rtp' && !s.isRemote)
+  const audio = inbound.filter(s => (s.kind ?? s.mediaType) === 'audio' && count(s.packetsReceived) > 0)
+  const videos = inbound.filter(s => (s.kind ?? s.mediaType) === 'video')
   return {
     state, route,
     traffic: pair ? `Sent ${count(pair.bytesSent)} bytes · received ${count(pair.bytesReceived)} bytes${rtt}` : 'Traffic measurements unavailable',
+    audio: audio.length
+      ? `Received audio · ${audio.length} ${audio.length === 1 ? 'stream' : 'streams'} · ${audio.reduce((n, s) => n + count(s.packetsLost), 0)} packets lost`
+      : 'No received audio measured',
     video: videos.length ? `Received video: ${videos.reduce((n, s) => n + count(s.framesDecoded), 0)} frames decoded · ${videos.reduce((n, s) => n + count(s.packetsLost), 0)} packets lost` : 'No inbound video measurements',
   }
 }

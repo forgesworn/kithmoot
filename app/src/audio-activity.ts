@@ -9,6 +9,7 @@ export interface ParticipantSignal {
   localMic?: boolean
   avatar?: { key: string; create: () => HTMLElement | undefined }
   signal: AudioSignal
+  speaking: boolean
   waveform?: readonly number[]
 }
 
@@ -93,9 +94,9 @@ export class AudioActivity {
     signals.forEach((person, index) => {
       const { signal, waveform } = person
       const value = typeof signal === 'number' && Number.isFinite(signal) ? Math.max(0, Math.min(1, signal)) : 0
-      const state = typeof signal === 'string' ? signal : signal === null ? 'Waiting' : value >= 0.005 ? 'Speaking' : 'Quiet'
+      const state = typeof signal === 'string' ? signal : signal === null ? 'Waiting' : person.speaking ? 'Speaking' : 'Quiet'
       const width = `${Math.min(1, Math.sqrt(value) * 2) * 100}%`
-      const peaks = state === 'Speaking' ? waveform?.slice(0, 256) ?? [] : []
+      const peaks = value > 0 ? waveform?.slice(0, 256) ?? [] : []
       const trace = peaks.length > 1 ? peaks.map((peak, i) => {
         const value = Number.isFinite(peak) ? Math.max(-1, Math.min(1, peak * 4)) : 0
         return `${i === 0 ? 'M' : 'L'}${(i * 128 / (peaks.length - 1)).toFixed(1)},${(12 - value * 11).toFixed(1)}`

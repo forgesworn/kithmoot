@@ -31,14 +31,14 @@ async function joinCall(browser: Browser, baseURL: string, url: string, name: st
 /** Where the traces are, against the pictures and the controls. */
 async function placement(page: Page) {
   return page.evaluate(() => {
-    const traces = document.getElementById('callAudioActivity')!
+    const audioBar = document.getElementById('callAudio')!
     const box = (id: string) => {
       const r = document.getElementById(id)!.getBoundingClientRect()
       return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }
     }
     return {
-      parent: traces.parentElement?.id,
-      next: traces.nextElementSibling?.id,
+      parent: audioBar.parentElement?.id,
+      next: audioBar.nextElementSibling?.id,
       traces: box('callAudioActivity'),
       room: box('room'),
       bay: box('callBay'),

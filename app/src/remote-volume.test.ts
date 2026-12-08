@@ -46,13 +46,11 @@ vi.stubGlobal(
 )
 
 function track(id = 't1'): MediaStreamTrack {
-  return { id, kind: 'audio' } as MediaStreamTrack
+  return { id, kind: 'audio', readyState: 'live', enabled: true, muted: false } as MediaStreamTrack
 }
 
-/** A stand-in `<audio>` element: just the two properties this module ever
- *  touches on one. */
 function audioEl(): HTMLAudioElement {
-  return { muted: false, volume: 1 } as unknown as HTMLAudioElement
+  return { muted: false, volume: 1, paused: false, isConnected: true } as HTMLAudioElement
 }
 
 function volumeWith(fake: ReturnType<typeof fakeContext>, isIOS = false): RemoteVolume {
@@ -78,6 +76,24 @@ describe('RemoteVolume', () => {
     expect(fake.context.createGain).not.toHaveBeenCalled()
     expect(el.muted).toBe(false)
     expect(el.volume).toBe(1)
+  })
+
+  it('reports playback through either output path and respects mute, volume and paused playback', () => {
+    const v = volumeWith(fakeContext())
+    const el = audioEl(), mic = track()
+    v.apply('mic', el, mic, 1, false)
+    expect(v.isPlaying('mic')).toBe(true)
+    Object.defineProperty(el, 'paused', { value: true })
+    expect(v.isPlaying('mic')).toBe(false)
+    v.apply('mic', el, mic, 2, false)
+    expect(el.muted).toBe(true)
+    expect(v.isPlaying('mic')).toBe(true)
+    v.apply('mic', el, mic, 2, true)
+    expect(v.isPlaying('mic')).toBe(false)
+    v.apply('mic', el, mic, 0, false)
+    expect(v.isPlaying('mic')).toBe(false)
+    v.detach('mic')
+    expect(v.isPlaying('mic')).toBe(false)
   })
 
   it('routes a level above 100% through a gain node into the destination', () => {
