@@ -1,11 +1,17 @@
-import { spawn } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import type { Readable } from 'node:stream'
+import { connect as connectSocket, createServer as createSocketServer, type AddressInfo, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough, type Readable, type Writable } from 'node:stream'
+import { createServer as createTlsServer } from 'node:tls'
+import { promisify } from 'node:util'
 import { expect, test as base, type Page } from '@playwright/test'
 import type { ProgrammeCapture } from '../src/programme-capture.js'
 import type { ProgrammeAudio } from '../src/programme-audio.js'
+import { encodeProgramme, publishProgramme } from '../src/programme-publisher.js'
 
 interface Feed {
   audio: MediaStreamTrack
@@ -114,6 +120,46 @@ async function openFeed(page: Page, url: string, options: { withVideo?: boolean;
   return page.evaluate(() => window.programmeFeed!.capture.mimeType)
 }
 
+async function pumpTo(page: Page, sink: Writable): Promise<void> {
+  await page.exposeFunction('writeProgrammeBytes', (values: number[]) => new Promise<void>((resolve, reject) => {
+    sink.write(Buffer.from(values), error => error ? reject(error) : resolve())
+  }))
+  await page.evaluate(() => {
+    const reader = window.programmeFeed!.capture.stream.getReader()
+    window.pumpProgramme = (async () => {
+      for (;;) {
+        const chunk = await reader.read()
+        if (chunk.done) return
+        await window.writeProgrammeBytes(Array.from(chunk.value))
+      }
+    })()
+    void window.pumpProgramme.catch(() => {})
+  })
+}
+
+async function endFeed(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const { capture, audio, video } = window.programmeFeed!
+    capture.stop()
+    await window.pumpProgramme
+    if (audio.readyState !== 'live' || (video && video.readyState !== 'live')) throw new Error('Capture stopped a caller-owned track.')
+  })
+}
+
+function expectStereoAudio(audio: Buffer[]): void {
+  const samples = Buffer.concat(audio)
+  const count = samples.length / 8
+  let left = 0
+  let right = 0
+  for (let offset = 0; offset < samples.length; offset += 8) {
+    left += samples.readFloatLE(offset) ** 2
+    right += samples.readFloatLE(offset + 4) ** 2
+  }
+  expect(Math.sqrt(left / count)).toBeGreaterThan(0.1)
+  expect(Math.sqrt(right / count)).toBeGreaterThan(0.04)
+  expect(left / right).toBeGreaterThan(3)
+}
+
 for (const withVideo of [false, true]) {
   test(`decodes ${withVideo ? 'moving video and' : 'audio-only'} stereo while capture is live`, async ({ page, fixtureUrl }, testInfo) => {
     const mimeType = await openFeed(page, fixtureUrl, { withVideo })
@@ -142,45 +188,17 @@ for (const withVideo of [false, true]) {
     const videoOutput = ffmpeg.stdio[3] as Readable | null
     videoOutput?.on('data', (chunk: Buffer) => { video.push(chunk); videoBytes += chunk.length })
     try {
-      await page.exposeFunction('writeProgrammeBytes', (values: number[]) => new Promise<void>((resolve, reject) => {
-        stdin.write(Buffer.from(values), error => error ? reject(error) : resolve())
-      }))
-      await page.evaluate(() => {
-        const reader = window.programmeFeed!.capture.stream.getReader()
-        window.pumpProgramme = (async () => {
-          for (;;) {
-            const chunk = await reader.read()
-            if (chunk.done) return
-            await window.writeProgrammeBytes(Array.from(chunk.value))
-          }
-        })()
-        void window.pumpProgramme.catch(() => {})
-      })
+      await pumpTo(page, stdin)
       await expect.poll(() => {
         if (ffmpeg.exitCode !== null) throw new Error(diagnostics)
         return audioBytes >= 48_000 && (!withVideo || videoBytes >= 24)
       }, { timeout: 22_000 }).toBe(true)
-      await page.evaluate(async () => {
-        const { capture, audio, video } = window.programmeFeed!
-        capture.stop()
-        await window.pumpProgramme
-        if (audio.readyState !== 'live' || (video && video.readyState !== 'live')) throw new Error('Capture stopped a caller-owned track.')
-      })
+      await endFeed(page)
       stdin.end()
       expect(await exit, diagnostics).toBe(0)
       const inputStreams = diagnostics.split('Stream mapping:')[0]!
       expect(inputStreams).toMatch(mp4 ? /Audio: aac.*stereo/ : /Audio: opus.*stereo/)
-      const samples = Buffer.concat(audio)
-      const count = samples.length / 8
-      let left = 0
-      let right = 0
-      for (let offset = 0; offset < samples.length; offset += 8) {
-        left += samples.readFloatLE(offset) ** 2
-        right += samples.readFloatLE(offset + 4) ** 2
-      }
-      expect(Math.sqrt(left / count)).toBeGreaterThan(0.1)
-      expect(Math.sqrt(right / count)).toBeGreaterThan(0.04)
-      expect(left / right).toBeGreaterThan(3)
+      expectStereoAudio(audio)
       if (withVideo) {
         expect(inputStreams).toMatch(mp4 ? /Video: h264/ : /Video: vp8/)
         const frames = Buffer.concat(video)
@@ -221,4 +239,177 @@ test('capture fails when a chunk exceeds the unread media budget', async ({ page
     } finally { feed.stop() }
   })
   expect(result).toEqual({ error: 'The programme consumer fell behind. Capture stopped.', source: 'live' })
+})
+
+async function disposableCertificate(): Promise<{ cert: Buffer; key: Buffer }> {
+  const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-programme-tls-'))
+  try {
+    const config = join(scratch, 'cert.conf')
+    const cert = join(scratch, 'cert.pem')
+    const key = join(scratch, 'key.pem')
+    await writeFile(config, '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\n')
+    await promisify(execFile)('openssl', ['req', '-config', config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-out', cert, '-keyout', key])
+    return { cert: await readFile(cert), key: await readFile(key) }
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+function closeServer(server: ReturnType<typeof createSocketServer>): Promise<void> {
+  return new Promise(resolve => server.close(() => resolve()))
+}
+
+test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, fixtureUrl }) => {
+  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+  const credentials = await disposableCertificate()
+  const heldPort = createSocketServer().listen(0, '127.0.0.1')
+  await once(heldPort, 'listening')
+  const receiverPort = (heldPort.address() as AddressInfo).port
+  await closeServer(heldPort)
+  const localUrl = `rtmp://127.0.0.1:${receiverPort}/live/programme`
+  const receiver = spawn('ffmpeg', [
+    '-hide_banner', '-nostdin', '-loglevel', 'info', '-probesize', '4096', '-analyzeduration', '200000',
+    '-listen', '1', '-f', 'flv', '-i', localUrl,
+    '-map', '0:v:0', '-vf', 'scale=2:2,format=gray', '-fps_mode', 'passthrough',
+    '-c:v', 'rawvideo', '-threads:v', '1', '-flush_packets', '1', '-f', 'rawvideo', 'pipe:1',
+    '-map', '0:a:0', '-c:a', 'pcm_f32le', '-flush_packets', '1', '-f', 'f32le', 'pipe:3',
+  ], { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+  let diagnostics = ''
+  receiver.stderr!.setEncoding('utf8').on('data', chunk => { diagnostics += chunk })
+  const frames: Buffer[] = []
+  const audio: Buffer[] = []
+  let audioBytes = 0
+  receiver.stdout!.on('data', (chunk: Buffer) => frames.push(chunk))
+  const decodedAudio = receiver.stdio[3] as Readable
+  decodedAudio.on('data', (chunk: Buffer) => { audio.push(chunk); audioBytes += chunk.length })
+  const receiverClosed = once(receiver, 'close')
+  void receiverClosed.catch(() => {})
+  const sockets = new Set<Socket>()
+  let handshake = Buffer.alloc(0)
+  const streamKey = 'disposable-fixture-key'
+  const peer = createTlsServer(credentials, encrypted => {
+    sockets.add(encrypted)
+    const raw = connectSocket(receiverPort, '127.0.0.1')
+    sockets.add(raw)
+    raw.on('error', () => encrypted.destroy())
+    encrypted.on('error', () => raw.destroy())
+    encrypted.on('data', (chunk: Buffer) => {
+      if (handshake.length < 8192) handshake = Buffer.concat([handshake, chunk.subarray(0, 8192 - handshake.length)])
+    })
+    encrypted.pipe(raw).pipe(encrypted)
+  }).listen(0, '127.0.0.1')
+  const abort = new AbortController()
+  let publish: Promise<void> | undefined
+  try {
+    await once(peer, 'listening')
+    const mimeType = await openFeed(page, fixtureUrl, { withVideo: true })
+    const input = new PassThrough()
+    publish = publishProgramme(input, {
+      mimeType, destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`,
+      streamKey, signal: abort.signal, ca: credentials.cert,
+    })
+    let publishFailure: unknown
+    void publish.catch(error => { publishFailure = error })
+    await pumpTo(page, input)
+    await expect.poll(() => {
+      if (publishFailure) throw publishFailure
+      if (receiver.exitCode !== null) throw new Error(diagnostics)
+      const received = Buffer.concat(frames)
+      return audioBytes >= 48_000 && received.some(pixel => pixel < 85) && received.some(pixel => pixel > 170)
+    }, { timeout: 22_000 }).toBe(true)
+    expectStereoAudio(audio)
+    const streams = diagnostics.split('Stream mapping:')[0]!
+    expect(streams).toMatch(/Video: h264.*1280x720.*30 fps/)
+    expect(streams).toMatch(/Audio: aac.*44100 Hz, stereo/)
+    expect(handshake.includes(streamKey)).toBe(true)
+    expect(handshake.includes('rtmps://localhost:')).toBe(true)
+    await endFeed(page)
+    input.end()
+    await publish
+  } finally {
+    abort.abort()
+    await publish?.catch(() => {})
+    for (const socket of sockets) socket.destroy()
+    await closeServer(peer)
+    receiver.kill('SIGKILL')
+    await receiverClosed.catch(() => {})
+    await page.evaluate(() => window.programmeFeed?.stop())
+  }
+})
+
+test('rejects untrusted and wrong-host RTMPS before sending any application bytes', async () => {
+  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+  const credentials = await disposableCertificate()
+  let wireBytes = 0
+  const peer = createTlsServer(credentials, encrypted => {
+    encrypted.on('data', chunk => { wireBytes += chunk.length })
+  }).listen(0, '127.0.0.1')
+  try {
+    await once(peer, 'listening')
+    const port = (peer.address() as AddressInfo).port
+    const options = { mimeType: 'audio/webm', streamKey: 'disposable-fixture-key', signal: AbortSignal.timeout(6000) }
+    await expect(publishProgramme(new PassThrough(), { ...options, destination: `rtmps://localhost:${port}/live` }))
+      .rejects.toMatchObject({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
+    await expect(publishProgramme(new PassThrough(), { ...options, ca: credentials.cert, destination: `rtmps://127.0.0.1:${port}/live` }))
+      .rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' })
+    expect(wireBytes).toBe(0)
+  } finally {
+    await closeServer(peer)
+  }
+})
+
+test('revocation closes an authorised RTMPS connection', async () => {
+  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+  const credentials = await disposableCertificate()
+  const peer = createTlsServer(credentials).listen(0, '127.0.0.1')
+  const input = new PassThrough()
+  const abort = new AbortController()
+  let publishing: Promise<void> | undefined
+  try {
+    await once(peer, 'listening')
+    const connected = once(peer, 'secureConnection', { signal: AbortSignal.timeout(6000) })
+    publishing = publishProgramme(input, {
+      mimeType: 'audio/webm', streamKey: 'disposable-fixture-key',
+      destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
+      signal: abort.signal,
+    })
+    void publishing.catch(() => {})
+    const [socket] = await connected
+    socket.on('error', () => {})
+    socket.resume()
+    const closed = new Promise<void>(resolve => socket.once('close', resolve))
+    const revoked = new Error('Programme permission revoked.')
+    abort.abort(revoked)
+    await expect(publishing).rejects.toBe(revoked)
+    await closed
+    expect(input.destroyed).toBe(true)
+  } finally {
+    abort.abort()
+    await publishing?.catch(() => {})
+    await closeServer(peer)
+  }
+})
+
+test('encodes an audio-only FLV and aborts a blocked destination', async ({ page, fixtureUrl }) => {
+  const mimeType = await openFeed(page, fixtureUrl)
+  const input = new PassThrough()
+  const output = new PassThrough({ highWaterMark: 1 })
+  const abort = new AbortController()
+  const encoding = encodeProgramme(input, output, { mimeType, signal: abort.signal })
+  void encoding.catch(() => {})
+  try {
+    await pumpTo(page, input)
+    await expect.poll(() => output.readableLength, { timeout: 12_000 }).toBeGreaterThan(0)
+    const header = output.read() as Buffer
+    expect(header.subarray(0, 3).toString()).toBe('FLV')
+    expect(header[4]).toBe(4)
+    const revoked = new Error('Programme permission revoked.')
+    abort.abort(revoked)
+    await expect(encoding).rejects.toBe(revoked)
+    expect(input.destroyed && output.destroyed).toBe(true)
+  } finally {
+    abort.abort()
+    await encoding.catch(() => {})
+    await page.evaluate(() => window.programmeFeed?.stop())
+  }
 })

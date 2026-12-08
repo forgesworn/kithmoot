@@ -61,9 +61,9 @@ arrive. The programme targets 1280×720 at 30 fps, 3 Mbit/s video and
 depends on the inputs and browser encoder. The existing in-memory capture
 limit can end a programme recording sooner at these settings.
 
-The existing signed recording warnings, late-join consent and local Save
-and Share controls apply. Direct live output to external services is outside
-this implementation.
+The signed recording warnings, late-join consent and local Save and Share
+controls apply to recordings. An application that enables external publishing
+needs its own broadcast notice and permission flow.
 
 ### Shared browser audio
 
@@ -96,10 +96,27 @@ discards unread bytes and errors the stream. If unread media exceeds 8 MiB by
 default, capture ends with an error so a slow destination cannot build an
 unbounded backlog. Both tracks remain under the caller's ownership.
 
-The calling application chooses the programme inputs, obtains permission to
-broadcast, and controls external outputs. End the publisher on revocation as
-well as aborting capture so that any bytes already passed to it are discarded.
+### Encoder and RTMPS publisher
 
-`npm run test:programme-capture` checks browser capture against a local FFmpeg
-decoder using synthetic audio and video. It needs FFmpeg and the installed
-Playwright browsers.
+Node applications can import `encodeProgramme()` and `publishProgramme()` from
+`kithmoot/programme-publisher`. Both accept an ordered Node readable stream and
+the browser capture's MIME type. `encodeProgramme()` takes a Node writable
+stream for live FLV. `publishProgramme()` sends live FLV to the operator's
+RTMPS application URL with a separate stream key. The publisher checks the
+receiver's certificate and hostname and supplies the key over a private
+process pipe. The audio-only feed encodes stereo AAC. A video feed adds H.264
+at 1280×720 and 30 frames per second with a two-second keyframe interval.
+
+Use a trusted FFmpeg installation with `libx264`. The RTMPS publisher runs on a
+POSIX host with `mkfifo` and requires FFmpeg 8.0.1. FFmpeg 8.1.3 reads the private
+preset but drops its RTMP stream key, so the publisher checks the encoder version
+before connecting. The calling
+application owns transport from the browser, chooses the programme inputs,
+obtains permission to broadcast, and supplies the operator's destination.
+Abort the publisher and browser capture together on revocation to discard
+unread and queued media. To finish normally, stop capture and let the last
+bytes reach the publisher's input EOF.
+
+`npm run test:programme-capture` checks browser capture and encrypted publishing
+to a local receiver using synthetic audio and video. It needs FFmpeg 8.0.1,
+OpenSSL and the installed Playwright browsers.
