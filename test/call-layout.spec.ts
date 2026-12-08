@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
-import { slotAspect, type SlotShape } from '../app/src/call-layout.js'
+import { slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
 
 /**
  * The call stage: one box for every face, calm when people come and go.
@@ -11,8 +11,8 @@ import { slotAspect, type SlotShape } from '../app/src/call-layout.js'
  * boxes sized by a CSS grid, a screen share was whatever shape its picture
  * was, a camera that was off was a pill, and a share decoding late moved
  * everybody. This walks one call from two people to eight and asserts the
- * thing the eye notices first - equal gallery slots, with portrait cameras
- * fitted inside their card - and that nothing moves while
+ * thing the eye notices first - evenly spaced cards, with upright cameras
+ * filling narrower cards - and that nothing moves while
  * nobody joins, leaves or resizes anything.
  *
  * Two people are real: two browsers on a real call, so the tiles are the
@@ -393,7 +393,7 @@ test('a narrow desktop browser keeps the same camera stage as the window shrinks
   }
 })
 
-test('an upright gallery camera keeps its name, pin and speaking ring on the picture', async ({ browser, baseURL }) => {
+test('an upright gallery camera fills its card beside a landscape camera', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
   try {
     const page = await context.newPage()
@@ -420,25 +420,29 @@ test('an upright gallery camera keeps its name, pin and speaking ring on the pic
       const pin = tile.querySelector('.tilePin')!.getBoundingClientRect()
       const slotStyle = getComputedStyle(tile), pictureStyle = getComputedStyle(video)
       return {
-        matte: slotStyle.backgroundColor,
         hasSlotRing: slotStyle.boxShadow !== 'none',
         hasPictureRing: pictureStyle.boxShadow !== 'none',
         inset: picture.left - slot.left,
+        fullWidth: picture.width === slot.width,
         fullHeight: picture.height === slot.height,
         sourceHeightKept: video.videoWidth / video.videoHeight * picture.height / picture.width,
         controlsOnPicture: [label, pin].every(control => control.left >= picture.left && control.right <= picture.right),
       }
     })
     await expect.poll(geometry).toMatchObject({
-      matte: 'rgba(0, 0, 0, 0)', hasSlotRing: false, hasPictureRing: true, fullHeight: true, controlsOnPicture: true,
+      hasSlotRing: true, hasPictureRing: false, inset: 0, fullWidth: true, fullHeight: true, controlsOnPicture: true,
     })
-    expect((await geometry()).inset).toBeGreaterThan(3)
     expect((await geometry()).sourceHeightKept).toBeCloseTo(0.75, 2)
-    expectSameBox(await tiles(page), 'mixed gallery slots')
+    const cards = await tiles(page)
+    const portrait = cards.find(card => card.name === 'Portrait camera on a phone')!.box
+    const row = cards.filter(card => card.box.y === portrait.y).map(card => card.box).sort((a, b) => a.x - b.x)
+    expect(row).toHaveLength(2)
+    expect(portrait.height).toBe(row[0].height)
+    expect(portrait.width).toBeLessThan(row[0].width)
+    expect(row[1].x - row[0].x - row[0].width).toBe(TILE_GAP)
 
     await page.emulateMedia({ forcedColors: 'active' })
-    await expect(camera).toHaveCSS('outline-style', 'solid')
-    await expect(upright).toHaveCSS('outline-style', 'none')
+    await expect(upright).toHaveCSS('outline-style', 'solid')
   } finally {
     await context.close()
   }
@@ -827,15 +831,10 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     expect(await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)).toBe(stream)
     await addStandIns(page, [['Friend', false]])
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
-    // A portrait picture fills an upright tile. In a wide tile it takes as
-    // much width as it can while keeping at least 75% of the source height.
+    // The portrait card fills its width and keeps at least 75% of the source height.
     await expect.poll(async () => {
-      const slot = await page.locator('#room').getAttribute('data-slot-shape')
-      return Math.abs((await shape()).tile - slotAspect(slot as SlotShape)) < 0.02
-    }).toBe(true)
-    await expect.poll(async () => {
-      const { tile, natural, heightGap, picture } = await shape()
-      return heightGap === 0 && Math.abs(picture - Math.min(tile, natural / 0.75)) < 0.02
+      const { tile, natural, widthGap, heightGap } = await shape()
+      return widthGap === 0 && heightGap === 0 && natural / tile >= 0.74
     }).toBe(true)
     await tile.getByRole('button', { name: 'Pin Phone', exact: true }).click()
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'speaker')

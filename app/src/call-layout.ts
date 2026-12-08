@@ -10,8 +10,8 @@
 //
 // Three promises it keeps, and the tests hold it to:
 //
-//  - Gallery tiles share the shape chosen for the current mix of cameras.
-//    A camera turning on, off or round changes its own picture immediately.
+//  - Gallery tiles share a row height, with upright cameras taking narrower
+//    cards. Columns and page capacity follow the overall camera mix.
 //    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, the strip uses a common thumbnail height and
 //    narrower cards for upright cameras. Camera orientation can change the
@@ -91,6 +91,7 @@ interface GridOptions {
   gap?: number
   minWidth?: number
   capacity?: number
+  cardWidth?: (tile: Rect, index: number) => number
 }
 
 /**
@@ -128,9 +129,8 @@ export function bestGrid(width: number, height: number, count: number, options: 
 }
 
 /**
- * `count` equal tiles in `area`, row by row, centred: the block in the
- * middle of the area, and a short last row in the middle of its line
- * rather than hanging off the left.
+ * `count` tiles in `area`, with each row centred using its visible widths.
+ * Narrower cards share the same row height and keep their position in the page.
  */
 export function gridRects(area: Rect, count: number, options: GridOptions = {}): Rect[] {
   if (count <= 0) return []
@@ -140,18 +140,18 @@ export function gridRects(area: Rect, count: number, options: GridOptions = {}):
   const blockHeight = rows * grid.tileHeight + (rows - 1) * gap
   const top = area.y + Math.max(0, Math.floor((area.height - blockHeight) / 2))
   const rects: Rect[] = []
-  for (let i = 0; i < count; i++) {
-    const row = Math.floor(i / grid.columns)
-    const inRow = Math.min(grid.columns, count - row * grid.columns)
-    const rowWidth = inRow * grid.tileWidth + (inRow - 1) * gap
-    const left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
-    const column = i - row * grid.columns
-    rects.push({
-      x: left + column * (grid.tileWidth + gap),
-      y: top + row * (grid.tileHeight + gap),
-      width: grid.tileWidth,
-      height: grid.tileHeight,
-    })
+  const tile = { x: 0, y: 0, width: grid.tileWidth, height: grid.tileHeight }
+  for (let row = 0; row < rows; row++) {
+    const first = row * grid.columns
+    const inRow = Math.min(grid.columns, count - first)
+    const widths = Array.from({ length: inRow }, (_, i) => options.cardWidth?.(tile, first + i) ?? tile.width)
+    const rowWidth = widths.reduce((sum, width) => sum + width, (inRow - 1) * gap)
+    let x = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
+    const y = top + row * (grid.tileHeight + gap)
+    for (const width of widths) {
+      rects.push({ x, y, width, height: tile.height })
+      x += width + gap
+    }
   }
   return rects
 }
@@ -360,7 +360,14 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const aspect = slotAspect(shape)
     const floor = slotFloor(shape, input.people.length + input.shares.length)
     const minWidth = input.compact ? 0 : input.gallery ? Math.min(floor, Math.floor(area.height * aspect)) : floor
-    const rects = gridRects(area, items.length, { aspect, minWidth, capacity: input.gallery?.capacity })
+    const rects = gridRects(area, items.length, {
+      aspect, minWidth, capacity: input.gallery?.capacity,
+      cardWidth: (tile, index) => {
+        const item = items[index]
+        const camera = item.share ? undefined : input.cameraAspects?.get(item.id)
+        return camera !== undefined && camera < 1 ? pictureRect(tile, camera, MAX_PORTRAIT_GALLERY_CROP).width : tile.width
+      },
+    })
     for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result

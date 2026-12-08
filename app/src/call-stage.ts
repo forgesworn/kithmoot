@@ -18,10 +18,9 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  * absolutely inside `#room`, and a shared screen, which lives in its owner's
  * tile, is positioned from there onto the stage.
  *
- * Gallery slots depend on the room, who is in it and the shape the
- * gallery's cameras vote for. An upright picture can narrow its visible
- * card inside that slot (`pictureRect`). A sustained change
- * in the mix of portrait and landscape cameras can reflow the grid (`GalleryShape`).
+ * The gallery's camera mix sets the row height and page size. An upright
+ * camera narrows its card within its row, while a sustained change in
+ * the whole mix can reflow the grid (`GalleryShape`).
  *
  * The phone call tab uses the same bounded stage inside its compact shell.
  */

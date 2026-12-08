@@ -693,10 +693,10 @@ describe('splitAxis', () => {
   })
 })
 
-describe('gallery tiles follow the gallery, not the camera', () => {
+describe('gallery rows', () => {
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
-    test(`every person has the identical ${shape} box, whatever the cameras are`, () => {
+    test(`undecoded and landscape cameras share the same ${shape} box`, () => {
       for (const [width, height] of rooms) {
         for (const n of [3, 4, 5, 8, 9]) {
           const base = { width, height, view: 'gallery' as const, people: ids(n), self: 'p0', shares: [], galleryShape: shape, compact: width === 880 }
@@ -705,12 +705,28 @@ describe('gallery tiles follow the gallery, not the camera', () => {
           expect(rects, `${n} in ${width}x${height}`).toHaveLength(n)
           expect(same(rects)).toBe(true)
           expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
-          const portrait = layoutCall({ ...base, cameraAspects: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
-          expect(portrait.people).toEqual(out.people)
+          const landscape = layoutCall({ ...base, cameraAspects: new Map(ids(n).map((id, i) => [id, i % 2 ? 16 / 9 : 4 / 3] as const)) })
+          expect(landscape.people).toEqual(out.people)
         }
       }
     })
   }
+  test('upright cameras pack their row without changing its height, the next row, or the page', () => {
+    const people = ids(12)
+    const input = { width: 648, height: 650, view: 'gallery' as const, people, self: 'p0', shares: [],
+      galleryShape: 'square' as const, gallery: { people: people.slice(0, 4), shares: [], capacity: 4 } }
+    const wide = layoutCall(input)
+    const upright = layoutCall({ ...input, cameraAspects: new Map([['p1', 9 / 16]]) })
+    expect([...upright.people.keys()]).toEqual([...wide.people.keys()])
+    expect(upright.contentHeight).toBe(wide.contentHeight)
+    const [first, phone, third, last] = [...upright.people.values()]
+    expect(phone.height).toBe(first.height)
+    expect(phone.width / phone.height).toBeCloseTo(0.75, 2)
+    expect(phone.x - (first.x + first.width)).toBe(TILE_GAP)
+    expect(Math.abs(first.x + phone.x + phone.width - input.width)).toBeLessThanOrEqual(1)
+    expect(third).toEqual(wide.people.get('p2'))
+    expect(last).toEqual(wide.people.get('p3'))
+  })
   test('with no shape given the gallery is wide', () => {
     const a = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [] })
     const b = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [], galleryShape: 'wide' })

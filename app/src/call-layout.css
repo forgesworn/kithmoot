@@ -212,8 +212,7 @@
   border: 0;
 }
 #room[data-layout] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
-/* A fitted portrait picture is the visible card. Its grid slot still
-   reserves the same space for paging, rotation and the other cameras. */
+/* Keep the controls on the picture when a fixed slot is wider than its camera. */
 #room[data-layout] > .participant[data-portrait-frame] {
   --portrait-inset: var(--pic-x);
   --portrait-width: var(--pic-w);

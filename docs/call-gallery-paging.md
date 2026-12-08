@@ -1,13 +1,15 @@
 # Manual call gallery pages
 
 The full call stage measures how many readable cards fit, up to nine per page.
-Landscape gallery cards are 3:2, and portrait galleries are 3:4. When at least
-one third of cameras face each way, square cards leave less space around
-the pictures without increasing the crop limit. Upright phone layouts keep
-portrait cards. A new camera mix waits eight seconds to change the shape
-unless the stage is already reflowing or settling after admission.
+The gallery uses 3:2 reference cards for a landscape mix, 3:4 for a portrait
+mix, and square when at least one third of cameras face each way. Upright phone
+layouts use the portrait reference. These shapes set the row height and page
+capacity. Each portrait camera can take a narrower card in its row, keeping the
+gap between visible cards even and preserving at least three quarters of the
+image height. A new camera mix waits eight seconds to change the reference
+shape unless the stage is already reflowing or settling after admission.
 
-The last partial page uses the same card size as the full page. Camera-off
+The last partial page uses the same row height as the full page. Camera-off
 members keep a named card. Screens have their own card in Gallery and take
 the stage in Screen view.
 

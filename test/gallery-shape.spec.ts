@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
-import { gridRects, pictureRect, slotAspect, slotFloor, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, TILE_GAP, type Rect, type SlotShape } from '../app/src/call-layout.js'
+import { gridRects, MAX_PORTRAIT_GALLERY_CROP, pictureRect, slotAspect, slotFloor, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, TILE_GAP, type Rect, type SlotShape } from '../app/src/call-layout.js'
 import { galleryPaging } from '../app/src/gallery-pages.js'
 import { createRoom, joinWithMedia, newDeviceContext, switchToRoom } from './browser.js'
 import { testRelaysFor } from './relays.js'
@@ -13,9 +13,8 @@ import { testRelaysFor } from './relays.js'
  * publishes an upright 9:16 picture, the installed window a wide one, and
  * some people have their camera off. Captures every mix at the window sizes
  * a laptop call uses, with the conversation open beside the stage and shut,
- * and holds the stage to design-gallery-slot-shape: one box per gallery, a
- * picture inside its tile, and a grid that stays still while cameras come
- * and go.
+ * and checks the common row height, the spacing between visible camera
+ * cards, and the hold before the full grid changes shape.
  *
  * Captures go to GALLERY_SHOTS when it is set. Every measurement line starts
  * with "[gallery" so a run's log can be filtered; every acceptance
@@ -368,19 +367,23 @@ function expectedPage(m: Measure, total: number): { shown: number; tile: Rect } 
 function checkCapture(project: string, label: string, m: Measure, want?: SlotShape, total = 0): boolean[] {
   const results: boolean[] = []
   const tiles = m.tiles
-  const slot = slotAspect(m.shape as SlotShape)
   if (want) {
-    // The shape is exact on every platform. The size and the page are what
-    // the app's layout gives for the room this capture measured, within a few
-    // pixels, and never below the shape's floor.
+    // The page and row height follow the reference gallery shape.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
-    const floor = Math.min(slotFloor(want, total), Math.floor(Math.max(0, m.room.clientHeight - 2 * TILE_GAP) * slot)) - 1
     const ok = !!layout && tiles.length === layout.shown
-      && tiles.every(t => t.width >= floor && Math.abs(t.width - layout.tile.width) <= 3 && Math.abs(t.height - layout.tile.height) <= 3)
+      && tiles.every(t => Math.abs(t.height - layout.tile.height) <= 3)
     results.push(verdict(6, `${project} ${label} wants ${want} ${layout ? `${layout.shown}x ${round(layout.tile.width)}x${round(layout.tile.height)}` : '-'}, has ${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`)[0]} x${tiles.length} in ${round(m.room.clientWidth)}x${round(m.room.clientHeight)}${m.pagerHidden ? '' : ' paged'}`, ok))
   }
-  const same = tiles.every(t => Math.abs(t.width - tiles[0]!.width) <= 1 && Math.abs(t.height - tiles[0]!.height) <= 1)
-  results.push(verdict(7, `${project} ${label} one shape`, same && tiles.every(t => Math.abs(t.width / t.height - slot) < 0.02), `${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`).join(',')}`))
+  const rows = new Map<number, TileMeasure[]>()
+  for (const tile of tiles) {
+    const top = Math.round(tile.y)
+    const row = rows.get(top) ?? []
+    row.push(tile)
+    rows.set(top, row)
+  }
+  const evenlySpaced = [...rows.values()].every(row => row.sort((a, b) => a.x - b.x).every((t, i) =>
+    Math.abs(t.height - tiles[0]!.height) <= 1 && (i === 0 || Math.abs(t.x - row[i - 1]!.x - row[i - 1]!.width - TILE_GAP) <= 1)))
+  results.push(verdict(7, `${project} ${label} even rows`, evenlySpaced, `${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`).join(',')}`))
   let pictures = true
   const notes: string[] = []
   for (const tile of tiles) {
@@ -389,12 +392,10 @@ function checkCapture(project: string, label: string, m: Measure, want?: SlotSha
       const rel = { x: cam.x - tile.x, y: cam.y - tile.y, width: cam.width, height: cam.height }
       const inside = rel.x >= -1 && rel.y >= -1 && rel.x + rel.width <= tile.width + 1 && rel.y + rel.height <= tile.height + 1
       const aspect = cam.vw / cam.vh
-      const wantBox = pictureRect({ x: 0, y: 0, width: Math.round(tile.width), height: Math.round(tile.height) }, aspect)
+      const wantBox = pictureRect({ x: 0, y: 0, width: Math.round(tile.width), height: Math.round(tile.height) }, aspect,
+        aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined)
       const matches = Math.abs(rel.x - wantBox.x) <= 1 && Math.abs(rel.y - wantBox.y) <= 1 && Math.abs(rel.width - wantBox.width) <= 1 && Math.abs(rel.height - wantBox.height) <= 1
-      const sameKind = (aspect < 1) === (m.shape === 'upright')
-      const fills = m.shape === 'square'
-        ? rel.width >= tile.width * .9 && rel.height >= tile.height * .9
-        : !sameKind || (Math.abs(rel.width - tile.width) <= 1 && Math.abs(rel.height - tile.height) <= 1)
+      const fills = aspect >= 1 || Math.abs(rel.width - tile.width) <= 1
       const boxAspect = rel.width / rel.height
       const cropsVertically = aspect < boxAspect - 0.01
       const position = cam.fit === 'cover' && (!cropsVertically || cam.position === '50% 30%')
@@ -798,8 +799,7 @@ test('the docked strip follows the same rule (checks 16)', async ({ browser, bas
         console.log(line(project, label, m))
         const want = EXPECTED[mix]![project === 'chromium-desktop' ? 1 : 0]
         const bottom = Math.max(...m.tiles.map(t => t.y + t.height))
-        const same = m.tiles.every(t => Math.abs(t.width - m.tiles[0]!.width) <= 1 && Math.abs(t.height - m.tiles[0]!.height) <= 1)
-        results.push(verdict(16, `${project} ${label}`, m.shape === want && same && m.tiles.length === 5 && bottom <= m.room.top + m.room.height + 1 && m.room.scrollHeight <= m.room.clientHeight + 1,
+        results.push(verdict(16, `${project} ${label}`, m.shape === want && m.tiles.length === 5 && bottom <= m.room.top + m.room.height + 1 && m.room.scrollHeight <= m.room.clientHeight + 1,
           `shape ${m.shape} (want ${want}) tiles ${m.tiles.length} ${round(m.tiles[0]?.width ?? 0)}x${round(m.tiles[0]?.height ?? 0)} bottom ${round(bottom)} room bottom ${round(m.room.top + m.room.height)} scroll ${m.room.scrollHeight}/${m.room.clientHeight}`))
         results.push(...checkCapture(project, label, m))
         await shot(ada, `${size.width}x${size.height}-docked-${mix}`)
