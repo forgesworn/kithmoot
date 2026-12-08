@@ -342,6 +342,62 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
   }
 })
 
+test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
+  const contexts: BrowserContext[] = []
+  try {
+    const context = await newDeviceContext(browser, baseURL!)
+    contexts.push(context)
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(viewer, baseURL!)
+    await joinWithMedia(viewer, url, 'Ada')
+    const sharer = await join(browser, baseURL!, url, 'Bob', contexts)
+    await join(browser, baseURL!, url, 'Cleo', contexts)
+    const stage = viewer.locator('#room')
+    const cameras = stage.locator('video:not(.screenPreview, .awaitingFrame, [data-gallery-off-page]):visible')
+    const rooms = viewer.locator('#listColumn')
+    await expect(cameras).toHaveCount(3)
+    await expect(rooms).toBeVisible()
+
+    await viewer.setViewportSize({ width: 960, height: 650 })
+    await expect(rooms).toBeHidden()
+    await expect(viewer.locator('#chatInput')).toBeInViewport({ ratio: 1 })
+    await expect(viewer.locator('#leaveCall')).toBeInViewport({ ratio: 1 })
+    await expect(cameras).toHaveCount(3)
+    await expect(viewer.locator('#galleryPager')).toBeHidden()
+
+    await sharer.locator('#toggleScreen').click()
+    const presentation = stage.locator('video.screenPreview:not(.awaitingFrame):visible')
+    await expect(presentation).toHaveCount(1)
+    await expect.poll(async () => (await presentation.boundingBox())?.width ?? 0).toBeGreaterThan(300)
+    await expect(presentation).toBeInViewport({ ratio: 1 })
+    await expect(viewer.locator('#chatInput')).toBeInViewport({ ratio: 1 })
+
+    await viewer.locator('#backToRooms').click()
+    await expect(rooms).toBeVisible()
+    const currentRoom = rooms.locator('#roomList .open[aria-current="true"]')
+    await expect(currentRoom).toBeFocused()
+    await currentRoom.click()
+    await expect(rooms).toBeHidden()
+    await expect(presentation).toBeInViewport({ ratio: 1 })
+
+    await viewer.setViewportSize({ width: 1200, height: 710 })
+    await expect(rooms).toBeVisible()
+    await expect(presentation).toBeInViewport({ ratio: 1 })
+    await expect(cameras).toHaveCount(3)
+    for (const camera of await cameras.all()) {
+      await expect(camera).toBeInViewport({ ratio: 0.95 })
+    }
+
+    await viewer.setViewportSize({ width: 1440, height: 900 })
+    await expect(rooms).toBeVisible()
+    await expect(presentation).toBeInViewport({ ratio: 1 })
+    await expect(cameras).toHaveCount(3)
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
 test('three cameras belonging to one person have separate visible slots', async ({ browser, baseURL }, info) => {
   test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
   const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })

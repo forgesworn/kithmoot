@@ -50,9 +50,11 @@ export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
  *  grid is moving anyway: changes of shape take effect at once for this long. */
 export const SHAPE_SETTLE_MS = 3000
-/** A strip tile beside a stage: never smaller than the gallery's floor. */
+/** The default minimum width of a strip tile beside a stage. */
 export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
+/** The smallest a horizontal thumbnail can be when the full row fits. */
+const MIN_FITTED_STRIP_WIDTH = 112
 /** A strip is at most this share of the stage's long side: the share or
  *  the speaker is what the room is looking at, and the faces are context. */
 export const STRIP_FRACTION = 0.21
@@ -416,7 +418,12 @@ export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect
 }
 
 export function underStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
-  const tileWidth = stripTileWidth(area)
+  const preferredWidth = stripTileWidth(area)
+  const fittingWidth = Math.floor((area.width - (count - 1) * gap) / count)
+  // Keep a small call together when its faces have room. Crowded strips scroll.
+  const tileWidth = count <= 3 && fittingWidth >= MIN_FITTED_STRIP_WIDTH
+    ? Math.min(preferredWidth, fittingWidth)
+    : preferredWidth
   const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: area.width, height: Math.max(0, area.height - tileHeight - gap) }
   const rowWidth = count * tileWidth + (count - 1) * gap

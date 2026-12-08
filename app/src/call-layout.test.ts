@@ -274,10 +274,21 @@ describe('the stage dominates', () => {
         const ys = new Set(strip.map(r => r.y))
         expect(xs.size === 1 || ys.size === 1, `${width}x${height}, ${count}: more than one column and row`).toBe(true)
         const tile = stripTileWidth(area)
-        expect(strip[0].width).toBe(tile)
+        expect(strip[0].width).toBeLessThanOrEqual(tile)
         expect(tile).toBeLessThanOrEqual(Math.max(160, Math.round(Math.max(width, height) * STRIP_FRACTION)))
       }
     }
+  })
+
+  test('a horizontal strip fits three cameras under the share and scrolls for a crowded call', () => {
+    const room = { width: 408, height: 380, view: 'share' as const, shares: [{ id: 's' }] }
+    const three = layoutCall({ ...room, people: ids(3) })
+    expect(three.contentWidth).toBe(room.width)
+    expect([...three.people.values()].map(rect => rect.width)).toEqual([122, 122, 122])
+
+    const eight = layoutCall({ ...room, people: ids(8) })
+    expect(eight.contentWidth).toBeGreaterThan(room.width)
+    expect(eight.people.get('p0')!.width).toBe(stripTileWidth({ x: 0, y: 0, width: 388, height: 360 }))
   })
 
   test('with eight people beside a share, the share gets most of the room', () => {
