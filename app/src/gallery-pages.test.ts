@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { layoutCall, slotAspect } from './call-layout.js'
 import { GalleryPages, galleryPageSize, galleryPaging } from './gallery-pages.js'
 
 test('roster reorder and a newcomer cannot reorder existing pages or follow a speaker', () => {
@@ -78,4 +79,36 @@ test('the pager leaves when everyone fits, and its height cannot feed back into 
   expect(galleryPaging(232, 323, 8, 3 / 4, { ...pager, showing: true })).toBe(4)
   // Three people leave: the pager hides and all five fit.
   expect(galleryPaging(232, 323, 5, 3 / 4, { ...pager, showing: true })).toBe(6)
+})
+
+test('four cameras can share a narrow stage without paging', () => {
+  const pager = { showing: false, height: 76 }
+  expect(galleryPageSize(420, 190)).toBe(2)
+  expect(galleryPaging(420, 190, 4, slotAspect('wide'), pager)).toBe(4)
+})
+
+test('each gallery size from one to 32 keeps the visible page within the stage', () => {
+  const pager = { showing: false, height: 76 }
+  for (const [width, height] of [[420, 190], [730, 390], [1000, 700]]) {
+    for (const shape of ['wide', 'upright'] as const) {
+      for (let count = 1; count <= 32; count++) {
+        const people = Array.from({ length: count }, (_, index) => `p${index}`)
+        const pages = new GalleryPages()
+        pages.update(people, galleryPaging(width, height, count, slotAspect(shape), pager))
+        const stageHeight = height - (pages.pages > 1 ? pager.height : 0)
+        const seen: string[] = []
+        for (let page = 0; page < pages.pages; page++) {
+          pages.go(page)
+          const layout = layoutCall({
+            view: 'gallery', width, height: stageHeight, people, shares: [],
+            galleryShape: shape, gallery: { people: [...pages.visible], shares: [] },
+          })
+          expect(layout.contentWidth, `${count} ${shape} tiles at ${width}×${stageHeight}`).toBe(width)
+          expect(layout.contentHeight, `${count} ${shape} tiles at ${width}×${stageHeight}`).toBe(stageHeight)
+          seen.push(...layout.people.keys())
+        }
+        expect(seen).toEqual(people)
+      }
+    }
+  }
 })

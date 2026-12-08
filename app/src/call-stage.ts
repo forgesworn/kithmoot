@@ -192,11 +192,12 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
     if (pinned !== undefined && !everyone.some(person => person.id === pinned && person.onCall)) pinned = undefined
     const visiblePin = shown.some(person => person.id === pinned) ? pinned : undefined
-    const speaking = new Set(everyone.filter(person => person.box.classList.contains('speaking')).map(person => person.id))
+    const shownIds = new Set(shown.map(person => person.id))
+    const speaking = new Set(shown.filter(person => person.box.classList.contains('speaking')).map(person => person.id))
     const candidates = shown.filter(person => !person.self).map(person => person.id)
     const now = performance.now()
     const active = speaker.update(speaking, candidates, now)
-    const lead = stripOrder.update(speaking, visiblePin, now)
+    const lead = stripOrder.update(speaking, visiblePin, now, shownIds)
     if (recheck) { clearTimeout(recheck); recheck = undefined }
     const wait = Math.min(active.recheckIn ?? Infinity, lead.recheckIn ?? Infinity)
     if (wait !== Infinity) recheck = setTimeout(schedule, wait + 20)
@@ -210,7 +211,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const vote = cameraVote(person.cameras.length === 1 && camera.videoWidth > 0 && camera.videoHeight > 0 ? [camera.videoWidth / camera.videoHeight] : [])
       if (vote) votes[vote]++
     }
-    const shownIds = new Set(shown.map(person => person.id))
     const signature = [view, docked, width, height, prefs.hideSelf, prefs.hideNoVideo, [...shownIds].join(), shares.map(share => share.id).join()].join('|')
     const reflow = signature !== shapeSignature
     const joined = shownBefore !== undefined && [...shownIds].some(id => !shownBefore!.has(id))
@@ -651,7 +651,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   const sizes = new ResizeObserver(schedule)
   sizes.observe(room)
   media.addEventListener('change', schedule)
-  window.addEventListener('resize', schedule, { passive: true })
   // A share may arrive before its first decoded dimensions, or change
   // shape while the same track stays live. Fit it when those dimensions
   // arrive rather than waiting for a scroll or an unrelated roster change.
@@ -676,12 +675,15 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       speaker = new ActiveSpeaker(); stripOrder = new StripOrder(); view = prefs.view
       dockedView = false; beforeDock = undefined
     },
-    refresh: apply,
+    refresh() {
+      if (queued) cancelAnimationFrame(queued)
+      queued = 0
+      apply()
+    },
     dispose() {
       mutations.disconnect()
       sizes.disconnect()
       media.removeEventListener('change', schedule)
-      window.removeEventListener('resize', schedule)
       room.removeEventListener('loadedmetadata', onVideoSize, true)
       room.removeEventListener('resize', onVideoSize, true)
       room.removeEventListener('scroll', onScroll)

@@ -34,6 +34,8 @@ export const TILE_GAP = 10
 /** Below this a face stops being readable, so the gallery scrolls rather
  *  than shrinking further. */
 export const MIN_TILE_WIDTH = 160
+/** Small calls can keep everyone visible on a narrow stage at this width. */
+const SMALL_CALL_TILE_WIDTH = 128
 /** The upright gallery shape: what a phone held upright sends (9:16), drawn
  *  in a slot cropped by at most a quarter. A 9:16 picture loses exactly a
  *  quarter of its height in a 3:4 slot, and a 4:3 one a quarter of its
@@ -220,8 +222,9 @@ export function slotAspect(shape: SlotShape): number {
 }
 
 /** The narrowest a gallery tile gets in each shape before the room scrolls. */
-export function slotFloor(shape: SlotShape): number {
-  return shape === 'upright' ? MIN_UPRIGHT_TILE_WIDTH : MIN_TILE_WIDTH
+export function slotFloor(shape: SlotShape, count = Infinity): number {
+  if (shape === 'upright') return MIN_UPRIGHT_TILE_WIDTH
+  return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
 /**
@@ -331,7 +334,10 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
     const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
     const shape = input.galleryShape ?? 'wide'
-    const rects = gridRects(area, items.length, { aspect: slotAspect(shape), minWidth: input.compact ? 0 : slotFloor(shape) })
+    const aspect = slotAspect(shape)
+    const floor = slotFloor(shape, input.people.length + input.shares.length)
+    const minWidth = input.compact ? 0 : input.gallery ? Math.min(floor, Math.floor(area.height * aspect)) : floor
+    const rects = gridRects(area, items.length, { aspect, minWidth })
     for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result
@@ -497,10 +503,11 @@ export class ActiveSpeaker {
       this.#changedAt = now
       return { current: this.#current }
     }
-    if (speaking.has(this.#current) || talking.length === 0) return { current: this.#current }
-    const wait = this.#changedAt + this.#holdMs - now
+    const next = talking[0]
+    if (speaking.has(this.#current) || next === undefined) return { current: this.#current }
+    const wait = Math.max(this.#changedAt, this.#since.get(next) ?? now) + this.#holdMs - now
     if (wait > 0) return { current: this.#current, recheckIn: wait }
-    this.#current = talking[0]
+    this.#current = next
     this.#changedAt = now
     return { current: this.#current }
   }
@@ -561,34 +568,38 @@ export class GalleryShape {
 }
 
 /**
- * Who leads the strip. The pinned person first, then whoever has been
- * talking, most recent first, but only once they have been talking for
- * `holdMs`: a face that jumped to the front on every cough would make the
- * strip as restless as the old grid.
+ * Who leads the strip. The pinned person comes first, followed by sustained
+ * speakers and then recent voices. Each turn earns its place once.
  */
 export class StripOrder {
   readonly #holdMs: number
-  readonly #since = new Map<string, number>()
+  readonly #turns = new Map<string, { since: number; sustained: boolean }>()
   #recent: string[] = []
 
   constructor(holdMs = SPEAKER_HOLD_MS) {
     this.#holdMs = holdMs
   }
 
-  update(speaking: ReadonlySet<string>, pinned: string | undefined, now: number): { first: string[]; recheckIn?: number } {
-    for (const id of [...this.#since.keys()]) if (!speaking.has(id)) this.#since.delete(id)
+  update(speaking: ReadonlySet<string>, pinned: string | undefined, now: number, present: ReadonlySet<string>): { first: string[]; recheckIn?: number } {
+    for (const id of this.#turns.keys()) if (!speaking.has(id)) this.#turns.delete(id)
     let recheckIn: number | undefined
+    const promoted = new Set<string>()
     for (const id of speaking) {
-      const since = this.#since.get(id) ?? now
-      this.#since.set(id, since)
-      const held = now - since
-      if (held >= this.#holdMs) {
-        if (this.#recent[0] !== id) this.#recent = [id, ...this.#recent.filter(other => other !== id)]
-      } else if (this.#recent[0] !== id) {
-        recheckIn = Math.min(recheckIn ?? Infinity, this.#holdMs - held)
+      const turn = this.#turns.get(id) ?? { since: now, sustained: false }
+      this.#turns.set(id, turn)
+      if (turn.sustained) continue
+      const remaining = turn.since + this.#holdMs - now
+      if (remaining <= 0) {
+        turn.sustained = true
+        promoted.add(id)
+      } else {
+        recheckIn = Math.min(recheckIn ?? Infinity, remaining)
       }
     }
-    const first = pinned === undefined ? [...this.#recent] : [pinned, ...this.#recent.filter(id => id !== pinned)]
+    this.#recent = [...promoted, ...this.#recent.filter(id => !promoted.has(id))].filter(id => present.has(id))
+    const active = this.#recent.filter(id => id !== pinned && this.#turns.get(id)?.sustained)
+    const recent = this.#recent.filter(id => id !== pinned && !this.#turns.get(id)?.sustained)
+    const first = pinned === undefined ? [...active, ...recent] : [pinned, ...active, ...recent]
     return recheckIn === undefined ? { first } : { first, recheckIn }
   }
 }

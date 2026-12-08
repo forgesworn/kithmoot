@@ -314,28 +314,29 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
       await viewer.setViewportSize(size)
       await expect(stage).not.toHaveAttribute('data-layout')
       await stage.evaluate(room => {
-        // The observer runs after the stage's writes, before the next paint.
-        const firstLayout = new Promise<{ missing: number; overlap: boolean }>(resolve => {
-          const observer = new MutationObserver(() => {
-            if (!room.hasAttribute('data-layout')) return
-            observer.disconnect()
+        // This listener runs after the app handles resize. The new viewport
+        // needs its gallery before a frame can paint the fallback cards.
+        const firstLayout = new Promise<{ mode: string | null; missing: number; overlap: boolean }>(resolve => {
+          window.addEventListener('resize', () => {
+            const stageRect = room.getBoundingClientRect()
             const pictures = [...room.querySelectorAll('video:not(.screenPreview, .awaitingFrame)')]
             const visible = pictures.filter(picture => picture.checkVisibility({ visibilityProperty: true }))
-              .map(picture => picture.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0)
+              .map(picture => picture.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0
+                && box.left >= stageRect.left && box.right <= stageRect.right
+                && box.top >= stageRect.top && box.bottom <= stageRect.bottom)
             const overlap = visible.some((a, index) => visible.slice(index + 1).some(b =>
               Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2
               && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2,
             ))
-            resolve({ missing: 3 - visible.length, overlap })
-          })
-          observer.observe(room, { attributes: true, attributeFilter: ['data-layout'] })
+            resolve({ mode: room.getAttribute('data-layout'), missing: 3 - visible.length, overlap })
+          }, { once: true })
         })
         Object.assign(window, { firstLayout })
       })
       await viewer.setViewportSize({ width: 1280, height: 800 })
       await expect(stage).toHaveAttribute('data-layout', 'gallery')
       const first = await viewer.evaluate(() => (window as Window & { firstLayout?: Promise<unknown> }).firstLayout)
-      expect(first, `first desktop layout after resizing from ${size.width} × ${size.height}`).toEqual({ missing: 0, overlap: false })
+      expect(first, `first desktop layout after resizing from ${size.width} × ${size.height}`).toEqual({ mode: 'gallery', missing: 0, overlap: false })
     }
   } finally {
     await context.close()
@@ -395,6 +396,44 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     await expect(cameras).toHaveCount(3)
   } finally {
     await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
+test('32 people keep stable gallery pages and the active voice gets the speaker stage', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1440, height: 900 })
+    await createRoom(viewer, baseURL!)
+    await turnOnMedia(viewer)
+    await addStandIns(viewer, Array.from({ length: 31 }, (_, index) => [`Guest ${index + 1}`, index === 30]))
+
+    const stage = viewer.locator('#room')
+    const pager = viewer.locator('#galleryPager')
+    const last = stage.locator('[data-name="Guest 31"]')
+    const first = stage.locator('[data-name="Guest 1"]')
+    await expect(viewer.locator('#galleryPageStatus')).toContainText('32 tiles')
+    await expect(last).toHaveAttribute('data-layout-hidden')
+    await expect(first).not.toHaveAttribute('data-layout-hidden')
+    await last.evaluate(tile => tile.classList.add('speaking'))
+    await expect(viewer.locator('#speakingNow')).toContainText('Guest 31')
+    await expect(last).toHaveAttribute('data-layout-hidden')
+    await expect(first).not.toHaveAttribute('data-layout-hidden')
+    await pager.focus()
+    await pager.press('End')
+    await expect(last).not.toHaveAttribute('data-layout-hidden')
+
+    await chooseCallLayout(viewer, 'Speaker')
+    await expect(last).toHaveAttribute('data-featured')
+    const speakerWidth = (await last.boundingBox())!.width
+    expect(speakerWidth).toBeGreaterThan((await first.boundingBox())!.width)
+    await first.evaluate(tile => tile.classList.add('speaking'))
+    await expect(last).toHaveAttribute('data-featured')
+    await last.evaluate(tile => tile.classList.remove('speaking'))
+    await expect(first).toHaveAttribute('data-featured')
+    await expect(last).not.toHaveAttribute('data-featured')
+  } finally {
+    await context.close()
   }
 })
 

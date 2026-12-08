@@ -1,4 +1,4 @@
-import { MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, TILE_ASPECT } from './call-layout.js'
+import { slotFloor, TILE_ASPECT } from './call-layout.js'
 
 /** Stable gallery order belongs to a call, not to roster arrival order or
  *  the person currently speaking. A page change is always deliberate. */
@@ -35,8 +35,8 @@ export class GalleryPages {
  *  stage. Physical room-capacity qualification is a separate measurement.
  *  A cell is the shape's floor plus a gap wide, and as tall as a tile of
  *  that width in `aspect`: 170 by 100 wide, 98 by 127 upright. */
-export function galleryPageSize(width: number, height: number, aspect = TILE_ASPECT): number {
-  const floor = aspect < 1 ? MIN_UPRIGHT_TILE_WIDTH : MIN_TILE_WIDTH
+export function galleryPageSize(width: number, height: number, aspect = TILE_ASPECT, count = Infinity): number {
+  const floor = slotFloor(aspect < 1 ? 'upright' : 'wide', count)
   const columns = Math.max(1, Math.floor((width - 10) / (floor + 10)))
   const rows = Math.max(1, Math.floor((height - 10) / (Math.floor(floor / aspect) + 10)))
   return Math.min(9, columns * rows)
@@ -53,7 +53,7 @@ export function galleryPageSize(width: number, height: number, aspect = TILE_ASP
  */
 export function galleryPaging(width: number, roomHeight: number, count: number, aspect: number, pager: { showing: boolean; height: number }): number {
   const fullHeight = roomHeight + (pager.showing ? pager.height : 0)
-  const whole = galleryPageSize(width, fullHeight, aspect)
+  const whole = galleryPageSize(width, fullHeight, aspect, count)
   if (count <= whole) return whole
-  return galleryPageSize(width, fullHeight - pager.height, aspect)
+  return galleryPageSize(width, fullHeight - pager.height, aspect, count)
 }

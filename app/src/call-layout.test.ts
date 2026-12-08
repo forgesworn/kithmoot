@@ -315,22 +315,37 @@ describe('the stage dominates', () => {
 })
 
 describe('StripOrder', () => {
+  const present = new Set(['a', 'b', 'c'])
+
   test('moves a voice to the front only after the hold', () => {
     const order = new StripOrder(1500)
-    expect(order.update(new Set(['b']), undefined, 0)).toEqual({ first: [], recheckIn: 1500 })
-    expect(order.update(new Set(['b']), undefined, 1500).first).toEqual(['b'])
-    order.update(new Set(['c']), undefined, 2000)
-    expect(order.update(new Set(['c']), undefined, 3600).first).toEqual(['c', 'b'])
+    expect(order.update(new Set(['b']), undefined, 0, present)).toEqual({ first: [], recheckIn: 1500 })
+    expect(order.update(new Set(['b']), undefined, 1500, present).first).toEqual(['b'])
+    order.update(new Set(['c']), undefined, 2000, present)
+    expect(order.update(new Set(['c']), undefined, 3600, present).first).toEqual(['c', 'b'])
   })
   test('a cough does not move anybody', () => {
     const order = new StripOrder(1500)
-    order.update(new Set(['b']), undefined, 0)
-    expect(order.update(new Set(), undefined, 400).first).toEqual([])
+    order.update(new Set(['b']), undefined, 0, present)
+    expect(order.update(new Set(), undefined, 400, present).first).toEqual([])
   })
   test('the pinned person is always first', () => {
     const order = new StripOrder(1500)
-    order.update(new Set(['b']), 'a', 0)
-    expect(order.update(new Set(['b']), 'a', 2000).first).toEqual(['a', 'b'])
+    order.update(new Set(['b']), 'a', 0, present)
+    expect(order.update(new Set(['b']), 'a', 2000, present).first).toEqual(['a', 'b'])
+  })
+  test('32 simultaneous voices stay in order and a continuing voice leads quiet participants', () => {
+    const order = new StripOrder(1500)
+    const roster = new Set(ids(32))
+    order.update(roster, undefined, 0, roster)
+    const first = order.update(roster, undefined, 1500, roster).first
+    const reversed = new Set([...roster].reverse())
+    expect(first).toHaveLength(32)
+    expect(order.update(reversed, undefined, 2000, roster).first).toEqual(first)
+
+    expect(order.update(new Set(['p31']), 'p8', 2500, roster).first.slice(0, 2)).toEqual(['p8', 'p31'])
+    roster.delete('p31')
+    expect(order.update(new Set(), undefined, 3000, roster).first).not.toContain('p31')
   })
 })
 
@@ -371,8 +386,16 @@ describe('ActiveSpeaker', () => {
     speaker.update(new Set(['a']), everyone, 0)
     const early = speaker.update(new Set(['b']), everyone, 500)
     expect(early.current).toBe('a')
-    expect(early.recheckIn).toBe(1000)
-    expect(speaker.update(new Set(['b']), everyone, 1500).current).toBe('b')
+    expect(early.recheckIn).toBe(1500)
+    expect(speaker.update(new Set(['b']), everyone, 1999).current).toBe('a')
+    expect(speaker.update(new Set(['b']), everyone, 2000).current).toBe('b')
+  })
+
+  test('a short noise after silence leaves the current speaker on stage', () => {
+    const speaker = new ActiveSpeaker(1500)
+    speaker.update(new Set(['a']), everyone, 0)
+    expect(speaker.update(new Set(['c']), everyone, 9000)).toEqual({ current: 'a', recheckIn: 1500 })
+    expect(speaker.update(new Set(), everyone, 9500)).toEqual({ current: 'a' })
   })
 
   test('nobody takes the picture from somebody still talking', () => {

@@ -758,7 +758,7 @@ installReactionHold($('chatLog'))
 watchScrollingTables($('chatLog'))
 // Where every tile goes on a desktop-sized call. See app/src/call-stage.ts.
 const callStage = installCallStage($('room'), $('whoIsHere'))
-const callFocus = installCallFocus()
+const callFocus = installCallFocus(callStage.refresh)
 for (const target of [$('chatLog'), window]) target.addEventListener('scroll', () => {
   document.querySelectorAll<HTMLElement>('.reactionDetails:popover-open').forEach(positionReactionDetails)
 }, { passive: true })
