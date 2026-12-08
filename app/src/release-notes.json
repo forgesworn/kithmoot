@@ -1,11 +1,11 @@
 {
-  "id": "2026-12-08-chat-groups",
+  "id": "2026-12-08-chat-group-drag",
   "date": "8 December 2026",
-  "title": "Organise your chats",
+  "title": "Drag chats into groups",
   "changes": [
-    "Keep pinned chats first and organise the rest into named groups. Move chats and rearrange groups from the chat list.",
-    "Give each group its own header colours and optional image.",
-    "Chat groups sync privately across devices signed into the same Nostr account."
+    "Drop a chat on a group header to move it, even when the group is collapsed.",
+    "Drop one chat on another to name a new group for both.",
+    "Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top."
   ],
-  "desktopVersion": "0.1.237"
+  "desktopVersion": "0.1.238"
 }
