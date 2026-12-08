@@ -14,6 +14,7 @@ import { decodeRosterEvent, encodeRosterEvent } from './roster.js'
 import { CALL_HEARD_SECONDS, CredentialRenewalError, HEARTBEAT_INTERVAL_MS, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
 import { CredentialExpiredError } from './chat.js'
 import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import type { DeviceCredential } from './types.js'
 import { decodeCallBellEvent } from './call-bell.js'
 import type { RelayTransport } from './relay-pool.js'
@@ -230,7 +231,7 @@ describe('RoomSession', () => {
     expect(observer.calls()).toEqual([])
   })
 
-  it('gives broadcast preparation its own short-lived channel outside the chat archive', async () => {
+  it('keeps broadcast preparation and live renewals in short-lived channels outside the chat archive', async () => {
     const relay = new SimRelay()
     const archive = { keep: vi.fn<(event: { id: string }) => void>(), read: vi.fn(async () => []) }
     const onChatAccepted = vi.fn()
@@ -239,10 +240,12 @@ describe('RoomSession', () => {
       deviceSk: generateSecretKey(), now, announceJitterMs: 0, archive, onChatAccepted,
     })
     await room.join([], {})
-    await room.channel(BROADCAST_CHANNEL).send('test broadcast control')
-    const event = relay.published.filter(message => message.kind === KINDS.CHAT).at(-1)
-    expect(event?.tags).toContainEqual(['expiration', String(NOW + BROADCAST_PREPARATION_SECONDS)])
-    expect(archive.keep.mock.calls.every(([saved]) => saved.id !== event?.id)).toBe(true)
+    for (const [channel, lifetime] of [[BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS], [BROADCAST_LIVE_CHANNEL, BROADCAST_LEASE_SECONDS]] as const) {
+      await room.channel(channel).send('test broadcast control')
+      const event = relay.published.filter(message => message.kind === KINDS.CHAT).at(-1)
+      expect(event?.tags).toContainEqual(['expiration', String(NOW + lifetime)])
+      expect(archive.keep.mock.calls.every(([saved]) => saved.id !== event?.id)).toBe(true)
+    }
     expect(onChatAccepted).not.toHaveBeenCalled()
   })
 

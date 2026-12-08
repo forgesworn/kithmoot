@@ -9,6 +9,8 @@ export interface ProgrammeOutputOptions {
   stream: ReadableStream<Uint8Array>
   /** Share this signal with capture, and abort it when permission changes. */
   signal: AbortSignal
+  /** Recheck expiring permission at the write boundary, including after suspension. */
+  checkPermission?: () => void
   /** The receiver accepted the feed. The external provider may still be connecting. */
   onReady?: () => void
 }
@@ -24,6 +26,7 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
   if (!PROGRAMME_TICKET.test(options.ticket) || !programmeMimeType(options.mimeType) ||
       !options.destination || options.destination.length > 128) throw new TypeError('Invalid programme ticket or destination.')
   options.signal.throwIfAborted()
+  options.checkPermission?.()
 
   const reader = options.stream.getReader()
   const connection = new AbortController()
@@ -39,9 +42,10 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
     wire.addEventListener('error', lost)
     await waitFor(wire, 'open', signal, 5000)
     if (wire.protocol !== PROGRAMME_PROTOCOL) throw new Error('Incompatible programme receiver.')
-    await waitFor(wire, 'ready', signal, 8000, () => wire.send(JSON.stringify({
-      ticket: options.ticket, destination: options.destination, mimeType: options.mimeType,
-    })))
+    await waitFor(wire, 'ready', signal, 8000, () => {
+      options.checkPermission?.()
+      wire.send(JSON.stringify({ ticket: options.ticket, destination: options.destination, mimeType: options.mimeType }))
+    })
     options.onReady?.()
     for (;;) {
       signal.throwIfAborted()
@@ -51,10 +55,16 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
       for (let offset = 0; offset < next.value.byteLength; offset += PROGRAMME_FRAME_BYTES) {
         const frame = next.value.subarray(offset, offset + PROGRAMME_FRAME_BYTES)
         const payload = frame.buffer instanceof ArrayBuffer ? frame as Uint8Array<ArrayBuffer> : new Uint8Array(frame)
-        await waitFor(wire, 'ack', signal, 10000, () => wire.send(payload))
+        await waitFor(wire, 'ack', signal, 10000, () => {
+          options.checkPermission?.()
+          wire.send(payload)
+        })
       }
     }
-    await waitFor(wire, 'done', signal, 20000, () => wire.send('end'))
+    await waitFor(wire, 'done', signal, 20000, () => {
+      options.checkPermission?.()
+      wire.send('end')
+    })
     completed = true
   } finally {
     signal.removeEventListener('abort', stopReading)

@@ -80,8 +80,25 @@ joins or rejoins starts private. Ending meeting mode or changing its signed
 stage or role policy invalidates preparation.
 
 The preparation screen keeps media in the call. A live output also needs
-a configured publisher and renewable permission at the point where it
-selects media and starts sending it.
+a configured publisher and the live controls to select and send authorised
+media.
+
+### Live permission
+
+The live control channel carries a producer announcement and short-lived
+device renewals for one broadcast run. Each announcement names the call,
+policy revisions and exact destination. Each renewal is signed by a device
+in its current attendance and tied to that run. Clients can renew every five
+seconds. An announcement or renewal expires after sixteen seconds. The
+channel uses the current room encryption key and skips the chat archive.
+
+An output pins its producer, destination and admitted devices when it starts.
+Use `BroadcastPermission` to check that set on room updates and before
+sending each frame. Share its abort signal with capture and transport.
+A withdrawal, expired renewal or policy change ends the whole feed, as encoded
+data waiting to be sent may already contain that person's media. A late or
+rejoining device starts private. A missed renewal ends that run even if a new
+renewal arrives later.
 
 ### Shared browser audio
 
@@ -159,6 +176,7 @@ obtains permission to broadcast and supplies the operator's destination.
 
 `npm run test:programme-capture` checks browser capture, ticket admission,
 and encrypted publishing to a local receiver using synthetic audio and video.
-The permission fixture sends a signed room withdrawal and checks that the
-browser capture and provider connection close. The tests need FFmpeg 8.0.1,
-OpenSSL and the installed Playwright browsers.
+The permission fixture checks that a signed withdrawal or expired renewal
+closes the browser capture and provider connection while the caller's track
+stays live. The tests need FFmpeg 8.0.1, OpenSSL and the installed Playwright
+browsers.
