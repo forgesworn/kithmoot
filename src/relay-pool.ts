@@ -286,6 +286,7 @@ export class NostrRelayPool implements RelayTransport {
   readonly #random: () => number
   readonly #reconnectJitterMs: number
   readonly #probeQuietMs: number
+  readonly #probingRelays = new Set<string>()
   /** Whether the current generation rides shared sockets. */
   #sharing = false
 
@@ -372,6 +373,8 @@ export class NostrRelayPool implements RelayTransport {
         const forget = () => { if (receipt && ownedDials.get(key) === receipt) ownedDials.delete(key) }
         try {
           const result = await connect(abort)
+          // Reusing an open socket provides no evidence that the relay is still answering.
+          if (receipt && ownedDials.get(key) === receipt && current(key) && !dialsCancelled) this.#heard(key)
           forget(); if (receipt) this.#dials.release(receipt)
           return result
         } catch (error) {
@@ -458,7 +461,6 @@ export class NostrRelayPool implements RelayTransport {
       // This URL-only callback may be duplicated or arrive after another dial.
       if (generation === this.#generation) {
         this.#mark(url, { state: 'connected', lastConnectedAt: Date.now(), lastError: undefined })
-        this.#heard(normalizeURL(url))
       }
     }
     pool.onRelayConnectionFailure = url => {
@@ -1013,8 +1015,13 @@ export class NostrRelayPool implements RelayTransport {
     // `PROBE_QUIET_MS`: one that delivered anything lately is plainly alive,
     // and every probe is a `REQ` a relay counts against this address.
     const connected = [...this.#pool.listConnectionStatus().entries()].filter(([url, ok]) => ok &&
-      now - this.#lastHeard(url) >= this.#probeQuietMs && !this.#dials.readHeld(url)).map(([url]) => url)
-    await Promise.all(connected.map(url => this.#probeRelay(url, timeoutMs, generation)))
+      !this.#probingRelays.has(url) && now - this.#lastHeard(url) >= this.#probeQuietMs &&
+      !this.#dials.readHeld(url)).map(([url]) => url)
+    await Promise.all(connected.map(async url => {
+      this.#probingRelays.add(url)
+      try { await this.#probeRelay(url, timeoutMs, generation) }
+      finally { this.#probingRelays.delete(url) }
+    }))
   }
 
   async #probeRelay(url: string, timeoutMs: number, generation: number): Promise<void> {
