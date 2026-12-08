@@ -109,6 +109,25 @@ describe('layoutCall', () => {
     }
   })
 
+  test('a short stage uses the space beside a portrait feed for the self-view', () => {
+    const input = {
+      width: 500, height: 308, view: 'gallery' as const, people: ['me', 'phone'],
+      self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 4 / 3]]),
+    }
+    const main = fitRect({ x: TILE_GAP, y: TILE_GAP, width: 480, height: 288 }, 9 / 16)
+    for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const result = layoutCall({ ...input, selfCorner })
+      expect(result.people.get('phone')).toEqual(main)
+      const preview = result.people.get('me')!
+      expect(preview.width).toBeGreaterThanOrEqual(MIN_TILE_WIDTH)
+      expect(preview.width / preview.height).toBeCloseTo(4 / 3, 2)
+      const overlap = Math.min(main.x + main.width, preview.x + preview.width) - Math.max(main.x, preview.x)
+      expect(overlap).toBeLessThan(preview.width / 2)
+      expect(preview.x).toBeGreaterThanOrEqual(TILE_GAP)
+      expect(preview.x + preview.width).toBeLessThanOrEqual(input.width - TILE_GAP)
+    }
+  })
+
   test('upright strip cards reserve room for a compact name even in a narrow call', () => {
     const out = layoutCall({
       width: 348, height: 350, view: 'share', people: ['me', 'phone', 'friend'],

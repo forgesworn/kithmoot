@@ -332,13 +332,18 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const preferredWidth = Math.max(190, Math.min(360, Math.round(main.width * 0.30)))
     const maxHeight = Math.min(Math.max(main.height / 2, MIN_TILE_WIDTH / aspect), main.height - margin * 2)
     const heightLimit = Math.max(0, maxHeight * aspect)
-    // Place the self-view beside a portrait feed when both sides have room
-    // for it. A short or narrow pane can still use any of the four corners.
-    const sideSpace = Math.min(main.x - area.x, area.x + area.width - main.x - main.width)
-    const beside = sideSpace >= Math.min(preferredWidth, heightLimit) + margin
-    const previewArea = beside ? { ...main, x: area.x, width: area.width } : main
-    const maxWidth = beside ? Math.min(360, Math.round(area.width * 0.30), sideSpace - margin) : Math.min(preferredWidth, main.width - margin * 2)
-    const width = Math.max(0, Math.floor(Math.min(maxWidth, heightLimit)))
+    const targetWidth = Math.min(preferredWidth, heightLimit)
+    const insideWidth = main.width - margin * 2
+    const outsideWidth = Math.min(main.x - area.x, area.x + area.width - main.x - main.width) - margin
+    const beside = outsideWidth >= targetWidth
+    // A short stage can give a portrait feed too little width for an inset.
+    // Use the edge of the stage when at least half the preview fits beside it.
+    const atEdge = insideWidth < Math.min(MIN_TILE_WIDTH, targetWidth) && outsideWidth >= targetWidth / 2
+    const previewArea = beside || atEdge ? { ...main, x: area.x, width: area.width } : main
+    let width = Math.min(targetWidth, insideWidth)
+    if (beside) width = Math.min(360, Math.max(targetWidth, Math.round(area.width * 0.30)), outsideWidth, heightLimit)
+    else if (atEdge) width = targetWidth
+    width = Math.max(0, Math.floor(width))
     const height = Math.round(width / aspect)
     people.set(input.self!, cornerRect(previewArea, input.selfCorner ?? 'bottom-right', width, height, margin))
     result.floating = input.self
