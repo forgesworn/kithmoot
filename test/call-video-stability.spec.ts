@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { createRoom, inbound, joinWithMedia, newDeviceContext, SYNTHETIC_MIC } from './browser.js'
+import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
 
@@ -211,8 +211,13 @@ test('call connection details distinguish a joined caller waiting for media from
     }
     const ada = await a.newPage(), bob = await b.newPage()
     const url = await createRoom(ada, baseURL!)
-    await joinWithMedia(ada, url, 'Ada')
-    await joinWithMedia(bob, url, 'Bob')
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await turnOnMicrophone(ada)
+    await expect(bob.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await bob.locator('#callExtras').click()
     await bob.getByRole('menuitem', { name: 'Connection details…' }).click()
     const panel = bob.getByRole('dialog', { name: 'Connection details' })
@@ -226,6 +231,9 @@ test('call connection details distinguish a joined caller waiting for media from
     await expect(panel).toContainText('Direct to the other device')
     await expect(panel).toContainText('Received audio · 1 stream ·')
     await expect(panel).toContainText('Playback feeds · Microphone')
+    await expect(panel).toContainText('No inbound video measurements')
+    await ada.locator('#toggleCamera').click()
+    await expect(ada.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
     await expect(panel).toContainText('frames decoded')
     const before = await bob.evaluate(inbound).then(stats => stats.framesDecoded)
     await expect.poll(() => bob.evaluate(inbound).then(stats => stats.framesDecoded)).toBeGreaterThan(before + 20)
