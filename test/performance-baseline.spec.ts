@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createRoom, newDeviceContext, open, openCall, turnOnMedia, SYNTHETIC_MIC, join } from './browser.js'
+import { createRoom, newDeviceContext, open, openCall, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample } from './performance-sample.js'
 import { RoomAgent } from '../src/agent.js'
 
@@ -142,8 +142,7 @@ for (const workload of workloads) {
             result.cameraPublishers++
           } else {
             await openCall(page)
-            await page.locator('#toggleMic').click()
-            await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+            await turnOnMicrophone(page)
             await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
           }
           result.audioPublishers++
