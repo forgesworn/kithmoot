@@ -162,7 +162,12 @@ export function bindRoles({ kind, adverts, receivers, bound, prefer }: BindInput
     if (kindOf(facts.track.kind) !== kind) continue
     if (facts.track === prefer) continue
     if (facts.track.readyState === 'ended') continue
-    if (isReceiving(facts.direction)) receiving.push(facts.track)
+    // Firefox can deliver ontrack and bind the new camera before it sets
+    // currentDirection. Keep that binding during a recovery pass in this
+    // window, or the old muted receiver can take the tile back.
+    const attachedBeforeDirection = kind === 'video' && facts.direction === null
+      && roles.some(role => bound?.get(role) === facts.track)
+    if (isReceiving(facts.direction) || attachedBeforeDirection) receiving.push(facts.track)
     else if (facts.progressing === true) arrivingOnly.push(facts.track)
   }
   const eligible = receiving.length > 0 ? receiving : arrivingOnly
