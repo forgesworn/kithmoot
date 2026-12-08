@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { layoutCall, slotAspect } from './call-layout.js'
+import { layoutCall } from './call-layout.js'
 import { GalleryPages, galleryPageSize, galleryPaging } from './gallery-pages.js'
 
 test('roster reorder and a newcomer cannot reorder existing pages or follow a speaker', () => {
@@ -84,37 +84,43 @@ test('the landscape floor fits three 176 by 117 tiles across at 568px', () => {
 })
 
 test('the upright floor fits two 108 by 144 tiles across at 246px', () => {
-  expect(galleryPageSize(246, 318, 3 / 4)).toBe(4)
-  expect(galleryPageSize(245, 318, 3 / 4)).toBe(2)
-  expect(galleryPageSize(246, 317, 3 / 4)).toBe(2)
+  expect(galleryPageSize(246, 318, 'upright')).toBe(4)
+  expect(galleryPageSize(245, 318, 'upright')).toBe(2)
+  expect(galleryPageSize(246, 317, 'upright')).toBe(2)
+})
+
+test('the square floor fits two 132px cards across at 294px', () => {
+  expect(galleryPageSize(294, 294, 'square')).toBe(4)
+  expect(galleryPageSize(293, 294, 'square')).toBe(2)
+  expect(galleryPageSize(294, 293, 'square')).toBe(2)
 })
 
 test('the pager leaves when everyone fits, and its height cannot feed back into the size', () => {
   const pager = { showing: false, height: 76 }
   // At 252 by 490 six upright tiles fit, so five need no pager.
-  expect(galleryPaging(252, 490, 5, 3 / 4, pager)).toBe(6)
+  expect(galleryPaging(252, 490, 5, 'upright', pager)).toBe(6)
   // Eight do not fit; the pager takes its height once, leaving four a page.
-  expect(galleryPaging(252, 490, 8, 3 / 4, pager)).toBe(4)
+  expect(galleryPaging(252, 490, 8, 'upright', pager)).toBe(4)
   // With the pager showing the room is 76 shorter, and the answer is the same.
-  expect(galleryPaging(252, 414, 8, 3 / 4, { ...pager, showing: true })).toBe(4)
+  expect(galleryPaging(252, 414, 8, 'upright', { ...pager, showing: true })).toBe(4)
   // Three people leave: the pager hides and all five fit.
-  expect(galleryPaging(252, 414, 5, 3 / 4, { ...pager, showing: true })).toBe(6)
+  expect(galleryPaging(252, 414, 5, 'upright', { ...pager, showing: true })).toBe(6)
 })
 
 test('four cameras can share a narrow stage without paging', () => {
   const pager = { showing: false, height: 76 }
   expect(galleryPageSize(420, 190)).toBe(2)
-  expect(galleryPaging(420, 190, 4, slotAspect('wide'), pager)).toBeGreaterThanOrEqual(4)
+  expect(galleryPaging(420, 190, 4, 'wide', pager)).toBeGreaterThanOrEqual(4)
 })
 
 test('each gallery size from one to 32 keeps the visible page within the stage', () => {
   const pager = { showing: false, height: 76 }
   for (const [width, height] of [[390, 610], [420, 190], [730, 390], [1000, 700]]) {
-    for (const shape of ['wide', 'upright'] as const) {
+    for (const shape of ['wide', 'upright', 'square'] as const) {
       for (let count = 1; count <= 32; count++) {
         const people = Array.from({ length: count }, (_, index) => `p${index}`)
         const pages = new GalleryPages()
-        pages.update(people, galleryPaging(width, height, count, slotAspect(shape), pager))
+        pages.update(people, galleryPaging(width, height, count, shape, pager))
         const stageHeight = height - (pages.pages > 1 ? pager.height : 0)
         const seen: string[] = []
         let firstSize: { width: number; height: number } | undefined

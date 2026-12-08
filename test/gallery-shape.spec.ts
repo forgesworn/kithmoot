@@ -42,39 +42,19 @@ const MIXES: Record<string, Camera[]> = {
 }
 const standIns = (cameras: Camera[]): StandIn[] => cameras.map((camera, index) => ({ name: NAMES[index]!, camera }))
 
-/** Section 5's shape for each mix and window, and the tile sizes the design
- *  table gave beside them. Columns: 1440 open, 1440 shut, 1280 open, 1280
- *  shut, 1024 open, 1024 shut.
- *
- *  Only the shape (U upright, W wide) is asserted. The sizes are macOS pixels
- *  from before the audio activity strip took its height from the stage (it
- *  sits under the gallery, cebc45ac), and no platform's fonts give them any
- *  more, macOS included: the room is 663 px high there at 1440x900, and
- *  three pixels less than the table wanted. What a tile measures, and how
- *  many fit a page, is held to what the app's own layout gives for the room
- *  that was measured (`expectedPage`), so no assertion depends on fonts. */
 const SIZES = [
   { width: 1440, height: 900, chat: 'open' }, { width: 1440, height: 900, chat: 'shut' },
   { width: 1280, height: 800, chat: 'open' }, { width: 1280, height: 800, chat: 'shut' },
   { width: 1024, height: 768, chat: 'open' }, { width: 1024, height: 768, chat: 'shut' },
 ] as const
-const EXPECTED: Record<string, Record<string, string[]>> = {
-  chromium: {
-    'three-upright': ['U 240x320', 'U 314x418', 'U 202x269', 'U 261x348', 'U 101x134', 'U 190x253'],
-    'five-upright-one-off': ['U 202x269', 'U 240x320', 'U 149x198', 'U 202x269', 'U 89x118 5/5', 'U 176x234'],
-    'five-mixed': ['W 309x173', 'W 373x209', 'W 229x128', 'W 314x176', 'W 167x93 3/5', 'W 269x151'],
-    'eight-upright': ['U 157x209', 'U 233x310', 'U 132x176', 'U 193x257', 'U 101x134 4/8', 'U 129x172'],
-    'eight-mixed': ['U 157x209', 'U 233x310', 'U 132x176', 'U 193x257', 'U 101x134 4/8', 'U 129x172'],
-    'two-wide': ['W 373x209', 'W 477x268', 'W 314x176', 'W 397x223', 'W 212x119', 'W 295x165'],
-  },
-  'chromium-desktop': {
-    'three-upright': ['U 240x320', 'U 325x433', 'U 202x269', 'U 272x362', 'U 117x156', 'U 190x253'],
-    'five-upright-one-off': ['U 213x284', 'U 240x320', 'U 160x213', 'U 202x269', 'U 89x118 5/5', 'U 186x248'],
-    'five-mixed': ['W 325x182', 'W 373x209', 'W 245x137', 'W 314x176', 'W 167x93 3/5', 'W 285x160'],
-    'eight-upright': ['U 157x209', 'U 240x320', 'U 132x176', 'U 201x268', 'U 109x145 4/8', 'U 137x182'],
-    'eight-mixed': ['W 276x155', 'W 325x182', 'W 231x129', 'W 272x153', 'W 167x93 3/8', 'W 217x122'],
-    'two-wide': ['W 373x209', 'W 493x277', 'W 314x176', 'W 413x232', 'W 212x119', 'W 295x165'],
-  },
+// The synthetic local camera is upright on the web and landscape on desktop.
+const EXPECTED: Record<string, readonly [web: SlotShape, desktop: SlotShape]> = {
+  'three-upright': ['upright', 'square'],
+  'five-upright-one-off': ['upright', 'upright'],
+  'five-mixed': ['square', 'wide'],
+  'eight-upright': ['upright', 'upright'],
+  'eight-mixed': ['square', 'square'],
+  'two-wide': ['square', 'wide'],
 }
 
 interface CameraMeasure { x: number; y: number; width: number; height: number; vw: number; vh: number; fit: string; position: string; picture: boolean; crop: string | null; split: string | null }
@@ -378,19 +358,18 @@ function expectedPage(m: Measure, total: number): { shown: number; tile: Rect } 
   const shape = m.shape as SlotShape
   const aspect = slotAspect(shape)
   const { clientWidth: width, clientHeight: height } = m.room
-  const size = galleryPaging(width, height, total, aspect, { showing: !m.pagerHidden, height: m.pagerHeight ?? 76 })
+  const size = galleryPaging(width, height, total, shape, { showing: !m.pagerHidden, height: m.pagerHeight ?? 76 })
   const shown = Math.min(total, size)
   const area: Rect = { x: TILE_GAP, y: TILE_GAP, width: Math.max(0, width - 2 * TILE_GAP), height: Math.max(0, height - 2 * TILE_GAP) }
   return { shown, tile: gridRects(area, shown, { aspect, minWidth: Math.min(slotFloor(shape, total), Math.floor(area.height * aspect)) })[0]! }
 }
 
 /** Checks 7, 8 and 14 for one capture, and 6 when the table has it. */
-function checkCapture(project: string, label: string, m: Measure, expected?: string, total = 0): boolean[] {
+function checkCapture(project: string, label: string, m: Measure, want?: SlotShape, total = 0): boolean[] {
   const results: boolean[] = []
   const tiles = m.tiles
-  const slot = slotAspect(m.shape === 'upright' ? 'upright' : 'wide')
-  if (expected) {
-    const want = expected.startsWith('U') ? 'upright' : 'wide'
+  const slot = slotAspect(m.shape as SlotShape)
+  if (want) {
     // The shape is exact on every platform. The size and the page are what
     // the app's layout gives for the room this capture measured, within a few
     // pixels, and never below the shape's floor.
@@ -405,7 +384,6 @@ function checkCapture(project: string, label: string, m: Measure, expected?: str
   let pictures = true
   const notes: string[] = []
   for (const tile of tiles) {
-    const cell: Rect = { x: 0, y: 0, width: tile.width, height: tile.height }
     for (const cam of tile.cameras) {
       if (cam.vw === 0 || cam.vh === 0) continue
       const rel = { x: cam.x - tile.x, y: cam.y - tile.y, width: cam.width, height: cam.height }
@@ -414,12 +392,13 @@ function checkCapture(project: string, label: string, m: Measure, expected?: str
       const wantBox = pictureRect({ x: 0, y: 0, width: Math.round(tile.width), height: Math.round(tile.height) }, aspect)
       const matches = Math.abs(rel.x - wantBox.x) <= 1 && Math.abs(rel.y - wantBox.y) <= 1 && Math.abs(rel.width - wantBox.width) <= 1 && Math.abs(rel.height - wantBox.height) <= 1
       const sameKind = (aspect < 1) === (m.shape === 'upright')
-      const fills = !sameKind || (Math.abs(rel.width - tile.width) <= 1 && Math.abs(rel.height - tile.height) <= 1)
+      const fills = m.shape === 'square'
+        ? rel.width >= tile.width * .9 && rel.height >= tile.height * .9
+        : !sameKind || (Math.abs(rel.width - tile.width) <= 1 && Math.abs(rel.height - tile.height) <= 1)
       const boxAspect = rel.width / rel.height
       const cropsVertically = aspect < boxAspect - 0.01
       const position = cam.fit === 'cover' && (!cropsVertically || cam.position === '50% 30%')
       if (!(inside && matches && fills && cam.fit === 'cover' && position && cam.picture)) { pictures = false; notes.push(`${tile.name} cam=${round(rel.x)},${round(rel.y)} ${round(rel.width)}x${round(rel.height)} want ${wantBox.x},${wantBox.y} ${wantBox.width}x${wantBox.height} fit=${cam.fit} pos=${cam.position}`) }
-      void cell
     }
   }
   results.push(verdict(8, `${project} ${label} pictures`, pictures, notes.join('; ')))
@@ -470,14 +449,14 @@ test('the gallery with upright, wide and absent cameras (checks 6 to 9, 14)', as
   try {
     for (const [mix, cameras] of Object.entries(MIXES)) {
       await replaceMix(ada, standIns(cameras))
-      for (const [index, size] of SIZES.entries()) {
+      for (const size of SIZES) {
         await ada.setViewportSize({ width: size.width, height: size.height })
         await setChat(ada, size.chat)
         await settle(ada)
         const m = await measure(ada)
         const label = `${size.width}x${size.height} chat-${size.chat} ${mix}`
         console.log(line(project, label, m))
-        results.push(...checkCapture(project, label, m, EXPECTED[project]?.[mix]?.[index], peopleIn(cameras)))
+        results.push(...checkCapture(project, label, m, EXPECTED[mix]?.[project === 'chromium-desktop' ? 1 : 0], peopleIn(cameras)))
         results.push(checkSelfLabel(`${project} ${label}`, m))
         if (mix === 'five-upright-one-off' && size.width === 1440 && size.chat === 'open' && project === 'chromium') {
           const upright = m.tiles.flatMap(t => t.cameras.filter(c => c.vh > c.vw))
@@ -540,39 +519,38 @@ test('light, and Large and Huge text (checks 14 and 19)', async ({ browser, base
 
 // --- Behaviour ---------------------------------------------------------------
 
-test('a camera blip across the majority moves nobody (check 11)', async ({ browser, baseURL }) => {
+test('a brief change in the camera mix moves nobody (check 11)', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Ada is upright only in the browser build')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
   const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
   try {
     await setChat(ada, 'open')
-    await addStandIns(ada, standIns(MIXES['five-mixed']!))
+    await addStandIns(ada, standIns(['wide', 'up', 'off', 'up']))
     await settle(ada)
     await ada.waitForTimeout(3500)
-    const before = await measure(ada)
-    expect(before.shape, 'a tie settles wide').toBe('wide')
+    expect((await measure(ada)).shape).toBe('upright')
     await startSampler(ada)
-    await cameraOff(ada, 'Bea')
+    await cameraOff(ada, 'Cy')
     const first = Date.now()
-    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1000, intervals: [50] }).toBe('upright')
+    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1000, intervals: [50] }).toBe('square')
     await ada.waitForTimeout(Math.max(0, 2000 - (Date.now() - first)))
-    await cameraOn(ada, 'Bea')
+    await cameraOn(ada, 'Cy')
     await ada.waitForTimeout(Math.max(0, 12_000 - (Date.now() - first)))
     const sampled = await readSampler(ada)
     const after = await measure(ada)
-    console.log(`[gallery] a camera blip across the majority moves nobody: largest tile change ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}, pending ${JSON.stringify(sampled.pending)}, pending after ${after.pending}`)
+    console.log(`[gallery] a brief change in the camera mix moves nobody: largest tile change ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}, pending ${JSON.stringify(sampled.pending)}, pending after ${after.pending}`)
     await shot(ada, 'blip-after')
     expect(sampled.largest).toBe(0)
-    expect(sampled.shapes).toEqual(['wide'])
-    expect(sampled.pending).toContain('upright')
+    expect(sampled.shapes).toEqual(['upright'])
+    expect(sampled.pending).toContain('square')
     expect(after.pending).toBeNull()
   } finally {
     await context.close().catch(() => {})
   }
 })
 
-test('a new majority waits, then moves once, and a tie holds (check 12)', async ({ browser, baseURL }) => {
+test('a new camera mix waits and then reflows only once (check 12)', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Ada is upright only in the browser build')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
@@ -611,14 +589,13 @@ test('a new majority waits, then moves once, and a tie holds (check 12)', async 
     expect(early.shapes).toEqual(['upright'])
     expect(late.shapes, 'the shape changes exactly once').toEqual(['upright', 'wide'])
     await settle(ada)
-    // One upright, three wide; Ed turning upright again is a tie.
+    // A second rotation leaves an even mix. It gets its own hold.
     await startSampler(ada)
     await rotateStandIn(ada, 'Ed', 'up')
-    await ada.waitForTimeout(10_000)
-    const tie = await readSampler(ada)
-    log(`tie: largest ${tie.largest}, shapes ${JSON.stringify(tie.shapes)}`, third)
-    expect(tie.largest).toBe(0)
-    expect(tie.shapes).toEqual(['wide'])
+    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1500 }).toBe('square')
+    await expect.poll(async () => (await measure(ada)).shape, { timeout: 9500 }).toBe('square')
+    const mixed = await readSampler(ada)
+    expect(mixed.shapes).toEqual(['wide', 'square'])
   } finally {
     await context.close().catch(() => {})
   }
@@ -637,15 +614,15 @@ test('a join decides the shape with its own reflow (check 13)', async ({ browser
     await addStandIns(ada, standIns(['wide', 'wide', 'wide', 'wide', 'wide']).map((p, i) => ({ ...p, name: NAMES[i + 2]! })), 2)
     await expect.poll(() => laidOut(ada).count(), { timeout: 10_000 }).toBe(8)
     const appeared = Date.now()
-    await expect.poll(async () => (await measure(ada)).shape, { timeout: 3500, intervals: [50], message: 'wide within 3.5 s of the tiles appearing' }).toBe('wide')
-    const wideAfter = Date.now() - appeared
+    await expect.poll(async () => (await measure(ada)).shape, { timeout: 3500, intervals: [50], message: 'square within 3.5 s of the tiles appearing' }).toBe('square')
+    const shapedAfter = Date.now() - appeared
     await ada.waitForTimeout(Math.max(0, 3500 - (Date.now() - appeared)))
     await startSampler(ada)
     await ada.waitForTimeout(8500)
     const sampled = await readSampler(ada)
-    console.log(`[gallery] check 13: wide ${wideAfter} ms after the tiles appeared; largest change from 3.5 s to 12 s ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}`)
+    console.log(`[gallery] check 13: square ${shapedAfter} ms after the tiles appeared; largest change from 3.5 s to 12 s ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}`)
     expect(sampled.largest).toBe(0)
-    expect(sampled.shapes).toEqual(['wide'])
+    expect(sampled.shapes).toEqual(['square'])
   } finally {
     await context.close().catch(() => {})
   }
@@ -816,7 +793,7 @@ test('the docked strip follows the same rule (checks 16)', async ({ browser, bas
         const m = await measure(ada)
         const label = `${size.width}x${size.height} docked ${mix}`
         console.log(line(project, label, m))
-        const want = mix === 'five-mixed' ? 'wide' : 'upright'
+        const want = EXPECTED[mix]![project === 'chromium-desktop' ? 1 : 0]
         const bottom = Math.max(...m.tiles.map(t => t.y + t.height))
         const same = m.tiles.every(t => Math.abs(t.width - m.tiles[0]!.width) <= 1 && Math.abs(t.height - m.tiles[0]!.height) <= 1)
         results.push(verdict(16, `${project} ${label}`, m.shape === want && same && m.tiles.length === 5 && bottom <= m.room.top + m.room.height + 1 && m.room.scrollHeight <= m.room.clientHeight + 1,

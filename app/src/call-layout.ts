@@ -10,10 +10,9 @@
 //
 // Three promises it keeps, and the tests hold it to:
 //
-//  - Gallery tiles are one box per gallery, in one of two shapes chosen by
-//    the gallery's cameras. A camera turning on, off or round changes only
-//    the picture inside its own tile. A change of majority moves every tile
-//    once, after a hold or inside a reflow that is happening anyway.
+//  - Gallery tiles share the shape chosen for the current mix of cameras.
+//    A camera turning on, off or round changes its own picture immediately.
+//    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, orientation changes the picture inside a strip
 //    tile. A share decoding late cannot move the surrounding slots.
 //  - The screen share, when there is one, gets the stage; people keep a
@@ -45,7 +44,7 @@ export const UPRIGHT_TILE_ASPECT = 3 / 4
 export const MIN_UPRIGHT_TILE_WIDTH = 108
 /** The most of one axis a picture gives up to fill its slot. */
 export const MAX_PICTURE_CROP = 0.4
-/** How long a new majority of cameras must last before every tile moves. */
+/** How long a new camera mix must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
  *  grid is moving anyway: changes of shape take effect at once for this long. */
@@ -65,7 +64,8 @@ export const STRIP_FRACTION = 0.21
  *  enough that a cough across the room does not swap the whole screen. */
 export const SPEAKER_HOLD_MS = 1500
 
-export type SlotShape = 'wide' | 'upright'
+type CameraOrientation = 'wide' | 'upright'
+export type SlotShape = CameraOrientation | 'square'
 export type CallView = 'gallery' | 'speaker' | 'share'
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 export const CORNERS: readonly Corner[] = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
@@ -219,12 +219,14 @@ export interface LayoutResult {
 
 /** The aspect of a gallery tile in each shape. */
 export function slotAspect(shape: SlotShape): number {
-  return shape === 'upright' ? UPRIGHT_TILE_ASPECT : GALLERY_TILE_ASPECT
+  if (shape === 'upright') return UPRIGHT_TILE_ASPECT
+  return shape === 'square' ? 1 : GALLERY_TILE_ASPECT
 }
 
 /** The narrowest a gallery tile gets in each shape before the room scrolls. */
 export function slotFloor(shape: SlotShape, count = Infinity): number {
   if (shape === 'upright') return count <= 4 ? 88 : MIN_UPRIGHT_TILE_WIDTH
+  if (shape === 'square') return count <= 4 ? 100 : 132
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
@@ -233,7 +235,7 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
  * cameras. Somebody with no decoded camera, or with two or more cameras,
  * abstains: their tile is split between cameras of mixed shapes.
  */
-export function cameraVote(aspects: readonly number[]): SlotShape | undefined {
+export function cameraVote(aspects: readonly number[]): CameraOrientation | undefined {
   if (aspects.length !== 1) return undefined
   const [aspect] = aspects
   if (!Number.isFinite(aspect) || aspect <= 0) return undefined
@@ -523,14 +525,11 @@ export class ActiveSpeaker {
 /**
  * The shape of every gallery tile.
  *
- * The cameras in the gallery vote (`cameraVote`), and the majority decides:
- * `'upright'` when more are upright than wide, `'wide'` when more are wide.
- * A tie keeps the shape, except while the grid is settling after a join or
- * the first pictures of a call, when it means wide so the answer does not
- * depend on the order pictures decode in.
+ * Square tiles give both orientations room when each accounts for at
+ * least a third of the gallery's cameras. Otherwise the majority decides.
  *
  * Moving every tile is the most disconcerting thing the gallery does, so a
- * change waits for `SHAPE_HOLD_MS` of the new majority, unless the grid is
+ * change waits for `SHAPE_HOLD_MS` of the new shape, unless the grid is
  * reflowing anyway (a join, a leave, a resize, a view change) or inside a
  * settle window. A change that is undone inside the hold never happens.
  */
@@ -538,7 +537,7 @@ export class GalleryShape {
   #current: SlotShape = 'wide'
   #settleUntil = -Infinity
   #started = false
-  #pendingSince: number | undefined
+  #pending: { shape: SlotShape; since: number } | undefined
   readonly #holdMs: number
   readonly #settleMs: number
 
@@ -549,26 +548,26 @@ export class GalleryShape {
 
   get current(): SlotShape { return this.#current }
 
-  update(votes: { upright: number; wide: number }, now: number, change: { reflow: boolean; joined: boolean }): { shape: SlotShape; pending?: SlotShape; recheckIn?: number } {
+  update(votes: Record<CameraOrientation, number>, now: number, change: { reflow: boolean; joined: boolean }): { shape: SlotShape; pending?: SlotShape; recheckIn?: number } {
     const voted = votes.upright + votes.wide > 0
     if (voted && !this.#started) { this.#started = true; this.#settleUntil = now + this.#settleMs }
     if (change.joined) this.#settleUntil = now + this.#settleMs
     const settling = now < this.#settleUntil
     const target: SlotShape = !voted ? this.#current
-      : votes.upright > votes.wide ? 'upright'
-      : votes.wide > votes.upright ? 'wide'
-      : settling ? 'wide' : this.#current
-    if (target === this.#current) { this.#pendingSince = undefined; return { shape: this.#current } }
-    if (change.reflow || settling) {
-      this.#current = target
-      this.#pendingSince = undefined
-      return { shape: target }
+      : votes.upright > votes.wide * 2 ? 'upright'
+      : votes.wide > votes.upright * 2 ? 'wide'
+      : 'square'
+    if (target === this.#current) {
+      this.#pending = undefined
+      return { shape: this.#current }
     }
-    this.#pendingSince ??= now
-    const wait = this.#pendingSince + this.#holdMs - now
-    if (wait > 0) return { shape: this.#current, pending: target, recheckIn: wait }
+    if (!change.reflow && !settling) {
+      if (this.#pending?.shape !== target) this.#pending = { shape: target, since: now }
+      const wait = this.#pending.since + this.#holdMs - now
+      if (wait > 0) return { shape: this.#current, pending: target, recheckIn: wait }
+    }
     this.#current = target
-    this.#pendingSince = undefined
+    this.#pending = undefined
     return { shape: target }
   }
 }

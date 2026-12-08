@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
-import { slotAspect } from '../app/src/call-layout.js'
+import { slotAspect, type SlotShape } from '../app/src/call-layout.js'
 
 /**
  * The call stage: one box for every face, calm when people come and go.
@@ -747,7 +747,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     // much width as it can while keeping at least 60% of the source height.
     await expect.poll(async () => {
       const slot = await page.locator('#room').getAttribute('data-slot-shape')
-      return Math.abs((await shape()).tile - slotAspect(slot === 'upright' ? 'upright' : 'wide')) < 0.02
+      return Math.abs((await shape()).tile - slotAspect(slot as SlotShape)) < 0.02
     }).toBe(true)
     await expect.poll(async () => {
       const { tile, natural, heightGap, picture } = await shape()

@@ -491,21 +491,21 @@ describe('GalleryShape', () => {
     expect(new GalleryShape().update(up(3, 1), 5, quiet)).toEqual({ shape: 'upright' })
   })
 
-  test('a tie keeps the shape', () => {
+  test('mixed cameras get square cards regardless of their arrival order', () => {
     const gallery = settled('upright')
-    expect(gallery.update(up(2, 2), later, quiet).shape).toBe('upright')
     const wide = settled('wide')
-    expect(wide.update(up(2, 2), later, quiet).shape).toBe('wide')
+    expect(gallery.update(up(2, 2), later, reflow).shape).toBe('square')
+    expect(wide.update(up(1, 2), later, reflow).shape).toBe('square')
   })
 
-  test('a tie inside a settle window means wide', () => {
+  test('a mixed call becomes square while the grid is settling after a join', () => {
     const gallery = new GalleryShape()
     gallery.update(up(3, 0), 0, quiet)
     expect(gallery.current).toBe('upright')
-    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('wide')
+    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('square')
     // A join opens the window again, even long after the first.
     const joined = settled('upright')
-    expect(joined.update(up(2, 2), later, { reflow: true, joined: true }).shape).toBe('wide')
+    expect(joined.update(up(2, 1), later, { reflow: true, joined: true }).shape).toBe('square')
   })
 
   test('no cameras keeps the shape', () => {
@@ -526,7 +526,7 @@ describe('GalleryShape', () => {
   test('a blip shorter than the hold changes nothing', () => {
     const gallery = settled('wide')
     expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
-    expect(gallery.update(up(2, 2), later + 2000, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(1, 3), later + 2000, quiet)).toEqual({ shape: 'wide' })
     // And the clock starts again for the next one, not from the first.
     expect(gallery.update(up(3, 1), later + 5000, quiet).recheckIn).toBe(SHAPE_HOLD_MS)
     expect(gallery.update(up(3, 1), later + 5000 + SHAPE_HOLD_MS - 1, quiet).shape).toBe('wide')
@@ -547,14 +547,12 @@ describe('GalleryShape', () => {
     expect(gallery.update(up(4, 0), later + 2000 + SHAPE_SETTLE_MS + 1, quiet).pending).toBe('upright')
   })
 
-  test('undoing the change\'s cause does not flip back', () => {
+  test('a different pending shape gets its own hold', () => {
     const gallery = settled('upright')
-    expect(gallery.update(up(1, 3), later, quiet).pending).toBe('wide')
-    gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)
-    expect(gallery.current).toBe('wide')
-    // The camera that turned it comes back: a tie, which is not a majority.
-    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS + 1000, quiet)).toEqual({ shape: 'wide' })
-    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS * 4, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(2, 2), later, quiet).pending).toBe('square')
+    expect(gallery.update(up(1, 3), later + 2000, quiet)).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS })
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet).shape).toBe('upright')
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS + 2000, quiet)).toEqual({ shape: 'wide' })
   })
 })
 
@@ -578,6 +576,14 @@ describe('pictureRect', () => {
     expect(pictureRect(upright, 9 / 16)).toEqual(upright)
     expect(pictureRect(wide, 4 / 3)).toEqual(wide)
     expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
+  })
+
+  test('square cards leave little space around ordinary portrait and landscape cameras', () => {
+    const square = { x: 0, y: 0, width: 240, height: 240 }
+    const portrait = pictureRect(square, 9 / 16)
+    const landscape = pictureRect(square, 16 / 9)
+    expect(portrait).toEqual({ x: 7, y: 0, width: 225, height: 240 })
+    expect(landscape).toEqual({ x: 0, y: 7, width: 240, height: 225 })
   })
 
   test('an upright camera in a wide slot fills most of the tile height and more than half of its width', () => {
@@ -635,7 +641,7 @@ describe('splitAxis', () => {
 
 describe('gallery tiles follow the gallery, not the camera', () => {
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
-  for (const shape of ['wide', 'upright'] as const) {
+  for (const shape of ['wide', 'upright', 'square'] as const) {
     test(`every person has the identical ${shape} box, whatever the cameras are`, () => {
       for (const [width, height] of rooms) {
         for (const n of [3, 4, 5, 8, 9]) {

@@ -1,7 +1,7 @@
 import './call-layout.css'
 import {
   ActiveSpeaker, GalleryShape, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, VIEW_KEY,
-  cameraVote, effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, slotAspect, splitAxis,
+  cameraVote, effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, splitAxis,
   type CallView, type LayoutPrefs, type LayoutResult, type Rect, type ShareInput,
 } from './call-layout.js'
 import { GalleryPages, galleryPaging } from './gallery-pages.js'
@@ -20,8 +20,8 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  *
  * Gallery slots depend on the room, who is in it and the shape the
  * gallery's cameras vote for. Every tile is one box; a camera's own shape
- * changes only the picture inside its tile (`pictureRect`), and a change of
- * majority moves every tile once (`GalleryShape`).
+ * changes the picture inside its tile (`pictureRect`). A sustained change
+ * in the mix of portrait and landscape cameras can reflow the grid (`GalleryShape`).
  *
  * The phone call tab uses the same bounded stage inside its compact shell.
  */
@@ -239,7 +239,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const tiles = shown.length + shares.length
       const size = docked && pages.count
         ? pages.size
-        : galleryPaging(width, height, tiles, slotAspect(shape), { showing: !pager.root.hidden, height: pagerHeight })
+        : galleryPaging(width, height, tiles, shape, { showing: !pager.root.hidden, height: pagerHeight })
       pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority)
       gallery = {
         people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)),

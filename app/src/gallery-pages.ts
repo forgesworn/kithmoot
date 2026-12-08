@@ -1,4 +1,4 @@
-import { GALLERY_TILE_ASPECT, slotFloor, TILE_GAP } from './call-layout.js'
+import { slotAspect, slotFloor, TILE_GAP, type SlotShape } from './call-layout.js'
 
 /** A gallery keeps its order across roster updates. Sustained speakers can
  * take a spot on page one while it is open. Page changes are deliberate. */
@@ -48,9 +48,10 @@ export class GalleryPages {
 /** A bounded page fits readable tiles rather than extending below the
  *  stage. Physical room-capacity qualification is a separate measurement.
  *  A cell is the shape's floor plus a gap wide, and as tall as a tile of
- *  that width in `aspect`. */
-export function galleryPageSize(width: number, height: number, aspect = GALLERY_TILE_ASPECT, count = Infinity): number {
-  const floor = slotFloor(aspect < 1 ? 'upright' : 'wide', count)
+ *  that width in the chosen shape. */
+export function galleryPageSize(width: number, height: number, shape: SlotShape = 'wide', count = Infinity): number {
+  const floor = slotFloor(shape, count)
+  const aspect = slotAspect(shape)
   const columns = Math.max(1, Math.floor((width - TILE_GAP) / (floor + TILE_GAP)))
   const rows = Math.max(1, Math.floor((height - TILE_GAP) / (Math.floor(floor / aspect) + TILE_GAP)))
   return Math.min(9, columns * rows)
@@ -65,9 +66,9 @@ export function galleryPageSize(width: number, height: number, aspect = GALLERY_
  * fits that, there is no pager and that is the size; otherwise the pager
  * takes its height out once.
  */
-export function galleryPaging(width: number, roomHeight: number, count: number, aspect: number, pager: { showing: boolean; height: number }): number {
+export function galleryPaging(width: number, roomHeight: number, count: number, shape: SlotShape, pager: { showing: boolean; height: number }): number {
   const fullHeight = roomHeight + (pager.showing ? pager.height : 0)
-  const whole = galleryPageSize(width, fullHeight, aspect, count)
+  const whole = galleryPageSize(width, fullHeight, shape, count)
   if (count <= whole) return whole
-  return galleryPageSize(width, fullHeight - pager.height, aspect, count)
+  return galleryPageSize(width, fullHeight - pager.height, shape, count)
 }
