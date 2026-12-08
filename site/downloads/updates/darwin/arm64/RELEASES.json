@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.234",
+  "currentRelease": "0.1.236",
   "releases": [
     {
-      "version": "0.1.234",
+      "version": "0.1.236",
       "updateTo": {
-        "version": "0.1.234",
-        "name": "0.1.234",
-        "pub_date": "2026-12-08T07:41:12Z",
-        "notes": "When someone's camera starts or comes back, their picture appears as soon as the first frame is ready.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.234/KithMoot-0.1.234-mac-arm64.zip",
-        "sha256": "a82d66355742d53f88a85bcf22555be20c9f16f542167d861ce6ba9ecd8ad783",
-        "size": 200545878
+        "version": "0.1.236",
+        "name": "0.1.236",
+        "pub_date": "2026-12-08T15:33:25.333Z",
+        "notes": "One playback feed when someone switches microphones, live audio controls in calls, and audio-first rooms with visible moderation.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.236/KithMoot-0.1.236-mac-arm64.zip",
+        "sha256": "a201f8dfe7614913da4ed7199d87fef648fa0e928dade4b57945da2fd48472f3",
+        "size": 200546877
       }
     }
   ]

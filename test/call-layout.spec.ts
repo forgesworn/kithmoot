@@ -502,11 +502,10 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     // still gets most of the stage and our readable self-view stays smaller.
     expect(mine.box.height).toBeLessThanOrEqual(Math.ceil(theirs.box.height / 2))
     expect(theirs.box.width * theirs.box.height).toBeGreaterThanOrEqual(mine.box.width * mine.box.height * 4)
-    expect(mine.box.x + mine.box.width).toBeLessThanOrEqual(theirs.box.x + theirs.box.width)
-    expect(mine.box.y + mine.box.height).toBeLessThanOrEqual(theirs.box.y + theirs.box.height)
-    // Inside the other picture, in the bottom right by default.
-    expect(mine.box.x).toBeGreaterThan(theirs.box.x + theirs.box.width / 2)
-    expect(mine.box.y).toBeGreaterThan(theirs.box.y + theirs.box.height / 2)
+    // The right and bottom edges stay inset even when the self-view is wide
+    // enough to extend past the centre of the other picture.
+    expect(mine.box.x + mine.box.width).toBeCloseTo(theirs.box.x + theirs.box.width - 16, 0)
+    expect(mine.box.y + mine.box.height).toBeCloseTo(theirs.box.y + theirs.box.height - 16, 0)
     await shot(first, '2-one-to-one')
 
     // The keyboard way to move it, remembered on this device.
