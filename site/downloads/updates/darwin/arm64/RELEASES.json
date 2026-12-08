@@ -6,7 +6,7 @@
       "updateTo": {
         "version": "0.1.236",
         "name": "0.1.236",
-        "pub_date": "2026-12-08T15:33:25.333Z",
+        "pub_date": "2026-12-08T15:33:25Z",
         "notes": "One playback feed when someone switches microphones, live audio controls in calls, and audio-first rooms with visible moderation.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.236/KithMoot-0.1.236-mac-arm64.zip",
         "sha256": "a201f8dfe7614913da4ed7199d87fef648fa0e928dade4b57945da2fd48472f3",
