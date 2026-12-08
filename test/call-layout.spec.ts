@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, join as joinDoor } from './browser.js'
+import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
 
 /**
  * The call stage: one box for every face, calm when people come and go.
@@ -182,6 +182,165 @@ async function chooseView(page: Page, label: 'Gallery' | 'Speaker' | 'Screen'): 
   // button whether or not it is drawn.
   await expect(page.locator('#callView .callViewChoice button', { hasText: new RegExp(`^${label}$`) })).toHaveAttribute('aria-pressed', 'true')
 }
+
+type PictureMeasurements = Record<string, { samples: number; shareDrift: number; cameraOverlap: number; shareCameraOverlap: number }>
+interface PictureSampler {
+  beginPictureMeasurement(): void
+  finishPictureMeasurement(): PictureMeasurements
+}
+
+test('live pictures stay in their slots when shared screens start and stop', async ({ browser, baseURL }, info) => {
+  test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic screen capture needs Chromium')
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'no-preference' })
+  try {
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1280, height: 800 })
+    await createRoom(viewer, baseURL!)
+    await turnOnMedia(viewer)
+    await addStandIns(viewer, [['Bob', true], ['Cleo', true]])
+    await settle(viewer, 3)
+    const cameras = viewer.locator('#room > .participant > .media > video:not(.screenPreview):visible')
+    await expect(cameras).toHaveCount(3)
+    await expect.poll(() => cameras.evaluateAll(els => els.every(el => (el as HTMLVideoElement).currentTime > 0))).toBe(true)
+    await viewer.evaluate(() => {
+      const room = document.querySelector<HTMLElement>('#room')!
+      let frame = 0
+      let results: PictureMeasurements = {}
+      const overlap = (a: DOMRect, b: DOMRect) => {
+        const width = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+        const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+        return Math.max(0, Math.min(width, height))
+      }
+      const measure = () => {
+        const shares: DOMRect[] = [], cameras: DOMRect[] = []
+        let shareDrift = 0
+        for (const video of room.querySelectorAll<HTMLVideoElement>('video:not(.awaitingFrame, [data-gallery-off-page])')) {
+          if (video.currentTime <= 0) continue
+          const rect = video.getBoundingClientRect()
+          if (!rect.width || !rect.height) continue
+          if (video.classList.contains('screenPreview')) {
+            if (!video.style.left) continue
+            const tile = video.closest<HTMLElement>('.participant')!
+            const actual = tile.getBoundingClientRect(), stage = room.getBoundingClientRect()
+            shareDrift = Math.max(shareDrift,
+              Math.abs(actual.x - (stage.x + room.clientLeft - room.scrollLeft + parseFloat(tile.style.left))),
+              Math.abs(actual.y - (stage.y + room.clientTop - room.scrollTop + parseFloat(tile.style.top))))
+            shares.push(rect)
+          } else cameras.push(rect)
+        }
+        const key = `${room.dataset.layout}/${shares.length}`
+        const sample = results[key] ??= { samples: 0, shareDrift: 0, cameraOverlap: 0, shareCameraOverlap: 0 }
+        sample.samples++
+        sample.shareDrift = Math.max(sample.shareDrift, Math.round(shareDrift))
+        for (const [i, camera] of cameras.entries()) {
+          for (const other of cameras.slice(i + 1)) sample.cameraOverlap = Math.max(sample.cameraOverlap, Math.round(overlap(camera, other)))
+          for (const share of shares) sample.shareCameraOverlap = Math.max(sample.shareCameraOverlap, Math.round(overlap(camera, share)))
+        }
+        frame = requestAnimationFrame(measure)
+      }
+      Object.assign(window, {
+        beginPictureMeasurement: () => { results = {}; frame = requestAnimationFrame(measure) },
+        finishPictureMeasurement: () => { cancelAnimationFrame(frame); return results },
+      })
+    })
+
+    const rooms: { count: number; measurement: PictureMeasurements }[] = []
+    const shares = viewer.locator('#room video.screenPreview:not(.awaitingFrame):visible')
+    for (const [sender, count] of [['Bob', 1], ['Cleo', 2], ['Bob', 1], ['Cleo', 0]] as const) {
+      await viewer.evaluate(() => (window as unknown as PictureSampler).beginPictureMeasurement())
+      const visibleBeforePositioning = await viewer.locator(`[data-participant="stand-in-${sender}"] > .media`).evaluate(async holder => {
+        const existing = holder.querySelector<HTMLVideoElement>('video.screenPreview')
+        if (existing) {
+          for (const track of (existing.srcObject as MediaStream).getTracks()) track.stop()
+          existing.remove()
+          return false
+        }
+        const video = document.createElement('video')
+        video.className = 'screenPreview awaitingFrame'
+        video.autoplay = true
+        video.muted = true
+        video.playsInline = true
+        video.srcObject = await navigator.mediaDevices.getDisplayMedia({ video: true })
+        holder.append(video)
+        await video.play()
+        await new Promise<void>(resolve => video.requestVideoFrameCallback(() => resolve()))
+        video.classList.remove('awaitingFrame')
+        return !video.style.left && getComputedStyle(video).visibility === 'visible'
+      })
+      expect(visibleBeforePositioning, `${sender}'s picture before the stage assigns its slot`).toBe(false)
+      await expect(shares).toHaveCount(count, { timeout: 60_000 })
+      await expect(viewer.locator('#room')).toHaveAttribute('data-layout', count ? 'share' : 'gallery')
+      // Include the first painted frame and the full duration of any CSS transition.
+      await viewer.evaluate(() => new Promise<void>(resolve => {
+        const end = performance.now() + 240
+        const wait = (now: number) => { if (now >= end) resolve(); else requestAnimationFrame(wait) }
+        requestAnimationFrame(wait)
+      }))
+      const measurement = await viewer.evaluate(() => (window as unknown as PictureSampler).finishPictureMeasurement())
+      rooms.push({ count, measurement })
+    }
+    await info.attach('picture-geometry', { body: JSON.stringify(rooms, null, 2), contentType: 'application/json' })
+    for (const [i, { count, measurement }] of rooms.entries()) {
+      expect(measurement[`${count ? 'share' : 'gallery'}/${count}`]?.samples).toBeGreaterThan(0)
+      for (const [mode, sample] of Object.entries(measurement)) {
+        const name = `transition ${i + 1}, ${mode}`
+        expect.soft(sample.shareDrift, `${name}: a share must stay anchored to the stage`).toBeLessThanOrEqual(2)
+        expect.soft(sample.cameraOverlap, `${name}: cameras must stay in separate slots`).toBeLessThanOrEqual(2)
+        expect.soft(sample.shareCameraOverlap, `${name}: shares and cameras must stay in separate slots`).toBeLessThanOrEqual(2)
+      }
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+test('cameras have separate visible slots as soon as the desktop stage appears after a resize', async ({ browser, baseURL }, info) => {
+  test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'no-preference' })
+  try {
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1280, height: 800 })
+    await createRoom(viewer, baseURL!)
+    await turnOnMedia(viewer)
+    await addStandIns(viewer, [['Bob', true], ['Cleo', true]])
+    await settle(viewer, 3)
+    const stage = viewer.locator('#room')
+    const cameras = stage.locator('> .participant > .media > video:not(.screenPreview)')
+    await expect.poll(() => cameras.evaluateAll(videos =>
+      videos.filter(video => (video as HTMLVideoElement).currentTime > 0).length,
+    )).toBe(3)
+
+    for (const size of [{ width: 1280, height: 530 }, { width: 690, height: 800 }]) {
+      await viewer.setViewportSize(size)
+      await expect(stage).not.toHaveAttribute('data-layout')
+      await stage.evaluate(room => {
+        // The observer runs after the stage's writes, before the next paint.
+        const firstLayout = new Promise<{ missing: number; overlap: boolean }>(resolve => {
+          const observer = new MutationObserver(() => {
+            if (!room.hasAttribute('data-layout')) return
+            observer.disconnect()
+            const pictures = [...room.querySelectorAll('video:not(.screenPreview, .awaitingFrame)')]
+            const visible = pictures.filter(picture => picture.checkVisibility({ visibilityProperty: true }))
+              .map(picture => picture.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0)
+            const overlap = visible.some((a, index) => visible.slice(index + 1).some(b =>
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2
+              && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2,
+            ))
+            resolve({ missing: 3 - visible.length, overlap })
+          })
+          observer.observe(room, { attributes: true, attributeFilter: ['data-layout'] })
+        })
+        Object.assign(window, { firstLayout })
+      })
+      await viewer.setViewportSize({ width: 1280, height: 800 })
+      await expect(stage).toHaveAttribute('data-layout', 'gallery')
+      const first = await viewer.evaluate(() => (window as Window & { firstLayout?: Promise<unknown> }).firstLayout)
+      expect(first, `first desktop layout after resizing from ${size.width} × ${size.height}`).toEqual({ missing: 0, overlap: false })
+    }
+  } finally {
+    await context.close()
+  }
+})
 
 test('three cameras belonging to one person have separate visible slots', async ({ browser, baseURL }, info) => {
   test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
@@ -569,7 +728,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await pinTarget.hover()
     await pinTarget.getByRole('button', { name: 'Pin Flo' }).click()
     await expect(pinTarget).toHaveAttribute('data-featured', '')
-    // Tiles glide to their new places; photograph where they land.
+    // Photograph the featured speaker and the rearranged strip.
     await first.mouse.move(0, 0)
     await first.waitForTimeout(500)
     await shot(first, '8-speaker-pinned')

@@ -120,8 +120,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // it even when the gallery has no measurable width or height.
     renderSpeaking(everyone)
     const anyPicture = everyone.some(person => person.cameras.length > 0 || person.shares.length > 0)
-    const width = room.clientWidth
-    const height = room.clientHeight
     if ((!anyPicture && !everyone.some(person => person.onCall)) || !room.isConnected) return clear(everyone)
     if (room.closest('[data-gallery-collapsed]')) {
       for (const person of everyone) for (const video of [...person.cameras, ...person.shares]) pageVideo(video, true)
@@ -144,19 +142,18 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     }
     room.removeAttribute('data-gallery-paged')
     for (const person of everyone) person.box.removeAttribute('data-gallery-off-page')
-    if (!room.hasAttribute('data-layout')) {
-      // First pass: the room takes its height from the stylesheet only once
-      // it is in this mode, so measure on the next frame.
-      room.setAttribute('data-layout', 'gallery')
-      schedule()
-      return
-    }
-    if (width === 0 || height === 0) return
+    // Enable the desktop sizing rules before measuring and place the tiles
+    // in the same frame. Otherwise the live videos briefly have no boxes
+    // when the window crosses back into the desktop layout.
+    if (!room.hasAttribute('data-layout')) room.setAttribute('data-layout', 'gallery')
     // How far down the page the stage starts, for the height rule in
     // call-layout.css: a browser tab has no fixed height to divide, so the
     // stage takes what is left of the window below the call bar.
     const top = `${Math.max(0, Math.round(room.getBoundingClientRect().top + window.scrollY))}px`
     setStyle(room, '--call-stage-top', top)
+    const width = room.clientWidth
+    const height = room.clientHeight
+    if (width === 0 || height === 0) return
 
     // Who gets a tile. Somebody in the room who is not on the call and
     // shows nothing is not in the call's picture.
@@ -301,7 +298,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const expand = device ? buttons.find(button => button.dataset.shareDevice === device)
         : buttons[share.owner.shares.indexOf(share.video)]
       if (expand) setAttr(expand, 'data-gallery-off-page', slot ? null : '')
-      if (!slot) continue
+      if (!slot) { unplaceVideo(share.video); continue }
       const origin = boxOrigin(share.owner.box)
       const picture = expand ? placeExpand(expand, slot, share.aspect, origin)
         : share.aspect ? fitRect(slot, share.aspect) : slot
@@ -430,6 +427,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setStyle(video, 'top', `${rect.y}px`)
     setStyle(video, 'width', `${rect.width}px`)
     setStyle(video, 'height', `${rect.height}px`)
+    setAttr(video, 'data-share-positioned', '')
   }
 
   /** Put the share action beside the picture or reserve a row for it. */
@@ -464,6 +462,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   function unplaceVideo(video: HTMLVideoElement): void {
     for (const name of ['left', 'top', 'width', 'height']) video.style.removeProperty(name)
+    video.removeAttribute('data-share-positioned')
   }
 
   /** A way to spotlight somebody. Survives `render()` because main.ts keeps

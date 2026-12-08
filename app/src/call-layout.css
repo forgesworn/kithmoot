@@ -117,16 +117,11 @@
   min-width: 0;
   max-width: none;
   box-shadow: none;
-  transition: box-shadow 120ms ease-out, left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease;
+  /* Update the whole layout together. A share is positioned relative to
+     its owner's destination, and camera tiles may trade places. Easing the
+     boxes independently moves the live pictures through each other. */
+  transition: box-shadow 120ms ease-out;
 }
-/* A gallery picture moves with its tile: the same properties and timing, so
-   a picture never jumps inside a tile that is on its way. */
-#room[data-layout="gallery"] > .participant > .media > video[data-picture]:not(.screenPreview) {
-  transition: left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease;
-}
-/* The stage is moved with the room's scroll (call-stage.ts): an easing on
-   it would make the speaker lag behind every scroll. */
-#room[data-layout]:is([data-layout="speaker"], [data-layout="share"]) > .participant[data-featured] { transition: box-shadow 120ms ease-out; }
 #room[data-layout] > .participant.linked { box-shadow: 0 0 0 1px var(--accent) inset; }
 #room[data-layout] > .participant.speaking { box-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring); z-index: 1; }
 #room[data-layout] > .participant.linked.speaking {
@@ -134,7 +129,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #room[data-layout] > .participant { transition: none; }
-  #room[data-layout="gallery"] > .participant > .media > video[data-picture]:not(.screenPreview) { transition: none; }
 }
 
 /* Nobody's picture: their initials, in the middle of the same box a camera
@@ -354,6 +348,14 @@
   transition: none;
 }
 #room[data-layout] > .participant[data-layout-hidden] :is(video.screenPreview, .shareMarks, .shareExpand) { visibility: visible; pointer-events: auto; }
+
+/* A decoded share gets its stage coordinates on the next layout pass.
+   Keep it decoding in place until it can appear at its final size. */
+#room[data-layout] > .participant > .media > video.screenPreview:not([data-share-positioned]),
+#room[data-layout] > .participant > .media:has(> video.screenPreview:not([data-share-positioned])) > .shareMarks {
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* Your own picture, floating over the other person in a call of two. */
 #room[data-layout] > .participant[data-floating] {
