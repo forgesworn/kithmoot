@@ -2,9 +2,8 @@
    what writes the numbers and app/src/call-layout.ts for how they are
    chosen.
 
-   `#room[data-layout]` is only ever set above 700px wide and 540px tall;
-   everything here is scoped to it, so the phone layouts in style.css
-   (`#roomArea[data-mobile-view]`) never see a rule from this file. */
+   The bounded stage also runs with compact controls on a narrow desktop
+   browser. The phone styles apply until the room has a bounded layout. */
 
 /* The speaking cue, in one place.
 

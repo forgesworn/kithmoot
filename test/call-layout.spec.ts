@@ -364,7 +364,8 @@ test('a narrow desktop browser keeps the same camera stage as the window shrinks
             const visible = [...room.querySelectorAll('video:not(.screenPreview, .awaitingFrame, [data-gallery-off-page])')]
               .filter(picture => picture.checkVisibility({ visibilityProperty: true }))
               .map(picture => picture.getBoundingClientRect())
-              .filter(box => box.width > 2 && box.height > 2 && box.bottom <= stage.bottom + 2 && box.top >= stage.top - 2)
+              .filter(box => box.width > 2 && box.height > 2 && box.left >= stage.left - 2 && box.right <= stage.right + 2
+                && box.top >= stage.top - 2 && box.bottom <= stage.bottom + 2)
             resolve(visible.length)
           }
           requestAnimationFrame(sample)

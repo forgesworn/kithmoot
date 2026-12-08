@@ -4972,7 +4972,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage { display: flex; position: static; inset: auto; width: auto; padding: 0; margin: 0; border: 0; flex: 1 1 0; min-height: 0; overflow: hidden; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:not([hidden]) { order: 0; display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:has(> #room[data-compact-stage]) {
-    display: flex; flex-direction: column; overflow: hidden;
+    display: flex; flex-direction: column; align-items: stretch; overflow: hidden;
   }
   #callStage #room[data-compact-stage] { flex: 1 1 0; height: auto; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #callBay { order: 1; flex: 0 0 auto; padding: .5rem 0 .2rem; border: 0; }
@@ -5007,7 +5007,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #roomArea[data-mobile-view="chat"] #chatForm { flex-shrink: 0; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room[data-tiles]:has(video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room:where(:not([data-layout]))[data-tiles]:has(video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .longMessage .text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .longMessageTools { display: flex; gap: .4rem; margin-top: .5rem; }
