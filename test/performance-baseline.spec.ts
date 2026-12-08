@@ -14,9 +14,11 @@ if (new Set(workloads).size !== workloads.length || workloads.some(value => !['i
 const docked = process.env.PERF_DOCKED === '1'
 const popout = process.env.PERF_POPOUT === '1'
 const hidden = process.env.PERF_HIDDEN === '1'
+const lateJoin = process.env.PERF_LATE_JOIN === '1'
 const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
+if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
 if (hidden && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A hidden workload needs cameras')
 if (!Number.isSafeInteger(requestedSeedMessages) || requestedSeedMessages < 0 || requestedSeedMessages > 500) throw new Error('PERF_SEED_MESSAGES must be 0–500')
 
@@ -66,23 +68,27 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   return { session, network }
 }
 
+type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'start-media' | 'complete'
+
 /** Opt-in diagnostic workload; synthetic media on one host is not physical qualification. */
 for (const workload of workloads) {
   test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL }, info) => {
     const devices = Number(process.env.PERF_DEVICES ?? 2)
     const seconds = Number(process.env.PERF_SECONDS ?? 45)
     if (!Number.isInteger(devices) || devices < 2 || devices > 32) throw new Error('PERF_DEVICES must be 2–32')
+    if (lateJoin && devices < 3) throw new Error('A late-join workload needs at least three devices')
     if (!Number.isFinite(seconds) || seconds < 10 || seconds > 2700) throw new Error('PERF_SECONDS must be 10–2700')
     const contexts: BrowserContext[] = []
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
+    let joinPage: Page | undefined
     const result = {
-      schemaVersion: 2, evidence: 'synthetic browser workload on one host', qualified: false,
+      schemaVersion: 3, evidence: 'synthetic browser workload on one host', qualified: false,
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
       host: { platform: os.platform(), release: os.release(), architecture: os.arch(), cpus: os.cpus().length, loadAverageAtStart: os.loadavg() },
       browser: browser.version(), requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
-      workload: { kind: workload, docked, hidden, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      workload: { kind: workload, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
       requestedPublishers: { camera: ['video', 'share'].includes(workload) ? devices : 0,
         audio: ['audio', 'video', 'share'].includes(workload) ? devices : 0, share: workload === 'share' ? 1 : 0 },
@@ -90,6 +96,12 @@ for (const workload of workloads) {
       popouts: 0, chatMessagesDelivered: 0, chatDeliveryMs: [] as number[],
       routeRequested: 'mesh preferred; loopback signalling', battery: null, thermal: null,
       startedAt: new Date().toISOString(), measurementStartedAt: null as string | null, joinedMs: [] as number[],
+      joins: [] as Array<{
+        device: number; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
+        existingSharePublishers: number; stageMs: Partial<Record<JoinStage, number>>;
+      }>,
+      lateJoinReadyMs: null as number | null,
+      arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -118,43 +130,7 @@ for (const workload of workloads) {
         await seedAgent.leave()
         seedAgent = undefined
       }
-      for (const [index, page] of pages.entries()) {
-        const started = Date.now()
-        await open(page, room, `Device ${index + 1}`)
-        await join(page)
-        await expect(page.locator('#roomArea')).toBeVisible()
-        if (requestedSeedMessages) {
-          await expect.poll(async () => {
-            const rows = page.locator('#chatLog .msg[data-message-id]')
-            if (await rows.count() >= requestedSeedMessages) return true
-            await page.locator('#chatLog').evaluate(log => { log.scrollTop = 0; log.dispatchEvent(new Event('scroll')) })
-            await page.waitForTimeout(150)
-            return false
-          }, { timeout: 120_000, intervals: [200, 500, 1_000] }).toBe(true)
-          await expect(page.locator('#chatLog .msg[data-message-id]')).toHaveCount(requestedSeedMessages)
-        }
-        // Join the existing call after its roster entry arrives, rather than
-        // starting a second call before another client's presence settles.
-        if (result.requestedPublishers.audio) {
-          if (index > 0) await expect(page.locator('#callToggle')).toHaveText('Join call')
-          if (result.requestedPublishers.camera) {
-            await turnOnMedia(page)
-            result.cameraPublishers++
-          } else {
-            await openCall(page)
-            await turnOnMicrophone(page)
-            await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
-          }
-          result.audioPublishers++
-        }
-        result.joinedMs.push(Date.now() - started)
-      }
-      if (workload === 'share') {
-        await pages[0]!.locator('#toggleScreen').click()
-        await expect(pages[0]!.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
-        result.sharePublishers++
-      }
-      for (const [index, page] of pages.entries()) {
+      async function expectMedia(page: Page, index: number, joinedDevices: number) {
         await expect.poll(async () => {
           const sample = await page.evaluate(performanceSample)
           const streams = sample.connections.flatMap(c => c.streams)
@@ -166,14 +142,88 @@ for (const workload of workloads) {
             const cam = await page.evaluate(() => (window as unknown as { kithmootCameraDiagnostics?: unknown }).kithmootCameraDiagnostics ?? null)
             console.log(`[perf-debug] device ${index} audio=${audio} video=${video} in[${detail.join(' ')}] out[${out.join(' ')}] states=${sample.connections.map(c => c.state).join(',')} cam=${JSON.stringify(cam)}`)
           }
-          const expectedVideo = result.requestedPublishers.camera ? devices - 1 + (workload === 'share' && index > 0 ? 1 : 0) : 0
-          return audio === (result.requestedPublishers.audio ? devices - 1 : 0) && video === expectedVideo
+          const expectedVideo = result.requestedPublishers.camera ? joinedDevices - 1 + (result.sharePublishers > 0 && index > 0 ? 1 : 0) : 0
+          return audio === (result.requestedPublishers.audio ? joinedDevices - 1 : 0) && video === expectedVideo
         }, { timeout: 60_000 }).toBe(true)
         if (!result.requestedPublishers.audio) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
         }
       }
+      async function startShare() {
+        await pages[0]!.locator('#toggleScreen').click()
+        await expect(pages[0]!.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+        result.sharePublishers++
+      }
+      for (const [index, page] of pages.entries()) {
+        if (lateJoin && index === devices - 1) {
+          const started = Date.now()
+          if (workload === 'share') await startShare()
+          for (const [existingIndex, existing] of pages.slice(0, index).entries()) {
+            await expectMedia(existing, existingIndex, index)
+          }
+          result.lateJoinReadyMs = Date.now() - started
+        }
+        joinPage = page
+        const started = Date.now()
+        let stageStarted = started
+        const attempt: (typeof result.joins)[number] = {
+          device: index + 1, stage: 'open-invite', elapsedMs: 0,
+          existingCameraPublishers: result.cameraPublishers,
+          existingSharePublishers: result.sharePublishers, stageMs: {},
+        }
+        result.joins.push(attempt)
+        const advance = (next: JoinStage) => {
+          const now = Date.now()
+          attempt.stageMs[attempt.stage] = now - stageStarted
+          attempt.stage = next
+          stageStarted = now
+        }
+        try {
+          await open(page, room, `Device ${index + 1}`)
+          advance('enter-room')
+          await join(page)
+          await expect(page.locator('#roomArea')).toBeVisible()
+          if (requestedSeedMessages) {
+            advance('load-history')
+            await expect.poll(async () => {
+              const rows = page.locator('#chatLog .msg[data-message-id]')
+              if (await rows.count() >= requestedSeedMessages) return true
+              await page.locator('#chatLog').evaluate(log => { log.scrollTop = 0; log.dispatchEvent(new Event('scroll')) })
+              await page.waitForTimeout(150)
+              return false
+            }, { timeout: 120_000, intervals: [200, 500, 1_000] }).toBe(true)
+            await expect(page.locator('#chatLog .msg[data-message-id]')).toHaveCount(requestedSeedMessages)
+          }
+          // Join the existing call after its roster entry arrives, rather than
+          // starting a second call before another client's presence settles.
+          if (result.requestedPublishers.audio) {
+            if (index > 0) {
+              advance('find-call')
+              await expect(page.locator('#callToggle')).toHaveText('Join call')
+            }
+            advance('start-media')
+            if (result.requestedPublishers.camera) {
+              await turnOnMedia(page)
+              result.cameraPublishers++
+            } else {
+              await openCall(page)
+              await turnOnMicrophone(page)
+              await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
+            }
+            result.audioPublishers++
+          }
+          advance('complete')
+          joinPage = undefined
+        } finally {
+          const finished = Date.now()
+          attempt.elapsedMs = finished - started
+          if (attempt.stage !== 'complete') attempt.stageMs[attempt.stage] = finished - stageStarted
+        }
+        result.joinedMs.push(attempt.elapsedMs)
+      }
+      if (workload === 'share' && !lateJoin) await startShare()
+      for (const [index, page] of pages.entries()) await expectMedia(page, index, devices)
       if (popout) {
         const viewer = pages[1]!
         await viewer.getByRole('button', { name: 'Expand screen share from Device 1', exact: true }).click()
@@ -217,6 +267,15 @@ for (const workload of workloads) {
     } catch (error) {
       // Avoid publishing Playwright errors containing room URLs or identities.
       result.failure = error instanceof Error ? error.name : 'UnknownError'
+      if (joinPage) {
+        result.arrivalOutcome = await joinPage.evaluate(() => {
+          const retry = document.getElementById('retryArrival')
+          if (!retry?.getClientRects().length) return null
+          return document.getElementById('arrivalTitle')?.textContent === 'The invite link could not be loaded'
+            ? 'invite-unavailable' as const
+            : 'retry-available' as const
+        }).catch(() => null)
+      }
       throw error
     } finally {
       const directory = info.outputPath('performance')
