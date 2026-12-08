@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { HIDE_HOST_CANDIDATES } from './local-address-filter.js'
-import { Peer, MAX_PENDING_CANDIDATES, tuneShareSender } from './peer.js'
+import { ICE_RESTART_GRACE_MS, Peer, MAX_PENDING_CANDIDATES, tuneShareSender } from './peer.js'
+import { SlotPeer } from './slot-peer.js'
 import { createFakeFactory, FakeRTCPeerConnection, fakeTrack as fakeMediaTrack } from '../test/fake-rtc.js'
 import type { SignalBody } from './signal.js'
 
@@ -11,6 +12,38 @@ const fakeAudioTrack = () => fakeMediaTrack('audio')
 
 const LOW = 'a'.repeat(64)
 const HIGH = 'b'.repeat(64)
+
+describe.each([Peer, SlotPeer])('%s ICE recovery grace', (PeerType) => {
+  it.each([1_500, undefined])('uses the per-connection grace %s when supplied', async (grace) => {
+    vi.useFakeTimers()
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), {
+      iceRestartGraceMs: vi.fn(() => grace),
+    })
+    const peer = new PeerType({
+      factory,
+      localDevice: LOW,
+      remoteDevice: HIGH,
+      onSignal: () => {},
+      onTrack: () => {},
+    })
+    try {
+      await peer.start([])
+      const pc = factory.instances[0]!
+      pc.setConnectionState('connected')
+      pc.setConnectionState('disconnected')
+      expect(factory.iceRestartGraceMs).toHaveBeenCalledExactlyOnceWith(pc)
+
+      const graceMs = grace ?? ICE_RESTART_GRACE_MS
+      await vi.advanceTimersByTimeAsync(graceMs - 1)
+      expect(pc.calls.some(call => call.method === 'restartIce')).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(pc.calls.filter(call => call.method === 'restartIce')).toHaveLength(1)
+    } finally {
+      peer.close()
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('tuneShareSender', () => {
   const hinted = (width: number, height: number): MediaStreamTrack => Object.assign(fakeMediaTrack('video'), {

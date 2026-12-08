@@ -272,6 +272,8 @@ export interface PeerFactory {
   /** Opt in to bounded media overlap during replacement. The signalling
    * owner still closes the old connection; suppress its connectivity repairs. */
   onRetiring?: (peer: RTCPeerConnectionLike) => void
+  /** Override the disconnection grace for a connection with a known recovery path. */
+  iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
    * replace/close this connection or call restart once it is ready. The
    * continuation ignores a connection already closed or replaced. */
@@ -785,7 +787,8 @@ export class Peer implements NegotiatingPeer {
         // back. The route ladder still owns a connection that never came up.
         if (this.#everConnected && !this.#restarted && this.#pc.restartIce) {
           this.#clearGraceTimer()
-          this.#graceTimer = this.#after(this.#graceMs, () => {
+          const grace = this.#opts.factory.iceRestartGraceMs?.(this.#pc) ?? this.#graceMs
+          this.#graceTimer = this.#after(grace, () => {
             this.#graceTimer = undefined
             if (this.#pc.connectionState === 'disconnected') this.#restartIce()
           })

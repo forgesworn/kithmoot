@@ -506,7 +506,8 @@ export class SlotPeer implements NegotiatingPeer {
       this.#opts.onConnectionState?.(state)
       if (this.#everConnected && !this.#restarted && pc.restartIce) {
         this.#clearGraceTimer()
-        this.#graceTimer = this.#clock.setTimer(this.#graceMs, () => {
+        const grace = this.#opts.factory.iceRestartGraceMs?.(pc) ?? this.#graceMs
+        this.#graceTimer = this.#clock.setTimer(grace, () => {
           this.#graceTimer = undefined
           if (this.#pc === pc && pc.connectionState === 'disconnected') this.#restartIce()
         })
