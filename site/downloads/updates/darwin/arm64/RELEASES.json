@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.230",
+  "currentRelease": "0.1.231",
   "releases": [
     {
-      "version": "0.1.230",
+      "version": "0.1.231",
       "updateTo": {
-        "version": "0.1.230",
-        "name": "0.1.230",
-        "pub_date": "2026-12-08T00:55:19Z",
-        "notes": "If a group invitation can’t be loaded, check your connection and choose Try the link again to reopen the same invitation.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.230/KithMoot-0.1.230-mac-arm64.zip",
-        "sha256": "6d1dbceeac37b3a71b1fb2928f73044832cc94adec0a9d02772e20297dc07a36",
-        "size": 200545753
+        "version": "0.1.231",
+        "name": "0.1.231",
+        "pub_date": "2026-12-08T02:33:49Z",
+        "notes": "Calls recover sooner when a direct connection needs a retry. Connection replies include routes discovered after the first attempt.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.231/KithMoot-0.1.231-mac-arm64.zip",
+        "sha256": "e90f143dfce8479a7ca883069246e230018d5276042e0c3a7d8c21bc9110586f",
+        "size": 200545979
       }
     }
   ]
