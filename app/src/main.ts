@@ -1230,6 +1230,7 @@ function renderNodeCallsFull(others: ParticipantView[]): void {
 /** How often a joined page re-fetches its TURN credential. The credential
  *  service mints for an hour; forty minutes keeps a fresh one in hand. */
 const ICE_REFRESH_MS = 40 * 60 * 1000
+const RELAY_STANDBY_GRACE_MS = 1_500
 
 // A default TURN server is a convenience, never a requirement - the design
 // this app follows is that no operator is protocol-mandated. STUN alone
@@ -17606,18 +17607,23 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       registerConnection(pc, context)
       return pc as unknown as RTCPeerConnectionLike
     })
-    if (standbyIce) factory.onIceRestart = (connection, restart) => {
-      const pc = connection as unknown as RTCPeerConnection
-      if (!alive() || pc.signalingState === 'closed') return
-      if (!standbyConnections.has(pc)) {
-        try {
-          callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })
-          standbyConnections.add(pc)
-          const device = connectionDevices.get(pc)
-          if (device) standbyDevices.add(device)
-        } catch { /* The existing ICE restart may still recover the primary. */ }
+    if (standbyIce) {
+      // Give a momentary outage time to clear, then use the approved alternative.
+      factory.iceRestartGraceMs = connection => standbyConnections.has(connection as unknown as RTCPeerConnection)
+        ? undefined : RELAY_STANDBY_GRACE_MS
+      factory.onIceRestart = (connection, restart) => {
+        const pc = connection as unknown as RTCPeerConnection
+        if (!alive() || pc.signalingState === 'closed') return
+        if (!standbyConnections.has(pc)) {
+          try {
+            callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })
+            standbyConnections.add(pc)
+            const device = connectionDevices.get(pc)
+            if (device) standbyDevices.add(device)
+          } catch { /* The existing ICE restart may still recover the primary. */ }
+        }
+        restart()
       }
-      restart()
     }
 
     // A paired device joins on its credential alone. Only a device that
