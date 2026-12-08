@@ -64,6 +64,46 @@ test('a remote camera becomes visible when its first frame is ready', async ({ b
   } finally { await a.close(); await b.close() }
 })
 
+test('settled video negotiation binds a returning camera before the recovery poll', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+    const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview):not(.awaitingFrame)').first()
+    await expect(camera).toBeVisible()
+    const result = await camera.evaluate((picture: HTMLVideoElement) => {
+      const track = (picture.srcObject as MediaStream).getVideoTracks()[0]!
+      const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+      const pc = __pcs.find(pc => pc.getTransceivers().some(transceiver => transceiver.receiver.track === track))!
+      const getTransceivers = pc.getTransceivers.bind(pc)
+      const transceivers = getTransceivers()
+      const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
+      const replacement = track.clone()
+      // Model the Firefox transition: the old camera's transceiver stops
+      // receiving and the replacement starts receiving without another ontrack.
+      Object.defineProperty(old, 'currentDirection', { configurable: true, value: 'sendonly' })
+      pc.getTransceivers = () => [...transceivers, {
+        currentDirection: 'sendrecv', receiver: { track: replacement },
+      } as RTCRtpTransceiver]
+      try {
+        pc.dispatchEvent(new Event('signalingstatechange'))
+        const videos = [...(picture.parentElement?.querySelectorAll('video') ?? [])]
+        return {
+          oldVisible: picture.checkVisibility({ opacityProperty: true }),
+          replacementWaiting: videos.some(video => video.classList.contains('awaitingFrame') &&
+            (video.srcObject as MediaStream | null)?.getVideoTracks()[0] === replacement),
+        }
+      } finally {
+        Reflect.deleteProperty(old, 'currentDirection')
+        pc.getTransceivers = getTransceivers
+      }
+    })
+    expect(result).toEqual({ oldVisible: true, replacementWaiting: true })
+  } finally { await a.close(); await b.close() }
+})
+
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
   test.setTimeout(150_000)
   const a = await newDeviceContext(browser, baseURL!)
