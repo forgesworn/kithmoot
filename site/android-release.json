@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.215",
-  "versionCode": 238,
+  "versionName": "0.6.216",
+  "versionCode": 239,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72693276,
-  "apkSha256": "8692037361866dfa45ab90e54c2e516453fa705cc73c345095f3f420034919e8",
+  "apkBytes": 72734236,
+  "apkSha256": "e4ce0cdd646f383e00b923ffd8b7665927b3b9a3f46cbe234e63ba1bfe0c8532",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.215-production.apk",
+  "downloadFilename": "kithmoot-0.6.216-production.apk",
   "releaseNotes": [
-    "See a short npub beside saved private chats when two contacts use the same name.",
-    "Search Chats by full or short npub to open the right conversation, including chats restored from a KithMoot node."
+    "Organise chats into named groups, with pinned chats always first.",
+    "Move chats, rearrange groups and choose header colours or an image.",
+    "Group preferences sync privately across devices using the same Nostr account."
   ]
 }
