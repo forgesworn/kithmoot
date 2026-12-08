@@ -15,14 +15,20 @@ export interface ProgrammeOutputOptions {
   onReady?: () => void
 }
 
+export function programmeReceiverUrl(address: string): URL {
+  let url: URL
+  try { url = new URL(address) } catch { throw new TypeError('Enter a secure programme receiver address.') }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if ((url.protocol !== 'wss:' && !(loopback && url.protocol === 'ws:')) ||
+      url.username || url.password || url.search || url.hash) throw new TypeError('Use a secure programme receiver address.')
+  return url
+}
+
 /** Send one authorised container stream to an operator-owned receiver. A frame
  * is acknowledged before another is sent, keeping the browser and receiver
  * queues bounded even if the publisher stalls. */
 export async function sendProgramme(options: ProgrammeOutputOptions): Promise<void> {
-  const url = new URL(options.url)
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if ((url.protocol !== 'wss:' && !(loopback && url.protocol === 'ws:')) ||
-      url.username || url.password || url.search || url.hash) throw new TypeError('Use a secure programme receiver address.')
+  const url = programmeReceiverUrl(options.url)
   if (!PROGRAMME_TICKET.test(options.ticket) || !programmeMimeType(options.mimeType) ||
       !options.destination || options.destination.length > 128) throw new TypeError('Invalid programme ticket or destination.')
   options.signal.throwIfAborted()

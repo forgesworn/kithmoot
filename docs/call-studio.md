@@ -79,9 +79,18 @@ specific to the request and a device's current attendance. A device that
 joins or rejoins starts private. Ending meeting mode or changing its signed
 stage or role policy invalidates preparation.
 
-The preparation screen keeps media in the call. A live output also needs
-a configured publisher and the live controls to select and send authorised
-media.
+Once a device agrees, the producer can choose **Go live** on the call's
+broadcast notice. Enter the operator's programme receiver address and
+single-use receiver ticket, then choose **Start broadcast**. The receiver
+holds the YouTube stream key. The room shows when the mixer starts sending
+to the receiver. Use YouTube Studio to confirm when the event is live on
+YouTube. Choose **Stop broadcast** to finish sending the feed.
+
+The output uses the room mix and its selected video scene. Devices that
+agree before the producer starts can appear in that run. An unapproved
+device can continue using the call privately. A screen-share scene takes
+the first authorised active share when starting, with the gallery as a
+fallback. The output uses display names and a KithMoot title.
 
 ### Live permission
 
@@ -91,6 +100,8 @@ policy revisions and exact destination. Each renewal is signed by a device
 in its current attendance and tied to that run. Clients can renew every five
 seconds. An announcement or renewal expires after sixteen seconds. The
 channel uses the current room encryption key and skips the chat archive.
+The web and desktop renderers renew permission for this attendance while
+the broadcast remains active.
 
 An output pins its producer, destination and admitted devices when it starts.
 Use `BroadcastPermission` to check that set on room updates and before

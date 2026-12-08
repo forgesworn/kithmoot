@@ -7,13 +7,18 @@ interface Notice {
   own: boolean
   approved: number
   decision?: 'allow' | 'private'
-  expiresAt: number
+  expiresAt?: number
+  canStart: boolean
+  phase: 'preparing' | 'connecting' | 'announced' | 'sending' | 'stopping'
 }
 interface Options {
   view(): { canPrepare: boolean; canRespond: boolean; notice?: Notice }
   prepare(channel: string): Promise<void>
   respond(offer: string, action: 'allow' | 'private' | 'cancel'): Promise<void>
+  start(offer: string, receiver: string, ticket: string): Promise<void>
+  stop(): void
   error(error: unknown): string
+  showFailure(message: string): void
 }
 
 export function installBroadcastPanel(options: Options) {
@@ -23,6 +28,13 @@ export function installBroadcastPanel(options: Options) {
   const field = document.querySelector<HTMLInputElement>('#broadcastYouTubeChannel')!
   const submit = document.querySelector<HTMLButtonElement>('#broadcastPreparationSend')!
   const error = document.querySelector<HTMLElement>('#broadcastPreparationError')!
+  const output = document.querySelector<HTMLDialogElement>('#broadcastOutput')!
+  const outputForm = document.querySelector<HTMLFormElement>('#broadcastOutputForm')!
+  const outputDestination = document.querySelector<HTMLElement>('#broadcastOutputDestination')!
+  const receiver = document.querySelector<HTMLInputElement>('#broadcastReceiver')!
+  const ticket = document.querySelector<HTMLInputElement>('#broadcastReceiverTicket')!
+  const outputError = document.querySelector<HTMLElement>('#broadcastOutputError')!
+  let startError = ''
   let busy = false
   let responseError = ''
   let shownOffer: string | undefined
@@ -49,12 +61,30 @@ export function installBroadcastPanel(options: Options) {
     const cancel = document.createElement('button')
     cancel.type = 'button'
     cancel.textContent = 'Cancel broadcast request'
-    element.append(details, allow, privacy, cancel)
+    const start = document.createElement('button')
+    start.type = 'button'
+    start.className = 'primary'
+    start.textContent = 'Go live…'
+    const stop = document.createElement('button')
+    stop.type = 'button'
+    stop.textContent = 'Stop broadcast'
+    element.append(details, allow, privacy, cancel, start, stop)
     allow.addEventListener('click', () => void respond('allow', status))
     privacy.addEventListener('click', () => void respond('private', status))
     cancel.addEventListener('click', () => void respond('cancel', status))
+    start.addEventListener('click', () => {
+      const notice = options.view().notice
+      if (!notice?.canStart) return
+      outputForm.reset()
+      startError = ''
+      text(outputError, '')
+      text(outputDestination, `YouTube channel ${notice.youtubeChannel}`)
+      output.showModal()
+      receiver.focus()
+    })
+    stop.addEventListener('click', () => { options.stop(); status.focus({ preventScroll: true }) })
     status.tabIndex = -1
-    return { element, status, destination, coverage, feedback, allow, privacy, cancel }
+    return { element, status, destination, coverage, feedback, allow, privacy, cancel, start, stop }
   })
 
   function text(element: HTMLElement, value: string): void {
@@ -67,36 +97,50 @@ export function installBroadcastPanel(options: Options) {
     button.disabled = busy
     text(button, notice?.own ? 'View broadcast request' : 'Prepare YouTube broadcast…')
     if (!canPrepare && dialog.open) dialog.close()
+    if (!notice?.canStart && output.open) output.close()
     if (shownOffer !== notice?.id) {
       responseError = ''
+      startError = ''
       shownOffer = notice?.id
     }
     clearTimeout(expiry)
-    if (notice) expiry = setTimeout(refresh, Math.max(50, notice.expiresAt * 1000 - Date.now()))
-    for (const { element, status, destination, coverage, feedback, allow, privacy, cancel } of notices) {
+    if (notice?.expiresAt !== undefined) expiry = setTimeout(refresh, Math.max(50, notice.expiresAt * 1000 - Date.now()))
+    for (const { element, status, destination, coverage, feedback, allow, privacy, cancel, start, stop } of notices) {
       element.hidden = !notice
       if (!notice) continue
+      const preparing = notice.phase === 'preparing'
       const summary = notice.decision === 'allow' ? 'You’ve allowed this device for the broadcast.'
         : notice.decision === 'private' ? 'This device will stay private.'
           : notice.own ? 'Your YouTube broadcast request' : `${notice.host} is preparing a YouTube broadcast.`
       const count = `${notice.approved} ${notice.approved === 1 ? 'device has' : 'devices have'} agreed.`
-      text(status, notice.own ? `${summary} ${count} Media stays in the call while you prepare.` : summary)
+      const liveStatus = notice.phase === 'connecting' ? 'Connecting the broadcast…'
+        : notice.phase === 'sending' ? 'Sending programme to the receiver.'
+          : notice.phase === 'stopping' ? 'Finishing the broadcast…' : `${notice.host} has started a broadcast session.`
+      text(status, preparing ? notice.own ? `${summary} ${count} Media stays in the call while you prepare.` : summary
+        : `${liveStatus} ${notice.decision === 'allow' ? 'You’ve allowed this device.' : 'This device stays private.'}`)
       const href = `https://www.youtube.com/channel/${notice.youtubeChannel}`
       if (destination.href !== href) destination.href = href
       text(destination, `YouTube channel ${notice.youtubeChannel}`)
-      text(coverage, notice.decision ? '' : 'Allow your name and any mic, camera or screen share from this device to appear in a possibly public stream.')
-      text(feedback, responseError)
-      allow.hidden = !!notice.decision
+      const permissionHint = !preparing || notice.decision ? '' : 'Allow your name and any mic, camera or screen share from this device to appear in a possibly public stream.'
+      text(coverage, preparing && notice.own && !notice.approved ? `${permissionHint} A device must allow its media before you can go live.`.trim() : permissionHint)
+      text(feedback, responseError || startError)
+      allow.hidden = !preparing || !!notice.decision
       privacy.hidden = notice.decision === 'private'
       text(privacy, notice.decision === 'allow' ? 'Withdraw permission' : 'Keep this device private')
-      cancel.hidden = !notice.own
-      allow.disabled = privacy.disabled = cancel.disabled = busy || !canRespond
+      cancel.hidden = !notice.own || !preparing
+      start.hidden = !notice.own || !preparing
+      start.disabled = busy || !notice.canStart
+      stop.hidden = !notice.own || preparing || notice.phase === 'announced'
+      stop.disabled = notice.phase === 'stopping'
+      text(stop, notice.phase === 'connecting' ? 'Cancel broadcast' : 'Stop broadcast')
+      allow.disabled = cancel.disabled = busy || !canRespond
+      privacy.disabled = busy || (preparing && !canRespond)
     }
   }
 
   async function respond(action: 'allow' | 'private' | 'cancel', status: HTMLElement): Promise<void> {
     const { notice, canRespond } = options.view()
-    if (!notice || !canRespond || busy) return
+    if (!notice || busy || (!canRespond && !(action === 'private' && notice.phase !== 'preparing'))) return
     busy = true
     responseError = ''
     refresh()
@@ -132,6 +176,24 @@ export function installBroadcastPanel(options: Options) {
     }
   })
   document.querySelector('#broadcastPreparationCancel')!.addEventListener('click', () => dialog.close())
+  document.querySelector('#broadcastOutputCancel')!.addEventListener('click', () => output.close())
+  output.addEventListener('close', () => { ticket.value = '' })
+  outputForm.addEventListener('submit', event => {
+    event.preventDefault()
+    const notice = options.view().notice
+    if (!notice?.canStart || busy) return
+    text(outputError, '')
+    startError = ''
+    void options.start(notice.id, receiver.value.trim(), ticket.value.trim()).catch(reason => {
+      if (reason instanceof DOMException && reason.name === 'AbortError') return
+      if (output.open) text(outputError, options.error(reason))
+      else {
+        startError = options.error(reason)
+        refresh()
+        options.showFailure(startError)
+      }
+    })
+  })
   field.addEventListener('input', () => { error.textContent = '' })
   form.addEventListener('submit', event => {
     event.preventDefault()
