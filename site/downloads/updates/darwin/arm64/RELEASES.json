@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.237",
+  "currentRelease": "0.1.238",
   "releases": [
     {
-      "version": "0.1.237",
+      "version": "0.1.238",
       "updateTo": {
-        "version": "0.1.237",
-        "name": "0.1.237",
-        "pub_date": "2026-12-08T17:35:01Z",
-        "notes": "Keep pinned chats first and organise the rest into named groups. Move chats and rearrange groups from the chat list. Give each group its own header colours and optional image. Chat groups sync privately across devices signed into the same Nostr account.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.237/KithMoot-0.1.237-mac-arm64.zip",
-        "sha256": "5da990055d095e52ea61364383ceab8ee9488c170942f9063c1d75e65885b1f3",
-        "size": 200551329
+        "version": "0.1.238",
+        "name": "0.1.238",
+        "pub_date": "2026-12-08T20:29:16Z",
+        "notes": "Drop a chat on a group header to move it, even when the group is collapsed. Drop one chat on another to name a new group for both. Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
+        "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239",
+        "size": 200554791
       }
     }
   ]
