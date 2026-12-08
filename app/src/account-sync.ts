@@ -7,6 +7,7 @@ import { AccountNetwork, PRIVATE_SYNC_PAUSED, pausedAccountTransport } from './a
 import { RoomBookmarks, type BookmarkAdmissions } from './room-bookmarks.js'
 import { ReadPositionSync } from './read-positions.js'
 import { SpryAccountSync } from './spry-account-sync.js'
+import { ChatGroups } from './chat-groups.js'
 import type { DeviceStore } from './device-store.js'
 
 /** Actual account-startup composition used by main.ts. Private startup opens
@@ -16,6 +17,7 @@ import type { DeviceStore } from './device-store.js'
 export function accountSyncServices(options: {
   network: AccountNetwork; account: SignetSession; store: DeviceStore
   pool(): RelayTransport; current(): boolean
+  chatGroupsChanged?(): void
   changed(): void; status(message: string): void
   admissions?: BookmarkAdmissions
   spry(pair: SpryPairing | null): void; spryStatus(message: string): void
@@ -27,7 +29,9 @@ export function accountSyncServices(options: {
   const current = () => !closed && permitted && networkCurrent() && options.current()
   const pools: RelayTransport[] = []
   const borrow = () => { const pool = options.pool(); pools.push(pool); return pool }
-  const bookmarks = new RoomBookmarks(store, account.signer, permitted ? borrow() : pausedAccountTransport,
+  const accountPool = permitted ? borrow() : pausedAccountTransport
+  const chatGroups = options.chatGroupsChanged && new ChatGroups(store, account.signer, options.chatGroupsChanged, accountPool, current)
+  const bookmarks = new RoomBookmarks(store, account.signer, accountPool,
     () => { if (!permitted || current()) options.changed() },
     message => { if (current()) options.status(message) }, options.admissions, current)
   const spry = permitted && account.signer.nip44 ? new SpryAccountSync(store, account.signer, borrow(),
@@ -38,15 +42,15 @@ export function accountSyncServices(options: {
   const close = () => {
     if (closed) return
     closed = true; unlisten()
-    spry?.close(); bookmarks.close(); read?.close()
+    chatGroups?.close(); spry?.close(); bookmarks.close(); read?.close()
     for (const pool of pools) pool.close()
   }
   const unlisten = network.listen(() => { if (!networkCurrent()) close() })
   return {
-    bookmarks, spry, read,
+    bookmarks, spry, read, chatGroups,
     start() {
       if (!current()) { options.status(PRIVATE_SYNC_PAUSED); return }
-      spry?.start(); bookmarks.start()
+      chatGroups?.start(); spry?.start(); bookmarks.start()
     },
     close,
   }
