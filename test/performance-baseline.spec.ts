@@ -100,6 +100,10 @@ for (const workload of workloads) {
         device: number; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
         existingSharePublishers: number; stageMs: Partial<Record<JoinStage, number>>;
       }>,
+      mediaReadiness: [] as Array<{
+        receiver: number; joinedDevices: number; expectedAudio: number; expectedVideo: number;
+        observedAudio: number | null; observedVideo: number | null; elapsedMs: number;
+      }>,
       lateJoinReadyMs: null as number | null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       samples: [] as unknown[], failure: null as string | null,
@@ -131,20 +135,33 @@ for (const workload of workloads) {
         seedAgent = undefined
       }
       async function expectMedia(page: Page, index: number, joinedDevices: number) {
+        const started = Date.now()
+        const check: (typeof result.mediaReadiness)[number] = {
+          receiver: index + 1, joinedDevices,
+          expectedAudio: result.requestedPublishers.audio ? joinedDevices - 1 : 0,
+          expectedVideo: result.requestedPublishers.camera ? joinedDevices - 1 + (result.sharePublishers > 0 && index > 0 ? 1 : 0) : 0,
+          observedAudio: null, observedVideo: null, elapsedMs: 0,
+        }
+        result.mediaReadiness.push(check)
         await expect.poll(async () => {
           const sample = await page.evaluate(performanceSample)
           const streams = sample.connections.flatMap(c => c.streams)
           const audio = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'audio' && Number(s.totalAudioEnergy) > 0).length
           const video = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'video' && Number(s.framesDecoded) > 0).length
+          check.observedAudio = audio
+          check.observedVideo = video
+          check.elapsedMs = Date.now() - started
           if (process.env.PERF_DEBUG === '1') {
             const detail = streams.filter(s => s.direction === 'inbound-rtp').map(s => `${s.kind}:n=${s.totalAudioEnergy ?? s.framesDecoded}`)
             const out = streams.filter(s => s.direction === 'outbound-rtp').map(s => `${s.kind}:sent=${s.bytesSent}:enc=${s.framesEncoded}`)
             const cam = await page.evaluate(() => (window as unknown as { kithmootCameraDiagnostics?: unknown }).kithmootCameraDiagnostics ?? null)
             console.log(`[perf-debug] device ${index} audio=${audio} video=${video} in[${detail.join(' ')}] out[${out.join(' ')}] states=${sample.connections.map(c => c.state).join(',')} cam=${JSON.stringify(cam)}`)
           }
-          const expectedVideo = result.requestedPublishers.camera ? joinedDevices - 1 + (result.sharePublishers > 0 && index > 0 ? 1 : 0) : 0
-          return audio === (result.requestedPublishers.audio ? joinedDevices - 1 : 0) && video === expectedVideo
-        }, { timeout: 60_000 }).toBe(true)
+          return [audio, video]
+        }, {
+          message: `Device ${check.receiver} inbound audio and video with ${joinedDevices} devices in the call`,
+          timeout: 60_000,
+        }).toEqual([check.expectedAudio, check.expectedVideo])
         if (!result.requestedPublishers.audio) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
