@@ -88,14 +88,15 @@ async function create(page: Page, baseURL: string, temporary = false) {
 
 test('a group invitation can be retried after its relay goes quiet', async ({ browser, baseURL }) => {
   const relay = agentRelaysFor(baseURL!)
-  const owner = await RoomAgent.create({
-    base: baseURL!, name: 'Host', ...relay,
-    state: { secret: generateRoomSecret(), inviterSk: generateRoomSecret(), bearer: generateRoomSecret(), persistent: true },
-  })
   const guest = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+  let owner: RoomAgent | undefined
   let answerInvitation = false
   let invitationQueries = 0
   try {
+    owner = await RoomAgent.create({
+      base: baseURL!, name: 'Host', ...relay,
+      state: { secret: generateRoomSecret(), inviterSk: generateRoomSecret(), bearer: generateRoomSecret(), persistent: true },
+    })
     const link = owner.url
     const invitation = parseRoomLink(link).invitation!
     const filter = { kinds: [KINDS.GROUP_INVITATION], '#d': [deriveInvitationId(invitation)] }
@@ -123,7 +124,7 @@ test('a group invitation can be retried after its relay goes quiet', async ({ br
     await page.locator('#displayName').fill('Guest')
     await page.locator('#join').click()
     await expect(page.locator('#roomArea')).toBeVisible()
-  } finally { await guest.close(); await owner.leave() }
+  } finally { await Promise.all([guest.close(), owner?.leave()]) }
 })
 
 test('a new member joins two days after everyone leaves, then both members return after restarting', async ({ browser, baseURL }) => {
