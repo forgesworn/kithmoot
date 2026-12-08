@@ -442,6 +442,8 @@ import type { FacePrivacyState } from './face-privacy.js'
 import type { MicPipeline, MicState } from './voice-pipeline.js'
 import { installMicrophoneSettings } from './microphone-settings.js'
 import { installCallStudioPanel } from './call-studio-panel.js'
+import { installBroadcastPanel } from './broadcast-panel.js'
+import { BROADCAST_CHANNEL, broadcastPreparation, type BroadcastEndpoint, type BroadcastMessage } from '../../src/broadcast-consent.js'
 import { studioAudioSettings } from './studio-audio.js'
 import {
   CALL_STUDIO_CHANNEL, STUDIO_LAYOUTS, CallStudioState, mayMix, signStudioRoles,
@@ -9871,6 +9873,7 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   bindCallStudio(owner)
+  bindBroadcast()
   const preferred = owner?.calls()[0]
   const convergence = callToConverge(owner?.call?.id, preferred,
     !!activeRecording || currentRecordingView(owner).state !== 'off')
@@ -9938,6 +9941,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     applyCallVolume(key, audio, owner, level, muted, studio)
   }
   studioPanel.refresh()
+  broadcastPanel.refresh()
   feedRecorder()
 
   // Both on the other device: one sentence for the two of them, in place
@@ -12106,6 +12110,115 @@ const studioPanel = installCallStudioPanel({
   },
 })
 $('openCallStudio').addEventListener('click', () => studioPanel.open($('callExtras')))
+
+interface BroadcastBinding {
+  studio: StudioBinding
+  log: ReturnType<RoomSession['channel']>
+  unsubscribe(): void
+}
+let broadcastBinding: BroadcastBinding | undefined
+
+function bindBroadcast(): void {
+  const studio = studioBinding
+  const room = studio?.session
+  const enabled = !!room?.call && studioMode(room) === 'moderated'
+  if (enabled && broadcastBinding?.studio === studio) return
+  broadcastBinding?.unsubscribe()
+  broadcastBinding = undefined
+  if (!enabled || !studio || !room) return
+  try {
+    const log = room.channel(BROADCAST_CHANNEL)
+    broadcastBinding = { studio, log, unsubscribe: log.onChange(() => broadcastPanel.refresh()) }
+  } catch {
+    // The room can still carry the call if its extra control channel is unavailable.
+  }
+}
+
+function callBroadcast() {
+  const held = broadcastBinding
+  if (!held || studioBinding !== held.studio || leavingCall) return
+  const { session: room, state } = held.studio
+  const call = room.call
+  const meeting = roomMeeting(room)
+  const join = room.callJoin
+  if (room !== mediaSession() || !call || !join || !meeting?.on || !mixState(room) || room.credentialLapsed) return
+  const me = { participant: room.participant, device: room.device, join }
+  const peers = room.participants()
+  const endpoints: BroadcastEndpoint[] = [me]
+  for (const person of peers) {
+    if (person.call?.id !== call.id) continue
+    for (const device of person.call.devices) {
+      const currentJoin = person.callJoins?.[device]
+      if (currentJoin && device !== me.device) endpoints.push({ participant: person.participant, device, join: currentJoin })
+    }
+  }
+  const active = broadcastPreparation({
+    messages: held.log.currentMessages(), endpoints, scope: state.scope, now: nowSeconds(),
+    roleRevision: state.revision, meetingVersion: meeting.version, role: participant => state.role(participant),
+  })
+  const canRespond = !held.log.readOnly && navigator.onLine
+  const canPrepare = canRespond && !active && session === room && mayMix('moderated', studioRole(held.studio), 'scene')
+  return { held, meeting, me, peers, endpoints, active, canPrepare, canRespond }
+}
+
+async function prepareBroadcast(channel: string): Promise<void> {
+  const before = callBroadcast()
+  if (!before?.canPrepare) throw new Error('Return to the moderated call to prepare a broadcast.')
+  const { held, meeting, me } = before
+  const { studio } = held
+  if (!studio.state.revision) await publishStudioRole(studio)
+  const current = callBroadcast()
+  if (!current?.canPrepare || current.held !== held || current.me.join !== me.join || current.meeting.version !== meeting.version) {
+    throw new Error('The call changed. Open the broadcast request again.')
+  }
+  const message: BroadcastMessage = {
+    ...studio.state.scope, op: 'offer', join: me.join, roleRevision: studio.state.revision,
+    meetingVersion: meeting.version, youtubeChannel: channel,
+  }
+  await held.log.send(JSON.stringify(message))
+  const accepted = callBroadcast()?.active
+  if (!accepted || accepted.producer.join !== me.join || accepted.youtubeChannel !== channel) {
+    throw new Error('Your broadcast request did not become active. Check the call and try again.')
+  }
+}
+
+async function answerBroadcast(offer: string, action: 'allow' | 'private' | 'cancel'): Promise<void> {
+  const current = callBroadcast()
+  if (!current?.canRespond || current.active?.id !== offer || (action === 'cancel' && current.active.producer.join !== current.me.join)) {
+    throw new Error('This broadcast request has changed.')
+  }
+  const { held, me } = current
+  if (action !== 'cancel' && current.active.decision(me) === 'private') throw new Error('This device is staying private for this request.')
+  const message: BroadcastMessage = { ...held.studio.state.scope, op: action, offer, join: me.join }
+  await held.log.send(JSON.stringify(message))
+  const accepted = callBroadcast()?.active
+  if (accepted?.id === offer && (action === 'cancel' || accepted.decision(me) !== action)) {
+    throw new Error('Your choice did not reach the broadcast request. Please try again.')
+  }
+}
+
+const broadcastPanel = installBroadcastPanel({
+  view: () => {
+    const current = callBroadcast()
+    if (!current) return { canPrepare: false, canRespond: false }
+    const { active, me, peers, endpoints, canPrepare, canRespond, held } = current
+    if (!active) return { canPrepare, canRespond }
+    const { producer } = active
+    const host = shownAs(producer.participant, peers.find(person => person.participant === producer.participant)?.name, held.studio.session)
+    return {
+      canPrepare, canRespond,
+      notice: {
+        id: active.id, youtubeChannel: active.youtubeChannel, host: host.name ?? shortKey(producer.participant),
+        own: producer.join === me.join && producer.device === me.device,
+        approved: endpoints.filter(endpoint => active.decision(endpoint) === 'allow').length,
+        decision: active.decision(me), expiresAt: active.expiresAt,
+      },
+    }
+  },
+  prepare: prepareBroadcast,
+  respond: answerBroadcast,
+  error: describeError,
+})
 
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()

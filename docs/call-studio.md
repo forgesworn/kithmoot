@@ -65,6 +65,24 @@ The signed recording warnings, late-join consent and local Save and Share
 controls apply to recordings. An application that enables external publishing
 needs its own broadcast notice and permission flow.
 
+### Prepare a YouTube broadcast
+
+In a moderated call, the owner, an admin, a host or a co-host can open
+**More → Room mixer → Prepare YouTube broadcast**. Enter the YouTube channel
+ID or its channel URL. The call shows the exact destination and lets each
+device allow its media, stay private or withdraw. The person preparing the
+broadcast can see how many devices have agreed and cancel the request.
+
+A request lasts five minutes. It and its answers travel in an encrypted
+room channel with relay expiration and no local chat archive. Permission is
+specific to the request and a device's current attendance. A device that
+joins or rejoins starts private. Ending meeting mode or changing its signed
+stage or role policy invalidates preparation.
+
+The preparation screen keeps media in the call. A live output also needs
+a configured publisher and renewable permission at the point where it
+selects media and starts sending it.
+
 ### Shared browser audio
 
 Browser applications can import `ProgrammeAudio` from

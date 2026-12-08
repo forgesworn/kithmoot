@@ -298,6 +298,8 @@ export interface RosterEntry {
    * byte-identical for a client that has never heard of calls.
    */
   call?: CallMembership
+  /** Fresh for each attendance on a call, for permissions bound to that endpoint. */
+  callJoin?: string
 }
 
 /** See `RosterEntry.call`. */
