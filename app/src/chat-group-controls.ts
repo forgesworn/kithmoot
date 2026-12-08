@@ -25,8 +25,9 @@ async function headerImage(file: File): Promise<string> {
     for (const format of ['image/webp', 'image/jpeg']) {
       for (const quality of [.82, .65, .45, .25]) {
         const data = canvas.toDataURL(format, quality)
+        const encodedRequestedFormat = data.startsWith('data:' + format + ';')
         if (validChatGroupImage(data)) return data
-        if (!data.startsWith('data:' + format + ';')) break
+        if (!encodedRequestedFormat) break
       }
     }
     throw new Error('Choose a smaller header image.')
