@@ -66,6 +66,12 @@ presentation is already active when that client opens the link. Join records
 give the furthest stage reached and time spent opening the link, entering the
 room, finding the call and starting media.
 
+If a media check fails, each reachable caller's last connection snapshot
+records the anonymous peer where it can be matched, ICE and negotiation state,
+selected route, RTP packet counts and decoded media counters. A missing peer
+match or unavailable snapshot remains explicit. Candidate addresses and SDP
+contents are omitted.
+
 The default remains a video call. Run the complete synthetic workload matrix
 with `PERF_WORKLOADS=idle,chat,audio,video,share`. Chat sends one message per
 collection step, rotates the sender and waits for delivery to every client;

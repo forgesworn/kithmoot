@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createRoom, newDeviceContext, open, openCall, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
-import { performanceSample } from './performance-sample.js'
+import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { RoomAgent } from '../src/agent.js'
 
 const workloads = (process.env.PERF_WORKLOADS ?? process.env.PERF_WORKLOAD ?? 'video').split(',').map(value => value.trim())
@@ -99,7 +99,7 @@ for (const workload of workloads) {
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 4, qualified: false,
+      schemaVersion: 5, qualified: false,
       evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
@@ -124,6 +124,7 @@ for (const workload of workloads) {
         receiver: number; joinedDevices: number; expectedAudio: number; expectedVideo: number;
         observedAudio: number | null; observedVideo: number | null; elapsedMs: number;
       }>,
+      mediaFailure: null as Awaited<ReturnType<typeof mediaFailureSnapshot>> | null,
       lateJoinReadyMs: null as number | null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       samples: [] as unknown[], failure: null as string | null,
@@ -189,7 +190,10 @@ for (const workload of workloads) {
         }, {
           message: `Device ${check.receiver} inbound audio and video with ${joinedDevices} devices in the call`,
           timeout: 60_000,
-        }).toEqual([check.expectedAudio, check.expectedVideo])
+        }).toEqual([check.expectedAudio, check.expectedVideo]).catch(async (error: unknown) => {
+          result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
+          throw error
+        })
         if (!result.requestedPublishers.audio) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
