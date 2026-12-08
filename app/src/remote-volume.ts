@@ -1,4 +1,4 @@
-import { StudioStrip, type StudioAudioSettings } from './studio-audio.js'
+import { StudioStrip, studioWorkletUrl, type StudioAudioSettings } from './studio-audio.js'
 
 /**
  * Per-person volume, laid over the one-speaker rule and Leave.
@@ -102,7 +102,7 @@ export class RemoteVolume {
     if (settings && !this.#master && !this.#gainFailed) {
       try {
         const context = this.#ensureContext()
-        this.#master = new StudioStrip(context, onError)
+        this.#master = new StudioStrip(context, studioWorkletUrl, onError)
         this.#master.output.connect(context.destination)
         for (const route of this.#routes.values()) {
           if (!route.gain) continue
@@ -137,7 +137,7 @@ export class RemoteVolume {
       route.gain.gain.value = muted ? 0 : level
       if (studio && !route.strip && route.source && this.#context) {
         try {
-          route.strip = new StudioStrip(this.#context, this.#onStudioError)
+          route.strip = new StudioStrip(this.#context, studioWorkletUrl, this.#onStudioError)
           route.strip.output.connect(route.gain)
           route.source.disconnect()
           route.source.connect(route.strip.input)

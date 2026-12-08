@@ -64,3 +64,23 @@ limit can end a programme recording sooner at these settings.
 The existing signed recording warnings, late-join consent and local Save
 and Share controls apply. Direct live output to external services is outside
 this implementation.
+
+### Shared browser audio
+
+Browser applications can import `ProgrammeAudio` from
+`kithmoot/programme-audio`. Serve the package asset
+`kithmoot/programme-worklet.js` from the application's origin and pass its
+URL as `processing.workletUrl` to enable the same channel and master
+processing as the KithMoot recorder. The processing failure callback lets
+the consumer stop or report a failed feed.
+
+Call `resume()` from the producer's gesture, pass the authorised audio
+tracks and their channel settings to `setTracks()`, and attach `stream`
+to a local consumer. Replacing inputs or applying a mute keeps the same
+stereo output track and carries silence when nobody is feeding the mix.
+Call `close()` on teardown to stop the output and release its audio context.
+The application owns the microphone and remote input tracks.
+
+The calling application still chooses the authorised programme inputs,
+handles participant notice and broadcast permission, and runs the encoder
+and any network outputs.

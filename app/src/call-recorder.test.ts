@@ -37,7 +37,7 @@ function setup(onLimit: (reason: string) => void): { recorder: CallRecorder; clo
   const close = vi.fn(async () => {})
   const context = {
     state: 'running', close,
-    createMediaStreamDestination: () => ({ stream: {} }),
+    createMediaStreamDestination: () => ({ stream: { getTracks: () => [] } }),
     createConstantSource: () => ({ offset: { value: 0 }, connect() {}, start() {} }),
   } as unknown as AudioContext
   return { recorder: new CallRecorder({ maxBytes: 5, onLimit, createContext: () => context }), close }
@@ -71,7 +71,7 @@ test('a rejected muxer releases its audio context instead of leaving capture wor
   const close = vi.fn(async () => {})
   const context = {
     state: 'running', close,
-    createMediaStreamDestination: () => ({ stream: {} }),
+    createMediaStreamDestination: () => ({ stream: { getTracks: () => [] } }),
     createConstantSource: () => ({ offset: { value: 0 }, connect() {}, start() {} }),
   } as unknown as AudioContext
   expect(() => new CallRecorder({ maxBytes: 5, createContext: () => context })).toThrow('browser refused the muxer')
