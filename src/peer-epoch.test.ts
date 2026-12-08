@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Peer } from './peer.js'
 import { decideOffer, nextGeneration } from './peer-generation.js'
+import { ICE_BATCH_DELAY_MS } from './signal-channel.js'
 import { SlotPair, slotTrack, settle, POLITE, IMPOLITE } from '../test/slot-pair.js'
 import { createFakeFactory } from '../test/fake-rtc.js'
 import type { SignalBody } from './signal.js'
@@ -122,8 +123,10 @@ describe('generations', () => {
     await pair.polite.start([slotTrack('mic')])
     await settle()
     await pair.connect()
+    pair.clock.advance(ICE_BATCH_DELAY_MS)
+    await settle()
 
-    expect(pair.sent.length).toBeGreaterThan(2)
+    expect(pair.sent.map(signal => signal.body.type)).toEqual(['offer', 'answer', 'ice', 'ice'])
     for (const { body } of pair.sent) {
       expect(body.gen, body.type).toBe(1)
       expect(body.conn, body.type).toMatch(/^[0-9a-f]{16}$/)
