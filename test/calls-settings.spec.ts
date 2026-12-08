@@ -78,6 +78,9 @@ test('Mic setup is visible before joining and beside mute on a narrow screen', a
     await expect(roomSetup).toBeHidden()
     const mic = page.locator('#toggleMic')
     const callSetup = page.locator('#callMicSetup')
+    const updateNotice = page.locator('#updateNotice')
+    await updateNotice.evaluate(element => { (element as HTMLElement).hidden = false })
+    await expect(updateNotice).toBeInViewport()
     await expect(callSetup).toBeInViewport()
     await callSetup.click()
     await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
@@ -85,6 +88,7 @@ test('Mic setup is visible before joining and beside mute on a narrow screen', a
     await panel.getByRole('button', { name: 'Done' }).click()
     await expect(callSetup).toBeFocused()
     await expect(mic).toHaveAttribute('data-on', 'false')
+    await expect(page.locator('#updateApp')).toBeInViewport()
   } finally { await close() }
 })
 
