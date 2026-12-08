@@ -484,7 +484,7 @@ import { CallWakeLock } from './wake-lock.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
 import { SIGNER_SILENT, SIGNER_WAITING, isSignerTimeout } from './signer-timeout.js'
-import { isMissingInvitation, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
+import { isInvitationLookupFailure, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
 import { signinRelays, withSignetRelay } from './signet-relays.js'
 import { icon, installIcons } from './icons.js'
 import { addReveal } from './reveal.js'
@@ -3978,9 +3978,9 @@ async function admitFromGroupInvitation(
   try {
     return await requestPersistentRoomAdmission({ transport, invitation })
   } catch (err) {
-    const wider = isMissingInvitation(err) ? widerInvitationRelays(linkRelays, RELAYS, DEFAULT_RELAYS, url => relayConnections.isCircle(url)) : []
+    const wider = isInvitationLookupFailure(err) ? widerInvitationRelays(linkRelays, RELAYS, DEFAULT_RELAYS, url => relayConnections.isCircle(url)) : []
     if (wider.length === 0) throw err
-    console.error(`group invitation not on the link's relays; asking ${wider.length} more`)
+    console.error(`group invitation lookup returned no usable invitation; asking ${wider.length} more relays`)
     setStatus('Looking further for this room\u2019s invitation\u2026', 'progress')
     const lookup = relayConnections.pool(`lookup:${deriveInvitationId(invitation)}`, wider)
     try {
@@ -28106,7 +28106,7 @@ function paintArrivalFailure(err: unknown): void {
     ? `This room uses ${new URL(nodeAtDoor.origin).hostname}. The node and keeper need to be available to let you in. Check with the keeper, then try again. This room does not switch to public relays or another call server.`
     : valid
       ? persistent
-        ? 'Its invitation was not on the link\u2019s relays or on yours. If you know a relay the room uses, add it and try again. Otherwise ask someone in the room for a fresh invite link.'
+        ? 'Check your connection and choose Try the link again. If it still doesn’t open, add a relay the room uses or ask someone in the room for a fresh invite link.'
         : 'Nobody let you in. Somebody in the room has to be online and accept you: ask them, or try again when they are around. A room can also be kept open for anyone with the link (Room details, Keep this room open).'
       : 'Copy the whole invite link, including everything after #, then open it again.'
   $('arrivalLead').hidden = false
@@ -28169,12 +28169,9 @@ function roomDiagnosticFailure(error: unknown): Finding | undefined {
     if (error.reason === 'expired') return finding('access', 'problem', 'DEVICE_ACCESS_EXPIRED', 'This device’s access to the room node expired.',
       'Ask the room owner to approve access for this device again.')
   }
-  if (isMissingInvitation(error)) {
-    return reason.includes('could not be loaded')
-      ? finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation lookup didn’t finish.',
-        'Check your connection and retry room access.')
-      : finding('invitation', 'problem', 'INVITATION_NOT_FOUND', 'The invitation wasn’t found on the relays checked.',
-        'Ask the room owner for a fresh invite link.')
+  if (isInvitationLookupFailure(error)) {
+    return finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation could not be retrieved.',
+      'Check your connection and retry room access.')
   }
   const door = inspectNodeRoomLink(location.href, nowSeconds())
   if (door?.state === 'ended') return finding('invitation', 'problem', 'INVITATION_EXPIRED', 'The room in this invitation has ended.', 'Ask the room owner for a link to the current room.')

@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.229",
+  "currentRelease": "0.1.230",
   "releases": [
     {
-      "version": "0.1.229",
+      "version": "0.1.230",
       "updateTo": {
-        "version": "0.1.229",
-        "name": "0.1.229",
-        "pub_date": "2026-12-08T00:07:42Z",
-        "notes": "When someone mutes or unmutes, the gallery keeps your keyboard focus. Press Escape to close My microphone and return to its button.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.229/KithMoot-0.1.229-mac-arm64.zip",
-        "sha256": "50deb33e7fb698eed1808c0005c537391562baa839bf949f4441e9936720bf8c",
-        "size": 200546139
+        "version": "0.1.230",
+        "name": "0.1.230",
+        "pub_date": "2026-12-08T00:55:19Z",
+        "notes": "If a group invitation can’t be loaded, check your connection and choose Try the link again to reopen the same invitation.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.230/KithMoot-0.1.230-mac-arm64.zip",
+        "sha256": "6d1dbceeac37b3a71b1fb2928f73044832cc94adec0a9d02772e20297dc07a36",
+        "size": 200545753
       }
     }
   ]

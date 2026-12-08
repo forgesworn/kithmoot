@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
-import { isMissingInvitation, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
+import { isInvitationLookupFailure, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
 
 const noCircle = (): boolean => false
 
-test('only a missing invitation widens the search', () => {
-  expect(isMissingInvitation(new Error('the group invitation is not available on its relays'))).toBe(true)
-  expect(isMissingInvitation(new Error('the group invitation could not be loaded from its relays'))).toBe(true)
-  expect(isMissingInvitation(new Error('this invitation was retired'))).toBe(false)
-  expect(isMissingInvitation(new Error('the group invitation names conflicting rooms'))).toBe(false)
+test('an unanswered invitation lookup can widen the search', () => {
+  expect(isInvitationLookupFailure(new Error('the group invitation is not available on its relays'))).toBe(true)
+  expect(isInvitationLookupFailure(new Error('the group invitation could not be loaded from its relays'))).toBe(true)
+  expect(isInvitationLookupFailure(new Error('this invitation was retired'))).toBe(false)
+  expect(isInvitationLookupFailure(new Error('the group invitation names conflicting rooms'))).toBe(false)
 })
 
 test('asks this device’s relays, then the defaults, never the link’s again', () => {

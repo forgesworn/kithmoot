@@ -1,13 +1,15 @@
 import { rm } from 'node:fs/promises'
 import { timeSavedRoom } from './offline-room-timing.js'
 import { createRoomInvitation, deriveInvitationId } from '../src/invitation.js'
+import { RoomAgent } from '../src/agent.js'
 import { encodeRoomLink } from '../src/link.js'
 import { generateRoomSecret } from '../src/room.js'
+import { KINDS } from '../src/kinds.js'
 import { bytesToHex } from '@noble/hashes/utils'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { openNewRoomForm, requestAdmission, openRoomDetails, leaveRoom, TEST_RELAY_WS, leaveToChats, openRoomInfoPage, nameCreator } from './browser.js'
 import { parseRoomLink } from '../src/link.js'
-import { openRoomUrl } from './relays.js'
+import { agentRelaysFor, openRoomUrl } from './relays.js'
 import { getPublicKey, type Event } from 'nostr-tools/pure'
 import { hexToBytes } from '@noble/hashes/utils'
 import WebSocket from 'ws'
@@ -83,6 +85,47 @@ async function create(page: Page, baseURL: string, temporary = false) {
   await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
   return page.locator('#shareUrl').inputValue()
 }
+
+test('a group invitation can be retried after its relay goes quiet', async ({ browser, baseURL }) => {
+  const relay = agentRelaysFor(baseURL!)
+  const guest = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+  let owner: RoomAgent | undefined
+  let answerInvitation = false
+  let invitationQueries = 0
+  try {
+    owner = await RoomAgent.create({
+      base: baseURL!, name: 'Host', ...relay,
+      state: { secret: generateRoomSecret(), inviterSk: generateRoomSecret(), bearer: generateRoomSecret(), persistent: true },
+    })
+    const link = owner.url
+    const invitation = parseRoomLink(link).invitation!
+    const filter = { kinds: [KINDS.GROUP_INVITATION], '#d': [deriveInvitationId(invitation)] }
+    await expect.poll(async () => (await relayHolds(filter)).length).toBeGreaterThan(0)
+    await guest.routeWebSocket('**', socket => {
+      if (!relay.relays.includes(socket.url())) { socket.close(); return }
+      const upstream = socket.connectToServer()
+      socket.onMessage(raw => {
+        const frame = JSON.parse(String(raw))
+        if (frame[0] === 'REQ' && frame[2]?.kinds?.includes(KINDS.GROUP_INVITATION)) {
+          invitationQueries++
+          if (!answerInvitation) return
+        }
+        upstream.send(raw)
+      })
+    })
+    const page = await guest.newPage()
+    await page.goto(link)
+    await expect.poll(() => invitationQueries).toBeGreaterThan(0)
+    await expect(page.locator('#arrivalTitle')).toHaveText('The invite link could not be loaded')
+    await expect(page.locator('#arrivalLead')).toContainText('Check your connection and choose Try the link again.')
+    await expect(page.locator('#joinRoomForm')).toBeHidden()
+    answerInvitation = true
+    await page.getByRole('button', { name: 'Try the link again' }).click()
+    await page.locator('#displayName').fill('Guest')
+    await page.locator('#join').click()
+    await expect(page.locator('#roomArea')).toBeVisible()
+  } finally { await Promise.all([guest.close(), owner?.leave()]) }
+})
 
 test('a new member joins two days after everyone leaves, then both members return after restarting', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
