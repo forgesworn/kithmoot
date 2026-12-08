@@ -704,7 +704,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     const camera = tile.locator('.media > video:not(.screenPreview)')
     const shape = () => camera.evaluate((video: HTMLVideoElement) => {
       const tile = video.closest('.participant')!.getBoundingClientRect(), picture = video.getBoundingClientRect()
-      return { natural: video.videoWidth / video.videoHeight, tile: tile.width / tile.height, widthGap: Math.abs(tile.width - picture.width), heightGap: Math.abs(tile.height - picture.height), fit: getComputedStyle(video).objectFit }
+      return { natural: video.videoWidth / video.videoHeight, tile: tile.width / tile.height, picture: picture.width / picture.height, widthGap: Math.abs(tile.width - picture.width), heightGap: Math.abs(tile.height - picture.height), fit: getComputedStyle(video).objectFit }
     })
     // The incoming colour proves that frames from the rotated source travelled
     // over the call even when the web camera publishes the same aspect ratio.
@@ -743,14 +743,16 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     expect(await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)).toBe(stream)
     await addStandIns(page, [['Friend', false]])
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
-    // In the gallery the tile is the gallery's shape, not the camera's, and
-    // the upright picture sits inside it as a 3:4 box (the whole tile when
-    // the slot is upright too).
+    // A portrait picture fills an upright tile. In a wide tile it takes as
+    // much width as it can while keeping at least 60% of the source height.
     await expect.poll(async () => {
       const slot = await page.locator('#room').getAttribute('data-slot-shape')
       return Math.abs((await shape()).tile - slotAspect(slot === 'upright' ? 'upright' : 'wide')) < 0.02
     }).toBe(true)
-    await expect.poll(() => camera.evaluate(video => video.getBoundingClientRect().width / video.getBoundingClientRect().height)).toBeCloseTo(3 / 4, 1)
+    await expect.poll(async () => {
+      const { tile, natural, heightGap, picture } = await shape()
+      return heightGap === 0 && Math.abs(picture - Math.min(tile, natural / 0.6)) < 0.02
+    }).toBe(true)
     await tile.getByRole('button', { name: 'Pin Phone', exact: true }).click()
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'speaker')
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
