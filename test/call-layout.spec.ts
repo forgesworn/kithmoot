@@ -355,8 +355,25 @@ test('a narrow desktop browser keeps the same camera stage as the window shrinks
     const stage = viewer.locator('#room')
     const cameras = stage.locator('> .participant > .media > video:not(.screenPreview)')
     await expect(cameras).toHaveCount(3)
-    for (const size of [{ width: 650, height: 440 }, { width: 960, height: 650 }]) {
+    for (const size of [{ width: 650, height: 440 }, { width: 960, height: 650 }, { width: 650, height: 440 }]) {
+      await stage.evaluate((room, width) => {
+        const first = new Promise<number>(resolve => {
+          const sample = () => {
+            if (innerWidth !== width) { requestAnimationFrame(sample); return }
+            const stage = room.getBoundingClientRect()
+            const visible = [...room.querySelectorAll('video:not(.screenPreview, .awaitingFrame, [data-gallery-off-page])')]
+              .filter(picture => picture.checkVisibility({ visibilityProperty: true }))
+              .map(picture => picture.getBoundingClientRect())
+              .filter(box => box.width > 2 && box.height > 2 && box.bottom <= stage.bottom + 2 && box.top >= stage.top - 2)
+            resolve(visible.length)
+          }
+          requestAnimationFrame(sample)
+        })
+        Object.assign(window, { compactResizePictures: first })
+      }, size.width)
       await viewer.setViewportSize(size)
+      const first = await viewer.evaluate(() => (window as Window & { compactResizePictures?: Promise<number> }).compactResizePictures)
+      expect(first, `all pictures fit on the first frame at ${size.width} × ${size.height}`).toBe(3)
       await expect(stage).toHaveAttribute('data-layout', 'gallery')
       for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: 0.95 })
       await expect(viewer.locator('#leaveCall')).toBeInViewport({ ratio: 0.95 })

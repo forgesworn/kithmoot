@@ -153,7 +153,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         for (const video of [...person.cameras, ...person.shares]) pageVideo(video, hidden)
       }
       setAttr(room, 'data-gallery-paged', pages.pages > 1 ? '' : null)
-      renderPager(everyone, true)
+      renderPager(true)
       return
     }
     room.removeAttribute('data-gallery-paged')
@@ -162,14 +162,15 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // in the same frame. Otherwise the live videos briefly have no boxes
     // when the window crosses back into the desktop layout.
     if (!room.hasAttribute('data-layout')) room.setAttribute('data-layout', 'gallery')
+    bar.root.hidden = false
     // How far down the page the stage starts, for the height rule in
     // call-layout.css: a browser tab has no fixed height to divide, so the
     // stage takes what is left of the window below the call bar.
     const top = `${Math.max(0, Math.round(room.getBoundingClientRect().top + window.scrollY))}px`
     setStyle(room, '--call-stage-top', top)
     const width = room.clientWidth
-    const height = room.clientHeight
-    if (width === 0 || height === 0) return
+    let height = room.clientHeight
+    if (width === 0) return
 
     const shares: (ShareInput & { video: HTMLVideoElement; owner: Person })[] = []
     for (const person of everyone) {
@@ -240,6 +241,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority)
       gallery = { people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)), shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)) }
     }
+    // The pager takes space from the compact and desktop stages. Size all
+    // pictures against the stage that will paint, including that change.
+    renderPager(mode === 'gallery')
+    height = room.clientHeight
+    if (height === 0) return
     const out = layoutCall({
       width,
       height,
@@ -314,7 +320,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     }
 
     renderToolbar(everyone, shares.length, out)
-    renderPager(everyone, mode === 'gallery')
 
     // A picture that was a share and is not any more keeps no pixels from
     // the stage: inline sizes outlive the share they were measured for.
@@ -389,7 +394,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     return { root, label, previous, next, speaking }
   }
 
-  function renderPager(everyone: Person[], gallery: boolean): void {
+  function renderPager(gallery: boolean): void {
     pager.root.hidden = !gallery || pages.pages <= 1
     if (pager.root.hidden) return
     setText(pager.label, `Page ${pages.page + 1} of ${pages.pages} · ${pages.count} tiles`)
@@ -577,7 +582,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   }
 
   function renderToolbar(everyone: Person[], shareCount: number, out: LayoutResult): void {
-    bar.root.hidden = false
     const current: CallView = out.mode === 'solo' ? view : out.mode
     for (const [value, button] of bar.buttons) {
       setAttr(button, 'aria-pressed', String(value === current))
@@ -657,7 +661,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   // style, which is what this writes.
   const mutations = new MutationObserver(schedule)
   mutations.observe(room, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
-  const sizes = new ResizeObserver(schedule)
+  // ResizeObserver already runs before paint. Waiting for another animation
+  // frame leaves the previous tile positions inside the newly clipped stage.
+  const sizes = new ResizeObserver(() => apply())
   sizes.observe(room)
   media.addEventListener('change', schedule)
   compactPointer.addEventListener('change', schedule)
