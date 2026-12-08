@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-07-call-gallery-focus",
-  "date": "7 December 2026",
-  "title": "Keyboard focus stays in the call gallery",
+  "id": "2026-12-08-invitation-retry",
+  "date": "8 December 2026",
+  "title": "Retry a room invitation when relays are slow",
   "changes": [
-    "When someone mutes or unmutes, the gallery keeps your keyboard focus. Press Escape to close My microphone and return to its button."
+    "If a group invitation can’t be loaded, check your connection and choose Try the link again to reopen the same invitation."
   ],
-  "desktopVersion": "0.1.229"
+  "desktopVersion": "0.1.230"
 }
