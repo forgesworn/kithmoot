@@ -132,7 +132,8 @@ async function settle(page: Page, count: number): Promise<void> {
 function expectSameBox(list: { name: string; box: Box }[], label: string): void {
   const [first] = list
   const aspect = first.box.width / first.box.height
-  expect(Math.min(Math.abs(aspect - slotAspect('wide')), Math.abs(aspect - slotAspect('upright'))), label).toBeLessThan(0.02)
+  const shapes: SlotShape[] = ['wide', 'square', 'upright']
+  expect(Math.min(...shapes.map(shape => Math.abs(aspect - slotAspect(shape)))), label).toBeLessThan(0.02)
   for (const tile of list) {
     expect(Math.abs(tile.box.height - first.box.height), `${label}: ${tile.name} is ${tile.box.height}px tall, ${first.name} is ${first.box.height}px`).toBeLessThanOrEqual(1)
     expect(Math.abs(tile.box.width - first.box.width), `${label}: ${tile.name} is ${tile.box.width}px wide, ${first.name} is ${first.box.width}px`).toBeLessThanOrEqual(1)
@@ -842,13 +843,16 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     expect(mine.name).toBe('Ada')
     // Portrait publication makes a narrower main picture; the other person
     // still gets most of the stage and our readable self-view stays smaller.
-    expect(theirs.box.height).toBeGreaterThan(mine.box.height * 2)
-    expect(theirs.box.width * theirs.box.height).toBeGreaterThan(mine.box.width * mine.box.height * 4)
-    expect(mine.box.x + mine.box.width).toBeLessThanOrEqual(theirs.box.x + theirs.box.width)
-    expect(mine.box.y + mine.box.height).toBeLessThanOrEqual(theirs.box.y + theirs.box.height)
-    // Inside the other picture, in the bottom right by default.
-    expect(mine.box.x).toBeGreaterThan(theirs.box.x + theirs.box.width / 2)
-    expect(mine.box.y).toBeGreaterThan(theirs.box.y + theirs.box.height / 2)
+    expect(mine.box.width).toBeGreaterThanOrEqual(160)
+    expect(theirs.box.width * theirs.box.height).toBeGreaterThan(mine.box.width * mine.box.height * 2)
+    const otherRight = theirs.box.x + theirs.box.width
+    if (mine.box.x < otherRight) {
+      expect(mine.box.x + mine.box.width).toBeCloseTo(otherRight - 16, 0)
+    } else {
+      const stage = (await first.locator('#room').boundingBox())!
+      expect(mine.box.x + mine.box.width).toBeLessThan(stage.x + stage.width)
+    }
+    expect(mine.box.y + mine.box.height).toBeCloseTo(theirs.box.y + theirs.box.height - 16, 0)
     await shot(first, '2-one-to-one')
 
     // The keyboard way to move it, remembered on this device.

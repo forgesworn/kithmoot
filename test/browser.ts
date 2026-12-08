@@ -66,7 +66,7 @@ export const SYNTHETIC_MIC = () => {
     osc.start()
     const stream = dest.stream
     if (constraints.video) for (const t of (await native({ video: constraints.video })).getVideoTracks()) stream.addTrack(t)
-    ;(window as unknown as { __syntheticMic: unknown }).__syntheticMic = { ctx, osc }
+    ;(window as unknown as { __syntheticMic: unknown }).__syntheticMic = { ctx, osc, gain, stream }
     return stream
   }
 }
@@ -660,10 +660,11 @@ export async function leaveToChats(page: Page): Promise<void> {
  * who has a real choice to make at the door (an account to reconnect, an
  * extension to use) sees the door instead; such specs handle it themselves.
  */
-export async function startRoom(page: Page, { name = 'Ada', roomName, ask = false }: { name?: string; roomName?: string; ask?: boolean } = {}): Promise<void> {
+export async function startRoom(page: Page, { name = 'Ada', roomName, ask = false, liveAudio = false }: { name?: string; roomName?: string; ask?: boolean; liveAudio?: boolean } = {}): Promise<void> {
   await openNewRoomForm(page)
   if (roomName !== undefined) await page.locator('#roomName').fill(roomName)
   if (ask) await page.locator('#roomAsk').check()
+  if (liveAudio) await page.getByRole('radio', { name: 'Live audio', exact: true }).check()
   await nameCreator(page, name)
   await page.locator('#create').click()
   await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })

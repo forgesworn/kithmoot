@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createRoom, newDeviceContext, offerPairing, open, openCall, openMember, join } from './browser.js'
+import { KINDS } from '../src/kinds.js'
 
 /**
  * The per-person volume slider (2026-09-13 dogfood feedback, item 6): one
@@ -137,6 +138,58 @@ test('one slider governs every device of a paired person, and nobody else change
     await laptop.close()
     await phone.close()
     await watcher.close()
+  }
+})
+
+test('only the new microphone plays while a paired device is still sending its old feed', async ({ browser, baseURL }) => {
+  test.skip(!baseURL || ![undefined, 'local'].includes(process.env.E2E_RELAYS), 'requires the local test relay')
+  const [laptop, phone, listener] = await Promise.all([0, 1, 2].map(() => newDeviceContext(browser, baseURL!)))
+  let delayRoster = false
+  let delayed = 0
+  await laptop!.routeWebSocket(/.*/, socket => {
+    const relay = socket.connectToServer()
+    relay.onMessage(message => {
+      const frame = JSON.parse(String(message))
+      if (delayRoster && frame[0] === 'EVENT' && frame[2]?.kind === KINDS.ROSTER) delayed++
+      else socket.send(message)
+    })
+  })
+  try {
+    const desktopPage = await laptop!.newPage()
+    const phonePage = await phone!.newPage()
+    const listenerPage = await listener!.newPage()
+    const url = await createRoom(desktopPage, baseURL!)
+    await joinWithMic(desktopPage, url, 'Ada')
+    const pairUrl = await offerPairing(desktopPage)
+    await Promise.all([open(phonePage, pairUrl, 'Ada'), desktopPage.getByRole('button', { name: 'Add device', exact: true }).click()])
+    await join(phonePage)
+    await expect(phonePage.locator('#roomArea')).toBeVisible()
+    await openCall(phonePage)
+    await joinWithMic(listenerPage, url, 'Cara')
+
+    const adaAudio = listenerPage.locator('#room .participant.linked audio')
+    await expect(adaAudio).toHaveCount(1)
+    const oldTrack = await adaAudio.getAttribute('data-track')
+    expect(oldTrack).toBeTruthy()
+    await expect(adaAudio).toHaveJSProperty('muted', false)
+
+    // The old sender misses the handover while Cara receives both tracks.
+    // Its live media and outbound signalling still reach the other clients.
+    delayRoster = true
+    await phonePage.locator('#toggleMic').click()
+    await expect(phonePage.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect.poll(() => delayed).toBeGreaterThan(0)
+    await expect(adaAudio).toHaveCount(2)
+    await expect(desktopPage.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    const superseded = adaAudio.and(listenerPage.locator(`[data-track="${oldTrack}"]`))
+    await expect(superseded).toHaveJSProperty('muted', true, { timeout: 8_000 })
+    await expect(adaAudio.and(listenerPage.locator(`:not([data-track="${oldTrack}"])`))).toHaveJSProperty('muted', false)
+
+    await openMember(listenerPage, 'Ada')
+    await setSlider(listenerPage, 'Volume for Ada', 50)
+    await expect(superseded).toHaveJSProperty('muted', true)
+  } finally {
+    await Promise.all([laptop!.close(), phone!.close(), listener!.close()])
   }
 })
 

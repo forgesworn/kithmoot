@@ -287,6 +287,8 @@ import {
   verifyChannels,
   signMeetingPolicy,
   verifyMeetingPolicy,
+  signAudioMeeting,
+  verifyAudioMeeting,
   signRecordingNotice,
   verifyRecordingNotice,
   signRecordingCaptureNotice,
@@ -4229,7 +4231,8 @@ interface DockedCall {
 let dockedCall: DockedCall | undefined
 const callProjectContexts = new WeakMap<RoomSession, { call: string; project?: string }>()
 let callSurfaceScope = ''
-let galleryCollapsed = false
+let galleryCollapsed: boolean | undefined
+let newAudioRoom: string | undefined
 
 function docked(): boolean {
   return dockedCall !== undefined
@@ -7592,7 +7595,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   // silent calls, never asked for the microphone, unable to find the button.
   // A refusal leaves them in the call with the blocked-microphone notice.
   // Not beside another of their own devices: that one has the microphone.
-  if (!screenShare && !besideOwnDevice && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
+  if (!screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
     await toggleMic().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
   }
 }
@@ -9933,17 +9936,31 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // a person's own volume level - see `previewVolumeLevel` for the same
   // lookup while a slider is mid-drag, between renders.
   const deviceOwner = new Map<string, string>()
-  for (const view of views) for (const device of view.devices) deviceOwner.set(device, view.participant)
+  const supersededMics = new Set<string>()
+  const screenAudioDevices = new Set<string>()
+  const callId = owner?.call?.id ?? preferred?.id
+  for (const view of views) {
+    // A sender may not yet know it lost the mic. Once the winning claim is
+    // known here, the listener can silence the old feed immediately.
+    const activeCall = view.call
+    const winner = activeCall?.id === callId && view.mic && activeCall?.devices.includes(view.mic) ? view.mic : undefined
+    for (const device of view.devices) {
+      deviceOwner.set(device, view.participant)
+      if (winner && winner !== device) supersededMics.add(device)
+    }
+    for (const track of view.tracks) {
+      if (track.role === 'screen-audio') screenAudioDevices.add(track.device)
+    }
+  }
+  cachedSupersededMics = supersededMics
+  cachedScreenAudioDevices = screenAudioDevices
   const studio = mixState(owner)
   remoteVolume.setStudioMaster(studioAudioSettings(studio, 'room'), studioPanel.mediaError)
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
-    // Meeting mode: somebody not on the stage is not played, whatever their
-    // own app chose to send. See `meetingGated`.
-    const muted = remotePlaybackMuted({ soundHere: monitorHere, leftCall, ownDevice: ownDevices.has(device), gated: meetingGated(device) })
     const owner = deviceOwner.get(device)
     const level = owner !== undefined ? volumeLevel(owner) : 1
-    applyCallVolume(key, audio, owner, level, muted, studio)
+    applyCallVolume(key, audio, owner, level, callAudioMuted(key), studio)
   }
   studioPanel.refresh()
   feedRecorder()
@@ -10185,10 +10202,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       // screen after the tile was drawn.
       const mirrored = (): boolean => device === myDeviceId && shareMayShowItself
       const attribution = device === myDeviceId ? 'Your screen' : `${shown.name ?? 'Somebody'}’s screen`
-      const expandText = mirrored() ? 'Preview paused while sharing' : ready ? `${attribution} · Expand` : `${attribution} · Connecting…`
+      const expandText = mirrored() ? 'Share active · Local preview paused' : ready ? `${attribution} · Expand` : `${attribution} · Connecting…`
       if (expand.textContent !== expandText) expand.textContent = expandText
       expand.disabled = !ready || mirrored()
-      expand.setAttribute('aria-label', `Expand screen share from ${shown.name ?? 'Somebody'}`)
+      expand.setAttribute('aria-label', mirrored() ? expandText : `Expand screen share from ${shown.name ?? 'Somebody'}`)
       const openViewer = (): void => { if (!mirrored()) shareViewer.open(source, expand!) }
       expand.onclick = openViewer
       if (!ready) continue
@@ -11924,7 +11941,7 @@ function sendHostControl(message: ControlMessage, said: string): void {
 // a device whose owner is not on the stage. See `meetingGated`.
 // ---------------------------------------------------------------------------
 
-interface SignedMeeting extends MeetingPolicy { sig: string }
+interface SignedMeeting extends MeetingPolicy { sig: string; audio?: string }
 interface SignedRecording extends RecordingNotice { sig: string; live?: LiveRecordingState }
 interface HeardRecording extends SignedRecording { since: number; heardAt: number }
 
@@ -12113,7 +12130,10 @@ const studioPanel = installCallStudioPanel({
     catch (error) { setStatus(describeError(error)) }
   },
 })
-$('openCallStudio').addEventListener('click', () => studioPanel.open($('callExtras')))
+$('openCallStudio').addEventListener('click', event => {
+  const button = $('openCallStudio')
+  studioPanel.open(event.detail > 0 || document.activeElement === button ? button : $('callExtras'))
+})
 
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()
@@ -12203,12 +12223,14 @@ function ingestMeeting(control: Extract<ControlMessage, { op: 'meeting' }>, sent
   if (!authority || !s) return
   const policy: MeetingPolicy = { on: control.on, speakers: control.speakers, version: control.version }
   if (!verifyMeetingPolicy({ roomId: s.roomId, policy, sig: control.sig, authority })) return
-  adoptMeeting(s, { ...policy, sig: control.sig }, sentAt >= nowSeconds() - 60)
+  const audio = policy.on && control.audio && verifyAudioMeeting(s.roomId, policy.version, control.audio, authority) ? control.audio : undefined
+  adoptMeeting(s, { ...policy, sig: control.sig, audio }, sentAt >= nowSeconds() - 60)
 }
 
 function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void {
   const before = meetings.get(s.roomId)
-  if (before && before.version >= next.version) return
+  if (before && (before.version > next.version ||
+      (before.version === next.version && (!next.audio || before.audio || before.sig !== next.sig)))) return
   meetings.set(s.roomId, next)
   if (studioBinding?.session === s) readCallStudio(studioBinding)
   if (s === mediaSession()) {
@@ -12255,19 +12277,20 @@ function stagePolicy(): MeetingPolicy {
   return roomMeeting() ?? { on: false, speakers: [], version: 0 }
 }
 
-async function publishMeeting(next: MeetingPolicy): Promise<void> {
+async function publishMeeting(next: MeetingPolicy, audio = !!roomMeeting()?.audio): Promise<void> {
   const s = session, authoritySk = invitationAuthoritySk
   if (!s || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can run it as a meeting.')
   const signed: SignedMeeting = { ...next, sig: signMeetingPolicy({ roomId: s.roomId, policy: next, authoritySk }) }
+  if (next.on && audio) signed.audio = signAudioMeeting(s.roomId, next.version, authoritySk)
   await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'meeting', ...signed }))
   if (session === s && !s.closed) adoptMeeting(s, signed, true)
 }
 
-async function setMeetingMode(on: boolean): Promise<void> {
+async function setMeetingMode(on: boolean, audio = false): Promise<void> {
   let next = withMeetingMode(stagePolicy(), on, Date.now())
   // Whoever runs the meeting is on its stage.
   if (on && !next.speakers.includes(meParticipant)) next = withSpeaker(next, meParticipant, true, next.version)
-  await publishMeeting(next)
+  await publishMeeting(next, audio)
 }
 
 async function setSpeaker(participant: string, speaking: boolean): Promise<'applied' | 'requested'> {
@@ -12778,7 +12801,7 @@ function feedRecorder(): void {
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
     const person = active.session.participants().find(view => view.devices.includes(device))
-    if (!callDevices.has(device) || (active.notice.live && person?.recordingProfiles?.[device] !== 4) || meetingGated(device)) continue
+    if (!callDevices.has(device) || (active.notice.live && person?.recordingProfiles?.[device] !== 4) || meetingGated(device) || remoteAudioWithheld(key)) continue
     const role = tileRole(key)
     if (studio && person && (role === 'mic' || role === 'screen-audio')) {
       if (person.participant === mediaMe() && (role === 'mic' ? micTrack?.enabled : screenAudioTrack?.enabled)) continue
@@ -12945,6 +12968,7 @@ $('recordingDiscard').addEventListener('click', async () => {
 function renderMeeting(): void {
   const policy = roomMeeting()
   const on = !!policy?.on
+  const audio = !!policy?.audio
   const me = meParticipant
   const speaker = meetingAllows(policy, me, 'audio')
   const owner = session !== undefined && isRoomAuthority()
@@ -12952,20 +12976,29 @@ function renderMeeting(): void {
 
   const notice = $('meetingNotice')
   notice.hidden = !on
-  const raise = $('raiseHand') as HTMLButtonElement
-  raise.hidden = !on || speaker
   const up = handsUp.has(me)
-  raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
-  raise.setAttribute('aria-pressed', String(up))
+  for (const id of ['raiseHand', 'callRaiseHand']) {
+    const raise = $(id)
+    raise.hidden = !on || speaker || (id === 'callRaiseHand' && docked())
+    raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
+    raise.setAttribute('aria-pressed', String(up))
+  }
+  const hands = [...handsUp.keys()].filter(p => !meetingAllows(policy, p, 'audio'))
+  const moderation = $('openCallModeration')
+  moderation.hidden = !moderator || docked()
+  $('callRaisedHands').hidden = hands.length === 0
+  $('callRaisedHands').textContent = String(hands.length)
+  const raised = `${hands.length} ${hands.length === 1 ? 'hand' : 'hands'} raised`
+  moderation.setAttribute('aria-label', hands.length ? `Moderation, ${raised}` : 'Moderation')
   if (on) {
-    const hands = [...handsUp.keys()].filter(p => !meetingAllows(policy, p, 'audio'))
+    const label = audio ? 'Live audio' : 'Meeting mode'
     $('meetingNoticeText').textContent = moderator
-      ? `Meeting mode is on. ${hands.length === 0 ? 'No hands raised.' : `${hands.length} ${hands.length === 1 ? 'hand' : 'hands'} raised.`}`
+      ? `${label} is on. ${hands.length === 0 ? 'No hands raised.' : `${raised}.`}`
       : speaker
-        ? 'Meeting mode: you are a speaker.'
+        ? `${label}: you are a speaker.`
         : up
-          ? 'Meeting mode: your hand is up. The host can make you a speaker.'
-          : 'Meeting mode: only speakers can talk or show video.'
+          ? `${label}: your hand is up. The host can make you a speaker.`
+          : audio ? 'Live audio: you are listening. Raise your hand to speak.' : 'Meeting mode: only speakers can talk or show video.'
   }
 
   const record = $('recordToggle') as HTMLButtonElement
@@ -12992,8 +13025,9 @@ function renderMeeting(): void {
   if (!moderator) return
   const mode = $('meetingModeToggle') as HTMLButtonElement
   mode.hidden = !owner
-  mode.textContent = on ? 'End meeting mode' : 'Start meeting mode'
+  mode.textContent = audio ? 'End live audio mode' : on ? 'End meeting mode' : 'Start meeting mode'
   mode.setAttribute('aria-pressed', String(on))
+  $('meetingAudioToggle').hidden = !owner || audio
 
   const list = $('meetingPeople')
   list.replaceChildren()
@@ -13036,11 +13070,15 @@ $('meetingModeToggle').addEventListener('click', () => {
   const on = !roomMeeting()?.on
   setMeetingMode(on).catch((err) => setStatus(describeError(err)))
 })
+$('meetingAudioToggle').addEventListener('click', () => {
+  setMeetingMode(true, true).catch((err) => setStatus(describeError(err)))
+})
 $('recordToggle').addEventListener('click', () => {
   if (activeRecording) { void stopRecording(); return }
   startRecording().catch((err) => setStatus(describeError(err)))
 })
 $('raiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
+$('callRaiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
 
 /** A room left, or switched away from: its hands are its own, and a
  *  recording of its call stops with it. The policies stay, keyed by room,
@@ -15985,7 +16023,7 @@ const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
 let audioWaveforms: ReadonlyMap<string, readonly number[]> = new Map()
 let audioActivityScope = ''
-let callerMics: (Omit<ParticipantSignal, 'signal' | 'waveform'> & {
+let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveform'> & {
   source?: string
   status?: Exclude<AudioSignal, number | null>
 })[] = []
@@ -15994,6 +16032,7 @@ function paintAudioActivity(force = false): void {
   const owner = mediaSession()
   const callId = owner?.call?.id
   const scope = owner && callId && !leavingCall ? `${owner.roomId}:${callId}` : ''
+  $('callAudio').hidden = !scope
   // Resolve identity, membership and mic ownership on a call UI repaint.
   // Audio polling only reads the cached sources and updates their meters.
   if (force || scope !== audioActivityScope) {
@@ -16054,6 +16093,7 @@ function paintAudioActivity(force = false): void {
       ...person,
       signal: status ?? (local && !micTrack ? 'Off' : local && !micTrack?.enabled ? 'Muted'
         : reading ? audioLevels.get(source) ?? null : null),
+      speaking: !!source && speakingMonitor.isSpeaking(local ? source : tileDevice(source)),
       waveform: reading ? audioWaveforms.get(source) : undefined,
     }
   }), force)
@@ -16239,6 +16279,24 @@ function volumeLevel(participant: string): number {
  *  roster again on every tick. */
 let cachedMonitorHere = true
 let cachedOwnDevices = new Set<string>()
+let cachedSupersededMics = new Set<string>()
+let cachedScreenAudioDevices = new Set<string>()
+
+function remoteAudioWithheld(key: string): boolean {
+  const device = tileDevice(key)
+  const role = tileRole(key)
+  // A screen-audio receiver can outlive the share that announced it. Its
+  // packets alone cannot open a second audio path alongside the microphone.
+  if (role === 'screen-audio') return !cachedScreenAudioDevices.has(device)
+  return role === 'mic' && cachedSupersededMics.has(device)
+}
+
+function callAudioMuted(key: string): boolean {
+  const device = tileDevice(key)
+  return remoteAudioWithheld(key) || remotePlaybackMuted({
+    soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
+  })
+}
 
 /**
  * Routes `level` to every device of `view`'s that currently has live remote
@@ -16252,8 +16310,7 @@ function previewVolumeLevel(view: ParticipantView, level: number): void {
   for (const device of view.devices) {
     for (const [key, audio] of remoteAudios) {
       if (!key.startsWith(`${device}|`)) continue
-      const muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
-      applyCallVolume(key, audio, view.participant, level, muted, mixState())
+      applyCallVolume(key, audio, view.participant, level, callAudioMuted(key), mixState())
     }
   }
   paintVolumeMute(view.participant, level === 0)
@@ -16802,7 +16859,7 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
       // The rule applies from the first sample, not from the next render:
       // a voice arriving on the device that does not hold the sound, or from
       // this person's own other device, must not play in between.
-      el.muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
+      el.muted = callAudioMuted(key)
       el.autoplay = true
       el.dataset.track = track.id
       remoteAudios.set(key, { el, track, last: -1 })
@@ -18229,7 +18286,17 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // alone, so no keyboard rises over the conversation.
     if (matchMedia('(pointer: fine)').matches && (!document.activeElement || document.activeElement === document.body)) ($('chatInput') as HTMLElement).focus({ preventScroll: true })
     renderComposer()
-    if (!chatOnly) await enableEntryMedia(requestedMedia)
+    if (newAudioRoom === s.roomId) {
+      try {
+        if (!roomMeeting(s)?.audio) await setMeetingMode(true, true)
+        if (session === s) {
+          newAudioRoom = undefined
+          await joinCall()
+        }
+      } catch (error) {
+        if (session === s) showCallDiagnosticFailure(error)
+      }
+    } else if (!chatOnly) await enableEntryMedia(requestedMedia)
   } catch (err) {
     const failed = session
     openingNodeRuntime?.close(); openingNodeRuntime = undefined
@@ -20074,6 +20141,8 @@ function tearDownCallMedia(): void {
   }
   remoteVideos.clear()
   remoteAudios.clear()
+  cachedSupersededMics.clear()
+  cachedScreenAudioDevices.clear()
   for (const el of deviceMediaEls.values()) el.remove()
   deviceMediaEls.clear()
   for (const box of tileBoxes.values()) box.remove()
@@ -20418,10 +20487,13 @@ function renderDock(): void {
   const owner = mediaSession()
   const live = !!owner?.call
   const scope = live ? `${owner!.roomId}:${owner!.call!.id}` : ''
-  if (scope !== callSurfaceScope) { callSurfaceScope = scope; galleryCollapsed = false }
+  if (scope !== callSurfaceScope) { callSurfaceScope = scope; galleryCollapsed = undefined }
+  const audioFirst = live && !!roomMeeting(owner)?.audio
+  const hideGallery = galleryCollapsed ?? audioFirst
   surface.hidden = !c && ($('roomArea').hidden || ($('callBay').hidden && $('whoIsHere').hidden && $('roomArea').dataset.mobileView !== 'call' && import.meta.env.VITE_DESKTOP !== 'true'))
   surface.toggleAttribute('data-live', live)
-  surface.toggleAttribute('data-gallery-collapsed', live && galleryCollapsed)
+  surface.toggleAttribute('data-audio-first', audioFirst)
+  surface.toggleAttribute('data-gallery-collapsed', live && hideGallery)
   $('callSurfaceHeader').hidden = !live
   const origin = callOrigin(owner)
   // A private chat's call is with the person, not in a room.
@@ -20429,7 +20501,7 @@ function renderDock(): void {
   const chatRoomText = origin ? dockLabel(origin.roomName, origin.direct) : 'On the call'
   if (chatRoom.textContent !== chatRoomText) chatRoom.textContent = chatRoomText
   if (chatRoom.title !== chatRoomText) chatRoom.title = chatRoomText
-  const originText = origin ? `Call ${origin.direct ? 'with' : 'in'} ${origin.roomName}${origin.projectName ? ` · ${origin.projectName}` : ''}` : ''
+  const originText = origin ? `${audioFirst ? 'Live audio' : 'Call'} ${origin.direct ? 'with' : 'in'} ${origin.roomName}${origin.projectName ? ` · ${origin.projectName}` : ''}` : ''
   $('callSurfaceLogo').hidden = !live || !owner
   if (live && owner) {
     const project = callProjectContext(owner)
@@ -20440,9 +20512,12 @@ function renderDock(): void {
   }
   else clearLogo($('callSurfaceLogo'))
   if ($('callSurfaceOrigin').textContent !== originText) $('callSurfaceOrigin').textContent = originText
-  const collapse = $('callGalleryCollapse')
-  collapse.textContent = galleryCollapsed ? 'Show gallery' : 'Hide gallery'
-  collapse.setAttribute('aria-expanded', String(!galleryCollapsed))
+  $('callAudioGallery').hidden = !audioFirst
+  for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
+    const collapse = $(id)
+    collapse.textContent = hideGallery ? 'Show gallery' : 'Hide gallery'
+    collapse.setAttribute('aria-expanded', String(!hideGallery))
+  }
   dock.hidden = !c
   if (!c) return
   const text = dockLabel(c.label)
@@ -21368,17 +21443,23 @@ const callConnections = new CallConnectionsPanel($('callConnectionsContent'), as
         finally { clearTimeout(timer) }
       }
       const via = route?.tier === 'assist' ? `volunteer ${nameOfDevice(endpoint)}` : route?.tier === 'forwarder' ? 'a room forwarder' : undefined
-      return { label: `Device ${index + 1}`, connection: observedCallConnection(connection?.[1].connectionState ?? 'connecting', rows, { via, nodeHost }) }
+      const state = connection?.[1].connectionState
+      const connectionDetails = observedCallConnection(state === undefined || state === 'new' ? 'Waiting for media connection' : state, rows, { via, nodeHost })
+      const playing: string[] = []
+      if (remoteVolume.isPlaying(tileKey(device, 'mic'))) playing.push('Microphone')
+      if (remoteVolume.isPlaying(tileKey(device, 'screen-audio'))) playing.push('Shared sound')
+      return { label: `Device ${index + 1}`, connection: connectionDetails, playing }
     })),
   })))
   if (mediaSession() !== s) throw Error('Call changed')
   return { room, people }
 })
-installCallMore({
+const callMore = installCallMore({
   invitePeople: () => roomMenuModel().invite ? () => openInviteDialog(false, $('callExtras')) : undefined,
   ipHidden: () => { const s = mediaSession(); return !!s && sessionRelayOnly.get(s) === true },
   connectionsChanged: open => callConnections.setOpen(open),
 })
+$('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
 installAgentsHear({
   agents: () => {
@@ -22835,7 +22916,13 @@ $('toggleMirror').addEventListener('click', () => {
   applyMirrorSelf()
 })
 $('callDockMic').addEventListener('click', () => { void toggleMic().catch(err => noteMediaBlocked('Microphone', err)) })
-$('callGalleryCollapse').addEventListener('click', () => { galleryCollapsed = !galleryCollapsed; renderDock(); callStage.refresh() })
+for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
+  $(id).addEventListener('click', () => {
+    galleryCollapsed = !$('callSurface').hasAttribute('data-gallery-collapsed')
+    renderDock()
+    callStage.refresh()
+  })
+}
 $('callDockBack').addEventListener('click', () => { if (dockedCall) void switchRoom(dockedCall.room) })
 $('callDockLeave').addEventListener('click', () => { void endDockedCall() })
 $('leaveCall').addEventListener('click', () => {
@@ -23967,6 +24054,7 @@ $('createRoomForm').addEventListener('submit', async event => {
   button.disabled = true
   button.textContent = 'Starting…'
   const moderated = ($('roomCallModerated') as HTMLInputElement).checked
+  const liveAudio = ($('roomLiveAudio') as HTMLInputElement).checked
   $('createError').hidden = true
   try {
     const refusal = newRoomRefusal()
@@ -23984,6 +24072,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       return
     }
     await startNewRoom(moderated)
+    if (liveAudio) newAudioRoom = currentRoomId()
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
     // make at the door: an account to reconnect, or an extension to use.

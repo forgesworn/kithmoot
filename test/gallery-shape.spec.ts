@@ -734,9 +734,12 @@ test('a call of two has a larger self-view in its camera shape and keeps (you) v
     expect(m.shape, 'no gallery shape outside the gallery').toBeNull()
     const self = m.tiles.find(tile => tile.self)!
     const camera = self.cameras[0]!
-    expect(m.self?.name?.clientWidth).toBeGreaterThanOrEqual(m.self?.name?.scrollWidth ?? 0)
     expect(self.width).toBeGreaterThan(145)
     expect(Math.abs(self.width / self.height - camera.vw / camera.vh)).toBeLessThan(.02)
+    expect(verdict(14, 'solo floating label keeps (you)', (m.self?.you?.width ?? 0) > 20, `you ${round(m.self?.you?.width ?? 0)}`)).toBe(true)
+    const name = ada.locator('#room > .participant[data-floating] > h3 .name')
+    expect((await name.boundingBox())?.width).toBe(1)
+    await expect(ada.locator('#room > .participant[data-floating]').getByRole('button', { name: 'My microphone settings' })).toBeVisible()
     await mkdir(SHOTS, { recursive: true })
     await shot(ada, 'two-person-larger-self-view')
   } finally {

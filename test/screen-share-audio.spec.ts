@@ -1,6 +1,7 @@
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, inbound, newDeviceContext, open, openCall, SYNTHETIC_SCREEN_WITH_AUDIO, chooseCallMore, join } from './browser.js'
+import { SLOT_ORDER } from '../src/peer-slots.js'
+import { createRoom, inbound, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO, chooseCallMore, join, turnOnMicrophone } from './browser.js'
 
 /**
  * A shared tab's own sound, carried alongside its picture.
@@ -33,7 +34,11 @@ async function clickShareArea(page: Page): Promise<void> {
   await chooseCallMore(page, 'Share an area')
 }
 
-async function readDiagnostics(page: Page): Promise<{ me: { publishing: string[]; screenAudio: { present: boolean; muted?: boolean; readyState?: string } } }> {
+async function readDiagnostics(page: Page): Promise<{
+  me: { publishing: string[]; screenAudio: { present: boolean; muted?: boolean; readyState?: string } }
+  participants: { name: string; tracks: string[] }[]
+  sounds: { role: string; inDocument: boolean; paused: boolean; muted: boolean }[]
+}> {
   const text = await collectAppDiagnostics(page)
   return JSON.parse(text)
 }
@@ -131,6 +136,82 @@ test('a screen share carries its own tab audio, and losing just the sound keeps 
     await expect(expand).toBeHidden({ timeout: 10_000 })
   } finally {
     await a.close(); await b.close()
+  }
+})
+
+test('a listener silences withdrawn screen sound even while its audio is still arriving', async ({ browser, baseURL }) => {
+  const sender = await newDeviceContext(browser, baseURL!)
+  const receiver = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [sender, receiver]) {
+      await context.addInitScript(() => sessionStorage.setItem('kithmoot.callProfile', '2'))
+    }
+    await sender.addInitScript(SYNTHETIC_MIC)
+    const presenter = await sender.newPage()
+    const viewer = await receiver.newPage()
+    const link = await createRoom(presenter, baseURL!)
+    await open(presenter, link, 'Ada'); await join(presenter); await openCall(presenter)
+    await open(viewer, link, 'Rowan'); await join(viewer); await openCall(viewer)
+    await turnOnMicrophone(presenter)
+
+    // A second live route carrying a delayed copy of the same microphone.
+    await presenter.evaluate(() => {
+      const display = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
+      const { ctx, stream } = (window as unknown as { __syntheticMic: { ctx: AudioContext; stream: MediaStream } }).__syntheticMic
+      navigator.mediaDevices.getDisplayMedia = async (options) => {
+        const picture = (await display(options)).getVideoTracks()[0]!
+        const delay = ctx.createDelay()
+        delay.delayTime.value = 0.12
+        const delayed = ctx.createMediaStreamDestination()
+        ctx.createMediaStreamSource(stream).connect(delay).connect(delayed)
+        const track = delayed.stream.getAudioTracks()[0]!
+        track.contentHint = 'music'
+        return new MediaStream([picture, track])
+      }
+    })
+    await presenter.locator('#toggleScreen').click()
+    const audioEnergy = (role: 'mic' | 'screen-audio') => viewer.evaluate(async slot => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const receiver = pcs.find(pc => pc.connectionState === 'connected')?.getTransceivers()[slot]?.receiver
+      if (!receiver) return 0
+      let energy = 0
+      for (const report of (await receiver.getStats()).values()) {
+        if (report.type === 'inbound-rtp') energy += report.totalAudioEnergy ?? 0
+      }
+      return energy
+    }, SLOT_ORDER.indexOf(role))
+    const playing = async () => (await readDiagnostics(viewer)).sounds
+      .filter(sound => sound.inDocument && !sound.paused && !sound.muted)
+      .map(sound => sound.role).sort()
+    await expect.poll(playing, { timeout: 30_000 }).toEqual(['mic', 'screen-audio'])
+    await expect.poll(() => audioEnergy('mic')).toBeGreaterThan(0)
+    await expect.poll(() => audioEnergy('screen-audio')).toBeGreaterThan(0)
+    await chooseCallMore(viewer, 'Connection details…')
+    const panel = viewer.getByRole('dialog', { name: 'Connection details' })
+    await expect(panel).toContainText('Received audio · 2 streams')
+    await expect(panel).toContainText('Playback feeds · Microphone + Shared sound')
+
+    // Withdraw the advert through the app while holding the old RTP sender
+    // open, so the listener cannot rely on packets stopping at the same time.
+    await presenter.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const sender = pcs.flatMap(pc => pc.getSenders()).find(sender => sender.track?.contentHint === 'music')
+      if (!sender?.track) throw new Error('No outgoing screen sound')
+      const replaceTrack = sender.replaceTrack.bind(sender)
+      sender.replaceTrack = track => track ? replaceTrack(track) : Promise.resolve()
+      sender.track.dispatchEvent(new Event('ended'))
+    })
+    await expect.poll(async () => (await readDiagnostics(viewer)).participants.find(person => person.name === 'Ada')?.tracks
+      .map(track => track.split('@')[0])).toEqual(expect.arrayContaining(['mic', 'screen']))
+    await expect.poll(async () => (await readDiagnostics(viewer)).participants.find(person => person.name === 'Ada')?.tracks
+      .some(track => track.startsWith('screen-audio@'))).toBe(false)
+    await expect.poll(playing).toEqual(['mic'])
+    const residualEnergy = await audioEnergy('screen-audio')
+    await expect.poll(() => audioEnergy('screen-audio')).toBeGreaterThan(residualEnergy)
+    await expect(panel.getByText('Playback feeds · Microphone', { exact: true })).toBeVisible()
+    await expect(panel).toContainText('Received audio · 2 streams')
+  } finally {
+    await Promise.all([sender.close(), receiver.close()])
   }
 })
 
@@ -240,6 +321,7 @@ test('a window or unlabelled share withholds this device\'s own preview and neve
   // system picker does not say which window was chosen, so any window, and
   // any share with no hint at all, is withheld. See `mayShowItself`.
   const context = await newDeviceContext(browser, baseURL!)
+  const viewers = await newDeviceContext(browser, baseURL!)
   await context.addInitScript(() => {
     const w = window as any
     w.__surface = 'window'
@@ -264,6 +346,9 @@ test('a window or unlabelled share withholds this device\'s own preview and neve
     await open(page, link, 'Ada'); await join(page)
     await expect(page.locator('#roomArea')).toBeVisible()
     await openCall(page)
+    const viewer = await viewers.newPage()
+    await open(viewer, link, 'Bob'); await join(viewer)
+    await openCall(viewer)
     const preview = page.locator('video.screenPreview')
     const guarded = () => preview.evaluate((v: HTMLVideoElement) => v.classList.contains('selfMirrorGuard') && v.srcObject === null)
     for (const surface of ['window', undefined, 'monitor']) {
@@ -271,6 +356,17 @@ test('a window or unlabelled share withholds this device\'s own preview and neve
       await page.locator('#toggleScreen').click()
       await expect(page.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
       await expect.poll(guarded, { message: `${surface ?? 'no hint'}: own preview withheld` }).toBe(true)
+      if (surface === 'window') {
+        await expect(page.getByRole('button', { name: 'Share active · Local preview paused' })).toBeDisabled()
+        const received = viewer.locator('#room .participant[data-self="false"] video.screenPreview')
+        await expect.poll(() => received.evaluate((video: HTMLVideoElement) => {
+          if (video.readyState < 2) return 0
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
+          const context = canvas.getContext('2d')!
+          context.drawImage(video, 0, 0, 1, 1)
+          return context.getImageData(0, 0, 1, 1).data[1]
+        })).toBeGreaterThan(200)
+      }
       await page.locator('#toggleScreen').click()
       await expect(page.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
     }
@@ -279,7 +375,7 @@ test('a window or unlabelled share withholds this device\'s own preview and neve
     await expect(page.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
     await expect.poll(guarded).toBe(false)
     await expect.poll(() => preview.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0)
-  } finally { await context.close() }
+  } finally { await Promise.all([context.close(), viewers.close()]) }
 })
 
 test('a full-screen area withholds this device\'s own live preview to avoid a mirror, and restores it once the area shrinks', async ({ browser, baseURL }) => {

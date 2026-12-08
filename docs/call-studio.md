@@ -18,7 +18,8 @@ to adjust the outgoing gate and see the microphone input level.
 
 ## Room mixer
 
-Open **More → Room mixer** from the call. Choose **Whole room** or one of
+Open **Mixer** beside the live microphone levels, or **More → Room mixer**.
+Choose **Whole room** or one of
 the microphone and screen-audio sources. The **Channels** list puts each
 source's gain and mute beside the master. A person's mix mute silences their
 channel in the room and programme. The caller controls whether their microphone
@@ -46,6 +47,20 @@ and moderated mode. In a moderated call, publishing a new role roster
 resets the shared controls so edits from the old permissions cannot be
 replayed. The shared settings apply to updated web and desktop clients.
 Each listener's headphone volume remains a device setting.
+
+## Live audio rooms
+
+On desktop and web, select **Live audio** under **Call mode** when creating a
+room, or open **Moderation → Start live audio** in a call you own. People
+join with their microphone off and see live microphone levels in place of
+the gallery. **Show gallery** opens the pictures when you need them.
+
+Listeners can raise a hand from the call surface. The room owner, Admins
+and Moderators can open **Moderation** there to see raised hands and move
+people between the audience and the stage. Hosts and Co-hosts can run the
+mix and programme recording through **Mixer**.
+
+Clients without the audio layout still enforce the room's speaker list.
 
 ## Programme
 

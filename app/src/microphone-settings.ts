@@ -57,7 +57,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   }
 
   function paintMeter(reading: MicInputMeter): void {
-    if (!dialog.open || !watched || hooks.call() !== call || (call && !hooks.live())) return
+    if (!dialog.open || !watched || hooks.call() !== call) return
     if (calibration && Number.isFinite(reading.db)) calibration.peaks.push(reading.db)
     meter.value = reading.db
     track.style.setProperty('--mic-level', percentage(meter.value))
@@ -80,8 +80,9 @@ export function installMicrophoneSettings(hooks: Hooks) {
   function refresh(): void {
     if (!dialog.open) return
     if (hooks.call() !== call) { stopTest(); dialog.close(); return }
-    const live = !!call && hooks.live()
     const callMic = call ? hooks.microphone() : undefined
+    const live = !!call && hooks.live()
+    // Muting disables the published track. The worklet still measures the input.
     const callInput = callMic?.state.status === 'ready' && callMic.track?.readyState === 'live' ? callMic : undefined
     if (localTest && (callInput || live)) {
       stopTest()
@@ -154,7 +155,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   }
 
   async function startTest(): Promise<void> {
-    if (!dialog.open || test.hidden || hooks.call() !== call || localTest || document.hidden) return
+    if (!dialog.open || hooks.call() !== call || test.hidden || localTest || document.hidden) return
     const active = localTest = new AbortController()
     let pipeline: MicPipeline | undefined
     testError = ''
@@ -331,7 +332,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
       const saved = hooks.threshold()
       enabled.checked = saved !== null
       threshold.value = String(saved ?? NOISE_GATE_DEFAULT_DB)
-      setup.hidden = test.hidden = !!current
+      setup.hidden = !!current
       testError = ''
       showThreshold()
       dialog.showModal()

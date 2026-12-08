@@ -152,6 +152,14 @@ export class RemoteVolume {
     }
   }
 
+  /** Whether this live feed is reaching the app's output at a nonzero level. */
+  isPlaying(key: string): boolean {
+    const route = this.#routes.get(key)
+    if (!route || route.track.readyState !== 'live' || !route.track.enabled || route.track.muted) return false
+    if (route.usingGain) return this.#context?.state === 'running' && (route.gain?.gain.value ?? 0) > 0
+    return route.el.isConnected && !route.el.paused && !route.el.muted && route.el.volume > 0
+  }
+
   /** Stops watching a key and disconnects its nodes, if it had any. */
   detach(key: string): void {
     const route = this.#routes.get(key)

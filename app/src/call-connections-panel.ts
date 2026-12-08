@@ -2,7 +2,7 @@ import type { observedCallConnection } from './call-connection.js'
 
 export interface CallConnectionsSnapshot {
   room: string[]
-  people: { name: string; devices: { label: string; connection: ReturnType<typeof observedCallConnection> }[] }[]
+  people: { name: string; devices: { label: string; connection: ReturnType<typeof observedCallConnection>; playing: string[] }[] }[]
 }
 
 /** Poll only while open. No storage, clipboard export or network lookups. */
@@ -40,10 +40,12 @@ export class CallConnectionsPanel {
       for (const person of snapshot.people) {
         const section = document.createElement('section')
         line(section, person.name, 'h4')
-        for (const { label, connection } of person.devices) {
+        for (const { label, connection, playing } of person.devices) {
           line(section, `${label} · ${connection.state}`)
           line(section, connection.route)
           line(section, connection.traffic)
+          line(section, connection.audio)
+          line(section, playing.length ? `Playback feeds · ${playing.join(' + ')}` : 'Playback feeds · None')
           line(section, connection.video)
         }
         content.append(section)

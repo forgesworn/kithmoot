@@ -326,13 +326,21 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     people.set(other, main)
     const selfAspect = input.cameraAspects?.get(input.self!)
     const aspect = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 ? selfAspect : TILE_ASPECT
-    // Keep the preview beside the other picture when a portrait feed leaves
-    // space on either side of it. The other feed's width must not shrink ours.
-    const previewArea = { ...main, x: area.x, width: area.width }
-    const maxHeight = Math.min(320, main.height * .46, main.height - 32)
-    const width = Math.max(0, Math.floor(Math.min(288, area.width * .38, area.width - 32, maxHeight * aspect)))
+    // Keep the self-view readable when it fits. Above the width floor it
+    // uses at most half the stage height.
+    const margin = 16
+    const preferredWidth = Math.max(190, Math.min(360, Math.round(main.width * 0.30)))
+    const maxHeight = Math.min(Math.max(main.height / 2, MIN_TILE_WIDTH / aspect), main.height - margin * 2)
+    const heightLimit = Math.max(0, maxHeight * aspect)
+    // Place the self-view beside a portrait feed when both sides have room
+    // for it. A short or narrow pane can still use any of the four corners.
+    const sideSpace = Math.min(main.x - area.x, area.x + area.width - main.x - main.width)
+    const beside = sideSpace >= Math.min(preferredWidth, heightLimit) + margin
+    const previewArea = beside ? { ...main, x: area.x, width: area.width } : main
+    const maxWidth = beside ? Math.min(360, Math.round(area.width * 0.30), sideSpace - margin) : Math.min(preferredWidth, main.width - margin * 2)
+    const width = Math.max(0, Math.floor(Math.min(maxWidth, heightLimit)))
     const height = Math.round(width / aspect)
-    people.set(input.self!, cornerRect(previewArea, input.selfCorner ?? 'bottom-right', width, height, 16))
+    people.set(input.self!, cornerRect(previewArea, input.selfCorner ?? 'bottom-right', width, height, margin))
     result.floating = input.self
     result.featured = other
     return result

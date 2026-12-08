@@ -1523,7 +1523,7 @@ video {
 .media:has(video.screenPreview.selfMirrorGuard) { position: relative; }
 video.screenPreview.selfMirrorGuard { visibility: hidden; }
 .media:has(video.screenPreview.selfMirrorGuard)::after {
-  content: 'You are sharing. The preview is paused here so it cannot show itself.';
+  content: 'Your share is active. The preview is paused only on this device.';
   position: absolute;
   inset: 0;
   z-index: 0;

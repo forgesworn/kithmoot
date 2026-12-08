@@ -40,7 +40,7 @@ export interface CallMore {
   /** Open the Effects panel, as the Effects… item does. */
   openEffects(): void
   /** Open the meeting panel, as Run as a meeting… does. */
-  openMeeting(): void
+  openMeeting(anchor?: HTMLElement): void
   closePanels(): void
 }
 
@@ -58,6 +58,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     { el: byId('callConnections')!, title: 'Connection details' },
   ]
   let openPanel: Panel | undefined
+  let panelAnchor = opener
 
   for (const panel of panels) {
     const { el, title } = panel
@@ -92,9 +93,10 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     })
   }
 
-  function showPanel(panel: Panel): void {
+  function showPanel(panel: Panel, anchor = opener): void {
     closePanels(false)
     openPanel = panel
+    panelAnchor = anchor
     panel.el.dataset.panel = 'open'
     panel.el.showPopover()
     // Every section open: the panel is the place to read them.
@@ -110,7 +112,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     if (openPanel.el.id === 'callConnections') hooks.connectionsChanged?.(false)
     delete openPanel.el.dataset.panel
     openPanel = undefined
-    if (restoreFocus && opener.isConnected) opener.focus({ preventScroll: true })
+    if (restoreFocus && panelAnchor.isConnected) panelAnchor.focus({ preventScroll: true })
   }
 
   // A panel left open while its call ends, or its controls are taken away,
@@ -214,7 +216,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   return {
     menu,
     openEffects: () => showPanel(panels[0]),
-    openMeeting: () => showPanel(panels[1]),
+    openMeeting: anchor => showPanel(panels[1], anchor),
     closePanels: () => closePanels(false),
   }
 }
