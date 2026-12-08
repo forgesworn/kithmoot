@@ -5368,12 +5368,13 @@ html[data-call-docked] #callToggle { display: none !important; }
   display: flex;
   align-items: center;
   gap: .5rem;
+  box-sizing: border-box;
   width: 100%;
   min-height: 2.6rem;
   padding: .52rem .75rem;
   border: 0;
   border-radius: .65rem;
-  background: var(--group-background, var(--raised));
+  background-color: var(--group-background, var(--bubble));
   color: var(--group-text, var(--text));
   text-align: left;
   font-weight: 650;
@@ -5386,6 +5387,7 @@ html[data-call-docked] #callToggle { display: none !important; }
 }
 .chatGroupBar > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chatGroupBar > span + span { flex-shrink: 0; font-size: .8em; opacity: .8; }
+button.chatGroupBar:hover { background-color: var(--group-background, var(--selected)); }
 .chatGroupsDialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
 .chatGroupsEntries { list-style: none; padding: 0; margin-block: .75rem; display: grid; gap: .4rem; }
 .chatGroupsEntries:empty { display: none; }
@@ -5397,3 +5399,16 @@ html[data-call-docked] #callToggle { display: none !important; }
 #chatGroupAppearance:not([hidden]) { display: grid; gap: .45rem; }
 .chatGroupSwatches, .chatGroupSwatches label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .chatGroupSwatches input { width: 2rem; height: 2rem; padding: .15rem; }
+#chatGroupImage { max-width: 100%; font: inherit; color: var(--muted); }
+#chatGroupImage::file-selector-button {
+  min-height: 2.5rem;
+  padding: .35rem .7rem;
+  margin-inline-end: .5rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+#chatGroupImage::file-selector-button:hover { background: var(--selected); }

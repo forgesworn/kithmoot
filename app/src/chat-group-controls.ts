@@ -22,9 +22,12 @@ async function headerImage(file: File): Promise<string> {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
     const context = canvas.getContext('2d')!
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    for (const quality of [.82, .65, .45, .25]) {
-      const data = canvas.toDataURL('image/webp', quality)
-      if (validChatGroupImage(data)) return data
+    for (const format of ['image/webp', 'image/jpeg']) {
+      for (const quality of [.82, .65, .45, .25]) {
+        const data = canvas.toDataURL(format, quality)
+        if (validChatGroupImage(data)) return data
+        if (!data.startsWith('data:' + format + ';')) break
+      }
     }
     throw new Error('Choose a smaller header image.')
   } finally { bitmap.close() }
@@ -68,6 +71,7 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
     file.value = ''
     node('chatGroupAppearance').hidden = !group
     node('chatGroupCancel').hidden = !group
+    node('chatGroupsDone').hidden = !!group
     save.disabled = false
     save.textContent = group ? 'Save group' : 'Add group'
     error.hidden = true
