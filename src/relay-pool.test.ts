@@ -717,6 +717,30 @@ describe('NostrRelayPool', () => {
     expect(pool.health()[0]).toMatchObject({ state: 'connected', lastError: undefined })
   })
 
+  it('recovers a failed connection once for a burst of pending writes', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    const gate = new RelayDialGate()
+    const failed = vi.spyOn(gate, 'failedDial')
+    pool = new NostrRelayPool([URL_A], undefined, { dialGate: gate, reconnectJitterMs: 0 })
+    pool.subscribe([{ kinds: [20461] }], () => {})
+    await vi.advanceTimersByTimeAsync(1)
+    expect(a.attempts).toBe(1)
+    a.silent = true
+
+    const first = pool.publish(evt())
+    await vi.advanceTimersByTimeAsync(100)
+    const pending = Promise.all([first, ...Array.from({ length: 7 }, () => pool.publish(evt()))])
+    await vi.advanceTimersByTimeAsync(4_320)
+    const failuresOnLostConnection = failed.mock.calls.length
+
+    a.silent = false
+    await vi.advanceTimersByTimeAsync(10_000)
+    await pending
+    expect(failuresOnLostConnection).toBe(1)
+    expect(a.attempts).toBe(2)
+  })
+
   it('retries an unacknowledged write without closing a relay answering other writes', async () => {
     vi.useFakeTimers()
     pool.close()
