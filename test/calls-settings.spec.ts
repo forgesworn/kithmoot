@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { newDeviceContext, openCallSettings, openSettings } from './browser.js'
+import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings } from './browser.js'
 import { testRelays } from './relays.js'
 
 /**
@@ -58,6 +58,36 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   } finally { await close() }
 })
 
+test('Mic setup is visible before joining and beside mute on a narrow screen', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, { 'kithmoot.call.micOnJoin': 'off' }, { width: 390, height: 844 })
+  try {
+    await createRoom(page, baseURL!)
+    const roomSetup = page.locator('#roomMicSetup')
+    const panel = page.getByRole('dialog', { name: 'Microphone & background noise' })
+    await expect(roomSetup).toBeInViewport()
+    await roomSetup.click()
+    await expect(panel.getByText('Your settings apply in every room on this device.', { exact: false })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
+    await panel.getByRole('checkbox', { name: 'Noise gate' }).check()
+    await panel.getByRole('slider', { name: 'Threshold' }).fill('-42')
+    await panel.getByRole('button', { name: 'Done' }).click()
+    await expect(roomSetup).toBeFocused()
+    await expect(page.locator('#deviceControls')).toBeHidden()
+
+    await openCall(page)
+    await expect(roomSetup).toBeHidden()
+    const mic = page.locator('#toggleMic')
+    const callSetup = page.locator('#callMicSetup')
+    await expect(callSetup).toBeInViewport()
+    await callSetup.click()
+    await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
+    await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
+    await panel.getByRole('button', { name: 'Done' }).click()
+    await expect(callSetup).toBeFocused()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+  } finally { await close() }
+})
+
 test('a private soundcheck meters the noise gate and releases the microphone when closed', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
   try {
@@ -86,7 +116,7 @@ test('a private soundcheck meters the noise gate and releases the microphone whe
     await openSettings(page, 'Calls')
     const row = page.getByRole('button', { name: /My microphone/ })
     await row.click()
-    const dialog = page.getByRole('dialog', { name: 'My microphone' })
+    const dialog = page.getByRole('dialog', { name: 'Microphone & background noise' })
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('Microphone input').selectOption({ label: 'Studio microphone' })
     const gate = dialog.getByLabel('Noise gate', { exact: true })

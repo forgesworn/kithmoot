@@ -80,9 +80,14 @@ export function installMicrophoneSettings(hooks: Hooks) {
   function refresh(): void {
     if (!dialog.open) return
     if (hooks.call() !== call) { stopTest(); dialog.close(); return }
-    const pipeline = call ? hooks.microphone() : localPipeline
-    const live = pipeline && !pipeline.state.blocked && (call ? hooks.live() : !!localTest)
-    const input = live && pipeline.state.status === 'ready' ? pipeline : undefined
+    const live = !!call && hooks.live()
+    const callMic = call ? hooks.microphone() : undefined
+    const callInput = callMic?.state.status === 'ready' && callMic.track?.readyState === 'live' ? callMic : undefined
+    if (localTest && (callInput || live)) {
+      stopTest()
+      clearClip()
+    }
+    const input = callInput ?? (localPipeline?.state.status === 'ready' ? localPipeline : undefined)
     if (input !== watched) {
       if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
       watched?.watchInput()
@@ -100,13 +105,15 @@ export function installMicrophoneSettings(hooks: Hooks) {
       inputValue.textContent = '—'
       paintStatus(enabled.checked ? 'waiting' : 'off')
     }
-    message.textContent = watched ? '' : call
-      ? live ? 'Live meter unavailable on this device.' : 'Turn on your microphone to hear a soundcheck.'
-      : testError || (localTest ? 'Starting microphone…' : '')
+    message.textContent = watched
+      ? watched === localPipeline ? 'Private microphone test. Only you can hear the soundcheck.'
+        : live ? '' : 'Your call microphone is muted. You can still check the input level here.'
+      : testError || (localTest ? 'Starting microphone…' : live ? 'Live meter unavailable on this device.' : '')
+    test.hidden = !!call && !localTest && (!!callInput || live)
     test.textContent = localTest ? 'Stop test' : 'Test microphone'
-    soundcheck.disabled = !watched || !!recording || !!calibration
+    soundcheck.disabled = !watched || (watched === callInput && !live) || !!recording || !!calibration
     calibrate.disabled = !watched || !!recording
-    const instruction = call ? 'Turn on your microphone to calibrate.' : 'Test your microphone to calibrate.'
+    const instruction = test.hidden ? '' : 'Test your microphone to calibrate.'
     const status = calibration ? 'Stay quiet for 3 seconds while we measure background noise.'
       : calibrationResult || (watched ? '' : instruction)
     if (calibrationStatus.textContent !== status) calibrationStatus.textContent = status
@@ -135,6 +142,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
 
   function stopTest(): void {
     if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
+    if (localTest) cancelRecording()
     localTest?.abort()
     localTest = undefined
     if (watched === localPipeline) {
@@ -143,11 +151,10 @@ export function installMicrophoneSettings(hooks: Hooks) {
     }
     localPipeline?.stop()
     localPipeline = undefined
-    if (!call) cancelRecording()
   }
 
   async function startTest(): Promise<void> {
-    if (!dialog.open || call || localTest || document.hidden) return
+    if (!dialog.open || test.hidden || hooks.call() !== call || localTest || document.hidden) return
     const active = localTest = new AbortController()
     let pipeline: MicPipeline | undefined
     testError = ''
@@ -206,7 +213,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   function finishCalibration(): void {
     refresh()
     if (!calibration) return
-    if (!dialog.open || document.hidden || hooks.call() !== call || (call && !hooks.live())) {
+    if (!dialog.open || document.hidden || hooks.call() !== call || !watched) {
       endCalibration('Calibration stopped. Your threshold was kept.')
       refresh()
       return
@@ -280,12 +287,10 @@ export function installMicrophoneSettings(hooks: Hooks) {
   navigator.mediaDevices?.addEventListener('devicechange', () => { if (!setup.hidden && dialog.open) void listInputs() })
   function suspendTest(): void {
     if (!dialog.open) return
-    if (call) {
-      if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
-    } else {
+    if (localTest || !call) {
       stopTest()
       clearClip()
-    }
+    } else if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
     refresh()
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) suspendTest() })

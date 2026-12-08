@@ -548,7 +548,7 @@ test('More call controls can be scrolled and used in phone landscape', async ({ 
     const opener = page.getByRole('button', { name: 'More call controls' })
     const menu = page.getByRole('menu', { name: 'More call controls' })
     const microphone = menu.getByRole('menuitem', { name: 'My microphone…' })
-    const settings = page.getByRole('dialog', { name: 'My microphone' })
+    const settings = page.getByRole('dialog', { name: 'Microphone & background noise' })
 
     await opener.tap()
     await microphone.tap({ timeout: 5_000 })

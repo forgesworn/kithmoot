@@ -147,7 +147,7 @@ test('the call tile keeps keyboard focus and restores it after microphone settin
     const bobTile = ada.locator('#room .participant[data-name="Bob"]')
     const bobMuteBadge = bobTile.getByTitle('This person has muted their own microphone')
     const microphoneSettings = ada.getByRole('button', { name: 'My microphone settings', exact: true })
-    const microphoneDialog = ada.getByRole('dialog', { name: 'My microphone', exact: true })
+    const microphoneDialog = ada.getByRole('dialog', { name: 'Microphone & background noise', exact: true })
     const bobMicrophone = bob.locator('#toggleMic')
     await expect(bobTile).toBeVisible()
     await microphoneSettings.focus()

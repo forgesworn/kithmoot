@@ -192,7 +192,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         }
         if (shown(floating)) menuItem(menu, 'Show drawings in a floating window', () => floating.click(), { checked: isOn(floating), toggle: true, action: 'floating' })
         for (const button of extras) menuItem(menu, button.textContent?.trim() ?? '', () => button.click(), { action: `share-${button.id}` })
-        if (shown(byId('openMicrophoneSettings'))) menuItem(menu, 'My microphone…', click('openMicrophoneSettings'), { action: 'my-mic' })
+        if (shown(byId('callMicSetup'))) menuItem(menu, 'My microphone…', click('callMicSetup'), { action: 'my-mic' })
         if (!byId('mediaRecoveryNote')?.hidden) menuItem(menu, 'Resume call media', click('resumeCallMedia'), { action: 'resume' })
       },
       menu => {
