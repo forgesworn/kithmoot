@@ -1864,7 +1864,7 @@ test('a knock on a node room while its owner is in another room names its room, 
 
 // 13 November: a node room made from inside another kept the old room's
 // conversation under the new room's title, then turned back into the old room.
-test('a node room started from inside another node room is the room on screen: its guest, its chat and its rename', async ({ baseURL, browserName }) => {
+test('a moderated node room started from inside another node room resumes after interrupted enrolment', async ({ baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
   test.setTimeout(300_000)
@@ -1882,14 +1882,26 @@ test('a node room started from inside another node room is the room on screen: i
     await owner.locator('#roomName').fill('Second on the node')
     await expect(owner.locator('#roomOnNode')).toBeChecked()
     await owner.getByRole('radio', { name: 'Moderated call' }).check()
+    const enrol = 'https://node.example/node/v1/enrol'
+    await owner.route(enrol, route => route.request().method() === 'POST' ? route.fulfill({
+      status: 403, json: { code: 'refused' }, headers: { 'access-control-allow-origin': new URL(baseURL!).origin },
+    }) : route.fallback())
     await owner.locator('#create').click()
+    await expect(owner.locator('#createError')).toBeVisible()
+    const pending = parseNodeRoomLink(owner.url(), Math.floor(Date.now() / 1000))
+    expect(pending?.room).toBeTruthy()
+    await owner.unroute(enrol)
+    await owner.reload()
+    await owner.getByRole('button', { name: 'Continue as Owner', exact: true }).click()
     await expect(owner.locator('#roomTitle')).toHaveText('Second on the node', { timeout: 60_000 })
+    await expect(owner.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
     await expect(owner.locator('#chatInput')).toBeEditable({ timeout: 60_000 })
     await expect(owner.locator('#meetingModeToggle')).toHaveAttribute('aria-pressed', 'true')
     await expect(owner.locator('#chatLog')).not.toContainText('said in the first node room')
     const second = await owner.locator('#shareUrl').inputValue()
     expect(second).not.toBe(first)
-    expect(parseNodeRoomLink(second, Math.floor(Date.now() / 1000))?.room).not.toBe(parseNodeRoomLink(first, Math.floor(Date.now() / 1000))?.room)
+    expect(parseNodeRoomLink(second, Math.floor(Date.now() / 1000))?.room).toBe(pending?.room)
+    expect(pending?.room).not.toBe(parseNodeRoomLink(first, Math.floor(Date.now() / 1000))?.room)
 
     const guest = await nodeGuest(browser, baseURL!, fixture, contexts, log)
     await openRoomUrl(guest, second)

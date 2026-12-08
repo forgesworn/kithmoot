@@ -10,7 +10,7 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
+import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, clearNodeRoomModeration, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
 import { NODE_BELL_CHANNEL, NODE_BELL_POLICY_PREFIX, NodeBellTabs, NodeBellWatch, pickNodeBellRooms, rememberNodeBellPolicy, secondNodeBellUntil } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
@@ -6887,6 +6887,7 @@ async function startNewRoom(moderated: boolean): Promise<void> {
       try {
         if (held) await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: () => nostrSession === account })
         else held = await createBrowserNodeRoom(deviceStore, pair, owner, { endsAt, name: sanitiseDisplayName(($('roomName') as HTMLInputElement).value), allowed: () => nostrSession === account,
+          pendingModerationAt: moderated ? Date.now() : undefined,
           prepared: pending => { adoptNodeRoom(pending); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom() } })
         break
       } catch (error) {
@@ -6898,7 +6899,6 @@ async function startNewRoom(moderated: boolean): Promise<void> {
         $('createError').hidden = true
       }
     }
-    if (moderated) deviceStore.set(initialModerationKey(held.node.room), String(Date.now()))
     adoptNodeRoom(held); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom(); return
   }
   nodeRoom = undefined
@@ -18151,7 +18151,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // A room started with moderation must confirm its signed speaker policy
     // before the creator gets the room controls. Keep the choice across retries.
     const moderationKey = initialModerationKey(s.roomId)
-    const initialVersion = Number(deviceStore.get(moderationKey))
+    const initialVersion = roomNode?.pendingModerationAt ?? Number(deviceStore.get(moderationKey))
     if (isRoomAuthority() && Number.isSafeInteger(initialVersion) && initialVersion > 0) {
       try {
         // Retrying an ambiguous acknowledgement must not undo a later stage change.
@@ -18159,6 +18159,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           await publishMeeting({ on: true, speakers: [s.participant], version: initialVersion })
         }
         if (session !== s || s.closed || generation !== roomGeneration) return
+        if (roomNode) clearNodeRoomModeration(deviceStore, roomNode)
         deviceStore.remove(moderationKey)
       } catch (error) {
         if (session !== s || s.closed || generation !== roomGeneration) return
