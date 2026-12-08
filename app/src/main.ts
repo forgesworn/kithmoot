@@ -16880,20 +16880,33 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
  *  repainted once rather than per tile. */
 let changedTiles = false
 
-/** A legacy peer can stop sending while the local side keeps sharing.
- * Apply the usual binding decision to that preview before the recovery poll. */
-function reconcileNegotiatedScreen(device: string, pc: RTCPeerConnection): void {
+/** Apply the current receiver binding when video negotiation settles. A
+ * legacy peer can stop a share while the local side is still sending, or
+ * resume a camera on a different receiver before the recovery poll runs. */
+function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
+  const transceivers = pc.getTransceivers()
+  const stoppedReceiving = (entry: RemoteVideo | undefined) => !!entry && transceivers.some(({ receiver, currentDirection }) =>
+    receiver.track === entry.track && currentDirection !== null && !isReceiving(currentDirection),
+  )
   const screen = remoteVideos.get(tileKey(device, 'screen'))
-  if (!screen || !pc.getTransceivers().some(({ receiver, currentDirection }) =>
-    receiver.track === screen.track && currentDirection !== null && !isReceiving(currentDirection),
-  )) return
+  const cameraKey = tileKey(device, 'camera')
+  const replaceCamera = stoppedReceiving(remoteVideos.get(cameraKey))
+  const reconcileScreen = stoppedReceiving(screen)
+  if (!replaceCamera && !reconcileScreen) return
   const binding = bindRoles({
     kind: 'video',
     adverts: advertsFor(device),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, 'video'),
   })
-  dropUnboundTiles(device, 'video', binding, 'screen')
+  if (reconcileScreen) dropUnboundTiles(device, 'video', binding, 'screen')
+  if (replaceCamera) {
+    const camera = binding.get('camera')
+    const replacement = transceivers.find(({ receiver, currentDirection }) =>
+      receiver.track === camera && isReceiving(currentDirection),
+    )
+    if (replacement) attachRemoteTrack(device, replacement.receiver.track, cameraKey)
+  }
   if (changedTiles) {
     changedTiles = false
     repaint()
@@ -17426,7 +17439,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected' ||
             openConnections.get(key) !== pc || !created || mediaSession() !== created) return
         const device = connectionDevice(key)
-        if (device) reconcileNegotiatedScreen(device, pc)
+        if (device) reconcileNegotiatedVideo(device, pc)
       })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
