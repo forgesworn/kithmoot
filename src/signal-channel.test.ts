@@ -2,11 +2,13 @@ import { describe, it, expect } from 'vitest'
 import {
   SignalChannel,
   ACK_DELAY_MS,
+  ICE_BATCH_DELAY_MS,
   MAX_BUFFERED_SIGNALS,
   SIGNAL_RETRY_JITTER,
   type ChannelClock,
   type ChannelSignal,
 } from './signal-channel.js'
+import { MAX_BATCHED_CANDIDATES } from './signal.js'
 
 /**
  * A clock whose timers only run when a test says so, so a 44 second half-open
@@ -242,6 +244,38 @@ describe('SignalChannel sender', () => {
     expect(wire.sent).toHaveLength(2)
   })
 
+  it('batches a burst on first send and splits at the wire limit', () => {
+    const { channel, wire, clock } = harness()
+    const candidates = Array.from({ length: MAX_BATCHED_CANDIDATES + 2 }, (_, i) => `c${i}`)
+
+    channel.send({ type: 'offer', sdp: 'o1' })
+    for (const candidate of candidates) channel.queueCandidate(candidate)
+    expect(wire.ofType('ice')).toEqual([])
+    clock.advance(ICE_BATCH_DELAY_MS)
+
+    expect(wire.ofType('ice')).toMatchObject([
+      { first: 2, seq: MAX_BATCHED_CANDIDATES + 1, candidates: candidates.slice(0, MAX_BATCHED_CANDIDATES) },
+      { first: MAX_BATCHED_CANDIDATES + 2, seq: MAX_BATCHED_CANDIDATES + 3, candidates: candidates.slice(MAX_BATCHED_CANDIDATES) },
+    ])
+  })
+
+  it('keeps candidate ranges contiguous across descriptions on send and retry', () => {
+    const { channel, wire, clock } = harness()
+
+    channel.queueCandidate('before')
+    channel.send({ type: 'offer', sdp: 'o1' })
+    channel.queueCandidate('after')
+    channel.reconnected()
+    expect(wire.sent.slice(-3)).toMatchObject([
+      { type: 'ice', first: 1, seq: 1, candidates: ['before'] },
+      { type: 'offer', seq: 2 },
+      { type: 'ice', first: 3, seq: 3, candidates: ['after'] },
+    ])
+    wire.clear()
+    clock.advance(ICE_BATCH_DELAY_MS)
+    expect(wire.sent).toEqual([])
+  })
+
   it('narrows the batch to what is still unacked', () => {
     const { channel, wire, clock } = harness()
 
@@ -403,6 +437,15 @@ describe('SignalChannel receiver', () => {
 
     channel.receive(from({ type: 'ice', first: 1, seq: 2, candidates: ['c1', 'c2'] }))
     expect(delivered.map((b) => b.seq)).toEqual([2, 4])
+  })
+
+  it('delivers only new candidates from an overlapping retry batch', () => {
+    const { channel, delivered } = harness()
+
+    channel.receive(from({ type: 'ice', first: 1, seq: 2, candidates: ['c1', 'c2'] }))
+    channel.receive(from({ type: 'ice', first: 1, seq: 3, candidates: ['c1', 'c2', 'c3'] }))
+
+    expect(delivered.map(body => body.candidates)).toEqual([['c1', 'c2'], ['c3']])
   })
 
   it('drops the oldest buffered signal rather than growing without bound', () => {

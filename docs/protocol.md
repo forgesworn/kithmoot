@@ -979,6 +979,12 @@ that has already crossed. A profile-1-shaped signal (no `gen`) from a device
 believed profile 2 downgrades that pair back to profile 1: this is what a far
 end reloading into an old build looks like.
 
+Web and desktop leave a pair idle until either device has media to send.
+Either device can open the first generation when publishing. Some Android
+builds wait on the polite side even after publishing. For those peers, the
+impolite browser can open the first generation after a short wait for an
+offer, while the other device still advertises unmuted media.
+
 All of the following are additional optional `SignalBody` fields, ignored by
 an old reader's `JSON.parse` exactly as any other unknown field always was:
 
@@ -1016,6 +1022,11 @@ validated at this layer: whether a field belongs on the `type` it arrived
 with, and any cross-signal bookkeeping such as `gen` ordering or `(conn,
 seq)` receiver dedup - those depend on protocol state the codec does not
 hold and are `Peer`/`Mesh` concerns.
+
+The web and desktop signalling channel batches a short burst of trickled
+candidates on first send and on retry. An ICE batch covers only contiguous
+candidate sequence numbers. Offers and answers retain their own sequence
+numbers between batches.
 
 A retransmission of an unacknowledged offer, answer or batched `ice` is
 re-wrapped with a fresh `created_at` each time it goes out, exactly as any

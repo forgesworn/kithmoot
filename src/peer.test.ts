@@ -27,7 +27,7 @@ describe.each([Peer, SlotPeer])('%s ICE recovery grace', (PeerType) => {
       onTrack: () => {},
     })
     try {
-      await peer.start([])
+      await peer.start([fakeAudioTrack()])
       const pc = factory.instances[0]!
       pc.setConnectionState('connected')
       pc.setConnectionState('disconnected')

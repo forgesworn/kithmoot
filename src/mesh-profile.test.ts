@@ -17,6 +17,7 @@ import { Mesh } from './mesh.js'
 import type { MeshSession } from './mesh.js'
 import { unwrapSignalEvent, wrapSignal } from './signal.js'
 import type { SignalBody } from './signal.js'
+import { REMOTE_PUBLICATION_OFFER_DELAY_MS } from './slot-peer.js'
 import { createFakeFactory, fakeTrack, trackState, FakeRTCPeerConnection } from '../test/fake-rtc.js'
 import { SimRelay, SimTransport } from '../test/sim-relay.js'
 import type { ParticipantView } from './session.js'
@@ -60,7 +61,7 @@ interface Harness {
   remote: { sk: Uint8Array; pub: string }
   /** Put a roster on the wire for the remote device, with or without a
    *  profile claim, and with whichever slots it claims are live. */
-  roster: (callProfile?: number, advertised?: TrackRole[]) => void
+  roster: (callProfile?: number, advertised?: TrackRole[], muted?: true) => void
   /** Deliver one signal from the remote device to this mesh. */
   fromRemote: (body: Omit<SignalBody, 'roomId'>) => void
   /** Everything this mesh has addressed to the remote device, unwrapped as
@@ -80,13 +81,15 @@ function harness(
     pairHealth?: Record<string, unknown>
     onSlotRecovery?: (device: string, role: TrackRole) => void
     onDiagnostic?: (event: unknown) => void
+    impolite?: boolean
   } = {},
 ): Harness {
   const session = new FakeSession()
   const factory = createFakeFactory()
   const relay = new SimRelay()
-  const local = device()
-  const remote = device()
+  let local = device()
+  let remote = device()
+  if (options.impolite && local.pub < remote.pub) [local, remote] = [remote, local]
   const remoteParticipant = device().pub
   const mesh = new Mesh({
     session,
@@ -117,11 +120,11 @@ function harness(
     relay,
     local,
     remote,
-    roster: (callProfile?: number, advertised: TrackRole[] = []) => {
+    roster: (callProfile?: number, advertised: TrackRole[] = [], muted?: true) => {
       const view: ParticipantView = {
         participant: remoteParticipant,
         devices: [remote.pub],
-        tracks: advertised.map((role) => ({ device: remote.pub, role, trackId: `${role}-remote` })),
+        tracks: advertised.map((role) => ({ device: remote.pub, role, trackId: `${role}-remote`, muted })),
       }
       if (callProfile !== undefined) view.callProfiles = { [remote.pub]: callProfile }
       session.setViews([view])
@@ -255,6 +258,64 @@ describe('fresh node allocations', () => {
 })
 
 describe('the capability gate (§2.3)', () => {
+  it('keeps a muted pair idle through roster updates and a credential rebuild', async () => {
+    const h = harness({ callProfile: 2, initialTier: 'turn' })
+    try {
+      h.roster(2)
+      await settle()
+      h.roster(2)
+      h.mesh.rebuildConnections()
+      await settle()
+
+      expect(h.factory.instances).toHaveLength(0)
+      expect(h.toRemote()).toEqual([])
+
+      const mic = fakeTrack('audio', 'mic-1')
+      h.mesh.publish([mic])
+      await settle()
+
+      const [connection] = h.factory.instances
+      expect(h.factory.instances).toHaveLength(1)
+      expect(connection?.getTransceivers().some(slot => slot.sender.track === mic)).toBe(true)
+      expect(h.toRemote().map(body => body.type)).toEqual(['offer'])
+
+      h.mesh.publish([])
+      await settle()
+      expect(h.factory.instances).toEqual([connection])
+      expect(connection?.getTransceivers().every(slot => slot.sender.track === null)).toBe(true)
+      expect(h.toRemote().map(body => body.type)).toEqual(['offer'])
+    } finally {
+      h.mesh.close()
+    }
+  })
+
+  it('opens for a waiting Android publisher when its unmuted advert stays live', async () => {
+    vi.useFakeTimers()
+    const h = harness({ callProfile: 2, impolite: true })
+    try {
+      h.roster(2, ['mic'], true)
+      await vi.advanceTimersByTimeAsync(REMOTE_PUBLICATION_OFFER_DELAY_MS)
+      expect(h.factory.instances).toHaveLength(0)
+
+      h.roster(2, ['mic'])
+      await vi.advanceTimersByTimeAsync(REMOTE_PUBLICATION_OFFER_DELAY_MS - 1)
+      expect(h.factory.instances).toHaveLength(0)
+      h.roster(2, ['mic'], true)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(h.toRemote()).toEqual([])
+
+      h.roster(2, ['mic'])
+      await vi.advanceTimersByTimeAsync(REMOTE_PUBLICATION_OFFER_DELAY_MS)
+      expect(h.factory.instances).toHaveLength(1)
+      const [offer] = h.toRemote()
+      expect(offer).toMatchObject({ type: 'offer', gen: 1, slots: { 0: 'mic' } })
+      expect(h.factory.instances[0]?.getTransceivers().every(slot => slot.sender.track === null)).toBe(true)
+    } finally {
+      h.mesh.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('reads the far end\'s profile off the roster, and needs both sides to say 2', async () => {
     for (const [mine, theirs, want] of [
       [1, 2, false],

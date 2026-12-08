@@ -1032,12 +1032,14 @@ export class Mesh {
     if (!direct) return
 
     for (const endpoint of endpoints) {
-      if (this.#peers.has(endpoint)) {
+      const existing = this.#peers.get(endpoint)
+      if (existing) {
         // Already open, and perhaps only now with something to carry: a
         // camera turned on at one end or the other. The rung gets its
         // budget from that moment, not from when the idle connection was
         // made.
         this.#armRouteTimerIfNeeded(endpoint)
+        if (existing instanceof SlotPeer) existing.observeRemotePublication()
         continue
       }
       const peer = this.#createEndpointPeer(endpoint)
@@ -1052,6 +1054,7 @@ export class Mesh {
       // the peer, and the answer has to carry our own tracks. Both are
       // queued on the peer, so this ordering is what puts them in it.
       this.#drainSignals(endpoint, peer)
+      if (peer instanceof SlotPeer) peer.observeRemotePublication()
     }
   }
 
@@ -2072,6 +2075,9 @@ export class Mesh {
       // ended, only the application can answer: it owns the camera, the
       // microphone and the permission prompt.
       onSlotRecovery: (role) => this.#recoverSlot(endpoint, role),
+      remotePublishing: () => this.#views.some(view => view.tracks.some(advert =>
+        advert.device === endpoint && !advert.muted,
+      )),
     })
     controller.attach(peer)
     return peer

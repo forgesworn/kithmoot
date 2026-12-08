@@ -16,13 +16,10 @@
  * answers lost in a row, a generation superseded mid-flight) be tested in
  * milliseconds against a fake clock rather than inferred from a browser run.
  *
- * Scope note: the wire encoding, its validation and the `SignalBody` union
- * belong to `src/signal.ts` (step S3, landing separately). The shapes here
- * are the subset this module reads and writes, declared locally so the two
- * steps do not have to land together; S3 owns the wire and this module will
- * be re-typed against it once it does. Wiring into `Peer` and `Mesh` is S4
- * and S5 - nothing here reaches for either.
+ * Wire encoding and validation live in `src/signal.ts`.
  */
+
+import { MAX_BATCHED_CANDIDATES } from './signal.js'
 
 /** Signal types this channel understands. `health` rides `sendUnreliable`. */
 export type ChannelSignalType = 'offer' | 'answer' | 'ice' | 'ack' | 'sync' | 'health'
@@ -78,10 +75,9 @@ export const SIGNAL_RETRY_MS = 1_000
  * allows 120 signals per sending device per 20 second window. A wedged
  * connection in steady state costs one retransmission per 8 seconds - 2.5 per
  * window - and coalescing is what keeps it at one: an offer or answer
- * re-sends as a single current local description, and every unacked
- * candidate leaves as one batched `ice` no matter how many were gathered
- * (amendment A2; retransmitting candidates individually would have burned the
- * budget on its own). The acknowledging direction adds at most one delayed,
+ * re-sends as a single current local description, and contiguous unacked
+ * candidates leave in bounded batches (amendment A2). The acknowledging
+ * direction adds at most one delayed,
  * coalesced `ack` per 200ms burst, and normally none at all because acks
  * piggyback on whatever this side was already sending. So roughly 40
  * simultaneously stuck connections before a device could trip its own budget,
@@ -103,6 +99,13 @@ export const SIGNAL_RETRY_JITTER = 0.2
  * never expires waiting for it.
  */
 export const ACK_DELAY_MS = 200
+
+/** Gather the initial burst while keeping trickle ICE responsive. */
+export const ICE_BATCH_DELAY_MS = 40
+
+/** Leave room for the signal event and encryption padding around the candidates. */
+const MAX_ICE_BATCH_BYTES = 24_576
+const utf8 = new TextEncoder()
 
 /**
  * How many out-of-order signals are held before the oldest is dropped.
@@ -236,6 +239,8 @@ export class SignalChannel {
   #attempt = 0
   #retryTimer: unknown
   #outstandingOffer: number | undefined
+  #candidateTimer: unknown
+  #firstPendingCandidate: number | undefined
 
   // Receiver.
   #expected = 1
@@ -292,13 +297,21 @@ export class SignalChannel {
    */
   send(body: ChannelSignal): number {
     if (this.#closed) return 0
-    const seq = ++this.#outSeq
-    const queued: ChannelSignal = { ...body, seq }
-    if (body.type === 'offer') this.#outstandingOffer = seq
-    this.#queue.push({ seq, body: queued })
-    this.#publish(queued)
+    this.#flushCandidates()
+    const queued = this.#enqueue(body)
+    if (body.type === 'offer') this.#outstandingOffer = queued.seq
+    this.#publish(queued.body)
     this.#armRetry()
-    return seq
+    return queued.seq
+  }
+
+  /** Assign each candidate a seq, then publish a burst in one wire signal. */
+  queueCandidate(candidate: string): void {
+    if (this.#closed) return
+    const entry = this.#enqueue({ type: 'ice', candidate })
+    if (this.#firstPendingCandidate !== undefined) return
+    this.#firstPendingCandidate = entry.seq
+    this.#candidateTimer = this.#clock.setTimer(ICE_BATCH_DELAY_MS, () => this.#flushCandidates())
   }
 
   /**
@@ -496,6 +509,7 @@ export class SignalChannel {
     this.#queue = []
     this.#buffer.clear()
     this.#outstandingOffer = undefined
+    this.#clearCandidateTimer()
     this.#clock.clearTimer(this.#retryTimer)
     this.#retryTimer = undefined
     this.#clock.clearTimer(this.#ackTimer)
@@ -510,7 +524,12 @@ export class SignalChannel {
    *  says so. `#expected` advances either way: a signal this side chose not
    *  to act on has still arrived, and the stream must not stall on it. */
   #release(body: ChannelSignal): void {
-    this.#expected = (body.seq as number) + 1
+    const seq = body.seq as number
+    const first = rangeStart(body, seq)
+    if (body.type === 'ice' && first < this.#expected && body.candidates?.length === seq - first + 1) {
+      body = { ...body, first: this.#expected, candidates: body.candidates.slice(this.#expected - first) }
+    }
+    this.#expected = seq + 1
     if (body.type === 'answer' && !this.#answersOutstandingOffer(body)) return
     if (body.type === 'answer' && typeof body.re === 'number') {
       // The answer is proof its offer arrived, whatever the ack said.
@@ -611,38 +630,60 @@ export class SignalChannel {
     return Math.max(1, Math.round(step * spread))
   }
 
-  /**
-   * Republish the unacked queue, coalesced (amendment A2).
-   *
-   * An offer or answer goes out as the connection's current local
-   * description under its original seq, because that description already
-   * contains every candidate gathered so far - re-sending the candidates
-   * beside it would be redundant as well as expensive. Everything still
-   * unacked that was a candidate leaves as one `ice` covering `first`..`seq`,
-   * so a burst of thirty trickled candidates costs one signal, not thirty.
-   */
-  #flush(): void {
-    const candidates: string[] = []
-    let firstIce: number | undefined
-    let lastIce: number | undefined
+  #enqueue(body: ChannelSignal): Unacked {
+    const seq = ++this.#outSeq
+    const entry = { seq, body: { ...body, seq } }
+    this.#queue.push(entry)
+    return entry
+  }
 
-    for (const entry of this.#queue) {
-      if (entry.body.type === 'ice') {
-        if (firstIce === undefined) firstIce = entry.seq
-        lastIce = entry.seq
-        if (Array.isArray(entry.body.candidates)) candidates.push(...entry.body.candidates)
-        else if (typeof entry.body.candidate === 'string') candidates.push(entry.body.candidate)
-        continue
-      }
-      this.#publish(this.#current(entry.body))
+  #clearCandidateTimer(): void {
+    this.#clock.clearTimer(this.#candidateTimer)
+    this.#candidateTimer = undefined
+    this.#firstPendingCandidate = undefined
+  }
+
+  #flushCandidates(): void {
+    const first = this.#firstPendingCandidate
+    if (first === undefined) return
+    this.#clearCandidateTimer()
+    this.#publishQueue(this.#queue.filter(entry => entry.seq >= first))
+    this.#armRetry()
+  }
+
+  /** Re-send original sequence numbers and refresh the local description. */
+  #flush(): void {
+    this.#clearCandidateTimer()
+    this.#publishQueue(this.#queue)
+  }
+
+  #publishQueue(entries: readonly Unacked[]): void {
+    let candidates: string[] = []
+    let first = 0
+    let bytes = 0
+
+    const publishBatch = () => {
+      if (candidates.length === 0) return
+      this.#publish({ type: 'ice', candidates, first, seq: first + candidates.length - 1 })
+      candidates = []
+      bytes = 0
     }
 
-    if (firstIce === undefined || lastIce === undefined) return
-    const batch: ChannelSignal = { type: 'ice', candidates, first: firstIce, seq: lastIce }
-    // The single-candidate field is dropped on purpose: a batch that also
-    // carried `candidate` would have one of its candidates applied twice by a
-    // reader that understood both.
-    this.#publish(batch)
+    for (const { seq, body } of entries) {
+      if (body.type !== 'ice' || body.candidate === undefined) {
+        publishBatch()
+        this.#publish(this.#current(body))
+        continue
+      }
+      // The candidate lives inside the JSON body, which is itself a JSON string in the event.
+      const candidateBytes = utf8.encode(JSON.stringify(JSON.stringify(body.candidate))).length
+      if (seq !== first + candidates.length || candidates.length >= MAX_BATCHED_CANDIDATES
+        || bytes + candidateBytes > MAX_ICE_BATCH_BYTES) publishBatch()
+      if (candidates.length === 0) first = seq
+      candidates.push(body.candidate)
+      bytes += candidateBytes
+    }
+    publishBatch()
   }
 
   /** An offer or answer re-sent as what the connection holds now. */
