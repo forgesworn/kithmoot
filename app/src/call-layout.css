@@ -115,16 +115,16 @@
   overflow: visible;
   min-width: 0;
   max-width: none;
-  box-shadow: none;
+  box-shadow: var(--tile-shadow, none);
   /* Update the whole layout together. A share is positioned relative to
      its owner's destination, and camera tiles may trade places. Easing the
      boxes independently moves the live pictures through each other. */
   transition: box-shadow 120ms ease-out;
 }
-#room[data-layout] > .participant.linked { box-shadow: 0 0 0 1px var(--accent) inset; }
-#room[data-layout] > .participant.speaking { box-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring); z-index: 1; }
+#room[data-layout] > .participant.linked { --tile-shadow: 0 0 0 1px var(--accent) inset; }
+#room[data-layout] > .participant.speaking { --tile-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring); z-index: 1; }
 #room[data-layout] > .participant.linked.speaking {
-  box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 var(--speak-ring-width) var(--speak-ring);
+  --tile-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 var(--speak-ring-width) var(--speak-ring);
 }
 @media (prefers-reduced-motion: reduce) {
   #room[data-layout] > .participant { transition: none; }
@@ -212,6 +212,19 @@
   border: 0;
 }
 #room[data-layout] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
+/* A fitted portrait picture is the visible card. Its grid slot still
+   reserves the same space for paging, rotation and the other cameras. */
+#room[data-layout] > .participant[data-portrait-frame] {
+  --portrait-inset: var(--pic-x);
+  --portrait-width: var(--pic-w);
+  background-color: transparent;
+  box-shadow: none;
+}
+#room[data-layout] > .participant[data-portrait-frame]::before { content: none; }
+#room[data-layout] > .participant[data-portrait-frame] > .media > video[data-picture] {
+  background-color: #16181d;
+  box-shadow: var(--tile-shadow, none);
+}
 /* A shared screen, wherever its place is: the numbers are written on by
    call-stage.ts, measured from its owner's tile. */
 #room[data-layout] > .participant > .media > video.screenPreview {
@@ -230,10 +243,10 @@
 /* The name, on the picture. */
 #room[data-layout] > .participant > h3 {
   position: absolute;
-  left: 8px;
+  left: calc(var(--portrait-inset, 0px) + var(--label-inset, 8px));
   bottom: 8px;
   z-index: 2;
-  max-width: calc(100% - 16px);
+  max-width: calc(var(--portrait-width, 100%) - 2 * var(--label-inset, 8px));
   margin: 0;
   padding: .15rem .5rem;
   border-radius: 6px;
@@ -245,9 +258,8 @@
   white-space: nowrap;
 }
 #room:is([data-layout="speaker"], [data-layout="share"]) > .participant:not([data-featured], [data-floating]) > h3 {
-  left: 3px;
+  --label-inset: 3px;
   bottom: 4px;
-  max-width: calc(100% - 6px);
   padding-inline: .25rem;
 }
 #room[data-layout] > .participant.speaking > h3 {
@@ -309,7 +321,7 @@
 #room[data-layout] > .participant > .tilePin {
   position: absolute;
   top: 8px;
-  left: 8px;
+  left: calc(var(--portrait-inset, 0px) + 8px);
   z-index: 3;
   margin: 0;
   min-height: 28px;
@@ -447,6 +459,11 @@
   .participant.speaking,
   #room[data-layout] > .participant.speaking,
   #room[data-layout] > .participant[data-floating].speaking {
+    outline: var(--speak-ring-width) solid Highlight;
+    outline-offset: 2px;
+  }
+  #room[data-layout] > .participant[data-portrait-frame].speaking { outline: none; }
+  #room[data-layout] > .participant[data-portrait-frame].speaking > .media > video[data-picture] {
     outline: var(--speak-ring-width) solid Highlight;
     outline-offset: 2px;
   }

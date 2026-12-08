@@ -393,6 +393,55 @@ test('a narrow desktop browser keeps the same camera stage as the window shrinks
   }
 })
 
+test('an upright gallery camera keeps its name, pin and speaking ring on the picture', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bob', true], ['Cleo', true], ['Portrait camera on a phone', true, 'portrait']])
+    const room = page.locator('#room')
+    const upright = room.locator('[data-name="Portrait camera on a phone"]')
+    const camera = upright.locator('video')
+    const pin = upright.getByRole('button', { name: 'Pin Portrait camera on a phone' })
+    await expect(room).toHaveAttribute('data-layout', 'gallery')
+    await expect.poll(() => camera.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(270)
+    await pin.focus()
+    await upright.evaluate(tile => tile.classList.add('speaking'))
+    await mkdir(SHOTS, { recursive: true })
+    await shot(page, 'portrait-camera-in-a-mixed-gallery')
+
+    const geometry = () => upright.evaluate(tile => {
+      const slot = tile.getBoundingClientRect()
+      const video = tile.querySelector('video')!
+      const picture = video.getBoundingClientRect()
+      const label = tile.querySelector('h3')!.getBoundingClientRect()
+      const pin = tile.querySelector('.tilePin')!.getBoundingClientRect()
+      const slotStyle = getComputedStyle(tile), pictureStyle = getComputedStyle(video)
+      return {
+        matte: slotStyle.backgroundColor,
+        hasSlotRing: slotStyle.boxShadow !== 'none',
+        hasPictureRing: pictureStyle.boxShadow !== 'none',
+        inset: picture.left - slot.left,
+        fullHeight: picture.height === slot.height,
+        controlsOnPicture: [label, pin].every(control => control.left >= picture.left && control.right <= picture.right),
+      }
+    })
+    await expect.poll(geometry).toMatchObject({
+      matte: 'rgba(0, 0, 0, 0)', hasSlotRing: false, hasPictureRing: true, fullHeight: true, controlsOnPicture: true,
+    })
+    expect((await geometry()).inset).toBeGreaterThan(3)
+    expectSameBox(await tiles(page), 'mixed gallery slots')
+
+    await page.emulateMedia({ forcedColors: 'active' })
+    await expect(camera).toHaveCSS('outline-style', 'solid')
+    await expect(upright).toHaveCSS('outline-style', 'none')
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {

@@ -19,8 +19,8 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  * tile, is positioned from there onto the stage.
  *
  * Gallery slots depend on the room, who is in it and the shape the
- * gallery's cameras vote for. Every tile is one box; a camera's own shape
- * changes the picture inside its tile (`pictureRect`). A sustained change
+ * gallery's cameras vote for. An upright picture can narrow its visible
+ * card inside that slot (`pictureRect`). A sustained change
  * in the mix of portrait and landscape cameras can reflow the grid (`GalleryShape`).
  *
  * The phone call tab uses the same bounded stage inside its compact shell.
@@ -291,8 +291,20 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       // Which way one person's cameras split their tile: see call-layout.css.
       const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
       const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
+      const aspect = decoded[0]
+      const fitted = rect && out.featured !== person.id && person.cameras.length === 1
+      const picture = fitted ? pictureRect(tile, aspect) : undefined
+      const portraitFrame = picture !== undefined && aspect !== undefined && aspect < 1 && picture.width < tile.width
+      setAttr(box, 'data-portrait-frame', portraitFrame ? '' : null)
+      if (picture) {
+        setStyle(box, '--pic-x', `${picture.x - tile.x}px`)
+        setStyle(box, '--pic-y', `${picture.y - tile.y}px`)
+        setStyle(box, '--pic-w', `${picture.width}px`)
+        setStyle(box, '--pic-h', `${picture.height}px`)
+      }
       setAttr(box, 'data-split', person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns')
-      setAttr(box, 'data-narrow', rect && rect.width < narrowLabelWidth ? '' : null)
+      const labelWidth = portraitFrame ? picture.width : rect?.width
+      setAttr(box, 'data-narrow', labelWidth !== undefined && labelWidth < narrowLabelWidth ? '' : null)
       setAttr(box, 'data-floating', out.floating === person.id ? '' : null)
       setAttr(box, 'data-featured', out.featured === person.id ? '' : null)
       setAttr(box, 'data-initials', initialsOf(person.name))
@@ -304,7 +316,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setAttr(video, 'data-camera-index', String(index))
         setAttr(video, 'data-camera-orientation', video.videoWidth > 0 && video.videoHeight > video.videoWidth ? 'portrait' : null)
         pageVideo(video, !rect)
-        placePicture(video, rect, out.featured !== person.id && person.cameras.length === 1)
+        setAttr(video, 'data-picture', picture ? '' : null)
+        setAttr(video, 'data-crop', picture && aspect !== undefined && picture.width > 0 && aspect < picture.width / picture.height ? 'vertical' : null)
       }
     }
 
@@ -355,12 +368,13 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     for (const video of styled) unplaceVideo(video)
     styled.clear()
     for (const person of everyone) {
-      for (const name of ['left', 'top', 'width', 'height', '--tile-w', '--tile-h', '--camera-count']) person.box.style.removeProperty(name)
-      for (const attr of ['data-layout-hidden', 'data-floating', 'data-featured', 'data-initials', 'data-camera', 'data-split', 'data-narrow']) person.box.removeAttribute(attr)
+      for (const name of ['left', 'top', 'width', 'height', '--tile-w', '--tile-h', '--camera-count', '--pic-x', '--pic-y', '--pic-w', '--pic-h']) person.box.style.removeProperty(name)
+      for (const attr of ['data-layout-hidden', 'data-floating', 'data-featured', 'data-initials', 'data-camera', 'data-split', 'data-narrow', 'data-portrait-frame']) person.box.removeAttribute(attr)
       for (const video of person.cameras) {
         video.style.removeProperty('--camera-index')
         video.removeAttribute('data-camera-index')
-        clearPicture(video)
+        video.removeAttribute('data-picture')
+        video.removeAttribute('data-crop')
       }
       for (const expand of person.box.querySelectorAll<HTMLElement>(':scope > .shareExpand')) {
         expand.style.removeProperty('left'); expand.style.removeProperty('top'); expand.style.removeProperty('--share-label-width'); expand.removeAttribute('data-on-stage')
@@ -411,25 +425,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   function boxOrigin(box: HTMLElement): { x: number; y: number } {
     return { x: parseFloat(box.style.left) || 0, y: parseFloat(box.style.top) || 0 }
-  }
-
-  /** Fit one camera inside its gallery or thumbnail card. */
-  function placePicture(video: HTMLVideoElement, tile: Rect | undefined, on: boolean): void {
-    if (!on || !tile) { clearPicture(video); return }
-    const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : undefined
-    const picture = pictureRect(tile, aspect)
-    setAttr(video, 'data-picture', '')
-    setStyle(video, '--pic-x', `${picture.x - tile.x}px`)
-    setStyle(video, '--pic-y', `${picture.y - tile.y}px`)
-    setStyle(video, '--pic-w', `${picture.width}px`)
-    setStyle(video, '--pic-h', `${picture.height}px`)
-    setAttr(video, 'data-crop', aspect !== undefined && picture.width > 0 && aspect < picture.width / picture.height ? 'vertical' : null)
-  }
-
-  function clearPicture(video: HTMLVideoElement): void {
-    for (const name of ['--pic-x', '--pic-y', '--pic-w', '--pic-h']) video.style.removeProperty(name)
-    video.removeAttribute('data-picture')
-    video.removeAttribute('data-crop')
   }
 
   function place(box: HTMLElement, rect: Rect): void {
