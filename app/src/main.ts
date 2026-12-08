@@ -15816,6 +15816,7 @@ interface RemoteVideo {
   el: HTMLVideoElement
   container: HTMLDivElement
   track: MediaStreamTrack
+  frameEvents?: AbortController
   /** The last visible sink while its replacement decodes its first frame. */
   previous?: { el: HTMLVideoElement; expiresAt: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
@@ -16369,12 +16370,37 @@ function releasePreviousPicture(entry: RemoteVideo): void {
   entry.previous = undefined
 }
 
+function revealRemotePicture(entry: RemoteVideo): boolean {
+  if (!entry.el.classList.contains('awaitingFrame') || !hasVideoFrame(entry.el)) return false
+  entry.el.classList.remove('awaitingFrame')
+  entry.frameEvents?.abort()
+  entry.frameEvents = undefined
+  releasePreviousPicture(entry)
+  return true
+}
+
+function awaitRemotePicture(entry: RemoteVideo): void {
+  entry.frameEvents?.abort()
+  const el = entry.el
+  el.classList.add('awaitingFrame')
+  const events = new AbortController()
+  entry.frameEvents = events
+  const reveal = () => {
+    if (el.isConnected && onScreen(entry) && revealRemotePicture(entry)) repaint()
+  }
+  // A live MediaStream can advance before its sink is next checked by the
+  // watchdog. Use the first available data or playback event to reveal it.
+  el.addEventListener('loadeddata', reveal, { signal: events.signal })
+  el.addEventListener('timeupdate', reveal, { signal: events.signal })
+}
+
 function parkRemoteVideo(entry: RemoteVideo): void {
   releasePreviousPicture(entry)
   parkPicture(entry.el)
 }
 
 function removeRemoteVideo(entry: RemoteVideo): void {
+  entry.frameEvents?.abort()
   releasePreviousPicture(entry)
   releaseVideoSink(entry.el)
 }
@@ -16385,20 +16411,13 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
       !old.classList.contains('awaitingFrame') && hasVideoFrame(old)) {
     const next = old.cloneNode(false) as HTMLVideoElement
     next.muted = old.muted
-    next.classList.add('awaitingFrame')
     old.after(next)
     entry.previous = { el: old, expiresAt: performance.now() + PICTURE_HANDOFF_MS }
     entry.el = next
-    next.addEventListener('loadeddata', () => {
-      if (entry.el !== next || !next.isConnected || !hasVideoFrame(next)) return
-      releasePreviousPicture(entry)
-      next.classList.remove('awaitingFrame')
-      repaint()
-    }, { once: true })
   }
   entry.track = track
   entry.el.dataset.track = track.id
-  entry.el.classList.add('awaitingFrame')
+  awaitRemotePicture(entry)
   entry.el.srcObject = new MediaStream([track])
   entry.last = -1
   entry.lastFrames = undefined
@@ -16588,10 +16607,9 @@ function syncRemoteVideos(): void {
     if (moving) {
       noteProgress(entry.track, now)
     }
-    // Reveal real picture data even when a still frame's clock is zero.
-    // An initial empty sink must remain attached without claiming playback.
-    if (hasFrame && entry.el.classList.contains('awaitingFrame')) { entry.el.classList.remove('awaitingFrame'); changed = true }
-    if (entry.previous && (hasFrame || now >= entry.previous.expiresAt)) {
+    // A fallback for browsers that have frame data without a media event.
+    if (hasFrame && revealRemotePicture(entry)) changed = true
+    if (entry.previous && now >= entry.previous.expiresAt) {
       releasePreviousPicture(entry)
       changed = true
     }
@@ -16727,18 +16745,18 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
     // early screen receiver must never count as another camera meanwhile.
     el.classList.toggle('screenPreview', tileRole(key) === 'screen')
     if (!existing) {
-      el.srcObject = new MediaStream([track])
       el.autoplay = true
       el.playsInline = true
       el.muted = true
       // `ontrack` precedes the first decoded frame. Keep a tiny transparent
       // sink in the rendering tree so Chromium continues decoding; the HTML
       // `hidden` attribute maps to display:none and can suspend the decoder,
-      // leaving videoHeight at zero forever. The first moving frame removes
-      // this class in syncRemoteVideos above.
-      el.classList.add('awaitingFrame')
+      // leaving videoHeight at zero forever.
       el.dataset.track = track.id
-      remoteVideos.set(key, { el, container, track, last: -1, stalled: 0, played: false })
+      const entry = { el, container, track, last: -1, stalled: 0, played: false }
+      awaitRemotePicture(entry)
+      remoteVideos.set(key, entry)
+      el.srcObject = new MediaStream([track])
       if (meetingGated(device)) parkPicture(el)
       else container.append(el)
       callTimeline.record('track-added', short(device), 'video')

@@ -1559,8 +1559,8 @@ video.localCameraPreview, video.ownCameraView { transform: scaleX(-1); }
 html[data-mirror-self='false'] :is(video.localCameraPreview, video.ownCameraView) { transform: none; }
 
 /* A remote receiver needs a rendered sink before Chromium will reliably
-   decode its first frame. Keep that sink out of the tile layout without
-   using display:none; syncRemoteVideos reveals it as soon as its clock moves. */
+   decode its first frame. Keep the sink out of the tile layout until it has
+   a picture, and in the rendering tree so decoding can continue. */
 video.awaitingFrame {
   position: fixed !important;
   left: -2px !important;
