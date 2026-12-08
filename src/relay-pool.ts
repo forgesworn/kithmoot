@@ -996,9 +996,9 @@ export class NostrRelayPool implements RelayTransport {
 
   /** A cheap round trip per connected relay: a filter that can match
    *  nothing, so the only thing being timed is whether the socket still
-   *  answers at all. A relay that does not EOSE within `timeoutMs` is
-   *  treated as dead - closed and reopened, with its subscriptions rebound -
-   *  which is the only way to notice a half-open socket that `send()`
+   *  answers at all. If neither the probe nor other traffic on this pool
+   *  shows the connection is alive, reopen it and rebind its subscriptions.
+   *  This also recovers a half-open socket that `send()`
    *  still accepts into the void. `enablePing` stays off (see module intro
    *  in relay-auth.ts / CLAUDE.md); this is the without-ping substitute. */
   probe(timeoutMs = 3_000): Promise<void> {
@@ -1055,6 +1055,10 @@ export class NostrRelayPool implements RelayTransport {
     })
     if (generation !== this.#generation || this.#closed || this.#paused) return
     if (alive === 'alive') { this.#heard(url); return }
+    // This pool can stay live even if the relay misses its probe. Activity
+    // on another physical socket to the same URL does not count here.
+    if (alive === 'silent' && (this.#heardAt.get(url) ?? 0) > askedAt
+      && this.#pool.listConnectionStatus().get(url) === true) return
     // A socket that said nothing in time is a failed connection as far as
     // the dial backoff is concerned, or every pool that woke from sleep
     // together would redial a relay at once.

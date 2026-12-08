@@ -843,6 +843,29 @@ describe('NostrRelayPool', () => {
     expect(seen).toEqual([missed.id])
   })
 
+  it('keeps a live subscription when a relay misses only the probe', async () => {
+    vi.useFakeTimers()
+    const seen: string[] = []
+    pool.subscribe([{ kinds: [20461] }], event => seen.push(event.id))
+    await vi.advanceTimersByTimeAsync(PROBE_QUIET_MS + 1)
+    const liveRequest = a.frames.map(frame => JSON.parse(frame)).find(frame => frame[0] === 'REQ')!
+
+    a.silent = true
+    const probed = pool.probe(3_000)
+    await vi.advanceTimersByTimeAsync(1)
+    a.silent = false
+    const liveEvent = evt()
+    const published = pool.publish(liveEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    await published
+    expect(seen).toEqual([liveEvent.id])
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    await probed
+    expect(a.connections).toBe(1)
+    expect(a.closedSubscriptions()).not.toContain(liveRequest[1])
+  })
+
   it('rechecks the dial deadline when its timer fires before the wall clock reaches it', async () => {
     vi.useFakeTimers()
     pool.subscribe([{ kinds: [20461] }], () => {})
