@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.232",
+  "currentRelease": "0.1.233",
   "releases": [
     {
-      "version": "0.1.232",
+      "version": "0.1.233",
       "updateTo": {
-        "version": "0.1.232",
-        "name": "0.1.232",
-        "pub_date": "2026-12-08T05:45:11Z",
-        "notes": "When someone stops sharing their screen, the preview clears sooner and their camera stays visible.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.232/KithMoot-0.1.232-mac-arm64.zip",
-        "sha256": "ef83043a28cba556ab853aece1683a733bfe06e6ab1b815f07de54c583ebabc9",
-        "size": 200544740
+        "version": "0.1.233",
+        "name": "0.1.233",
+        "pub_date": "2026-12-08T06:51:23Z",
+        "notes": "Relay-only calls switch sooner when the primary stops responding and you have configured a standby relay. Short interruptions still get time to clear.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.233/KithMoot-0.1.233-mac-arm64.zip",
+        "sha256": "3b0efbb7c786f50d564123c8e7f663050252661b2e8fe44547078aaec279f803",
+        "size": 200544605
       }
     }
   ]
