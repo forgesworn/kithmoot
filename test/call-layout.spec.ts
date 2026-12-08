@@ -425,6 +425,7 @@ test('an upright gallery camera keeps its name, pin and speaking ring on the pic
         hasPictureRing: pictureStyle.boxShadow !== 'none',
         inset: picture.left - slot.left,
         fullHeight: picture.height === slot.height,
+        sourceHeightKept: video.videoWidth / video.videoHeight * picture.height / picture.width,
         controlsOnPicture: [label, pin].every(control => control.left >= picture.left && control.right <= picture.right),
       }
     })
@@ -432,6 +433,7 @@ test('an upright gallery camera keeps its name, pin and speaking ring on the pic
       matte: 'rgba(0, 0, 0, 0)', hasSlotRing: false, hasPictureRing: true, fullHeight: true, controlsOnPicture: true,
     })
     expect((await geometry()).inset).toBeGreaterThan(3)
+    expect((await geometry()).sourceHeightKept).toBeCloseTo(0.75, 2)
     expectSameBox(await tiles(page), 'mixed gallery slots')
 
     await page.emulateMedia({ forcedColors: 'active' })
@@ -826,14 +828,14 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     await addStandIns(page, [['Friend', false]])
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
     // A portrait picture fills an upright tile. In a wide tile it takes as
-    // much width as it can while keeping at least 60% of the source height.
+    // much width as it can while keeping at least 75% of the source height.
     await expect.poll(async () => {
       const slot = await page.locator('#room').getAttribute('data-slot-shape')
       return Math.abs((await shape()).tile - slotAspect(slot as SlotShape)) < 0.02
     }).toBe(true)
     await expect.poll(async () => {
       const { tile, natural, heightGap, picture } = await shape()
-      return heightGap === 0 && Math.abs(picture - Math.min(tile, natural / 0.6)) < 0.02
+      return heightGap === 0 && Math.abs(picture - Math.min(tile, natural / 0.75)) < 0.02
     }).toBe(true)
     await tile.getByRole('button', { name: 'Pin Phone', exact: true }).click()
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'speaker')

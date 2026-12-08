@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
+  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MAX_PORTRAIT_GALLERY_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
   STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
   type Rect,
 } from './call-layout.js'
@@ -631,18 +631,18 @@ describe('pictureRect', () => {
     expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
   })
 
-  test('square cards leave little space around ordinary portrait and landscape cameras', () => {
+  test('square cards preserve more of an upright camera and centre both orientations', () => {
     const square = { x: 0, y: 0, width: 240, height: 240 }
-    const portrait = pictureRect(square, 9 / 16)
+    const portrait = pictureRect(square, 9 / 16, MAX_PORTRAIT_GALLERY_CROP)
     const landscape = pictureRect(square, 16 / 9)
-    expect(portrait).toEqual({ x: 7, y: 0, width: 225, height: 240 })
+    expect(portrait).toEqual({ x: 30, y: 0, width: 180, height: 240 })
     expect(landscape).toEqual({ x: 0, y: 7, width: 240, height: 225 })
   })
 
-  test('an upright camera in a wide slot fills most of the tile height and more than half of its width', () => {
-    const box = pictureRect(wide, 9 / 16)
+  test('an upright camera in a wide slot keeps three quarters of the source height', () => {
+    const box = pictureRect(wide, 9 / 16, MAX_PORTRAIT_GALLERY_CROP)
     expect(box.height).toBe(wide.height)
-    expect(box.width).toBeGreaterThan(wide.width * .52)
+    expect(box.width).toBe(Math.round(wide.height * 3 / 4))
     expect(Math.abs(box.x + box.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1)
     expect(box.y).toBe(wide.y)
   })
@@ -663,13 +663,14 @@ describe('pictureRect', () => {
   test('whatever the camera, the picture stays in the tile and respects the crop limit', () => {
     for (const cell of [wide, upright]) {
       for (let aspect = 0.4; aspect <= 2.5001; aspect += 0.05) {
-        const box = pictureRect(cell, aspect)
+        const maxCrop = aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : MAX_PICTURE_CROP
+        const box = pictureRect(cell, aspect, maxCrop)
         expect(inside(box, cell), `${aspect} in ${cell.width}x${cell.height}`).toBe(true)
         expect(Math.min(cell.width - box.width, cell.height - box.height), `${aspect} touches an axis`).toBeLessThanOrEqual(1)
         // What the camera keeps of the axis it is cropped on, once cover-fitted to the box.
         const boxAspect = box.width / box.height
         const keeps = aspect < boxAspect ? aspect / boxAspect : boxAspect / aspect
-        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - MAX_PICTURE_CROP - 0.02)
+        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - maxCrop - 0.02)
       }
     }
   })

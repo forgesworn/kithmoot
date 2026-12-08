@@ -43,8 +43,10 @@ const SMALL_CALL_TILE_WIDTH = 120
 export const UPRIGHT_TILE_ASPECT = 3 / 4
 /** The smallest upright card in a full gallery page. */
 export const MIN_UPRIGHT_TILE_WIDTH = 108
-/** The most of one axis a picture gives up to fill its slot. */
+/** The most of one axis a picture gives up to fill its slot by default. */
 export const MAX_PICTURE_CROP = 0.4
+/** Keep enough of an upright picture for the camera to read as portrait in a wide gallery row. */
+export const MAX_PORTRAIT_GALLERY_CROP = 0.25
 /** How long a new camera mix must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
@@ -248,15 +250,14 @@ export function cameraVote(aspects: readonly number[]): CameraOrientation | unde
 }
 
 /**
- * Where a camera's picture sits inside its tile. It fills the tile when its
- * shape is within `MAX_PICTURE_CROP` of the tile's; otherwise it fills one
- * axis and the other is cropped by at most that much, centred, with the
- * tile's own background as a mat. An unknown aspect fills the tile.
+ * Where a camera's picture sits inside its tile. It fills the tile when the
+ * crop limit allows it. Otherwise it fills one axis and the picture is
+ * centred within the slot. An unknown aspect fills the tile.
  */
-export function pictureRect(cell: Rect, cameraAspect?: number): Rect {
+export function pictureRect(cell: Rect, cameraAspect?: number, maxCrop = MAX_PICTURE_CROP): Rect {
   if (cameraAspect === undefined || !Number.isFinite(cameraAspect) || cameraAspect <= 0 || cell.width <= 0 || cell.height <= 0) return cell
   const slot = cell.width / cell.height
-  const keep = 1 - MAX_PICTURE_CROP
+  const keep = 1 - maxCrop
   const aspect = cameraAspect < slot ? Math.min(slot, cameraAspect / keep) : Math.max(slot, cameraAspect * keep)
   // Within a pixel or so of the tile's own shape is the tile: a whole-pixel
   // tile is never exactly 16:9 or 3:4, and a sliver of mat would say otherwise.

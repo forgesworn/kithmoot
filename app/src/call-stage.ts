@@ -1,6 +1,6 @@
 import './call-layout.css'
 import {
-  ActiveSpeaker, GalleryShape, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, VIEW_KEY,
+  ActiveSpeaker, GalleryShape, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, MAX_PORTRAIT_GALLERY_CROP, VIEW_KEY,
   cameraVote, effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, splitAxis,
   type CallView, type LayoutPrefs, type LayoutResult, type Rect, type ShareInput,
 } from './call-layout.js'
@@ -293,7 +293,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
       const aspect = decoded[0]
       const fitted = rect && out.featured !== person.id && person.cameras.length === 1
-      const picture = fitted ? pictureRect(tile, aspect) : undefined
+      const maxCrop = out.mode === 'gallery' && aspect !== undefined && aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined
+      const picture = fitted ? pictureRect(tile, aspect, maxCrop) : undefined
       const portraitFrame = picture !== undefined && aspect !== undefined && aspect < 1 && picture.width < tile.width
       setAttr(box, 'data-portrait-frame', portraitFrame ? '' : null)
       if (picture) {
