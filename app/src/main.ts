@@ -6865,7 +6865,11 @@ function pauseProfileLookups(): void {
   cancelPeoplePictureLoads()
 }
 
-async function startNewRoom(): Promise<void> {
+function initialModerationKey(room: string): string {
+  return `kithmoot.pending-moderation.${room}`
+}
+
+async function startNewRoom(moderated: boolean): Promise<void> {
   if (($('roomOnNode') as HTMLInputElement).checked) {
     const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
     if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
@@ -6894,6 +6898,7 @@ async function startNewRoom(): Promise<void> {
         $('createError').hidden = true
       }
     }
+    if (moderated) deviceStore.set(initialModerationKey(held.node.room), String(Date.now()))
     adoptNodeRoom(held); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom(); return
   }
   nodeRoom = undefined
@@ -6931,6 +6936,7 @@ async function startNewRoom(): Promise<void> {
     // usable and never offers a link whose asynchronous admission was not saved.
     storeInvitationOwner(created.invitation, secret, created.inviterSk, endsAt, destruct)
     if (persistent) await publishGroupInvitation(created.invitation, secret, created.inviterSk, RELAYS, { endsAt, destruct, roomRelays })
+    if (moderated) deviceStore.set(initialModerationKey(deriveRoom(secret).roomId), String(Date.now()))
     startedHere = true
     admittedRoom = undefined
     roomEndsAt = endsAt
@@ -12252,7 +12258,7 @@ async function publishMeeting(next: MeetingPolicy): Promise<void> {
   if (!s || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can run it as a meeting.')
   const signed: SignedMeeting = { ...next, sig: signMeetingPolicy({ roomId: s.roomId, policy: next, authoritySk }) }
   await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'meeting', ...signed }))
-  adoptMeeting(s, signed, true)
+  if (session === s && !s.closed) adoptMeeting(s, signed, true)
 }
 
 async function setMeetingMode(on: boolean): Promise<void> {
@@ -18142,6 +18148,24 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if (roomNode?.authoritySk) void (async () => { if (roomNode.node.existing) { for (const frame of encodeNodeMigrationFrames(roomNode.node.event)) await control.send(encodeControl(frame)) } else await control.send(encodeControl({ op: 'node', event: roomNode.node.event })) })().catch(() => {})
     startRoomGroup(s)
     ingestControl(control.messages())
+    // A room started with moderation must confirm its signed speaker policy
+    // before the creator gets the room controls. Keep the choice across retries.
+    const moderationKey = initialModerationKey(s.roomId)
+    const initialVersion = Number(deviceStore.get(moderationKey))
+    if (isRoomAuthority() && Number.isSafeInteger(initialVersion) && initialVersion > 0) {
+      try {
+        // Retrying an ambiguous acknowledgement must not undo a later stage change.
+        if (stagePolicy().version < initialVersion) {
+          await publishMeeting({ on: true, speakers: [s.participant], version: initialVersion })
+        }
+        if (session !== s || s.closed || generation !== roomGeneration) return
+        deviceStore.remove(moderationKey)
+      } catch (error) {
+        if (session !== s || s.closed || generation !== roomGeneration) return
+        console.error('initial meeting policy failed:', describeError(error))
+        throw new PersonError('Moderation could not be confirmed. Reopen this room to retry.')
+      }
+    }
     followSharedRoomName(s)
     attachRoomBoards(s)
     resumeRoomBoard(s)
@@ -18254,6 +18278,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if (isSignerTimeout(err)) {
       console.error('join failed:', message)
       setStatus(SIGNER_SILENT)
+    } else if (err instanceof PersonError) {
+      setStatus(message)
     } else if (message.includes('expired')) {
       forgetCredential()
       setStatus('This device\u2019s pass for this room has run out. Ask your other device for a new one.')
@@ -23924,6 +23950,7 @@ $('createRoomForm').addEventListener('submit', async event => {
   }
   button.disabled = true
   button.textContent = 'Starting…'
+  const moderated = ($('roomCallModerated') as HTMLInputElement).checked
   $('createError').hidden = true
   try {
     const refusal = newRoomRefusal()
@@ -23940,7 +23967,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
-    await startNewRoom()
+    await startNewRoom(moderated)
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
     // make at the door: an account to reconnect, or an extension to use.
@@ -24145,6 +24172,7 @@ $('roomOnNode').addEventListener('change', () => {
   if (on) ($('roomWhenEnds') as HTMLSelectElement).value = 'destruct'
 })
 function openNewRoom(): void {
+  ;($('roomCallOpen') as HTMLInputElement).checked = true
   const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)
   $('roomOnNodeRow').hidden = !paired
   const onNode = $('roomOnNode') as HTMLInputElement

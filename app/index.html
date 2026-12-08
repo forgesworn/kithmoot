@@ -1438,6 +1438,19 @@
                aria-describedby="newRoomYourNameError" />
         <p id="newRoomYourNameError" class="formError" hidden>Type the name people here will see.</p>
       </div>
+      <fieldset id="roomCallMode">
+        <legend>Call mode</legend>
+        <label class="checkboxRow">
+          <input id="roomCallOpen" type="radio" name="roomCallMode" value="open" checked
+                 aria-labelledby="roomCallOpenLabel" aria-describedby="roomCallOpenHint" />
+          <span><strong id="roomCallOpenLabel">Open call</strong><small id="roomCallOpenHint">Everyone can use their microphone, camera and screen share.</small></span>
+        </label>
+        <label class="checkboxRow">
+          <input id="roomCallModerated" type="radio" name="roomCallMode" value="moderated"
+                 aria-labelledby="roomCallModeratedLabel" aria-describedby="roomCallModeratedHint" />
+          <span><strong id="roomCallModeratedLabel">Moderated call</strong><small id="roomCallModeratedHint">People join as audience. You choose who can use their microphone, camera and screen share.</small></span>
+        </label>
+      </fieldset>
       <label class="checkboxRow"><input id="roomAsk" type="checkbox" /> <span>Ask me before anyone joins</span></label>
       <label id="roomOnNodeRow" class="checkboxRow" hidden><input id="roomOnNode" type="checkbox" aria-describedby="roomOnNodeHint" /> <span>Host on my node</span></label>
       <p id="roomOnNodeHint" class="note" hidden>People always ask to join. Calls use your node, files are off, and the room self-destructs when closed.</p>
