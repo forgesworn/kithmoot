@@ -16,9 +16,8 @@
  * that names a circle relay was kept off public relays on purpose.
  */
 
-/** The admission failed because no relay asked had the invitation, not
- *  because it was retired, ended or malformed. */
-export function isMissingInvitation(error: unknown): boolean {
+/** The lookup returned no usable invitation or reached its deadline. */
+export function isInvitationLookupFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /group invitation (is not available on|could not be loaded from) its relays/.test(message)
 }
