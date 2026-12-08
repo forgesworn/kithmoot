@@ -640,8 +640,8 @@ export class Mesh {
   /** One timer per endpoint whose direct rung is checking candidates. See
    *  `DEFAULT_DIRECT_CHECK_TIMEOUT_MS`. */
   readonly #checkTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** One timer per exhausted device, after which its ladder is retried. */
-  readonly #retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** One timer per exhausted device, with the earliest a direct offer can wake it. */
+  readonly #retryTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; acceptOfferAt?: number }>()
   /** One timer per endpoint with a negotiation outstanding on a connection
    *  that is already up. The route timers deliberately stop at `connected`;
    *  this is what watches what happens after. See
@@ -1475,18 +1475,32 @@ export class Mesh {
     const base = this.#opts.exhaustedRetryMs ?? EXHAUSTED_RETRY_MS
     const retries = this.#routes.get(device)?.retries ?? 0
     const rest = Math.min(base * 2 ** retries, Math.max(base, this.#opts.maxExhaustedRetryMs ?? MAX_EXHAUSTED_RETRY_MS))
+    // If the far end's rest expires first, meet its fresh direct attempt
+    // near the end of ours. Keep at least two thirds of the initial rest
+    // and the full backoff on subsequent failures.
+    const acceptOfferAt = retries === 0
+      ? performance.now() + rest - Math.min(rest / 3, DEFAULT_ROUTE_TIMEOUT_MS)
+      : undefined
     const timer = setTimeout(() => {
       this.#retryTimers.delete(device)
       this.#retryRoute(device)
     }, rest)
     ;(timer as unknown as { unref?: () => void }).unref?.()
-    this.#retryTimers.set(device, timer)
+    this.#retryTimers.set(device, { timer, acceptOfferAt })
   }
 
   #clearRetryTimer(device: string): void {
-    const timer = this.#retryTimers.get(device)
-    if (timer !== undefined) clearTimeout(timer)
+    const retry = this.#retryTimers.get(device)
+    if (retry) clearTimeout(retry.timer)
     this.#retryTimers.delete(device)
+  }
+
+  #retryRouteForDirectOffer(device: string, body: SignalBody): void {
+    if (body.type !== 'offer' || body.tier !== 'direct' || body.gen !== undefined) return
+    if (typeof body.sdp !== 'string' || body.sdp.length === 0) return
+    if ((this.#opts.initialTier ?? 'direct') !== 'direct' || this.#forwarding === 'up' || this.#speaksProfile2(device)) return
+    const acceptOfferAt = this.#retryTimers.get(device)?.acceptOfferAt
+    if (acceptOfferAt !== undefined && performance.now() >= acceptOfferAt) this.#retryRoute(device)
   }
 
   /**
@@ -2402,7 +2416,12 @@ export class Mesh {
       // negotiating with, so it neither answers nor keeps the signal to
       // answer later - see `standDown`. Held, it would be drained into a
       // fresh connection as a description of one that is already gone.
-      if (!this.#quiet) this.#holdSignal(unwrapped.from, unwrapped.body, unwrapped.createdAt)
+      if (!this.#quiet) {
+        // Queue first so the new peer starts with its local tracks and
+        // drains this offer like any other signal that arrived early.
+        this.#holdSignal(unwrapped.from, unwrapped.body, unwrapped.createdAt)
+        this.#retryRouteForDirectOffer(unwrapped.from, unwrapped.body)
+      }
       return
     }
     // A rejection here is a description the connection would not take, which
