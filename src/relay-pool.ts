@@ -245,6 +245,8 @@ export class NostrRelayPool implements RelayTransport {
   #closed = false
   #paused = false
   #attempted = new Map<string, number>()
+  /** Actual write acknowledgements on the pool's connections. */
+  readonly #writeAcknowledgements = new Map<string, number>()
   #recovery?: ReturnType<typeof setInterval>
   #retryAbort = new AbortController()
   readonly #backgroundJobs = new Set<Promise<void>>()
@@ -593,6 +595,7 @@ export class NostrRelayPool implements RelayTransport {
     // and a pool rebuilt every few seconds would otherwise redial at will.
     this.#readBack.clear(); this.#kept.clear(); this.#acknowledged.clear(); this.#askedBack.clear(); this.#inflight.clear()
     this.#heardAt.clear()
+    this.#writeAcknowledgements.clear()
     this.#abort = new AbortController()
     this.#pool = this.#createPool()
     for (const sub of this.#subscriptions) this.#start(sub)
@@ -775,20 +778,21 @@ export class NostrRelayPool implements RelayTransport {
     }
   }
 
-  /** Publish to one relay, retrying a bare timeout (no OK either way) by
-   *  treating the connection as suspect: close and reopen just this relay,
-   *  resubscribe what it was carrying, and try again. An explicit rejection
-   *  (OK false, auth-required, blocked) is a relay that answered, so it is
-   *  never retried here. */
+  /** Publish to one relay and retry if it never acknowledges the write.
+   *  Write acknowledgements seen during the attempt let the retry reuse the
+   *  connection. A silent connection is reopened with its subscriptions.
+   *  An explicit rejection ends the attempt. */
   async #publishToRelay(url: string, event: Event, generation: number, start: number): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       const attemptStartedAt = Date.now()
+      const acknowledgementsBefore = this.#writeAcknowledgements.get(url)
       try {
         if (this.#dials.writeHeld(url)) throw new Error(WRITE_HELD)
         await this.#pool.publish([url], event, { abort: this.#abort.signal })[0]
         if (generation === this.#generation) {
           this.#heard(url)
           this.#answered(url)
+          this.#writeAcknowledgements.set(url, (this.#writeAcknowledgements.get(url) ?? 0) + 1)
           this.#mark(url, { state: 'connected', lastPublishedAt: Date.now(), publishLatencyMs: Date.now() - start, lastError: undefined })
           // Writing an event again asks for it back again, whatever this
           // relay was seen to do before: that is what a Retry is for.
@@ -809,22 +813,22 @@ export class NostrRelayPool implements RelayTransport {
         // its backoff keeps whatever it last earned.
         const unreachable = typeof error === 'string' && error.startsWith('connection failure:')
         const heldBack = error === DIAL_SKIPPED && timedOut
+        const liveAfterTimeout = error instanceof Error && error.message === 'publish timed out'
+          && this.#writeAcknowledgements.get(url) !== acknowledgementsBefore
+          && this.#pool.listConnectionStatus().get(url) === true
         if (generation === this.#generation && !heldBack && !this.#closed && !this.#paused) {
           // A connection failure has already counted against the relay; a
           // socket that opened and then said nothing counts here.
           if (!timedOut) this.#answered(url)
-          else if (!unreachable) this.#dialFailed(url)
+          else if (!unreachable && !liveAfterTimeout) this.#dialFailed(url)
           this.#mark(url, { lastError: this.#authError(url) ?? (unreachable ? 'Connection failed' : timedOut ? 'Publish timed out'
             : error instanceof Error ? writeRefusal(error.message) : 'Last publish failed or was rejected') })
         }
         if (!timedOut || Date.now() - start >= PUBLISH_RETRY_BUDGET_MS || generation !== this.#generation || this.#closed || this.#paused) throw error
-        // A socket that swallowed the send without ever answering is worth
-        // more suspicion than a slow one: reopen it rather than hammer the
-        // same half-open connection again. One held back by the dial gate
-        // had no socket of its own to blame, and closing the relay then
-        // would kill the dial this pool's subscriptions may have under way,
-        // which is the one dial the gate lets through.
-        if (!heldBack) {
+        // A timeout on a responsive socket belongs to this write. Closing
+        // it would interrupt subscriptions and other in-flight writes.
+        // A dial held by the gate may already be opening for subscriptions.
+        if (!heldBack && !liveAfterTimeout) {
           if (generation === this.#generation) this.#mark(url, { state: 'disconnected' })
           this.#condemn(url, attemptStartedAt)
           this.#pool.close([url])
@@ -1474,6 +1478,7 @@ export class NostrRelayPool implements RelayTransport {
     this.#generation++; this.#abort.abort(); this.#pool.destroy()
     this.#abort = new AbortController(); this.#retryAbort = new AbortController()
     this.#authFailures.clear(); this.#attempted.clear(); this.#readBack.clear(); this.#kept.clear(); this.#askedBack.clear(); this.#heardAt.clear()
+    this.#writeAcknowledgements.clear()
     this.#paused = false; this.#pool = this.#createPool()
     for (const sub of this.#subscriptions) this.#start(sub, true)
     this.#startRecovery()

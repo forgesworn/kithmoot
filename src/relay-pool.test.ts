@@ -717,6 +717,31 @@ describe('NostrRelayPool', () => {
     expect(pool.health()[0]).toMatchObject({ state: 'connected', lastError: undefined })
   })
 
+  it('retries an unacknowledged write without closing a relay answering other writes', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    pool = new NostrRelayPool([URL_A])
+    const original = a.receive.bind(a)
+    const missed = evt()
+    let missedAttempts = 0
+    a.receive = (socket, frame) => {
+      const message = JSON.parse(frame)
+      if (message[0] === 'EVENT' && message[1].id === missed.id && ++missedAttempts === 1) return
+      original(socket, frame)
+    }
+
+    const pending = pool.publish(missed)
+    await vi.advanceTimersByTimeAsync(2_000)
+    const acknowledged = pool.publish(evt())
+    await vi.advanceTimersByTimeAsync(1)
+    await acknowledged
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    await pending
+    expect(missedAttempts).toBe(2)
+    expect(a.attempts).toBe(1)
+  })
+
   it('resolves as soon as one relay acknowledges, while a silent relay keeps retrying behind it', async () => {
     // Before this, a publish waited for every relay to finish - including a
     // half-open one's own retries, at up to ~13s. A caller only ever needed
