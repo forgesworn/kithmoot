@@ -323,17 +323,20 @@ for (const workload of workloads) {
       }
       throw error
     } finally {
-      const directory = info.outputPath('performance')
-      await mkdir(directory, { recursive: true, mode: 0o700 })
-      const file = path.join(directory, 'baseline.json')
-      await writeFile(file, JSON.stringify({ ...result, endedAt: new Date().toISOString(),
-        measurementElapsedMs: measurementStarted === undefined ? null : Date.now() - measurementStarted,
-        loadAverageAtEnd: os.loadavg(),
-      }, null, 2) + '\n', { mode: 0o600 })
-      await info.attach('performance-baseline', { path: file, contentType: 'application/json' })
-      await seedAgent?.leave().catch(() => {})
-      await Promise.allSettled(contexts.map(context => context.close()))
-      await secondBrowser?.close().catch(() => {})
+      try {
+        const directory = info.outputPath('performance')
+        await mkdir(directory, { recursive: true, mode: 0o700 })
+        const file = path.join(directory, 'baseline.json')
+        await writeFile(file, JSON.stringify({ ...result, endedAt: new Date().toISOString(),
+          measurementElapsedMs: measurementStarted === undefined ? null : Date.now() - measurementStarted,
+          loadAverageAtEnd: os.loadavg(),
+        }, null, 2) + '\n', { mode: 0o600 })
+        await info.attach('performance-baseline', { path: file, contentType: 'application/json' })
+      } finally {
+        await seedAgent?.leave().catch(() => {})
+        await Promise.allSettled(contexts.map(context => context.close()))
+        await secondBrowser?.close().catch(() => {})
+      }
     }
   })
 }

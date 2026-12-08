@@ -121,7 +121,8 @@ a 45-minute synthetic soak. The private JSON is under the run's ignored
 `test-results/.../performance/baseline.json` directory. Reports always declare
 `qualified: false`, zero physical devices and unavailable battery/thermal data.
 This collector covers foreground workloads, a docked call, one share popout and
-one hidden camera tab on one host. Locked operation, route forcing, network
+one hidden camera tab across one or two browser processes. Locked operation,
+route forcing, network
 impairment, churn, multiple shares, gallery/speaker/pin comparisons and
 physical-device capture remain additional work. It performs no third-party
 analytics uploads.
