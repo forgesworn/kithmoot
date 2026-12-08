@@ -1,10 +1,10 @@
 # Manual call gallery pages
 
-The call gallery uses a bounded page: at most nine tiles on a desktop stage,
-two participant cards on a narrow phone, and four on a wider touch layout.
-Desktop capacity also follows the measured stage dimensions. Camera-off members
-keep their named tile. Phone cards combine a member’s camera and screen; desktop
-screens have their own gallery tile.
+The full call stage measures how many readable cards fit, up to nine per page.
+Landscape gallery cards are 3:2, and portrait galleries are 3:4. The last
+partial page uses the same card size as the full page. Camera-off members keep
+a named card. Screens have their own card in Gallery and take the stage in
+Screen view.
 
 Previous/next controls show the page and total tile count. Keyboard navigation
 supports arrows, Page Up/Down and Home/End within the page control. A horizontal
@@ -14,8 +14,8 @@ the draggable self-view retain their own gestures. Controls are at least 44px.
 A call owns its page, stable participant/share order and pin. Roster reorder and
 new arrivals do not reorder existing members. A resize or departure retains a
 surviving tile from the selected page. Another call starts with fresh selection.
-The speaking line identifies speakers outside the selected page without making
-the manual gallery follow them.
+Page one gives priority to pinned and recently sustained speakers. The speaking
+line identifies speakers outside the selected page while the viewer pages manually.
 
 Off-page gallery video elements pause. Their received tracks, audio and separate
 share-viewer video sinks continue. Returning resumes the original gallery video;

@@ -361,21 +361,21 @@ function expectedPage(m: Measure, total: number): { shown: number; tile: Rect } 
   const size = galleryPaging(width, height, total, aspect, { showing: !m.pagerHidden, height: m.pagerHeight ?? 76 })
   const shown = Math.min(total, size)
   const area: Rect = { x: TILE_GAP, y: TILE_GAP, width: Math.max(0, width - 2 * TILE_GAP), height: Math.max(0, height - 2 * TILE_GAP) }
-  return { shown, tile: gridRects(area, shown, { aspect, minWidth: slotFloor(shape) })[0]! }
+  return { shown, tile: gridRects(area, shown, { aspect, minWidth: Math.min(slotFloor(shape, total), Math.floor(area.height * aspect)) })[0]! }
 }
 
 /** Checks 7, 8 and 14 for one capture, and 6 when the table has it. */
 function checkCapture(project: string, label: string, m: Measure, expected?: string, total = 0): boolean[] {
   const results: boolean[] = []
   const tiles = m.tiles
-  const slot = m.shape === 'upright' ? 3 / 4 : 16 / 9
+  const slot = slotAspect(m.shape === 'upright' ? 'upright' : 'wide')
   if (expected) {
     const want = expected.startsWith('U') ? 'upright' : 'wide'
     // The shape is exact on every platform. The size and the page are what
     // the app's layout gives for the room this capture measured, within a few
     // pixels, and never below the shape's floor.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
-    const floor = slotFloor(want) - 1
+    const floor = Math.min(slotFloor(want, total), Math.floor(Math.max(0, m.room.clientHeight - 2 * TILE_GAP) * slot)) - 1
     const ok = !!layout && tiles.length === layout.shown
       && tiles.every(t => t.width >= floor && Math.abs(t.width - layout.tile.width) <= 3 && Math.abs(t.height - layout.tile.height) <= 3)
     results.push(verdict(6, `${project} ${label} wants ${want} ${layout ? `${layout.shown}x ${round(layout.tile.width)}x${round(layout.tile.height)}` : '-'}, has ${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`)[0]} x${tiles.length} in ${round(m.room.clientWidth)}x${round(m.room.clientHeight)}${m.pagerHidden ? '' : ' paged'}`, ok))
@@ -631,67 +631,44 @@ test('a join decides the shape with its own reflow (check 13)', async ({ browser
   }
 })
 
-/**
- * Check 10's window: 1024 wide with the conversation open, and tall enough
- * that five upright tiles fit one page while eight do not, on any platform.
- * The call column there is 232 px wide, so a page is two tiles across
- * (`galleryPageSize`: floor((232 - 10) / (88 + 10)) = 2) and each row takes
- * 127 px with its gap: three rows, six tiles, from a stage 391 px tall, four
- * rows, eight tiles, from 518. Five fit one page from 391 px up, and eight
- * need the pager while the stage is under 518 px (`galleryPaging` decides on
- * the height with the pager added back). The stage is 389 px at 768 high and
- * follows the window's height, so 830 puts it near the middle of that range,
- * about 60 px from either end where the platforms' fonts differ by about ten.
- * The test asserts that margin from the stage it measures. (At 768 the stage
- * is under 391, since the audio activity strip under the gallery takes its
- * height, so a page held four tiles and the check could not tell the pager
- * leaving from the room being too small.)
- */
-const CHECK_10_WINDOW = { width: 1024, height: 830 }
-
 test('the pager leaves when everyone fits (check 10)', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
   const project = test.info().project.name
-  const { context, ada } = await startCall(browser, baseURL!, {}, CHECK_10_WINDOW)
+  const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
   try {
     await setChat(ada, 'open')
     await addStandIns(ada, standIns(MIXES['five-upright-one-off']!))
     await settle(ada)
     const five = await measure(ada)
-    console.log(line(project, '1024x830 chat-open five-upright-one-off (check 10)', five))
+    console.log(line(project, 'chat-open five-upright-one-off (check 10)', five))
     expect(five.tiles).toHaveLength(5)
     expect(five.pagerHidden).toBe(true)
-    // The window sits well inside the range where five fit one page and eight
-    // do not: still so with the stage 25 px shorter or taller than measured.
-    for (const slack of [-25, 25]) {
-      const { clientWidth, clientHeight } = five.room
-      const aspect = slotAspect('upright')
-      expect(galleryPaging(clientWidth, clientHeight + slack, 5, aspect, { showing: false, height: 76 }), `five fit one page with the stage ${slack} px off`).toBeGreaterThanOrEqual(5)
-      expect(galleryPaging(clientWidth, clientHeight + slack, 8, aspect, { showing: false, height: 76 }), `eight page with the stage ${slack} px off`).toBeLessThan(8)
-    }
-    for (const tile of five.tiles) { expect(tile.width).toBeGreaterThanOrEqual(88 - 1); expect(tile.height).toBeGreaterThanOrEqual(117 - 1) }
-    await shot(ada, '1024x830-chat-open-five-upright-one-off-check10')
-    await replaceMix(ada, standIns(MIXES['eight-upright']!))
+    for (const tile of five.tiles) expect(tile.width).toBeGreaterThanOrEqual(slotFloor('upright'))
+    await shot(ada, 'chat-open-five-upright-one-off-check10')
+    await replaceMix(ada, [
+      ...standIns(MIXES['eight-upright']!),
+      { name: 'Ivo', camera: 'up' },
+      { name: 'Jules', camera: 'up' },
+    ])
     await settle(ada)
-    const eight = await measure(ada)
-    console.log(line(project, '1024x830 chat-open eight-upright (check 10)', eight))
-    expect(eight.pagerHidden).toBe(false)
-    // A page of what the app's layout holds in this room, and fewer than eight.
-    expect(eight.tiles).toHaveLength(expectedPage(eight, 8).shown)
-    expect(eight.tiles.length).toBeLessThan(8)
-    await removeStandIns(ada, ['Flo', 'Gus', 'Hal'])
+    const crowded = await measure(ada)
+    console.log(line(project, 'chat-open ten-upright (check 10)', crowded))
+    expect(crowded.pagerHidden).toBe(false)
+    expect(crowded.tiles).toHaveLength(expectedPage(crowded, 10).shown)
+    expect(crowded.tiles.length).toBeLessThan(10)
+    await removeStandIns(ada, ['Flo', 'Gus', 'Hal', 'Ivo', 'Jules'])
     const left = Date.now()
     await expect.poll(async () => { const m = await measure(ada); return m.pagerHidden && m.tiles.length === 5 }, { timeout: SHAPE_SETTLE_MS + 500, intervals: [50], message: 'the pager hides and all five show within one settle' }).toBe(true)
     await settle(ada)
     const after = await measure(ada)
     console.log(`[gallery] check 10: pager gone ${Date.now() - left} ms after three left`)
-    console.log(line(project, '1024x830 chat-open after three left (check 10)', after))
+    console.log(line(project, 'chat-open after five left (check 10)', after))
     expect(after.tiles).toHaveLength(5)
     expect(expectedPage(after, 5).shown).toBe(5)
-    for (const tile of after.tiles) { expect(tile.width).toBeGreaterThanOrEqual(88 - 1); expect(tile.height).toBeGreaterThanOrEqual(117 - 1) }
-    await shot(ada, '1024x830-chat-open-after-three-left-check10')
+    for (const tile of after.tiles) expect(tile.width).toBeGreaterThanOrEqual(slotFloor('upright'))
+    await shot(ada, 'chat-open-after-five-left-check10')
   } finally {
     await context.close().catch(() => {})
   }

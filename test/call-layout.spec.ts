@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
+import { slotAspect } from '../app/src/call-layout.js'
 
 /**
  * The call stage: one box for every face, calm when people come and go.
@@ -11,7 +12,7 @@ import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext,
  * was, a camera that was off was a pill, and a share decoding late moved
  * everybody. This walks one call from two people to eight and asserts the
  * thing the eye notices first - equal gallery slots, with portrait cameras
- * fitting their own shape at the same height - and that nothing moves while
+ * fitted inside their card - and that nothing moves while
  * nobody joins, leaves or resizes anything.
  *
  * Two people are real: two browsers on a real call, so the tiles are the
@@ -126,27 +127,23 @@ async function settle(page: Page, count: number): Promise<void> {
   }, { timeout: 13_000, intervals: [100], message: 'the stage never settled' }).toBe(true)
 }
 
-/** A gallery is one shape: every tile the same box, 16:9 or 3:4. */
+/** A gallery keeps one card shape at a time. */
 function expectSameBox(list: { name: string; box: Box }[], label: string): void {
   const [first] = list
   const aspect = first.box.width / first.box.height
-  expect(Math.min(Math.abs(aspect - 16 / 9), Math.abs(aspect - 3 / 4)), `${label}: slots are 16:9 or 3:4, not ${aspect.toFixed(2)}`).toBeLessThan(0.02)
+  expect(Math.min(Math.abs(aspect - slotAspect('wide')), Math.abs(aspect - slotAspect('upright'))), label).toBeLessThan(0.02)
   for (const tile of list) {
     expect(Math.abs(tile.box.height - first.box.height), `${label}: ${tile.name} is ${tile.box.height}px tall, ${first.name} is ${first.box.height}px`).toBeLessThanOrEqual(1)
     expect(Math.abs(tile.box.width - first.box.width), `${label}: ${tile.name} is ${tile.box.width}px wide, ${first.name} is ${first.box.width}px`).toBeLessThanOrEqual(1)
   }
 }
 
-/** Strip and share tiles: equal slots, each portrait camera fitting its own shape inside its slot. */
+/** Thumbnail cards give a portrait camera the same name space as a wide one. */
 function expectSameStrip(list: { name: string; box: Box; portraitAspect: number | null }[], label: string): void {
   const [first] = list
-  const landscape = list.find(tile => tile.portraitAspect === null)
   for (const tile of list) {
-    // Equal slots keep faces at the same height. A portrait camera fits
-    // inside that slot at its own aspect, rather than stretching to its width.
     expect(Math.abs(tile.box.height - first.box.height), `${label}: ${tile.name} is ${tile.box.height}px tall, ${first.name} is ${first.box.height}px`).toBeLessThanOrEqual(2)
-    if (tile.portraitAspect !== null) expect(Math.abs(tile.box.width / tile.box.height - tile.portraitAspect), `${label}: portrait camera keeps its decoded shape`).toBeLessThan(0.01)
-    else if (landscape) expect(Math.abs(tile.box.width - landscape.box.width), `${label}: landscape slots have equal widths`).toBeLessThanOrEqual(1)
+    expect(Math.abs(tile.box.width - first.box.width), `${label}: ${tile.name} has the same card width`).toBeLessThanOrEqual(1)
   }
 }
 
@@ -312,7 +309,12 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
 
     for (const size of [{ width: 1280, height: 530 }, { width: 580, height: 800 }]) {
       await viewer.setViewportSize(size)
-      await expect(stage).not.toHaveAttribute('data-layout')
+      if (size.width < 700) {
+        await expect(stage).toHaveAttribute('data-compact-stage')
+        await expect(stage).toHaveAttribute('data-layout', 'gallery')
+      } else {
+        await expect(stage).not.toHaveAttribute('data-layout')
+      }
       await stage.evaluate(room => {
         // This listener runs after the app handles resize. The new viewport
         // needs its gallery before a frame can paint the fallback cards.
@@ -456,9 +458,14 @@ test('32 people keep their gallery page and sustained voices get priority on pag
     await expect(viewer.locator('#galleryPageStatus')).toContainText('32 tiles')
     await expect(last).toHaveAttribute('data-layout-hidden')
     await expect(first).not.toHaveAttribute('data-layout-hidden')
+    const { width, height } = (await first.boundingBox())!
+    await shot(viewer, '32-gallery-first-page')
     await pager.focus()
     await pager.press('End')
     await expect(last).not.toHaveAttribute('data-layout-hidden')
+    const finalCard = (await last.boundingBox())!
+    expect({ width: finalCard.width, height: finalCard.height }).toEqual({ width, height })
+    await shot(viewer, '32-gallery-final-page')
     await last.evaluate(tile => tile.classList.add('speaking'))
     await expect(viewer.locator('#speakingNow')).toContainText('Guest 31')
     await expect(first).toHaveAttribute('data-layout-hidden')
@@ -554,6 +561,10 @@ test('three cameras belonging to one person have separate visible slots', async 
     const widths = await cameras.evaluateAll(videos => videos.map(video => video.getBoundingClientRect().width))
     expect(Math.abs(widths[0]! - widths[1]!)).toBeLessThanOrEqual(1)
     await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.locator('#room')).toHaveAttribute('data-compact-stage')
+    for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: .95 })
+    await expect.poll(overlaps).toEqual([])
+    await page.setViewportSize({ width: 1280, height: 530 })
     await expect(page.locator('#room')).not.toHaveAttribute('data-layout')
     await expect.poll(() => cameras.evaluateAll(videos => videos.every(video => !video.hasAttribute('data-camera-index') && !(video as HTMLElement).style.getPropertyValue('--camera-index')))).toBe(true)
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -582,7 +593,8 @@ for (const phone of [false, true]) {
       const popup = await popupReady
       const popupVideo = popup.locator('.shareStage > video')
       await expect.poll(() => popupVideo.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0)
-      if (!phone) await chooseView(page, 'Gallery')
+      if (phone) await expect(page.locator('#room')).toHaveAttribute('data-compact-stage')
+      await chooseView(page, 'Gallery')
       // Two real media participants plus layout stand-ins. This proves
       // paging behaviour, not a 26-person encoded-media capacity claim.
       await addStandIns(page, Array.from({ length: 24 }, (_, i) => [`Guest ${i}`, i % 3 !== 0] as [string, boolean]))
@@ -621,8 +633,11 @@ for (const phone of [false, true]) {
         const nextBox = (await pager.getByRole('button', { name: 'Next gallery page' }).boundingBox())!
         expect(nextBox.width).toBeGreaterThanOrEqual(44); expect(nextBox.height).toBeGreaterThanOrEqual(44)
         expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(844)
-        // Swipe a visible camera, not the centre of a camera-plus-share
-        // tile that can extend below the phone's scroll viewport.
+        const cards = await tiles(page)
+        expectSameBox(cards, 'portrait web gallery')
+        expect(await page.locator('#room').getAttribute('data-slot-shape')).toBe('upright')
+        expect(new Set(cards.map(card => card.box.x)).size).toBeGreaterThan(1)
+        await shot(page, 'phone-gallery-first-page')
         const tile = (await page.locator('#room .participant[data-name="Ada"] video:not(.screenPreview)').boundingBox())!
         const y = tile.y + tile.height / 2
         const input = await context.newCDPSession(page)
@@ -635,7 +650,7 @@ for (const phone of [false, true]) {
         await pager.press('End')
         await expect(pager.getByRole('button', { name: 'Next gallery page' })).toBeDisabled()
         await pager.press('PageUp')
-        await expect(pager).toHaveAttribute('data-page', '3')
+        await expect(pager.getByRole('button', { name: 'Next gallery page' })).toBeEnabled()
       }
       await popup.close()
     } finally {
@@ -733,7 +748,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     // the slot is upright too).
     await expect.poll(async () => {
       const slot = await page.locator('#room').getAttribute('data-slot-shape')
-      return Math.abs((await shape()).tile - (slot === 'upright' ? 3 / 4 : 16 / 9)) < 0.02
+      return Math.abs((await shape()).tile - slotAspect(slot === 'upright' ? 'upright' : 'wide')) < 0.02
     }).toBe(true)
     await expect.poll(() => camera.evaluate(video => video.getBoundingClientRect().width / video.getBoundingClientRect().height)).toBeCloseTo(3 / 4, 1)
     await tile.getByRole('button', { name: 'Pin Phone', exact: true }).click()

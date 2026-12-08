@@ -14,13 +14,15 @@
 //    the gallery's cameras. A camera turning on, off or round changes only
 //    the picture inside its own tile. A change of majority moves every tile
 //    once, after a hold or inside a reflow that is happening anyway.
-//  - In Speaker and Share, camera orientation can change its owner's strip
-//    or stage tile. A share decoding late cannot move the surrounding slots.
+//  - In Speaker and Share, orientation changes the picture inside a strip
+//    tile. A share decoding late cannot move the surrounding slots.
 //  - The screen share, when there is one, gets the stage; people keep a
 //    strip beside it at one size.
 
-/** The shape of every person's tile. Wide, because webcams are. */
+/** Reference aspect for a presentation or a featured landscape camera. */
 export const TILE_ASPECT = 16 / 9
+/** Landscape gallery cards give faces and labels a little more height. */
+export const GALLERY_TILE_ASPECT = 3 / 2
 /** The narrowest the other person's picture is drawn in a call of two: the
  *  shape a phone held upright sends. In a narrow, tall call pane - the
  *  installed window with the conversation open beside it - a picture held
@@ -33,18 +35,14 @@ export const SOLO_MIN_ASPECT = 9 / 16
 export const TILE_GAP = 10
 /** Below this a face stops being readable, so the gallery scrolls rather
  *  than shrinking further. */
-export const MIN_TILE_WIDTH = 160
+export const MIN_TILE_WIDTH = 176
 /** Small calls can keep everyone visible on a narrow stage at this width. */
-const SMALL_CALL_TILE_WIDTH = 128
-/** The upright gallery shape: what a phone held upright sends (9:16), drawn
- *  in a slot cropped by at most a quarter. A 9:16 picture loses exactly a
- *  quarter of its height in a 3:4 slot, and a 4:3 one a quarter of its
- *  height in a 16:9 slot, so each house camera fills its own kind of slot. */
+const SMALL_CALL_TILE_WIDTH = 120
+/** The upright gallery shape shows at least three quarters of a phone's
+ *  portrait picture, while giving the name room across the bottom. */
 export const UPRIGHT_TILE_ASPECT = 3 / 4
-/** The upright gallery's floor. At 88 by 117 an upright face drawn
- *  cover-cropped is still taller than one in a 160 by 90 wide tile, and a
- *  short name still fits under it. */
-export const MIN_UPRIGHT_TILE_WIDTH = 88
+/** The smallest upright card in a full gallery page. */
+export const MIN_UPRIGHT_TILE_WIDTH = 108
 /** The most of one axis a picture gives up to fill its slot. */
 export const MAX_PICTURE_CROP = 0.25
 /** How long a new majority of cameras must last before every tile moves. */
@@ -83,6 +81,7 @@ interface GridOptions {
   aspect?: number
   gap?: number
   minWidth?: number
+  capacity?: number
 }
 
 /**
@@ -127,8 +126,9 @@ export function bestGrid(width: number, height: number, count: number, options: 
 export function gridRects(area: Rect, count: number, options: GridOptions = {}): Rect[] {
   if (count <= 0) return []
   const gap = options.gap ?? TILE_GAP
-  const grid = bestGrid(area.width, area.height, count, options)
-  const blockHeight = grid.rows * grid.tileHeight + (grid.rows - 1) * gap
+  const grid = bestGrid(area.width, area.height, options.capacity ?? count, options)
+  const rows = Math.ceil(count / grid.columns)
+  const blockHeight = rows * grid.tileHeight + (rows - 1) * gap
   const top = area.y + Math.max(0, Math.floor((area.height - blockHeight) / 2))
   const rects: Rect[] = []
   for (let i = 0; i < count; i++) {
@@ -178,7 +178,7 @@ export interface LayoutInput {
   shares: readonly ShareInput[]
   /** A manual gallery page. Full membership still determines the mode;
    *  two tiles on a page of a larger call are not a one-to-one call. */
-  gallery?: { people: readonly string[]; shares: readonly string[] }
+  gallery?: { people: readonly string[]; shares: readonly string[]; capacity?: number }
   /** The shape of every gallery tile, chosen by `GalleryShape`. Wide when
    *  absent. Only the gallery reads it. */
   galleryShape?: SlotShape
@@ -218,12 +218,12 @@ export interface LayoutResult {
 
 /** The aspect of a gallery tile in each shape. */
 export function slotAspect(shape: SlotShape): number {
-  return shape === 'upright' ? UPRIGHT_TILE_ASPECT : TILE_ASPECT
+  return shape === 'upright' ? UPRIGHT_TILE_ASPECT : GALLERY_TILE_ASPECT
 }
 
 /** The narrowest a gallery tile gets in each shape before the room scrolls. */
 export function slotFloor(shape: SlotShape, count = Infinity): number {
-  if (shape === 'upright') return MIN_UPRIGHT_TILE_WIDTH
+  if (shape === 'upright') return count <= 4 ? 88 : MIN_UPRIGHT_TILE_WIDTH
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
@@ -321,7 +321,8 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const aspect = portrait ? selfAspect : TILE_ASPECT
     // Size the floating tile in its camera's shape. Fitting a portrait
     // inside the old 160x90 landscape slot made it only 50px wide.
-    const width = Math.max(0, Math.min(main.width - 32, portrait ? Math.max(0, main.height - 32) * aspect : Infinity, Math.max(STRIP_MIN_WIDTH, Math.min(280, Math.round(main.width * 0.22)))))
+    const targetWidth = Math.min(220, Math.max(portrait ? 104 : 112, Math.round(main.width * 0.22)))
+    const width = Math.max(0, Math.floor(Math.min(main.width * .36, (main.height - 32) * aspect, main.width - 32, targetWidth)))
     const height = Math.round(width / aspect)
     people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, 16))
     result.floating = input.self
@@ -337,7 +338,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const aspect = slotAspect(shape)
     const floor = slotFloor(shape, input.people.length + input.shares.length)
     const minWidth = input.compact ? 0 : input.gallery ? Math.min(floor, Math.floor(area.height * aspect)) : floor
-    const rects = gridRects(area, items.length, { aspect, minWidth })
+    const rects = gridRects(area, items.length, { aspect, minWidth, capacity: input.gallery?.capacity })
     for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result
@@ -367,7 +368,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     for (const [i, share] of input.shares.entries()) shares.set(share.id, slots[i])
   }
   const shareIds = new Set(input.shares.map(share => share.id))
-  for (const [i, id] of inStrip.entries()) (shareIds.has(id) ? shares : people).set(id, shareIds.has(id) ? strip[i] : cameraRect(id, strip[i]))
+  for (const [i, id] of inStrip.entries()) (shareIds.has(id) ? shares : people).set(id, strip[i])
   result.contentHeight = Math.max(input.height, bottomOf([split.stage, ...strip]) + gap)
   result.contentWidth = Math.max(input.width, strip.reduce((right, r) => Math.max(right, r.x + r.width), 0) + gap)
   return result
@@ -407,7 +408,10 @@ export function splitStage(area: Rect, count: number, gap = TILE_GAP): { stage: 
 
 /** How wide a strip tile is, from the stage's long side. */
 export function stripTileWidth(area: Rect): number {
-  return Math.max(STRIP_MIN_WIDTH, Math.min(STRIP_MAX_WIDTH, Math.round(Math.max(area.width, area.height) * STRIP_FRACTION)))
+  return Math.min(
+    Math.floor(Math.min(area.width * .48, area.height * .28 * TILE_ASPECT)),
+    Math.max(STRIP_MIN_WIDTH, Math.min(STRIP_MAX_WIDTH, Math.round(Math.max(area.width, area.height) * STRIP_FRACTION))),
+  )
 }
 
 export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
@@ -427,7 +431,7 @@ export function underStrip(area: Rect, count: number, gap: number): { stage: Rec
   const preferredWidth = stripTileWidth(area)
   const fittingWidth = Math.floor((area.width - (count - 1) * gap) / count)
   // Keep a small call together when its faces have room. Crowded strips scroll.
-  const tileWidth = count <= 3 && fittingWidth >= MIN_FITTED_STRIP_WIDTH
+  const tileWidth = count <= 5 && fittingWidth >= MIN_FITTED_STRIP_WIDTH
     ? Math.min(preferredWidth, fittingWidth)
     : preferredWidth
   const tileHeight = Math.floor(tileWidth / TILE_ASPECT)

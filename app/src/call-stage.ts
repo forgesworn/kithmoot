@@ -23,16 +23,14 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  * changes only the picture inside its tile (`pictureRect`), and a change of
  * majority moves every tile once (`GalleryShape`).
  *
- * Phones keep their own tile layout (`#roomArea[data-mobile-view]` in
- * style.css), with smaller gallery pages and the same audio ownership.
+ * The phone call tab uses the same bounded stage inside its compact shell.
  */
 
 /** Where the bounded picture layout runs without the compact call shell. */
 export const DESKTOP_STAGE = '(min-width: 701px) and (min-height: 541px)'
 
-/** A narrow desktop browser still has room for a bounded picture stage
- * with compact call controls. Touch layouts keep their own paging. */
-const COMPACT_POINTER_STAGE = '(pointer: fine) and (min-width: 600px) and (max-width: 1024px) and (min-height: 400px)'
+/** Viewports that use the dedicated call tab in the compact shell. */
+const COMPACT_STAGE = '(max-width: 700px), (orientation: landscape) and (max-height: 540px) and (max-width: 1024px)'
 
 /** A spoken "X is speaking" at most this often. */
 
@@ -61,7 +59,7 @@ export interface CallStage {
 export function installCallStage(room: HTMLElement, host: HTMLElement, storage: Storage = localStorage): CallStage {
   const prefs: LayoutPrefs = loadPrefs(storage)
   const media = matchMedia(DESKTOP_STAGE)
-  const compactPointer = matchMedia(COMPACT_POINTER_STAGE)
+  const compactStage = matchMedia(COMPACT_STAGE)
   let speaker = new ActiveSpeaker()
   let stripOrder = new StripOrder()
   let view: CallView = prefs.view
@@ -139,7 +137,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const galleryPriority = lead.first.map(id => `p:${id}`)
     if (recheck) { clearTimeout(recheck); recheck = undefined }
 
-    const compact = !media.matches && compactPointer.matches
+    const compact = !media.matches && compactStage.matches
       && document.querySelector('html[data-call-bar] #roomArea[data-mobile-view="call"]') !== null
     room.toggleAttribute('data-compact-stage', compact)
     if (!media.matches && !compact) {
@@ -223,7 +221,10 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     shapeSignature = signature
     shownBefore = shownIds
     const decided = galleryShape.update(votes, now, { reflow, joined })
-    const shape = decided.shape
+    // Two portrait cards across fit a phone held upright. Landscape
+    // cards would either put everyone in one column or shrink the faces.
+    const uprightPhone = compact && window.innerHeight > window.innerWidth
+    const shape = uprightPhone ? 'upright' : decided.shape
     if (decided.recheckIn !== undefined) {
       if (recheck) clearTimeout(recheck)
       recheck = setTimeout(schedule, Math.min(wait, decided.recheckIn) + 20)
@@ -231,7 +232,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
     const self = shown.find(person => person.self)
     const mode = effectiveMode({ view, people: shown.map(person => person.id), self: self?.id, shares, compact: docked })
-    let gallery: { people: string[]; shares: string[] } | undefined
+    let gallery: Parameters<typeof layoutCall>[0]['gallery']
     if (mode === 'gallery') {
       if (!pager.root.hidden) pagerHeight = Math.round(pager.root.getBoundingClientRect().height + (parseFloat(getComputedStyle(pager.root).marginTop) || 0) + (parseFloat(getComputedStyle(pager.root).marginBottom) || 0)) || pagerHeight
       const tiles = shown.length + shares.length
@@ -239,7 +240,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         ? pages.size
         : galleryPaging(width, height, tiles, slotAspect(shape), { showing: !pager.root.hidden, height: pagerHeight })
       pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority)
-      gallery = { people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)), shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)) }
+      gallery = {
+        people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)),
+        shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)),
+        capacity: Math.min(tiles, size),
+      }
     }
     // The pager takes space from the compact and desktop stages. Size all
     // pictures against the stage that will paint, including that change.
@@ -270,7 +275,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     last = out
     room.setAttribute('data-layout', out.mode)
     setAttr(room, 'data-slot-shape', out.mode === 'gallery' ? shape : null)
-    setAttr(room, 'data-slot-shape-pending', out.mode === 'gallery' && decided.pending ? decided.pending : null)
+    setAttr(room, 'data-slot-shape-pending', out.mode === 'gallery' && !uprightPhone && decided.pending ? decided.pending : null)
 
     for (const person of everyone) {
       const rect = out.people.get(person.id)
@@ -286,7 +291,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
       const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
       setAttr(box, 'data-split', person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns')
-      setAttr(box, 'data-narrow', out.mode === 'gallery' && rect && rect.width < NARROW_TILE ? '' : null)
+      setAttr(box, 'data-narrow', rect && rect.width < NARROW_TILE ? '' : null)
       setAttr(box, 'data-floating', out.floating === person.id ? '' : null)
       setAttr(box, 'data-featured', out.featured === person.id ? '' : null)
       setAttr(box, 'data-initials', initialsOf(person.name))
@@ -298,7 +303,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setAttr(video, 'data-camera-index', String(index))
         setAttr(video, 'data-camera-orientation', video.videoWidth > 0 && video.videoHeight > video.videoWidth ? 'portrait' : null)
         pageVideo(video, !rect)
-        placePicture(video, rect, out.mode === 'gallery' && person.cameras.length === 1)
+        placePicture(video, rect, out.featured !== person.id && person.cameras.length === 1)
       }
     }
 
@@ -407,8 +412,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     return { x: parseFloat(box.style.left) || 0, y: parseFloat(box.style.top) || 0 }
   }
 
-  /** A single camera's picture inside its gallery tile. Everything else
-   *  keeps the stylesheet's equal split. */
+  /** Fit one camera inside its gallery or thumbnail card. */
   function placePicture(video: HTMLVideoElement, tile: Rect | undefined, on: boolean): void {
     if (!on || !tile) { clearPicture(video); return }
     const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : undefined
@@ -597,6 +601,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const text = talking.length ? `Speaking: ${talking.join(', ')}` : 'No speech detected on this device'
     setText(bar.speakingLine, text)
     setText(pager.speaking, text)
+    setAttr(pager.speaking, 'title', talking.length ? text : null)
     setAttr(bar.speakingLine, 'data-quiet', talking.length ? null : '')
   }
 
@@ -666,7 +671,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   const sizes = new ResizeObserver(() => apply())
   sizes.observe(room)
   media.addEventListener('change', schedule)
-  compactPointer.addEventListener('change', schedule)
+  compactStage.addEventListener('change', schedule)
   // A share may arrive before its first decoded dimensions, or change
   // shape while the same track stays live. Fit it when those dimensions
   // arrive rather than waiting for a scroll or an unrelated roster change.
@@ -700,7 +705,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       mutations.disconnect()
       sizes.disconnect()
       media.removeEventListener('change', schedule)
-      compactPointer.removeEventListener('change', schedule)
+      compactStage.removeEventListener('change', schedule)
       room.removeEventListener('loadedmetadata', onVideoSize, true)
       room.removeEventListener('resize', onVideoSize, true)
       room.removeEventListener('scroll', onScroll)

@@ -201,12 +201,9 @@
   border-left: 0;
   border-top: 2px solid var(--tile-bg);
 }
-/* One camera in a gallery tile: call-stage.ts writes where its picture sits
-   (`pictureRect`). It fills the tile when the shapes agree, and otherwise
-   fills one axis with the tile's own background as a mat. The cut is taken
-   from the bottom more than the top, which keeps foreheads and loses
-   shoulders. Cameras of a person with several keep the equal split above. */
-#room[data-layout="gallery"] > .participant[data-split] > .media > video[data-picture]:not(.screenPreview) {
+/* One camera in a gallery card or thumbnail. The picture is fitted inside
+   its card, with the card's background as a mat for mismatched shapes. */
+#room[data-layout] > .participant[data-split] > .media > video[data-picture]:not(.screenPreview) {
   inset: var(--pic-y, 0px) auto auto var(--pic-x, 0px);
   width: var(--pic-w, 100%);
   height: var(--pic-h, 100%);
@@ -214,7 +211,7 @@
   object-position: 50% 50%;
   border: 0;
 }
-#room[data-layout="gallery"] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
+#room[data-layout] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
 /* A shared screen, wherever its place is: the numbers are written on by
    call-stage.ts, measured from its owner's tile. */
 #room[data-layout] > .participant > .media > video.screenPreview {
@@ -267,7 +264,7 @@
 #room[data-layout] > .participant > h3 .badge:not(.agent, .muted, .muted-self) { display: none; }
 /* On a narrow tile the name is what matters. "(you)" stays for a screen
    reader (clipped, not removed) and the little pictures go. */
-#room[data-layout] > .participant[data-narrow] > h3 .you {
+#room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 .you {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -375,7 +372,7 @@
 .galleryPager { display: flex; flex: 0 0 auto; grid-column: 1 / -1; align-items: center; justify-content: center; flex-wrap: wrap; gap: .35rem .6rem; padding: .2rem 0; font-size: .85rem; }
 .galleryPager[hidden] { display: none; }
 .galleryPager button { margin: 0; min-width: 44px; min-height: 44px; font-size: 1.4rem; }
-.gallerySpeaking { flex: 1 0 100%; text-align: center; overflow-wrap: anywhere; }
+.gallerySpeaking { flex: 1 0 100%; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #room:not([data-layout]) > .participant[data-gallery-off-page] { display: none !important; }
 #room video[data-gallery-off-page], #room .shareExpand[data-gallery-off-page], #room .media:has(> video[data-gallery-off-page]) > .shareMarks { visibility: hidden !important; pointer-events: none !important; }
 #whoIsHere:has(> #galleryPager:not([hidden])) #room { touch-action: pan-y; }
@@ -417,6 +414,17 @@
 }
 .callViewPanel label { display: flex; align-items: center; gap: .45rem; margin: 0; font-weight: 400; min-height: 28px; }
 .callViewPanel input { margin: 0; width: 1rem; height: 1rem; }
+
+@media (max-width: 700px), (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  #whoIsHere:has(> #room[data-compact-stage]) > .callView {
+    gap: .25rem .5rem;
+    margin: .2rem .625rem 0;
+  }
+  .callViewChoice button, .callViewOptions > summary, #moveSelfView { min-height: 44px; }
+  .callViewChoice button { padding-inline: .5rem; }
+  .speakingNow { flex-basis: 0; }
+  .speakingNow[data-quiet] { display: none; }
+}
 
 /* High contrast (Windows contrast themes, forced colours in the browser).
    The browser drops every box-shadow and repaints every background in this
