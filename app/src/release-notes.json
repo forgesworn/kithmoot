@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-08-invitation-retry",
+  "id": "2026-12-08-call-connection-recovery",
   "date": "8 December 2026",
-  "title": "Retry a room invitation when relays are slow",
+  "title": "More reliable call connection retries",
   "changes": [
-    "If a group invitation can’t be loaded, check your connection and choose Try the link again to reopen the same invitation."
+    "Calls recover sooner when a direct connection needs a retry. Connection replies include routes discovered after the first attempt."
   ],
-  "desktopVersion": "0.1.230"
+  "desktopVersion": "0.1.231"
 }
