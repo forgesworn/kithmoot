@@ -20,7 +20,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: [
-    { command: `npm run build && E2E_RELAY_PORT=${relayPort} npx vite preview --config app/vite.config.ts --port ${port} --strictPort`, url: `https://localhost:${port}/j/`, ignoreHTTPSErrors: true, timeout: 180_000, reuseExistingServer: false },
+    { command: `npm run build && E2E_RELAY_PORT=${relayPort} npx vite preview --config app/vite.config.ts --host 127.0.0.1 --port ${port} --strictPort`, url: `https://localhost:${port}/j/`, ignoreHTTPSErrors: true, timeout: 180_000, reuseExistingServer: false },
     { command: `RELAY_PORT=${relayPort} node test/ws-relay.mjs`, url: `http://127.0.0.1:${relayPort}/`, timeout: 30_000, reuseExistingServer: false },
   ],
 })
