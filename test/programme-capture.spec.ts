@@ -9,9 +9,16 @@ import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { createServer as createTlsServer } from 'node:tls'
 import { promisify } from 'node:util'
 import { expect, test as base, type Page } from '@playwright/test'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { BROADCAST_CHANNEL, broadcastPreparation, type BroadcastMessage } from '../src/broadcast-consent.js'
+import { decodeChatEvent, encodeChatEvent } from '../src/chat.js'
+import { createDeviceCredential } from '../src/credential.js'
+import { localIdentity } from '../src/identity.js'
 import type { ProgrammeCapture } from '../src/programme-capture.js'
 import type { ProgrammeAudio } from '../src/programme-audio.js'
+import { createProgrammeIngress, type ProgrammeIngressOptions } from '../src/programme-ingress.js'
 import { encodeProgramme, publishProgramme } from '../src/programme-publisher.js'
+import { deriveRoom } from '../src/room.js'
 
 interface Feed {
   audio: MediaStreamTrack
@@ -31,7 +38,9 @@ declare global {
 
 const test = base.extend<{ fixtureUrl: string }>({
   fixtureUrl: async ({}, use) => {
-    const scripts = new Map<string, Buffer>(await Promise.all(['programme-capture', 'programme-audio', 'programme-audio-strip', 'voice-effects', 'noise-gate']
+    const scripts = new Map<string, Buffer>(await Promise.all([
+      'programme-capture', 'programme-audio', 'programme-audio-strip', 'voice-effects', 'noise-gate', 'programme-output', 'programme-wire',
+    ]
       .map(async name => [`/${name}.js`, await readFile(new URL(`../dist/src/${name}.js`, import.meta.url))] as const)))
     const server = createServer((request, response) => {
       const script = scripts.get(request.url ?? '')
@@ -259,6 +268,111 @@ function closeServer(server: ReturnType<typeof createSocketServer>): Promise<voi
   return new Promise(resolve => server.close(() => resolve()))
 }
 
+async function openIngress(fixtureUrl: string, publish: ProgrammeIngressOptions['publish']) {
+  const destination = 'UC' + 'w'.repeat(22)
+  const ingress = createProgrammeIngress({ origin: new URL(fixtureUrl).origin, destination, publish })
+  const server = createServer((_, response) => response.writeHead(404).end())
+  server.on('upgrade', ingress.upgrade)
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  return {
+    ...ingress, destination, url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/programme`,
+    async close() { await ingress.close(); await closeServer(server) },
+  }
+}
+
+async function connectFeed(page: Page, fixtureUrl: string, ingress: Awaited<ReturnType<typeof openIngress>>) {
+  await page.evaluate(async ({ moduleUrl, url, destination, ticket }) => {
+    const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
+    const { capture, abort } = window.programmeFeed!
+    window.pumpProgramme = sendProgramme({ url, destination, ticket, stream: capture.stream, mimeType: capture.mimeType, signal: abort.signal })
+    void window.pumpProgramme.catch(() => {})
+  }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, url: ingress.url, destination: ingress.destination, ticket: ingress.issueTicket() })
+}
+
+test('tickets are bound to the origin and destination, single-use, and preserve ordered bytes', async ({ page, fixtureUrl }) => {
+  const received: Buffer[] = []
+  let publishers = 0
+  const ingest = async (input: Readable) => {
+    publishers++
+    for await (const bytes of input) received.push(bytes)
+  }
+  const ingress = await openIngress(fixtureUrl, ingest)
+  const otherOrigin = await openIngress(fixtureUrl.replace('127.0.0.1', 'localhost'), ingest)
+  try {
+    await page.goto(fixtureUrl)
+    const attempts = await page.evaluate(async ({ moduleUrl, url, destination, ticket, wrongOriginUrl, wrongOriginTicket }) => {
+      const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
+      async function attempt(receiver: string, target: string, token: string) {
+        let pulls = 0
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulls++
+            if (pulls === 1) controller.enqueue(new Uint8Array(700_000).map((_, index) => index % 251))
+            else controller.close()
+          },
+        }, { highWaterMark: 0 })
+        const sent = await sendProgramme({ url: receiver, destination: target, ticket: token, stream,
+          mimeType: 'audio/webm', signal: AbortSignal.timeout(6000),
+        }).then(() => true, () => false)
+        return { sent, pulls }
+      }
+      return [await attempt(wrongOriginUrl, destination, wrongOriginTicket), await attempt(url, 'wrong', ticket),
+        await attempt(url, destination, ticket), await attempt(url, destination, ticket)]
+    }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, url: ingress.url, destination: ingress.destination,
+      ticket: ingress.issueTicket(), wrongOriginUrl: otherOrigin.url, wrongOriginTicket: otherOrigin.issueTicket(),
+    })
+    expect(attempts).toEqual([{ sent: false, pulls: 0 }, { sent: false, pulls: 0 }, { sent: true, pulls: 2 }, { sent: false, pulls: 0 }])
+    expect(publishers).toBe(1)
+    expect(Buffer.concat(received)).toEqual(Buffer.alloc(700_000).map((_, index) => index % 251))
+  } finally {
+    await Promise.all([ingress.close(), otherOrigin.close()])
+  }
+})
+
+test('a stalled publisher cannot pull an unbounded browser backlog', async ({ page, fixtureUrl }) => {
+  let opened = false
+  let disconnected = false
+  const ingress = await openIngress(fixtureUrl, async (input, _mimeType, signal) => {
+    opened = true
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+    disconnected = signal.aborted && input.destroyed
+  })
+  try {
+    await page.goto(fixtureUrl)
+    const result = await page.evaluate(async ({ moduleUrl, wireUrl, destination, ticket }) => {
+      const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
+      const abort = new AbortController()
+      const stopped = new Error('Stop publishing')
+      let pulls = 0
+      let cancelled = false
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls++
+          controller.enqueue(new Uint8Array(256 * 1024))
+        },
+        cancel() { cancelled = true },
+      }, { highWaterMark: 0 })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const permission = AbortSignal.any([abort.signal, AbortSignal.timeout(6000)])
+        const aborted = await sendProgramme({ url: wireUrl, destination, ticket, stream, mimeType: 'audio/webm', signal: permission,
+          onReady: () => { timer = setTimeout(() => abort.abort(stopped), 500) },
+        }).then(() => false, error => error === stopped)
+        return { aborted, pulls, cancelled }
+      } finally { clearTimeout(timer) }
+    }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, wireUrl: ingress.url, destination: ingress.destination,
+      ticket: ingress.issueTicket(),
+    })
+    expect(result).toMatchObject({ aborted: true, cancelled: true })
+    expect(result.pulls).toBeGreaterThan(0)
+    expect(result.pulls).toBeLessThanOrEqual(2)
+    expect(opened).toBe(true)
+    await expect.poll(() => disconnected).toBe(true)
+  } finally {
+    await ingress.close()
+  }
+})
+
 test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, fixtureUrl }) => {
   test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
   const credentials = await disposableCertificate()
@@ -298,19 +412,16 @@ test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, 
     })
     encrypted.pipe(raw).pipe(encrypted)
   }).listen(0, '127.0.0.1')
-  const abort = new AbortController()
-  let publish: Promise<void> | undefined
+  let ingress: Awaited<ReturnType<typeof openIngress>> | undefined
   try {
     await once(peer, 'listening')
-    const mimeType = await openFeed(page, fixtureUrl, { withVideo: true })
-    const input = new PassThrough()
-    publish = publishProgramme(input, {
-      mimeType, destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`,
-      streamKey, signal: abort.signal, ca: credentials.cert,
-    })
     let publishFailure: unknown
-    void publish.catch(error => { publishFailure = error })
-    await pumpTo(page, input)
+    ingress = await openIngress(fixtureUrl, (input, mimeType, signal) => publishProgramme(input, {
+      mimeType, destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`,
+      streamKey, signal, ca: credentials.cert,
+    }).catch(error => { publishFailure = error; throw error }))
+    await openFeed(page, fixtureUrl, { withVideo: true })
+    await connectFeed(page, fixtureUrl, ingress)
     await expect.poll(() => {
       if (publishFailure) throw publishFailure
       if (receiver.exitCode !== null) throw new Error(diagnostics)
@@ -324,11 +435,8 @@ test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, 
     expect(handshake.includes(streamKey)).toBe(true)
     expect(handshake.includes('rtmps://localhost:')).toBe(true)
     await endFeed(page)
-    input.end()
-    await publish
   } finally {
-    abort.abort()
-    await publish?.catch(() => {})
+    await ingress?.close()
     for (const socket of sockets) socket.destroy()
     await closeServer(peer)
     receiver.kill('SIGKILL')
@@ -358,35 +466,80 @@ test('rejects untrusted and wrong-host RTMPS before sending any application byte
   }
 })
 
-test('revocation closes an authorised RTMPS connection', async () => {
+test('signed withdrawal closes an authorised RTMPS connection', async ({ page, fixtureUrl }) => {
   test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
   const credentials = await disposableCertificate()
-  const peer = createTlsServer(credentials).listen(0, '127.0.0.1')
-  const input = new PassThrough()
-  const abort = new AbortController()
-  let publishing: Promise<void> | undefined
+  const sockets = new Set<Socket>()
+  const peer = createTlsServer(credentials, socket => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+  }).listen(0, '127.0.0.1')
+  let ingress: Awaited<ReturnType<typeof openIngress>> | undefined
   try {
     await once(peer, 'listening')
-    const connected = once(peer, 'secureConnection', { signal: AbortSignal.timeout(6000) })
-    publishing = publishProgramme(input, {
-      mimeType: 'audio/webm', streamKey: 'disposable-fixture-key',
-      destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
-      signal: abort.signal,
+    let released = false
+    ingress = await openIngress(fixtureUrl, async (input, mimeType, signal) => {
+      try {
+        await publishProgramme(input, { mimeType, signal, streamKey: 'disposable-fixture-key',
+          destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
+        })
+      } finally { released = signal.aborted && input.destroyed }
     })
-    void publishing.catch(() => {})
+    const { roomId, roomKey } = deriveRoom(generateSecretKey())
+    const scope = { call: 'a'.repeat(32), epoch: 1 }
+    const now = Math.floor(Date.now() / 1000)
+    const roleRevision = 1
+    const meetingVersion = 1
+    async function attendee(join: string) {
+      const identity = localIdentity(generateSecretKey())
+      const deviceSk = generateSecretKey()
+      const device = getPublicKey(deviceSk)
+      const credential = await createDeviceCredential({ identity, devicePubkey: device, roomId, expiresAt: now + 3600 })
+      const endpoint = { participant: credential.pubkey, device, join }
+      return { endpoint, send(id: string, payload: BroadcastMessage) {
+        const event = encodeChatEvent({ ...endpoint, id, credential, sentAt: now, text: JSON.stringify(payload) },
+          { roomId, roomKey, deviceSk, channel: BROADCAST_CHANNEL })
+        const message = decodeChatEvent(event, { roomId, roomKey, now, channel: BROADCAST_CHANNEL })
+        if (!message) throw new Error('The signed broadcast message was rejected.')
+        return message
+      } }
+    }
+    const host = await attendee('1'.repeat(32))
+    const guest = await attendee('2'.repeat(32))
+    const offer = host.send('3'.repeat(32), { ...scope, op: 'offer', join: host.endpoint.join,
+      youtubeChannel: ingress.destination, roleRevision, meetingVersion,
+    })
+    const answer = { ...scope, join: guest.endpoint.join, offer: offer.id }
+    const allow = guest.send('4'.repeat(32), { ...answer, op: 'allow' })
+    const preparation = {
+      scope, now, roleRevision, meetingVersion, endpoints: [host.endpoint, guest.endpoint],
+      role: (participant: string) => participant === host.endpoint.participant ? 'host' as const : undefined,
+    }
+    expect(broadcastPreparation({ ...preparation, messages: [offer, allow] })?.decision(guest.endpoint)).toBe('allow')
+    await openFeed(page, fixtureUrl)
+    const connected = once(peer, 'secureConnection', { signal: AbortSignal.timeout(6000) })
+    void connected.catch(() => {})
+    await connectFeed(page, fixtureUrl, ingress)
     const [socket] = await connected
-    socket.on('error', () => {})
-    socket.resume()
     const closed = new Promise<void>(resolve => socket.once('close', resolve))
-    const revoked = new Error('Programme permission revoked.')
-    abort.abort(revoked)
-    await expect(publishing).rejects.toBe(revoked)
+    await once(socket, 'data', { signal: AbortSignal.timeout(6000) })
+    socket.resume()
+    const withdrawal = guest.send('5'.repeat(32), { ...answer, op: 'private' })
+    const current = broadcastPreparation({ ...preparation, messages: [offer, allow, withdrawal] })
+    expect(current?.decision(guest.endpoint)).toBe('private')
+    const result = await page.evaluate(async () => {
+      const { abort, audio } = window.programmeFeed!
+      abort.abort(new Error('Programme permission revoked.'))
+      return { error: await window.pumpProgramme!.then(() => null, error => error.message), source: audio.readyState }
+    })
+    expect(result).toEqual({ error: 'Programme permission revoked.', source: 'live' })
     await closed
-    expect(input.destroyed).toBe(true)
+    await expect.poll(() => released).toBe(true)
   } finally {
-    abort.abort()
-    await publishing?.catch(() => {})
+    await ingress?.close()
+    for (const socket of sockets) socket.destroy()
     await closeServer(peer)
+    await page.evaluate(() => window.programmeFeed?.stop())
   }
 })
 
