@@ -16832,11 +16832,12 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
  * `bindRoles` already knows which receivers this device should be showing.
  * Anything else is a tile nothing is claiming, whatever its counters say.
  */
-function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>): void {
+function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, role?: TrackAdvert['role']): void {
   const keep = new Set<unknown>(binding.values())
   const tiles = kind === 'video' ? remoteVideos : remoteAudios
   for (const [key, entry] of tiles) {
     if (tileDevice(key) !== device) continue
+    if (role !== undefined && tileRole(key) !== role) continue
     if (keep.has(entry.track)) continue
     if (kind === 'video') {
       const video = entry as RemoteVideo
@@ -16859,6 +16860,24 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
 /** Set by a tile coming down outside `syncRemoteVideos`, so the grid is
  *  repainted once rather than per tile. */
 let changedTiles = false
+
+/** A legacy peer can negotiate its screen transceiver inactive on Stop.
+ * Apply the usual binding decision to that preview before the recovery poll. */
+function reconcileNegotiatedScreen(device: string, pc: RTCPeerConnection): void {
+  const screen = remoteVideos.get(tileKey(device, 'screen'))
+  if (!screen || !pc.getTransceivers().some(t => t.receiver.track === screen.track && t.currentDirection === 'inactive')) return
+  const binding = bindRoles({
+    kind: 'video',
+    adverts: advertsFor(device),
+    receivers: deviceReceivers(device, performance.now()),
+    bound: boundTracks(device, 'video'),
+  })
+  dropUnboundTiles(device, 'video', binding, 'screen')
+  if (changedTiles) {
+    changedTiles = false
+    repaint()
+  }
+}
 
 function recoverRemoteTracks(): void {
   const session = mediaSession()
@@ -17382,6 +17401,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       latestConnections.set(key, pc)
       if (!roomNode || openConnections.get(key)?.connectionState !== 'connected') openConnections.set(key, pc)
       ownConnections.add(key)
+      pc.addEventListener('signalingstatechange', () => {
+        if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected' ||
+            openConnections.get(key) !== pc || !created || mediaSession() !== created) return
+        const device = connectionDevice(key)
+        if (device) reconcileNegotiatedScreen(device, pc)
+      })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
           if (latestConnections.get(key) === pc) openConnections.set(key, pc)
