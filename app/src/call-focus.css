@@ -325,6 +325,7 @@ html[data-call-bar]:has(#callView:not([hidden])) #deviceControls > #speakingLine
 
 /* The row. */
 html[data-call-bar] #deviceControls .toggles > #toggleMic { order: 1; }
+html[data-call-bar] #deviceControls .toggles > #callMicSetup { order: 1; }
 html[data-call-bar] #deviceControls .toggles > #toggleCamera { order: 2; }
 html[data-call-bar] #deviceControls .toggles > #toggleScreen { order: 3; }
 html[data-call-bar] #deviceControls .toggles > #hideShare { order: 3; }

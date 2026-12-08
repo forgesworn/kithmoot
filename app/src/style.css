@@ -523,6 +523,13 @@ section {
   padding-bottom: var(--s2);
   border-bottom: 1px solid var(--line);
 }
+.roomBar > .roomMicSetup {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: .45rem;
+  white-space: nowrap;
+}
 
 /* An icon button: transparent, a circle the height of a control, filled
    with the selected tone on hover, on press and while its panel is open.
@@ -4868,13 +4875,14 @@ input[type="search"] { font-family: inherit; }
   #callWho { grid-area: 1 / 1 / 2 / 4; }
   #deviceControls > #micIndicator { grid-area: 1 / 4 / 2 / 7; text-align: right; }
   #toggleMic { grid-area: 2 / 1; }
+  #callMicSetup { grid-area: 3 / 1 / 4 / 3; }
   #toggleCamera { grid-area: 2 / 2; }
   #toggleScreen { grid-area: 2 / 3; }
   #recordToggle { grid-area: 2 / 4; }
   #recordToggle > .callWord { display: none; }
   #callExtras { grid-area: 2 / 5; min-width: 0; }
   #leaveCall { grid-area: 2 / 6; }
-  #deviceControls > #recordingAuthorityHint { grid-area: 3 / 1 / 4 / 7; margin: 0; font-size: var(--fs-1); line-height: 1.4; }
+  #deviceControls > #recordingAuthorityHint { grid-area: 3 / 3 / 4 / 7; margin: 0; font-size: var(--fs-1); line-height: 1.4; }
   #deviceControls > .toggles > .toggle,
   #leaveCall,
   #callExtras > summary {

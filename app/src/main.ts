@@ -7874,6 +7874,7 @@ function renderCallState(views: ParticipantView[]): void {
   window.kithmootDesktop?.setCallActive(mineOn)
   callFocus.setOnCall(mineOn && !docked())
   const button = $('callToggle')
+  $('roomMicSetup').hidden = !session || session.closed || state.mineOn || state.leaving || docked() || roomUsesBothy
   $('shareScreenFromChat').hidden = !session || session.closed || state.mineOn || state.leaving || docked() || roomUsesBothy ||
     typeof navigator.mediaDevices?.getDisplayMedia !== 'function'
   const current = calls[0]
@@ -9015,8 +9016,10 @@ const microphoneSettings = installMicrophoneSettings({
     pipeline?.setNoiseGate(threshold)
   },
 })
-$('openMicrophoneSettings').addEventListener('click', () => microphoneSettings.open($('callExtras')))
-$('settingsMicrophone').addEventListener('click', () => microphoneSettings.open($('settingsMicrophone')))
+for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
+  const opener = $(id)
+  opener.addEventListener('click', () => microphoneSettings.open(opener))
+}
 
 function renderVoiceState(state: MicState): void {
   $('voiceMode').textContent = state.preset
@@ -9737,7 +9740,6 @@ function updateUi(): void {
   paintAudioActivity(true)
   if ((callIsLive() || onCall()) && !docked()) setCallOpen(true)
   setToggle('toggleMic', !!micTrack?.enabled)
-  $('openMicrophoneSettings').hidden = !onCall()
   $('openCallStudio').hidden = !onCall() || !studioBinding
   microphoneSettings.refresh()
   setToggle('toggleCamera', !!cameraTrack)

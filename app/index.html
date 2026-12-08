@@ -536,6 +536,7 @@
           <span id="callDockRecordingElapsed" aria-live="off" hidden></span>
           <span class="callDockActions">
             <button id="callDockMic" type="button" aria-pressed="false" aria-label="Microphone"><span class="callLabel callLabelOn">Mute</span><span class="callLabel callLabelOff">Turn mic on</span></button>
+            <button id="dockMicSetup" type="button" aria-haspopup="dialog" aria-controls="microphoneSettings"><span>Mic setup</span></button>
             <button id="callDockBack" type="button" class="primary">Return</button>
             <button id="callDockLeave" type="button" class="danger" aria-label="Leave call">Leave</button>
           </span>
@@ -588,6 +589,7 @@
                    draws these as round icon buttons the way a phone call
                    does: a struck-through picture while the thing is off. -->
               <button id="toggleMic" class="toggle" data-on="false" aria-pressed="false" aria-label="Microphone" aria-keyshortcuts="Control+D Meta+D" title="Microphone"><svg class="callIcon callIconOn" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="callIcon callIconOff" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg><span class="callLabel callLabelOn">Mute</span><span class="callLabel callLabelOff">Turn <span class="callMicWord">mic </span>on</span></button>
+              <button id="callMicSetup" type="button" class="toggle" aria-label="Mic setup" title="Microphone and background noise" aria-haspopup="dialog" aria-controls="microphoneSettings"><svg class="callIcon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4v16m7-16v16m7-16v16M2 12h6M9 8h6m1 8h6"/></svg><span>Mic setup</span></button>
               <button id="toggleCamera" class="toggle" data-on="false" aria-pressed="false" aria-label="Camera" aria-keyshortcuts="Control+E Meta+E" title="Camera"><svg class="callIcon callIconOn" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg><svg class="callIcon callIconOff" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h4a2 2 0 0 1 2 2v4m0 4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2M16 10l6-3v10l-6-3M3 3l18 18"/></svg><span class="callLabel">Camera</span></button>
               <button id="toggleScreen" class="toggle" data-on="false" aria-pressed="false" aria-label="Screen share" title="Share screen"><svg class="callIcon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5 12 8l2.5 2.5"/></svg><span class="callFull">Screen share</span><span class="callShort">Share</span></button>
               <button id="recordToggle" type="button" class="toggle" data-on="false" aria-pressed="false" aria-label="Record call" title="Record audio or video" hidden><svg class="callIcon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg><span class="callWord">Record call</span><span class="callShort">Record</span></button>
@@ -671,7 +673,6 @@
             <div id="shareExtras" class="toggles shareExtras" hidden></div>
             <section id="callConnections"><div id="callConnectionsContent"></div></section>
             <button id="openCallStudio" type="button" hidden>Room mixer</button>
-            <button id="openMicrophoneSettings" type="button" hidden>My microphone</button>
             <button id="resumeCallMedia" type="button">Resume call media</button>
             <button id="toggleFloatingMarks" class="toggle" data-on="false" aria-pressed="false" hidden>Show drawings in a floating window</button>
             <!-- Filled in by `renderWakeLockNote` in app/src/main.ts. It is
@@ -842,6 +843,7 @@
           <!-- The word is in the page for assistive technology and for the tests;
                the button shows the phone. `renderCallState` in app/src/main.ts
                writes the word and swaps the picture. -->
+          <button id="roomMicSetup" type="button" class="quiet roomMicSetup" aria-haspopup="dialog" aria-controls="microphoneSettings" hidden><span>Mic setup</span></button>
           <button id="callToggle" type="button" class="barBtn" aria-expanded="false"
                   data-tip="Start call" aria-label="Start call"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg><span class="barWord">Start call</span></button>
           <button id="shareScreenFromChat" type="button" class="barBtn" aria-label="Share screen" data-tip="Share screen" hidden><svg class="i" aria-hidden="true" focusable="false"><use href="#i-screen"/></svg></button>
@@ -913,6 +915,7 @@
           </span>
           <span class="callDockActions">
             <button id="callChatBarMic" type="button" aria-pressed="false" data-on="false" aria-label="Microphone"><span class="callLabel callLabelOn">Mute</span><span class="callLabel callLabelOff">Turn mic on</span></button>
+            <button id="chatMicSetup" type="button" aria-haspopup="dialog" aria-controls="microphoneSettings"><span>Mic setup</span></button>
             <button id="callChatBarReturn" type="button" class="primary">Return</button>
             <button id="callChatBarLeave" type="button" class="danger" aria-label="Leave call">Leave</button>
           </span>
@@ -1245,6 +1248,7 @@
             <legend>Turn on as you join</legend>
             <label><input id="joinMic" type="checkbox" /> Microphone</label>
             <label><input id="joinCamera" type="checkbox" /> Camera</label>
+            <button id="doorMicSetup" type="button" class="quiet" aria-haspopup="dialog" aria-controls="microphoneSettings"><span>Mic setup</span></button>
           </fieldset>
           <button id="join" type="submit" class="primary" hidden>Join</button>
           <button id="doorBothyRecovery" type="button" aria-haspopup="dialog" aria-controls="bothyRoomSettings" hidden>Recover Bothy room access</button>
@@ -1366,16 +1370,17 @@
     </dialog>
     <dialog id="microphoneSettings" class="profileSettings microphoneSettings" aria-labelledby="microphoneSettingsTitle">
       <div class="studioHeader">
-        <h2 id="microphoneSettingsTitle">My microphone</h2>
+        <h2 id="microphoneSettingsTitle">Microphone &amp; background noise</h2>
         <button type="submit" form="microphoneSettingsActions">Done</button>
       </div>
       <div id="micTestSetup" class="micTestSetup" hidden>
-        <p class="note" id="micTestNote">Test privately on this device. Your settings apply to future calls.</p>
+        <p class="note" id="micTestNote">The test is private. Your settings apply in every room on this device.</p>
         <div class="micInputPicker">
           <label for="micTestInput">Microphone input</label>
           <select id="micTestInput" aria-describedby="micTestNote"></select>
         </div>
       </div>
+      <button id="micTestToggle" class="primary" type="button" hidden>Test microphone</button>
       <div class="gateCard">
         <div class="gateRow">
           <label class="gateSwitch"><input id="micGateEnabled" type="checkbox"> Noise gate</label>
@@ -1406,7 +1411,6 @@
       <p id="micGateMessage" class="note" role="status"></p>
       <audio id="micGateAudio" controls hidden aria-label="Your soundcheck"></audio>
       <form id="microphoneSettingsActions" class="studioFooter" method="dialog">
-        <button id="micTestToggle" class="primary" type="button" hidden>Test microphone</button>
         <button id="micGateSoundcheck" type="button">Record a soundcheck</button>
       </form>
     </dialog>
