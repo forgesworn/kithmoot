@@ -213,6 +213,39 @@ describe('Peer: candidates written into the first description', () => {
     } finally { peer.close() }
   })
 
+  it('replays the confirmed answer with late candidates while a newer offer is pending', async () => {
+    const factory = createFakeFactory({ rewriteGatheredSdp: true, structuredSdp: true })
+    const signals: SignalBody[] = []
+    const remote = createFakeFactory({ structuredSdp: true })()
+    remote.addTrack(fakeAudioTrack())
+    const offer = { type: 'offer', roomId: '', sdp: (await remote.createOffer()).sdp, seq: 1 } as const
+    const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, candidateGatherMs: 0,
+      onSignal: body => signals.push(body), onTrack: () => {} })
+    try {
+      await peer.handleSignal(offer)
+      const pc = factory.instances[0]!
+      pc.emitCandidate({ candidate: 'candidate:1 1 udp 1686052607 198.51.100.4 61144 typ srflx raddr 192.168.1.20 rport 61144',
+        sdpMid: '0', sdpMLineIndex: 0, usernameFragment: pc.ufrag })
+      Object.defineProperty(pc, 'currentLocalDescription', { value: pc.localDescription })
+      await peer.start([fakeMediaTrack('video')])
+      await settle()
+      const outstanding = signals.find(signal => signal.type === 'offer')
+      expect(outstanding?.seq).toBeDefined()
+      expect(pc.signalingState).toBe('have-local-offer')
+
+      await peer.handleSignal(offer)
+      const replayed = signals.filter(signal => signal.type === 'answer').at(-1)
+      expect(replayed?.re).toBe(1)
+      expect(replayed?.sdp).toContain('typ srflx raddr 0.0.0.0 rport 0')
+      expect(replayed?.sdp).not.toContain('192.168.1.20')
+      expect(pc.signalingState).toBe('have-local-offer')
+      expect(pc.calls.filter(call => call.method === 'createAnswer')).toHaveLength(1)
+    } finally {
+      peer.close()
+      remote.close()
+    }
+  })
+
   it('sends at once on a connection that is not gathering', async () => {
     const factory = createFakeFactory(), signals: SignalBody[] = []
     const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, candidateGatherMs: 60_000, onSignal: body => signals.push(body), onTrack: () => {} })
