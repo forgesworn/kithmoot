@@ -6,6 +6,7 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
   const connections = await Promise.all(peers.map(async (pc, connection) => {
     const streams: Record<string, unknown>[] = []
     const paths: Record<string, unknown>[] = []
+    const audioSources = new Map<string, { energy: number | null; duration: number | null }>()
     let error: string | null = null
     try {
       const report = await pc.getStats()
@@ -18,12 +19,16 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
       report.forEach(row => {
         if (row.type === 'inbound-rtp' || row.type === 'outbound-rtp') {
           const stream: Record<string, unknown> = { series: `${connection}:${row.type}:${row.id}`, direction: row.type, kind: row.kind }
+          if (includeDiagnosticDetails && row.mid !== undefined) stream.mid = row.mid
           for (const key of ['bytesReceived', 'bytesSent', 'packetsReceived', 'packetsSent', 'packetsLost', 'framesDecoded', 'framesEncoded', 'framesPerSecond', 'frameWidth', 'frameHeight', 'jitter', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalAudioEnergy', 'totalSamplesDuration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason']) {
             if (typeof row[key] === 'number' || typeof row[key] === 'string') stream[key] = row[key]
           }
           const codec = byId.get(row.codecId)
           if (codec?.mimeType) stream.codec = codec.mimeType
           streams.push(stream)
+        }
+        if (includeDiagnosticDetails && row.type === 'media-source' && row.kind === 'audio' && row.trackIdentifier) {
+          audioSources.set(row.trackIdentifier, { energy: row.totalAudioEnergy ?? null, duration: row.totalSamplesDuration ?? null })
         }
         if (row.type === 'candidate-pair' && selected.has(row.id)) {
           const local = byId.get(row.localCandidateId)
@@ -43,6 +48,11 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
       receiving: pc.getTransceivers().map(({ mid, currentDirection, receiver: { track } }) => ({
         mid, direction: currentDirection, kind: track.kind, state: track.readyState, muted: track.muted,
       })),
+      audioSenders: pc.getTransceivers().flatMap(({ mid, currentDirection, sender: { track } }) =>
+        track?.kind === 'audio' ? [{
+          mid, direction: currentDirection, state: track.readyState, enabled: track.enabled, muted: track.muted,
+          source: audioSources.get(track.id) ?? null,
+        }] : []),
     } : undefined
     return { connection, state: pc.connectionState, streams, paths, error, diagnostic }
   }))
@@ -85,6 +95,7 @@ export async function mediaFailureSnapshot(pages: readonly Page[]) {
 
   return snapshots.map((snapshot, index) => ({
     device: index + 1,
+    atMs: snapshot?.atMs ?? null,
     connections: snapshot?.connections.map(({ diagnostic, ...connection }) => {
       const { localSession: _local, remoteSession, ...states } = diagnostic ?? {}
       return { ...connection, ...states, peer: remoteSession ? deviceBySession.get(remoteSession) ?? null : null }
