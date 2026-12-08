@@ -114,6 +114,32 @@ discards unread bytes and errors the stream. If unread media exceeds 8 MiB by
 default, capture ends with an error so a slow destination cannot build an
 unbounded backlog. Both tracks remain under the caller's ownership.
 
+### Browser-to-publisher transport
+
+An operator can mount `createProgrammeIngress()` from
+`kithmoot/programme-ingress` at an HTTPS WebSocket upgrade route. Configure
+the exact application origin, a destination identifier such as a YouTube
+channel ID, and the `publish(input, mimeType, signal)` callback. The callback
+can forward the feed to `publishProgramme()` with operator-managed credentials
+and must release its resources when the signal aborts. Call `close()` when
+shutting down the receiver.
+
+Issue a ticket with `issueTicket()` from trusted application code after
+checking who can publish. It expires after two minutes, replaces any unused
+ticket, and admits one feed to that origin and destination. Give the ticket
+to the authorised browser over an authenticated connection. The browser
+passes it with the destination, `wss:` address, capture MIME type, stream and
+signal to `sendProgramme()` from `kithmoot/programme-output`. Keep tickets and
+provider keys out of URLs and logs. Plain WebSockets are accepted on loopback
+for local use.
+
+The sender waits for admission before reading capture and for acknowledgement
+before sending each frame. This bounds the transfer queue when the receiver
+is busy. The receiver aborts its publisher on disconnect or inactivity.
+Share the browser signal with capture and abort it if broadcast permission
+changes. On a normal finish, call `capture.stop()` and await `sendProgramme()`
+to drain the receiver. Receiver admission precedes provider readiness.
+
 ### Encoder and RTMPS publisher
 
 Node applications can import `encodeProgramme()` and `publishProgramme()` from
@@ -128,13 +154,11 @@ at 1280×720 and 30 frames per second with a two-second keyframe interval.
 Use a trusted FFmpeg installation with `libx264`. The RTMPS publisher runs on a
 POSIX host with `mkfifo` and requires FFmpeg 8.0.1. FFmpeg 8.1.3 reads the private
 preset but drops its RTMP stream key, so the publisher checks the encoder version
-before connecting. The calling
-application owns transport from the browser, chooses the programme inputs,
-obtains permission to broadcast, and supplies the operator's destination.
-Abort the publisher and browser capture together on revocation to discard
-unread and queued media. To finish normally, stop capture and let the last
-bytes reach the publisher's input EOF.
+before connecting. The calling application chooses the programme inputs,
+obtains permission to broadcast and supplies the operator's destination.
 
-`npm run test:programme-capture` checks browser capture and encrypted publishing
-to a local receiver using synthetic audio and video. It needs FFmpeg 8.0.1,
+`npm run test:programme-capture` checks browser capture, ticket admission,
+and encrypted publishing to a local receiver using synthetic audio and video.
+The permission fixture sends a signed room withdrawal and checks that the
+browser capture and provider connection close. The tests need FFmpeg 8.0.1,
 OpenSSL and the installed Playwright browsers.
