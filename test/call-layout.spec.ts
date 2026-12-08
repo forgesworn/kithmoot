@@ -140,12 +140,16 @@ function expectSameBox(list: { name: string; box: Box }[], label: string): void 
   }
 }
 
-/** Thumbnail cards give a portrait camera the same name space as a wide one. */
-function expectSameStrip(list: { name: string; box: Box; portraitAspect: number | null }[], label: string): void {
-  const [first] = list
+/** Strip cards share a height, with narrower cards for portrait cameras. */
+function expectFramedStrip(list: { name: string; box: Box; portraitAspect: number | null }[], label: string): void {
+  const wide = list.find(tile => tile.portraitAspect === null)!
   for (const tile of list) {
-    expect(Math.abs(tile.box.height - first.box.height), `${label}: ${tile.name} is ${tile.box.height}px tall, ${first.name} is ${first.box.height}px`).toBeLessThanOrEqual(2)
-    expect(Math.abs(tile.box.width - first.box.width), `${label}: ${tile.name} has the same card width`).toBeLessThanOrEqual(1)
+    expect(Math.abs(tile.box.height - wide.box.height), `${label}: ${tile.name} has the common card height`).toBeLessThanOrEqual(2)
+    if (tile.portraitAspect === null) {
+      expect(Math.abs(tile.box.width - wide.box.width), `${label}: ${tile.name} has the wide card width`).toBeLessThanOrEqual(1)
+    } else {
+      expect(tile.box.width, `${label}: ${tile.name} has a narrower portrait card`).toBeLessThan(wide.box.width)
+    }
   }
 }
 
@@ -172,7 +176,8 @@ async function expectSlimStrip(page: Page, strip: { box: Box }[], label: string)
     expect(vertical ? current.y : current.x, `${label}: neighbouring strip pictures overlap`).toBeGreaterThanOrEqual((vertical ? before.y + before.height : before.x + before.width) - 1)
   }
   const room = await page.locator('#room').evaluate(el => ({ width: el.clientWidth, height: el.clientHeight }))
-  expect(strip[0].box.width, `${label}: strip tiles are ${strip[0].box.width}px in a ${room.width}px room`).toBeLessThanOrEqual(Math.max(162, Math.max(room.width, room.height) * 0.23))
+  const widest = Math.max(...strip.map(tile => tile.box.width))
+  expect(widest, `${label}: the widest thumbnail is ${widest}px in a ${room.width}px room`).toBeLessThanOrEqual(Math.max(162, Math.max(room.width, room.height) * 0.23))
 }
 
 async function chooseView(page: Page, label: 'Gallery' | 'Speaker' | 'Screen'): Promise<void> {
@@ -884,7 +889,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await first.waitForTimeout(400)
     const speaker4 = await tiles(first)
     const featured = await first.locator('#room > .participant[data-featured]').getAttribute('data-name')
-    expectSameStrip(speaker4.filter(tile => tile.name !== featured), '4 people, speaker strip')
+    expectFramedStrip(speaker4.filter(tile => tile.name !== featured), '4 people, speaker strip')
     await shot(first, '4-speaker')
     expect(await first.evaluate(() => localStorage.getItem('kithmoot.call-view'))).toBe('speaker')
     await chooseView(first, 'Gallery')
@@ -906,7 +911,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     const speaker8 = await tiles(first)
     const featured8 = await first.locator('#room > .participant[data-featured]').getAttribute('data-name')
     const speakerStrip8 = speaker8.filter(tile => tile.name !== featured8)
-    expectSameStrip(speakerStrip8, '8 people, speaker strip')
+    expectFramedStrip(speakerStrip8, '8 people, speaker strip')
     await expectSlimStrip(first, speakerStrip8, '8 people, speaker')
     await shot(first, '8-speaker')
 
@@ -921,8 +926,8 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await shot(first, '8-speaker-pinned')
     await pinTarget.getByRole('button', { name: 'Unpin Flo' }).click()
 
-    // A share: the stage switches to it by itself, and people keep one
-    // size in a strip beside it.
+    // A share: the stage switches to it by itself, and people share a
+    // thumbnail height beside it.
     await pages[1].locator('#toggleScreen').click()
     await expect(pages[1].locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
     await expect(first.locator('#room')).toHaveAttribute('data-layout', 'share', { timeout: 60_000 })
@@ -939,7 +944,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await first.waitForTimeout(2000)
     const shared = await tiles(first)
     expect(shared).toHaveLength(8)
-    expectSameStrip(shared, '8 people beside a share')
+    expectFramedStrip(shared, '8 people beside a share')
     await expectSlimStrip(first, shared, '8 people beside a share')
     const stage = await first.locator('#room video.screenPreview').boundingBox()
     const roomBox = (await first.locator('#room').boundingBox())!
