@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
 /** Browser-side collection. Never export candidate addresses or room identity. */
-export async function performanceSample(includeDiagnosticDetails = false) {
+export async function performanceSample(includeDiagnosticDetails: boolean) {
   const peers = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
   const connections = await Promise.all(peers.map(async (pc, connection) => {
     const streams: Record<string, unknown>[] = []

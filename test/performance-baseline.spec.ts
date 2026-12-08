@@ -173,7 +173,7 @@ for (const workload of workloads) {
         }
         result.mediaReadiness.push(check)
         await expect.poll(async () => {
-          const sample = await page.evaluate(performanceSample)
+          const sample = await page.evaluate(performanceSample, false)
           const streams = sample.connections.flatMap(c => c.streams)
           const audio = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'audio' && Number(s.totalAudioEnergy) > 0).length
           const video = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'video' && Number(s.framesDecoded) > 0).length
@@ -305,7 +305,7 @@ for (const workload of workloads) {
           result.chatDeliveryMs.push(Date.now() - started)
         }
         const clients = await Promise.all(targets.map(async ({ page, device, presentation, monitor }) => {
-          const media = await page.evaluate(performanceSample)
+          const media = await page.evaluate(performanceSample, false)
           const { metrics } = await monitor.session.send('Performance.getMetrics')
           const allowed = new Set(['Timestamp', 'TaskDuration', 'ScriptDuration', 'LayoutDuration', 'JSHeapUsedSize', 'JSHeapTotalSize', 'Nodes'])
           return { device, presentation, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
