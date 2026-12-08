@@ -951,6 +951,79 @@ describe('meeting the far end on its rung', () => {
     )
   }
 
+  it('answers a direct offer near the end of the first rest and keeps the next retry on its timer', async () => {
+    vi.useFakeTimers()
+    const remote = device()
+    const h = harness()
+    const camera = { id: 'cam', kind: 'video' } as unknown as MediaStreamTrack
+    try {
+      h.session.setViews([person(remote.pub)])
+      h.mesh.publish([camera])
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+
+      h.relay.publish(offerFrom(remote, h.local.pub, 'direct'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.factory.to(remote.pub)).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(23_700)
+      h.relay.publish(offerFrom(remote, h.local.pub, 'direct'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      const direct = h.factory.to(remote.pub)
+      expect(direct?.tracks).toContain(camera)
+      expect(direct?.calls.filter((call) => call.method === 'setRemoteDescription')).toHaveLength(1)
+      expect(h.relay.published.some((event) => unwrap(event, remote.sk)?.body.type === 'answer')).toBe(true)
+
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(53_700)
+      h.relay.publish(offerFrom(remote, h.local.pub, 'direct'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+      await vi.advanceTimersByTimeAsync(6_300)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+    } finally {
+      h.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { initialTier: 'turn', offerTier: 'direct' },
+    { initialTier: 'direct', offerTier: 'turn' },
+    { initialTier: 'direct', offerTier: undefined },
+  ] as const)('keeps the timer for a $initialTier route after a $offerTier offer', async ({ initialTier, offerTier }) => {
+    vi.useFakeTimers()
+    const remote = device()
+    const h = harness({ initialTier })
+    try {
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      if (initialTier === 'direct') {
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(23_700)
+
+      h.relay.publish(offerFrom(remote, h.local.pub, offerTier))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      await vi.advanceTimersByTimeAsync(6_300)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: initialTier, exhausted: false })
+    } finally {
+      h.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('BUG: hops to TURN when the far end offers from TURN, and answers there', async () => {
     // Each end walks the ladder on its own clock. Left alone, one reaches
     // TURN and offers from a connection with relay candidates, the other

@@ -179,6 +179,8 @@ export interface RTCPeerConnectionLike {
   close(): void
   readonly signalingState: RTCSignalingState
   readonly localDescription: RTCSessionDescriptionInit | null
+  /** The last negotiated description, even while a new offer is pending. */
+  readonly currentLocalDescription?: RTCSessionDescriptionInit | null
   /** Whether candidates are still being gathered. Optional: a double without
    *  it is treated as having nothing to wait for. See `CANDIDATE_GATHER_MS`. */
   readonly iceGatheringState?: RTCIceGatheringState
@@ -943,7 +945,7 @@ export class Peer implements NegotiatingPeer {
   async #gather(apply: () => Promise<void>, written: string | undefined, send: (sdp: string | undefined) => void): Promise<void> {
     if (this.#gatherMs <= 0) {
       await apply()
-      send(written)
+      send(this.#pc.localDescription?.sdp ?? written)
       return
     }
     const held: RTCIceCandidateInit[] = []
@@ -1281,11 +1283,20 @@ export class Peer implements NegotiatingPeer {
     void this.#enqueue(async () => {
       if (this.#closed) return
       if (this.#sendLocalOfferAgain()) return
-      if (this.#pc.signalingState === 'stable' && this.#lastAnswerSdp !== undefined) {
-        this.#onSignal({ type: 'answer', roomId: '', sdp: this.#lastAnswerSdp,
-          ...(this.#lastAnswerReplyTo !== undefined ? { re: this.#lastAnswerReplyTo } : {}) })
-      }
+      if (this.#pc.signalingState === 'stable') this.#replayAnswer()
     }).catch(() => {})
+  }
+
+  #replayAnswer(): void {
+    const cached = this.#lastAnswerSdp
+    if (cached === undefined) return
+    // The first answer and its following trickle may both have been lost.
+    // Use the browser's answer with the candidates it has gathered since,
+    // provided it still describes the negotiation that is being retried.
+    const local = this.#pc.currentLocalDescription ?? this.#pc.localDescription
+    const sdp = local?.type === 'answer' && sameShape(local.sdp, cached) ? local.sdp : cached
+    const re = this.#lastAnswerReplyTo
+    this.#onSignal({ type: 'answer', roomId: '', sdp, ...(re !== undefined ? { re } : {}) })
   }
 
   /**
@@ -1475,8 +1486,7 @@ export class Peer implements NegotiatingPeer {
       (this.#pc.signalingState === 'stable' || (this.polite && this.#pc.signalingState === 'have-local-offer'))
     ) {
       this.#lastAnswerReplyTo = seq
-      this.#onSignal({ type: 'answer', roomId: '', sdp: this.#lastAnswerSdp,
-        ...(seq !== undefined ? { re: seq } : {}) })
+      this.#replayAnswer()
       return
     }
 

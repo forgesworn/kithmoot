@@ -8,7 +8,7 @@ import type { SignalBody } from './signal.js'
 import type { ForwarderMediaPipeline, MeshSession, RemoteAnnotation } from './mesh.js'
 import type { ForwarderRef } from './types.js'
 import { wrapSignal, SIGNAL_MAX_AGE_SECONDS } from './signal.js'
-import { MAX_SIGNALS_PER_WINDOW } from './signal-guard.js'
+import { CONTROL_SIGNAL_RESERVE, MAX_SIGNALS_PER_WINDOW } from './signal-guard.js'
 import { createFakeFactory, fakeTrack, type FakeRTCPeerConnection } from '../test/fake-rtc.js'
 import { SimRelay, SimTransport } from '../test/sim-relay.js'
 import type { ParticipantView } from './session.js'
@@ -720,8 +720,8 @@ describe('Mesh', () => {
     }
     await settle()
 
-    // The offer used one of the budget, so the candidates get the rest.
-    expect(pc.calls.filter((c) => c.method === 'addIceCandidate')).toHaveLength(MAX_SIGNALS_PER_WINDOW - 1)
+    // Leave the control reserve available after the offer and the candidates.
+    expect(pc.calls.filter((c) => c.method === 'addIceCandidate')).toHaveLength(MAX_SIGNALS_PER_WINDOW - CONTROL_SIGNAL_RESERVE - 1)
     mesh.close()
   }, 15_000)
 
