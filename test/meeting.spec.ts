@@ -359,3 +359,78 @@ test('ordinary calls share one mixer and moderated calls enforce role changes', 
     await Promise.all([aContext.close(), bContext.close(), cContext.close()])
   }
 })
+
+test('YouTube broadcast preparation asks each call device and honours withdrawal', async ({ browser, baseURL }, info) => {
+  const hostContext = await newDeviceContext(browser, baseURL!)
+  const guestContext = await newDeviceContext(browser, baseURL!)
+  const lateContext = await newDeviceContext(browser, baseURL!)
+  try {
+    const host = await hostContext.newPage()
+    const guest = await guestContext.newPage()
+    const late = await lateContext.newPage()
+    if (info.project.name === 'chromium') await guest.setViewportSize({ width: 390, height: 844 })
+    const url = await createRoom(host, baseURL!)
+    await joinWithMedia(host, url, 'Ada')
+    await joinWithMedia(guest, url, 'Bob')
+
+    const notices = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+    const prepare = async () => {
+      await chooseCallMore(host, 'Room mixer…')
+      await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+      const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
+      await request.getByRole('textbox').fill('https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx')
+      await request.getByRole('button', { name: 'Ask for permission' }).click()
+      await expect(request).toBeHidden()
+    }
+
+    await chooseCallMore(host, 'Room mixer…')
+    await expect(host.locator('#studioBroadcast')).toBeHidden()
+    await host.getByRole('button', { name: 'Done', exact: true }).click()
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    await expect(guest.locator('#meetingNotice')).toBeVisible()
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await chooseCallMore(guest, 'Room mixer…')
+    await expect(guest.locator('#studioBroadcast')).toBeHidden()
+    await guest.getByRole('dialog', { name: 'Room mixer' }).getByRole('button', { name: 'Done' }).click()
+
+    await prepare()
+    await expect(notices(guest)).toContainText('Ada is preparing a YouTube broadcast.')
+    expect(await notices(guest).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await expect(notices(guest).getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx')
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await notices(guest).getByRole('button', { name: 'Allow this device' }).click()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+
+    await open(late, url, 'Casey')
+    await join(late)
+    await expect(notices(late)).toBeHidden()
+    await openCall(late)
+    await expect(notices(late).getByRole('button', { name: 'Allow this device' })).toBeVisible()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+    await notices(late).getByRole('button', { name: 'Keep this device private' }).click()
+    await expect(notices(late)).toContainText('This device will stay private.')
+    await expect(notices(host)).toContainText('1 device has agreed.')
+
+    await notices(guest).getByRole('button', { name: 'Withdraw permission' }).click()
+    await expect(notices(guest)).toContainText('This device will stay private.')
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await notices(host).getByRole('button', { name: 'Cancel broadcast request' }).click()
+    await expect(notices(guest)).toBeHidden()
+    await expect(notices(late)).toBeHidden()
+
+    await prepare()
+    const allow = notices(guest).getByRole('button', { name: 'Allow this device' })
+    await expect(allow).toBeVisible()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await allow.click()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+    await guest.locator('#leaveCall').click()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await openCall(guest)
+    await expect(allow).toBeVisible()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close(), lateContext.close()])
+  }
+})
