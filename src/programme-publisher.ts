@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { finished, pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
-import { checkServerIdentity, connect } from 'node:tls'
+import { checkServerIdentity, connect, type ConnectionOptions } from 'node:tls'
 import { promisify } from 'node:util'
 
 export interface ProgrammeEncoderOptions {
@@ -26,7 +26,7 @@ export interface ProgrammePublisherOptions extends ProgrammeEncoderOptions {
   /** The separate, opaque stream key for the application. */
   streamKey: string
   /** Optional trust anchor for a self-hosted receiver. Hostname checks still apply. */
-  ca?: string | Buffer
+  ca?: ConnectionOptions['ca']
 }
 
 type EncoderOutput = { sink: Writable } | { url: string; app: string; tcUrl: string; key: string; preset: string }
