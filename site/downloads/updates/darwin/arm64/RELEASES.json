@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.228",
+  "currentRelease": "0.1.229",
   "releases": [
     {
-      "version": "0.1.228",
+      "version": "0.1.229",
       "updateTo": {
-        "version": "0.1.228",
-        "name": "0.1.228",
-        "pub_date": "2026-12-07T22:22:33Z",
-        "notes": "The tab bar stays hidden when Chat is the only tab. New conversation tabs wait until you finish clicking a message action.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.228/KithMoot-0.1.228-mac-arm64.zip",
-        "sha256": "14f08537da6f207ac6d8eacf61ba3b5fa21ffc736b83f01a1adbd588e0b03d9a",
-        "size": 200544689
+        "version": "0.1.229",
+        "name": "0.1.229",
+        "pub_date": "2026-12-08T00:07:42Z",
+        "notes": "When someone mutes or unmutes, the gallery keeps your keyboard focus. Press Escape to close My microphone and return to its button.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.229/KithMoot-0.1.229-mac-arm64.zip",
+        "sha256": "50deb33e7fb698eed1808c0005c537391562baa839bf949f4441e9936720bf8c",
+        "size": 200546139
       }
     }
   ]
