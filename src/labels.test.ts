@@ -88,6 +88,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/',
   'kithmoot/v1/agent-owner:',
   'kithmoot/v1/assist',
+  'kithmoot/v1/audio-meeting:',
   'kithmoot/v1/call-bell',
   'kithmoot/v1/call-bell-key',
   'kithmoot/v1/call-bell-tag',

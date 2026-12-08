@@ -41,7 +41,27 @@
 .audioLevel { display: none; height: 8px; border: 1px solid currentColor; }
 .audioLevel > span { display: block; height: 100%; background: currentColor; }
 #callChatBar[hidden] ~ #chatAudioActivity { display: none; }
-html[data-call-docked] #callSurface > .audioActivity { grid-column: 1 / -1; grid-row: 3; }
+#callAudio:not([hidden]) { display: flex; align-items: center; min-width: 0; }
+#callAudioActivity { flex: 1 1 auto; }
+#callAudioControls { display: flex; flex: none; flex-wrap: wrap; gap: .25rem; padding-inline-end: .5rem; }
+#callAudioControls:has(> :not([hidden])) > button { min-height: 44px; margin: 0; }
+#callRaisedHands { margin-inline-start: .35rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 599px) {
+  #callAudio:not([hidden]) { flex-direction: column; align-items: stretch; }
+  #callAudioControls { justify-content: end; padding-inline: .5rem; }
+}
+html[data-call-docked] #callSurface > #callAudio { grid-column: 1 / -1; grid-row: 3; }
+#callSurface[data-audio-first][data-gallery-collapsed] #callAudio { flex-direction: column; align-items: stretch; }
+#callSurface[data-audio-first][data-gallery-collapsed] #callAudioActivity {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  max-height: min(45dvh, 24rem);
+  overflow: auto;
+}
+#callSurface[data-audio-first][data-gallery-collapsed] #callAudioControls {
+  justify-content: end;
+  padding-inline: .5rem;
+}
 /* Keep the named traces in one row above the short landscape call stage. */
 @media (orientation: landscape) and (max-height: 499px) and (max-width: 1024px) {
   #callAudioActivity { grid-auto-columns: minmax(11rem, 1fr); }

@@ -759,6 +759,9 @@ test('a call of two keeps the floating (you) label (check 14)', async ({ browser
     console.log(line(test.info().project.name, 'solo', m))
     expect(m.shape, 'no gallery shape outside the gallery').toBeNull()
     expect(verdict(14, 'solo floating label keeps (you)', (m.self?.you?.width ?? 0) > 20, `you ${round(m.self?.you?.width ?? 0)}`)).toBe(true)
+    const name = ada.locator('#room > .participant[data-floating] > h3 .name')
+    expect((await name.boundingBox())?.width).toBe(1)
+    await expect(ada.locator('#room > .participant[data-floating]').getByRole('button', { name: 'My microphone settings' })).toBeVisible()
   } finally {
     await context.close().catch(() => {})
   }

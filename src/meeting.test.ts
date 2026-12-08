@@ -8,8 +8,10 @@ import {
   RECORDING_STALE_SECONDS,
   recordingView,
   signMeetingPolicy,
+  signAudioMeeting,
   signRecordingNotice,
   verifyMeetingPolicy,
+  verifyAudioMeeting,
   verifyRecordingNotice,
   withMeetingMode,
   withSpeaker,
@@ -82,6 +84,20 @@ describe('meeting policy', () => {
     expect(decodeControl(JSON.stringify({ ...op, speakers: ['nobody'] }))).toBeNull()
     expect(decodeControl(JSON.stringify({ ...op, version: -1 }))).toBeNull()
     expect(decodeControl(JSON.stringify({ ...op, sig: 'x' }))).toBeNull()
+  })
+
+  it('authenticates the audio presentation for the same room and meeting revision', () => {
+    const policy: MeetingPolicy = { on: true, speakers: [alice], version: 7 }
+    const sig = signMeetingPolicy({ roomId, policy, authoritySk })
+    const audio = signAudioMeeting(roomId, policy.version, authoritySk)
+    const op = { op: 'meeting' as const, ...policy, sig, audio }
+    expect(decodeControl(encodeControl(op))).toEqual(op)
+    expect(verifyMeetingPolicy({ roomId, policy, sig, authority })).toBe(true)
+    expect(verifyAudioMeeting(roomId, policy.version, audio, authority)).toBe(true)
+    expect(verifyAudioMeeting(roomId, policy.version + 1, audio, authority)).toBe(false)
+    expect(verifyAudioMeeting('cd'.repeat(32), policy.version, audio, authority)).toBe(false)
+    expect(verifyAudioMeeting(roomId, policy.version, sig, authority)).toBe(false)
+    expect(decodeControl(JSON.stringify({ ...op, audio: 'invalid' }))).toEqual({ op: 'meeting', ...policy, sig })
   })
 })
 

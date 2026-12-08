@@ -60,4 +60,15 @@ describe('observed call routes', () => {
   it('shows inbound decoded frames and loss without exposing stats objects', () => {
     expect(observedCallConnection('connected', [...direct, { type: 'inbound-rtp', kind: 'video', framesDecoded: 123, packetsLost: 2 }]).video).toBe('Received video: 123 frames decoded · 2 packets lost')
   })
+
+  it('counts audio streams that actually received packets along with their packet loss', () => {
+    const stats = [
+      { type: 'inbound-rtp', kind: 'audio', packetsReceived: 40, packetsLost: 2 },
+      { type: 'inbound-rtp', mediaType: 'audio', packetsReceived: 20, packetsLost: 1 },
+      { type: 'inbound-rtp', kind: 'audio', packetsReceived: 0 },
+      { type: 'remote-inbound-rtp', kind: 'audio', packetsReceived: 10 },
+    ]
+    expect(observedCallConnection('connected', stats).audio).toBe('Received audio · 2 streams · 3 packets lost')
+    expect(observedCallConnection('connected', stats.slice(2)).audio).toBe('No received audio measured')
+  })
 })

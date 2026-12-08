@@ -365,8 +365,19 @@
 }
 #room[data-layout] > .participant[data-floating].speaking { box-shadow: 0 0 0 var(--speak-ring-width) var(--speak-ring), 0 6px 22px var(--drop-shadow); }
 #room[data-layout] > .participant[data-floating][data-dragging] { cursor: grabbing; transition: none; }
-#room[data-layout] > .participant[data-floating] > h3 { font-size: .72rem; left: 6px; bottom: 6px; }
+#room[data-layout] > .participant[data-floating] > h3 { font-size: .72rem; left: 6px; bottom: 6px; padding: .1rem .25rem; }
 #room[data-layout] > .participant[data-floating] > h3 > :not(.name, .you, .micSettingsAvatar) { display: none; }
+#room[data-layout] > .participant[data-floating] > h3 .name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+#room[data-layout] > .participant[data-floating] > h3 .micSettingsAvatar {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+}
 
 /* --- The control in the call bar ------------------------------------ */
 

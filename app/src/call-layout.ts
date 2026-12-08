@@ -314,11 +314,14 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const selfAspect = input.portraitCameras?.get(input.self!)
     const portrait = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 && selfAspect < 1
     const aspect = portrait ? selfAspect : TILE_ASPECT
-    // Size the floating tile in its camera's shape. Fitting a portrait
-    // inside the old 160x90 landscape slot made it only 50px wide.
-    const width = Math.max(0, Math.min(main.width - 32, portrait ? Math.max(0, main.height - 32) * aspect : Infinity, Math.max(STRIP_MIN_WIDTH, Math.min(280, Math.round(main.width * 0.22)))))
+    // Give the self-view room without covering most of the remote picture
+    // in a narrow or shallow stage. Keep portrait self-views in their own shape.
+    const margin = 16
+    const preferredWidth = Math.max(190, Math.min(360, Math.round(main.width * 0.30)))
+    const maxHeight = Math.min(main.height / 2, main.height - margin * 2)
+    const width = Math.max(0, Math.min(preferredWidth, main.width - margin * 2, maxHeight * aspect))
     const height = Math.round(width / aspect)
-    people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, 16))
+    people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, margin))
     result.floating = input.self
     result.featured = other
     return result
