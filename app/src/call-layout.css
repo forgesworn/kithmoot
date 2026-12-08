@@ -349,6 +349,14 @@
 }
 #room[data-layout] > .participant[data-layout-hidden] :is(video.screenPreview, .shareMarks, .shareExpand) { visibility: visible; pointer-events: auto; }
 
+/* A decoded share gets its stage coordinates on the next layout pass.
+   Keep it decoding in place until it can appear at its final size. */
+#room[data-layout] > .participant > .media > video.screenPreview:not([data-share-positioned]),
+#room[data-layout] > .participant > .media:has(> video.screenPreview:not([data-share-positioned])) > .shareMarks {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Your own picture, floating over the other person in a call of two. */
 #room[data-layout] > .participant[data-floating] {
   z-index: 4;

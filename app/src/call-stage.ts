@@ -301,7 +301,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const expand = device ? buttons.find(button => button.dataset.shareDevice === device)
         : buttons[share.owner.shares.indexOf(share.video)]
       if (expand) setAttr(expand, 'data-gallery-off-page', slot ? null : '')
-      if (!slot) continue
+      if (!slot) { unplaceVideo(share.video); continue }
       const origin = boxOrigin(share.owner.box)
       const picture = expand ? placeExpand(expand, slot, share.aspect, origin)
         : share.aspect ? fitRect(slot, share.aspect) : slot
@@ -430,6 +430,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setStyle(video, 'top', `${rect.y}px`)
     setStyle(video, 'width', `${rect.width}px`)
     setStyle(video, 'height', `${rect.height}px`)
+    setAttr(video, 'data-share-positioned', '')
   }
 
   /** Put the share action beside the picture or reserve a row for it. */
@@ -464,6 +465,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   function unplaceVideo(video: HTMLVideoElement): void {
     for (const name of ['left', 'top', 'width', 'height']) video.style.removeProperty(name)
+    video.removeAttribute('data-share-positioned')
   }
 
   /** A way to spotlight somebody. Survives `render()` because main.ts keeps

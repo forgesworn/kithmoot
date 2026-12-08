@@ -248,12 +248,12 @@ test('live pictures stay in their slots when shared screens start and stop', asy
     const shares = viewer.locator('#room video.screenPreview:not(.awaitingFrame):visible')
     for (const [sender, count] of [['Bob', 1], ['Cleo', 2], ['Bob', 1], ['Cleo', 0]] as const) {
       await viewer.evaluate(() => (window as unknown as PictureSampler).beginPictureMeasurement())
-      await viewer.locator(`[data-participant="stand-in-${sender}"] > .media`).evaluate(async holder => {
+      const visibleBeforePositioning = await viewer.locator(`[data-participant="stand-in-${sender}"] > .media`).evaluate(async holder => {
         const existing = holder.querySelector<HTMLVideoElement>('video.screenPreview')
         if (existing) {
           for (const track of (existing.srcObject as MediaStream).getTracks()) track.stop()
           existing.remove()
-          return
+          return false
         }
         const video = document.createElement('video')
         video.className = 'screenPreview awaitingFrame'
@@ -265,7 +265,9 @@ test('live pictures stay in their slots when shared screens start and stop', asy
         await video.play()
         await new Promise<void>(resolve => video.requestVideoFrameCallback(() => resolve()))
         video.classList.remove('awaitingFrame')
+        return !video.style.left && getComputedStyle(video).visibility === 'visible'
       })
+      expect(visibleBeforePositioning, `${sender}'s picture before the stage assigns its slot`).toBe(false)
       await expect(shares).toHaveCount(count, { timeout: 60_000 })
       await expect(viewer.locator('#room')).toHaveAttribute('data-layout', count ? 'share' : 'gallery')
       // Include the first painted frame and the full duration of any CSS transition.
