@@ -81,12 +81,16 @@ test('chat groups, artwork, group order, assignments and pins mirror another sig
 })
 
 async function midpoint(locator: Locator): Promise<{ x: number; y: number }> {
-  const bounds = await locator.evaluate(element => {
-    element.scrollIntoView({ block: 'nearest' })
-    const { x, y, width, height } = element.getBoundingClientRect()
-    return { x, y, width, height }
-  })
-  return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) }
+  let midpoint: { x: number; y: number } = { x: 0, y: 0 }
+  await expect(async () => {
+    await locator.scrollIntoViewIfNeeded({ timeout: 1_000 })
+    const bounds = await locator.boundingBox({ timeout: 1_000 })
+    expect(bounds).not.toBeNull()
+    if (bounds) {
+      midpoint = { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) }
+    }
+  }).toPass({ timeout: 5_000 })
+  return midpoint
 }
 
 async function dragChat(page: Page, from: Locator, to: Locator, feedback: string): Promise<void> {
@@ -160,7 +164,7 @@ test('dragging to a collapsed group moves the chat and dropping on another chat 
     await a.getByRole('button', { name: 'Move River to a chat group' }).press('Enter')
     await a.getByLabel('Destination group').selectOption('new')
     await a.getByRole('button', { name: 'Move chat' }).press('Enter')
-    await a.getByLabel('Other chat').selectOption({ label: 'Orchard' })
+    await a.getByRole('combobox', { name: 'Other chat', exact: true }).selectOption({ label: 'Orchard' })
     await a.getByRole('button', { name: 'Continue', exact: true }).press('Enter')
     await expect(prompt).toContainText('River · Orchard')
     await expect(prompt.getByLabel('Group name')).toBeFocused()

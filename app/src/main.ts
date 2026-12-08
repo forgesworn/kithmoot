@@ -19046,7 +19046,8 @@ function listHeading(text: string): HTMLLIElement {
   return row
 }
 
-let roomListPress = false, roomListPaintPending = false
+let roomListPress: { pointer: number } | undefined
+let roomListPaintPending = false
 chatGroupDrag($('roomList'), chatLayout, (id, destination) => {
   if (destination.type === 'chat') { openChatPair(id, destination.id); return }
   const layout = chatLayout()
@@ -19055,11 +19056,16 @@ chatGroupDrag($('roomList'), chatLayout, (id, destination) => {
   if (moveChatGroup(id, group.id)) setStatus(`Moved to ${group.name}.`, 'done')
 })
 document.addEventListener('pointerdown', event => {
-  if ((event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu, #roomList .chatGroupGrip')) roomListPress = true
+  if (event.isPrimary && (event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu, #roomList .chatGroupGrip')) {
+    roomListPress = { pointer: event.pointerId }
+  }
 }, { capture: true, passive: true })
-const releaseRoomListPress = (): void => {
+const releaseRoomListPress = (event: Event): void => {
+  const press = roomListPress
+  if (event instanceof PointerEvent && event.pointerId !== press?.pointer) return
   setTimeout(() => {
-    roomListPress = false
+    if (roomListPress !== press) return
+    roomListPress = undefined
     if (roomListPaintPending) { roomListPaintPending = false; renderRooms() }
   }, 0)
 }

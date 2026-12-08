@@ -267,6 +267,9 @@ html[data-list='off'][data-destination='chats'] #listColumn { display: none; }
   height: 16px;
   background: radial-gradient(circle, currentColor 1.25px, transparent 1.5px) 0 0 / 5px 5px;
 }
+@media (forced-colors: active) {
+  .chatGroupGrip span { forced-color-adjust: none; color: ButtonText; }
+}
 @media (any-pointer: fine) {
   #roomList .roomRow[data-group-chat] .rowMenu { right: calc(24px + var(--s2) + var(--s1)); }
 }

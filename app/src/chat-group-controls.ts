@@ -173,7 +173,7 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
     if (dialog.open) return
     selection++
     pair = undefined
-    if (opener?.isConnected) opener.focus({ preventScroll: true })
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true })
     else if (!trigger.hidden) trigger.focus({ preventScroll: true })
   })
   form.onsubmit = event => {
