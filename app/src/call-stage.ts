@@ -258,9 +258,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       view,
       people: shown.map(person => person.id),
       // Multiple cameras keep their existing split presentation.
-      portraitCameras: new Map(shown.flatMap(person => {
+      cameraAspects: new Map(shown.flatMap(person => {
         const camera = person.cameras.length === 1 ? person.cameras[0] : undefined
-        if (!camera || camera.videoWidth <= 0 || camera.videoHeight <= camera.videoWidth) return []
+        if (!camera || camera.videoWidth <= 0 || camera.videoHeight <= 0) return []
         return [[person.id, camera.videoWidth / camera.videoHeight] as const]
       })),
       self: self?.id,

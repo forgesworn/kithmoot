@@ -81,28 +81,28 @@ describe('layoutCall', () => {
   const room = { width: 1000, height: 700 }
   test('a portrait camera gets a tall filled tile in a one-to-one call and follows rotation', () => {
     const input = { ...room, view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [] }
-    const portrait = layoutCall({ ...input, portraitCameras: new Map([['phone', 9 / 16]]) })
+    const portrait = layoutCall({ ...input, cameraAspects: new Map([['phone', 9 / 16]]) })
     const phone = portrait.people.get('phone')!
     expect(Math.abs(phone.height - (room.height - 2 * TILE_GAP))).toBeLessThanOrEqual(1)
     expect(Math.abs(phone.width / phone.height - 9 / 16)).toBeLessThan(0.003)
     const self = portrait.people.get('me')!
-    expect(self.x).toBeGreaterThan(phone.x)
-    expect(self.x + self.width).toBeLessThan(phone.x + phone.width)
+    expect(self.x).toBeGreaterThanOrEqual(phone.x + phone.width - TILE_GAP)
+    expect(self.width).toBeGreaterThan(250)
     const landscape = layoutCall(input).people.get('phone')!
     expect(landscape.width).toBeGreaterThan(landscape.height)
   })
 
-  test('a portrait self-view keeps a readable width and fits inside the other portrait camera', () => {
-    const input = { width: 1000, height: 700, view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [], portraitCameras: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }
+  test('a portrait self-view uses the space beside another portrait camera', () => {
+    const input = { width: 1000, height: 700, view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }
     for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
       const out = layoutCall({ ...input, selfCorner })
       const main = out.people.get('phone')!, self = out.people.get('me')!
-      expect(self.width).toBeGreaterThanOrEqual(104)
-      expect(self.width).toBeLessThanOrEqual(main.width * .36)
+      expect(self.width).toBeGreaterThanOrEqual(170)
       expect(Math.abs(self.width / self.height - 9 / 16)).toBeLessThan(0.01)
-      expect(self.x).toBeGreaterThanOrEqual(main.x)
+      expect(overlaps(self, main)).toBe(false)
+      expect(self.x).toBeGreaterThanOrEqual(TILE_GAP)
       expect(self.y).toBeGreaterThanOrEqual(main.y)
-      expect(self.x + self.width).toBeLessThanOrEqual(main.x + main.width)
+      expect(self.x + self.width).toBeLessThanOrEqual(input.width - TILE_GAP)
       expect(self.y + self.height).toBeLessThanOrEqual(main.y + main.height)
     }
   })
@@ -111,7 +111,7 @@ describe('layoutCall', () => {
     for (const view of ['speaker', 'share'] as const) {
       const input = { ...room, view, people: ['me', 'phone', 'friend'], self: 'me', featured: 'friend', shares: [{ id: 'screen' }] }
       const before = layoutCall(input)
-      const after = layoutCall({ ...input, portraitCameras: new Map([['phone', 3 / 4]]) })
+      const after = layoutCall({ ...input, cameraAspects: new Map([['phone', 3 / 4]]) })
       expect(after).toEqual(before)
       const card = after.people.get('phone')!
       const picture = pictureRect(card, 3 / 4)
@@ -122,7 +122,7 @@ describe('layoutCall', () => {
   })
 
   test('the featured portrait camera uses the full speaker-stage height', () => {
-    const out = layoutCall({ ...room, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) })
+    const out = layoutCall({ ...room, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) })
     const phone = out.people.get('phone')!
     expect(phone.height).toBeGreaterThan(400)
     expect(Math.abs(phone.width / phone.height - 9 / 16)).toBeLessThan(0.003)
@@ -570,18 +570,18 @@ describe('pictureRect', () => {
     expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
   })
 
-  test('an upright camera in a wide slot is a 3:4 box at full height, centred', () => {
+  test('an upright camera in a wide slot fills most of the tile height and more than half of its width', () => {
     const box = pictureRect(wide, 9 / 16)
     expect(box.height).toBe(wide.height)
-    expect(Math.abs(box.width / box.height - 3 / 4)).toBeLessThan(0.01)
+    expect(box.width).toBeGreaterThan(wide.width * .52)
     expect(Math.abs(box.x + box.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1)
     expect(box.y).toBe(wide.y)
   })
 
-  test('a wide camera in an upright slot is a full-width square, centred', () => {
+  test('a wide camera fills the width and nearly all the height of an upright slot', () => {
     const box = pictureRect(upright, 4 / 3)
     expect(box.width).toBe(upright.width)
-    expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1)
+    expect(box.height).toBeGreaterThan(upright.height * .92)
     expect(Math.abs(box.y + box.height / 2 - (upright.y + upright.height / 2))).toBeLessThanOrEqual(1)
     expect(box.x).toBe(upright.x)
   })
@@ -591,7 +591,7 @@ describe('pictureRect', () => {
     expect(pictureRect(upright, undefined)).toEqual(upright)
   })
 
-  test('whatever the camera, the picture is in the tile, touches it, and keeps three quarters', () => {
+  test('whatever the camera, the picture stays in the tile and respects the crop limit', () => {
     for (const cell of [wide, upright]) {
       for (let aspect = 0.4; aspect <= 2.5001; aspect += 0.05) {
         const box = pictureRect(cell, aspect)
@@ -635,7 +635,7 @@ describe('gallery tiles follow the gallery, not the camera', () => {
           expect(rects, `${n} in ${width}x${height}`).toHaveLength(n)
           expect(same(rects)).toBe(true)
           expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
-          const portrait = layoutCall({ ...base, portraitCameras: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
+          const portrait = layoutCall({ ...base, cameraAspects: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
           expect(portrait.people).toEqual(out.people)
         }
       }
@@ -666,7 +666,7 @@ describe('speaker, share and solo geometry', () => {
   const cases: [string, Parameters<typeof layoutCall>[0]][] = []
   for (const [width, height] of rooms) {
     for (const n of [3, 6, 9]) {
-      const base = { width, height, people: ids(n), self: 'p0', portraitCameras: cameras(n) }
+      const base = { width, height, people: ids(n), self: 'p0', cameraAspects: cameras(n) }
       cases.push([`speaker ${n} in ${width}x${height}`, { ...base, view: 'speaker', shares: [], featured: 'p2' }])
       cases.push([`speaker ${n} unfeatured in ${width}x${height}`, { ...base, view: 'speaker', shares: [] }])
       cases.push([`speaker ${n} with a share in ${width}x${height}`, { ...base, view: 'speaker', shares: [{ id: 's' }], featured: 'p1', stripFirst: ['p2'] }])
@@ -676,14 +676,14 @@ describe('speaker, share and solo geometry', () => {
     }
     for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
       cases.push([`solo ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner }])
-      cases.push([`solo portrait both ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner, portraitCameras: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }])
+      cases.push([`solo portrait both ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner, cameraAspects: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }])
     }
-    cases.push([`solo portrait other in ${width}x${height}`, { width, height, view: 'speaker', people: ['me', 'phone'], self: 'me', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+    cases.push([`solo portrait other in ${width}x${height}`, { width, height, view: 'speaker', people: ['me', 'phone'], self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) }])
   }
   cases.push(['solo narrow pane', { width: 430, height: 720, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
   cases.push(['solo tall pane', { width: 300, height: 1400, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
   cases.push(['speaker six wide', { width: 1400, height: 700, view: 'speaker', people: ids(6), self: 'p0', shares: [], featured: 'p3' }])
-  cases.push(['speaker portrait featured', { width: 1000, height: 700, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+  cases.push(['speaker portrait featured', { width: 1000, height: 700, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) }])
   cases.push(['share five wide', { width: 1400, height: 700, view: 'share', people: ids(5), self: 'p0', shares: [{ id: 's' }] }])
   cases.push(['share eight in 790x450', { width: 790, height: 450, view: 'share', people: ids(8), self: 'p0', shares: [{ id: 's' }] }])
   cases.push(['share of two with a share', { width: 1000, height: 700, view: 'share', people: ['me', 'you'], self: 'me', shares: [{ id: 's' }] }])
@@ -715,15 +715,15 @@ const GOLDEN: Record<string, string> = {
   "share 9 in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=226,575,206,115;p2=442,575,206,115;p3=658,575,206,115;p4=874,575,206,115;p5=1090,575,206,115;p6=1306,575,206,115;p7=1522,575,206,115;p8=1738,575,206,115|s=10,10,980,555",
   "share 9 two shares in 1000x700": "share|f:-|s:-|1954x700|p4=10,575,206,115;p0=226,575,206,115;p1=442,575,206,115;p2=658,575,206,115;p3=874,575,206,115;p5=1090,575,206,115;p6=1306,575,206,115;p7=1522,575,206,115;p8=1738,575,206,115|s=10,151,485,272;t=505,151,485,272",
   "share 9 scrolled in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=226,575,206,115;p2=442,575,206,115;p3=658,575,206,115;p4=874,575,206,115;p5=1090,575,206,115;p6=1306,575,206,115;p7=1522,575,206,115;p8=1738,575,206,115|s=10,130,980,555",
-  "solo top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,26,216,122|",
-  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,26,104,185|",
-  "solo top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=758,26,216,122|",
-  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=571,26,104,185|",
-  "solo bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,552,216,122|",
-  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,488,104,185|",
-  "solo bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=758,552,216,122|",
-  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=571,488,104,185|",
-  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=563,610,112,63|",
+  "solo top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,26,288,162|",
+  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=26,26,175,311|",
+  "solo top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=686,26,288,162|",
+  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=799,26,175,311|",
+  "solo bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,512,288,162|",
+  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=26,362,175,311|",
+  "solo bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=686,512,288,162|",
+  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=799,362,175,311|",
+  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=686,511,288,162|",
   "speaker 3 in 1400x700": "speaker|f:p2|s:-|1400x700|p2=312,10,510,680;p0=1134,201,256,144;p1=1134,355,256,144|",
   "speaker 3 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p0=1134,201,256,144;p2=1134,355,256,144|",
   "speaker 3 with a share in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p2=1134,124,256,144;p0=1134,278,256,144|s=1134,432,256,144",
@@ -742,15 +742,15 @@ const GOLDEN: Record<string, string> = {
   "share 9 in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p3=1134,472,256,144;p4=1134,626,256,144;p5=1134,780,256,144;p6=1134,934,256,144;p7=1134,1088,256,144;p8=1134,1242,256,144|s=10,10,1114,680",
   "share 9 two shares in 1400x700": "share|f:-|s:-|1400x1396|p4=1134,10,256,144;p0=1134,164,256,144;p1=1134,318,256,144;p2=1134,472,256,144;p3=1134,626,256,144;p5=1134,780,256,144;p6=1134,934,256,144;p7=1134,1088,256,144;p8=1134,1242,256,144|s=269,11,595,334;t=269,355,595,334",
   "share 9 scrolled in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p3=1134,472,256,144;p4=1134,626,256,144;p5=1134,780,256,144;p6=1134,934,256,144;p7=1134,1088,256,144;p8=1134,1242,256,144|s=10,130,1114,680",
-  "solo top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,26,220,124|",
-  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,26,104,185|",
-  "solo top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1068,26,220,124|",
-  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=771,26,104,185|",
-  "solo bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,549,220,124|",
-  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,488,104,185|",
-  "solo bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1068,549,220,124|",
-  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=771,488,104,185|",
-  "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=763,610,112,63|",
+  "solo top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=26,26,288,162|",
+  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=26,26,175,311|",
+  "solo top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1086,26,288,162|",
+  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=1199,26,175,311|",
+  "solo bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=26,511,288,162|",
+  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=26,362,175,311|",
+  "solo bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=1086,511,288,162|",
+  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=1199,362,175,311|",
+  "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=1086,511,288,162|",
   "speaker 3 in 790x450": "speaker|f:p2|s:-|790x450|p2=148,10,322,429;p0=618,129,162,91;p1=618,230,162,91|",
   "speaker 3 unfeatured in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p0=618,129,162,91;p2=618,230,162,91|",
   "speaker 3 with a share in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p2=618,78,162,91;p0=618,179,162,91|s=618,280,162,91",
@@ -769,17 +769,17 @@ const GOLDEN: Record<string, string> = {
   "share 9 in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=618,111,162,91;p2=618,212,162,91;p3=618,313,162,91;p4=618,414,162,91;p5=618,515,162,91;p6=618,616,162,91;p7=618,717,162,91;p8=618,818,162,91|s=10,10,598,430",
   "share 9 two shares in 790x450": "share|f:-|s:-|790x919|p4=618,10,162,91;p0=618,111,162,91;p1=618,212,162,91;p2=618,313,162,91;p3=618,414,162,91;p5=618,515,162,91;p6=618,616,162,91;p7=618,717,162,91;p8=618,818,162,91|s=122,11,373,209;t=122,230,373,209",
   "share 9 scrolled in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=618,111,162,91;p2=618,212,162,91;p3=618,313,162,91;p4=618,414,162,91;p5=618,515,162,91;p6=618,616,162,91;p7=618,717,162,91;p8=618,818,162,91|s=10,130,598,430",
-  "solo top-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,26,168,95|",
-  "solo portrait both top-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,27,86,153|",
-  "solo top-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=593,26,168,95|",
-  "solo portrait both top-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=413,27,86,153|",
-  "solo bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,328,168,95|",
-  "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,270,86,153|",
-  "solo bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=593,328,168,95|",
-  "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=413,270,86,153|",
-  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=413,375,86,48|",
-  "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=292,631,112,63|",
-  "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=174,876,100,56|",
+  "solo top-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=26,26,288,162|",
+  "solo portrait both top-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=26,27,110,196|",
+  "solo top-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=476,26,288,162|",
+  "solo portrait both top-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=654,27,110,196|",
+  "solo bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=26,261,288,162|",
+  "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=26,227,110,196|",
+  "solo bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=476,261,288,162|",
+  "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=654,227,110,196|",
+  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=476,261,288,162|",
+  "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=249,607,155,87|",
+  "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=168,872,106,60|",
   "speaker six wide": "speaker|f:p3|s:-|1400x780|p3=10,37,1114,626;p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p4=1134,472,256,144;p5=1134,626,256,144|",
   "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=344,10,312,554;friend=289,575,206,115;me=505,575,206,115|",
   "share five wide": "share|f:-|s:-|1400x780|p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p3=1134,472,256,144;p4=1134,626,256,144|s=10,10,1114,680",

@@ -175,9 +175,8 @@
   background: transparent;
   margin: 0;
 }
-/* Upright cameras stay whole outside the gallery. In the gallery a picture
-   is placed by call-stage.ts (`data-picture`, below), cropped by at most a
-   quarter, so this never applies there. */
+/* Featured upright cameras stay whole. Gallery and strip cameras are
+   cropped within the bound set by call-layout.ts. */
 #room[data-layout] > .participant > .media > video[data-camera-orientation='portrait']:not(.screenPreview) { object-fit: contain; }
 /* Every camera belonging to one person gets its own slot. Counting cameras
    in call-stage.ts excludes audio-only devices and shares; a third camera
@@ -201,8 +200,9 @@
   border-left: 0;
   border-top: 2px solid var(--tile-bg);
 }
-/* One camera in a gallery card or thumbnail. The picture is fitted inside
-   its card, with the card's background as a mat for mismatched shapes. */
+/* A quiet backing for the edges left by mismatched camera shapes. */
+#room[data-layout] > .participant[data-camera="on"] { background-color: #16181d; }
+/* One camera fitted inside its card or thumbnail. */
 #room[data-layout] > .participant[data-split] > .media > video[data-picture]:not(.screenPreview) {
   inset: var(--pic-y, 0px) auto auto var(--pic-x, 0px);
   width: var(--pic-w, 100%);

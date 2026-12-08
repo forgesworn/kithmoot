@@ -333,6 +333,26 @@ async function setChat(page: Page, chat: 'open' | 'shut'): Promise<void> {
 
 async function startCall(browser: Browser, baseURL: string, options: Parameters<typeof newDeviceContext>[2] = {}, size = { width: 1440, height: 900 }, textSize?: string): Promise<{ context: BrowserContext; ada: Page }> {
   const context = await newDeviceContext(browser, baseURL, { colorScheme: 'dark', ...options })
+  await context.addInitScript(portrait => {
+    localStorage.setItem('kithmoot.call.effectMode', 'off')
+    const devices = navigator.mediaDevices
+    const getUserMedia = devices.getUserMedia.bind(devices)
+    devices.getUserMedia = async constraints => {
+      if (!constraints?.video) return getUserMedia(constraints)
+      const stream = constraints.audio ? await getUserMedia({ audio: constraints.audio }) : new MediaStream()
+      const canvas = document.createElement('canvas')
+      canvas.width = portrait ? 360 : 640
+      canvas.height = portrait ? 640 : 480
+      const { width, height } = canvas
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#264b61'; ctx.fillRect(0, 0, width, height)
+      ctx.fillStyle = '#9bcbd3'
+      ctx.beginPath(); ctx.arc(width / 2, height * .42, Math.min(width, height) * .22, 0, Math.PI * 2); ctx.fill()
+      ctx.fillRect(width * .25, height * .62, width * .5, height * .38)
+      stream.addTrack(canvas.captureStream(12).getVideoTracks()[0]!)
+      return stream
+    }
+  }, test.info().project.name === 'chromium')
   if (textSize) await context.addInitScript(value => localStorage.setItem('kithmoot.textSize', value), textSize)
   const ada = await context.newPage()
   await ada.setViewportSize(size)
@@ -724,7 +744,7 @@ test('long names, the one person chip and the Agent badge (check 14 and the agen
   }
 })
 
-test('a call of two keeps the floating (you) label (check 14)', async ({ browser, baseURL }) => {
+test('a call of two has a larger self-view in its camera shape and keeps (you) visible', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved')
   test.setTimeout(300_000)
   const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
@@ -735,7 +755,13 @@ test('a call of two keeps the floating (you) label (check 14)', async ({ browser
     const m = await measure(ada)
     console.log(line(test.info().project.name, 'solo', m))
     expect(m.shape, 'no gallery shape outside the gallery').toBeNull()
-    expect(verdict(14, 'solo floating label keeps (you)', (m.self?.you?.width ?? 0) > 20, `you ${round(m.self?.you?.width ?? 0)}`)).toBe(true)
+    const self = m.tiles.find(tile => tile.self)!
+    const camera = self.cameras[0]!
+    expect(m.self?.name?.clientWidth).toBeGreaterThanOrEqual(m.self?.name?.scrollWidth ?? 0)
+    expect(self.width).toBeGreaterThan(145)
+    expect(Math.abs(self.width / self.height - camera.vw / camera.vh)).toBeLessThan(.02)
+    await mkdir(SHOTS, { recursive: true })
+    await shot(ada, 'two-person-larger-self-view')
   } finally {
     await context.close().catch(() => {})
   }

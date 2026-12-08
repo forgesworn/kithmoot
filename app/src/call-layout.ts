@@ -44,7 +44,7 @@ export const UPRIGHT_TILE_ASPECT = 3 / 4
 /** The smallest upright card in a full gallery page. */
 export const MIN_UPRIGHT_TILE_WIDTH = 108
 /** The most of one axis a picture gives up to fill its slot. */
-export const MAX_PICTURE_CROP = 0.25
+export const MAX_PICTURE_CROP = 0.4
 /** How long a new majority of cameras must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
@@ -170,9 +170,8 @@ export interface LayoutInput {
   view: CallView
   /** Everybody to draw a tile for, in the room's order. */
   people: readonly string[]
-  /** Decoded upright camera shapes. Absent for landscape, unknown or mixed
-   *  camera orientations belonging to the same person. */
-  portraitCameras?: ReadonlyMap<string, number>
+  /** Decoded camera aspect for people with one camera. */
+  cameraAspects?: ReadonlyMap<string, number>
   /** This device's own person, when they are among `people`. */
   self?: string
   shares: readonly ShareInput[]
@@ -303,7 +302,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
   const shares = new Map<string, Rect>()
   const result: LayoutResult = { mode, people, shares, contentHeight: input.height, contentWidth: input.width }
   const cameraRect = (id: string, slot: Rect, fallbackAspect?: number): Rect => {
-    const aspect = input.portraitCameras?.get(id)
+    const aspect = input.cameraAspects?.get(id)
     if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0 && aspect < 1) return fitRect(slot, aspect)
     return fallbackAspect ? fitRect(slot, fallbackAspect) : slot
   }
@@ -316,15 +315,15 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const roomAspect = area.height > 0 ? area.width / area.height : TILE_ASPECT
     const main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
     people.set(other, main)
-    const selfAspect = input.portraitCameras?.get(input.self!)
-    const portrait = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 && selfAspect < 1
-    const aspect = portrait ? selfAspect : TILE_ASPECT
-    // Size the floating tile in its camera's shape. Fitting a portrait
-    // inside the old 160x90 landscape slot made it only 50px wide.
-    const targetWidth = Math.min(220, Math.max(portrait ? 104 : 112, Math.round(main.width * 0.22)))
-    const width = Math.max(0, Math.floor(Math.min(main.width * .36, (main.height - 32) * aspect, main.width - 32, targetWidth)))
+    const selfAspect = input.cameraAspects?.get(input.self!)
+    const aspect = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 ? selfAspect : TILE_ASPECT
+    // Keep the preview beside the other picture when a portrait feed leaves
+    // space on either side of it. The other feed's width must not shrink ours.
+    const previewArea = { ...main, x: area.x, width: area.width }
+    const maxHeight = Math.min(320, main.height * .46, main.height - 32)
+    const width = Math.max(0, Math.floor(Math.min(288, area.width * .38, area.width - 32, maxHeight * aspect)))
     const height = Math.round(width / aspect)
-    people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, 16))
+    people.set(input.self!, cornerRect(previewArea, input.selfCorner ?? 'bottom-right', width, height, 16))
     result.floating = input.self
     result.featured = other
     return result
