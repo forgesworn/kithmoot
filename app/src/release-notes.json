@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-08-clear-stopped-screen-shares",
+  "id": "2026-12-08-approved-standby-recovery",
   "date": "8 December 2026",
-  "title": "Stopped screen shares clear sooner",
+  "title": "Faster recovery with a standby call relay",
   "changes": [
-    "When someone stops sharing their screen, the preview clears sooner and their camera stays visible."
+    "Relay-only calls switch sooner when the primary stops responding and you have configured a standby relay. Short interruptions still get time to clear."
   ],
-  "desktopVersion": "0.1.232"
+  "desktopVersion": "0.1.233"
 }
