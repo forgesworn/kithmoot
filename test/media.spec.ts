@@ -277,9 +277,28 @@ test('a screen share arrives alongside the camera, not instead of it', async ({ 
       expect(picture.spread, 'one of the two pictures is a flat colour').toBeGreaterThan(3)
     }
 
+    const remoteShare = pageB.locator('#room .participant[data-self="false"] video.screenPreview')
+    await remoteShare.evaluate((video: HTMLVideoElement) => {
+      const track = (video.srcObject as MediaStream).getVideoTracks()[0]
+      const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+      for (const pc of __pcs) {
+        const transceiver = pc.getTransceivers().find(value => value.receiver.track === track)
+        if (!transceiver) continue
+        pc.addEventListener('signalingstatechange', () => {
+          if (pc.signalingState === 'stable' && transceiver.currentDirection === 'inactive') {
+            document.documentElement.dataset.testShareAtStop = video.isConnected ? 'retained' : 'removed'
+          }
+        })
+        return
+      }
+      throw new Error('The remote screen preview has no receiver')
+    })
     await pageA.locator('#toggleScreen').click()
     await expect(pageA.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
     await expect(pageA.locator('#toggleScreen')).toHaveAttribute('aria-label', 'Screen share')
+    await expect(pageB.locator('html')).toHaveAttribute('data-test-share-at-stop', 'removed')
+    await expect(remoteShare).toHaveCount(0)
+    await expect.poll(async () => (await pageB.evaluate(remotePictures)).length).toBe(1)
   } finally {
     await contextA.close()
     await contextB.close()
