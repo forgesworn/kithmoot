@@ -64,50 +64,72 @@ test('a remote camera becomes visible when its first frame is ready', async ({ b
   } finally { await a.close(); await b.close() }
 })
 
-test('settled video negotiation binds a returning camera before the recovery poll', async ({ browser, baseURL }) => {
-  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
-  try {
-    const ada = await a.newPage(), bob = await b.newPage()
-    const url = await createRoom(ada, baseURL!)
-    await joinWithMedia(ada, url, 'Ada')
-    await joinWithMedia(bob, url, 'Bob')
-    const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview):not(.awaitingFrame)').first()
-    await expect(camera).toBeVisible()
-    const replaceReceiver = () => camera.evaluate((picture: HTMLVideoElement) => {
-      const track = (picture.srcObject as MediaStream).getVideoTracks()[0]!
-      const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
-      const pc = __pcs.find(pc => pc.getTransceivers().some(transceiver => transceiver.receiver.track === track))!
-      // A decoded camera can already be visible while another offer is in
-      // flight. Only model the state change when this connection has settled.
-      if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected') return
-      const getTransceivers = pc.getTransceivers.bind(pc)
-      const transceivers = getTransceivers()
-      const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
-      const replacement = track.clone()
-      // Model the Firefox transition: the old camera's transceiver stops
-      // receiving and the replacement starts receiving without another ontrack.
-      Object.defineProperty(old, 'currentDirection', { configurable: true, value: 'sendonly' })
-      pc.getTransceivers = () => [...transceivers, {
-        currentDirection: 'sendrecv', receiver: { track: replacement },
-      } as RTCRtpTransceiver]
-      try {
-        pc.dispatchEvent(new Event('signalingstatechange'))
-        const videos = [...(picture.parentElement?.querySelectorAll('video') ?? [])]
-        return {
-          oldVisible: picture.checkVisibility({ opacityProperty: true }),
-          replacementWaiting: videos.some(video => video.classList.contains('awaitingFrame') &&
-            (video.srcObject as MediaStream | null)?.getVideoTracks()[0] === replacement),
-        }
-      } finally {
-        Reflect.deleteProperty(old, 'currentDirection')
-        pc.getTransceivers = getTransceivers
+for (const role of ['camera', 'screen share'] as const) {
+  test(`settled video negotiation keeps the ${role} visible until its replacement paints`, async ({ browser, baseURL }) => {
+    const sender = await newDeviceContext(browser, baseURL!), receiver = await newDeviceContext(browser, baseURL!)
+    try {
+      const ada = await sender.newPage(), bob = await receiver.newPage()
+      const url = await createRoom(ada, baseURL!)
+      await joinWithMedia(ada, url, 'Ada')
+      await joinWithMedia(bob, url, 'Bob')
+      if (role === 'screen share') {
+        await ada.locator('#toggleScreen').click()
+        await expect(ada.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
       }
-    })
-    let result: Awaited<ReturnType<typeof replaceReceiver>>
-    await expect.poll(async () => (result = await replaceReceiver()) !== undefined).toBe(true)
-    expect(result).toEqual({ oldVisible: true, replacementWaiting: true })
-  } finally { await a.close(); await b.close() }
-})
+      const selector = role === 'camera' ? 'video:not(.screenPreview)' : 'video.screenPreview'
+      const picture = bob.locator('#room .participant[data-self="false"]').locator(`${selector}:not(.awaitingFrame)`).first()
+      await expect(picture).toBeVisible()
+      const replaceReceiver = () => picture.evaluate((original: HTMLVideoElement) => {
+        const track = (original.srcObject as MediaStream).getVideoTracks()[0]!
+        const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+        const pc = __pcs.find(pc => pc.getTransceivers().some(transceiver => transceiver.receiver.track === track))!
+        if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected') return
+        const getTransceivers = pc.getTransceivers.bind(pc)
+        const transceivers = getTransceivers()
+        const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
+        const replacement = track.clone()
+        const parent = original.parentElement!
+        const streamSource = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
+        let connectReplacement: (() => void) | undefined
+        Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+          ...streamSource,
+          set(this: HTMLMediaElement, source: MediaProvider | null) {
+            if (source instanceof MediaStream && source.getVideoTracks()[0] === replacement) {
+              connectReplacement = () => streamSource.set!.call(this, source)
+              return
+            }
+            streamSource.set!.call(this, source)
+          },
+        })
+        // Model renegotiation finishing with a replacement receiver, before
+        // its first frame and without a browser track event.
+        Object.defineProperty(old, 'currentDirection', { configurable: true, value: 'sendonly' })
+        pc.getTransceivers = () => [...transceivers, {
+          currentDirection: 'sendrecv', receiver: { track: replacement },
+        } as RTCRtpTransceiver]
+        const resume = () => {
+          Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', streamSource)
+          connectReplacement?.()
+        }
+        window.addEventListener('test-resume-negotiated-video', resume, { once: true })
+        pc.dispatchEvent(new Event('signalingstatechange'))
+        return {
+          oldVisible: original.isConnected && original.checkVisibility({ opacityProperty: true }),
+          replacementWaiting: [...parent.querySelectorAll('video')].some(video =>
+            video.classList.contains('awaitingFrame') && video.dataset.track === replacement.id),
+          trackId: replacement.id,
+        }
+      })
+      let result: Awaited<ReturnType<typeof replaceReceiver>>
+      await expect.poll(async () => (result = await replaceReceiver()) !== undefined).toBe(true)
+      expect(result!).toMatchObject({ oldVisible: true, replacementWaiting: true })
+      await expect(picture).not.toHaveAttribute('data-track', result!.trackId)
+      await bob.evaluate(() => window.dispatchEvent(new Event('test-resume-negotiated-video')))
+      await expect(picture).toHaveAttribute('data-track', result!.trackId)
+      await expect.poll(() => picture.evaluate(video => (video as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
+    } finally { await sender.close(); await receiver.close() }
+  })
+}
 
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
   test.setTimeout(150_000)

@@ -16949,32 +16949,31 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
  *  repainted once rather than per tile. */
 let changedTiles = false
 
-/** Apply the current receiver binding when video negotiation settles. A
- * legacy peer can stop a share while the local side is still sending, or
- * resume a camera on a different receiver before the recovery poll runs. */
+/** Apply the current receiver binding when video negotiation settles. Keep
+ * the visible picture during a handoff, while removing a stopped share. */
 function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
   const transceivers = pc.getTransceivers()
-  const stoppedReceiving = (entry: RemoteVideo | undefined) => !!entry && transceivers.some(({ receiver, currentDirection }) =>
-    receiver.track === entry.track && currentDirection !== null && !isReceiving(currentDirection),
-  )
-  const screen = remoteVideos.get(tileKey(device, 'screen'))
-  const cameraKey = tileKey(device, 'camera')
-  const replaceCamera = stoppedReceiving(remoteVideos.get(cameraKey))
-  const reconcileScreen = stoppedReceiving(screen)
-  if (!replaceCamera && !reconcileScreen) return
+  const stopped = ROLES_BY_KIND.video.filter(role => {
+    const entry = remoteVideos.get(tileKey(device, role))
+    return entry && transceivers.some(({ receiver, currentDirection }) =>
+      receiver.track === entry.track && currentDirection !== null && !isReceiving(currentDirection))
+  })
+  if (stopped.length === 0) return
   const binding = bindRoles({
     kind: 'video',
     adverts: advertsFor(device),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, 'video'),
   })
-  if (reconcileScreen) dropUnboundTiles(device, 'video', binding, 'screen')
-  if (replaceCamera) {
-    const camera = binding.get('camera')
+  for (const role of stopped) {
+    const key = tileKey(device, role)
     const replacement = transceivers.find(({ receiver, currentDirection }) =>
-      receiver.track === camera && isReceiving(currentDirection),
-    )
-    if (replacement) attachRemoteTrack(device, replacement.receiver.track, cameraKey)
+      receiver.track === binding.get(role) && isReceiving(currentDirection))
+    if (replacement && (role !== 'screen' || advertised(key) !== false)) {
+      attachRemoteTrack(device, replacement.receiver.track, key)
+    } else if (role === 'screen') {
+      dropUnboundTiles(device, 'video', binding, role)
+    }
   }
   if (changedTiles) {
     changedTiles = false
