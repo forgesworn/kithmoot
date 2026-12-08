@@ -314,11 +314,11 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const selfAspect = input.portraitCameras?.get(input.self!)
     const portrait = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 && selfAspect < 1
     const aspect = portrait ? selfAspect : TILE_ASPECT
-    // Give the self-view room without covering most of the remote picture
-    // in a narrow or shallow stage. Keep portrait self-views in their own shape.
+    // Keep the self-view at a readable width when it fits. Above that floor
+    // limit it to half the stage height so the remote picture has more room.
     const margin = 16
     const preferredWidth = Math.max(190, Math.min(360, Math.round(main.width * 0.30)))
-    const maxHeight = Math.min(main.height / 2, main.height - margin * 2)
+    const maxHeight = Math.min(Math.max(main.height / 2, MIN_TILE_WIDTH / aspect), main.height - margin * 2)
     const width = Math.max(0, Math.min(preferredWidth, main.width - margin * 2, maxHeight * aspect))
     const height = Math.round(width / aspect)
     people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, margin))
