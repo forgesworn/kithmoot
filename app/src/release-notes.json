@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-08-call-connection-recovery",
+  "id": "2026-12-08-clear-stopped-screen-shares",
   "date": "8 December 2026",
-  "title": "More reliable call connection retries",
+  "title": "Stopped screen shares clear sooner",
   "changes": [
-    "Calls recover sooner when a direct connection needs a retry. Connection replies include routes discovered after the first attempt."
+    "When someone stops sharing their screen, the preview clears sooner and their camera stays visible."
   ],
-  "desktopVersion": "0.1.231"
+  "desktopVersion": "0.1.232"
 }
