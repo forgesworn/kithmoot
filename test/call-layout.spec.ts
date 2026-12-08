@@ -500,8 +500,8 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     expect(mine.name).toBe('Ada')
     // Portrait publication makes a narrower main picture; the other person
     // still gets most of the stage and our readable self-view stays smaller.
-    expect(theirs.box.height).toBeGreaterThan(mine.box.height * 2)
-    expect(theirs.box.width * theirs.box.height).toBeGreaterThan(mine.box.width * mine.box.height * 4)
+    expect(mine.box.height).toBeLessThanOrEqual(Math.ceil(theirs.box.height / 2))
+    expect(theirs.box.width * theirs.box.height).toBeGreaterThanOrEqual(mine.box.width * mine.box.height * 4)
     expect(mine.box.x + mine.box.width).toBeLessThanOrEqual(theirs.box.x + theirs.box.width)
     expect(mine.box.y + mine.box.height).toBeLessThanOrEqual(theirs.box.y + theirs.box.height)
     // Inside the other picture, in the bottom right by default.

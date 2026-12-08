@@ -433,6 +433,13 @@ over `sha256("kithmoot/v1/recording:" + roomId + ":" + version + ":" + id + ":"
 + (on ? 1 : 0))`; a client records only after posting one, reposts it while
 recording, and every client shows a notice for as long as the newest is on.
 
+A live audio meeting adds an optional `audio` field to the active meeting
+operation. It is a 128-hex authority signature over
+`sha256("kithmoot/v1/audio-meeting:" + roomId + ":" + version)`. Verify the
+ordinary meeting signature and the audio signature for the same room and
+version before opening the audio-first layout. Older clients can use the
+ordinary meeting signature and enforce the speaker list as usual.
+
 Recording profile 3 carries a complete authority-signed `liveRecording` in
 authenticated roster presence. Profile 4 additionally supports participant
 recording: `liveRecording` includes `call` (32 hex), `recorder` and `device`

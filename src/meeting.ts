@@ -244,6 +244,7 @@ export function recordingView(notice: RecordingNotice | undefined, since: number
 
 /** Every wire-format literal this module owns, frozen for `src/labels.test.ts`. */
 export const MEETING_LABELS = [
+  'kithmoot/v1/audio-meeting:',
   'kithmoot/v1/meeting:',
   'kithmoot/v1/recording:',
   'kithmoot/v1/recording-capture:',
