@@ -45,8 +45,8 @@ interface Person {
 }
 
 const LAYOUT_ATTR = 'data-call-layout'
-/** A gallery tile narrower than this drops what the label can do without. */
-const NARROW_TILE = 160
+/** Use the compact label when the tile has fewer than ten ems of space. */
+const NARROW_LABEL_EM = 10
 
 export interface CallStage {
   /** Navigation retains the same owner; a different call starts fresh. */
@@ -169,6 +169,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const width = room.clientWidth
     let height = room.clientHeight
     if (width === 0) return
+    const narrowLabelWidth = NARROW_LABEL_EM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
 
     const shares: (ShareInput & { video: HTMLVideoElement; owner: Person })[] = []
     for (const person of everyone) {
@@ -291,7 +292,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
       const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
       setAttr(box, 'data-split', person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns')
-      setAttr(box, 'data-narrow', rect && rect.width < NARROW_TILE ? '' : null)
+      setAttr(box, 'data-narrow', rect && rect.width < narrowLabelWidth ? '' : null)
       setAttr(box, 'data-floating', out.floating === person.id ? '' : null)
       setAttr(box, 'data-featured', out.featured === person.id ? '' : null)
       setAttr(box, 'data-initials', initialsOf(person.name))
