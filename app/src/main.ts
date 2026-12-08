@@ -216,7 +216,7 @@ import { describeShareError, isSystemRefusal } from './share-error.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
   NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull } from './error-copy.js'
-import { bindRoles, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
+import { bindRoles, isReceiving, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
 import { RemoteVolume } from './remote-volume.js'
 import { AutoplayBannerState } from './autoplay-banner.js'
 import { CallTabLock, type CallTabLockHandlers } from './call-tab-lock.js'
@@ -16880,11 +16880,13 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
  *  repainted once rather than per tile. */
 let changedTiles = false
 
-/** A legacy peer can negotiate its screen transceiver inactive on Stop.
+/** A legacy peer can stop sending while the local side keeps sharing.
  * Apply the usual binding decision to that preview before the recovery poll. */
 function reconcileNegotiatedScreen(device: string, pc: RTCPeerConnection): void {
   const screen = remoteVideos.get(tileKey(device, 'screen'))
-  if (!screen || !pc.getTransceivers().some(t => t.receiver.track === screen.track && t.currentDirection === 'inactive')) return
+  if (!screen || !pc.getTransceivers().some(({ receiver, currentDirection }) =>
+    receiver.track === screen.track && currentDirection !== null && !isReceiving(currentDirection),
+  )) return
   const binding = bindRoles({
     kind: 'video',
     adverts: advertsFor(device),
