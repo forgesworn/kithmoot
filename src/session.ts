@@ -28,6 +28,7 @@ import { resolveSingularRoles } from './roles.js'
 import { KINDS } from './kinds.js'
 import { recordingProfile, readLiveRecordingState, verifyLiveRecordingState, type LiveRecordingState } from './live-recording.js'
 import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import { evaluateAccess, evaluateAgentAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import { Mesh } from './mesh.js'
@@ -3862,9 +3863,10 @@ export class RoomSession {
     if (!this.#chat) throw new Error('join the room before using a channel')
     const existing = this.#channels.get(name)
     if (existing) return existing
-    const preparingBroadcast = name === BROADCAST_CHANNEL
-    const expiresAt = preparingBroadcast
-      ? () => Math.min(this.#now() + BROADCAST_PREPARATION_SECONDS, this.endsAt ?? Infinity)
+    const broadcastLifetime = name === BROADCAST_CHANNEL ? BROADCAST_PREPARATION_SECONDS
+      : name === BROADCAST_LIVE_CHANNEL ? BROADCAST_LEASE_SECONDS : undefined
+    const expiresAt = broadcastLifetime !== undefined
+      ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
       : this.#eventExpiration()
     const log = new ChatLog({
       isBlocked: participant => this.#blocked(participant),
@@ -3881,13 +3883,13 @@ export class RoomSession {
       now: this.#now,
       ...(this.#nowMs ? { nowMs: this.#nowMs } : {}),
       ...(this.#epochRoot() ? { epoch: this.#epochRoot() } : {}),
-      ...(preparingBroadcast ? {} : { pastEpochs: this.#pastEpochs }),
+      ...(broadcastLifetime === undefined ? { pastEpochs: this.#pastEpochs } : {}),
       isRemoved: participant => this.#removed.has(participant),
       ...(this.#ownerToCarry() ? { owner: this.#ownerToCarry() } : {}),
       ...(this.#ownerClaimToCarry() ? { ownerClaim: this.#ownerClaimToCarry() } : {}),
-      ...(!preparingBroadcast && this.#opts.archive ? { archive: this.#opts.archive } : {}),
-      ...(!preparingBroadcast && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
-      ...(!preparingBroadcast && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      ...(broadcastLifetime === undefined && this.#opts.archive ? { archive: this.#opts.archive } : {}),
+      ...(broadcastLifetime === undefined && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
+      ...(broadcastLifetime === undefined && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
       expiresAt,
       ...(this.#opts.node && !this.#opts.node.existing ? { files: 'off' as const } : {}),
       protocol: this.#opts.protocol,

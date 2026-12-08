@@ -7,10 +7,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { createServer as createTlsServer } from 'node:tls'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { expect, test as base, type Page } from '@playwright/test'
+import { build } from 'esbuild'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { BROADCAST_CHANNEL, broadcastPreparation, type BroadcastMessage } from '../src/broadcast-consent.js'
+import { BROADCAST_CHANNEL, broadcastPreparation, type BroadcastEnvelope, type BroadcastMessage } from '../src/broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL, type BroadcastLiveInput, type BroadcastLiveMessage, type BroadcastLiveNotice, type BroadcastPermission } from '../src/broadcast-live.js'
 import { decodeChatEvent, encodeChatEvent } from '../src/chat.js'
 import { createDeviceCredential } from '../src/credential.js'
 import { localIdentity } from '../src/identity.js'
@@ -32,6 +35,8 @@ declare global {
   interface Window {
     programmeFeed?: Feed
     pumpProgramme?: Promise<void>
+    fixturePermission?: BroadcastPermission
+    updateFixturePermission?: (messages: BroadcastEnvelope[], nowMs: number, refresh: boolean) => void
     writeProgrammeBytes: (values: number[]) => Promise<void>
   }
 }
@@ -42,6 +47,10 @@ const test = base.extend<{ fixtureUrl: string }>({
       'programme-capture', 'programme-audio', 'programme-audio-strip', 'voice-effects', 'noise-gate', 'programme-output', 'programme-wire',
     ]
       .map(async name => [`/${name}.js`, await readFile(new URL(`../dist/src/${name}.js`, import.meta.url))] as const)))
+    const consent = await build({ entryPoints: [fileURLToPath(new URL('../dist/src/broadcast-live.js', import.meta.url))],
+      bundle: true, format: 'esm', write: false,
+    })
+    scripts.set('/broadcast-live.js', Buffer.from(consent.outputFiles[0]!.contents))
     const server = createServer((request, response) => {
       const script = scripts.get(request.url ?? '')
       if (request.url === '/') response.writeHead(200, { 'Content-Type': 'text/html' }).end('<button>Start test feed</button>')
@@ -284,7 +293,9 @@ async function connectFeed(page: Page, fixtureUrl: string, ingress: Awaited<Retu
   await page.evaluate(async ({ moduleUrl, url, destination, ticket }) => {
     const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
     const { capture, abort } = window.programmeFeed!
-    window.pumpProgramme = sendProgramme({ url, destination, ticket, stream: capture.stream, mimeType: capture.mimeType, signal: abort.signal })
+    window.pumpProgramme = sendProgramme({ url, destination, ticket, stream: capture.stream, mimeType: capture.mimeType, signal: abort.signal,
+      checkPermission: () => window.fixturePermission?.assert(),
+    })
     void window.pumpProgramme.catch(() => {})
   }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, url: ingress.url, destination: ingress.destination, ticket: ingress.issueTicket() })
 }
@@ -466,82 +477,108 @@ test('rejects untrusted and wrong-host RTMPS before sending any application byte
   }
 })
 
-test('signed withdrawal closes an authorised RTMPS connection', async ({ page, fixtureUrl }) => {
-  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
-  const credentials = await disposableCertificate()
-  const sockets = new Set<Socket>()
-  const peer = createTlsServer(credentials, socket => {
-    sockets.add(socket)
-    socket.on('error', () => {})
-  }).listen(0, '127.0.0.1')
-  let ingress: Awaited<ReturnType<typeof openIngress>> | undefined
-  try {
-    await once(peer, 'listening')
-    let released = false
-    ingress = await openIngress(fixtureUrl, async (input, mimeType, signal) => {
-      try {
-        await publishProgramme(input, { mimeType, signal, streamKey: 'disposable-fixture-key',
-          destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
+for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
+  test(`${reason} closes an authorised RTMPS connection`, async ({ page, fixtureUrl }) => {
+    test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+    const credentials = await disposableCertificate()
+    const sockets = new Set<Socket>()
+    const peer = createTlsServer(credentials, socket => {
+      sockets.add(socket)
+      socket.on('error', () => {})
+    }).listen(0, '127.0.0.1')
+    let ingress: Awaited<ReturnType<typeof openIngress>> | undefined
+    try {
+      await once(peer, 'listening')
+      let released = false
+      ingress = await openIngress(fixtureUrl, async (input, mimeType, signal) => {
+        try {
+          await publishProgramme(input, { mimeType, signal, streamKey: 'disposable-fixture-key',
+            destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
+          })
+        } finally { released = signal.aborted && input.destroyed }
+      })
+      const { roomId, roomKey } = deriveRoom(generateSecretKey())
+      const scope = { call: 'a'.repeat(32), epoch: 1 }
+      const nowMs = Date.now()
+      const now = Math.floor(nowMs / 1000)
+      const roleRevision = 1
+      const meetingVersion = 1
+      async function attendee(join: string) {
+        const identity = localIdentity(generateSecretKey())
+        const deviceSk = generateSecretKey()
+        const device = getPublicKey(deviceSk)
+        const credential = await createDeviceCredential({ identity, devicePubkey: device, roomId, expiresAt: now + 3600 })
+        const endpoint = { participant: credential.pubkey, device, join }
+        return { endpoint, send(id: string, payload: BroadcastMessage | BroadcastLiveMessage, channel = BROADCAST_CHANNEL) {
+          const event = encodeChatEvent({ ...endpoint, id, credential, sentAt: now, sentAtMs: nowMs, text: JSON.stringify(payload) },
+            { roomId, roomKey, deviceSk, channel })
+          const message = decodeChatEvent(event, { roomId, roomKey, now, channel })
+          if (!message) throw new Error('The signed broadcast message was rejected.')
+          return message
+        } }
+      }
+      const host = await attendee('1'.repeat(32))
+      const guest = await attendee('2'.repeat(32))
+      const offer = host.send('3'.repeat(32), { ...scope, op: 'offer', join: host.endpoint.join,
+        youtubeChannel: ingress.destination, roleRevision, meetingVersion,
+      })
+      const answer = { ...scope, join: guest.endpoint.join, offer: offer.id }
+      const allow = guest.send('4'.repeat(32), { ...answer, op: 'allow' })
+      const preparation = {
+        scope, now, roleRevision, meetingVersion, endpoints: [host.endpoint, guest.endpoint],
+        role: (participant: string) => participant === host.endpoint.participant ? 'host' as const : undefined,
+      }
+      expect(broadcastPreparation({ ...preparation, messages: [offer, allow] })?.decision(guest.endpoint)).toBe('allow')
+      const expected: BroadcastLiveNotice = { ...scope, op: 'live', join: host.endpoint.join, youtubeChannel: ingress.destination,
+        offer: offer.id, run: '6'.repeat(32), roleRevision, meetingVersion,
+      }
+      const live = host.send('7'.repeat(32), expected, BROADCAST_LIVE_CHANNEL)
+      const response = { ...answer, run: expected.run }
+      const renew = guest.send('8'.repeat(32), { ...response, op: 'renew' }, BROADCAST_LIVE_CHANNEL)
+      await openFeed(page, fixtureUrl)
+      await page.evaluate(async ({ moduleUrl, input, producer, guest, expected }) => {
+        const { BroadcastPermission, broadcastLive }: typeof import('../src/broadcast-live.js') = await import(moduleUrl)
+      const fixed: BroadcastLiveInput = { ...input, endpoints: [producer, guest], role: participant => participant === producer.participant ? 'host' : undefined }
+        const guard = window.fixturePermission = new BroadcastPermission({ expected, producer, admitted: [guest],
+          read: () => broadcastLive(fixed, expected.run), now: () => fixed.nowMs,
         })
-      } finally { released = signal.aborted && input.destroyed }
-    })
-    const { roomId, roomKey } = deriveRoom(generateSecretKey())
-    const scope = { call: 'a'.repeat(32), epoch: 1 }
-    const now = Math.floor(Date.now() / 1000)
-    const roleRevision = 1
-    const meetingVersion = 1
-    async function attendee(join: string) {
-      const identity = localIdentity(generateSecretKey())
-      const deviceSk = generateSecretKey()
-      const device = getPublicKey(deviceSk)
-      const credential = await createDeviceCredential({ identity, devicePubkey: device, roomId, expiresAt: now + 3600 })
-      const endpoint = { participant: credential.pubkey, device, join }
-      return { endpoint, send(id: string, payload: BroadcastMessage) {
-        const event = encodeChatEvent({ ...endpoint, id, credential, sentAt: now, text: JSON.stringify(payload) },
-          { roomId, roomKey, deviceSk, channel: BROADCAST_CHANNEL })
-        const message = decodeChatEvent(event, { roomId, roomKey, now, channel: BROADCAST_CHANNEL })
-        if (!message) throw new Error('The signed broadcast message was rejected.')
-        return message
-      } }
+        const feed = window.programmeFeed!
+        guard.signal.addEventListener('abort', () => feed.abort.abort(guard.signal.reason), { once: true })
+        feed.abort.signal.addEventListener('abort', () => guard.stop(), { once: true })
+        guard.assert()
+        window.updateFixturePermission = (messages, nowMs, refresh) => {
+          fixed.messages = messages
+          fixed.nowMs = nowMs
+          if (refresh) guard.refresh()
+        }
+      }, { moduleUrl: new URL('broadcast-live.js', fixtureUrl).href, expected, producer: host.endpoint, guest: guest.endpoint,
+        input: { scope, nowMs, roleRevision, meetingVersion, messages: [live, renew] },
+      })
+      const connected = once(peer, 'secureConnection', { signal: AbortSignal.timeout(6000) })
+      void connected.catch(() => {})
+      await connectFeed(page, fixtureUrl, ingress)
+      const [socket] = await connected
+      const closed = new Promise<void>(resolve => socket.once('close', resolve))
+      await once(socket, 'data', { signal: AbortSignal.timeout(6000) })
+      socket.resume()
+      const withdrawal = guest.send('5'.repeat(32), { ...response, op: 'withdraw' }, BROADCAST_LIVE_CHANNEL)
+      const messages = reason === 'signed withdrawal' ? [live, renew, withdrawal] : [live, renew]
+      const result = await page.evaluate(async ({ messages, nowMs, refresh }) => {
+        window.updateFixturePermission!(messages, nowMs, refresh)
+        const { audio } = window.programmeFeed!
+        return { error: await window.pumpProgramme!.then(() => null, error => error.message), source: audio.readyState }
+      }, { messages, nowMs: reason === 'lease expiry' ? nowMs + BROADCAST_LEASE_SECONDS * 1000 : nowMs, refresh: reason !== 'lease expiry' })
+      expect(result).toEqual({ error: 'Broadcast permission ended. The feed was stopped.', source: 'live' })
+      await closed
+      await expect.poll(() => released).toBe(true)
+    } finally {
+      await ingress?.close()
+      for (const socket of sockets) socket.destroy()
+      await closeServer(peer)
+      await page.evaluate(() => window.programmeFeed?.stop())
     }
-    const host = await attendee('1'.repeat(32))
-    const guest = await attendee('2'.repeat(32))
-    const offer = host.send('3'.repeat(32), { ...scope, op: 'offer', join: host.endpoint.join,
-      youtubeChannel: ingress.destination, roleRevision, meetingVersion,
-    })
-    const answer = { ...scope, join: guest.endpoint.join, offer: offer.id }
-    const allow = guest.send('4'.repeat(32), { ...answer, op: 'allow' })
-    const preparation = {
-      scope, now, roleRevision, meetingVersion, endpoints: [host.endpoint, guest.endpoint],
-      role: (participant: string) => participant === host.endpoint.participant ? 'host' as const : undefined,
-    }
-    expect(broadcastPreparation({ ...preparation, messages: [offer, allow] })?.decision(guest.endpoint)).toBe('allow')
-    await openFeed(page, fixtureUrl)
-    const connected = once(peer, 'secureConnection', { signal: AbortSignal.timeout(6000) })
-    void connected.catch(() => {})
-    await connectFeed(page, fixtureUrl, ingress)
-    const [socket] = await connected
-    const closed = new Promise<void>(resolve => socket.once('close', resolve))
-    await once(socket, 'data', { signal: AbortSignal.timeout(6000) })
-    socket.resume()
-    const withdrawal = guest.send('5'.repeat(32), { ...answer, op: 'private' })
-    const current = broadcastPreparation({ ...preparation, messages: [offer, allow, withdrawal] })
-    expect(current?.decision(guest.endpoint)).toBe('private')
-    const result = await page.evaluate(async () => {
-      const { abort, audio } = window.programmeFeed!
-      abort.abort(new Error('Programme permission revoked.'))
-      return { error: await window.pumpProgramme!.then(() => null, error => error.message), source: audio.readyState }
-    })
-    expect(result).toEqual({ error: 'Programme permission revoked.', source: 'live' })
-    await closed
-    await expect.poll(() => released).toBe(true)
-  } finally {
-    await ingress?.close()
-    for (const socket of sockets) socket.destroy()
-    await closeServer(peer)
-    await page.evaluate(() => window.programmeFeed?.stop())
-  }
-})
+  })
+}
 
 test('encodes an audio-only FLV and aborts a blocked destination', async ({ page, fixtureUrl }) => {
   const mimeType = await openFeed(page, fixtureUrl)

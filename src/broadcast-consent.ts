@@ -5,19 +5,19 @@ import { mayMix, type StudioRole } from './call-studio.js'
 export const BROADCAST_CHANNEL = 'broadcast-preparation'
 export const BROADCAST_PREPARATION_SECONDS = 300
 
-interface Scope { call: string; epoch: number }
+export interface BroadcastScope { call: string; epoch: number }
 export interface BroadcastEndpoint { participant: string; device: string; join: string }
-interface BroadcastOffer extends Scope {
+interface BroadcastOffer extends BroadcastScope {
   op: 'offer'
   join: string
   roleRevision: number
   meetingVersion: number
   youtubeChannel: string
 }
-interface BroadcastResponse extends Scope { op: 'allow' | 'private' | 'cancel'; join: string; offer: string }
+interface BroadcastResponse extends BroadcastScope { op: 'allow' | 'private' | 'cancel'; join: string; offer: string }
 export type BroadcastMessage = BroadcastOffer | BroadcastResponse
 
-type Envelope = Pick<ChatMessage, 'id' | 'device' | 'participant' | 'sentAt' | 'sentAtMs' | 'text'>
+export type BroadcastEnvelope = Pick<ChatMessage, 'id' | 'device' | 'participant' | 'sentAt' | 'sentAtMs' | 'text'>
 export interface BroadcastPreparation {
   id: string
   producer: BroadcastEndpoint
@@ -34,7 +34,7 @@ export function youtubeBroadcastChannel(value: string): string | undefined {
   return match?.[1]
 }
 
-function readMessage(text: string, scope: Scope): BroadcastMessage | undefined {
+function readMessage(text: string, scope: BroadcastScope): BroadcastMessage | undefined {
   if (text.length > 512) return
   let value: unknown
   try { value = JSON.parse(text) } catch { return }
@@ -52,7 +52,7 @@ function readMessage(text: string, scope: Scope): BroadcastMessage | undefined {
   }
 }
 
-function sameEndpoint(a: BroadcastEndpoint, b: BroadcastEndpoint): boolean {
+export function sameBroadcastEndpoint(a: BroadcastEndpoint, b: BroadcastEndpoint): boolean {
   return a.participant === b.participant && a.device === b.device && a.join === b.join
 }
 
@@ -62,9 +62,9 @@ function sameEndpoint(a: BroadcastEndpoint, b: BroadcastEndpoint): boolean {
 export function broadcastPreparation({
   messages, endpoints, scope, now, roleRevision, meetingVersion, role,
 }: {
-  messages: readonly Envelope[]
+  messages: readonly BroadcastEnvelope[]
   endpoints: readonly BroadcastEndpoint[]
-  scope: Scope
+  scope: BroadcastScope
   now: number
   roleRevision: number
   meetingVersion: number
@@ -88,7 +88,7 @@ export function broadcastPreparation({
     for (const { payload: response, endpoint } of ordered) {
       if (response.op === 'offer' || response.offer !== message.id) continue
       if (response.op === 'cancel') {
-        if (sameEndpoint(producer, endpoint)) { cancelled = true; break }
+        if (sameBroadcastEndpoint(producer, endpoint)) { cancelled = true; break }
       } else if (response.op === 'private' || !decisions.has(endpoint.device)) {
         // Withdrawing is final for this offer, including on an out-of-order replay.
         decisions.set(endpoint.device, response.op)
@@ -99,7 +99,7 @@ export function broadcastPreparation({
       id: message.id, producer, youtubeChannel: payload.youtubeChannel, expiresAt: message.sentAt + BROADCAST_PREPARATION_SECONDS,
       decision(endpoint) {
         const current = byDevice.get(endpoint.device)
-        return current && sameEndpoint(current, endpoint) ? decisions.get(endpoint.device) : undefined
+        return current && sameBroadcastEndpoint(current, endpoint) ? decisions.get(endpoint.device) : undefined
       },
     }
   }
