@@ -15864,7 +15864,7 @@ interface RemoteVideo {
   track: MediaStreamTrack
   frameEvents?: AbortController
   /** The last visible sink while its replacement decodes its first frame. */
-  previous?: { el: HTMLVideoElement; expiresAt: number }
+  previous?: { el: HTMLVideoElement; graceUntil: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
   last: number
   /** Decoded frames are independent evidence when a browser's clock stalls. */
@@ -16418,7 +16418,7 @@ function onScreen(entry: RemoteVideo): boolean {
   return entry.el.parentElement === entry.container
 }
 
-const PICTURE_HANDOFF_MS = 3_000
+const UNCONFIRMED_PICTURE_GRACE_MS = 3_000
 
 function hasVideoFrame(el: HTMLVideoElement): boolean {
   return el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && el.videoWidth > 0 && el.videoHeight > 0
@@ -16477,7 +16477,7 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
     const next = old.cloneNode(false) as HTMLVideoElement
     next.muted = old.muted
     old.after(next)
-    entry.previous = { el: old, expiresAt: performance.now() + PICTURE_HANDOFF_MS }
+    entry.previous = { el: old, graceUntil: performance.now() + UNCONFIRMED_PICTURE_GRACE_MS }
     entry.el = next
   }
   entry.track = track
@@ -16662,6 +16662,7 @@ function syncRemoteVideos(): void {
   // is up to date for every tile before any of them is judged by it.
   for (const device of new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))) deviceReceivers(device, now)
   for (const [key, entry] of remoteVideos) {
+    const publishing = advertised(key)
     const clock = entry.el.currentTime
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
@@ -16674,13 +16675,16 @@ function syncRemoteVideos(): void {
     }
     // A fallback for browsers that have frame data without a media event.
     if (hasFrame && revealRemotePicture(entry)) changed = true
-    if (entry.previous && now >= entry.previous.expiresAt) {
+    // Replacing a decoder must not blank a camera or share still advertised
+    // by the sender. Keep one previous sink until the replacement can paint.
+    // The short grace remains when the sender no longer confirms the role.
+    if (entry.previous && publishing !== true && now >= entry.previous.graceUntil) {
       releasePreviousPicture(entry)
       changed = true
     }
     const progressedAt = trackProgressAt.get(entry.track)
     if (progressedAt !== undefined) tileLiveness.progressed(key, progressedAt)
-    if (entry.track.readyState === 'ended' || tileLiveness.gone(key, advertised(key), now)) {
+    if (entry.track.readyState === 'ended' || tileLiveness.gone(key, publishing, now)) {
       if (onScreen(entry)) changed = true
       removeRemoteVideo(entry)
       remoteVideos.delete(key)
@@ -16700,7 +16704,7 @@ function syncRemoteVideos(): void {
     // stops, and so does a wedged decoder's while the packets keep coming.
     const { action, state } = judgePicture(
       { stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry), frozenSince: entry.frozenSince },
-      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: advertised(key), visible: $('callStage').checkVisibility(), at: now },
+      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: $('callStage').checkVisibility(), at: now },
     )
     entry.stalled = state.stalled
     entry.played = state.played
