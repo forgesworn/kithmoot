@@ -46,6 +46,10 @@
       "types": "./dist/src/programme-capture.d.ts",
       "import": "./dist/src/programme-capture.js"
     },
+    "./programme-publisher": {
+      "types": "./dist/src/programme-publisher.d.ts",
+      "node": "./dist/src/programme-publisher.js"
+    },
     "./programme-worklet.js": "./dist/src/programme-worklet.js",
     "./realtime": {
       "types": "./dist/src/realtime/index.d.ts",
