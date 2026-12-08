@@ -1,7 +1,7 @@
 import { slotFloor, TILE_ASPECT } from './call-layout.js'
 
-/** Stable gallery order belongs to a call, not to roster arrival order or
- *  the person currently speaking. A page change is always deliberate. */
+/** A gallery keeps its order across roster updates. Sustained speakers can
+ * take a spot on page one while it is open. Page changes are deliberate. */
 export class GalleryPages {
   #order: string[] = []
   #size = 9
@@ -13,7 +13,7 @@ export class GalleryPages {
   get pages(): number { return Math.max(1, Math.ceil(this.count / this.#size)) }
   get visible(): string[] { return this.#order.slice(this.#page * this.#size, (this.#page + 1) * this.#size) }
 
-  update(ids: readonly string[], size: number): void {
+  update(ids: readonly string[], size: number, priority: readonly string[] = []): void {
     const present = new Set(ids)
     const anchor = this.visible.find(id => present.has(id))
     const order = this.#order.filter(id => present.has(id))
@@ -25,6 +25,20 @@ export class GalleryPages {
     // departure, instead of letting a roster reorder send the user elsewhere.
     if (anchor !== undefined) this.#page = Math.floor(order.indexOf(anchor) / this.#size)
     this.go(this.#page)
+    if (this.#page !== 0 || this.pages === 1) return
+
+    const first = new Set(priority.filter(id => present.has(id)).slice(0, this.#size))
+    // Keep priority talkers already on the page in their own slots. Swap
+    // newcomers with the lowest-priority slots, leaving other pages intact.
+    let slot = this.#size - 1
+    for (const id of first) {
+      const from = order.indexOf(id)
+      if (from < this.#size) continue
+      while (first.has(order[slot]!)) slot--
+      order[from] = order[slot]!
+      order[slot] = id
+      slot--
+    }
   }
 
   go(page: number): void { this.#page = Math.max(0, Math.min(this.pages - 1, Math.floor(page))) }

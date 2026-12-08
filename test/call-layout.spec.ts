@@ -310,7 +310,7 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
       videos.filter(video => (video as HTMLVideoElement).currentTime > 0).length,
     )).toBe(3)
 
-    for (const size of [{ width: 1280, height: 530 }, { width: 690, height: 800 }]) {
+    for (const size of [{ width: 1280, height: 530 }, { width: 580, height: 800 }]) {
       await viewer.setViewportSize(size)
       await expect(stage).not.toHaveAttribute('data-layout')
       await stage.evaluate(room => {
@@ -343,6 +343,29 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
   }
 })
 
+test('a narrow desktop browser keeps the same camera stage as the window shrinks', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1280, height: 800 })
+    await createRoom(viewer, baseURL!)
+    await turnOnMedia(viewer)
+    await addStandIns(viewer, [['Bob', true], ['Cleo', true]])
+    await settle(viewer, 3)
+    const stage = viewer.locator('#room')
+    const cameras = stage.locator('> .participant > .media > video:not(.screenPreview)')
+    await expect(cameras).toHaveCount(3)
+    for (const size of [{ width: 650, height: 440 }, { width: 960, height: 650 }]) {
+      await viewer.setViewportSize(size)
+      await expect(stage).toHaveAttribute('data-layout', 'gallery')
+      for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: 0.95 })
+      await expect(viewer.locator('#leaveCall')).toBeInViewport({ ratio: 0.95 })
+    }
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {
@@ -353,7 +376,7 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     const url = await createRoom(viewer, baseURL!)
     await joinWithMedia(viewer, url, 'Ada')
     const sharer = await join(browser, baseURL!, url, 'Bob', contexts)
-    await join(browser, baseURL!, url, 'Cleo', contexts)
+    await addStandIns(viewer, [['Cleo', true]])
     const stage = viewer.locator('#room')
     const cameras = stage.locator('video:not(.screenPreview, .awaitingFrame, [data-gallery-off-page]):visible')
     const rooms = viewer.locator('#listColumn')
@@ -399,7 +422,7 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
   }
 })
 
-test('32 people keep stable gallery pages and the active voice gets the speaker stage', async ({ browser, baseURL }) => {
+test('32 people keep their gallery page and sustained voices get priority on page one and on stage', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
   try {
     const viewer = await context.newPage()
@@ -415,13 +438,16 @@ test('32 people keep stable gallery pages and the active voice gets the speaker 
     await expect(viewer.locator('#galleryPageStatus')).toContainText('32 tiles')
     await expect(last).toHaveAttribute('data-layout-hidden')
     await expect(first).not.toHaveAttribute('data-layout-hidden')
-    await last.evaluate(tile => tile.classList.add('speaking'))
-    await expect(viewer.locator('#speakingNow')).toContainText('Guest 31')
-    await expect(last).toHaveAttribute('data-layout-hidden')
-    await expect(first).not.toHaveAttribute('data-layout-hidden')
     await pager.focus()
     await pager.press('End')
     await expect(last).not.toHaveAttribute('data-layout-hidden')
+    await last.evaluate(tile => tile.classList.add('speaking'))
+    await expect(viewer.locator('#speakingNow')).toContainText('Guest 31')
+    await expect(first).toHaveAttribute('data-layout-hidden')
+    await pager.press('Home')
+    await expect(last).not.toHaveAttribute('data-layout-hidden')
+    await expect(pager).toHaveAttribute('data-page', '1')
+    await expect(first).not.toHaveAttribute('data-layout-hidden')
 
     await chooseCallLayout(viewer, 'Speaker')
     await expect(last).toHaveAttribute('data-featured')

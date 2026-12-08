@@ -13,6 +13,30 @@ test('roster reorder and a newcomer cannot reorder existing pages or follow a sp
   expect(pages.visible).toEqual(['e', 'f'])
 })
 
+test('first-page priority swaps in sustained speakers and preserves their slots', () => {
+  const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const pages = new GalleryPages()
+  pages.update(people, 3, ['a', 'g'])
+  expect(pages.visible).toEqual(['a', 'b', 'g'])
+  pages.update(people, 3, ['g', 'a'])
+  expect(pages.visible).toEqual(['a', 'b', 'g'])
+  pages.go(2)
+  expect(pages.visible).toEqual(['c'])
+})
+
+test('a speaker from a later page moves up when the viewer returns to page one', () => {
+  const people = ['a', 'b', 'c', 'd', 'e', 'f']
+  const pages = new GalleryPages()
+  pages.update(people, 3)
+  pages.go(1)
+  pages.update(people, 3, ['d', 'f'])
+  expect(pages.page).toBe(1)
+  expect(pages.visible).toEqual(['d', 'e', 'f'])
+  pages.go(0)
+  pages.update(people, 3, ['d', 'f'])
+  expect(pages.visible).toEqual(['a', 'f', 'd'])
+})
+
 test('departure before a selected page keeps a surviving selected person visible', () => {
   const pages = new GalleryPages()
   pages.update(['a', 'b', 'c', 'd', 'e', 'f'], 2)

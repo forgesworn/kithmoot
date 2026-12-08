@@ -27,9 +27,12 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  * style.css), with smaller gallery pages and the same audio ownership.
  */
 
-/** Where this layout runs. Outside it, style.css's phone and short-window
- *  rules are untouched. */
+/** Where the bounded picture layout runs without the compact call shell. */
 export const DESKTOP_STAGE = '(min-width: 701px) and (min-height: 541px)'
+
+/** A narrow desktop browser still has room for a bounded picture stage
+ * with compact call controls. Touch layouts keep their own paging. */
+const COMPACT_POINTER_STAGE = '(pointer: fine) and (min-width: 600px) and (max-width: 1024px) and (min-height: 400px)'
 
 /** A spoken "X is speaking" at most this often. */
 
@@ -58,6 +61,7 @@ export interface CallStage {
 export function installCallStage(room: HTMLElement, host: HTMLElement, storage: Storage = localStorage): CallStage {
   const prefs: LayoutPrefs = loadPrefs(storage)
   const media = matchMedia(DESKTOP_STAGE)
+  const compactPointer = matchMedia(COMPACT_POINTER_STAGE)
   let speaker = new ActiveSpeaker()
   let stripOrder = new StripOrder()
   let view: CallView = prefs.view
@@ -125,11 +129,23 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       for (const person of everyone) for (const video of [...person.cameras, ...person.shares]) pageVideo(video, true)
       return
     }
-    if (!media.matches) {
+    const shown = everyone.filter(person => (person.onCall || person.cameras.length > 0 || person.shares.length > 0)
+      && (!prefs.hideSelf || !person.self) && (!prefs.hideNoVideo || person.cameras.length > 0))
+    if (pinned !== undefined && !everyone.some(person => person.id === pinned && person.onCall)) pinned = undefined
+    const visiblePin = shown.some(person => person.id === pinned) ? pinned : undefined
+    const speaking = new Set(shown.filter(person => person.box.classList.contains('speaking')).map(person => person.id))
+    const now = performance.now()
+    const lead = stripOrder.update(speaking, visiblePin, now, new Set(shown.map(person => person.id)))
+    const galleryPriority = lead.first.map(id => `p:${id}`)
+    if (recheck) { clearTimeout(recheck); recheck = undefined }
+
+    const compact = !media.matches && compactPointer.matches
+      && document.querySelector('html[data-call-bar] #roomArea[data-mobile-view="call"]') !== null
+    room.toggleAttribute('data-compact-stage', compact)
+    if (!media.matches && !compact) {
       clear(everyone, true)
-      const shown = everyone.filter(person => (person.onCall || person.cameras.length > 0 || person.shares.length > 0)
-        && (!prefs.hideSelf || !person.self) && (!prefs.hideNoVideo || person.cameras.length > 0))
-      pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4)
+      if (lead.recheckIn !== undefined) recheck = setTimeout(schedule, lead.recheckIn + 20)
+      pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4, galleryPriority)
       const visible = new Set(pages.visible)
       for (const person of everyone) {
         const hidden = !visible.has(`p:${person.id}`)
@@ -155,11 +171,6 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const height = room.clientHeight
     if (width === 0 || height === 0) return
 
-    // Who gets a tile. Somebody in the room who is not on the call and
-    // shows nothing is not in the call's picture.
-    let shown = everyone.filter(person => person.onCall || person.cameras.length > 0 || person.shares.length > 0)
-    if (prefs.hideSelf) shown = shown.filter(person => !person.self)
-    if (prefs.hideNoVideo) shown = shown.filter(person => person.cameras.length > 0)
     const shares: (ShareInput & { video: HTMLVideoElement; owner: Person })[] = []
     for (const person of everyone) {
       for (const [i, video] of person.shares.entries()) {
@@ -167,7 +178,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         shares.push({ id: `${person.id}#${video.dataset.shareDevice ?? i}`, aspect, video, owner: person })
       }
     }
-    if (shown.length === 0 && shares.length === 0) shown = everyone
+    if (shown.length === 0 && shares.length === 0) shown.push(...everyone)
 
     // Somebody else's share starting puts it on the stage; the last one
     // ending hands the room back to whatever this device was using before.
@@ -190,15 +201,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     if (shareIds.size === 0 && view === 'share') view = prefs.view
     knownShares = shareIds
 
-    if (pinned !== undefined && !everyone.some(person => person.id === pinned && person.onCall)) pinned = undefined
-    const visiblePin = shown.some(person => person.id === pinned) ? pinned : undefined
     const shownIds = new Set(shown.map(person => person.id))
-    const speaking = new Set(shown.filter(person => person.box.classList.contains('speaking')).map(person => person.id))
     const candidates = shown.filter(person => !person.self).map(person => person.id)
-    const now = performance.now()
     const active = speaker.update(speaking, candidates, now)
-    const lead = stripOrder.update(speaking, visiblePin, now, shownIds)
-    if (recheck) { clearTimeout(recheck); recheck = undefined }
     const wait = Math.min(active.recheckIn ?? Infinity, lead.recheckIn ?? Infinity)
     if (wait !== Infinity) recheck = setTimeout(schedule, wait + 20)
 
@@ -229,7 +234,10 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     if (mode === 'gallery') {
       if (!pager.root.hidden) pagerHeight = Math.round(pager.root.getBoundingClientRect().height + (parseFloat(getComputedStyle(pager.root).marginTop) || 0) + (parseFloat(getComputedStyle(pager.root).marginBottom) || 0)) || pagerHeight
       const tiles = shown.length + shares.length
-      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], docked && pages.count ? pages.size : galleryPaging(width, height, tiles, slotAspect(shape), { showing: !pager.root.hidden, height: pagerHeight }))
+      const size = docked && pages.count
+        ? pages.size
+        : galleryPaging(width, height, tiles, slotAspect(shape), { showing: !pager.root.hidden, height: pagerHeight })
+      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority)
       gallery = { people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)), shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)) }
     }
     const out = layoutCall({
@@ -317,6 +325,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   /** Hands the room back to style.css. */
   function clear(everyone: Person[], keepPaging = false): void {
+    room.removeAttribute('data-compact-stage')
     if (!keepPaging) {
       pager.root.hidden = true
       room.removeAttribute('data-gallery-paged')
@@ -651,6 +660,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   const sizes = new ResizeObserver(schedule)
   sizes.observe(room)
   media.addEventListener('change', schedule)
+  compactPointer.addEventListener('change', schedule)
   // A share may arrive before its first decoded dimensions, or change
   // shape while the same track stays live. Fit it when those dimensions
   // arrive rather than waiting for a scroll or an unrelated roster change.
@@ -684,6 +694,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       mutations.disconnect()
       sizes.disconnect()
       media.removeEventListener('change', schedule)
+      compactPointer.removeEventListener('change', schedule)
       room.removeEventListener('loadedmetadata', onVideoSize, true)
       room.removeEventListener('resize', onVideoSize, true)
       room.removeEventListener('scroll', onScroll)
