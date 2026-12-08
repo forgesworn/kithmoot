@@ -21,6 +21,7 @@ import { retireAccountNetworkRooms, accountNetworkRoomOpening } from './account-
 import { accountSyncServices } from './account-sync.js'
 import { CHAT_GROUPS_LABEL } from './chat-groups.js'
 import { chatGroupControls, paintChatGroupBar } from './chat-group-controls.js'
+import { chatGroupDrag } from './chat-group-drag.js'
 import { AccountNetwork, accountNetworkDefault, ACCOUNT_NETWORK_KEY, NOSTR_MODE_REQUIRED, PRIVATE_SYNC_PAUSED } from './account-network.js'
 import { AdmissionPreview, AdmissionPreviewCancelled } from './admission-preview.js'
 import { admissionRequestTransport } from './admission-request-transport.js'
@@ -19045,13 +19046,26 @@ function listHeading(text: string): HTMLLIElement {
   return row
 }
 
-let roomListPress = false, roomListPaintPending = false
+let roomListPress: { pointer: number } | undefined
+let roomListPaintPending = false
+chatGroupDrag($('roomList'), chatLayout, (id, destination) => {
+  if (destination.type === 'chat') { openChatPair(id, destination.id); return }
+  const layout = chatLayout()
+  const group = layout?.groups().find(item => item.id === destination.id)
+  if (!group || !navigationRooms().some(room => room.roomId === id)) return
+  if (moveChatGroup(id, group.id)) setStatus(`Moved to ${group.name}.`, 'done')
+})
 document.addEventListener('pointerdown', event => {
-  if ((event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu')) roomListPress = true
+  if (event.isPrimary && (event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu, #roomList .chatGroupGrip')) {
+    roomListPress = { pointer: event.pointerId }
+  }
 }, { capture: true, passive: true })
-const releaseRoomListPress = (): void => {
+const releaseRoomListPress = (event: Event): void => {
+  const press = roomListPress
+  if (event instanceof PointerEvent && event.pointerId !== press?.pointer) return
   setTimeout(() => {
-    roomListPress = false
+    if (roomListPress !== press) return
+    roomListPress = undefined
     if (roomListPaintPending) { roomListPaintPending = false; renderRooms() }
   }, 0)
 }
@@ -19206,7 +19220,7 @@ function renderRooms(): void {
   const appendRoom = (room: KnownRoom): void => {
     const { name, peer } = labels.get(room.roomId)!
     const showPeer = peer !== undefined && (peersByLabel.get(name.toLocaleLowerCase())?.size ?? 0) > 1
-    list.append(roomRow(room, project, name, showPeer ? peer : undefined))
+    list.append(roomRow(room, project, name, showPeer ? peer : undefined, !!layout && !filtering))
   }
   list.innerHTML = ''
   const pinnedRooms = filtered.filter(pinned)
@@ -19422,7 +19436,7 @@ function roomRowState(room: KnownRoom): RoomRowState {
 
 /** A room row has one button to open it, a separate actions menu and a
  *  screen-reader description of its latest activity. */
-function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?: string): HTMLLIElement {
+function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?: string, groupable = false): HTMLLIElement {
   const peerLabel = duplicatePeer ? shortNpub(duplicatePeer) : undefined
   const actionLabel = peerLabel ? `${label}, ${peerLabel}` : label
   const state = roomRowState(room)
@@ -19559,7 +19573,22 @@ function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?
   description.textContent = spoken.join('. ') + (state.description || !spoken.length ? '' : '.')
 
   const [menuOpener, menu] = roomRowMenu(room, actionLabel)
-  row.append(open, aside, menuOpener, menu)
+  row.append(open, aside)
+  if (groupable) {
+    row.dataset.groupChat = ''
+    const grip = document.createElement('button')
+    grip.type = 'button'
+    grip.className = 'chatGroupGrip quiet'
+    grip.dataset.action = 'group-grip'
+    grip.setAttribute('aria-label', `Move ${actionLabel} to a chat group`)
+    grip.title = 'Drag to a group or onto another chat'
+    const dots = document.createElement('span')
+    dots.setAttribute('aria-hidden', 'true')
+    grip.append(dots)
+    grip.onclick = () => { void moveChatToGroup(room) }
+    row.append(grip)
+  }
+  row.append(menuOpener, menu)
   // Right-click, and the Menu key or Shift+F10 on the focused row, open the
   // same menu where the pointer is (or the row, for a key).
   row.addEventListener('contextmenu', event => {
@@ -21298,18 +21327,56 @@ async function moveChatToGroup(room: KnownRoom): Promise<void> {
   const layout = chatLayout()
   if (!layout) return
   const groups = layout.groups()
-  if (!groups.length) { groupControls.open(); return }
+  const others = navigationRooms().filter(other => other.roomId !== room.roomId)
+  if (!groups.length) {
+    if (others.length) await chooseChatPair(room, others, layout)
+    else groupControls.open()
+    return
+  }
   const picker = document.createElement('select')
   picker.setAttribute('aria-label', 'Destination group')
   picker.append(new Option('Ungrouped', ''), ...groups.map(group => new Option(group.name, group.id)))
+  if (others.length) picker.append(new Option('Create group with another chat…', 'new'))
   picker.value = layout.groupFor(room.roomId) ?? ''
   if (!await confirmRoomAction({ title: 'Move to group', message: knownRoomLabel(room), content: picker, confirmLabel: 'Move chat' })) return
-  if (layout !== chatLayout() || picker.value && !layout.groups().some(group => group.id === picker.value)) return
+  if (layout !== chatLayout()) return
+  if (picker.value === 'new') { await chooseChatPair(room, others, layout); return }
+  if (picker.value && !layout.groups().some(group => group.id === picker.value)) return
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.action : undefined
+  if (moveChatGroup(room.roomId, picker.value || null)) {
+    const row = $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"]`)
+    row?.querySelector<HTMLElement>(focus === 'group-grip' ? '.chatGroupGrip' : '.rowMenu')?.focus()
+  }
+}
+
+function moveChatGroup(id: string, group: string | null): boolean {
+  const layout = chatLayout()
+  if (!layout) return false
   try {
-    if (picker.value) foldedChatGroups.delete(picker.value)
-    layout.change(['move', room.roomId, picker.value || null])
-    $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"] .rowMenu`)?.focus()
-  } catch (reason) { setStatus(describeError(reason)) }
+    layout.change(['move', id, group])
+    if (group && foldedChatGroups.delete(group)) renderRooms()
+    return true
+  } catch (reason) { setStatus(describeError(reason)); return false }
+}
+
+async function chooseChatPair(room: KnownRoom, others: KnownRoom[], layout: NonNullable<ReturnType<typeof chatLayout>>): Promise<void> {
+  const picker = document.createElement('select')
+  picker.setAttribute('aria-label', 'Other chat')
+  picker.append(...others.map(other => new Option(knownRoomLabel(other), other.roomId)))
+  if (await confirmRoomAction({ title: 'Choose another chat', message: knownRoomLabel(room), content: picker, confirmLabel: 'Continue' }) &&
+    layout === chatLayout()) openChatPair(room.roomId, picker.value)
+}
+
+function openChatPair(first: string, second: string): void {
+  const layout = chatLayout()
+  if (!layout || first === second) return
+  const rooms = navigationRooms()
+  const a = rooms.find(room => room.roomId === first), b = rooms.find(room => room.roomId === second)
+  if (!a || !b) return
+  groupControls.open({ ids: [first, second], labels: [knownRoomLabel(a), knownRoomLabel(b)], isCurrent: () => {
+    const ids = new Set(navigationRooms().map(room => room.roomId))
+    return chatLayout() === layout && ids.has(first) && ids.has(second)
+  } })
 }
 
 function togglePinned(room: KnownRoom): void {

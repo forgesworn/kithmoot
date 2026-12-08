@@ -126,14 +126,48 @@ export class ChatGroups {
   }
 
   change(change: Change): void {
-    if (this.#closed) return
-    const key = entryKey(change)
+    this.#change([change])
+  }
+
+  createGroup(label: string, chats: readonly string[] = []): void {
     this.reload()
-    const old = this.#entries.get(key)?.entry
-    if (old && JSON.stringify(old[2]) === JSON.stringify(change[2])) return
-    const entry: Entry = [...change, Math.max(this.now(), (old?.[3] ?? 0) + 1), this.#writer]
-    if (!validEntry(entry, this.now())) throw new Error('Check the chat group name or order.')
-    this.#save({ entry, pending: true })
+    const ids = this.groups().map(group => group.id)
+    if (ids.length >= 250) throw new Error('The chat list has reached 250 groups.')
+    const id = newChatGroupId()
+    const moves = [...new Set(chats)].map((chat): Change => ['move', chat, id])
+    this.#change([['group', id, label], ['order', '', [...ids, id]], ...moves])
+  }
+
+  #change(changes: Change[]): void {
+    if (this.#closed) return
+    this.reload()
+    const entries: Entry[] = []
+    const at = this.now()
+    for (const change of changes) {
+      const old = this.#entries.get(entryKey(change))?.entry
+      if (old && JSON.stringify(old[2]) === JSON.stringify(change[2])) continue
+      const entry: Entry = [...change, Math.max(at, (old?.[3] ?? 0) + 1), this.#writer]
+      if (!validEntry(entry, at)) throw new Error('Check the chat group name or order.')
+      entries.push(entry)
+    }
+    if (!entries.length) return
+    const written: { key: string; previous: Saved | undefined }[] = []
+    try {
+      for (const entry of entries) {
+        const key = entryKey(entry), previous = this.#entries.get(key)
+        this.#save({ entry, pending: true })
+        written.push({ key, previous })
+      }
+    } catch (error) {
+      // Free newly allocated keys before restoring any larger previous values.
+      for (const { key, previous } of written) {
+        if (previous) continue
+        this.store.remove(this.#prefix + key)
+        this.#entries.delete(key)
+      }
+      for (const { previous } of written) if (previous) this.#save(previous)
+      throw error
+    }
     this.changed()
     void this.#flush()
   }

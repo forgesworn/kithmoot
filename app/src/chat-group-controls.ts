@@ -1,8 +1,9 @@
-import { chatGroupName, newChatGroupId, validChatGroupImage, type ChatGroups, type ChatGroupColours } from './chat-groups.js'
+import { chatGroupName, validChatGroupImage, type ChatGroups, type ChatGroupColours } from './chat-groups.js'
 import { confirmAction } from './confirm-action.js'
 
 type Group = ReturnType<ChatGroups['groups']>[number]
 const node = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+type ChatPair = { ids: [string, string]; labels: [string, string]; isCurrent: () => boolean }
 
 export function paintChatGroupBar(bar: HTMLElement, group: Pick<Group, 'colours' | 'image'>): void {
   const [background, text] = group.colours ?? [null, null]
@@ -46,6 +47,8 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
   const error = node('chatGroupError')
   const save = node<HTMLButtonElement>('chatGroupSave')
   let owner: ChatGroups | undefined
+  let pair: ChatPair | undefined
+  let opener: HTMLElement | null
   let original: Group | undefined
   let selection = 0
   let colours: ChatGroupColours = [null, null]
@@ -71,10 +74,11 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
     text.value = colours[1] ?? '#ffffff'
     file.value = ''
     node('chatGroupAppearance').hidden = !group
-    node('chatGroupCancel').hidden = !group
-    node('chatGroupsDone').hidden = !!group
+    node('chatGroupCancel').hidden = !group && !pair
+    node('chatGroupCancel').textContent = pair ? 'Cancel' : 'Cancel edit'
+    node('chatGroupsDone').hidden = !!group || !!pair
     save.disabled = false
-    save.textContent = group ? 'Save group' : 'Add group'
+    save.textContent = group ? 'Save group' : pair ? 'Create group' : 'Add group'
     error.hidden = true
     preview()
     name.focus()
@@ -94,6 +98,7 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
     trigger.hidden = !layout
     if (!dialog.open) return
     if (!layout || owner !== layout) { dialog.close(); return }
+    if (pair) return
     node('chatGroupsSync').textContent = layout.waiting ? 'Waiting to sync with your account…'
       : layout.syncEnabled ? 'Syncs privately through your Nostr account.' : 'Saved here. Account sync is paused.'
     const focused = document.activeElement as HTMLElement | null
@@ -132,16 +137,23 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
       ;(replacement ?? name).focus({ preventScroll: true })
     }
   }
-  function open(): void {
+  function open(chats?: ChatPair): void {
+    if (dialog.open) return
     owner = getLayout()
-    if (!owner || dialog.open) return
+    if (!owner) return
+    pair = chats
+    opener = document.activeElement as HTMLElement | null
+    node('chatGroupsTitle').textContent = pair ? 'New chat group' : 'Chat groups'
+    node('chatGroupsSync').hidden = entries.hidden = !!pair
+    node('chatGroupPair').hidden = !pair
+    node('chatGroupPair').textContent = pair?.labels.join(' · ') ?? ''
     dialog.showModal()
     edit()
     refresh()
   }
-  trigger.onclick = open
+  trigger.onclick = () => open()
   node('chatGroupsDone').onclick = () => dialog.close()
-  node('chatGroupCancel').onclick = () => edit()
+  node('chatGroupCancel').onclick = () => { if (pair) dialog.close(); else edit() }
   node('chatGroupDefault').onclick = () => { colours = [null, null]; preview() }
   node('chatGroupClearImage').onclick = () => { selection++; image = undefined; file.value = ''; save.disabled = false; preview() }
   background.oninput = () => { colours[0] = background.value; preview() }
@@ -157,7 +169,13 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
     } catch (reason) { if (selection === revision && dialog.open) report(reason) }
     finally { if (selection === revision) save.disabled = false }
   }
-  dialog.addEventListener('close', () => { selection++; if (!trigger.hidden) trigger.focus() })
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return
+    selection++
+    pair = undefined
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true })
+    else if (!trigger.hidden) trigger.focus({ preventScroll: true })
+  })
   form.onsubmit = event => {
     event.preventDefault()
     const layout = getLayout(), label = chatGroupName(name.value)
@@ -170,11 +188,9 @@ export function chatGroupControls(getLayout: () => ChatGroups | undefined) {
         if (JSON.stringify(original.colours ?? [null, null]) !== JSON.stringify(colours)) layout.change(['colours', id, colours])
         if (original.image !== image) layout.change(['image', id, image ?? null])
       } else {
-        const ids = layout.groups().map(group => group.id)
-        if (ids.length >= 250) throw new Error('The chat list has reached 250 groups.')
-        const id = newChatGroupId()
-        layout.change(['group', id, label])
-        layout.change(['order', '', [...ids, id]])
+        if (pair && !pair.isCurrent()) throw new Error('One of these chats is no longer in the list.')
+        layout.createGroup(label, pair?.ids)
+        if (pair) { dialog.close(); return }
       }
       edit()
     } catch (reason) { report(reason) }
