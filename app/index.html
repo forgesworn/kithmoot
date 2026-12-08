@@ -1383,6 +1383,24 @@
         </div>
       </form>
     </dialog>
+    <dialog id="broadcastOutput" class="profileSettings" aria-labelledby="broadcastOutputTitle">
+      <form id="broadcastOutputForm">
+        <h2 id="broadcastOutputTitle">Go live</h2>
+        <p id="broadcastOutputDestination"></p>
+        <p>Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
+        <label class="studioSourceLabel" for="broadcastReceiver">Programme receiver address
+          <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
+        </label>
+        <label class="studioSourceLabel" for="broadcastReceiverTicket">Single-use receiver ticket
+          <input id="broadcastReceiverTicket" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <p id="broadcastOutputError" class="note" role="status"></p>
+        <div class="studioFooter">
+          <button id="broadcastOutputCancel" type="button">Back</button>
+          <button type="submit" class="primary">Start broadcast</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="microphoneSettings" class="profileSettings microphoneSettings" aria-labelledby="microphoneSettingsTitle">
       <div class="studioHeader">
         <h2 id="microphoneSettingsTitle">My microphone</h2>
