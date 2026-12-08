@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Browser, type Page } from '@playwright/test'
 import { openRoomUrl, withRelays } from './relays.js'
 import { createRoom, expectToSeeAndHear, inbound, joinWithMedia, newDeviceContext, offerPairing, open, openCall, openCallEffects, leaveRoom, remoteAudioCount, remotePictures, startSlowAckRelay, turnOnMedia, chooseCallMore, join } from './browser.js'
 
@@ -234,16 +234,14 @@ test('a nearby device can silence feedback without losing its camera', async ({ 
  * This is also the shape of the project's own headline claim (a laptop
  * sharing a screen beside a phone holding a camera), one device short of it.
  */
-test('a screen share arrives alongside the camera, not instead of it', async ({ browser, baseURL }) => {
-  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
-
-  const contextA = await newDeviceContext(browser, baseURL!)
-  const contextB = await newDeviceContext(browser, baseURL!)
+async function verifyShareStop(browser: Browser, baseURL: string, bothSharing: boolean): Promise<void> {
+  const contextA = await newDeviceContext(browser, baseURL)
+  const contextB = await newDeviceContext(browser, baseURL)
   try {
     const pageA = await contextA.newPage()
     const pageB = await contextB.newPage()
 
-    const url = await createRoom(pageA, baseURL!)
+    const url = await createRoom(pageA, baseURL)
     await joinWithMedia(pageA, url, 'Ada')
     await joinWithMedia(pageB, url, 'Bob')
 
@@ -278,31 +276,51 @@ test('a screen share arrives alongside the camera, not instead of it', async ({ 
     }
 
     const remoteShare = pageB.locator('#room .participant[data-self="false"] video.screenPreview')
-    await remoteShare.evaluate((video: HTMLVideoElement) => {
+    const otherShare = pageA.locator('#room .participant[data-self="false"] video.screenPreview')
+    if (bothSharing) {
+      await pageB.locator('#toggleScreen').click()
+      await expect(otherShare).toBeVisible()
+    }
+
+    await remoteShare.evaluate((video: HTMLVideoElement, direction) => {
       const track = (video.srcObject as MediaStream).getVideoTracks()[0]
       const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
       for (const pc of __pcs) {
         const transceiver = pc.getTransceivers().find(value => value.receiver.track === track)
         if (!transceiver) continue
         pc.addEventListener('signalingstatechange', () => {
-          if (pc.signalingState === 'stable' && transceiver.currentDirection === 'inactive') {
+          if (pc.signalingState === 'stable' && transceiver.currentDirection === direction) {
             document.documentElement.dataset.testShareAtStop = video.isConnected ? 'retained' : 'removed'
           }
         })
         return
       }
       throw new Error('The remote screen preview has no receiver')
-    })
+    }, bothSharing ? 'sendonly' : 'inactive')
     await pageA.locator('#toggleScreen').click()
     await expect(pageA.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
     await expect(pageA.locator('#toggleScreen')).toHaveAttribute('aria-label', 'Screen share')
     await expect(pageB.locator('html')).toHaveAttribute('data-test-share-at-stop', 'removed')
     await expect(remoteShare).toHaveCount(0)
     await expect.poll(async () => (await pageB.evaluate(remotePictures)).length).toBe(1)
+    if (bothSharing) {
+      const at = await otherShare.evaluate((video: HTMLVideoElement) => video.currentTime)
+      await expect.poll(() => otherShare.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(at)
+    }
   } finally {
     await contextA.close()
     await contextB.close()
   }
+}
+
+test('a screen share arrives alongside the camera, not instead of it', async ({ browser, baseURL }) => {
+  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
+  await verifyShareStop(browser, baseURL!, false)
+})
+
+test('a one-way screen stop clears that preview while the other share continues', async ({ browser, baseURL }) => {
+  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
+  await verifyShareStop(browser, baseURL!, true)
 })
 
 /**
