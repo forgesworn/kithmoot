@@ -73,10 +73,13 @@ test('settled video negotiation binds a returning camera before the recovery pol
     await joinWithMedia(bob, url, 'Bob')
     const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview):not(.awaitingFrame)').first()
     await expect(camera).toBeVisible()
-    const result = await camera.evaluate((picture: HTMLVideoElement) => {
+    const replaceReceiver = () => camera.evaluate((picture: HTMLVideoElement) => {
       const track = (picture.srcObject as MediaStream).getVideoTracks()[0]!
       const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
       const pc = __pcs.find(pc => pc.getTransceivers().some(transceiver => transceiver.receiver.track === track))!
+      // A decoded camera can already be visible while another offer is in
+      // flight. Only model the state change when this connection has settled.
+      if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected') return
       const getTransceivers = pc.getTransceivers.bind(pc)
       const transceivers = getTransceivers()
       const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
@@ -100,6 +103,8 @@ test('settled video negotiation binds a returning camera before the recovery pol
         pc.getTransceivers = getTransceivers
       }
     })
+    let result: Awaited<ReturnType<typeof replaceReceiver>>
+    await expect.poll(async () => (result = await replaceReceiver()) !== undefined).toBe(true)
     expect(result).toEqual({ oldVisible: true, replacementWaiting: true })
   } finally { await a.close(); await b.close() }
 })
