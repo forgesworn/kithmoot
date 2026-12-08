@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -70,7 +70,21 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
 
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'start-media' | 'complete'
 
-/** Opt-in diagnostic workload; synthetic media on one host is not physical qualification. */
+function secondaryBrowserSettings(devices: number) {
+  const endpoint = process.env.PERF_SECOND_BROWSER_WS
+  const count = Number(process.env.PERF_SECOND_BROWSER_DEVICES ?? 0)
+  if (!endpoint && count === 0) return undefined
+  if (!endpoint || !Number.isInteger(count) || count < 1 || count >= devices) {
+    throw new Error('A second browser needs PERF_SECOND_BROWSER_WS and between 1 and PERF_DEVICES - 1 clients')
+  }
+  const url = URL.parse(endpoint)
+  if (!url || url.protocol !== 'ws:' || !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)) {
+    throw new Error('Use a loopback WebSocket endpoint for the second browser')
+  }
+  return { endpoint, count }
+}
+
+/** Opt-in diagnostic workload with synthetic media. */
 for (const workload of workloads) {
   test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL }, info) => {
     const devices = Number(process.env.PERF_DEVICES ?? 2)
@@ -78,16 +92,22 @@ for (const workload of workloads) {
     if (!Number.isInteger(devices) || devices < 2 || devices > 32) throw new Error('PERF_DEVICES must be 2–32')
     if (lateJoin && devices < 3) throw new Error('A late-join workload needs at least three devices')
     if (!Number.isFinite(seconds) || seconds < 10 || seconds > 2700) throw new Error('PERF_SECONDS must be 10–2700')
+    const secondary = secondaryBrowserSettings(devices)
     const contexts: BrowserContext[] = []
+    let secondBrowser: Browser | undefined
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 3, evidence: 'synthetic browser workload on one host', qualified: false,
+      schemaVersion: 4, qualified: false,
+      evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
       host: { platform: os.platform(), release: os.release(), architecture: os.arch(), cpus: os.cpus().length, loadAverageAtStart: os.loadavg() },
-      browser: browser.version(), requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
+      browser: browser.version(), secondBrowserVersion: null as string | null,
+      secondBrowserDevices: secondary?.count ?? 0,
+      clientPlacement: [] as Array<'coordinator' | 'secondary'>,
+      requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
       workload: { kind: workload, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
       requestedPublishers: { camera: ['video', 'share'].includes(workload) ? devices : 0,
@@ -109,11 +129,19 @@ for (const workload of workloads) {
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
+      if (secondary) {
+        secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
+          throw new Error('Could not connect to the second Chromium process. Check the local tunnel and Playwright versions.')
+        })
+        result.secondBrowserVersion = secondBrowser.version()
+      }
       const pages: Page[] = []
       const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
       for (let device = 0; device < devices; device++) {
-        const context = await newDeviceContext(browser, baseURL!)
+        const deviceBrowser = secondBrowser && device < result.secondBrowserDevices ? secondBrowser : browser
+        const context = await newDeviceContext(deviceBrowser, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
+        result.clientPlacement.push(deviceBrowser === secondBrowser ? 'secondary' : 'coordinator')
         result.syntheticBrowserClients++
         await context.addInitScript(SYNTHETIC_MIC)
         const page = await context.newPage()
@@ -305,6 +333,7 @@ for (const workload of workloads) {
       await info.attach('performance-baseline', { path: file, contentType: 'application/json' })
       await seedAgent?.leave().catch(() => {})
       await Promise.allSettled(contexts.map(context => context.close()))
+      await secondBrowser?.close().catch(() => {})
     }
   })
 }

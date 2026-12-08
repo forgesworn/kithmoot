@@ -71,6 +71,17 @@ with `PERF_WORKLOADS=idle,chat,audio,video,share`. Chat sends one message per
 collection step, rotates the sender and waits for delivery to every client;
 reports contain delivery counts and latency, never message contents.
 
+To share a workload between hosts, start a second Chromium with Playwright's
+`launchServer` and the same Chromium flags as the collector. Bind its control
+socket to loopback and forward it to the coordinator over SSH. On the second
+host, reverse-forward the app and relay ports to the coordinator, keeping the
+same loopback URLs for both browsers. Set `PERF_SECOND_BROWSER_WS` to the
+forwarded WebSocket endpoint and `PERF_SECOND_BROWSER_DEVICES` to the number
+of clients it should run. The second browser gets the first clients, so the
+late join still runs on the coordinator. Reports include browser placement
+and versions. The automation connection and app signalling use the tunnels,
+while WebRTC negotiates its own media route.
+
 `PERF_SEED_MESSAGES=500` seeds up to the retained 500-message window through a
 real `RoomAgent` before the browser clients rejoin. The seed writer uses distinct
 timestamps three seconds apart so the protocol's per-device rate limit accepts
