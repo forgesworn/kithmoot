@@ -132,6 +132,43 @@ test('five callers keep independent microphone traces as speakers change and lea
   }
 })
 
+test('the call tile keeps keyboard focus and restores it after microphone settings close', async ({ browser, baseURL }) => {
+  const adaDevice = await newDeviceContext(browser, baseURL!)
+  const bobDevice = await newDeviceContext(browser, baseURL!)
+  await adaDevice.addInitScript(SYNTHETIC_MIC)
+  await bobDevice.addInitScript(SYNTHETIC_MIC)
+  try {
+    const ada = await adaDevice.newPage()
+    const bob = await bobDevice.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+
+    const bobTile = ada.locator('#room .participant[data-name="Bob"]')
+    const bobMuteBadge = bobTile.getByTitle('This person has muted their own microphone')
+    const microphoneSettings = ada.getByRole('button', { name: 'My microphone settings', exact: true })
+    const microphoneDialog = ada.getByRole('dialog', { name: 'My microphone', exact: true })
+    const bobMicrophone = bob.locator('#toggleMic')
+    await expect(bobTile).toBeVisible()
+    await microphoneSettings.focus()
+    await expect(microphoneSettings).toBeFocused()
+    await bobMicrophone.evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobMuteBadge).toHaveCount(1)
+    await expect(microphoneSettings).toBeFocused()
+    await ada.keyboard.press('Enter')
+    await expect(microphoneDialog).toBeVisible()
+
+    // The dialog's return target must also survive a roster update while it is open.
+    await bobMicrophone.evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobMuteBadge).toHaveCount(0)
+    await ada.keyboard.press('Escape')
+    await expect(microphoneDialog).toBeHidden()
+    await expect(microphoneSettings).toBeFocused()
+  } finally {
+    await Promise.all([adaDevice.close(), bobDevice.close()])
+  }
+})
+
 test('in-call review captures voice, five cameras and sharing alongside chat', async ({ browser, baseURL }, info) => {
   test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Chromium supplies synthetic camera and display capture')
   test.setTimeout(180_000)
