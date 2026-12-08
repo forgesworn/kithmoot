@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-08-approved-standby-recovery",
+  "id": "2026-12-08-remote-camera-first-frame",
   "date": "8 December 2026",
-  "title": "Faster recovery with a standby call relay",
+  "title": "Remote cameras appear sooner",
   "changes": [
-    "Relay-only calls switch sooner when the primary stops responding and you have configured a standby relay. Short interruptions still get time to clear."
+    "When someone's camera starts or comes back, their picture appears as soon as the first frame is ready."
   ],
-  "desktopVersion": "0.1.233"
+  "desktopVersion": "0.1.234"
 }

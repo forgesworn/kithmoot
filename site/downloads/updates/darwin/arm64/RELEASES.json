@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.233",
+  "currentRelease": "0.1.234",
   "releases": [
     {
-      "version": "0.1.233",
+      "version": "0.1.234",
       "updateTo": {
-        "version": "0.1.233",
-        "name": "0.1.233",
-        "pub_date": "2026-12-08T06:51:23Z",
-        "notes": "Relay-only calls switch sooner when the primary stops responding and you have configured a standby relay. Short interruptions still get time to clear.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.233/KithMoot-0.1.233-mac-arm64.zip",
-        "sha256": "3b0efbb7c786f50d564123c8e7f663050252661b2e8fe44547078aaec279f803",
-        "size": 200544605
+        "version": "0.1.234",
+        "name": "0.1.234",
+        "pub_date": "2026-12-08T07:41:12Z",
+        "notes": "When someone's camera starts or comes back, their picture appears as soon as the first frame is ready.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.234/KithMoot-0.1.234-mac-arm64.zip",
+        "sha256": "a82d66355742d53f88a85bcf22555be20c9f16f542167d861ce6ba9ecd8ad783",
+        "size": 200545878
       }
     }
   ]
