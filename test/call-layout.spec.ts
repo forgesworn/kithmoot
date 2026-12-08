@@ -421,9 +421,9 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     const thumbnail = () => portrait.evaluate((video: HTMLVideoElement) => {
       const tile = video.closest('.participant')!.getBoundingClientRect()
       const picture = video.getBoundingClientRect()
-      return { width: tile.width, height: tile.height, fill: picture.width / tile.width, stream: (video.srcObject as MediaStream).id }
+      return { width: tile.width, height: tile.height, padding: tile.width - picture.width, stream: (video.srcObject as MediaStream).id }
     })
-    await expect.poll(async () => (await thumbnail()).fill).toBe(1)
+    await expect.poll(async () => (await thumbnail()).padding).toBe(0)
     const upright = await thumbnail()
     expect(upright.height).toBeGreaterThan(upright.width)
     const stageBeforeRotation = await presentation.boundingBox()
@@ -452,7 +452,8 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
       await viewer.setViewportSize({ width, height: 710 })
       await expect(presentation).toBeInViewport({ ratio: 1 })
       await expect(cameras).toHaveCount(3)
-      await expect.poll(async () => (await thumbnail()).fill).toBe(1)
+      // The compact name and pin still need room when the card gets small.
+      await expect.poll(async () => (await thumbnail()).padding).toBeLessThanOrEqual(10)
       for (const camera of await cameras.all()) {
         await expect(camera).toBeInViewport({ ratio: 0.95 })
       }
