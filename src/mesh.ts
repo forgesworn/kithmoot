@@ -1329,24 +1329,17 @@ export class Mesh {
     else if (body.type === 'answer') this.#clearRenegotiationTimer(endpoint)
   }
 
-  /**
-   * A relay rejected a signal, so it never left this device.
-   *
-   * Two things follow. The failure is reported, because it used to be
-   * swallowed whole and a pair that silently stopped negotiating was
-   * indistinguishable from one that never had anything to say. And the
-   * signal is sent again at once rather than waiting out a backoff step for
-   * an attempt that did not happen.
-   */
-  #signalPublishFailed(device: string, body: SignalBody, error: unknown): void {
+  /** Report a failed relay publication and retry an offer or answer only
+   *  on the connection that sent it. A relay can report the failure after
+   *  the pair has already rebuilt or changed protocol profile. */
+  #signalPublishFailed(device: string, peer: NegotiatingPeer, body: SignalBody, error: unknown): void {
     this.#diagnose({ kind: 'signal-publish-failed', device, detail: `${body.type}: ${describeError(error)}` })
-    if (this.#closed) return
+    if (this.#closed || this.#peerFor(device) !== peer) return
     if (body.type !== 'offer' && body.type !== 'answer') return
+    if (peer instanceof SlotPeer && (body.gen !== peer.generation || body.conn !== peer.connectionId)) return
     const now = Date.now()
     if (now - (this.#publishRetryAt.get(device) ?? 0) < PUBLISH_RETRY_MIN_MS) return
     this.#publishRetryAt.set(device, now)
-    const peer = this.#peerFor(device)
-    if (!peer) return
     peer.retransmitNow()
     this.#diagnose({ kind: 'signal-retransmitted', device, detail: body.type })
   }
@@ -2045,7 +2038,7 @@ export class Mesh {
     const tier = this.#tierOfEndpoint(endpoint)
     if (!this.#speaksProfile2(endpoint)) return this.#createPeer(endpoint, false, tier)
     const controller = this.#controllerFor(endpoint)
-    const peer = new SlotPeer({
+    const peer: SlotPeer = new SlotPeer({
       factory: this.#opts.factory,
       localDevice: this.#opts.localDevice,
       remoteDevice: endpoint,
@@ -2057,7 +2050,7 @@ export class Mesh {
         // its connection was built on, and adopts the far end's when it
         // adopts a generation - so nothing is added here.
         const wrap = wrapSignal({ ...body, roomId: this.#opts.roomId }, { senderSk: this.#opts.deviceSk, recipientPubkey: endpoint, expiresAt: this.#opts.expiresAt })
-        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(endpoint, body, error))
+        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(endpoint, peer, body, error))
         this.#watchNegotiation(endpoint, body)
         this.#diagnose({ kind: 'signal-sent', device: endpoint, detail: body.type })
       },
@@ -2206,11 +2199,9 @@ export class Mesh {
           { ...body, ...rung, roomId: this.#opts.roomId },
           { senderSk: this.#opts.deviceSk, recipientPubkey: remoteDevice, expiresAt: this.#opts.expiresAt },
         )
-        // Not fire and forget any more. A relay that rejects a publish has
-        // taken this device's only copy of a signal the far end will never
-        // know to ask for, and the empty `catch` that used to be here is why
-        // that looked exactly like a pair with nothing to say.
-        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(remoteDevice, body as SignalBody, error))
+        // Feed relay failures back to the negotiation so they are visible and
+        // a description can be retried while its connection is current.
+        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(remoteDevice, peer, body as SignalBody, error))
         if (!forwarder) {
           this.#watchNegotiation(remoteDevice, body as SignalBody)
           if ((body as SignalBody).type === 'ice') this.#candidateCrossed(remoteDevice)
