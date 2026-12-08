@@ -294,6 +294,54 @@ test('live pictures stay in their slots when shared screens start and stop', asy
   }
 })
 
+test('cameras have separate visible slots as soon as the desktop stage appears after a resize', async ({ browser, baseURL }, info) => {
+  test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'no-preference' })
+  try {
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width: 1280, height: 800 })
+    await createRoom(viewer, baseURL!)
+    await turnOnMedia(viewer)
+    await addStandIns(viewer, [['Bob', true], ['Cleo', true]])
+    await settle(viewer, 3)
+    const stage = viewer.locator('#room')
+    const cameras = stage.locator('> .participant > .media > video:not(.screenPreview)')
+    await expect.poll(() => cameras.evaluateAll(videos =>
+      videos.filter(video => (video as HTMLVideoElement).currentTime > 0).length,
+    )).toBe(3)
+
+    for (const size of [{ width: 1280, height: 530 }, { width: 690, height: 800 }]) {
+      await viewer.setViewportSize(size)
+      await expect(stage).not.toHaveAttribute('data-layout')
+      await stage.evaluate(room => {
+        // The observer runs after the stage's writes, before the next paint.
+        const firstLayout = new Promise<{ missing: number; overlap: boolean }>(resolve => {
+          const observer = new MutationObserver(() => {
+            if (!room.hasAttribute('data-layout')) return
+            observer.disconnect()
+            const pictures = [...room.querySelectorAll('video:not(.screenPreview, .awaitingFrame)')]
+            const visible = pictures.filter(picture => picture.checkVisibility({ visibilityProperty: true }))
+              .map(picture => picture.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0)
+            const overlap = visible.some((a, index) => visible.slice(index + 1).some(b =>
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2
+              && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2,
+            ))
+            resolve({ missing: 3 - visible.length, overlap })
+          })
+          observer.observe(room, { attributes: true, attributeFilter: ['data-layout'] })
+        })
+        Object.assign(window, { firstLayout })
+      })
+      await viewer.setViewportSize({ width: 1280, height: 800 })
+      await expect(stage).toHaveAttribute('data-layout', 'gallery')
+      const first = await viewer.evaluate(() => (window as Window & { firstLayout?: Promise<unknown> }).firstLayout)
+      expect(first, `first desktop layout after resizing from ${size.width} × ${size.height}`).toEqual({ missing: 0, overlap: false })
+    }
+  } finally {
+    await context.close()
+  }
+})
+
 test('three cameras belonging to one person have separate visible slots', async ({ browser, baseURL }, info) => {
   test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
   const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
