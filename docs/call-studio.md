@@ -81,6 +81,25 @@ stereo output track and carries silence when nobody is feeding the mix.
 Call `close()` on teardown to stop the output and release its audio context.
 The application owns the microphone and remote input tracks.
 
-The calling application still chooses the authorised programme inputs,
-handles participant notice and broadcast permission, and runs the encoder
-and any network outputs.
+### Live encoder input
+
+Browser applications can pass the mix's output track and an optional composed
+video track to `ProgrammeCapture` from `kithmoot/programme-capture`. The capture
+selects a browser-supported WebM (Opus, with VP8 for video) or fragmented MP4
+(AAC, with H.264 for video). Use `mimeType` to configure the receiving encoder.
+Read `stream` in order and in full for each session. Its chunks belong to one
+container stream and may depend on earlier bytes.
+
+Keep reading through EOF after `stop()` to flush the encoder input. Abort the
+supplied signal when permission changes or when the consumer fails. Aborting
+discards unread bytes and errors the stream. If unread media exceeds 8 MiB by
+default, capture ends with an error so a slow destination cannot build an
+unbounded backlog. Both tracks remain under the caller's ownership.
+
+The calling application chooses the programme inputs, obtains permission to
+broadcast, and controls external outputs. End the publisher on revocation as
+well as aborting capture so that any bytes already passed to it are discarded.
+
+`npm run test:programme-capture` checks browser capture against a local FFmpeg
+decoder using synthetic audio and video. It needs FFmpeg and the installed
+Playwright browsers.
