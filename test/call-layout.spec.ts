@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, type Browser, type BrowserContext, type ElementHandle, type Page } from '@playwright/test'
 import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
 import { slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
 
@@ -509,9 +509,30 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     await expect(rooms).toBeHidden()
     await expect(presentation).toBeInViewport({ ratio: 1 })
 
+    const heldPicture = await presentation.elementHandle() as ElementHandle<HTMLVideoElement>
+    const showsPresentation = () => heldPicture.evaluate(video => {
+      if (!video.isConnected || !video.matches('#room video.screenPreview:not(.awaitingFrame)') ||
+        !video.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ctx = canvas.getContext('2d')!
+      // The synthetic slide has a mint stripe on the right edge.
+      ctx.drawImage(video, Math.floor(video.videoWidth * 0.96), Math.floor(video.videoHeight / 2), 1, 1, 0, 0, 1, 1)
+      const [red, green, blue] = ctx.getImageData(0, 0, 1, 1).data
+      return green! > 120 && green! - red! > 40 && blue! > red!
+    })
+    await expect.poll(showsPresentation).toBe(true)
+    const drawsBeforeResize = await sharer.evaluate(() => {
+      const source = window.__syntheticPresentation
+      if (!source) throw new Error('The synthetic presentation is missing')
+      source.pauseUntilMs = Infinity
+      return source.drawnFrames
+    })
     for (const width of [1090, 1100, 1110, 1120, 1200]) {
       await viewer.setViewportSize({ width, height: 710 })
       await expect(presentation).toBeInViewport({ ratio: 1 })
+      expect(await showsPresentation(), `the held slide is visible at ${width}px`).toBe(true)
       await expect(cameras).toHaveCount(3)
       // The compact name and pin still need room when the card gets small.
       await expect.poll(async () => (await thumbnail()).padding).toBeLessThanOrEqual(10)
@@ -520,6 +541,10 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
       }
     }
     await expect(rooms).toBeVisible()
+    expect(await sharer.evaluate(() => window.__syntheticPresentation?.drawnFrames)).toBe(drawsBeforeResize)
+    const heldFrames = await heldPicture.evaluate(video => video.getVideoPlaybackQuality().totalVideoFrames)
+    await sharer.evaluate(() => { window.__syntheticPresentation!.pauseUntilMs = performance.now() })
+    await expect.poll(() => heldPicture.evaluate(video => video.getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(heldFrames + 3)
 
     await viewer.setViewportSize({ width: 1440, height: 900 })
     await expect(rooms).toBeVisible()
