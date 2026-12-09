@@ -316,6 +316,7 @@
 /* The staged share can be wider than the camera tile that owns it. */
 #room[data-layout] > .participant > .shareExpand[data-on-stage] {
   right: auto;
+  width: max-content;
   max-width: var(--share-label-width, 100%);
 }
 

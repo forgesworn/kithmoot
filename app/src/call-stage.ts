@@ -510,17 +510,19 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   /** Put the share action beside the picture or reserve a row for it. */
   function placeExpand(expand: HTMLElement, slot: Rect, aspect: number | undefined, origin: { x: number; y: number }): Rect {
+    // Measure against the share slot. The camera thumbnail that owns the
+    // button can be much narrower, especially for a portrait camera.
+    setAttr(expand, 'data-on-stage', '')
     setStyle(expand, '--share-label-width', `${Math.max(0, slot.width - 16)}px`)
     const width = expand.offsetWidth || 180
     const height = expand.offsetHeight || 32
     let picture = aspect ? fitRect(slot, aspect) : slot
     const right = picture.x + picture.width
     let x: number, y: number
-    let position: 'beside' | 'above'
     if (slot.x + slot.width - right >= width + 8) {
-      x = right + 8; y = picture.y; position = 'beside'
+      x = right + 8; y = picture.y
     } else if (picture.x - slot.x >= width + 8) {
-      x = picture.x - width - 8; y = picture.y; position = 'beside'
+      x = picture.x - width - 8; y = picture.y
     } else {
       if (picture.y - slot.y >= height + 8) {
         x = right - width; y = picture.y - height - 6
@@ -530,11 +532,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         picture = aspect ? fitRect(available, aspect) : available
         x = slot.x + slot.width - width - 8; y = slot.y
       }
-      position = 'above'
     }
     setStyle(expand, 'left', `${x - origin.x}px`)
     setStyle(expand, 'top', `${y - origin.y}px`)
-    setAttr(expand, 'data-on-stage', position)
     return picture
   }
 

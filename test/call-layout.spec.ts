@@ -919,6 +919,35 @@ test('three cameras belonging to one person have separate visible slots', async 
   } finally { await context.close() }
 })
 
+test('a new screen share fits its full Expand button on the first layout', async ({ browser, baseURL }) => {
+  const viewerContext = await newDeviceContext(browser, baseURL!)
+  const sharerContext = await newDeviceContext(browser, baseURL!)
+  try {
+    const viewer = await viewerContext.newPage(), sharer = await sharerContext.newPage()
+    await viewer.setViewportSize({ width: 1320, height: 880 })
+    const url = await createRoom(viewer, baseURL!)
+    await joinWithMedia(viewer, url, 'Ada')
+    await joinWithMedia(sharer, url, 'Bob')
+    const room = viewer.locator('#room')
+    await expect(room.locator('[data-name="Bob"] video:not(.awaitingFrame)')).toBeVisible()
+    await room.evaluate(stage => {
+      const observe = new MutationObserver(() => {
+        const button = stage.querySelector<HTMLButtonElement>('[data-name="Bob"] .shareExpand[data-on-stage]')
+        if (!button) return
+        const rect = button.getBoundingClientRect(), bounds = stage.getBoundingClientRect()
+        stage.dataset.firstShareButtonFits = String(rect.right <= bounds.right + 0.5
+          && rect.left >= bounds.left - 0.5 && button.scrollWidth <= button.clientWidth + 1)
+        observe.disconnect()
+      })
+      observe.observe(stage, { subtree: true, childList: true, attributeFilter: ['data-on-stage'] })
+    })
+    await sharer.locator('#toggleScreen').click()
+    await expect(room).toHaveAttribute('data-first-share-button-fits', 'true')
+    await room.getByRole('button', { name: 'Expand screen share from Bob' }).click()
+    await expect(viewer.locator('dialog.shareViewer')).toBeVisible()
+  } finally { await Promise.all([viewerContext.close(), sharerContext.close()]) }
+})
+
 for (const phone of [false, true]) {
   test(`gallery pages preserve live audio and an independent share viewer (${phone ? 'touch phone' : 'desktop'})`, async ({ browser, baseURL }) => {
     test.skip(test.info().project.name !== 'chromium', 'Chromium supplies the synthetic microphone, camera and touch input')
