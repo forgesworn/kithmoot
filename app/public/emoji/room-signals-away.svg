@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Away</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#e4d8ed"/><stop offset=".46" stop-color="#ae9ac9"/><stop offset="1" stop-color="#806d9d"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#body)" stroke="#62527e" stroke-width="5" d="M29 165V39c0-8 5-13 13-13h90c8 0 13 5 13 13v126Z"/>
+    <path fill="#47405f" d="M42 165V42h89v123Z"/>
+    <path fill="#a99ac5" stroke="#675681" stroke-width="4" d="m44 42 74 22v111l-74-10Z"/>
+    <path fill="none" stroke="#e7dcea" stroke-width="3" d="M50 49l61 19v95"/>
+    <path fill="#5e4b78" d="M96 120a7 7 0 1 0 14 0 7 7 0 0 0-14 0Z"/>
+    <path fill="none" stroke="#7a5c98" stroke-width="11" d="M125 109h44m-13-13 15 13-15 13"/>
+    <path fill="none" stroke="#7b6d8f" stroke-width="5" d="M19 171h145"/>
+  </g>
+</svg>

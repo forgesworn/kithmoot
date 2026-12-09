@@ -1,6 +1,7 @@
-"""Original editable Donkey: a quadruped with three separately acted loops.
+"""Original editable Donkey with separately acted reaction loops.
 
-Blender 5.2: blender -b --python build_donkey.py -- OUTPUT [laugh|facepalm|bitcoin|all] [preview|save]
+Blender 5.2: blender -b --python build_donkey.py -- OUTPUT VARIANT [preview|save]
+Variants: laugh, belly-laugh, sideeye, facepalm, bitcoin, all.
 No image planes, downloaded models, provider graphics or external requests.
 """
 import bpy
@@ -13,8 +14,8 @@ args = sys.argv[sys.argv.index('--') + 1:]
 OUT = os.path.abspath(args[0])
 VARIANT = args[1] if len(args) > 1 else 'all'
 MODE = args[2] if len(args) > 2 else 'preview'
-FRAMES = 120
 FPS = 24
+HERO_FRAMES = {'laugh': 58, 'facepalm': 63, 'bitcoin': 84, 'belly-laugh': 38, 'sideeye': 36}
 
 
 def smooth(a, b, t):
@@ -27,6 +28,9 @@ def window(a, b, c, d, t):
 
 
 def build(variant):
+    portrait = variant in ('belly-laugh', 'sideeye')
+    duration = 3 if portrait else 5
+    frames = duration * FPS
     out = os.path.join(OUT, 'donkey-' + variant)
     os.makedirs(out, exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
@@ -38,6 +42,10 @@ def build(variant):
     prefs = bpy.context.preferences.addons['cycles'].preferences
     prefs.compute_device_type = 'METAL'
     prefs.get_devices()
+    metal = [device.name for device in prefs.devices if device.type == 'METAL']
+    if not metal:
+        raise RuntimeError('No Cycles Metal GPU is available')
+    print('Cycles Metal GPU:', ', '.join(metal), flush=True)
     for d in prefs.devices:
         d.use = d.type == 'METAL'
     scene.cycles.device = 'GPU'
@@ -48,9 +56,11 @@ def build(variant):
     scene.render.film_transparent = True
     scene.render.fps = FPS
     scene.frame_start = 1
-    scene.frame_end = FRAMES
+    scene.frame_end = frames
     scene.world.color = (.16, .16, .16)
     scene.view_settings.view_transform = 'AgX'
+    if portrait:
+        scene.view_settings.look = 'AgX - Medium High Contrast'
 
     def material(name, rgb, roughness=.5, metal=0, detail=False):
         m = bpy.data.materials.new(name)
@@ -74,16 +84,17 @@ def build(variant):
             m.node_tree.links.new(bump.outputs['Normal'], p.inputs['Normal'])
         return m
 
-    orange = material('Donkey • warm orange velvet coat', (.95, .12, .003), .57, detail=True)
-    orange_light = material('Donkey • golden face and eyelids', (1., .18, .008), .57, detail=True)
+    orange = material('Donkey • warm orange velvet coat', (.95, .15 if portrait else .12, .003), .57, detail=True)
+    orange_light = material('Donkey • golden face and eyelids', (1., .23 if portrait else .18, .008), .57, detail=True)
     peach = material('Donkey • peach ear bowls', (.98, .43, .19), .6, detail=True)
     cream = material('Donkey • cream muzzle', (.89, .59, .29), .57, detail=True)
     hair = material('Donkey • tousled charcoal mane', (.025, .029, .034), .7)
     hair_light = material('Donkey • subtle charcoal hair strands', (.053, .058, .065), .68)
     hoof_mat = material('Donkey • charcoal hooves', (.027, .032, .04), .48)
     eye_white = material('Donkey • warm porcelain eyes', (.97, .94, .83), .25)
-    iris_mat = material('Donkey • deep amber irises', (.24, .073, .008), .3)
+    iris_mat = material('Donkey • deep amber irises', (.30, .097, .009) if portrait else (.24, .073, .008), .24 if portrait else .3)
     dark = material('Donkey • pupils nostrils mouth', (.017, .006, .002), .4)
+    mouth_mat = material('Donkey • matte mouth interior', (.027, .004, .002), 1.) if portrait else dark
     tongue_mat = material('Donkey • warm tongue', (.69, .14, .15), .5)
     blush = material('Donkey • embarrassed warm cheeks', (.87, .18, .045), .63)
     tear_mat = material('Donkey • laughter tears', (.29, .74, .91), .16)
@@ -183,10 +194,16 @@ def build(variant):
     head.scale = (1.17, 1.13, 1.12)
     ball('Donkey • rounded forehead', (0, 0, .18), (.46, .385, .59), orange_light, head)
     ball('Donkey • soft lower face', (0, -.15, -.10), (.38, .32, .39), orange_light, head)
-    ball('Donkey • cream upper muzzle', (0, -.465, -.11), (.395, .255, .26), cream, head)
+    muzzle_width = .434 if portrait else .395
+    ball('Donkey • cream upper muzzle', (0, -.465, -.11), (muzzle_width, .255, .26), cream, head)
     jaw = empty('ACTOR • hinged lower jaw', (0, -.40, -.28), head)
     ball('Donkey • lower cream muzzle', (0, -.14, -.046), (.285, .16, .070), cream, jaw)
-    mouth = ball('ACTOR • mouth cavity', (0, -.716, -.24), (.235, .042, .035), dark, head)
+    mouth = ball('ACTOR • mouth cavity', (0, -.716, -.24), (.235, .042, .035), mouth_mat, head)
+    if portrait:
+        for vertex in mouth.data.vertices:
+            vertex.co.z *= .38 if vertex.co.z > 0 else 1.
+            vertex.co.x *= .78 + .22 * (vertex.co.z + 1)
+            vertex.co.y += 1.2 * vertex.co.x ** 2 + .30 * vertex.co.z ** 2
     tongue = ball('ACTOR • tongue', (0, -.743, -.31), (.13, .018, .026), tongue_mat, head)
     teeth = empty('ACTOR • donkey incisors', (0, -.744, -.16), head)
     for side in (-1, 1):
@@ -194,18 +211,32 @@ def build(variant):
         ball('Donkey • oval nostril', (side * .16, -.690, -.055), (.031, .018, .043), dark, head)
         for i in range(3):
             ball('Donkey • muzzle whisker freckle', (side * (.25 + (i % 2) * .037), -.671 - .01 * (i % 2), -.13 - .035 * (i // 2)), (.011, .006, .010), dark, head, 16)
-    tube('Donkey • gentle smile', [(-.23, -.687, -.235), (0, -.730, -.27), (.23, -.687, -.235)], .017, dark, head)
+    smile = tube('Donkey • gentle smile', [(-.23, -.687, -.235), (0, -.730, -.27), (.23, -.687, -.235)],
+                 .011 if portrait else .017, dark, head)
     lids, brows, gazes, pupils, ears, cheeks, tears, eyeballs = [], [], [], [], [], [], [], []
+    laugh_lines = []
+    eye_offset = .228 if portrait else .215
+    eye_width, eye_height = (.194, .228) if portrait else (.171, .218)
+    iris_width, iris_height = (.109, .145) if portrait else (.073, .11)
+    pupil_width, pupil_height = (.067, .100) if portrait else (.041, .077)
     for side in (-1, 1):
-        x = side * .215
-        ball('Donkey • soft eye socket', (x, -.302, .33), (.193, .123, .235), orange, head)
-        eyeball = ball('ACTOR • porcelain eye ' + str(side), (x, -.365, .34), (.171, .094, .218), eye_white, head)
+        x = side * eye_offset
+        ball('Donkey • soft eye socket', (x, -.302, .33), (eye_width + .022, .123, eye_height + .017), orange, head)
+        eyeball = ball('ACTOR • porcelain eye ' + str(side), (x, -.365, .34), (eye_width, .094, eye_height), eye_white, head)
         gaze = empty('ACTOR • gaze ' + str(side), (x + .015, -.454, .345), head)
-        ball('Donkey • amber iris', (0, 0, 0), (.073, .017, .11), iris_mat, gaze)
-        pupil = ball('ACTOR • pupil ' + str(side), (0, -.017, 0), (.041, .012, .077), dark, gaze)
-        ball('Donkey • main eye highlight', (-.023, -.032, .047), (.021, .010, .025), eye_white, gaze)
-        ball('Donkey • tiny eye highlight', (.017, -.032, -.035), (.009, .008, .009), eye_white, gaze, 16)
-        lid = ball('ACTOR • upper eyelid ' + str(side), (x, -.352, .595), (.184, .112, .09), orange_light, head)
+        ball('Donkey • amber iris', (0, 0, 0), (iris_width, .017, iris_height), iris_mat, gaze)
+        pupil = ball('ACTOR • pupil ' + str(side), (0, -.017, 0), (pupil_width, .012, pupil_height), dark, gaze)
+        ball('Donkey • main eye highlight', (-.030 if portrait else -.023, -.032, .055 if portrait else .047),
+             (.027, .010, .031) if portrait else (.021, .010, .025), eye_white, gaze)
+        ball('Donkey • tiny eye highlight', (.030 if portrait else .017, -.032, -.042 if portrait else -.035),
+             (.013, .008, .014) if portrait else (.009, .008, .009), eye_white, gaze, 16)
+        lid = ball('ACTOR • upper eyelid ' + str(side), (x, -.352, .595), (eye_width + .013, .112, .09), orange_light, head)
+        if variant == 'belly-laugh':
+            crease = tube('ACTOR • smiling eye crease ' + str(side),
+                          [(-.135, .046, -.035), (-.05, .001, .035), (.041, .002, .035), (.135, .044, -.035)],
+                          .023, dark, head)
+            crease.location = (x, -.440, .311)
+            laugh_lines.append(crease)
         brow = empty('ACTOR • eyebrow ' + str(side), (x, -.365, .605), head)
         tube('Donkey • expressive charcoal brow', [(-.13, .016, -.018), (0, -.035, .025), (.13, .016, -.018)], .031, hair, brow)
         ear = empty('ACTOR • ear ' + str(side), (side * .235, .065, .645), head)
@@ -224,7 +255,7 @@ def build(variant):
     # Separate curved mesh tufts follow the crown and neck, rather than a smooth black cap.
     for i in range(4):
         x = -.20 + i * .12
-        high = .96 + .07 * math.sin(i * 1.5)
+        high = .96 + (.13 if portrait else .07) * math.sin(i * 1.5)
         tapered('Donkey • thick tousled quiff', [(x, .03, .64), (x - .045, -.015, high),
                                                 (x + .08, -.17, high + .045), (x + .17, -.30, .72)],
                 [.14, .135, .11, .006], hair, head)
@@ -322,44 +353,87 @@ def build(variant):
         key(o, 'scale', (radius, radius, d.length / 2 + .055), frame)
 
     coin_base_rotation = Vector((3.8, -8, 3.8)).to_track_quat('Z', 'Y').to_euler()
-    for frame in range(1, FRAMES + 1):
+    for frame in range(1, frames + 1):
         t = (frame - 1) / FPS
-        breath = .012 * math.sin(math.tau * t / 5)
-        laugh = window(.45, 1.20, 3.25, 4.55, t) if variant == 'laugh' else 0
+        breath = .012 * math.sin(math.tau * t / duration)
+        if variant == 'belly-laugh':
+            laugh = window(.52, .94, 1.80, 2.60, t)
+            snort = window(.19, .33, .40, .59, t)
+        elif variant == 'laugh':
+            laugh = window(.45, 1.20, 3.25, 4.55, t)
+            snort = window(.55, .72, .82, 1.05, t)
+        else:
+            laugh = snort = 0
         palm = window(.80, 1.75, 3.50, 4.65, t) if variant == 'facepalm' else 0
+        sideeye = window(.27, .46, 2.13, 2.47, t) if variant == 'sideeye' else 0
+        ear_turn = window(.38, .64, 2.10, 2.54, t) if variant == 'sideeye' else 0
+        brow_raise = window(.43, .70, 2.02, 2.48, t) if variant == 'sideeye' else 0
         victory = window(2.90, 3.35, 4.0, 4.70, t) if variant == 'bitcoin' else 0
         look_up = window(.60, 1.1, 2.45, 3.0, t) if variant == 'bitcoin' else 0
-        chuckle = laugh * math.sin(15 * t)
-        snort = window(.55, .72, .82, 1.05, t) if variant == 'laugh' else 0
-        root_z = breath + .037 * chuckle + .085 * victory * abs(math.sin(12 * t))
+        chuckle = laugh * (math.sin(20 * (t - .56)) if portrait else math.sin(15 * t))
+        root_z = breath + (.082 if portrait else .037) * chuckle - (.039 * snort if portrait else 0)
+        root_z += .085 * victory * abs(math.sin(12 * t))
         key(root, 'location', (0, 0, root_z), frame)
-        key(root, 'rotation_euler', (0, .014 * chuckle, .025 * chuckle), frame)
-        key(body, 'scale', (1 + .022 * chuckle, 1 + .030 * laugh, 1 + .022 * chuckle), frame)
-        key(head, 'rotation_euler', (-.18 * laugh + .045 * chuckle + .16 * palm - .20 * look_up,
-                                     .035 * chuckle + .12 * palm, -.06 * palm + .045 * laugh * math.sin(7 * t)), frame)
-        key(jaw, 'rotation_euler', (.30 * laugh + .14 * snort + .09 * victory, 0, 0), frame)
-        key(mouth, 'scale', (.255 + .045 * laugh, .042, .0001 + .135 * laugh + .030 * victory), frame)
-        key(mouth, 'location', (0, -.716, -.24 - .03 * laugh), frame)
-        key(teeth, 'scale', (1, 1, 1) if laugh > .04 or victory > .4 else (.00001,) * 3, frame)
-        key(tongue, 'scale', (.13, .018, .026) if laugh > .08 else (.00001,) * 3, frame)
-        blink = window(.18, .23, .29, .34, t) + window(4.45, 4.50, 4.56, 4.61, t)
+        if portrait:
+            key(root, 'rotation_euler', (0, .027 * chuckle, .025 * chuckle), frame)
+            key(body, 'scale', (1 + .022 * chuckle, 1 + .050 * laugh, 1 + .049 * chuckle), frame)
+            key(head, 'rotation_euler', (-.18 * laugh + .086 * chuckle + .15 * snort,
+                                         .055 * chuckle - .062 * sideeye,
+                                         .39 + .060 * chuckle - .033 * sideeye), frame)
+            opening = laugh * (.79 + .21 * math.sin(20 * (t - .53)))
+            key(jaw, 'location', (0, -.40, -.28 - .11 * opening), frame)
+            key(jaw, 'rotation_euler', (.46 * opening + .10 * snort, 0, 0), frame)
+            key(mouth, 'scale', (.281, .020, .0001 + .220 * opening), frame)
+            key(mouth, 'location', (0, -.709, -.287 - .032 * opening), frame)
+            key(smile, 'scale', (max(.00001, 1 - smooth(.12, .47, opening)),) * 3, frame)
+            teeth_show = max(.00001, smooth(.19, .52, opening))
+            key(teeth, 'location', (0, -.736, -.290 + .023 * opening), frame)
+            key(teeth, 'scale', (.82 * teeth_show, .45 * teeth_show, .70 * teeth_show), frame)
+            key(tongue, 'location', (0, -.733, -.296 - .155 * opening), frame)
+            key(tongue, 'scale', (.12 * opening + .00001, .012, .029 * opening + .00001), frame)
+        else:
+            key(root, 'rotation_euler', (0, .014 * chuckle, .025 * chuckle), frame)
+            key(body, 'scale', (1 + .022 * chuckle, 1 + .030 * laugh, 1 + .022 * chuckle), frame)
+            key(head, 'rotation_euler', (-.18 * laugh + .045 * chuckle + .16 * palm - .20 * look_up,
+                                         .035 * chuckle + .12 * palm, -.06 * palm + .045 * laugh * math.sin(7 * t)), frame)
+            key(jaw, 'rotation_euler', (.30 * laugh + .14 * snort + .09 * victory, 0, 0), frame)
+            key(mouth, 'scale', (.255 + .045 * laugh, .042, .0001 + .135 * laugh + .030 * victory), frame)
+            key(mouth, 'location', (0, -.716, -.24 - .03 * laugh), frame)
+            key(teeth, 'scale', (1, 1, 1) if laugh > .04 or victory > .4 else (.00001,) * 3, frame)
+            key(tongue, 'scale', (.13, .018, .026) if laugh > .08 else (.00001,) * 3, frame)
+        blink = window(.18, .23, .29, .34, t) + window(duration - .55, duration - .50, duration - .44, duration - .39, t)
         for i, side in enumerate((-1, 1)):
-            squint = min(1, blink + .66 * laugh + (.2 if side == -1 else .38) * palm)
-            key(lids[i], 'location', (side * .215, -.368, .595 - .235 * squint), frame)
-            key(lids[i], 'scale', (.184, .112, .09 + .046 * squint), frame)
-            key(eyeballs[i], 'scale', (.171, .094, .218 * (1 - .38 * laugh)), frame)
-            key(brows[i], 'rotation_euler', (0, side * (.14 * laugh - .15 * palm), side * .10 * palm), frame)
-            key(brows[i], 'location', (side * .215, -.365, .605 + .028 * laugh - .032 * palm + .055 * look_up), frame)
-            key(gazes[i], 'location', (side * .215 + .015 - .035 * palm, -.454, .345 + .043 * look_up), frame)
-            key(pupils[i], 'scale', (.041 * (1 + .12 * look_up), .012, .077 * (1 + .1 * look_up) * (1 - .38 * laugh)), frame)
-            key(ears[i], 'rotation_euler', (.10 * laugh * math.sin(11 * t + i) + .82 * palm * (1 if side == -1 else .45),
-                                           side * (.20 + .19 * laugh - .06 * victory),
-                                           side * (.08 + .23 * laugh + .38 * palm - .05 * victory)), frame)
+            x = side * eye_offset
+            squint = min(1, blink + (.83 if portrait else .66) * laugh + (.2 if side == -1 else .38) * palm
+                         + (.08 if side == -1 else .41) * sideeye)
+            smiling = smooth(.25, .65, laugh) if portrait else 0
+            lid_size = max(.00001, (1 - smiling) * (.24 + .76 * min(1., squint * 3))) if portrait else 1
+            key(lids[i], 'location', (x, -.368, .595 - .235 * squint), frame)
+            key(lids[i], 'scale', (eye_width + .013, .112 * lid_size, (.09 + .046 * squint) * lid_size), frame)
+            eye_open = max(.00001, 1 - smiling) if portrait else 1 - .38 * laugh
+            key(eyeballs[i], 'scale', (eye_width * (1 - .38 * smiling), .094, eye_height * eye_open), frame)
+            key(brows[i], 'rotation_euler', (0, side * (.14 * laugh - .15 * palm) - .17 * brow_raise, side * .10 * palm), frame)
+            key(brows[i], 'location', (x, -.365, .605 + .028 * laugh - .032 * palm + .055 * look_up
+                                       + (.062 if side == -1 else -.018) * brow_raise), frame)
+            gaze_shift = .015 - .035 * palm - .084 * sideeye
+            key(gazes[i], 'location', (x + gaze_shift, -.454 + .017 * sideeye,
+                                       .345 + .043 * look_up - (.022 * laugh if portrait else 0)), frame)
+            key(gazes[i], 'rotation_euler', (0, 0, -.53 * sideeye), frame)
+            key(gazes[i], 'scale', (max(.00001, 1 - smiling),) * 3, frame)
+            key(pupils[i], 'scale', (pupil_width * (1 + .12 * look_up), .012,
+                                     pupil_height * (1 + .1 * look_up) * (1 if portrait else 1 - .38 * laugh)), frame)
+            if laugh_lines:
+                key(laugh_lines[i], 'scale', (max(.00001, smiling),) * 3, frame)
+            ear_flop = laugh * (math.sin(20 * (t - .62) + i * .95) if portrait else math.sin(11 * t + i))
+            key(ears[i], 'rotation_euler', ((.34 if portrait else .10) * ear_flop + .82 * palm * (1 if side == -1 else .45),
+                                           side * (.20 + .19 * laugh + (.14 * ear_flop if portrait else 0) - .06 * victory),
+                                           side * (.08 + .23 * laugh + .38 * palm - .05 * victory)
+                                           + (.72 if side == -1 else .055) * ear_turn), frame)
             key(cheeks[i], 'scale', (.10, .012, .05) if palm > .08 else (.00001,) * 3, frame)
-            tear = laugh * window(1.0, 1.4, 3.0, 3.7, t)
+            tear = laugh * (window(.92, 1.24, 1.71, 2.12, t) if portrait else window(1.0, 1.4, 3.0, 3.7, t))
             key(tears[i], 'scale', (.035 * tear + .00001, .016 * tear + .00001, .066 * tear + .00001), frame)
             key(tears[i], 'location', (side * .31, -.365, .23 - .095 * laugh * (1 + math.sin(5 * t + i)) / 2), frame)
-        key(tail, 'rotation_euler', (.25 * laugh * math.sin(10 * t), .09 * math.sin(math.tau * t / 5), .32 * victory * math.sin(8 * t)), frame)
+        key(tail, 'rotation_euler', (.25 * laugh * math.sin(10 * t), .09 * math.sin(math.tau * t / duration), .32 * victory * math.sin(8 * t)), frame)
         scene.frame_set(frame)
         bpy.context.view_layer.update()
         face_target = root.matrix_world.inverted() @ (head.matrix_world @ Vector((.015, -.40, .57)))
@@ -414,7 +488,7 @@ def build(variant):
     scene.frame_set(1)
     for o in animated:
         for prop in ('location', 'rotation_euler', 'scale'):
-            o.keyframe_insert(data_path=prop, frame=FRAMES + 1)
+            o.keyframe_insert(data_path=prop, frame=frames + 1)
 
     def light(name, location, energy, size, colour):
         bpy.ops.object.light_add(type='AREA', location=location)
@@ -429,29 +503,37 @@ def build(variant):
     light('Studio • soft warm key', (-3, -4, 6), 500, 4, (1, .90, .77))
     light('Studio • cool soft fill', (4, -3, 4), 280, 3, (.77, .88, 1))
     light('Studio • warm orange rim', (0, 3, 5), 650, 3, (1, .76, .47))
-    bpy.ops.object.camera_add(location=(3.8, -8, 4.0))
+    if portrait:
+        bpy.ops.object.camera_add(location=(4.65, -7.9, 3.42))
+        camera_target = (.68, -.09, 2.80)
+    else:
+        bpy.ops.object.camera_add(location=(3.8, -8, 4.0))
+        camera_target = (0, -.02, 1.98)
     camera = bpy.context.object
     camera.name = 'Camera • square transparent Donkey master'
-    camera.rotation_euler = (Vector((0, -.02, 1.98)) - camera.location).to_track_quat('-Z', 'Y').to_euler()
+    camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat('-Z', 'Y').to_euler()
     camera.data.type = 'ORTHO'
-    camera.data.ortho_scale = 5.02
+    camera.data.ortho_scale = 2.94 if portrait else 5.02
     scene.camera = camera
     scene['Character'] = 'Donkey — original orange quadruped interpretation of the bundled ForgeMoji character'
     scene['Acting'] = {
         'laugh': 'Anticipatory blink; nostril snort; open-jawed belly laugh with tears, flapping ears and tail; recover.',
+        'belly-laugh': 'A little snort gives way to a shoulder-shaking laugh with smiling eyes and flopping ears; settle and recover.',
+        'sideeye': 'Eyes dart sideways; one ear turns and one eyebrow lifts; hold the stare, then ease back to centre.',
         'facepalm': 'Knowing look; articulated front hoof reaches forehead; embarrassed ear flop, blush and sideways gaze; lower hoof and reset.',
         'bitcoin': 'Raise gold Bitcoin coin; toss with independent two-turn spin and high ballistic arc; catch; delighted victory bounce and glints; reset.',
     }[variant]
-    scene['Loop'] = '120 rendered frames at 24fps; every keyed transform closes at frame121'
+    scene['Hero frame'] = HERO_FRAMES[variant]
+    scene['Loop'] = f'{frames} rendered frames at {FPS} fps; every keyed transform closes at frame {frames + 1}'
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, 'donkey-' + variant + '.blend'))
     if MODE == 'preview':
-        hero = {'laugh': 58, 'facepalm': 63, 'bitcoin': 84}[variant]
+        hero = HERO_FRAMES[variant]
         for frame in ((1, 45, hero) if variant == 'bitcoin' else (1, hero)):
             scene.frame_set(frame)
             scene.render.filepath = os.path.join(out, 'hero-%03d.png' % frame)
             bpy.ops.render.render(write_still=True)
 
 
-for selected in ('laugh', 'facepalm', 'bitcoin') if VARIANT == 'all' else (VARIANT,):
+for selected in HERO_FRAMES if VARIANT == 'all' else (VARIANT,):
     build(selected)

@@ -90,7 +90,7 @@
     "brand:build": "node scripts/build-brand-assets.mjs",
     "brand:site": "node scripts/build-site-brand.mjs",
     "artwork:generate": "node scripts/build-artwork-derivatives.mjs",
-    "artwork:check": "node scripts/build-original-chat-art.mjs --check && node scripts/build-artwork-derivatives.mjs --check",
+    "artwork:check": "node scripts/build-original-chat-art.mjs --check && node scripts/build-artwork-derivatives.mjs --check && node scripts/sync-room-art.mjs --check",
     "build": "node scripts/prepare-camera-vision.mjs && node scripts/check-link-web.mjs && node scripts/check-vmls-wasm.mjs && npm run build:context && npm run artwork:check && vite build --config app/vite.config.ts && node scripts/build-artwork-derivatives.mjs --check-built && node scripts/check-no-telemetry.mjs app/dist && node scripts/check-no-telemetry.mjs app/short-link/dist",
     "build:lib": "npm run build:context && tsc -p tsconfig.json && node scripts/build-voice-worklet.mjs",
     "build:realtime": "node scripts/build-realtime.mjs",
@@ -151,6 +151,7 @@
     "nostr-contact-card": "^0.4.0",
     "nostr-deaddrop": "^0.3.0",
     "nostr-tools": "^2.25.2",
+    "nostr-veil": "0.69.1",
     "opus-decoder": "^0.7.12",
     "pdf-lib": "1.17.1",
     "signet-login": "0.23.2",
@@ -159,7 +160,7 @@
     "werift": "^0.24.4",
     "yjs": "13.6.33",
     "zod": "^4.6.7",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

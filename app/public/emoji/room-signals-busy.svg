@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Busy</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#fff0bf"/><stop offset=".46" stop-color="#e7bd7e"/><stop offset="1" stop-color="#c68d56"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <rect x="20" y="29" width="152" height="135" rx="22" fill="url(#body)" stroke="#865c47" stroke-width="5"/>
+    <path fill="#9a6959" d="M23 69h146v13H23Z"/>
+    <path fill="#f6ddac" d="M27 79h138v63c0 11-7 15-16 15H43c-9 0-16-5-16-16Z"/>
+    <path fill="none" stroke="#896155" stroke-width="15" d="M58 21v31m76-31v31"/>
+    <path fill="none" stroke="#e7bd91" stroke-width="3" d="M55 23v23m76-23v23"/>
+    <rect x="40" y="105" width="112" height="26" rx="8" fill="#9e6556"/>
+    <path fill="none" stroke="#e5a88a" stroke-width="3" d="M48 111h96"/>
+  </g>
+</svg>

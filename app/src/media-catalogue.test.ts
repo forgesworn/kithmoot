@@ -6,9 +6,9 @@ it('searches original reaction artwork locally and offers no flags or external U
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
   const signal = new AbortController().signal
   const all = await searchMediaCatalogue('', false, signal)
-  expect(all.map(item => item.slug)).toEqual(['coffee', 'donkey-laugh', 'donkey-facepalm', 'donkey-bitcoin']); expect(all.every(item => item.url.startsWith('/') && item.url.includes('/chat-art/'))).toBe(true)
+  expect(all.map(item => item.slug)).toEqual(['coffee', 'donkey-laugh', 'donkey-belly-laugh', 'donkey-sideeye', 'donkey-facepalm', 'donkey-bitcoin']); expect(all.every(item => item.url.startsWith('/') && item.url.includes('/chat-art/'))).toBe(true)
   expect(all.every(item => item.displayUrl.endsWith('.animated.webp') && item.displayPreview.endsWith('.webp'))).toBe(true)
-  expect(await searchMediaCatalogue('', true, signal)).toHaveLength(27)
+  expect(await searchMediaCatalogue('', true, signal)).toHaveLength(29)
   expect(await searchMediaCatalogue('flag', false, signal)).toEqual([])
   const found = await searchMediaCatalogue('facepalm', true, signal)
   expect(found.map(item => item.slug)).toEqual(['facepalm', 'donkey-facepalm']); expect(found.every(item => item.type === 'image/png')).toBe(true)
@@ -19,9 +19,10 @@ it('resolves each Donkey GIF to its own bundled animation and still, without fet
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
   const signal = new AbortController().signal
   const donkeys = await searchMediaCatalogue('Donkey', false, signal)
-  expect(donkeys).toHaveLength(3)
+  expect(donkeys).toHaveLength(5)
   expect(await searchMediaCatalogue('TheCryptoDonkey', false, signal)).toEqual(donkeys)
   expect((await searchMediaCatalogue('donkey bitcoin', false, signal)).map(item => item.slug)).toEqual(['donkey-bitcoin'])
+  expect((await searchMediaCatalogue('donkey sideeye', false, signal)).map(item => item.slug)).toEqual(['donkey-sideeye'])
   for (const item of donkeys) {
     expect(item.type).toBe('image/gif')
     expect(item.url).toContain(`/chat-art/${item.slug}.gif`)
@@ -34,6 +35,13 @@ it('resolves each Donkey GIF to its own bundled animation and still, without fet
   }
   expect(await searchMediaCatalogue('not again', false, signal)).toEqual([])
   expect(fetch).not.toHaveBeenCalled()
+})
+it('resolves the original Donkey laugh under its existing message reference', async () => {
+  const signal = new AbortController().signal
+  expect((await searchMediaCatalogue('donkey laugh', false, signal)).map(item => item.slug)).toEqual(['donkey-laugh', 'donkey-belly-laugh'])
+  const original = { pack: ORIGINAL_ART_PACK, id: 'donkey-laugh', label: 'Donkey laugh' }
+  expect(resolveCatalogueArtwork({ ...original, kind: 'gif', sha256: '0f4d7aed5da34d581e8ec3f1c0df9ef78e53eed049f9d49f96c90c836b3c920a' })?.url).toBe('/chat-art/donkey-laugh.gif')
+  expect(resolveCatalogueArtwork({ ...original, kind: 'sticker', sha256: '26d4e0fe11522c3341a7f8514c43af3935868a85d72f5f66d37b0d2f308b0cec' })?.url).toBe('/chat-art/donkey-laugh.png')
 })
 it('stages only pinned original references and display derivatives without downloading', async () => {
   const signal = new AbortController().signal

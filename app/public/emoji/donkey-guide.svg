@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Donkey Guide</title>
+  <defs>
+    <radialGradient id="coat" cx=".44" cy=".21" r=".87">
+      <stop stop-color="#ffce70"/><stop offset=".44" stop-color="#f69a33"/><stop offset="1" stop-color="#b84e22"/>
+    </radialGradient>
+    <linearGradient id="inner" x2=".7" y2="1">
+      <stop stop-color="#ffe0be"/><stop offset=".6" stop-color="#f49a75"/><stop offset="1" stop-color="#af4a43"/>
+    </linearGradient>
+    <radialGradient id="muzzle" cx=".52" cy=".29" r=".79">
+      <stop stop-color="#fff3d8"/><stop offset=".65" stop-color="#edc38c"/><stop offset="1" stop-color="#b67546"/>
+    </radialGradient>
+    <linearGradient id="mane" x2=".63" y2="1">
+      <stop stop-color="#68606a"/><stop offset=".55" stop-color="#383039"/><stop offset="1" stop-color="#221b24"/>
+    </linearGradient>
+    <linearGradient id="copper" x2=".8" y2=".9">
+      <stop stop-color="#ffcc81"/><stop offset=".32" stop-color="#cf8044"/><stop offset="1" stop-color="#8e4432"/>
+    </linearGradient>
+    <radialGradient id="flame" cx=".5" cy=".58" r=".72">
+      <stop stop-color="#fffce4"/><stop offset=".53" stop-color="#ffde75"/><stop offset="1" stop-color="#de783b"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#coat)" stroke="#512724" stroke-width="2.7" d="M40 63C27 52 23 36 26 20c2-11 6-16 12-12 14 9 20 27 20 44 4-13 13-30 26-42 6-6 11-8 14-1 6 12-4 34-18 50L70 70Z"/>
+  <path fill="url(#inner)" d="M40 55C32 43 31 28 34 17c6 0 18 21 17 35Zm27-1c5-14 16-33 25-40 3 7-7 29-18 41Z"/>
+  <path fill="url(#mane)" stroke="#32242c" stroke-width="2" d="M62 43c-12-12-25-10-32-2l8 5c-12 1-18 7-20 16l8-2c-7 8-10 15-8 20l8-4c-8 11-12 21-8 26l10-5c1 9 6 18 18 20l32-52Z"/>
+  <path fill="url(#coat)" stroke="#512724" stroke-width="2.6" d="M42 60c9-13 29-17 42-6 10 8 8 19 14 29 5 9-1 24-13 30-13 7-42 14-51-2-5-9 4-20 2-30-1-7 1-16 6-21Z"/>
+  <path fill="url(#mane)" stroke="#35272c" stroke-width="1.8" d="M35 55c-1-10 5-16 15-18l-4-7c13 0 19 5 24 10l5-5c7 6 12 14 9 19l-7-3 1 10c-7-1-12-8-16-11 0 4 0 9-5 13-4-4-6-10-12-12Z"/>
+  <path fill="none" stroke="#87808a" stroke-width="1.25" stroke-linecap="round" opacity=".68" d="M44 43q10-1 14 8m3-12 9 7M27 62q2-5 10-8"/>
+  <path fill="#fff7e8" stroke="#6a3924" stroke-width="1.6" d="M51 70c3-7 11-9 15-2 4 6 1 14-5 16-6 1-13-6-10-14Zm26-3c3-5 10-4 12 2 2 6-1 12-5 12-5 0-10-9-7-14Z"/>
+  <path fill="#3a211d" d="M59 69c3-3 8 0 8 4 0 4-3 7-6 6-4 0-4-7-2-10Zm24-2c4 0 5 4 5 7s-3 5-5 2c-3-2-3-8 0-9Z"/>
+  <path fill="#fff9ec" d="M61 70a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm22-2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z"/>
+  <path fill="url(#muzzle)" stroke="#7a4928" stroke-width="1.75" d="M51 91c2-8 16-12 26-13 11-2 21 2 23 9 4 12-4 21-16 26-9 4-25 2-31-5-4-5-5-10-2-17Z"/>
+  <path fill="#805135" d="M67 91c2-4 7-6 8-3 1 2-1 6-4 7-3 3-5-1-4-4Zm17-1c0-4 4-6 6-3 2 2 0 7-2 7-2 1-4-1-4-4Z"/>
+  <path fill="none" stroke="#77412c" stroke-width="1.7" stroke-linecap="round" d="M64 103c7 6 20 4 27-3m-29 4 2-3"/>
+  <path fill="none" stroke="#743d35" stroke-width="3.5" d="M105 86v-5c-7-2-6-11 0-12 8-2 11 10 3 12v5"/>
+  <path fill="url(#flame)" stroke="#683c35" stroke-width="2" d="M99 90h12l7 24H92Z"/>
+  <path fill="none" stroke="#ab613a" stroke-width="1.5" d="m99 92 15 21m-3-21-15 21"/>
+  <path fill="url(#copper)" stroke="#673830" stroke-width="1.6" d="m99 83 12 1 5 7H95Zm-6 31h25l3 6-2 3H91l-2-3Z"/>
+  <path stroke="#ffe099" stroke-width="1.3" stroke-linecap="round" d="m96 117 20-1"/>
+</svg>

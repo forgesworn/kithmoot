@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Captions please</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#efdffa"/><stop offset=".46" stop-color="#c4afe9"/><stop offset="1" stop-color="#9783c0"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#756590"/><stop offset="1" stop-color="#463b66"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#65567d" stroke-width="3" d="M29 32h134c11 0 18 8 18 19v78c0 11-7 18-18 18H29c-11 0-18-7-18-18V51c0-11 7-19 18-19Z"/>
+    <path fill="url(#recess)" stroke="#51476d" stroke-width="2.5" d="M30 42h132c6 0 9 4 9 9v70c0 6-3 9-9 9H30c-6 0-9-3-9-9V51c0-5 3-9 9-9Z"/>
+    <path fill="none" stroke="#f9ecfa" stroke-width="2" opacity=".8" d="M18 52c0-9 4-14 13-14h127m-93 91h44"/>
+    <path fill="#e5d7f0" stroke="#635483" stroke-width="1.5" d="M48 60c0-5 4-8 10-8h75c6 0 10 3 10 8v51c0 5-4 8-10 8H58c-6 0-10-3-10-8Z"/>
+    <path fill="none" stroke="#665481" stroke-width="8" d="M89 72c-6-6-23-5-23 13 0 17 17 20 23 13m37-26c-6-6-23-5-23 13 0 17 17 20 23 13"/>
+    <path fill="url(#surface)" stroke="#65567d" stroke-width="2.3" d="M80 147h32l3 13h20a5 5 0 0 1 0 10H57a5 5 0 0 1 0-10h20Z"/>
+    <rect x="78" y="136" width="35" height="3" rx="1.5" fill="#7b6b9e"/>
+  </g>
+</svg>

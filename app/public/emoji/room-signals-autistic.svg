@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Autistic</title>
+  <defs>
+    <linearGradient id="material" gradientUnits="userSpaceOnUse" x1="11" y1="53" x2="178" y2="138">
+      <stop offset="0" stop-color="#e4b45d"/>
+      <stop offset="0.2" stop-color="#ffd492"/>
+      <stop offset="0.42" stop-color="#f4c06d"/>
+      <stop offset="0.64" stop-color="#ac6839"/>
+      <stop offset="0.82" stop-color="#ecb264"/>
+      <stop offset="1" stop-color="#d38e4c"/>
+    </linearGradient>
+    <linearGradient id="sheen" x2=".24" y2="1">
+      <stop stop-color="#fff2c4" stop-opacity=".96"/><stop offset=".57" stop-color="#fff2c4" stop-opacity="0"/><stop offset="1" stop-color="#fff2c4" stop-opacity=".35"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(5 5) scale(.948)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#74523e" stroke-width="27" d="M96 96c14-19 26-36 47-36 19 0 32 15 32 36s-13 36-32 36c-23 0-36-20-47-36-14-19-26-36-47-36-19 0-32 15-32 36s13 36 32 36c23 0 36-20 47-36Z"/>
+    <path stroke="url(#material)" stroke-width="22" d="M96 96c14-19 26-36 47-36 19 0 32 15 32 36s-13 36-32 36c-23 0-36-20-47-36-14-19-26-36-47-36-19 0-32 15-32 36s13 36 32 36c23 0 36-20 47-36Z"/>
+    <path stroke="url(#sheen)" stroke-width="3" d="M17 96c0-19 13-36 32-36 15 0 25 8 34 20m34-5c7-9 15-15 26-15 19 0 32 15 32 36-1 16-8 28-22 33m-99 2c-14 2-29-5-34-18"/>
+    <path stroke="#74523e" stroke-width="27" d="M88 108l16-24"/>
+    <path stroke="url(#material)" stroke-width="22" d="M76 122c8-7 14-17 20-26 6-9 14-19 21-26"/>
+    <path stroke="url(#sheen)" stroke-width="3.2" d="M87 108c7-10 13-20 21-29"/>
+  </g>
+</svg>

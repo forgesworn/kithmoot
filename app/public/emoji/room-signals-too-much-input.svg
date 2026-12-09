@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Too much input</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#ffddd0"/><stop offset=".46" stop-color="#edaa9f"/><stop offset="1" stop-color="#c76d7d"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#95576a"/><stop offset="1" stop-color="#653d56"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#95576a" stroke-width="3.2" d="M87 17c5-5 13-5 18 0l70 70c5 5 5 13 0 18l-70 70c-5 5-13 5-18 0l-70-70c-5-5-5-13 0-18Z"/>
+    <path fill="url(#recess)" stroke="#875369" stroke-width="2" d="M91 28c3-3 7-3 10 0l63 63c3 3 3 7 0 10l-63 63c-3 3-7 3-10 0l-63-63c-3-3-3-7 0-10Z"/>
+    <path fill="none" stroke="#ffecde" stroke-width="2.25" opacity=".8" d="M20 88l68-68c4-4 10-4 14 0l24 24"/>
+    <path fill="#f9e7d0" stroke="#634257" stroke-width="1.7" d="m93 55 14 0-6 32h21l-31 49 2-34H72Z"/>
+    <path fill="none" stroke="#ecae9d" stroke-width="3.4" d="M54 80l6 6m-10 12h12m-6 16 6-6m68-22 8-8m-7 20h13m-14 10 9 8"/>
+  </g>
+</svg>

@@ -32,6 +32,8 @@ const entries = [
 ]
 const donkeyEntries = [
   ['donkey-laugh', 'Donkey laugh', 'donkey thecryptodonkey laugh laughter lol snort funny', 'HA HA'],
+  ['donkey-belly-laugh', 'Donkey belly laugh', 'donkey thecryptodonkey laugh laughter lol snort funny', 'HA HA'],
+  ['donkey-sideeye', 'Donkey side-eye', 'donkey thecryptodonkey side eye sideeye sideways sceptical unimpressed', 'REALLY?'],
   ['donkey-facepalm', 'Donkey facepalm', 'donkey thecryptodonkey facepalm embarrassed cringe side eye', 'OH DEAR'],
   ['donkey-bitcoin', 'Donkey Bitcoin', 'donkey thecryptodonkey bitcoin coin toss catch victory celebrate', 'NICE CATCH'],
 ]
@@ -40,6 +42,7 @@ const run = args => { const result = spawnSync('ffmpeg', ['-hide_banner', '-logl
 const COFFEE_SHA256 = '1ec70ce57a315e6dd13e8d451543eb529786a792f218121c9bfd67db718a61f1'
 const COFFEE_PREVIEW_SHA256 = '3a8c5667927a3c47e9267285cb5a3d584c61918cef8df5328a7989987e1fe473'
 const MAX_GIF_BYTES = 8 * 1024 * 1024
+const summary = `${entries.length + donkeyEntries.length} character stickers, ${entries.length - 1} preserved legacy GIFs and ${donkeyEntries.length + 1} reviewed Blender animations`
 const args = process.argv.slice(2)
 let coffeeExport = resolve(root, 'artwork/animation/coffee'), explicitExport = false, checkOnly = false
 for (let i = 0; i < args.length; i++) {
@@ -78,7 +81,7 @@ if (checkOnly) {
     if (row.animated !== (slug === 'coffee' || slug.startsWith('donkey-')) || row.animationPreview !== (slug === 'coffee' ? 'coffee-animation.png' : `${slug}.png`)) throw new Error(`Animation availability or preview is incorrect: ${slug}`)
   }
   if (detail(resolve(out, 'coffee.gif')).sha256 !== COFFEE_SHA256 || detail(resolve(out, 'coffee-animation.png')).sha256 !== COFFEE_PREVIEW_SHA256) throw new Error('The packaged coffee animation and preview need to match the reviewed exports.')
-  console.log('Verified 27 character stickers, 23 preserved legacy GIFs and four reviewed Blender animations.')
+  console.log(`Verified ${summary}.`)
   process.exit(0)
 }
 if (approvedGif !== resolve(out, 'coffee.gif')) copyFileSync(approvedGif, resolve(out, 'coffee.gif'))
@@ -94,4 +97,4 @@ for (const [slug, title, keywords, caption] of donkeyEntries) metadata.push({ sl
 writeFileSync(resolve(out, 'catalogue.json'), JSON.stringify(metadata, null, 2) + '\n')
 writeFileSync(resolve(root, 'app/src/original-art-data.ts'), '/** Generated from our bundled artwork; no remote catalogue. */\nexport const ORIGINAL_ART = ' + JSON.stringify(metadata, null, 2) + ' as const\n')
 writeFileSync(resolve(root, 'src/original-art.ts'), `/** Original KithMoot artwork: local picker access needs no membership or network lookup. */\nexport const ORIGINAL_EMOJIS = ${JSON.stringify(entries.map(([slug, , words]) => [`:km_${slug}:`, words]), null, 2)} as const\nexport function isOriginalEmoji(value: unknown): boolean { return ORIGINAL_EMOJIS.some(([code]) => code === value) }\n`)
-console.log(`Packaged ${metadata.length} original character stickers and four reviewed Blender GIFs; preserved 23 legacy GIFs for existing messages.`)
+console.log(`Packaged ${summary}.`)

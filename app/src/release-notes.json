@@ -1,11 +1,11 @@
 {
-  "id": "2026-12-08-chat-group-drag",
-  "date": "8 December 2026",
-  "title": "Drag chats into groups",
+  "id": "2026-12-09-room-artwork",
+  "date": "9 December 2026",
+  "title": "New donkey GIFs and emoji collections",
   "changes": [
-    "Drop a chat on a group header to move it, even when the group is collapsed.",
-    "Drop one chat on another to name a new group for both.",
-    "Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top."
+    "Find Donkey Side-eye and Belly Laugh in GIFs alongside the three original donkey animations.",
+    "Follow White Rabbit Scout down the Bitcoin rabbit hole with eight original themed emoji.",
+    "Use 39 Room Signals in messages and reactions to express availability, access needs and how you are feeling."
   ],
-  "desktopVersion": "0.1.238"
+  "desktopVersion": "0.1.241"
 }

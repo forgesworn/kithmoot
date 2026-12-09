@@ -10,6 +10,7 @@ import type { NodeKeeperStore, NodeKeeperSnapshot } from '../../src/node-admissi
 import { pendingNodeRoomClose, type NodeRoomCloseStore, type NodeCloseReference, type PendingNodeRoomClose } from '../../src/node-room-close.js'
 import type { DeviceStore } from './device-store.js'
 import { forgetSharedOwner, loadSharedOwner } from './room-owner-share.js'
+import { readNodeVeilPolicy, type NodeVeilPolicy } from './node-veil-admission.js'
 
 export const NODE_PAIR_PREFIX = 'kithmoot.node-pair.v1.'
 export const NODE_ROOM_PREFIX = 'kithmoot.node-room.v1.'
@@ -98,21 +99,27 @@ export interface BrowserNodeRoom {
   startsAt: number
   name?: string
   pendingModerationAt?: number
+  /** Private and fixed at creation. Only the device that set up the gate keeps this roster. */
+  veil?: NodeVeilPolicy
 }
 interface StoredNodeRoom {
-  v: 1; node: Event; source?: { link: string; activated: boolean }; participant: string; secret: string; authoritySk?: string
-  phase: 'creating' | 'active'; grant?: Event; epochHint: number; startsAt: number; name?: string; pendingModerationAt?: number
+  v: 1 | 2; node: Event; source?: { link: string; activated: boolean }; participant: string; secret: string; authoritySk?: string
+  phase: 'creating' | 'active'; grant?: Event; epochHint: number; startsAt: number; name?: string; veil?: NodeVeilPolicy
+  pendingModerationAt?: number
 }
 function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string, room: string, now: number): BrowserNodeRoom | undefined {
   let secret: Uint8Array | undefined, authoritySk: Uint8Array | undefined, deviceSk: Uint8Array | undefined
   try {
-    if (raw.v !== 1 || raw.participant !== participant || !KEY.test(raw.secret) || !['creating', 'active'].includes(raw.phase)
+    // Older clients must not resume an unenrolled Veil room as an ordinary one.
+    if (raw.v !== (raw.veil === undefined ? 1 : 2)
+      || raw.participant !== participant || !KEY.test(raw.secret) || !['creating', 'active'].includes(raw.phase)
       || !Number.isSafeInteger(raw.epochHint) || raw.epochHint < 0 || raw.epochHint > 0x7fffffff
       || !Number.isSafeInteger(raw.startsAt) || raw.startsAt < 0 || raw.startsAt > now + 30) return undefined
     // Keep the signed end available for the local expiry wiper. Reading this
     // evidence never grants access: the access controller checks the real clock.
     const node = readNodeRoom(raw.node, Math.min(now, raw.node.created_at))
     if (!node || node.room !== room) return undefined
+    const veil = raw.veil === undefined ? undefined : readNodeVeilPolicy(raw.veil, node.endsAt)
     if (raw.source !== undefined && (!node.existing || typeof raw.source.link !== 'string' || raw.source.link.length > 32768
       || !raw.source.link.includes('#') || typeof raw.source.activated !== 'boolean'
       || Object.keys(raw.source).sort().join(',') !== 'activated,link')) return undefined
@@ -127,7 +134,7 @@ function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string
       authoritySk = hexToBytes(raw.authoritySk)
       if (getPublicKey(authoritySk) !== node.authority) return undefined
     }
-    if (raw.phase === 'creating' && !authoritySk) return undefined
+    if ((raw.phase === 'creating' || veil) && !authoritySk) return undefined
     if (raw.pendingModerationAt !== undefined &&
       (!authoritySk || !Number.isSafeInteger(raw.pendingModerationAt) || raw.pendingModerationAt <= 0)) return undefined
     if (raw.phase === 'active' || raw.grant !== undefined) {
@@ -136,6 +143,7 @@ function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string
     }
     const value: BrowserNodeRoom = { node, ...(raw.source ? { source: { ...raw.source } } : {}), participant, secret, deviceSk, ...(authoritySk ? { authoritySk } : {}), phase: raw.phase,
       ...(raw.grant ? { grant: raw.grant } : {}), epochHint: raw.epochHint, startsAt: raw.startsAt,
+      ...(veil ? { veil } : {}),
       ...(sanitiseDisplayName(raw.name) ? { name: sanitiseDisplayName(raw.name) } : {}),
       ...(raw.pendingModerationAt === undefined ? {} : { pendingModerationAt: raw.pendingModerationAt }) }
     secret = undefined; authoritySk = undefined; deviceSk = undefined
@@ -164,9 +172,10 @@ export function listNodeRooms(store: DeviceStore, participant: string, now = Mat
     .map(room => loadNodeRoom(store, participant, room, now)).filter((room): room is BrowserNodeRoom => room !== undefined)
 }
 export function storeNodeRoom(store: DeviceStore, value: BrowserNodeRoom, now = Math.floor(Date.now() / 1000)): void {
-  const raw: StoredNodeRoom = { v: 1, node: value.node.event, ...(value.source ? { source: { ...value.source } } : {}), participant: value.participant, secret: bytesToHex(value.secret),
+  const raw: StoredNodeRoom = { v: value.veil === undefined ? 1 : 2, node: value.node.event, ...(value.source ? { source: { ...value.source } } : {}), participant: value.participant, secret: bytesToHex(value.secret),
     ...(value.authoritySk ? { authoritySk: bytesToHex(value.authoritySk) } : {}), phase: value.phase, ...(value.grant ? { grant: value.grant } : {}),
     epochHint: value.epochHint, startsAt: value.startsAt, ...(value.name ? { name: sanitiseDisplayName(value.name) } : {}),
+    ...(value.veil === undefined ? {} : { veil: readNodeVeilPolicy(value.veil, value.node.endsAt) }),
     ...(value.pendingModerationAt === undefined ? {} : { pendingModerationAt: value.pendingModerationAt }) }
   const checked = decodeRoom(raw, store, value.participant, value.node.room, now)
   if (!checked) throw Error('Node room recovery could not be saved')

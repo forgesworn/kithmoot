@@ -12,10 +12,12 @@ const THUMBNAIL_SIZES = [64, 128, 256, 384]
 const ANIMATION_EXPECTATIONS = new Map([
   ['coffee', { width: 512, height: 512, frameCount: 144, durationMs: 6000, loopCount: 0 }],
   ['donkey-laugh', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
+  ['donkey-belly-laugh', { width: 512, height: 512, frameCount: 72, durationMs: 3000, loopCount: 0 }],
+  ['donkey-sideeye', { width: 512, height: 512, frameCount: 72, durationMs: 3000, loopCount: 0 }],
   ['donkey-facepalm', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
   ['donkey-bitcoin', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
 ])
-const EXPECTED_COUNTS = { chatArtStatic: 28, chatArtAnimated: 4, emojiStatic: 163, thumbnails: 16, total: 211 }
+const EXPECTED_COUNTS = { chatArtStatic: 30, chatArtAnimated: 6, emojiStatic: 163, thumbnails: 16, total: 215 }
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)

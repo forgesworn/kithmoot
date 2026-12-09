@@ -7,6 +7,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { NodeLedger } from './ledger.js'
 import { NodeSupervisor } from './supervisor.js'
 import { LIMITS, nodeHttp, preparePairing } from './http.js'
+import { NODE_VERSION } from './version.js'
 const limits = { ...LIMITS, strangers: 60, perAddress: 200 }
 import { buildGrant } from '../../group-grants.js'
 
@@ -56,7 +57,7 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
   const statusBody = '{}'
   expect((await post('/node/v1/status', statusBody, proof('/node/v1/status', statusBody, foreign))).status).toBe(403)
   const detailed = await (await post('/node/v1/status', statusBody, proof('/node/v1/status', statusBody))).json()
-  expect(detailed).toMatchObject({ v: 1, version: '0.1.0-rc.1', paired: true, rooms: 1, devices: 0, storeBytes: 4096, turnReady: true, relayReady: true })
+  expect(detailed).toMatchObject({ v: 1, version: NODE_VERSION, paired: true, rooms: 1, devices: 0, storeBytes: 4096, turnReady: true, relayReady: true })
   expect(JSON.stringify(detailed)).not.toContain(JSON.parse(roomBody).room); expect(JSON.stringify(detailed)).not.toContain(getPublicKey(owner))
   relayUnavailable = true
   const partial = await (await post('/node/v1/status', statusBody, proof('/node/v1/status', statusBody))).json()

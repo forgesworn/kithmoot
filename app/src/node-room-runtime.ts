@@ -17,17 +17,23 @@ import { watchNodeNetwork } from './node-network-recovery.js'
 import { claimNodeKeeper } from './node-room-keepers.js'
 import { loadSharedOwner } from './room-owner-share.js'
 import type { RoomPolicy } from '../../src/types.js'
+import { readNodeVeilPolicy, type AuthoriseBrowserVeil } from './node-veil-admission.js'
+
+type BrowserNodeClientOptions = NodeClientOptions & { authoriseVeil?: AuthoriseBrowserVeil }
 
 const now = () => Math.floor(Date.now() / 1000)
 export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKithmootNode, owner: ParticipantIdentity,
-  options: NodeClientOptions & { endsAt?: number; name?: string; membersPolicy?: RoomPolicy; pendingModerationAt?: number;
-    prepared?: (state: BrowserNodeRoom) => void } = {}): Promise<BrowserNodeRoom> {
-  const at = (options.now ?? now)(), secret = generateSecretKey(), authoritySk = generateSecretKey()
+  options: BrowserNodeClientOptions & { endsAt?: number; name?: string; membersPolicy?: RoomPolicy; pendingModerationAt?: number;
+    veilMembers?: readonly string[]; prepared?: (state: BrowserNodeRoom) => void } = {}): Promise<BrowserNodeRoom> {
+  const at = (options.now ?? now)()
+  const veil = options.veilMembers === undefined ? undefined : readNodeVeilPolicy({ startsAt: at, members: options.veilMembers }, options.endsAt)
+  if (veil && !options.authoriseVeil) throw Error('Complete the Veil membership check to create this room.')
+  const secret = generateSecretKey(), authoritySk = generateSecretKey()
   const room = deriveRoom(secret).roomId, deviceSk = nodeDeviceKeyFor(store, owner.pubkey, room)
   const node = readNodeRoom(signNodeRoom({ authoritySk, room, serviceKey: pair.serviceKey, origin: pair.origin, turnPorts: pair.turnPorts, now: at,
     endsAt: options.endsAt, ...(options.membersPolicy ? { existing: { destruct: false, policy: options.membersPolicy } } : {}) }), at)!
-  const state: BrowserNodeRoom = { node, participant: owner.pubkey, secret, deviceSk, authoritySk, phase: 'creating', epochHint: 0,
-    startsAt: at, name: options.name, pendingModerationAt: options.pendingModerationAt }
+  const state: BrowserNodeRoom = { node, participant: owner.pubkey, secret, deviceSk, authoritySk, phase: 'creating', epochHint: 0, startsAt: at, name: options.name,
+    ...(veil ? { veil } : {}), pendingModerationAt: options.pendingModerationAt }
   // Persist root custody BEFORE anything can enrol the room remotely.
   storeNodeRoom(store, state, at)
   options.prepared?.(state)
@@ -35,10 +41,12 @@ export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKith
   return state
 }
 export async function resumeBrowserNodeCreation(store: DeviceStore, state: BrowserNodeRoom, pair: PairedKithmootNode,
-  owner: ParticipantIdentity, options: NodeClientOptions = {}): Promise<void> {
+  owner: ParticipantIdentity, options: BrowserNodeClientOptions = {}): Promise<void> {
   if (!state.authoritySk || state.participant !== owner.pubkey) throw Error('Reconnect the account that created this room.')
   const at = (options.now ?? now)()
-  await enrolNodeRoom(pair, state.node, owner, options)
+  if (state.veil && !options.authoriseVeil) throw Error('Complete the Veil membership check to create this room.')
+  await enrolNodeRoom(pair, state.node, owner, { ...options, veil: state.veil })
+  if (state.veil) await options.authoriseVeil!(state.node, state.deviceSk, options, state.veil)
   const keeper = await openNodeKeeperAdmissions({ ...options, node: state.node, authoritySk: state.authoritySk, roomSecret: state.secret,
     keeperParticipant: state.participant, epochHint: () => state.epochHint, store: nodeKeeperStore(store, state.participant, state.node.room) })
   try {
@@ -48,7 +56,8 @@ export async function resumeBrowserNodeCreation(store: DeviceStore, state: Brows
   } finally { keeper.close() }
 }
 export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecord, participant: ParticipantIdentity,
-  options: NodeClientOptions & { name?: string; existing?: { deviceSk: Uint8Array; credential: Event };
+  options: BrowserNodeClientOptions & { name?: string; existing?: { deviceSk: Uint8Array; credential: Event };
+    beforeAsk?: () => void;
     onRequestAccepted?: () => void } = {}): Promise<BrowserNodeRoom> {
   if (options.signal?.aborted || options.allowed?.() === false) throw Error('The room changed before asking to join.')
   const at = (options.now ?? now)()
@@ -68,7 +77,9 @@ export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecor
     credential = await createDeviceCredential({ identity: participant, devicePubkey: getPublicKey(deviceSk), roomId: node.room,
       expiresAt: Math.min(at + 86400, node.endsAt ?? Infinity) })
   }
+  if (options.authoriseVeil) await options.authoriseVeil(node, deviceSk, options)
   if (options.signal?.aborted || options.allowed?.() === false) throw Error('The room changed before asking to join.')
+  options.beforeAsk?.()
   const attempt = beginNodeJoin({ node, deviceSk, credential, name: options.name, now: options.now, allowed: options.allowed,
     signal: options.signal, onRequestAccepted: options.onRequestAccepted })
   const answer = await attempt.result
@@ -86,7 +97,7 @@ export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecor
  * the room to an epoch whose secret only its members' devices were given.
  * Anything else is left to the room's keeper. */
 export async function admitOwnBrowserNodeDevice(store: DeviceStore, node: NodeRoomRecord, participant: ParticipantIdentity,
-  owner: { authoritySk: Uint8Array; secret: Uint8Array; members: readonly string[]; removed: readonly string[] }, options: NodeClientOptions = {}): Promise<BrowserNodeRoom> {
+  owner: { authoritySk: Uint8Array; secret: Uint8Array; members: readonly string[]; removed: readonly string[] }, options: BrowserNodeClientOptions = {}): Promise<BrowserNodeRoom> {
   if (node.existing || owner.removed.length || getPublicKey(owner.authoritySk) !== node.authority || deriveRoom(owner.secret).roomId !== node.room) {
     throw Error('This device cannot let itself into this room.')
   }
@@ -95,6 +106,7 @@ export async function admitOwnBrowserNodeDevice(store: DeviceStore, node: NodeRo
   const at = (options.now ?? now)(), deviceSk = nodeDeviceKeyFor(store, participant.pubkey, node.room)
   const credential = await createDeviceCredential({ identity: participant, devicePubkey: getPublicKey(deviceSk), roomId: node.room,
     now: options.now, expiresAt: Math.min(at + 86400, node.endsAt ?? Infinity) })
+  if (options.authoriseVeil) await options.authoriseVeil(node, deviceSk, options)
   if (stopped()) throw Error('The room changed before opening.')
   // No other keeper here may save this room's journal meanwhile.
   const release = claimNodeKeeper(node.room)

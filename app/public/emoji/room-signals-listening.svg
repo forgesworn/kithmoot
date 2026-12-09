@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Listening</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#c6e8dc"/><stop offset=".46" stop-color="#8ec0bc"/><stop offset="1" stop-color="#5b979e"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#body)" stroke="#4b6a7d" stroke-width="5" d="M124 129c-8 15-10 42-35 42-15 0-26-11-25-27 0-8 3-13 2-19-2-10-12-15-21-24-12-12-18-26-15-42 4-22 25-36 48-38 23-3 44 7 56 27 12 22 8 43-5 56-5 8-8 17-5 25Z"/>
+    <path fill="none" stroke="#4e7883" stroke-width="11" d="M54 70c0-18 12-31 30-31 21 0 34 18 32 35-2 17-21 24-23 40"/>
+    <path fill="none" stroke="#f4f2d9" stroke-width="3.2" d="M38 64c5-18 21-31 39-34m-7 113c0 9 6 17 11 19"/>
+    <path fill="none" stroke="#6d939e" stroke-width="8" d="M150 63c7 10 7 21 0 31m13-38c10 14 10 30 0 45"/>
+  </g>
+</svg>

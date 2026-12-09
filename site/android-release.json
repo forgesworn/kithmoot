@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.217",
-  "versionCode": 240,
+  "versionName": "0.6.223",
+  "versionCode": 246,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72750620,
-  "apkSha256": "8f88a6412cc56eb28fcd247ae02fa28cb2f8918c0cf11d9591190dff51c70479",
+  "apkBytes": 80667366,
+  "apkSha256": "4a284cb25034111bb4b4cc1113bd677f447f5a5274eb4482869719fdc072e903",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.217-production.apk",
+  "downloadFilename": "kithmoot-0.6.223-production.apk",
   "releaseNotes": [
-    "Drag a chat onto a group header to move it, including collapsed groups.",
-    "Drag one chat onto another to name a new group for both.",
-    "Tap the grip or use TalkBack actions to group chats without dragging."
+    "Find Donkey Side-eye and Belly Laugh with the three original donkey GIFs.",
+    "Browse eight Rabbit hole icons and 39 Room Signals in the emoji picker. Send them in messages or use them as reactions."
   ]
 }

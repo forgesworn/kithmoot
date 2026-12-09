@@ -4,6 +4,7 @@ import { randomBytes } from '@noble/hashes/utils'
 import { readNodeRoom, readNodeTurnPorts, recoverNodeClosure, readNodeCloseReceipt, readNodeOperationReceipt, verifyNodeRoomGrant,
   type NodeRoomRecord, type NodeCloseReceipt, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
 import type { Event } from 'nostr-tools/pure'
+import type { AdmissionChallenge, AnonymousAdmissionRequest } from 'nostr-veil/profiles'
 import type { ParticipantIdentity, UnsignedEvent } from './identity.js'
 import { verifyEventUncached } from './verify.js'
 import { parseGroupEvent, type GroupEvent, type ParsedGrant, type ParsedReset } from './group-grants.js'
@@ -11,6 +12,9 @@ import { spryHash, type SpryCredential, type SpryOffer } from './spry.js'
 import { NostrRelayPool, type RelayTransport, type RelayPoolClient } from './relay-pool.js'
 import type { PeerContext, PeerFactory, RTCPeerConnectionLike } from './peer.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from './turn-configuration.js'
+import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, VEIL_POLL_MAX_QUESTION, VEIL_POLL_MAX_VOTERS,
+  type VeilPollLink, type VeilPollView } from './veil-room-poll.js'
+import type { Contribution } from 'nostr-veil/proof'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -19,6 +23,10 @@ export class KithmootNodeError extends Error {
   }
 }
 export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean }
+export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
+  veil?: { startsAt: number; members: readonly string[] }
+}
+type NodeVeilAdmission = { sessionPubkey: string; expiresAt: number }
 export interface NodeRelayOptions { websocketImplementation?: typeof WebSocket; now?: () => number; allowed?: () => boolean }
 export interface PairedKithmootNode { v: 1; origin: string; serviceKey: string; owner: string; turnPorts?: NodeTurnPorts }
 export interface NodeOwnerStatus {
@@ -42,7 +50,8 @@ export type NodeDeviceAccess =
   | { state: 'closed'; closure: Event }
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
-const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation', '/node/v1/status', '/v1/credentials'])
+const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage])
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -92,16 +101,70 @@ async function request(origin: string, path: string, value: unknown, identity: P
   const proof: Event = { ...template, created_at: signed.created_at, pubkey: signed.pubkey, id: signed.id, sig: signed.sig }
   if (signed.pubkey !== identity.pubkey || signed.kind !== template.kind || !Number.isSafeInteger(signed.created_at) || signed.created_at < signedAt - 60 || signed.created_at > signedAt + 30 || signed.content !== ''
     || JSON.stringify(signed.tags) !== JSON.stringify(template.tags) || !verifyEventUncached(proof)) return invalid()
+  return postNodeJson(url, content, options, 'Nostr ' + btoa(JSON.stringify(proof)))
+}
+
+async function postNodeJson(url: string, content: string, options: NodeClientOptions, authorization?: string): Promise<Record<string, unknown>> {
   if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   let status = 0
   try {
     const response = await (options.fetcher ?? fetch)(url, { method: 'POST', body: content,
-      headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(proof))}` },
+      headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
     status = response.status
     if (!response.ok) throw new KithmootNodeError(status, status === 408 || status === 425 || status === 429 || status >= 500 ? 'unavailable' : 'refused', await refusalCode(response))
     return await body(response)
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
+}
+
+type VeilPollCommand = { action: 'list' } | { action: 'open'; motion: Event; members: readonly string[] }
+  | { action: 'prepare'; poll: string } | { action: 'publish'; poll: string; tally: Event }
+
+/** The only identity used by poll management is this room's authority. */
+export function manageNodeRoomPoll(record: NodeRoomRecord, authority: ParticipantIdentity, command: VeilPollCommand,
+  options: NodeClientOptions = {}) {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  if (node.authority !== authority.pubkey) return invalid()
+  return request(node.origin, VEIL_POLL_ROUTES.manage, { ...command, room: node.room }, authority, options)
+}
+
+function pollAddress(link: VeilPollLink, path: string): string {
+  if (!pollHex(link.poll) || link.ticket !== undefined && (!pollHex(link.ticket) || !pollHex(link.authority))) return invalid()
+  return nodeOrigin(link.origin) + path
+}
+
+/** A viewer needs a pinned poll link. The private invitation additionally carries its roster ticket. */
+export async function readNodeRoomPoll(link: VeilPollLink, options: NodeClientOptions = {}): Promise<VeilPollView> {
+  const value = await postNodeJson(pollAddress(link, VEIL_POLL_ROUTES.view),
+    JSON.stringify({ poll: link.poll, ticket: link.ticket }), options)
+  const { poll, question, closesAt, phase } = value
+  if (poll !== link.poll || typeof question !== 'string' || !question || question.length > VEIL_POLL_MAX_QUESTION
+    || typeof closesAt !== 'number' || !Number.isSafeInteger(closesAt) || closesAt <= 0
+    || phase !== 'open' && phase !== 'closed' && phase !== 'no-quorum' && phase !== 'counted') return invalid()
+  const view: VeilPollView = { poll, question, closesAt, phase }
+  if (link.ticket !== undefined) {
+    const config = readPollMotion(value.motion, link.authority, link.poll)
+    if (config.motion.content !== question || config.closesAt !== closesAt) return invalid()
+    view.motion = config.motion
+    view.members = readPollCircle(value.members).members
+  } else if (value.motion !== undefined || value.members !== undefined || value.tally !== undefined) return invalid()
+  if (phase !== 'counted') return view
+  const counts = value.counts
+  if (!pollObject(counts, ['ayes', 'noes', 'turnout'])
+    || typeof counts.ayes !== 'number' || typeof counts.noes !== 'number' || typeof counts.turnout !== 'number'
+    || ![counts.ayes, counts.noes].every(count => Number.isSafeInteger(count) && count >= 0)
+    || counts.ayes + counts.noes !== counts.turnout || counts.turnout > (view.members?.length ?? VEIL_POLL_MAX_VOTERS)) return invalid()
+  view.counts = { ayes: counts.ayes, noes: counts.noes, turnout: counts.turnout }
+  if (view.members) view.tally = value.tally as Event
+  return view
+}
+
+/** The proof authenticates the ballot. This request carries no account or room device signature. */
+export async function castNodeRoomPollBallot(link: VeilPollLink, contribution: Contribution, options: NodeClientOptions = {}): Promise<void> {
+  if (link.ticket === undefined) return invalid()
+  const answer = await postNodeJson(pollAddress(link, VEIL_POLL_ROUTES.ballot),
+    JSON.stringify({ poll: link.poll, ticket: link.ticket, contribution }), options)
+  if (answer.accepted !== true || answer.keyImage !== contribution.keyImage) return invalid()
 }
 export function parseKithmootNodePairingLink(fragment: string, now = Math.floor(Date.now() / 1000)): NodePairingLink {
   try {
@@ -131,14 +194,67 @@ export async function claimKithmootNode(link: NodePairingLink, owner: Participan
   if (result.paired !== true) return invalid()
   return { v: 1, origin, serviceKey: info.serviceKey, owner: owner.pubkey, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) }
 }
-export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRecord, owner: ParticipantIdentity, options: NodeClientOptions = {}): Promise<void> {
+export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRecord, owner: ParticipantIdentity, options: NodeRoomEnrolmentOptions = {}): Promise<void> {
   const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
   const pairedPorts = readNodeTurnPorts(pair.turnPorts), roomPorts = readNodeTurnPorts(node.turnPorts)
   if (pair.owner !== owner.pubkey || pair.origin !== node.origin || pair.serviceKey !== node.serviceKey || !pairedPorts || !roomPorts
     || pairedPorts.udpTcp !== roomPorts.udpTcp || pairedPorts.tls !== roomPorts.tls) return invalid()
-  const result = await request(node.origin, '/node/v1/enrol', { room: node.room, authority: node.authority, inviter: node.authority, ...(node.endsAt === undefined ? {} : { ends: node.endsAt }), ...(node.existing ? { existing: true } : {}) }, owner, options)
+  const veil = options.veil
+  const result = await request(node.origin, '/node/v1/enrol', { room: node.room, authority: node.authority, inviter: node.authority,
+    ...(node.endsAt === undefined ? {} : { ends: node.endsAt }), ...(node.existing ? { existing: true } : {}),
+    ...(veil === undefined ? {} : { veil: { startsAt: veil.startsAt, members: veil.members } }) }, owner, options)
   if (result.enrolled !== true) return invalid()
 }
+
+export async function requestNodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<AdmissionChallenge> {
+  const result = await nodeVeilChallenge(record, device, false, options)
+  return 'challenge' in result ? result.challenge : invalid()
+}
+
+/** Reuse a committed membership for the current room device, or request a fresh challenge. */
+export function resumeNodeVeilAdmission(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}) {
+  return nodeVeilChallenge(record, device, true, options)
+}
+
+async function nodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, resume: boolean,
+  options: NodeClientOptions): Promise<{ challenge: AdmissionChallenge } | { admission: NodeVeilAdmission }> {
+  const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, clock())
+  if (node.endsAt === undefined || node.endsAt <= clock()) throw new KithmootNodeError(0, 'expired')
+  const answer = await request(node.origin, '/node/v1/veil/challenge', { room: node.room, ...(resume ? { resume } : {}) }, device, options)
+  if (resume && 'sessionPubkey' in answer) {
+    if (answer.sessionPubkey !== device.pubkey || answer.expiresAt !== node.endsAt || node.endsAt <= clock()) return invalid()
+    return { admission: { sessionPubkey: device.pubkey, expiresAt: node.endsAt } }
+  }
+  const now = clock(), { applicantPubkey, audience, issuedAt, expiresAt, nonce } = answer
+  if (answer.version !== 1 || answer.type !== 'nostr-veil-admission-challenge' || applicantPubkey !== device.pubkey
+    || audience !== `wok-room:${node.room}` || typeof nonce !== 'string' || !KEY.test(nonce)
+    || typeof issuedAt !== 'number' || !Number.isSafeInteger(issuedAt) || issuedAt < 0 || issuedAt > now + 30
+    || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt <= issuedAt
+    || expiresAt > node.endsAt || expiresAt - issuedAt > 120) return invalid()
+  const { createAdmissionChallenge } = await import('nostr-veil/profiles')
+  const challenge = createAdmissionChallenge({ applicantPubkey, audience, issuedAt, expiresAt, nonce })
+  return challenge.id === answer.id ? { challenge } : invalid()
+}
+
+export async function submitNodeVeilAdmission(record: NodeRoomRecord, device: ParticipantIdentity,
+  admission: AnonymousAdmissionRequest, options: NodeClientOptions = {}): Promise<{ sessionPubkey: string; expiresAt: number }> {
+  const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, clock())
+  if (node.endsAt === undefined || node.endsAt <= clock()) throw new KithmootNodeError(0, 'expired')
+  const { challenge, presentation, proof } = admission
+  if (challenge.applicantPubkey !== device.pubkey || challenge.audience !== `wok-room:${node.room}`) return invalid()
+  // Only serialise the wire fields. The caller can attach local state to its objects.
+  const outgoing: AnonymousAdmissionRequest = {
+    challenge: { version: challenge.version, type: challenge.type, id: challenge.id, applicantPubkey: challenge.applicantPubkey,
+      audience: challenge.audience, issuedAt: challenge.issuedAt, expiresAt: challenge.expiresAt, nonce: challenge.nonce },
+    presentation: { version: presentation.version, type: presentation.type, applicantPubkey: presentation.applicantPubkey,
+      audience: presentation.audience, challengeId: presentation.challengeId, createdAt: presentation.createdAt, signature: presentation.signature },
+    proof: { keyImage: proof.keyImage, c0: proof.c0, responses: proof.responses },
+  }
+  const answer = await request(node.origin, '/node/v1/veil/admit', { room: node.room, request: outgoing }, device, options)
+  if (answer.sessionPubkey !== device.pubkey || answer.expiresAt !== node.endsAt || node.endsAt <= clock()) return invalid()
+  return { sessionPubkey: device.pubkey, expiresAt: node.endsAt }
+}
+
 export async function queryKithmootNodeStatus(pair: PairedKithmootNode, owner: ParticipantIdentity, options: NodeClientOptions = {}): Promise<NodeOwnerStatus> {
   if (pair.v !== 1 || pair.owner !== owner.pubkey || !KEY.test(pair.serviceKey) || pair.serviceKey === owner.pubkey) return invalid()
   const value = await request(pair.origin, '/node/v1/status', {}, owner, options)

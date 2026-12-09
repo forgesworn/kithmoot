@@ -4,6 +4,7 @@ import { verifyEvent, type Event } from 'nostr-tools/pure'
 import { NodeRefusal, type NodeRoom } from './ledger.js'
 import { NodeSupervisor, type CloseRequest } from './supervisor.js'
 import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
+import { pollHex, VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
 import { NODE_VERSION } from './version.js'
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
@@ -70,20 +71,36 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     if (request.method === 'GET' && path === '/node/v1/info') return reply({ v: 1, profile: 'kithmoot-node/1', version: NODE_VERSION, origin: options.origin,
       serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
-    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation', '/node/v1/status'].includes(path)) throw new NodeRefusal(404, 'not-found')
+    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
+      '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit',
+      ...Object.values(VEIL_POLL_ROUTES)].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
-    const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : 65536
+    const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : 65536
     const chunks: Buffer[] = []; let bytes = 0
     for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) throw new NodeRefusal(413, 'request-too-large'); chunks.push(Buffer.from(chunk)) }
-    const body = Buffer.concat(chunks), actor = authenticate(request, path, body)
+    const body = Buffer.concat(chunks)
+    const payload = (): unknown => {
+      try { return JSON.parse(body.toString('utf8')) } catch { throw new NodeRefusal(400, 'invalid-json') }
+    }
+    if (path === VEIL_POLL_ROUTES.view || path === VEIL_POLL_ROUTES.ballot) {
+      if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'poll-identity-not-accepted')
+      const value = payload(), voting = path === VEIL_POLL_ROUTES.ballot
+      object(value, voting ? ['poll', 'ticket', 'contribution'] : ['poll', 'ticket'])
+      if (!pollHex(value.poll)) throw new NodeRefusal(400, 'invalid-request')
+      const polls = supervisor.ledger.polls
+      return reply(voting ? await polls.cast(value.poll, value.ticket, value.contribution) : polls.view(value.poll, value.ticket))
+    }
+    const actor = authenticate(request, path, body)
     // Signed requests from the owner or a device holding a live grant do not
     // spend the stranger budget: every device in a household shares one IP.
     const slot = slots.get(request)
     if (slot && (supervisor.ledger.meta('owner') === actor || supervisor.ledger.active().some(g => g.device === actor))) slot.strangers--
-    let value: unknown
-    try { value = JSON.parse(body.toString('utf8')) } catch { throw new NodeRefusal(400, 'invalid-json') }
+    const value = payload()
     const owner = (): void => { if (supervisor.ledger.meta('owner') !== actor) throw new NodeRefusal(403, 'owner-required') }
     switch (path) {
+      case VEIL_POLL_ROUTES.manage:
+        object(value, ['action', 'room', 'motion', 'members', 'poll', 'tally'])
+        return reply(supervisor.ledger.polls.manage(actor, value))
       case '/node/v1/status': {
         owner(); object(value, [])
         return reply({ ...await supervisor.ownerStatus(), serviceKey: options.serviceKey })
@@ -101,8 +118,17 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         return reply({ paired: true })
       }
       case '/node/v1/enrol': {
-        owner(); object(value, ['room', 'authority', 'inviter', 'ends', 'existing'])
-        await supervisor.enrol(value as unknown as NodeRoom); return reply({ enrolled: true })
+        owner(); object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil'])
+        const { veil, ...room } = value
+        await supervisor.enrol(room as unknown as NodeRoom, veil); return reply({ enrolled: true })
+      }
+      case '/node/v1/veil/challenge':
+      case '/node/v1/veil/admit': {
+        const issuing = path === '/node/v1/veil/challenge'
+        object(value, issuing ? ['room', 'resume'] : ['room', 'request'])
+        if (typeof value.room !== 'string' || !/^[0-9a-f]{64}$/.test(value.room)) throw new NodeRefusal(400, 'invalid-request')
+        if (issuing && value.resume !== undefined && typeof value.resume !== 'boolean') throw new NodeRefusal(400, 'invalid-request')
+        return reply(issuing ? await supervisor.issueVeilChallenge(value.room, actor, value.resume === true) : await supervisor.admitVeil(value.room, actor, value.request))
       }
       case '/groups/v1/events': {
         if (!value || typeof value !== 'object' || (value as Event).pubkey !== actor) throw new NodeRefusal(403, 'room-authority-required')

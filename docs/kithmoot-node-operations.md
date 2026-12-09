@@ -90,6 +90,24 @@ codes. Unknown request fields and routes fail closed.
 * `POST /node/v1/enrol` takes `room`, `authority`, `inviter` and optional
   `ends`. Only the owner can enrol. In node v1 the inviter is the authority.
   Existing enrolment is immutable. Room keys are never accepted.
+* `POST /node/v1/veil/challenge` takes `room` and issues a short-lived Veil
+  challenge for the NIP-98 signing device in a Veil-enabled room. With
+  `resume: true`, a device already admitted receives its `sessionPubkey` and
+  `expiresAt`. A withdrawn device receives 409. An active room without Veil
+  returns 404 `veil-not-enabled`.
+* `POST /node/v1/veil/admit` takes `room` and the signed Veil `request`. It
+  returns the admitted device's `sessionPubkey` and `expiresAt` after committing
+  the membership proof. The same device still needs the keeper's room grant.
+* `POST /node/v1/polls/manage` uses the room authority's NIP-98 signature.
+  Its actions open a signed motion with a roster, list retained polls,
+  prepare a tally after closing, and publish that exact tally signed by the
+  same authority.
+* `POST /node/v1/polls/view` takes a poll ID and an optional private ticket.
+  A valid ticket adds the signed motion, roster and any published proof to
+  the audience view.
+* `POST /node/v1/polls/ballot` takes a poll ID, ticket and Veil contribution.
+  The view and ballot routes reject requests carrying an account
+  authorisation header or cookies.
 * `POST /groups/v1/events` takes a keeper-signed kind 27541 event. Its
   NIP-98 signer must also be that keeper. The node verifies the enrolled
   authority, server, expiry, reset floor, grant identity and protected keys.
@@ -113,6 +131,110 @@ codes. Unknown request fields and routes fail closed.
   Its response contains a phase, not a premature success claim.
 * `POST /node/v1/operation` lets the owner read one operation's counts and
   phase. It returns no room ID or ciphertext.
+
+### Veil membership for a room
+
+To opt in at enrolment, give the room a signed end time and pass
+`veil: { startsAt, members }` to `enrolNodeRoom()`. `startsAt` is in Unix
+seconds and `members` contains 2 to 64 distinct enrolment public keys. Share
+the pinned roster and period with the enrolment clients privately. The Veil
+audience is `wok-room:<room id>` and the period ends at the signed room end.
+
+Each room device, including the keeper's, uses its own room-scoped signer
+with `requestNodeVeilChallenge()`. Its enrolment client builds the Veil
+request for that device and sends it with `submitNodeVeilAdmission()`. The
+device can then continue through the keeper's existing grant exchange.
+`resumeNodeVeilAdmission()` returns the committed admission for that device
+or a fresh challenge. This lets it recover a lost response while the period
+is open. The keeper grant uses the same device key and expires by the room end.
+
+The Node ledger stores the approved roster, short-lived challenge records,
+and one scoped key image per admitted device. A signed keeper revocation
+also withdraws that device's Veil admission. Room erasure removes the Veil
+records. Enrolling a Veil room upgrades the ledger so older Node binaries
+refuse to open it.
+
+The browser app manages room groups under **Settings → Calls → Your KithMoot
+node**. Each member can create an enrolment key there, save the private key
+file and give the public key to the organiser. A group can include public
+keys and other groups. KithMoot shows the distinct keys and the groups that
+include them. The group names and hierarchy are saved in that organiser's
+browser for the paired account and node.
+
+Choose **Back up groups** to download a passphrase-encrypted file. Keep its
+passphrase separately and save enrolment private-key files separately. The
+backup carries the group names and hierarchy and their public enrolment keys.
+Re-pair the same account and node in the new browser and choose **Restore
+groups**. Unlocking previews the group count. Confirm before replacing any
+groups already saved in that browser. Editing or restoring groups affects
+future rooms and polls. Use the room's member controls to withdraw live access.
+
+When hosting a new room on the node, choose a group under **Veil membership**
+and set a room lifetime. KithMoot sends the enrolled keys with the signed
+owner request. The keeper uses their private enrolment key file to prove
+membership before the node can grant the room device access. From Room info,
+the keeper can open **Show private Veil roster** and share that configuration
+privately alongside the room link. A browser guest pastes the roster and
+chooses their enrolment key file before asking the keeper to join. The key
+file is read in the browser. The node receives the resulting proof and the
+room device's signature.
+
+The roster is fixed when the room is made. Editing a group changes the keys
+used for future rooms. Operators can observe device keys, connection IPs and
+timing. Use dedicated enrolment keys and share each roster deliberately.
+
+### Veil polls
+
+In a hosted room, the keeper can open **Veil polls** from the room menu.
+Choose a saved group of 2 to 16 enrolment keys, a yes/no question, the
+voting time and minimum turnout. The host's room authority signs the motion.
+Editing the saved group affects future polls. For a moderated meeting, use
+a group containing the speakers' dedicated voting keys.
+
+Share the audience link with viewers. It shows the question, closing time
+and the node's reported result. Share the private voting link only with
+enrolled voters. It carries a poll-specific ticket that gives access to the
+signed motion, roster and final proof. Voters use their private enrolment
+key file in their browser and can verify the tally there. The ballot is
+submitted directly to the node without a chat account or device signature.
+The node can observe IP addresses and timing, and people who hold the
+private link can see the roster and the anonymous ballots in the tally. Use
+dedicated enrolment keys for voting. Use different keys in groups whose
+membership you want to keep separate. Shared keys reveal overlap to anyone who
+holds both rosters. Per-poll key images scope duplicate detection to one motion.
+
+The node records one choice per eligible key and checks the closing time
+in the same transaction. It can collect votes while the keeper's browser is
+away. After the deadline the keeper refreshes the poll and publishes the
+result once minimum turnout has been met. The result covers the ballots the
+node accepted. The first choice counts, and retrying that choice while the
+poll is open returns its acknowledgement. The node erases poll records
+with the room or one day after the deadline, whichever comes first.
+
+After counting, the keeper can use **Share result** once the browser has
+verified the tally. The results-only link carries the question, totals and
+closing time in its fragment. A moderator can open it in a fresh browser
+and export from that copy after the node removes the poll. Anyone with the
+link can read and forward that copy. Enrolled voters can check the original
+proof through the private voting link while the node retains the poll.
+
+The share page provides a PNG, a caption and image alt text. Where available,
+the device share sheet accepts the PNG. **Open X draft** prepares the text
+for posting, and you can attach the downloaded image. **Post to Nostr**
+publishes an editable public text post after you choose a browser signer and
+confirm a secure relay. To attach the image on Nostr, use the PNG in a
+client that supports image uploads.
+
+For an isolated poll rehearsal, run the loopback test with eight synthetic
+voters and two waves of 2,000 audience reads. It verifies the result after
+restarting the HTTP listener and reopening its SQLite ledger. The fixture uses
+distinct audience addresses and reports acknowledgement and read timings. The
+regular Node request limits still apply to viewers sharing an address. Measure
+meeting audio, video and chat separately on the intended deployment.
+
+```sh
+KITHMOOT_REHEARSE_VEIL_AUDIENCE=1 npx vitest run src/node/kithmoot-node/polls.test.ts
+```
 
 ## What the node writes to its log
 

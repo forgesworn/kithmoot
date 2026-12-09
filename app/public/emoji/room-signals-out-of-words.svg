@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Words are hard right now</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#efdffa"/><stop offset=".46" stop-color="#c4afe9"/><stop offset="1" stop-color="#9783c0"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#756590"/><stop offset="1" stop-color="#463b66"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#756590" stroke-width="3.1" d="M93 25c45 0 78 23 78 62 0 37-33 61-78 61-8 0-18-1-27-4l-44 25 13-42c-11-10-18-24-18-40 0-39 32-62 76-62Z"/>
+    <path fill="none" stroke="#fff2f7" stroke-width="2.45" opacity=".85" d="M24 82c2-23 22-42 47-47m8-2 12-1"/>
+    <path fill="none" stroke="#8b77b6" stroke-width="2.25" d="M37 134l-7 24 34-19"/>
+    <path fill="#ece2ed" stroke="#806b9f" stroke-width="2" d="M49 69h90c4 0 8 4 8 8v30c0 4-4 8-8 8H49c-4 0-8-4-8-8V77c0-4 4-8 8-8Z"/>
+    <path fill="none" stroke="#7b688f" stroke-width="6.5" d="M57 93h21m40 0h13"/>
+    <path fill="none" stroke="#b29ab7" stroke-width="6.5" stroke-dasharray="1 11" d="M89 93h17"/>
+    <path fill="none" stroke="#fff9f1" stroke-width="1.9" d="M47 80c0-3 3-6 6-6h80"/>
+  </g>
+</svg>

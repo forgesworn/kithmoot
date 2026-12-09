@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initialise, validateConfiguration, readConfiguration, runNode, localControl, relayExecutable, forwardRelayReports } from './runtime.js'
+import { NODE_VERSION } from './version.js'
 
 const paths: string[] = []
 afterEach(() => { for (const path of paths.splice(0)) rmSync(path, { force: true, recursive: true }) })
@@ -126,7 +127,7 @@ it('runs a private local control socket and cleans up its children, socket and w
   try {
     expect(statSync(join(directory, 'node.sock')).mode & 0o777).toBe(0o600)
     expect(await localControl(directory, 'status')).toMatchObject({ ok: true, result: { ready: false, rooms: 0, paired: false } })
-    expect(await localControl(directory, 'info')).toMatchObject({ ok: true, result: { v: 1, version: '0.1.0-rc.1', origin: 'https://node.example', serviceKey: expect.stringMatching(/^[a-f0-9]{64}$/) } })
+    expect(await localControl(directory, 'info')).toMatchObject({ ok: true, result: { v: 1, version: NODE_VERSION, origin: 'https://node.example', serviceKey: expect.stringMatching(/^[a-f0-9]{64}$/) } })
     expect(await localControl(directory, 'pair')).toMatchObject({ ok: true, result: { code: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) } })
     await expect(runNode(directory)).rejects.toThrow('already in use')
   } finally { await node.close() }

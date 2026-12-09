@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Good kind of excited</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#ffddd0"/><stop offset=".46" stop-color="#edaa9f"/><stop offset="1" stop-color="#c76d7d"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#95576a"/><stop offset="1" stop-color="#653d56"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#95576a" stroke-width="3.15" d="M97 160c-3-2-9-7-16-13-19-16-45-37-46-62-1-19 12-33 29-34 14-1 25 6 33 18 7-12 19-19 33-18 17 1 30 15 29 34-1 25-27 46-47 62-7 6-12 10-15 13Z"/>
+    <path fill="none" stroke="#ffe8d7" stroke-width="3" opacity=".84" d="M43 81c1-14 10-22 22-23 6 0 13 2 18 6m26 6c5-7 12-11 20-12 7 0 13 3 17 7"/>
+    <path fill="none" stroke="#efc1a6" stroke-width="2.6" opacity=".78" d="M52 111c9 12 26 29 38 37"/>
+    <path fill="#f0c17b" stroke="#a87356" stroke-width="2.3" d="m27 23 4 11 11 4-11 4-4 11-4-11-11-4 11-4Zm138 98 4 11 11 4-11 4-4 11-4-11-11-4 11-4Zm-16-96 3 6 7 3-7 3-3 7-3-7-7-3 7-3Z"/>
+    <path fill="none" stroke="#a66e81" stroke-width="4.3" d="M20 67c-4 8-4 17 0 25m156-21c4 8 4 17 0 25"/>
+  </g>
+</svg>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { signNodeRoom, readNodeRoom, signNodeClosure, readNodeClosure } from '@forgesworn/fold-kit/node-room'
+import { createAdmissionChallenge, createAnonymousAdmissionGate } from 'nostr-veil/profiles'
 import { buildGrant, buildReset, parseGroupEvent } from './group-grants.js'
 import { localIdentity, type UnsignedEvent } from './identity.js'
 import { verifyEventUncached } from './verify.js'
@@ -17,7 +18,8 @@ import { createDeviceCredential } from './credential.js'
 import { encodeRosterEvent } from './roster.js'
 import { SimRelay } from '../test/sim-relay.js'
 import { enrolNodeRoom, nodeTurnCredentials, queryNodeAccess, postNodeGrant, parseKithmootNodePairingLink, claimKithmootNode, nodeRoomTransport,
-  nodeQuietRoomTransport, nodeCallFactory, nodeKeeperInbox, queryKithmootNodeStatus, assertNodeRoomTransport, assertNodeCallFactory, type NodeDeviceAccess } from './kithmoot-node.js'
+  nodeQuietRoomTransport, nodeCallFactory, nodeKeeperInbox, queryKithmootNodeStatus, assertNodeRoomTransport, assertNodeCallFactory,
+  requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission, type NodeDeviceAccess } from './kithmoot-node.js'
 
 const NOW = 1_900_000_000
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -33,6 +35,55 @@ function fixture(turnPorts?: { udpTcp: number; tls: number }) {
   return { authority, device, room, node, grant, identity, access, login }
 }
 const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
+
+it('sends only the protocol fields when enrolling or submitting a Veil proof', async () => {
+  const f = fixture(), endsAt = NOW + 3600
+  const node = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, origin: f.node.origin,
+    serviceKey: f.node.serviceKey, now: NOW, endsAt }), NOW)!
+  const member = generateSecretKey(), members = [getPublicKey(member), getPublicKey(generateSecretKey())]
+  const veil = { startsAt: NOW, members }
+  const audience = `wok-room:${node.room}`
+  const challenge = createAdmissionChallenge({ applicantPubkey: f.identity.pubkey, audience, issuedAt: NOW, expiresAt: NOW + 120, nonce: '15'.repeat(32) })
+  const gate = createAnonymousAdmissionGate({ ...veil, audience, endsAt })
+  const admission = gate.createRequest(challenge, Buffer.from(f.device).toString('hex'), Buffer.from(member).toString('hex'), NOW)
+  const sent: unknown[] = []
+  const fetcher: typeof fetch = async (url, init) => {
+    sent.push(JSON.parse(String(init?.body)))
+    if (String(url).endsWith('/enrol')) return response({ enrolled: true })
+    if (String(url).endsWith('/challenge')) return response(challenge)
+    return response({ sessionPubkey: f.identity.pubkey, expiresAt: endsAt })
+  }
+  const owner = localIdentity(generateSecretKey()), pair = { v: 1 as const, origin: node.origin, serviceKey: node.serviceKey, owner: owner.pubkey }
+  const options = { now: () => NOW, fetcher }, localState = 'sensitive fixture metadata'
+  const enrolment = { ...veil, localState }
+  const proof = { ...admission, localState, challenge: { ...admission.challenge, localState },
+    presentation: { ...admission.presentation, localState }, proof: { ...admission.proof, localState } }
+  await enrolNodeRoom(pair, node, owner, { ...options, veil: enrolment })
+  expect(await requestNodeVeilChallenge(node, f.identity, options)).toEqual(challenge)
+  await submitNodeVeilAdmission(node, f.identity, proof, options)
+
+  expect(sent).toEqual([
+    { room: node.room, authority: node.authority, inviter: node.authority, ends: endsAt, veil },
+    { room: node.room }, { room: node.room, request: admission },
+  ])
+})
+
+it('resumes Veil admission only for the pinned room and requesting device', async () => {
+  const f = fixture(), endsAt = NOW + 3600
+  const node = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, origin: f.node.origin,
+    serviceKey: f.node.serviceKey, now: NOW, endsAt }), NOW)!
+  const admission = { sessionPubkey: f.identity.pubkey, expiresAt: endsAt }
+  const fetcher = vi.fn<typeof fetch>(async () => response(admission))
+  const options = { now: () => NOW, fetcher }
+  expect(await resumeNodeVeilAdmission(node, f.identity, options)).toEqual({ admission })
+  expect(fetcher).toHaveBeenCalledWith('https://node.example/node/v1/veil/challenge',
+    expect.objectContaining({ body: JSON.stringify({ room: node.room, resume: true }) }))
+  fetcher.mockResolvedValueOnce(response({ ...admission, sessionPubkey: node.authority }))
+  await expect(resumeNodeVeilAdmission(node, f.identity, options)).rejects.toThrow()
+  fetcher.mockResolvedValueOnce(response({ ...admission, expiresAt: endsAt + 1 }))
+  await expect(resumeNodeVeilAdmission(node, f.identity, options)).rejects.toThrow()
+})
+
 describe('node TURN route gathering', () => {
   async function setup(onCallRefused?: (code: 486 | 508) => void, rebuildPeers?: (context?: PeerContext) => boolean) {
     const f = fixture({ udpTcp: 34790, tls: 53499 }); let issued = 0

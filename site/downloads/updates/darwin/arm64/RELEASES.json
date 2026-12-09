@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.238",
+  "currentRelease": "0.1.241",
   "releases": [
     {
-      "version": "0.1.238",
+      "version": "0.1.241",
       "updateTo": {
-        "version": "0.1.238",
-        "name": "0.1.238",
-        "pub_date": "2026-12-08T20:29:16Z",
-        "notes": "Drop a chat on a group header to move it, even when the group is collapsed. Drop one chat on another to name a new group for both. Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
-        "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239",
-        "size": 200554791
+        "version": "0.1.241",
+        "name": "0.1.241",
+        "pub_date": "2026-12-09T17:25:19Z",
+        "notes": "Find Donkey Side-eye and Belly Laugh in GIFs alongside the three original donkey animations. Follow White Rabbit Scout down the Bitcoin rabbit hole with eight original themed emoji. Use 39 Room Signals in messages and reactions to express availability, access needs and how you are feeling.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.241/KithMoot-0.1.241-mac-arm64.zip",
+        "sha256": "81a77b3de28ea144167f1231e04f4a34df077b57f4bcbc455b5c4e016ba60828",
+        "size": 212326192
       }
     }
   ]
