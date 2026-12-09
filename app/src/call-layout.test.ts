@@ -788,6 +788,28 @@ describe('splitAxis', () => {
 })
 
 describe('gallery rows', () => {
+  test('a narrow gallery fits two tall cameras beside a landscape camera and share', () => {
+    const people = ['ada', 'bea', 'cy']
+    const cameraAspects = new Map([['ada', 16 / 9], ['bea', 9 / 16], ['cy', 9 / 16]])
+    const input = { width: 468, height: 406, view: 'gallery' as const, people, self: 'ada',
+      cameraAspects, galleryShape: 'square' as const }
+    const layout = layoutCall({ ...input, shares: [{ id: 'slides' }] })
+    const [ada, bea, cy] = [...layout.people.values()]
+    const slides = layout.shares.get('slides')!
+    expect(ada.width + bea.width + TILE_GAP).toBeGreaterThan(input.width - 3 * TILE_GAP)
+    expect(bea.x - ada.x - ada.width).toBe(TILE_GAP)
+    expect(slides.x - cy.x - cy.width).toBe(TILE_GAP)
+    expect(cy.y - ada.y - ada.height).toBe(TILE_GAP)
+    for (const [card, aspect] of [[ada, 16 / 9], [bea, 9 / 16], [cy, 9 / 16], [slides, 16 / 9]] as const) {
+      expect(card.width / card.height).toBeCloseTo(aspect, 2)
+    }
+    expect(layoutCall({ ...input, shares: [{ id: 'slides', aspect: 9 / 16 }] })).toEqual(layout)
+    const wider = layoutCall({ ...input, width: 520, cameraAspects: new Map(cameraAspects).set('ada', 4 / 3),
+      shares: [{ id: 'slides' }] })
+    expect(wider.people.get('bea')!.y).toBe(wider.people.get('ada')!.y)
+    expect(wider.shares.get('slides')!.y).toBe(wider.people.get('cy')!.y)
+  })
+
   test('three mixed cameras fit their own shapes in a tall or a wide gallery', () => {
     const people = ['ada', 'bob', 'cleo']
     const aspects = [16 / 9, 9 / 16, 9 / 16]

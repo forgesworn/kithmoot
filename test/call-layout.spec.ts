@@ -919,6 +919,69 @@ test('three cameras belonging to one person have separate visible slots', async 
   } finally { await context.close() }
 })
 
+test('a narrow gallery uses the available width for portrait cameras and a share', async ({ browser, baseURL }, info) => {
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    await context.addInitScript(() => {
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 960
+        canvas.height = 540
+        const paint = canvas.getContext('2d')!
+        const draw = () => {
+          paint.fillStyle = '#063e58'
+          paint.fillRect(0, 0, canvas.width, canvas.height)
+          paint.fillStyle = '#62dbbe'
+          paint.fillRect(canvas.width - 24, 0, 24, canvas.height)
+        }
+        const stream = canvas.captureStream(12)
+        const track = stream.getVideoTracks()[0]!
+        const getSettings = track.getSettings.bind(track)
+        track.getSettings = () => ({ ...getSettings(), displaySurface: 'browser' })
+        draw()
+        setInterval(draw, 80)
+        return stream
+      }
+    })
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 950, height: 685 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await page.locator('#toggleScreen').click()
+    await expect(page.locator('#room video.screenPreview')).toBeVisible()
+    await chooseCallLayout(page, 'Gallery')
+    await addStandIns(page, [['Bea', true, 'portrait'], ['Cy', true, 'portrait']])
+
+    const room = page.locator('#room')
+    await expect(room).toHaveAttribute('data-layout', 'gallery')
+    await expect.poll(async () => {
+      const stack = await tiles(page)
+      const stage = (await room.boundingBox())!
+      const share = await room.locator('video.screenPreview').boundingBox()
+      const expand = await room.locator('.shareExpand[data-on-stage]').boundingBox()
+      const beside = stack.find(({ name }) => name === 'Cy')?.box
+      if (!share || !expand || !beside) return
+      const slotLeft = beside.x + beside.width + TILE_GAP
+      const slotRight = slotLeft + Math.floor(beside.height * 16 / 9)
+      return {
+        people: stack.length,
+        portraits: stack.filter(({ box, portraitAspect }) => portraitAspect !== null &&
+          Math.abs(box.width / box.height - portraitAspect) < 0.02).map(({ name }) => name).sort(),
+        shareFollowsSource: Math.abs(share.width / share.height - 16 / 9) < 0.02,
+        shareBesidePortrait: Math.abs(share.x + share.width / 2 - (slotLeft + slotRight) / 2) < 2 &&
+          Math.abs(share.y + share.height - (beside.y + beside.height)) < 2,
+        roomForExpand: expand.x >= slotLeft && expand.x + expand.width <= slotRight + 1 &&
+          expand.y + expand.height <= share.y,
+        rowUsesWidth: slotRight - beside.x > stage.width * 0.85,
+      }
+    }).toEqual({ people: 3, portraits: ['Bea', 'Cy'], shareFollowsSource: true,
+      shareBesidePortrait: true, roomForExpand: true, rowUsesWidth: true })
+    await page.screenshot({ path: info.outputPath('narrow-gallery-with-share.png') })
+  } finally {
+    await context.close()
+  }
+})
+
 test('a new screen share fits its full Expand button on the first layout', async ({ browser, baseURL }) => {
   const viewerContext = await newDeviceContext(browser, baseURL!)
   const sharerContext = await newDeviceContext(browser, baseURL!)

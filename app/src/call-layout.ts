@@ -246,27 +246,36 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
-/** Fit the cameras' own shapes and any camera-off cards in order.
- *  Choose the tallest common height across up to three rows. */
-function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[], shape: 'upright' | 'square'): Rect[] | undefined {
+/** Fit the cameras' own shapes, camera-off cards and the presentation in order.
+ *  Choose the tallest common height across up to three rows. With a share,
+ *  prefer balanced rows if they can be just as tall. */
+function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[], shape: SlotShape, hasPresentation: boolean): Rect[] | undefined {
   if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
   const cameras = aspects.filter(aspect => typeof aspect === 'number')
   if (cameras.length < 2 || !cameras.some(aspect => aspect < 1)) return undefined
   // Keep the regular upright grid unless all cameras are upright and a feed
   // is too tall for the standard card. Landscape cards keep their row.
-  if (shape === 'upright' && (cameras.some(aspect => aspect >= 1) || !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT))) return undefined
+  if (!hasPresentation && shape === 'upright' && (cameras.some(aspect => aspect >= 1) || !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT))) return undefined
   const ratios = aspects.map(aspect => aspect ?? slotAspect(shape))
+  // The template for a presentation stays wide before and after its first
+  // frame. The share renderer fits the source inside it, including tall shares.
+  if (hasPresentation) ratios.push(TILE_ASPECT)
   const rowHeight = (row: readonly number[]) =>
     (area.width - (row.length - 1) * TILE_GAP) / row.reduce((sum, aspect) => sum + aspect, 0)
 
   let bestHeight = 0
+  let bestShortestRowWidth = 0
   let bestRows: (readonly number[])[] = []
   const consider = (rows: (readonly number[])[]) => {
     const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
     const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
-    if (height <= bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', 4))) return
+    if (height < bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', 4))) return
+    const shortestRowWidth = hasPresentation ? Math.min(...rows.map(row =>
+      row.reduce((sum, aspect) => sum + Math.floor(height * aspect), (row.length - 1) * TILE_GAP))) : 0
+    if (height === bestHeight && shortestRowWidth <= bestShortestRowWidth) return
     bestRows = rows
     bestHeight = height
+    bestShortestRowWidth = shortestRowWidth
   }
   consider([ratios])
   for (let split = ratios.length - 1; split > 0; split--) {
@@ -483,12 +492,15 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const peopleOnPage = input.gallery?.people ?? input.people
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
     const shape = input.galleryShape ?? 'wide'
-    if (shape !== 'wide' && !input.compact && input.shares.length === 0 &&
-      peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= MAX_FITTED_GALLERY_CARDS) {
+    const hasPresentation = input.shares.length === 1 && sharesOnPage.length === 1
+    const tileCount = peopleOnPage.length + sharesOnPage.length
+    if (!input.compact && (hasPresentation || (shape !== 'wide' && input.shares.length === 0)) &&
+      peopleOnPage.length === input.people.length && tileCount >= 3 && tileCount <= MAX_FITTED_GALLERY_CARDS) {
       const fitted = fittedGalleryRows(area,
-        peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)), shape)
+        peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)), shape, hasPresentation)
       if (fitted) {
         for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
+        if (hasPresentation) shares.set(sharesOnPage[0]!, fitted[peopleOnPage.length]!)
         return result
       }
     }
