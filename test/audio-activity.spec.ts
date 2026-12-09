@@ -131,6 +131,41 @@ test('measured audio stays visible without cameras, with playback muted and with
   } finally { await a.close(); await b.close() }
 })
 
+test('scrolled-away mic cards keep their speaking state without drawing a waveform', async ({ browser, baseURL }) => {
+  const [listener, caller] = await Promise.all([newDeviceContext(browser, baseURL!), newDeviceContext(browser, baseURL!)])
+  try {
+    await Promise.all([listener.addInitScript(SYNTHETIC_MIC), caller.addInitScript(SYNTHETIC_MIC)])
+    const [ada, bob] = await Promise.all([listener.newPage(), caller.newPage()])
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+
+    const strip = ada.locator('#callAudioActivity')
+    const own = strip.locator('[data-audio-signal="mic"]')
+    const remote = strip.locator('.audioSignal', { hasText: 'Bob' })
+    const ownTrace = own.locator('.audioEnvelope')
+    const remoteTrace = remote.locator('.audioEnvelope')
+    await expect(ownTrace).toHaveAttribute('d', /^M.*L/)
+    await expect(remoteTrace).toHaveAttribute('d', /^M.*L/)
+
+    // Constrain the real scroll strip to one card without adding more clients.
+    await strip.evaluate(el => {
+      el.style.maxWidth = '9rem'
+      el.style.gridAutoFlow = 'column'
+      el.style.gridAutoColumns = '9rem'
+      el.style.gridTemplateColumns = 'none'
+    })
+    await expect(remote.locator('.audioSignalState')).toHaveText('Speaking')
+    await expect(remoteTrace).toHaveAttribute('d', 'M0 12H128', { timeout: 5_000 })
+    await expect(ownTrace).toHaveAttribute('d', /^M.*L/)
+
+    await strip.evaluate(el => { el.scrollLeft = el.scrollWidth })
+    await expect(remoteTrace).toHaveAttribute('d', /^M.*L/)
+    await expect(ownTrace).toHaveAttribute('d', 'M0 12H128')
+    await expect(own.locator('.audioSignalState')).toHaveText('Speaking')
+  } finally { await Promise.all([listener.close(), caller.close()]) }
+})
+
 test('five callers keep independent microphone traces as speakers change and leave', async ({ playwright, browserName, baseURL }, info) => {
   test.setTimeout(180_000)
   const names = ['Ada', 'Bob', 'Kit', 'Rowan', 'Sam', 'Chat only']
@@ -172,7 +207,9 @@ test('five callers keep independent microphone traces as speakers change and lea
 
     for (const name of ['You', 'Bob', 'Kit']) {
       await expect(state(name)).toHaveText('Speaking')
-      await expect(card(name).locator('.audioEnvelope')).toHaveAttribute('d', /^M.*L/)
+      const trace = card(name).locator('.audioTrace')
+      await trace.scrollIntoViewIfNeeded()
+      await expect(trace.locator('.audioEnvelope')).toHaveAttribute('d', /^M.*L/)
     }
     await expect(state('Rowan')).toHaveText('Off')
     await expect(state('Sam')).toHaveText('Off')

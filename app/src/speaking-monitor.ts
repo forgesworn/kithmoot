@@ -34,8 +34,6 @@ export interface SpeakingMonitorOptions {
   onChange?: (speaking: ReadonlySet<string>) => void
   /** Raw RMS, before playback volume. Null means no usable samples. */
   onLevels?: (levels: ReadonlyMap<string, number | null>) => void
-  /** Bounded min/max PCM peaks for the current analyser block, never a history. */
-  onWaveforms?: (waveforms: ReadonlyMap<string, readonly number[]>) => void
 }
 
 interface Tap {
@@ -43,6 +41,7 @@ interface Tap {
   analyser: AnalyserNode
   gain: GainNode
   bytes: Uint8Array<ArrayBuffer>
+  sampled: boolean
   track: MediaStreamTrack
   speaker: string
 }
@@ -54,7 +53,6 @@ export class SpeakingMonitor {
   readonly #intervalMs: number
   readonly #onChange: ((speaking: ReadonlySet<string>) => void) | undefined
   readonly #onLevels: SpeakingMonitorOptions['onLevels']
-  readonly #onWaveforms: SpeakingMonitorOptions['onWaveforms']
 
   #context: AudioContext | null = null
   #timer: ReturnType<typeof setInterval> | undefined
@@ -66,7 +64,6 @@ export class SpeakingMonitor {
     this.#intervalMs = options.intervalMs ?? 50
     this.#onChange = options.onChange
     this.#onLevels = options.onLevels
-    this.#onWaveforms = options.onWaveforms
   }
 
   /**
@@ -102,6 +99,7 @@ export class SpeakingMonitor {
       analyser,
       gain,
       bytes: new Uint8Array(analyser.fftSize),
+      sampled: false,
       track,
       speaker,
     })
@@ -153,6 +151,13 @@ export class SpeakingMonitor {
     return new Set(this.#set.active())
   }
 
+  /** Derive peaks on demand from the latest usable analyser block. */
+  waveform(key: string): readonly number[] | undefined {
+    const tap = this.#taps.get(key)
+    if (!tap?.sampled || this.#context?.state !== 'running' || tap.track.enabled === false || tap.track.readyState === 'ended') return undefined
+    return pcmPeaks(tap.bytes)
+  }
+
   /**
    * Call from a user gesture, alongside `RemoteVolume.resume`: this
    * context can be the one blocked by the autoplay policy along with the
@@ -170,8 +175,8 @@ export class SpeakingMonitor {
    */
   poll(now: number = performance.now()): void {
     const levels = new Map<string, number | null>()
-    const waveforms = new Map<string, readonly number[]>()
     for (const [key, tap] of this.#taps) {
+      tap.sampled = false
       let level: number | null = null
       if (this.#context?.state === 'running' && tap.track.readyState !== 'ended') {
         if (tap.track.enabled === false) level = 0
@@ -182,7 +187,7 @@ export class SpeakingMonitor {
           // Use the decoded sound and keep Waiting for a muted, silent source.
           if (!tap.track.muted || measured > 0) {
             level = measured
-            if (this.#onWaveforms) waveforms.set(key, pcmPeaks(tap.bytes))
+            tap.sampled = true
           }
         }
       }
@@ -191,7 +196,6 @@ export class SpeakingMonitor {
     const speakers = new Map<string, number>()
     for (const [key, tap] of this.#taps) speakers.set(tap.speaker, Math.max(speakers.get(tap.speaker) ?? 0, levels.get(key) ?? 0))
     for (const [speaker, level] of speakers) this.#set.update(speaker, level, now)
-    this.#onWaveforms?.(waveforms)
     this.#onLevels?.(levels)
     if (!this.#onChange) return
 

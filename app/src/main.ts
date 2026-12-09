@@ -16065,11 +16065,14 @@ function showVerification(view: ParticipantView, name: string, status: string): 
 }
 
 const LOCAL_SPEAKING_KEY = 'self'
-const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('[data-audio-activity]'), opener => microphoneSettings.open(opener))
+const audioActivity = new AudioActivity(
+  document.querySelectorAll<HTMLElement>('[data-audio-activity]'),
+  source => speakingMonitor.waveform(source),
+  opener => microphoneSettings.open(opener),
+)
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
-let audioWaveforms: ReadonlyMap<string, readonly number[]> = new Map()
 let audioActivityScope = ''
-let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveform'> & {
+let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveformSource'> & {
   source?: string
   status?: Exclude<AudioSignal, number | null>
 })[] = []
@@ -16140,7 +16143,7 @@ function paintAudioActivity(force = false): void {
       signal: status ?? (local && !micTrack ? 'Off' : local && !micTrack?.enabled ? 'Muted'
         : reading ? audioLevels.get(source) ?? null : null),
       speaking: !!source && speakingMonitor.isSpeaking(local ? source : tileDevice(source)),
-      waveform: reading ? audioWaveforms.get(source) : undefined,
+      waveformSource: reading ? source : undefined,
     }
   }), force)
 }
@@ -16156,7 +16159,6 @@ function paintAudioActivity(force = false): void {
  */
 const speakingMonitor = new SpeakingMonitor({
   onChange: () => paintSpeaking(),
-  onWaveforms: waveforms => { audioWaveforms = waveforms },
   onLevels: levels => { audioLevels = levels; paintAudioActivity() },
 })
 
