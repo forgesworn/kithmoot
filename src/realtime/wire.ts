@@ -39,9 +39,13 @@ export interface DatagramHeader {
   timestampUs: number; durationUs: number; totalBytes: number; index: number; count: number
 }
 
+export function hasFrameMagic(bytes: Uint8Array): boolean {
+  return MAGIC.every((byte, index) => bytes[index] === byte)
+}
+
 /** Only bounded public metadata is inspected by a forwarder. */
 export function inspectDatagram(bytes: Uint8Array): DatagramHeader | null {
-  if (bytes.length <= HEADER_BYTES || bytes.length > DATAGRAM_BYTES || MAGIC.some((v, i) => bytes[i] !== v)) return null
+  if (bytes.length <= HEADER_BYTES || bytes.length > DATAGRAM_BYTES || !hasFrameMagic(bytes)) return null
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const sequence = v.getUint32(28), kind = bytes[32], flag = bytes[33]
   const index = v.getUint16(34), count = v.getUint16(36), timestampUs = v.getFloat64(38)

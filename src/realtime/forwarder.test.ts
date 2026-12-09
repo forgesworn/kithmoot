@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AUDIO_BATCH_WAIT_MS, MAX_AUDIO_BATCH_BYTES, unpackAudioBatch } from './audio-batch.js'
 import { RealtimeForwarder, type DatagramSender } from './forwarder.js'
 import { FrameOpener, FrameSealer, fragmentPacket, type Publication } from './wire.js'
 
@@ -7,12 +8,13 @@ const PUBLICATION: Publication = { id: '12'.repeat(16), sender: 'ab'.repeat(32) 
 function sender(accept = true) {
   return { send: vi.fn((_bytes: Uint8Array, _options?: { deadlineMs?: number }) => accept), close: vi.fn() } satisfies DatagramSender
 }
-function datagram(kind: 'audio' | 'video' = 'video') {
+function datagram(kind: 'audio' | 'video' = 'video', data = new Uint8Array([7, 11, 29, 41])) {
   const sealer = new FrameSealer(PUBLICATION, ROOM)
   const sealed = fragmentPacket(sealer.seal({ kind, type: 'key', timestampUs: 1234567,
-    durationUs: 20000, data: new Uint8Array([7, 11, 29, 41]) }).packet)[0]
+    durationUs: 20000, data }).packet)[0]
   sealer.close(); return sealed
 }
+afterEach(() => { vi.useRealTimers() })
 
 describe('opaque realtime fanout', () => {
   it('turns one publisher upload into seven subscribed deliveries without a media key', () => {
@@ -80,6 +82,70 @@ describe('opaque realtime fanout', () => {
     expect(healthy.send).toHaveBeenCalledWith(bytes, { deadlineMs: 330 })
     expect(forwarder.snapshot()).toMatchObject({ receivedDatagrams: 1, forwardedDatagrams: 1, dropped: 1 })
     forwarder.close()
+  })
+
+  it('batches owned copies of sealed audio for opt-in recipients while sending video and legacy audio immediately', () => {
+    vi.useFakeTimers()
+    const forwarder = new RealtimeForwarder(16, () => 250), legacy = sender(), negotiated = sender(), slow = sender(false)
+    forwarder.attach('publisher', sender(), [PUBLICATION.id], [])
+    forwarder.attach('legacy', legacy, [], [PUBLICATION.id])
+    forwarder.attach('negotiated', negotiated, [], [PUBLICATION.id], true)
+    forwarder.attach('slow', slow, [], [PUBLICATION.id], true)
+    const first = datagram('audio'), expected = first.slice(), second = datagram('audio'), video = datagram()
+    forwarder.receive('publisher', first)
+    forwarder.receive('publisher', second)
+    expect(legacy.send.mock.calls.map(([bytes]) => bytes)).toEqual([first, second])
+    first.fill(0)
+    forwarder.receive('publisher', video)
+    expect(negotiated.send).toHaveBeenCalledExactlyOnceWith(video, { deadlineMs: 450 })
+    vi.advanceTimersByTime(AUDIO_BATCH_WAIT_MS - 1)
+    expect(negotiated.send).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    const [batch, options] = negotiated.send.mock.calls[1]
+    expect(unpackAudioBatch(batch)).toEqual([expected, second])
+    expect(options).toEqual({ deadlineMs: 330 })
+    expect(forwarder.snapshot()).toMatchObject({ forwardedDatagrams: 6, forwardedPackets: 5, dropped: 3 })
+    forwarder.close()
+  })
+
+  it('flushes before exceeding the envelope size and sends lone or large audio in its original form', () => {
+    vi.useFakeTimers()
+    const forwarder = new RealtimeForwarder(), listener = sender()
+    forwarder.attach('publisher', sender(), [PUBLICATION.id], [])
+    forwarder.attach('listener', listener, [], [PUBLICATION.id], true)
+    const frames = Array.from({ length: 3 }, () => datagram('audio', new Uint8Array(350)))
+    const large = datagram('audio', new Uint8Array(1002))
+    for (const bytes of frames) forwarder.receive('publisher', bytes)
+    expect(listener.send).toHaveBeenCalledOnce()
+    const batch = listener.send.mock.calls[0][0]
+    expect(batch.length).toBeLessThanOrEqual(MAX_AUDIO_BATCH_BYTES)
+    expect(unpackAudioBatch(batch)).toEqual(frames.slice(0, 2))
+    forwarder.receive('publisher', large)
+    expect(listener.send.mock.calls[1][0]).toEqual(large)
+    vi.advanceTimersByTime(AUDIO_BATCH_WAIT_MS)
+    expect(listener.send.mock.calls[2][0]).toEqual(frames[2])
+    forwarder.close()
+  })
+
+  it('discards expired deliveries and clears a detached connection’s queue before rebinding', () => {
+    vi.useFakeTimers()
+    let now = 0
+    const forwarder = new RealtimeForwarder(16, () => now), detached = sender(), expired = sender(), replacement = sender()
+    forwarder.attach('publisher', sender(), [PUBLICATION.id], [])
+    forwarder.attach('rebind', detached, [], [PUBLICATION.id], true)
+    forwarder.attach('expire', expired, [], [PUBLICATION.id], true)
+    forwarder.receive('publisher', datagram('audio'))
+    forwarder.detach('rebind')
+    forwarder.attach('rebind', replacement, [], [PUBLICATION.id], true)
+    now = 80
+    vi.advanceTimersByTime(AUDIO_BATCH_WAIT_MS)
+    expect(replacement.send).not.toHaveBeenCalled()
+    expect(detached.send).not.toHaveBeenCalled()
+    expect(expired.send).not.toHaveBeenCalled()
+    expect(forwarder.snapshot()).toMatchObject({ dropped: 2, forwardedDatagrams: 0 })
+    forwarder.receive('publisher', datagram('audio'))
+    forwarder.close()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('isolates a recipient transport exception so healthy recipients still receive', () => {

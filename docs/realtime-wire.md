@@ -112,6 +112,30 @@ a bounded, expiring map to reject replay during the signalling replay window.
 Subscribing does not confer decryption or room membership. Clients reject
 unbound publications irrespective of what the operator forwards.
 
+### Optional audio batching
+
+A receiver can include `audioBatch:1` in `live-bind`. The operator can echo
+that integer in `live-bound` to enable batching on that receiver's link.
+Absent or unsupported values use individual `KRF1` datagrams. The publisher
+always uploads individual `KRF1` datagrams.
+
+A batched channel message starts with ASCII `KRB1` and is followed by two or
+more length-prefixed `KRF1` datagrams. Each length is an unsigned 16-bit
+big-endian byte count. The complete message is at most 1,150 bytes. Each inner
+datagram is single-fragment audio. Receivers validate the entire envelope
+before handing its datagrams to the existing publication authentication and
+replay checks.
+
+The forwarder holds at most one such message per receiver. It targets a 4 ms
+flush window, or flushes earlier if the next datagram would exceed the size
+limit. It discards entries beyond the existing 80 ms local audio deadline
+and uses the earliest remaining deadline for the channel send. Single queued
+datagrams, larger audio datagrams, fragmented audio and video use `KRF1`.
+An undelivered batch can lose several datagrams at once. Publication
+encryption and the channel's 250 ms transport lifetime are unchanged.
+
+### Service discovery
+
 Signed `call-forwarder` presence is advisory and limited to explicitly pinned
 operators, capability keys matching the event author, a short age window and
 expiring hints. Older announcements cannot overwrite newer open/closed state.

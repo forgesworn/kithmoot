@@ -27,6 +27,7 @@ const audioSubscriptions = process.env.REALTIME_AUDIO_SUBSCRIPTIONS ?? 'all';
 assert(audioSubscriptions === 'all' || (oneListener && audioSubscriptions === 'listener'),
   'Listener-only subscriptions require the single-listener profile');
 const listenerSubscriptions = audioSubscriptions === 'listener';
+const receiveAudioBatches = !meshBaseline && process.env.REALTIME_AUDIO_BATCHING !== '0';
 const lightPeersPerPage = 4;
 const audioOnly = media !== 'audio-video';
 const diagnoseForwardedAudio = audioOnly && !meshBaseline;
@@ -44,7 +45,7 @@ const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, receiveAudioBatches, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -114,7 +115,7 @@ async function operatorSnapshot(child) {
   });
 }
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.realtimeFixture[method](arg), { method, arg });
-const receivedCount = row => row.adapter?.receivedFrames ?? row.transport.received;
+const receivedCount = row => row.adapter?.receivedFrames ?? row.wireAudioFrames?.reduce((sum, frames) => sum + frames, 0) ?? row.transport.received;
 const publishedCount = row => row.adapter?.sentFrames ?? row.transport.sent;
 const audioCounts = row => row.adapter?.decoders.map(decoder => decoder.audioFrames) ?? [];
 const wireCounts = row => row.wireAudioFrames ?? [];
@@ -233,7 +234,7 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0,
+          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches,
           ice: await profile('browser-' + i) }));
       }
       if (group.protectedShare) {

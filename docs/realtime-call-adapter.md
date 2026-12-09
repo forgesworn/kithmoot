@@ -247,10 +247,13 @@ The forwarded audio fixture opens its links in groups of four before
 starting simultaneous publication across all the links.
 Its test operator uses the same forwarder and native backend as the regular
 CLI. A private parent process pipe records aggregate ingress, forwarded and
-dropped datagrams, CPU time and event loop samples. After a failure, the
-fixture records live playback first, then pauses the synthetic publishers
-and requests a final operator snapshot. Counters taken after pausing can
-include traffic still being delivered from the live test.
+dropped datagrams, accepted channel sends, CPU time and event loop samples.
+With [negotiated audio batching](realtime-wire.md#optional-audio-batching),
+one channel send can carry several separately authenticated datagrams.
+Set `REALTIME_AUDIO_BATCHING=0` for the individual-datagram control.
+After a failure, the fixture records live playback first, then pauses the
+synthetic publishers and requests a final operator snapshot. Counters taken
+after pausing can include traffic still being delivered from the live test.
 
 On 9 December 2026, the experimental audio-only profile passed on one M4
 Mac mini with headless Chromium and direct loopback ICE at eight and twelve
@@ -279,10 +282,10 @@ the live playback gate. Transport totals and the timing needed for playback
 both need to pass. Repeat on isolated machines to distinguish operator
 capacity from same-host scheduling contention.
 
-The single-listener test passed at sixteen connections. Across the
-two local runs, the slowest of 15 playback paths scheduled 41 to 45 frames
-per second and the slowest of 225 other data-channel directions received
-46 to 47 per second. Every path advanced in each half-second window.
+Before batching, the single-listener test passed at sixteen connections.
+Across the two local runs, the slowest of 15 playback paths scheduled 41 to
+45 frames per second and the slowest of 225 other data-channel directions
+received 46 to 47 per second. Every path advanced in each half-second window.
 At 32 connections and full subscriptions, all links opened in both runs
 and each of the 961 lightweight routes carried some data. The one full
 browser failed the audible playback gate both with one page per peer
@@ -293,8 +296,29 @@ paths and 31 return directions advanced in all eight windows. The slowest
 path at each boundary delivered 49.5 frames per second over 4.24 seconds.
 The result shows that one browser played all the incoming sources with
 the lighter subscription set. Full distribution was the failing workload
-on this host. An independent network run and all-endpoint playback at 32
-connections remain open.
+on this host before batching.
+
+With batching enabled on the same M4 Mac mini, the 32-connection
+single-listener test passed with every peer subscribed to every other
+publication. All 31 playback paths and 961 other data-channel directions
+advanced in each of eight half-second windows. The slowest path at each
+boundary delivered 49.6 frames per second. During measurement, the operator
+accepted 216,504 logical datagram deliveries in 34,812 channel sends, 84%
+fewer sends than one per datagram, with zero operator drops. This used
+generated Opus, Chromium and the prepared macOS arm64 native operator over
+direct loopback ICE.
+
+The full playback profile passed at 16 browsers on the same host. All 240
+directed playback paths advanced in every window. The slowest scheduled
+48.6 frames per second. At 24 and 32 full browsers all connections opened,
+then both runs timed out waiting for audible playback across the whole room.
+At 24, the browsers authenticated 993,720 frames and scheduled only 85,810
+by the timeout. At 32, they authenticated 77,558, and the operator stopped
+producing periodic snapshots after publication started. These same-host
+runs leave the first saturated resource unresolved. Playback at all 32
+endpoints and an independent network run remain open. A separate four-client
+camera and protected-share run passed with batching on and off, including
+induced loss and operator replacement.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older

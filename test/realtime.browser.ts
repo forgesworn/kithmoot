@@ -17,6 +17,7 @@ let mixer: RealtimeAudioMixer, audioSink: HTMLAudioElement
 let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
 let lightPeerIndex: number | undefined
 let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
+let receiveAudioBatches: boolean | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
@@ -65,9 +66,10 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   return stream
 }
 async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean;
-  deferOutbound?: boolean; lightPeer?: boolean }) {
+  deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
+  receiveAudioBatches = options.receiveAudioBatches
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
   session.start()
@@ -96,7 +98,7 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
     if (!publication || !options.operator || subscriptions.length !== options.remote.length) throw new Error('Invalid forwarded Opus fixture')
     opusLoad = await createOpusLoad(lightPeerIndex, publication, subscriptions, roomKey)
     connection = await connectRealtimeService({ runtime, session, operator: options.operator, publications: [publication.id],
-      subscriptions: subscriptions.map(source => source.id), ice, onDatagram: opusLoad.receive, timeoutMs: 30_000 })
+      subscriptions: subscriptions.map(source => source.id), ice, receiveAudioBatches, onDatagram: opusLoad.receive, timeoutMs: 30_000 })
     return
   }
   adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: options.remote,
@@ -119,7 +121,7 @@ async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh
 async function replace(operator: string) {
   const publications = local.flatMap(publicationIds)
   const subscriptions = received.flatMap(v => publicationIds(v.source))
-  const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice,
+  const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
     onDatagram: bytes => { if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }; adapter!.receive(bytes) },
     onKeyFrameRequired: id => adapter!.requestKeyFrame(id), timeoutMs: 30_000 })
   connection = next

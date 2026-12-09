@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AUDIO_BATCH_VERSION, packAudioBatch } from './audio-batch.js'
 import { connectRealtimeService, discoverRealtimeServices, RealtimeServiceHost } from './service.js'
 import type { SignalEvent, SwarmSession, TransportRuntime } from './runtime.js'
+import { FrameSealer, fragmentPacket } from './wire.js'
 
 const OPERATOR = 'aa'.repeat(32), CLIENT = 'bb'.repeat(32), OTHER = 'cc'.repeat(32), THIRD = 'dd'.repeat(32)
 const PUBLICATION = 'a1'.repeat(16), SECOND = 'b2'.repeat(16)
@@ -93,6 +95,15 @@ describe('explicit independent transport service admission', () => {
     expect(session.sendSignal).toHaveBeenCalledExactlyOnceWith(CLIENT, {
       type: 'live-offer', transport: TRANSPORT, requestId: identifier(1), payload: { sdp: 'synthetic fixture' },
     })
+  })
+
+  it('acknowledges the supported audio batch version only for the recipient that offered it', () => {
+    const { session } = host()
+    session.receive(CLIENT, 'live-bind', identifier(1), { publications: [], subscriptions: [], audioBatch: AUDIO_BATCH_VERSION })
+    session.receive(OTHER, 'live-bind', identifier(2), { publications: [], subscriptions: [], audioBatch: 99 })
+    expect(session.sendSignal.mock.calls.map(([, signal]) => signal.payload)).toEqual([
+      { ...BOUND_POLICY, audioBatch: AUDIO_BATCH_VERSION }, BOUND_POLICY,
+    ])
   })
 
   it('expires a client that never becomes ready without starting negotiation or retaining route state', async () => {
@@ -194,6 +205,32 @@ describe('explicit independent transport service admission', () => {
 })
 
 describe('selected service client handshake', () => {
+  it.each([
+    { offer: true, ack: true }, { offer: true, ack: false }, { offer: false, ack: true },
+  ])('receives raw audio and only unwraps mutually negotiated, complete audio batches (%j)', async ({ offer, ack }) => {
+    const session = new Session(), onDatagram = vi.fn()
+    const pending = connectRealtimeService({ runtime, session, operator: OTHER, publications: [], subscriptions: [],
+      ice, onDatagram, receiveAudioBatches: offer })
+    const request = session.sendSignal.mock.calls[0][1]
+    expect(request.payload.audioBatch).toBe(offer ? AUDIO_BATCH_VERSION : undefined)
+    session.receive(OTHER, 'live-bound', request.requestId, ack ? { ...BOUND_POLICY, audioBatch: AUDIO_BATCH_VERSION } : BOUND_POLICY)
+    const connection = await pending
+    const sealer = new FrameSealer({ id: PUBLICATION, sender: CLIENT }, new Uint8Array(32).fill(17))
+    const first = fragmentPacket(sealer.seal({ kind: 'audio', type: 'key', timestampUs: 1, durationUs: 20_000, data: Uint8Array.of(1) }).packet)[0]
+    const second = fragmentPacket(sealer.seal({ kind: 'audio', type: 'key', timestampUs: 2, durationUs: 20_000, data: Uint8Array.of(2) }).packet)[0]
+    sealer.close()
+    try {
+      const receive = Peer.instances[0].options.onDatagram
+      const batch = packAudioBatch([first, second])
+      receive(batch.subarray(0, batch.length - 1))
+      receive(packAudioBatch([first]))
+      expect(onDatagram).not.toHaveBeenCalled()
+      receive(first)
+      expect(onDatagram).toHaveBeenCalledExactlyOnceWith(first)
+      receive(batch)
+      expect(onDatagram.mock.calls.map(([bytes]) => bytes)).toEqual(offer && ack ? [first, first, second] : [first])
+    } finally { connection.close() }
+  })
   it('starts the browser answerer before notifying the selected operator that it can send SDP', async () => {
     const session = new Session()
     const pending = connectRealtimeService({ runtime, session, operator: OTHER, publications: [PUBLICATION], subscriptions: [SECOND], ice, onDatagram() {} })
