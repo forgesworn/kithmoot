@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type ElementHandle, type Page } from '@playwright/test'
 import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
-import { slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
+import { MAX_PORTRAIT_GALLERY_CROP, slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
 
 /**
  * The call stage: one box for every face, calm when people come and go.
@@ -428,20 +428,21 @@ test('an upright gallery camera fills its card beside a landscape camera', async
       const label = tile.querySelector('h3')!.getBoundingClientRect()
       const pin = tile.querySelector('.tilePin')!.getBoundingClientRect()
       const slotStyle = getComputedStyle(tile), pictureStyle = getComputedStyle(video)
+      const ratio = video.videoWidth / video.videoHeight * picture.height / picture.width
       return {
         hasSlotRing: slotStyle.boxShadow !== 'none',
         hasPictureRing: pictureStyle.boxShadow !== 'none',
         inset: picture.left - slot.left,
         fullWidth: picture.width === slot.width,
         fullHeight: picture.height === slot.height,
-        sourceHeightKept: video.videoWidth / video.videoHeight * picture.height / picture.width,
+        sourceKept: Math.min(ratio, 1 / ratio),
         controlsOnPicture: [label, pin].every(control => control.left >= picture.left && control.right <= picture.right),
       }
     })
     await expect.poll(geometry).toMatchObject({
       hasSlotRing: true, hasPictureRing: false, inset: 0, fullWidth: true, fullHeight: true, controlsOnPicture: true,
     })
-    expect((await geometry()).sourceHeightKept).toBeCloseTo(0.75, 2)
+    expect((await geometry()).sourceKept).toBeGreaterThanOrEqual(1 - MAX_PORTRAIT_GALLERY_CROP - 0.005)
     const cards = await tiles(page)
     const portrait = cards.find(card => card.name === 'Portrait camera on a phone')!.box
     const row = cards.filter(card => card.box.y === portrait.y).map(card => card.box).sort((a, b) => a.x - b.x)

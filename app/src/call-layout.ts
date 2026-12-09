@@ -11,7 +11,8 @@
 // Three promises it keeps, and the tests hold it to:
 //
 //  - Gallery tiles share row centres. The cards fit the visible pictures
-//    while columns and page capacity follow the overall camera mix.
+//    while page capacity follows the overall camera mix. A small mixed
+//    gallery uses the camera shapes to pick the rows as well.
 //    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, the strip uses a common thumbnail height and
 //    narrower cards for upright cameras. Camera orientation can change the
@@ -239,6 +240,42 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
+/** Use the cameras' own shapes in a small mixed gallery. Keep the page's
+ *  order and choose the tallest common height across one or two rows. */
+function mixedGalleryRows(area: Rect, aspects: readonly number[]): Rect[] | undefined {
+  if (aspects.some(aspect => !Number.isFinite(aspect) || aspect <= 0)) return undefined
+  if (!aspects.some(aspect => aspect < 1) || !aspects.some(aspect => aspect >= 1)) return undefined
+  const rowHeight = (row: readonly number[]) =>
+    (area.width - (row.length - 1) * TILE_GAP) / row.reduce((sum, aspect) => sum + aspect, 0)
+
+  let bestHeight = 0
+  let bestRows: (readonly number[])[] = []
+  for (let split = aspects.length; split > 0; split--) {
+    const rows = split === aspects.length ? [aspects] : [aspects.slice(0, split), aspects.slice(split)]
+    const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
+    const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
+    if (height <= bestHeight || aspects.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', aspects.length))) continue
+    bestRows = rows
+    bestHeight = height
+  }
+  if (!bestHeight) return undefined
+
+  const blockHeight = bestRows.length * bestHeight + (bestRows.length - 1) * TILE_GAP
+  let y = area.y + Math.floor((area.height - blockHeight) / 2)
+  const rects: Rect[] = []
+  for (const row of bestRows) {
+    const widths = row.map(aspect => Math.floor(bestHeight * aspect))
+    const rowWidth = widths.reduce((sum, width) => sum + width, (row.length - 1) * TILE_GAP)
+    let x = area.x + Math.floor((area.width - rowWidth) / 2)
+    for (const width of widths) {
+      rects.push({ x, y, width, height: bestHeight })
+      x += width + TILE_GAP
+    }
+    y += bestHeight + TILE_GAP
+  }
+  return rects
+}
+
 /**
  * One person's vote on the gallery's shape, from the decoded shape of their
  * cameras. Somebody with no decoded camera, or with two or more cameras,
@@ -426,8 +463,16 @@ export function layoutCall(input: LayoutInput): LayoutResult {
   if (mode === 'gallery') {
     const peopleOnPage = input.gallery?.people ?? input.people
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
-    const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
     const shape = input.galleryShape ?? 'wide'
+    if (shape === 'square' && !input.compact && input.shares.length === 0 &&
+      peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= 4) {
+      const fitted = mixedGalleryRows(area, peopleOnPage.map(id => input.cameraAspects?.get(id) ?? 0))
+      if (fitted) {
+        for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
+        return result
+      }
+    }
+    const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
     const aspect = slotAspect(shape)
     const floor = slotFloor(shape, input.people.length + input.shares.length)
     const minWidth = input.compact ? 0 : input.gallery ? Math.min(floor, Math.floor(area.height * aspect)) : floor

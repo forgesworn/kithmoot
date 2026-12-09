@@ -788,6 +788,34 @@ describe('splitAxis', () => {
 })
 
 describe('gallery rows', () => {
+  test('three mixed cameras fit their own shapes in a tall or a wide gallery', () => {
+    const people = ['ada', 'bob', 'cleo']
+    const aspects = [16 / 9, 9 / 16, 9 / 16]
+    const input = { view: 'gallery' as const, people, self: 'ada', shares: [], galleryShape: 'square' as const,
+      cameraAspects: new Map(people.map((id, index) => [id, aspects[index]!])) }
+
+    for (const { width, height, rows } of [{ width: 548, height: 546, rows: 2 }, { width: 980, height: 340, rows: 1 }]) {
+      const layout = layoutCall({ ...input, width, height })
+      expect([...layout.people.keys()]).toEqual(people)
+      const boxes = [...layout.people.values()]
+      const [ada, bob, cleo] = boxes
+      expect(ada.height).toBeGreaterThanOrEqual(258)
+      expect(new Set(boxes.map(box => box.y)).size).toBe(rows)
+      expect(bob.y).toBe(cleo.y)
+      expect(cleo.x - bob.x - bob.width).toBe(TILE_GAP)
+      expect(Math.abs((rows === 2 ? bob.x : ada.x) + cleo.x + cleo.width - width)).toBeLessThanOrEqual(1)
+      if (rows === 2) {
+        expect(Math.abs(2 * ada.x + ada.width - width)).toBeLessThanOrEqual(1)
+        expect(bob.y - ada.y - ada.height).toBe(TILE_GAP)
+      }
+      for (const [index, box] of boxes.entries()) {
+        expect(box.height).toBe(ada.height)
+        expect(box.width / box.height).toBeCloseTo(aspects[index]!, 2)
+        expect(Math.min(box.x, box.y, width - box.x - box.width, height - box.y - box.height)).toBeGreaterThanOrEqual(TILE_GAP)
+      }
+    }
+  })
+
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
     test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {

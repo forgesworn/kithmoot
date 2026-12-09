@@ -363,26 +363,48 @@ function expectedPage(m: Measure, total: number): { shown: number; tile: Rect } 
   return { shown, tile: gridRects(area, shown, { aspect, minWidth: Math.min(slotFloor(shape, total), Math.floor(area.height * aspect)) })[0]! }
 }
 
+function naturalCameraCards(tiles: TileMeasure[]): boolean {
+  return tiles.every(tile => {
+    if (tile.cameras.length !== 1) return false
+    const [camera] = tile.cameras
+    return camera.vw > 0 && camera.vh > 0 && Math.abs(camera.vw / camera.vh * tile.height - tile.width) < 1.1
+      && Math.abs(camera.width - tile.width) < 1.1 && Math.abs(camera.height - tile.height) < 1.1
+  })
+}
+
 /** Checks 7, 8 and 14 for one capture, and 6 when the table has it. */
 function checkCapture(project: string, label: string, m: Measure, want?: SlotShape, total = 0): boolean[] {
   const results: boolean[] = []
   const tiles = m.tiles
   if (want) {
-    // The page and row height follow the reference gallery shape.
+    // Page size follows the reference shape. A small mixed page can give
+    // all its cameras their own proportions when their cards fit together.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
-    const ok = !!layout && tiles.length === layout.shown
-      && tiles.every(t => Math.abs(t.height - layout.tile.height) <= 3)
+    const mixed = want === 'square' && total === tiles.length && (total === 3 || total === 4)
+      && tiles.some(t => t.cameras[0] && t.cameras[0].vw < t.cameras[0].vh)
+      && tiles.some(t => t.cameras[0] && t.cameras[0].vw > t.cameras[0].vh)
+    const regularRows = layout && tiles.every(tile => {
+      const [camera] = tile.cameras
+      const aspect = tile.cameras.length === 1 && camera.vh > 0 ? camera.vw / camera.vh : undefined
+      const height = aspect !== undefined && aspect >= 1 ? pictureRect(layout.tile, aspect).height : layout.tile.height
+      return Math.abs(tile.height - height) <= 3
+    })
+    const ok = !!layout && tiles.length === layout.shown && (regularRows || (mixed && naturalCameraCards(tiles)))
     results.push(verdict(6, `${project} ${label} wants ${want} ${layout ? `${layout.shown}x ${round(layout.tile.width)}x${round(layout.tile.height)}` : '-'}, has ${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`)[0]} x${tiles.length} in ${round(m.room.clientWidth)}x${round(m.room.clientHeight)}${m.pagerHidden ? '' : ' paged'}`, ok))
   }
-  const rows = new Map<number, TileMeasure[]>()
-  for (const tile of tiles) {
-    const top = Math.round(tile.y)
-    const row = rows.get(top) ?? []
-    row.push(tile)
-    rows.set(top, row)
+  const centreY = (tile: TileMeasure) => tile.y + tile.height / 2
+  const rows: TileMeasure[][] = []
+  for (const tile of [...tiles].sort((a, b) => centreY(a) - centreY(b))) {
+    const row = rows.at(-1)
+    if (row && Math.abs(centreY(tile) - centreY(row[0]!)) <= 1) row.push(tile)
+    else rows.push([tile])
   }
-  const evenlySpaced = [...rows.values()].every(row => row.sort((a, b) => a.x - b.x).every((t, i) =>
-    Math.abs(t.height - tiles[0]!.height) <= 1 && (i === 0 || Math.abs(t.x - row[i - 1]!.x - row[i - 1]!.width - TILE_GAP) <= 1)))
+  const evenlySpaced = rows.every((row, index) => {
+    const previous = rows[index - 1]
+    const enoughHeight = !previous || Math.min(...row.map(t => t.y)) - Math.max(...previous.map(t => t.y + t.height)) >= TILE_GAP - 1
+    return enoughHeight && row.sort((a, b) => a.x - b.x).every((t, i) =>
+      i === 0 || Math.abs(t.x - row[i - 1]!.x - row[i - 1]!.width - TILE_GAP) <= 1)
+  })
   results.push(verdict(7, `${project} ${label} even rows`, evenlySpaced, `${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`).join(',')}`))
   let pictures = true
   const notes: string[] = []
@@ -478,6 +500,49 @@ test('the gallery with upright, wide and absent cameras (checks 6 to 9, 14)', as
     expect(results.every(Boolean), 'some gallery checks failed, see [gallery-check] lines').toBe(true)
   } finally {
     await context.close().catch(() => {})
+  }
+})
+
+test('a mixed three-person gallery gives Ada and the two phone cameras room', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'Ada uses the landscape camera fixture in the desktop build')
+  await mkdir(SHOTS, { recursive: true })
+  const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1300, height: 880 })
+  try {
+    await setChat(ada, 'open')
+    await addStandIns(ada, standIns(['up', 'up']))
+    await settle(ada)
+    const tall = await measure(ada)
+    expect(tall.tiles).toHaveLength(3)
+    const self = tall.tiles.find(t => t.self)!
+    const [first, second] = tall.tiles.filter(t => !t.self).sort((a, b) => a.x - b.x)
+    expect(tall.shape).toBe('square')
+    expect(tall.pagerHidden).toBe(true)
+    expect(naturalCameraCards(tall.tiles)).toBe(true)
+    expect(first.height).toBe(self.height)
+    expect(first.y).toBe(second.y)
+    expect(first.y - self.y - self.height).toBeCloseTo(TILE_GAP)
+    expect(second.x - first.x - first.width).toBeCloseTo(TILE_GAP)
+    console.log(line(info.project.name, '1300x880 chat-open three mixed cameras', tall))
+    await shot(ada, 'three-mixed-chat-open')
+
+    const cameras = await ada.locator('#room > .participant .media > video:not(.screenPreview)').elementHandles()
+    expect(cameras).toHaveLength(3)
+    const streams = await Promise.all(cameras.map(camera => camera.evaluateHandle(video => (video as HTMLVideoElement).srcObject)))
+    await ada.setViewportSize({ width: 1500, height: 660 })
+    await setChat(ada, 'shut')
+    await settle(ada)
+    const wide = await measure(ada)
+    expect(wide.tiles).toHaveLength(3)
+    expect(wide.pagerHidden).toBe(true)
+    expect(naturalCameraCards(wide.tiles)).toBe(true)
+    expect(new Set(wide.tiles.map(t => t.y)).size).toBe(1)
+    for (const [index, camera] of cameras.entries()) {
+      expect(await camera.evaluate((video, stream) => video.isConnected && (video as HTMLVideoElement).srcObject === stream, streams[index])).toBe(true)
+    }
+    console.log(line(info.project.name, '1500x660 chat-shut three mixed cameras', wide))
+    await shot(ada, 'three-mixed-wide')
+  } finally {
+    await context.close()
   }
 })
 
