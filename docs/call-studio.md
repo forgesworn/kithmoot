@@ -92,6 +92,19 @@ device can continue using the call privately. A screen-share scene takes
 the first authorised active share when starting, with the gallery as a
 fallback. The output uses display names and a KithMoot title.
 
+### X Spaces
+
+A host starts a Space from the X app on iOS or Android. The published Spaces
+API provides lookup and search for existing Spaces. X documents external
+RTMP and HLS ingest for its Live Producer video broadcasts. [Hosting a
+Space](https://help.x.com/en/using-x/spaces) · [Spaces API](https://docs.x.com/x-api/spaces/introduction) · [Live Producer](https://help.x.com/en/using-x/how-to-use-live-producer)
+
+An audio handoff to a Space remains to be qualified. It needs a supported
+audio input on the host's device, separate permission naming the public Space,
+and an end-to-end check from a regular X account using the consented room mix.
+The programme capture and publisher interfaces below can be used independently
+of KithMoot's YouTube controls.
+
 ### Live permission
 
 The live control channel carries a producer announcement and short-lived
