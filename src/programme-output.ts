@@ -11,9 +11,13 @@ export interface ProgrammeOutputOptions {
   signal: AbortSignal
   /** Recheck expiring permission at the write boundary, including after suspension. */
   checkPermission?: () => void
-  /** The receiver accepted the feed. The external provider may still be connecting. */
+  /** The receiver accepted the ticket and is ready to accept media. */
   onReady?: () => void
+  /** The receiver acknowledged the first media frame. */
+  onSending?: () => void
 }
+
+const DECLINED = 'The programme receiver declined the feed. Check its destination and ticket.'
 
 export function programmeReceiverUrl(address: string): URL {
   let url: URL
@@ -37,7 +41,13 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
   const reader = options.stream.getReader()
   const connection = new AbortController()
   const signal = AbortSignal.any([connection.signal, options.signal])
-  const lost = () => connection.abort(new Error('The programme receiver disconnected.'))
+  let admitted = false
+  const lost = (event: Event) => {
+    const declined = event.type === 'close' && (event as CloseEvent).code === 1008
+    connection.abort(new Error(declined
+      ? admitted ? 'The programme receiver could not continue the feed.' : DECLINED
+      : 'The programme receiver disconnected.'))
+  }
   const stopReading = () => { void reader.cancel(signal.reason).catch(() => {}) }
   signal.addEventListener('abort', stopReading, { once: true })
   let socket: WebSocket | undefined
@@ -52,7 +62,10 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
       options.checkPermission?.()
       wire.send(JSON.stringify({ ticket: options.ticket, destination: options.destination, mimeType: options.mimeType }))
     })
+    signal.throwIfAborted()
+    admitted = true
     options.onReady?.()
+    let notifySending = options.onSending
     for (;;) {
       signal.throwIfAborted()
       const next = await reader.read()
@@ -65,6 +78,9 @@ export async function sendProgramme(options: ProgrammeOutputOptions): Promise<vo
           options.checkPermission?.()
           wire.send(payload)
         })
+        signal.throwIfAborted()
+        notifySending?.()
+        notifySending = undefined
       }
     }
     await waitFor(wire, 'done', signal, 20000, () => {
@@ -93,7 +109,7 @@ function waitFor(
     const abort = () => finish(signal.reason)
     const reply = (received: Event) => {
       if (event === 'open' || (received as MessageEvent).data === expected) finish()
-      else finish(new Error('The programme receiver declined the feed. Check its destination and ticket.'))
+      else finish(new Error(expected === 'ready' ? DECLINED : 'The programme receiver sent an unexpected reply.'))
     }
     function finish(error?: unknown): void {
       clearTimeout(timeout)

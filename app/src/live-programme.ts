@@ -39,7 +39,7 @@ export class LiveProgramme {
   }
 
   async send(options: { url: string; ticket: string; destination: string; permission: BroadcastPermission;
-    video: MediaStreamTrack; signal: AbortSignal; onReady(): void }): Promise<void> {
+    video: MediaStreamTrack; signal: AbortSignal; onSending(): void }): Promise<void> {
     await this.#resume
     options.signal.throwIfAborted()
     options.permission.assert()

@@ -315,6 +315,7 @@ test('tickets are bound to the origin and destination, single-use, and preserve 
       const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
       async function attempt(receiver: string, target: string, token: string) {
         let pulls = 0
+        const stages: string[] = []
         const stream = new ReadableStream<Uint8Array>({
           pull(controller) {
             pulls++
@@ -322,17 +323,24 @@ test('tickets are bound to the origin and destination, single-use, and preserve 
             else controller.close()
           },
         }, { highWaterMark: 0 })
-        const sent = await sendProgramme({ url: receiver, destination: target, ticket: token, stream,
+        const failure = await sendProgramme({ url: receiver, destination: target, ticket: token, stream,
           mimeType: 'audio/webm', signal: AbortSignal.timeout(6000),
-        }).then(() => true, () => false)
-        return { sent, pulls }
+          onReady: () => stages.push('ready'), onSending: () => stages.push('sending'),
+        }).then(() => null, (error: Error) => error.message)
+        return { failure, pulls, stages }
       }
       return [await attempt(wrongOriginUrl, destination, wrongOriginTicket), await attempt(url, 'wrong', ticket),
         await attempt(url, destination, ticket), await attempt(url, destination, ticket)]
     }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, url: ingress.url, destination: ingress.destination,
       ticket: ingress.issueTicket(), wrongOriginUrl: otherOrigin.url, wrongOriginTicket: otherOrigin.issueTicket(),
     })
-    expect(attempts).toEqual([{ sent: false, pulls: 0 }, { sent: false, pulls: 0 }, { sent: true, pulls: 2 }, { sent: false, pulls: 0 }])
+    const declined = 'The programme receiver declined the feed. Check its destination and ticket.'
+    expect(attempts).toEqual([
+      { failure: 'The programme receiver disconnected.', pulls: 0, stages: [] },
+      { failure: declined, pulls: 0, stages: [] },
+      { failure: null, pulls: 2, stages: ['ready', 'sending'] },
+      { failure: declined, pulls: 0, stages: [] },
+    ])
     expect(publishers).toBe(1)
     expect(Buffer.concat(received)).toEqual(Buffer.alloc(700_000).map((_, index) => index % 251))
   } finally {
@@ -356,6 +364,7 @@ test('a stalled publisher cannot pull an unbounded browser backlog', async ({ pa
       const stopped = new Error('Stop publishing')
       let pulls = 0
       let cancelled = false
+      let sending = false
       const stream = new ReadableStream<Uint8Array>({
         pull(controller) {
           pulls++
@@ -368,17 +377,39 @@ test('a stalled publisher cannot pull an unbounded browser backlog', async ({ pa
         const permission = AbortSignal.any([abort.signal, AbortSignal.timeout(6000)])
         const aborted = await sendProgramme({ url: wireUrl, destination, ticket, stream, mimeType: 'audio/webm', signal: permission,
           onReady: () => { timer = setTimeout(() => abort.abort(stopped), 500) },
+          onSending: () => { sending = true },
         }).then(() => false, error => error === stopped)
-        return { aborted, pulls, cancelled }
+        return { aborted, pulls, cancelled, sending }
       } finally { clearTimeout(timer) }
     }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, wireUrl: ingress.url, destination: ingress.destination,
       ticket: ingress.issueTicket(),
     })
-    expect(result).toMatchObject({ aborted: true, cancelled: true })
+    expect(result).toMatchObject({ aborted: true, cancelled: true, sending: false })
     expect(result.pulls).toBeGreaterThan(0)
     expect(result.pulls).toBeLessThanOrEqual(2)
     expect(opened).toBe(true)
     await expect.poll(() => disconnected).toBe(true)
+  } finally {
+    await ingress.close()
+  }
+})
+
+test('a publisher error after ticket acceptance keeps operator details private', async ({ page, fixtureUrl }) => {
+  const ingress = await openIngress(fixtureUrl, async () => { throw new Error('Synthetic private publisher detail') })
+  try {
+    await page.goto(fixtureUrl)
+    const result = await page.evaluate(async ({ moduleUrl, url, destination, ticket }) => {
+      const { sendProgramme }: typeof import('../src/programme-output.js') = await import(moduleUrl)
+      const stages: string[] = []
+      const failure = await sendProgramme({ url, destination, ticket, stream: new ReadableStream(),
+        mimeType: 'audio/webm', signal: AbortSignal.timeout(6000),
+        onReady: () => stages.push('ready'), onSending: () => stages.push('sending'),
+      }).then(() => null, (error: Error) => error.message)
+      return { failure, stages }
+    }, { moduleUrl: new URL('programme-output.js', fixtureUrl).href, url: ingress.url,
+      destination: ingress.destination, ticket: ingress.issueTicket(),
+    })
+    expect(result).toEqual({ failure: 'The programme receiver could not continue the feed.', stages: ['ready'] })
   } finally {
     await ingress.close()
   }

@@ -12409,7 +12409,7 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
     })
     feedLiveProgramme(run)
     await programme.send({ ...receiver, destination: broadcastDestinationId(expected), video: video.track, signal: abort.signal, permission: run.permission,
-      onReady: () => { run.phase = 'sending'; broadcastPanel.refresh() },
+      onSending: () => { run.phase = 'sending'; broadcastPanel.refresh() },
     })
   } finally {
     abort.abort()

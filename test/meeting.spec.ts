@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Readable } from 'node:stream'
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { WebSocketServer } from 'ws'
 import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, nameCreator, openNewRoomForm, startRoom, turnOnMedia } from './browser.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { openRoomCreationPage } from './room-creation-startup.js'
@@ -516,6 +517,59 @@ test('YouTube broadcast preparation asks each call device and honours withdrawal
     await expect(notices(host)).toContainText('0 devices have agreed.')
   } finally {
     await Promise.all([hostContext.close(), guestContext.close(), lateContext.close()])
+  }
+})
+
+test('the host sees Sending only after the receiver acknowledges a media frame', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  const receiver = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  try {
+    await once(receiver, 'listening')
+    const address = `ws://127.0.0.1:${(receiver.address() as AddressInfo).port}/programme`
+    let frames = 0
+    let acknowledgeFirst: (() => void) | undefined
+    let ended = false
+    receiver.on('connection', socket => socket.on('message', (data, binary) => {
+      if (binary) {
+        if (++frames === 1) acknowledgeFirst = () => socket.send('ack')
+        else socket.send('ack')
+      } else if (data.toString() === 'end') {
+        ended = true
+        socket.send('done', () => socket.close())
+      } else socket.send('ready')
+    }))
+
+    const host = await context.newPage()
+    const url = await createRoom(host, baseURL!)
+    await joinWithMedia(host, url, 'Ada')
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await chooseCallMore(host, 'Room mixer…')
+    await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+    const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
+    await request.getByRole('textbox').fill('UC' + 'x'.repeat(22))
+    await request.getByRole('button', { name: 'Ask for permission' }).click()
+    const notice = host.locator('#deviceControls [data-broadcast-notice]')
+    await notice.getByRole('button', { name: 'Allow this device' }).click()
+    await notice.getByRole('button', { name: 'Go live…' }).click()
+    const output = host.getByRole('dialog', { name: 'Go live', exact: true })
+    await output.getByLabel('Programme receiver address').fill(address)
+    await output.getByLabel('Single-use receiver ticket').fill('a'.repeat(64))
+    await output.getByRole('button', { name: 'Start broadcast' }).click()
+
+    await expect.poll(() => frames, { timeout: 15_000 }).toBe(1)
+    await expect(notice).toContainText('Connecting the broadcast…')
+    await expect(notice.getByRole('button', { name: 'Cancel broadcast', exact: true })).toBeVisible()
+    acknowledgeFirst!()
+    await expect(notice).toContainText('Sending programme to the receiver.')
+    await notice.getByRole('button', { name: 'Stop broadcast', exact: true }).click()
+    await expect(notice).toBeHidden()
+    expect(ended).toBe(true)
+  } finally {
+    await context.close()
+    for (const socket of receiver.clients) socket.terminate()
+    await new Promise<void>(resolve => receiver.close(() => resolve()))
   }
 })
 

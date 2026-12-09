@@ -99,9 +99,9 @@ stage or role policy invalidates preparation.
 Once a device agrees, the producer can choose **Go live** on the call's
 broadcast notice. Enter the operator's programme receiver address and
 single-use receiver ticket, then choose **Start broadcast**. The receiver
-holds the YouTube stream key. The room shows when the mixer starts sending
-to the receiver. Use YouTube Studio to confirm when the event is live on
-YouTube. Choose **Stop broadcast** to finish sending the feed.
+holds the YouTube stream key. The room shows **Sending** once the receiver
+acknowledges the first media frame. Use YouTube Studio to confirm when the
+event is live on YouTube. Choose **Stop broadcast** to finish sending the feed.
 
 The `kithmoot-programme-receiver` command starts an operator-owned receiver
 without a custom server application. Run it on a host that can reach the
