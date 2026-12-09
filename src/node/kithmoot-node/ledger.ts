@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { constants, closeSync, fstatSync, mkdirSync, openSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createHash } from 'node:crypto'
+import { createAnonymousAdmissionGate, type AdmissionChallenge, type AnonymousAdmissionGrant,
+  type AnonymousAdmissionRequest, type AnonymousAdmissionStoreResult } from 'nostr-veil/profiles'
 import { parseGroupEvent, isHostName, MAX_GRANT_SECONDS, type GroupEvent, type ParsedGrant } from '../../group-grants.js'
 
 export class NodeRefusal extends Error {
@@ -11,8 +13,11 @@ export interface NodeRoom { room: string; authority: string; inviter: string; en
 export interface DeviceAccess { room: string; device: string; expires: number; turn: boolean; read: boolean; write: boolean }
 export interface NodeOperation { id: string; room: string; binding: string; phase: string; payload: Record<string, unknown>; result: Record<string, unknown> }
 type RoomRow = NodeRoom & { state: 'active' | 'closing' }
+type VeilPolicy = { startsAt: number; members: string[] }
+type VeilAdmissionReceipt = { sessionPubkey: string; expiresAt: number }
 const KEY = /^[0-9a-f]{64}$/
 const SCOPES = new Set(['turn', 'relay-read', 'relay-write'])
+const VEIL_CHALLENGE_LIMIT = 256
 function refusal(status: number, code: string): never { throw new NodeRefusal(status, code) }
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
 function canonical(value: unknown): string {
@@ -20,6 +25,24 @@ function canonical(value: unknown): string {
     ? Array.isArray(v) ? v.map(sorted) : Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, sorted(v)]))
     : v
   return JSON.stringify(sorted(JSON.parse(JSON.stringify(value))))
+}
+
+function veilGate(room: string, endsAt: number, policy: VeilPolicy) {
+  return createAnonymousAdmissionGate({ ...policy, audience: `wok-room:${room}`, endsAt })
+}
+
+function veilPolicy(room: NodeRoom, value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  const policy = value as Partial<VeilPolicy> | null
+  if (room.ends === undefined || !policy || typeof policy !== 'object' || Array.isArray(policy)
+    || Object.keys(policy).some(key => key !== 'startsAt' && key !== 'members')
+    || typeof policy.startsAt !== 'number' || !Array.isArray(policy.members)
+    || policy.members.length < 2 || policy.members.length > 64
+    || !policy.members.every(member => typeof member === 'string' && KEY.test(member))) refusal(400, 'invalid-veil-policy')
+  const members = [...policy.members].sort()
+  const checked = { startsAt: policy.startsAt, members }
+  try { veilGate(room.room, room.ends, checked) } catch { refusal(400, 'invalid-veil-policy') }
+  return JSON.stringify(checked)
 }
 
 /** Durable authorisation and work records. No room or authority secret enters
@@ -64,7 +87,7 @@ export class NodeLedger {
     this.#db = db
     try {
       const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-      if (![0, 1, 2].includes(version)) throw new Error('Unsupported node state version')
+      if (![0, 1, 2, 3].includes(version)) throw new Error('Unsupported node state version')
       db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY,authority TEXT NOT NULL,inviter TEXT NOT NULL,ends INTEGER,state TEXT NOT NULL);
@@ -74,6 +97,12 @@ export class NodeLedger {
         CREATE TABLE IF NOT EXISTS children (room TEXT NOT NULL REFERENCES rooms(room) ON DELETE CASCADE,name TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(room,name));
         CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY,room TEXT NOT NULL,binding TEXT NOT NULL,phase TEXT NOT NULL,payload TEXT NOT NULL,result TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS closed (room_hash TEXT PRIMARY KEY,closed_at INTEGER NOT NULL,proof TEXT);
+        CREATE TABLE IF NOT EXISTS veil_rooms (room TEXT PRIMARY KEY REFERENCES rooms(room) ON DELETE CASCADE,policy TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS veil_challenges (room TEXT NOT NULL REFERENCES veil_rooms(room) ON DELETE CASCADE,
+          device TEXT NOT NULL,id TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(room,device));
+        CREATE TABLE IF NOT EXISTS veil_admissions (room TEXT NOT NULL REFERENCES veil_rooms(room) ON DELETE CASCADE,
+          device TEXT NOT NULL,key_image TEXT NOT NULL,challenge TEXT NOT NULL,expires INTEGER NOT NULL,
+          revoked INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room,device),UNIQUE(room,key_image));
         `)
       // One durable schema step prevents an older daemon interpreting a migrated
       // room as the restricted v1 profile after a restart or rollback.
@@ -113,23 +142,95 @@ export class NodeLedger {
       ...(row.ends === null ? {} : { ends: Number(row.ends) }), ...(row.existing === 1 ? { existing: true as const } : {}), state: row.state as RoomRow['state'] } : undefined
   }
   rooms(): RoomRow[] { return (this.#db.prepare('SELECT room FROM rooms ORDER BY room').all() as { room: string }[]).map(r => this.room(r.room)!) }
-  enrol(room: NodeRoom): void {
+  enrol(room: NodeRoom, admission?: unknown): void {
     const now = this.#clock()
     if (!KEY.test(room.room) || !KEY.test(room.authority) || room.inviter !== room.authority || room.authority === this.#serviceKey
       || room.existing !== undefined && room.existing !== true
       || room.ends !== undefined && (!Number.isSafeInteger(room.ends) || room.ends <= now || room.ends > now + 30 * 86400)) refusal(400, 'invalid-room')
+    const policy = veilPolicy(room, admission)
     this.#transaction(() => {
       if (this.meta('deleting') === '1') refusal(409, 'node-deleting')
       if (this.#db.prepare('SELECT 1 FROM closed WHERE room_hash=?').get(this.#roomHash(room.room))) refusal(409, 'room-closed')
       const old = this.room(room.room)
       if (old) {
         if (old.authority !== room.authority || old.inviter !== room.inviter || old.ends !== room.ends || old.existing !== room.existing || old.state !== 'active') refusal(409, 'room-already-enrolled')
+        if (this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(room.room)?.policy !== policy) refusal(409, 'room-already-enrolled')
         return
       }
       if (this.rooms().length >= this.#maxRooms) refusal(429, 'too-many-rooms')
       if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND expiration>?').get(room.authority, now)) refusal(403, 'authority-is-device')
       this.#db.prepare('INSERT INTO rooms(room,authority,inviter,ends,state,existing) VALUES(?,?,?,?,?,?)')
         .run(room.room, room.authority, room.inviter, room.ends ?? null, 'active', room.existing ? 1 : 0)
+      if (policy !== undefined) {
+        this.#db.prepare('INSERT INTO veil_rooms(room,policy) VALUES(?,?)').run(room.room, policy)
+        // A daemon that predates the gate must refuse this database on rollback.
+        this.#db.exec('PRAGMA user_version=3')
+      }
+    })
+  }
+
+  #veilGate(roomId: string, now: number) {
+    const room = this.room(roomId)
+    if (room?.state !== 'active' || (room.ends !== undefined && room.ends <= now)) refusal(403, 'veil-admission-refused')
+    const row = this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(roomId)
+    if (!row) refusal(404, 'veil-not-enabled')
+    if (room.ends === undefined) refusal(403, 'veil-admission-refused')
+    return veilGate(roomId, room.ends, JSON.parse(String(row.policy)) as VeilPolicy)
+  }
+
+  issueVeilChallenge(room: string, device: string, resume = false): AdmissionChallenge | VeilAdmissionReceipt {
+    const now = this.#clock(), gate = this.#veilGate(room, now)
+    if (resume) {
+      const previous = this.#db.prepare('SELECT expires,revoked FROM veil_admissions WHERE room=? AND device=?').get(room, device)
+      if (previous?.revoked === 1) refusal(409, 'veil-admission-unavailable')
+      if (typeof previous?.expires === 'number' && previous.expires > now) return { sessionPubkey: device, expiresAt: previous.expires }
+    }
+    let challenge: AdmissionChallenge
+    try { challenge = gate.createChallenge(device, now) } catch { return refusal(403, 'veil-admission-refused') }
+    return this.#transaction(() => {
+      this.#db.prepare('DELETE FROM veil_challenges WHERE room=? AND expires<=?').run(room, now)
+      const count = this.#db.prepare('SELECT count(*) AS n FROM veil_challenges WHERE room=? AND device<>?').get(room, device)
+      if (Number(count?.n) >= VEIL_CHALLENGE_LIMIT) refusal(429, 'veil-challenge-limit')
+      this.#db.prepare(`INSERT INTO veil_challenges(room,device,id,expires) VALUES(?,?,?,?)
+        ON CONFLICT(room,device) DO UPDATE SET id=excluded.id,expires=excluded.expires`).run(room, device, challenge.id, challenge.expiresAt)
+      return challenge
+    })
+  }
+
+  async admitVeil(room: string, device: string, value: unknown): Promise<VeilAdmissionReceipt> {
+    const now = this.#clock(), gate = this.#veilGate(room, now)
+    const request = value as AnonymousAdmissionRequest | null | undefined
+    if (request?.challenge?.applicantPubkey !== device) refusal(403, 'veil-admission-refused')
+    const result = await gate.admit(request, (challenge, grant) => this.#commitVeil(room, device, challenge, grant), now)
+    if (result.admitted) return { sessionPubkey: result.grant.sessionPubkey, expiresAt: result.grant.expiresAt }
+    if (result.reason === 'store-unavailable') return refusal(503, 'veil-store-unavailable')
+    if (result.reason === 'challenge-unavailable' || result.reason === 'already-admitted' || result.reason === 'revoked') {
+      return refusal(409, 'veil-admission-unavailable')
+    }
+    return refusal(403, 'veil-admission-refused')
+  }
+
+  #commitVeil(room: string, device: string, challenge: Readonly<AdmissionChallenge>, grant: AnonymousAdmissionGrant): AnonymousAdmissionStoreResult {
+    return this.#transaction(() => {
+      const now = this.#clock()
+      if (grant.sessionPubkey !== device || challenge.expiresAt <= now || this.room(room)?.state !== 'active') return 'challenge-unavailable'
+      const previous = this.#db.prepare('SELECT device,key_image,challenge,revoked FROM veil_admissions WHERE room=? AND (device=? OR key_image=?)')
+        .all(room, device, grant.keyImage)
+      if (previous.some(row => row.revoked === 1)) return 'revoked'
+      if (previous.length) {
+        const same = previous.length === 1 && previous[0]!.device === device && previous[0]!.key_image === grant.keyImage
+        if (!same) return 'already-admitted'
+        if (previous[0]!.challenge === challenge.id) return 'admitted'
+      }
+      const issued = this.#db.prepare('DELETE FROM veil_challenges WHERE room=? AND device=? AND id=? AND expires>?')
+        .run(room, device, challenge.id, now)
+      if (issued.changes !== 1) return 'challenge-unavailable'
+      // A fresh proof of the original binding can recover a response after the
+      // first challenge expires. The existing device, slot and expiry are kept.
+      this.#db.prepare(`INSERT INTO veil_admissions(room,device,key_image,challenge,expires) VALUES(?,?,?,?,?)
+        ON CONFLICT(room,device) DO UPDATE SET challenge=excluded.challenge`)
+        .run(room, device, grant.keyImage, challenge.id, grant.expiresAt)
+      return 'admitted'
     })
   }
   apply(value: unknown): { changed: boolean; room: string } {
@@ -157,6 +258,13 @@ export class NodeLedger {
         if (event.scopes.some(scope => !SCOPES.has(scope))) refusal(400, 'unsupported-node-scope')
         if ([this.meta('owner'), this.#serviceKey, ...this.rooms().map(r => r.authority)].includes(event.device)) refusal(403, 'protected-key')
         if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND room<>? AND expiration>?').get(event.device, event.roomId, now)) refusal(403, 'device-belongs-to-another-room')
+        if (event.status === 'active') {
+          const admission = this.#db.prepare(`SELECT a.expires FROM veil_rooms v
+            LEFT JOIN veil_admissions a ON a.room=v.room AND a.device=? AND a.revoked=0 WHERE v.room=?`).get(event.device, event.roomId)
+          if (admission && (typeof admission.expires !== 'number' || admission.expires <= now || event.expiration > admission.expires)) {
+            refusal(403, 'veil-admission-required')
+          }
+        }
         const old = this.#db.prepare('SELECT * FROM grants WHERE id=?').get(event.grantId)
         if (old) {
           const prior = JSON.parse(String(old.event)) as GroupEvent
@@ -179,6 +287,7 @@ export class NodeLedger {
         if (!old && Number(this.#db.prepare('SELECT count(*) AS n FROM grants').get()?.n) >= 4096) refusal(429, 'grant-record-limit')
         this.#db.prepare('INSERT INTO grants(id,room,device,created,expiration,status,event) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET created=excluded.created,expiration=excluded.expiration,status=excluded.status,event=excluded.event')
           .run(event.grantId, event.roomId, event.device, event.createdAt, event.expiration, event.status, JSON.stringify(event.event))
+        if (event.status === 'revoked') this.#db.prepare('UPDATE veil_admissions SET revoked=1 WHERE room=? AND device=?').run(event.roomId, event.device)
         const active = this.active()
         if (active.length > 512 || active.filter(g => g.roomId === event.roomId).length > 256) refusal(429, 'device-limit')
       }
@@ -187,7 +296,10 @@ export class NodeLedger {
   }
   active(): ParsedGrant[] {
     const now = this.#clock()
-    const rows = this.#db.prepare("SELECT g.event FROM grants g JOIN rooms r ON r.room=g.room LEFT JOIN floors f ON f.room=g.room WHERE g.status='active' AND g.expiration>? AND (r.ends IS NULL OR r.ends>?) AND (f.created IS NULL OR g.created>f.created) ORDER BY g.room,g.device").all(now, now)
+    const rows = this.#db.prepare(`SELECT g.event FROM grants g JOIN rooms r ON r.room=g.room LEFT JOIN floors f ON f.room=g.room
+      LEFT JOIN veil_rooms v ON v.room=g.room LEFT JOIN veil_admissions a ON a.room=v.room AND a.device=g.device
+      WHERE g.status='active' AND g.expiration>? AND (r.ends IS NULL OR r.ends>?) AND (f.created IS NULL OR g.created>f.created)
+      AND (v.room IS NULL OR (a.revoked=0 AND a.expires>?)) ORDER BY g.room,g.device`).all(now, now, now)
     return rows.map(row => {
       const raw = JSON.parse(String(row.event)) as GroupEvent
       const cached = this.#parsed.get(raw.id)
@@ -225,6 +337,7 @@ export class NodeLedger {
     const now = this.#clock()
     this.#transaction(() => {
       this.#db.prepare('DELETE FROM grants WHERE expiration<=?').run(now)
+      this.#db.prepare('DELETE FROM veil_challenges WHERE expires<=?').run(now)
       this.#db.prepare('DELETE FROM floors WHERE created+?<?').run(MAX_GRANT_SECONDS + 30, now)
       this.#db.prepare('UPDATE closed SET proof=NULL WHERE closed_at+?<?').run(30 * 86400, now)
       // Keep the opaque anti-replay marker for the longest possible signed grant.

@@ -90,6 +90,14 @@ codes. Unknown request fields and routes fail closed.
 * `POST /node/v1/enrol` takes `room`, `authority`, `inviter` and optional
   `ends`. Only the owner can enrol. In node v1 the inviter is the authority.
   Existing enrolment is immutable. Room keys are never accepted.
+* `POST /node/v1/veil/challenge` takes `room` and issues a short-lived Veil
+  challenge for the NIP-98 signing device in a Veil-enabled room. With
+  `resume: true`, a device already admitted receives its `sessionPubkey` and
+  `expiresAt`. A withdrawn device receives 409. An active room without Veil
+  returns 404 `veil-not-enabled`.
+* `POST /node/v1/veil/admit` takes `room` and the signed Veil `request`. It
+  returns the admitted device's `sessionPubkey` and `expiresAt` after committing
+  the membership proof. The same device still needs the keeper's room grant.
 * `POST /groups/v1/events` takes a keeper-signed kind 27541 event. Its
   NIP-98 signer must also be that keeper. The node verifies the enrolled
   authority, server, expiry, reset floor, grant identity and protected keys.
@@ -113,6 +121,28 @@ codes. Unknown request fields and routes fail closed.
   Its response contains a phase, not a premature success claim.
 * `POST /node/v1/operation` lets the owner read one operation's counts and
   phase. It returns no room ID or ciphertext.
+
+### Veil membership for a room
+
+To opt in at enrolment, give the room a signed end time and pass
+`veil: { startsAt, members }` to `enrolNodeRoom()`. `startsAt` is in Unix
+seconds and `members` contains 2 to 64 distinct enrolment public keys. Share
+the pinned roster and period with the enrolment clients privately. The Veil
+audience is `wok-room:<room id>` and the period ends at the signed room end.
+
+Each room device, including the keeper's, uses its own room-scoped signer
+with `requestNodeVeilChallenge()`. Its enrolment client builds the Veil
+request for that device and sends it with `submitNodeVeilAdmission()`. The
+device can then continue through the keeper's existing grant exchange. A
+new challenge and proof from the same enrolment slot and device can recover
+a lost response while the period is open. The keeper grant uses the same
+device key and expires by the room end.
+
+The Node ledger stores the approved roster, short-lived challenge records,
+and one scoped key image per admitted device. A signed keeper revocation
+also withdraws that device's Veil admission. Room erasure removes the Veil
+records. Enrolling a Veil room upgrades the ledger so older Node binaries
+refuse to open it.
 
 ## What the node writes to its log
 
