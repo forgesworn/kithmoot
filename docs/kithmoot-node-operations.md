@@ -201,6 +201,20 @@ node accepted. The first choice counts, and retrying that choice while the
 poll is open returns its acknowledgement. The node erases poll records
 with the room or one day after the deadline, whichever comes first.
 
+After counting, the keeper can use **Share result** once the browser has
+verified the tally. The results-only link carries the question, totals and
+closing time in its fragment. A moderator can open it in a fresh browser
+and export from that copy after the node removes the poll. Anyone with the
+link can read and forward that copy. Enrolled voters can check the original
+proof through the private voting link while the node retains the poll.
+
+The share page provides a PNG, a caption and image alt text. Where available,
+the device share sheet accepts the PNG. **Open X draft** prepares the text
+for posting, and you can attach the downloaded image. **Post to Nostr**
+publishes an editable public text post after you choose a browser signer and
+confirm a secure relay. To attach the image on Nostr, use the PNG in a
+client that supports image uploads.
+
 ## What the node writes to its log
 
 The controller disconnects its children's output, native diagnostics

@@ -1,0 +1,26 @@
+.veilPollPage.veilPollResultPage main { margin-block: clamp(1rem, 3vh, 2.5rem); }
+.veilPollResultPage #shareResultImage { display: block; width: 100%; max-width: 30rem; margin: var(--s4) auto; border-radius: var(--r-s); }
+.veilPollResultPage #shareResultImage[hidden], .veilPollResultPage .pollResultActions a[hidden] { display: none; }
+.veilPollResultPage label { display: block; font-weight: 600; margin-top: var(--s3); }
+.veilPollResultPage textarea, .veilPollResultPage input { box-sizing: border-box; max-width: 100%; }
+.veilPollResultPage textarea { resize: vertical; }
+.veilPollResultPage :is(button, summary, .pollResultActions a) { min-height: 44px; }
+.veilPollResultPage .pollResultActions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-block: var(--s2); }
+.veilPollResultPage .pollResultActions > * { margin: 0; }
+.veilPollResultPage .pollResultActions a {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--s4);
+  border-radius: var(--r-s);
+  background: var(--control);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.veilPollResultPage .pollResultActions a:not(.pollDownload):hover { background: var(--control-hover); }
+.veilPollResultPage .pollResultActions a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.veilPollResultPage .pollResultActions .pollDownload { background: var(--accent); color: var(--on-accent); }
+.veilPollResultPage .pollDownload:hover { filter: brightness(1.08); }
+.veilPollResultPage #shareResultNostr { border-top: 1px solid var(--line); margin-top: var(--s4); padding-top: var(--s3); }
+.veilPollResultPage summary { cursor: pointer; }
+.veilPollResultPage #shareResultNostrAccount { font-size: var(--fs-1); margin: 0; overflow-wrap: anywhere; }

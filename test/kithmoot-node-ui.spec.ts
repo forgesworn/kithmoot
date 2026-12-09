@@ -25,6 +25,7 @@ import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
 import { npubEncode, nsecEncode } from 'nostr-tools/nip19'
 import { NODE_VERSION } from '../src/node/kithmoot-node/version.js'
+import { readPollResult } from '../app/src/veil-poll-result.js'
 
 /** Modules across the invite QR as drawn: the finder's top row is seven
  * modules after a four-module quiet zone, so its run gives the scale. */
@@ -1238,6 +1239,8 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     await host.getByLabel('Voting time').selectOption('60')
     await host.getByRole('button', { name: 'Open poll', exact: true }).click()
     await expect(host.getByRole('status')).toHaveText('Poll open. Share the links below.')
+    const share = host.getByRole('link', { name: 'Share result' })
+    await expect(share).toBeHidden()
 
     const audienceUrl = await host.getByLabel('Audience link').inputValue()
     const voterUrl = await host.getByLabel('Private voting link').inputValue()
@@ -1267,6 +1270,13 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     await host.getByRole('button', { name: 'Refresh polls' }).click()
     await host.getByRole('button', { name: 'Publish result' }).click()
     await expect(host.getByRole('status')).toHaveText('Result published.')
+    await expect(share).toBeVisible()
+    const resultUrl = new URL((await share.getAttribute('href'))!)
+    expect(resultUrl.search).toBe('')
+    expect(resultUrl.pathname).toBe('/j/poll-result.html')
+    expect(readPollResult(resultUrl.hash)).toEqual({
+      question: 'Approve the agenda?', ayes: 1, noes: 1, closesAt: expect.any(Number),
+    })
     await audience.getByRole('button', { name: 'Refresh poll' }).click()
     await expect(audience.locator('#pollYes')).toHaveText('1')
     await expect(audience.locator('#pollNo')).toHaveText('1')
