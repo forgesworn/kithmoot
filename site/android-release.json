@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.219",
-  "versionCode": 242,
+  "versionName": "0.6.220",
+  "versionCode": 243,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72750620,
-  "apkSha256": "aff7ec087574e36463c4bf312850a1d97e162b027de481d86adbefd79ea4743c",
+  "apkBytes": 72767004,
+  "apkSha256": "d2e8f60da5a1081bcb096c37aa75236e7c22bfdb437c8e4f5061a2fce8dc2e8f",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.219-production.apk",
+  "downloadFilename": "kithmoot-0.6.220-production.apk",
   "releaseNotes": [
-    "Android applies the room’s speaker controls while task history loads.",
-    "Listeners can raise a hand and follow stage changes when a relay cannot provide complete task history."
+    "Live audio rooms have a dedicated Android stage with speakers, listeners and live microphone activity.",
+    "Room owners, Admins and Moderators can manage the stage from the call."
   ]
 }
