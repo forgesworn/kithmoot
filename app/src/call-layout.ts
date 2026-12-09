@@ -45,7 +45,7 @@ export const UPRIGHT_TILE_ASPECT = 3 / 4
 export const MIN_UPRIGHT_TILE_WIDTH = 108
 /** The most of one axis a picture gives up to fill its slot by default. */
 export const MAX_PICTURE_CROP = 0.4
-/** Keep enough of an upright picture for the camera to read as portrait in a wide gallery row. */
+/** Keep enough of an upright picture for it to read as portrait beside wide cameras. */
 export const MAX_PORTRAIT_GALLERY_CROP = 0.25
 /** How long a new camera mix must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
@@ -57,8 +57,8 @@ export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
 /** Leave more height for faces than the 16:9 presentation needs. */
 const STRIP_ASPECT = 3 / 2
-/** Leave room for a compact name and the thumbnail's touch controls. */
-const MIN_PORTRAIT_STRIP_WIDTH = 64
+/** The Pin control's touch target can be wider than a very narrow picture. */
+const MIN_PORTRAIT_STRIP_WIDTH = 44
 /** The smallest a horizontal thumbnail can be when the full row fits. */
 const MIN_FITTED_STRIP_WIDTH = 112
 /** Keep three cameras together through the narrow desktop stage breakpoints. */
@@ -379,12 +379,15 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const insideWidth = main.width - margin * 2
     const outsideWidth = Math.min(main.x - area.x, area.x + area.width - main.x - main.width) - margin
     const corner = input.selfCorner ?? 'bottom-right'
-    const pairedWidth = Math.floor(Math.min(targetWidth, area.width - main.width - gap))
+    const pairedWidth = Math.floor(Math.min(
+      Math.max(targetWidth, Math.round(area.width * .36)), 360, heightLimit, area.width - main.width - gap,
+    ))
     const minPairedWidth = Math.min(MIN_UPRIGHT_TILE_WIDTH, Math.floor(targetWidth))
     const otherAspect = input.cameraAspects?.get(other)
     let preview: Rect
-    if (outsideWidth < targetWidth && otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
-      // Use both side margins for a readable self-view beside the full-height camera.
+    if (otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
+      // Centre the two pictures together, using space beside the full-height
+      // portrait to give the self-view more room without covering the caller.
       const width = pairedWidth
       const pairWidth = main.width + gap + width
       const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
@@ -548,8 +551,9 @@ function frameStrip(
   const cards = strip.map((tile, index) => {
     const aspect = cameraAspects[index]
     if (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0 || aspect >= 1) return tile
-    const preferredWidth = Math.round(tile.height * Math.max(UPRIGHT_TILE_ASPECT, aspect))
-    const width = Math.min(tile.width, Math.max(MIN_PORTRAIT_STRIP_WIDTH, preferredWidth))
+    const preferredWidth = Math.min(tile.width, Math.round(tile.height * Math.max(UPRIGHT_TILE_ASPECT, aspect)))
+    const picture = pictureRect({ ...tile, width: preferredWidth }, aspect, MAX_PORTRAIT_GALLERY_CROP)
+    const width = Math.min(tile.width, Math.max(MIN_PORTRAIT_STRIP_WIDTH, picture.width))
     return { ...tile, x: tile.x + Math.floor((tile.width - width) / 2), width }
   })
   if (cards.length < 2 || strip[0].y <= stage.y + stage.height) return cards

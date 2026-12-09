@@ -482,7 +482,12 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
     const thumbnail = () => portrait.evaluate((video: HTMLVideoElement) => {
       const tile = video.closest('.participant')!.getBoundingClientRect()
       const picture = video.getBoundingClientRect()
-      return { width: tile.width, height: tile.height, padding: tile.width - picture.width, stream: (video.srcObject as MediaStream).id }
+      const sourceAspect = video.videoWidth / video.videoHeight
+      return {
+        width: tile.width, height: tile.height, padding: tile.width - picture.width, sourceAspect,
+        sourceHeightKept: Math.min(1, sourceAspect * picture.height / picture.width),
+        stream: (video.srcObject as MediaStream).id,
+      }
     })
     await expect.poll(async () => (await thumbnail()).padding).toBe(0)
     const upright = await thumbnail()
@@ -500,6 +505,25 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
       camera.canvas.width = 270
     })
     await expect.poll(thumbnail).toEqual(upright)
+    await portrait.evaluate((video: HTMLVideoElement) => {
+      const camera = (video.srcObject as MediaStream).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      camera.canvas.width = 216
+    })
+    await expect.poll(async () => {
+      const live = await thumbnail()
+      return live.sourceAspect === 216 / 480 && live.padding <= 3 && live.sourceHeightKept >= .74
+    }, { message: 'the taller camera uses its card with at least three quarters of the original picture height' }).toBe(true)
+    await expect.poll(() => portrait.evaluate((video: HTMLVideoElement) => {
+      const sample = document.createElement('canvas')
+      sample.width = sample.height = 1
+      const ctx = sample.getContext('2d')!
+      ctx.drawImage(video, video.videoWidth / 2, video.videoHeight / 2, 1, 1, 0, 0, 1, 1)
+      const [red, , , alpha] = ctx.getImageData(0, 0, 1, 1).data
+      return video.checkVisibility({ visibilityProperty: true }) && alpha === 255 && red! > 120
+    })).toBe(true)
+    expect((await thumbnail()).stream).toBe(upright.stream)
+    expect(await presentation.boundingBox()).toEqual(stageBeforeRotation)
+    await shot(viewer, 'tall-portrait-camera-in-share-strip')
 
     await viewer.locator('#backToRooms').click()
     await expect(rooms).toBeVisible()
@@ -885,6 +909,13 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
     await expect.poll(shape).toMatchObject({ widthGap: 0, heightGap: 0, fit: 'contain' })
     await expect.poll(portraitPicture).toBe(true)
+    await expect.poll(async () => {
+      const people = await tiles(page)
+      const self = people.find(person => person.floating)?.box
+      const phone = people.find(person => person.name === 'Phone')?.box
+      return self && phone && self.width >= (publishesPortrait ? 176 : 225)
+        && Math.abs(self.x - phone.x - phone.width - TILE_GAP) <= 1
+    }, { message: 'the larger self-view sits beside the portrait caller' }).toBe(true)
     await mkdir(SHOTS, { recursive: true }); await shot(page, 'portrait-camera-solo')
     await page.setViewportSize({ width: 960, height: 650 })
     await expect(page.locator('#chatInput')).toBeInViewport({ ratio: 1 })

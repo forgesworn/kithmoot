@@ -316,7 +316,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
       const aspect = decoded[0]
       const fitted = rect && out.featured !== person.id && person.cameras.length === 1
-      const maxCrop = out.mode === 'gallery' && aspect !== undefined && aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined
+      const maxCrop = out.mode !== 'solo' && aspect !== undefined && aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined
       const picture = fitted ? pictureRect(tile, aspect, maxCrop) : undefined
       const portraitFrame = picture !== undefined && aspect !== undefined && aspect < 1 && picture.width < tile.width
       setAttr(box, 'data-portrait-frame', portraitFrame ? '' : null)

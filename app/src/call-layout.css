@@ -344,6 +344,10 @@
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--panel);
 }
+#room:is([data-layout="speaker"], [data-layout="share"]) > .participant[data-narrow]:not([data-featured]) > .tilePin {
+  left: clamp(0px, calc(var(--portrait-inset, 0px) + 8px), max(0px, calc(100% - 44px)));
+  padding-inline: .25rem;
+}
 @media (pointer: coarse) {
   #room[data-layout] > .participant > .tilePin { min-height: 44px; min-width: 44px; }
 }
