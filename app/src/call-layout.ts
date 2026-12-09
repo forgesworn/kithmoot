@@ -15,10 +15,10 @@
 //    with upright cameras uses the camera shapes to pick the rows as well.
 //    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, the strip uses a common thumbnail height and
-//    narrower cards for upright cameras. Camera orientation can change the
-//    strip's cards without resizing the stage.
-//  - The screen share, when there is one, gets the stage. A share decoding
-//    late cannot move the surrounding slots.
+//    narrower cards for upright cameras. A camera turning inside the strip
+//    can change its card without resizing the stage.
+//  - The screen share, when there is one, gets the stage. A single upright
+//    share can put the thumbnails beside it to use more of the stage.
 
 /** Reference aspect for a presentation or a featured landscape camera. */
 export const TILE_ASPECT = 16 / 9
@@ -175,9 +175,8 @@ export function fitRect(area: Rect, aspect: number): Rect {
   }
 }
 
-/** One screen being shared. `aspect` is only a hint for how to divide the
- *  stage between two or more shares; a single share always gets the whole
- *  stage, so its picture decoding can never move anything. */
+/** One screen being shared. `aspect` helps place the strip for a single
+ *  upright share and size the grid when there are several shares. */
 export interface ShareInput { id: string; aspect?: number }
 
 export interface LayoutInput {
@@ -572,18 +571,23 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     ? [...input.people]
     : [...input.people.filter(id => !onStage.includes(id)), ...input.shares.map(share => share.id)]
   const inStrip = orderStrip(everyoneElse, input.stripFirst ?? [])
-  const split = splitStage(area, inStrip.length)
+  const featured = onStage[0]
+  const featuredAspect = mode === 'speaker'
+    ? (featured === undefined ? undefined : input.cameraAspects?.get(featured))
+    : input.shares.length === 1 ? input.shares[0]?.aspect : undefined
+  const uprightAspect = featuredAspect !== undefined && featuredAspect > 0 && featuredAspect < 1 ? featuredAspect : undefined
+  const split = splitStage(area, inStrip.length, gap, uprightAspect)
   const scroll = input.scroll ?? { x: 0, y: 0 }
   // The stage rides along with the scroll, so paging through the faces
   // never takes the share or the speaker off the screen.
   const stage: Rect = { ...split.stage, x: split.stage.x + scroll.x, y: split.stage.y + scroll.y }
   const strip = frameStrip(area, split, inStrip.map(id => input.cameraAspects?.get(id)), gap)
   if (mode === 'speaker') {
-    result.featured = onStage[0]
-    if (onStage[0] !== undefined) people.set(onStage[0], cameraRect(onStage[0], stage, TILE_ASPECT))
+    result.featured = featured
+    if (featured !== undefined) people.set(featured, cameraRect(featured, stage, TILE_ASPECT))
   } else {
     const aspect = input.shares.length === 1 ? undefined : input.shares[0]?.aspect
-    // One share: the whole stage, whatever its shape. More: equal slots.
+    // One share gets the whole stage. More shares get equal slots.
     const slots = input.shares.length === 1 ? [stage] : gridRects(stage, input.shares.length, { aspect: aspect ?? TILE_ASPECT, gap })
     for (const [i, share] of input.shares.entries()) shares.set(share.id, slots[i])
   }
@@ -611,16 +615,16 @@ function bottomOf(rects: readonly Rect[]): number {
 
 /**
  * A stage and a strip of `count` equal tiles: ONE column beside the stage
- * or ONE row under it, whichever leaves the bigger 16:9 picture on the
+ * or ONE row under it, whichever leaves the bigger featured picture on the
  * stage. The strip is at most `STRIP_FRACTION` of the long side; faces
  * that do not fit run on past the end of the room, which scrolls.
  */
-export function splitStage(area: Rect, count: number, gap = TILE_GAP): { stage: Rect; strip: Rect[] } {
+export function splitStage(area: Rect, count: number, gap = TILE_GAP, aspect = TILE_ASPECT): { stage: Rect; strip: Rect[] } {
   if (count === 0) return { stage: area, strip: [] }
   const side = sideStrip(area, count, gap)
   const under = underStrip(area, count, gap)
   const size = (option: { stage: Rect }) => {
-    const box = fitRect(option.stage, TILE_ASPECT)
+    const box = fitRect(option.stage, aspect)
     return box.width * box.height
   }
   return size(under) > size(side) ? under : side

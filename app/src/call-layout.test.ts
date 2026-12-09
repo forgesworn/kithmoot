@@ -197,6 +197,25 @@ describe('layoutCall', () => {
     expect(phone.height).toBeGreaterThan(400)
     expect(Math.abs(phone.width / phone.height - 9 / 16)).toBeLessThan(0.003)
   })
+
+  test('an upright speaker or screen uses spare width for thumbnails on a square stage', () => {
+    const common = { width: 610, height: 590, people: ['phone', 'friend', 'me'], self: 'me' }
+    const aspect = 9 / 20
+    const speaker = layoutCall({ ...common, view: 'speaker', featured: 'phone', shares: [], cameraAspects: new Map([['phone', aspect]]) })
+    const screen = layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect }] })
+    const landscape = layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect: 16 / 9 }] })
+    const narrow = layoutCall({ ...common, width: 320, height: 790, view: 'share', shares: [{ id: 'screen', aspect }] })
+    const camera = speaker.people.get('phone')!
+    const presentation = fitRect(screen.shares.get('screen')!, aspect)
+    expect(camera.height).toBeGreaterThanOrEqual(568)
+    expect(presentation.height).toBe(camera.height)
+    expect(speaker.people.get('friend')!.x).toBeGreaterThan(camera.x + camera.width)
+    expect(screen.people.get('friend')!.x).toBeGreaterThan(presentation.x + presentation.width)
+    expect(landscape.people.get('phone')!.y).toBeGreaterThan(landscape.shares.get('screen')!.height)
+    expect(narrow.people.get('phone')!.y).toBeGreaterThan(narrow.shares.get('screen')!.height)
+    expect(layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect }], cameraAspects: new Map([['phone', aspect]]) }).shares)
+      .toEqual(screen.shares)
+  })
   test('a manual page keeps gallery mode and draws only its people and shares', () => {
     const out = layoutCall({ ...room, view: 'gallery', people: ids(24), self: 'p0', shares: [{ id: 'screen-a' }, { id: 'screen-b' }], gallery: { people: ['p11', 'p10'], shares: ['screen-b', 'screen-a'] } })
     expect(out.mode).toBe('gallery')
@@ -242,10 +261,12 @@ describe('layoutCall', () => {
     expect(after.get('clea')).toEqual(before.get('clea'))
   })
 
-  test('the answer depends on the room and the list, never on a share\'s picture', () => {
-    const a = layoutCall({ ...room, view: 'share', people: ids(4), self: 'p0', shares: [{ id: 's', aspect: 16 / 9 }] })
-    const b = layoutCall({ ...room, view: 'share', people: ids(4), self: 'p0', shares: [{ id: 's', aspect: 9 / 16 }] })
-    expect(b).toEqual(a)
+  test('a landscape share keeps its strip as the first frame arrives or the source resizes', () => {
+    const input = { ...room, view: 'share' as const, people: ids(4), self: 'p0' }
+    const initial = layoutCall({ ...input, shares: [{ id: 's' }] })
+    for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      expect(layoutCall({ ...input, shares: [{ id: 's', aspect }] })).toEqual(initial)
+    }
   })
 
   test('two people: the other fills the stage and your own picture floats in the corner you left it', () => {
@@ -1028,21 +1049,21 @@ describe('speaker, share and solo geometry', () => {
 })
 
 const GOLDEN: Record<string, string> = {
-  "speaker 3 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=300,10,399,532;p0=340,553,206,137;p1=556,553,103,137|",
-  "speaker 3 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=350,11,299,531;p0=340,553,206,137;p2=556,553,103,137|",
-  "speaker 3 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=350,11,299,531;p2=232,553,103,137;p0=345,553,206,137|s=561,553,206,137",
+  "speaker 3 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=137,10,510,680;p0=784,208,206,137;p1=835,355,103,137|",
+  "speaker 3 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=201,10,382,679;p0=784,208,206,137;p2=835,355,103,137|",
+  "speaker 3 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=201,10,382,679;p2=835,134,103,137;p0=784,281,206,137|s=784,428,206,137",
   "share 3 in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,10,980,533",
   "share 3 two shares in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,140,485,272;t=505,140,485,272",
   "share 3 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,130,980,533",
-  "speaker 6 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=296,10,408,544;p0=151,565,188,125;p1=349,565,94,125;p3=453,565,188,125;p4=651,565,94,125;p5=755,565,94,125|",
-  "speaker 6 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=347,10,306,544;p0=151,565,188,125;p2=349,565,94,125;p3=453,565,188,125;p4=651,565,94,125;p5=755,565,94,125|",
-  "speaker 6 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=350,11,299,531;p2=11,553,103,137;p0=124,553,206,137;p3=340,553,206,137;p4=556,553,103,137;p5=669,553,103,137|s=782,553,206,137",
+  "speaker 6 in 1000x700": "speaker|f:p2|s:-|1000x745|p2=137,10,510,680;p0=784,10,206,137;p1=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|",
+  "speaker 6 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x745|p1=201,10,382,679;p0=784,10,206,137;p2=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|",
+  "speaker 6 with a share in 1000x700": "speaker|f:p1|s:-|1000x892|p1=201,10,382,679;p2=835,10,103,137;p0=784,157,206,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|s=784,745,206,137",
   "share 6 in 1000x700": "share|f:-|s:-|1000x700|p0=63,553,206,137;p1=279,553,103,137;p2=392,553,103,137;p3=505,553,206,137;p4=721,553,103,137;p5=834,553,103,137|s=10,10,980,533",
   "share 6 two shares in 1000x700": "share|f:-|s:-|1000x700|p4=63,553,103,137;p0=176,553,206,137;p1=392,553,103,137;p2=505,553,103,137;p3=618,553,206,137;p5=834,553,103,137|s=10,140,485,272;t=505,140,485,272",
   "share 6 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=63,553,206,137;p1=279,553,103,137;p2=392,553,103,137;p3=505,553,206,137;p4=721,553,103,137;p5=834,553,103,137|s=10,130,980,533",
-  "speaker 9 in 1000x700": "speaker|f:p2|s:-|1223x700|p2=300,10,399,532;p0=10,553,206,137;p1=226,553,103,137;p3=339,553,206,137;p4=555,553,103,137;p5=668,553,103,137;p6=781,553,206,137;p7=997,553,103,137;p8=1110,553,103,137|",
-  "speaker 9 unfeatured in 1000x700": "speaker|f:p1|s:-|1223x700|p1=350,11,299,531;p0=10,553,206,137;p2=226,553,103,137;p3=339,553,206,137;p4=555,553,103,137;p5=668,553,103,137;p6=781,553,206,137;p7=997,553,103,137;p8=1110,553,103,137|",
-  "speaker 9 with a share in 1000x700": "speaker|f:p1|s:-|1439x700|p1=350,11,299,531;p2=10,553,103,137;p0=123,553,206,137;p3=339,553,206,137;p4=555,553,103,137;p5=668,553,103,137;p6=781,553,206,137;p7=997,553,103,137;p8=1110,553,103,137|s=1223,553,206,137",
+  "speaker 9 in 1000x700": "speaker|f:p2|s:-|1000x1186|p2=137,10,510,680;p0=784,10,206,137;p1=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|",
+  "speaker 9 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x1186|p1=201,10,382,679;p0=784,10,206,137;p2=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|",
+  "speaker 9 with a share in 1000x700": "speaker|f:p1|s:-|1000x1333|p1=201,10,382,679;p2=835,10,103,137;p0=784,157,206,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|s=784,1186,206,137",
   "share 9 in 1000x700": "share|f:-|s:-|1336x700|p0=10,553,206,137;p1=226,553,103,137;p2=339,553,103,137;p3=452,553,206,137;p4=668,553,103,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,10,980,533",
   "share 9 two shares in 1000x700": "share|f:-|s:-|1336x700|p4=10,553,103,137;p0=123,553,206,137;p1=339,553,103,137;p2=452,553,103,137;p3=565,553,206,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,140,485,272;t=505,140,485,272",
   "share 9 scrolled in 1000x700": "share|f:-|s:-|1336x700|p0=10,553,206,137;p1=226,553,103,137;p2=339,553,103,137;p3=452,553,206,137;p4=668,553,103,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,130,980,533",
@@ -1112,7 +1133,7 @@ const GOLDEN: Record<string, string> = {
   "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=214,587,190,107|",
   "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=84,825,190,107|",
   "speaker six wide": "speaker|f:p3|s:-|1400x910|p3=10,37,1114,626;p0=1134,10,256,170;p1=1134,190,256,170;p2=1134,370,256,170;p4=1134,550,256,170;p5=1134,730,256,170|",
-  "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=350,11,299,531;friend=289,553,206,137;me=505,553,206,137|",
+  "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=201,10,382,679;friend=784,208,206,137;me=784,355,206,137|",
   "share five wide": "share|f:-|s:-|1400x910|p0=1134,10,256,170;p1=1134,190,256,170;p2=1134,370,256,170;p3=1134,550,256,170;p4=1134,730,256,170|s=10,10,1114,680",
   "share eight in 790x450": "share|f:-|s:-|790x954|p0=618,10,162,108;p1=618,128,162,108;p2=618,246,162,108;p3=618,364,162,108;p4=618,482,162,108;p5=618,600,162,108;p6=618,718,162,108;p7=618,836,162,108|s=10,10,598,430",
   "share of two with a share": "share|f:-|s:-|1000x700|me=289,553,206,137;you=505,553,206,137|s=10,10,980,533"

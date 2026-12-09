@@ -114,13 +114,14 @@ async function expectShareUncovered(tile: Locator, label: string): Promise<void>
   }), { message: `${label}: the decoded portrait share must be on screen and uncovered`, timeout: 10_000 }).toEqual([])
 }
 
-test('a portrait share is shown whole and nothing sits on it', async ({ browser, baseURL }) => {
+test('a portrait share is shown whole and nothing sits on it', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
   const a = await newDeviceContext(browser, baseURL!)
   const b = await newDeviceContext(browser, baseURL!)
   await a.addInitScript(PORTRAIT_SCREEN)
   try {
     const alex = await a.newPage(), sam = await b.newPage()
+    await sam.setViewportSize({ width: 1390, height: 850 })
     const link = await createRoom(alex, baseURL!, undefined, 'Alex')
     await enter(alex, link, 'Alex')
     await enter(sam, link, 'Sam', true)
@@ -132,6 +133,13 @@ test('a portrait share is shown whole and nothing sits on it', async ({ browser,
     await expectShareUncovered(alex.locator('#room .participant', { has: alex.locator('video.screenPreview') }), 'own tile')
     const alexTile = sam.locator('#room .participant', { hasText: 'Alex' })
     await expectShareUncovered(alexTile, "Sam's view of Alex")
+    await expect.poll(() => sam.locator('#room').evaluate(room => {
+      const share = room.querySelector('video.screenPreview')!.getBoundingClientRect()
+      const thumbnails = [...room.querySelectorAll<HTMLElement>(':scope > .participant:not([data-layout-hidden])')]
+      return share.height >= room.clientHeight * .85 && thumbnails.length === 2
+        && thumbnails.every(tile => tile.getBoundingClientRect().left >= share.right)
+    }), { message: 'the portrait presentation uses the height beside the participant cards' }).toBe(true)
+    await sam.screenshot({ path: info.outputPath('portrait-presentation-with-side-strip.png') })
 
     // Popped out: the tile keeps its preview, and it is still uncovered.
     await sam.getByRole('button', { name: 'Expand screen share from Alex' }).click()
