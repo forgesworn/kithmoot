@@ -382,10 +382,10 @@
               <textarea id="nodeGroupMembers" rows="3" maxlength="65536" autocomplete="off" spellcheck="false"
                         aria-describedby="nodeGroupMembersHelp"></textarea>
               <p id="nodeGroupMembersHelp" class="note">Ask people to create a Veil enrolment key and send you its public key privately. Paste public keys for people or bots, one per line.</p>
-              <fieldset id="nodeGroupInclude" hidden>
-                <legend>Include groups</legend>
+              <div id="nodeGroupInclude" role="group" aria-labelledby="nodeGroupIncludeTitle" hidden>
+                <p id="nodeGroupIncludeTitle">Include groups</p>
                 <div id="nodeGroupChildren"></div>
-              </fieldset>
+              </div>
               <p id="nodeGroupCount" class="note"></p>
               <ul id="nodeGroupPreview" class="nodeGroupPreview"></ul>
               <div class="relayActions">

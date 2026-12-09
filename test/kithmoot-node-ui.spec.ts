@@ -1123,12 +1123,15 @@ test('an organiser backs up private groups and restores them in a fresh browser'
     await page.locator('#nodeGroupSelect').selectOption('')
     await page.locator('#nodeGroups').getByLabel('Group name', { exact: true }).fill(name)
     await page.getByLabel('Public enrolment keys', { exact: true }).fill(members.join('\n'))
-    if (child) await page.locator('#nodeGroupChildren').getByLabel(child, { exact: true }).check()
+    // Settings draws no fieldset here, but the choices stay one named group.
+    if (child) await page.getByRole('group', { name: 'Include groups', exact: true }).getByLabel(child, { exact: true }).check()
     await page.getByRole('button', { name: 'Save group', exact: true }).click()
     await expect(page.locator('#nodeGroupStatus')).toHaveText('Group saved on this device.')
   }
   try {
     const original = await editor()
+    // With no group saved yet there is nothing to include.
+    await expect(original.locator('#nodeGroupInclude')).toBeHidden()
     await save(original, 'Bots', [botKey])
     await save(original, 'Derby sample crew', [crewKey, botKey], 'Bots')
     await original.getByRole('button', { name: 'Back up groups…' }).click()
