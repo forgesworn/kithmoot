@@ -1,0 +1,41 @@
+name: Desktop 0.1.238 Linux x64 call verification
+
+on:
+  push:
+    branches: [test/desktop-0.1.238-linux-x64]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-linux-x64-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Verify the published Debian package
+        run: |
+          test "$(uname -m)" = x86_64
+          archive="$RUNNER_TEMP/kithmoot_0.1.238_amd64.deb"
+          url=https://github.com/forgesworn/kithmoot/releases/download/v0.1.238/kithmoot_0.1.238_amd64.deb
+          curl --fail --silent --show-error --location --retry 3 --max-time 150 "$url" -o "$archive"
+          printf '%s  %s\n' 58336f491711dd6c6a4c931c05f5d0aadb0f3023b0e6d355a1ab56a121f73dec "$archive" | sha256sum -c
+          test "$(dpkg-deb -f "$archive" Architecture)" = amd64
+          test "$(dpkg-deb -f "$archive" Version)" = 0.1.238
+          dpkg-deb --extract "$archive" "$RUNNER_TEMP/kithmoot-package"
+          executable="$RUNNER_TEMP/kithmoot-package/opt/KithMoot/kithmoot"
+          test -x "$executable"
+          printf 'DESKTOP_EXECUTABLE=%s\n' "$executable" >> "$GITHUB_ENV"
+      - name: Install fixture dependencies
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+          npx playwright install-deps chromium
+      - name: Measure live microphone routes through reconnect and device departure
+        run: |
+          xvfb-run -a npx playwright test -c desktop/playwright.config.ts linux-desktop-reconnect-evidence.spec.ts linux-microphone-departure-evidence.spec.ts
