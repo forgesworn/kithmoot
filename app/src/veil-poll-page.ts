@@ -21,6 +21,8 @@ let voted = false
 function pollFailure(error: unknown): string {
   if (error instanceof KithmootNodeError) {
     if (error.status === 404) return 'This poll or private invitation is unavailable.'
+    if (error.status === 429) return 'The host’s node is busy. Wait a moment and try again.'
+    if (error.reason === 'unavailable') return 'The node is unavailable. Check your connection and try again.'
     if (error.code === 'poll-closed') return 'Voting has closed. Refresh for the result.'
     if (error.code === 'ballot-already-cast') return 'This key has already cast a ballot.'
     if (error.code === 'invalid-ballot') return 'The node could not verify this ballot.'

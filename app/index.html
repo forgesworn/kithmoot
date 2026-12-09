@@ -372,7 +372,7 @@
           <div id="nodeOperations"></div>
           <details id="nodeGroups" class="relayFacts" hidden>
             <summary>Room groups</summary>
-            <p class="note">Save groups on this device for your paired node. Rooms use the roster issued when they’re created.</p>
+            <p class="note">Groups are saved on this device. Edits apply to future rooms and polls. To withdraw a device from an open room, use the room’s member controls.</p>
             <label for="nodeGroupSelect">Group</label>
             <select id="nodeGroupSelect"></select>
             <form id="nodeGroupForm">
@@ -381,7 +381,7 @@
               <label for="nodeGroupMembers">Public enrolment keys</label>
               <textarea id="nodeGroupMembers" rows="3" maxlength="65536" autocomplete="off" spellcheck="false"
                         aria-describedby="nodeGroupMembersHelp"></textarea>
-              <p id="nodeGroupMembersHelp" class="note">Paste the public keys for people or bots, one per line.</p>
+              <p id="nodeGroupMembersHelp" class="note">Ask people to create a Veil enrolment key and send you its public key privately. Paste public keys for people or bots, one per line.</p>
               <fieldset id="nodeGroupInclude" hidden>
                 <legend>Include groups</legend>
                 <div id="nodeGroupChildren"></div>
@@ -392,8 +392,12 @@
                 <button id="nodeGroupSave" type="submit" class="primary">Save group</button>
                 <button id="nodeGroupDelete" type="button" hidden>Delete group…</button>
               </div>
-              <p id="nodeGroupStatus" class="note" role="status"></p>
             </form>
+            <div class="relayActions">
+              <button id="nodeGroupBackup" type="button" disabled>Back up groups…</button>
+              <button id="nodeGroupRestore" type="button">Restore groups…</button>
+            </div>
+            <p id="nodeGroupStatus" class="note" role="status"></p>
           </details>
           <details class="relayFacts">
             <summary>Veil enrolment key</summary>
@@ -402,7 +406,9 @@
             <div id="nodeVeilPublicKeyRow" hidden>
               <label for="nodeVeilPublicKey">Public key to share</label>
               <input id="nodeVeilPublicKey" readonly spellcheck="false" />
+              <div class="relayActions"><button id="nodeVeilCopyKey" type="button">Copy public key</button></div>
             </div>
+            <p id="nodeVeilKeyStatus" class="note" role="status"></p>
           </details>
           <p class="note">Calls in hosted rooms always use that node, so people in the room don’t see each other’s IP addresses. Files are off in these rooms.</p>
         </section>
@@ -1475,10 +1481,34 @@
         <div class="relayActions"><button id="nodeVeilCancel" type="button">Cancel</button><button id="nodeVeilCheck" type="submit" class="primary">Check membership</button></div>
       </form>
     </dialog>
+    <dialog id="nodeGroupBackupDialog" class="profileSettings" aria-labelledby="nodeGroupBackupTitle" aria-describedby="nodeGroupBackupNote">
+      <form id="nodeGroupBackupForm">
+        <h2 id="nodeGroupBackupTitle">Room group backup</h2>
+        <p id="nodeGroupBackupNote" class="note"></p>
+        <fieldset id="nodeGroupBackupFields">
+          <div id="nodeGroupBackupFileRow" hidden>
+            <label for="nodeGroupBackupFile">Encrypted backup file</label>
+            <input id="nodeGroupBackupFile" type="file" accept=".json,application/json" required />
+          </div>
+          <label for="nodeGroupBackupPassword">Backup passphrase</label>
+          <input id="nodeGroupBackupPassword" type="password" minlength="16" maxlength="256" aria-describedby="nodeGroupBackupPasswordHelp" required />
+          <p id="nodeGroupBackupPasswordHelp" class="note">Use at least 16 characters. A password manager can generate and save it.</p>
+          <div id="nodeGroupBackupConfirmRow" hidden>
+            <label for="nodeGroupBackupConfirm">Confirm passphrase</label>
+            <input id="nodeGroupBackupConfirm" type="password" autocomplete="new-password" minlength="16" maxlength="256" required />
+          </div>
+        </fieldset>
+        <p id="nodeGroupBackupStatus" class="note" role="status"></p>
+        <div class="relayActions">
+          <button id="nodeGroupBackupCancel" type="button">Cancel</button>
+          <button id="nodeGroupBackupSubmit" type="submit" class="primary"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="nodeVeilShare" class="profileSettings" aria-labelledby="nodeVeilShareTitle">
       <form method="dialog">
         <h2 id="nodeVeilShareTitle">Private Veil roster</h2>
-        <p class="note">Copy this roster and share it privately with the people you enrolled. They need it alongside the room link.</p>
+        <p class="note">Share this roster privately alongside the room link. Anyone with the roster can see its enrolment public keys and compare them with keys used in other groups.</p>
         <textarea id="nodeVeilShareText" rows="5" readonly spellcheck="false" aria-label="Private Veil roster"></textarea>
         <div class="relayActions"><button type="submit">Done</button></div>
       </form>
@@ -1521,7 +1551,7 @@
         <button id="roomPollCopyViewer" type="button">Copy audience link</button>
         <label for="roomPollVoterLink">Private voting link</label>
         <input id="roomPollVoterLink" readonly spellcheck="false" aria-describedby="roomPollVoterHelp" />
-        <p id="roomPollVoterHelp" class="note">Share privately with enrolled voters. The link gives access to the roster.</p>
+        <p id="roomPollVoterHelp" class="note">Share privately with enrolled voters. Anyone with this link can see the roster’s public enrolment keys and the final proof. Use separate keys where groups need to stay private from each other.</p>
         <button id="roomPollCopyVoter" type="button">Copy private link</button>
         <button id="roomPollPublish" type="button" class="primary" hidden>Publish result</button>
         <a id="roomPollShare" target="_blank" rel="noopener noreferrer" hidden>Share result</a>

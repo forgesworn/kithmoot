@@ -70,6 +70,19 @@ export const confirmBrowserVeil: AuthoriseBrowserVeil =
   (node, deviceSk, options, policy) => authoriseBrowserVeil(node, deviceSk, options, policy, membershipPrompt)
 
 export function bindVeilEnrolmentKey(): void {
+  const publicKey = element<HTMLInputElement>('nodeVeilPublicKey'), status = element('nodeVeilKeyStatus')
+  element<HTMLButtonElement>('nodeVeilCopyKey').addEventListener('click', async () => {
+    const key = publicKey.value
+    try {
+      await navigator.clipboard.writeText(key)
+      if (publicKey.value === key) status.textContent = 'Public enrolment key copied.'
+    } catch {
+      if (publicKey.value !== key) return
+      publicKey.focus()
+      publicKey.select()
+      status.textContent = 'Public enrolment key selected. Copy it to share privately.'
+    }
+  })
   element<HTMLButtonElement>('nodeMakeVeilKey').addEventListener('click', () => {
     const key = generateSecretKey()
     try {
@@ -82,9 +95,9 @@ export function bindVeilEnrolmentKey(): void {
       download.click()
       download.remove()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-      const publicKey = element<HTMLInputElement>('nodeVeilPublicKey')
       element('nodeVeilPublicKeyRow').hidden = false
       publicKey.value = pubkey
+      status.textContent = 'Keep the downloaded private key file. Share only the public key with the organiser.'
       publicKey.focus()
       publicKey.select()
     } finally { key.fill(0) }
