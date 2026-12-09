@@ -100,6 +100,21 @@ for (const { role, path } of [
         const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
         const replacement = track.clone()
         const parent = original.parentElement!
+        if (!interrupted) {
+          // Let media events run while the application is waiting to hear
+          // that the replacement has a frame ready for composition.
+          const request = HTMLVideoElement.prototype.requestVideoFrameCallback
+          HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+            if (this.dataset.track !== replacement.id) return request.call(this, callback)
+            return request.call(this, (now, metadata) => {
+              parent.dataset.handoffAwaitingPresentation = 'true'
+              window.addEventListener('test-present-negotiated-video', () => {
+                HTMLVideoElement.prototype.requestVideoFrameCallback = request
+                callback(now, metadata)
+              }, { once: true })
+            })
+          }
+        }
         const streamSource = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
         let connectReplacement: (() => void) | undefined
         Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
@@ -148,6 +163,7 @@ for (const { role, path } of [
           oldVisible: original.isConnected && original.checkVisibility({ opacityProperty: true }),
           replacementWaiting: [...parent.querySelectorAll('video')].some(video =>
             video.classList.contains('awaitingFrame') && video.dataset.track === replacement.id),
+          outgoingId: track.id,
           trackId: replacement.id,
         }
       }, interrupted)
@@ -198,6 +214,16 @@ for (const { role, path } of [
         }, result!.trackId)
       }
       await bob.evaluate(() => window.dispatchEvent(new Event('test-resume-negotiated-video')))
+      if (!interrupted) {
+        const tile = bob.locator('#room .participant[data-self="false"]')
+        const incoming = tile.locator(`${selector}[data-track="${result!.trackId}"]`)
+        const outgoing = tile.locator(`${selector}[data-track="${result!.outgoingId}"]`)
+        await expect.poll(() => incoming.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0)
+        await expect(outgoing).toBeVisible({ timeout: 500 })
+        await expect(incoming).toHaveClass(/\bawaitingFrame\b/, { timeout: 500 })
+        await expect(incoming.locator('..')).toHaveAttribute('data-handoff-awaiting-presentation', 'true', { timeout: 500 })
+        await bob.evaluate(() => window.dispatchEvent(new Event('test-present-negotiated-video')))
+      }
       const trackId = interrupted
         ? await picture.locator('..').getAttribute('data-handoff-retry')
         : result!.trackId

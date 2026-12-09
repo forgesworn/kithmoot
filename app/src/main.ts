@@ -16267,6 +16267,7 @@ interface RemoteVideo {
   container: HTMLDivElement
   track: MediaStreamTrack
   frameEvents?: AbortController
+  presentationDeadline?: number
   /** The last visible sink while its replacement decodes its first frame. */
   previous?: { el: HTMLVideoElement; graceUntil: number; interruptedUntil?: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
@@ -16825,6 +16826,7 @@ function onScreen(entry: RemoteVideo): boolean {
 }
 
 const UNCONFIRMED_PICTURE_GRACE_MS = 3_000
+const PRESENTATION_FALLBACK_MS = 1_500
 
 function hasVideoFrame(el: HTMLVideoElement): boolean {
   return el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && el.videoWidth > 0 && el.videoHeight > 0
@@ -16852,6 +16854,14 @@ function holdInterruptedPicture(entry: RemoteVideo, publishing: boolean | undefi
 
 function revealRemotePicture(entry: RemoteVideo): boolean {
   if (!entry.el.classList.contains('awaitingFrame') || !hasVideoFrame(entry.el)) return false
+  if (entry.presentationDeadline !== undefined) {
+    const now = performance.now()
+    // Some browsers suppress frame callbacks for an off-screen sink. Give
+    // presentation time to catch up from the first available decoded frame.
+    if (entry.presentationDeadline === Infinity) entry.presentationDeadline = now + PRESENTATION_FALLBACK_MS
+    if (now < entry.presentationDeadline) return false
+    entry.presentationDeadline = undefined
+  }
   entry.el.classList.remove('awaitingFrame')
   entry.frameEvents?.abort()
   entry.frameEvents = undefined
@@ -16871,11 +16881,22 @@ function awaitRemotePicture(entry: RemoteVideo): void {
   el.classList.add('awaitingFrame')
   const events = new AbortController()
   entry.frameEvents = events
+  entry.presentationDeadline = undefined
   const reveal = () => {
     if (el.isConnected && onScreen(entry) && revealRemotePicture(entry)) repaint()
   }
-  // A live MediaStream can advance before its sink is next checked by the
-  // watchdog. Use the first available data or playback event to reveal it.
+  if (entry.previous && typeof el.requestVideoFrameCallback === 'function') {
+    // Keep drawing the outgoing sink until its replacement has submitted a
+    // frame for composition. A decoded frame alone is not ready to show.
+    entry.presentationDeadline = Infinity
+    const handle = el.requestVideoFrameCallback(() => {
+      if (events.signal.aborted) return
+      entry.presentationDeadline = undefined
+      reveal()
+    })
+    events.signal.addEventListener('abort', () => el.cancelVideoFrameCallback(handle), { once: true })
+  }
+  // First pictures and older browsers can use the media events immediately.
   el.addEventListener('loadeddata', reveal, { signal: events.signal })
   el.addEventListener('timeupdate', reveal, { signal: events.signal })
 }
