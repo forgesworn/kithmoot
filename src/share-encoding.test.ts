@@ -69,6 +69,24 @@ describe('screen-share encoder preference', () => {
     expect(vp8Only.sender.setParameters).not.toHaveBeenCalled()
   })
 
+  it('uses a later negotiated H.264 profile when the first cannot be encoded efficiently', async () => {
+    const mainProfile = { ...h264, payloadType: 104, sdpFmtpLine: h264.sdpFmtpLine.replace('42001f', '4d001f') }
+    const probe = mediaCapabilities(vi.fn(async ({ video }) => ({
+      ...efficient, powerEfficient: video?.contentType.endsWith('4d001f') ?? false,
+    })))
+    const track = capture()
+    const first = makeSender(track)
+    const second = makeSender(track)
+    first.base.codecs = [vp8, h264, mainProfile]
+    second.base.codecs = [vp8, h264, { ...mainProfile, payloadType: 106 }]
+
+    await Promise.all([first, second].map(({ sender }) => preferEfficientShareEncoding(sender, () => true)))
+
+    expect(first.base.encodings[0]?.codec).toEqual(mainProfile)
+    expect(second.base.encodings[0]?.codec).toEqual(second.base.codecs[2])
+    expect(probe).toHaveBeenCalledTimes(2)
+  })
+
   it('clears its preference when a fixed slot empties and reprobes for a new capture', async () => {
     mediaCapabilities(vi.fn(async ({ video }) => ({ ...efficient, powerEfficient: video?.width === 1600 })))
     const { sender, base } = makeSender()

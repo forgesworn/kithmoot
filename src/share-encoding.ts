@@ -8,7 +8,7 @@ type Encoding = RTCRtpEncodingParameters & { codec?: RTCRtpCodecParameters }
 
 const managed = new WeakMap<ShareSender, RTCRtpCodecParameters>()
 const pending = new WeakMap<ShareSender, Promise<void>>()
-const probes = new WeakMap<MediaStreamTrack, { key: string; result: Promise<boolean> }>()
+const probes = new WeakMap<MediaStreamTrack, Map<string, Promise<boolean>>>()
 
 export function shareBitrate(pixels: number): number {
   if (pixels > 3_686_400) return 8_000_000
@@ -34,11 +34,16 @@ async function isEfficient(track: MediaStreamTrack, codec: RTCRtpCodecParameters
     framerate: Math.min(frameRate, encoding.maxFramerate ?? frameRate),
   }
   const key = JSON.stringify(video)
-  const cached = probes.get(track)
-  if (cached?.key === key) return cached.result
+  let cached = probes.get(track)
+  if (!cached) {
+    cached = new Map()
+    probes.set(track, cached)
+  }
+  const existing = cached.get(key)
+  if (existing) return existing
   const result = capabilities.encodingInfo({ type: 'webrtc', video })
     .then(info => info.supported && info.smooth && info.powerEfficient, () => false)
-  probes.set(track, { key, result })
+  cached.set(key, result)
   return result
 }
 
@@ -63,10 +68,19 @@ export function preferEfficientShareEncoding(source: { readonly track?: MediaStr
     const encoding: Encoding = initial.encodings[0]!
     const owned = managed.get(sender)
     if (encoding.codec && !sameCodec(encoding.codec, owned)) return
-    const h264 = initial.codecs?.find(codec => codec.mimeType.toLowerCase() === 'video/h264')
-    const efficient = track?.kind === 'video' && h264 && await isEfficient(track, h264, encoding).catch(() => false)
-    if (!current()) return
-    if (!efficient && !owned) return
+    let efficientCodec: RTCRtpCodecParameters | undefined
+    if (track?.kind === 'video') {
+      for (const codec of initial.codecs ?? []) {
+        if (codec.mimeType.toLowerCase() !== 'video/h264') continue
+        const efficient = await isEfficient(track, codec, encoding).catch(() => false)
+        if (!current()) return
+        if (efficient) {
+          efficientCodec = codec
+          break
+        }
+      }
+    }
+    if (!efficientCodec && !owned) return
 
     // getParameters issues a new transaction. Read it after the async probe
     // so a completed negotiation or a bitrate update is preserved.
@@ -74,8 +88,8 @@ export function preferEfficientShareEncoding(source: { readonly track?: MediaStr
     if (parameters.encodings?.length !== 1) return
     const next: Encoding = parameters.encodings[0]!
     if (next.codec && !sameCodec(next.codec, owned)) return
-    const preferred = efficient && track.readyState !== 'ended'
-      ? parameters.codecs?.find(codec => sameCodec(codec, h264))
+    const preferred = efficientCodec && track?.readyState !== 'ended'
+      ? parameters.codecs?.find(codec => sameCodec(codec, efficientCodec))
       : undefined
     if (preferred) {
       if (sameCodec(next.codec, preferred)) return
