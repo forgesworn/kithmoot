@@ -625,12 +625,22 @@ test('three cameras belonging to one person have separate visible slots', async 
         const tall = videos[0]!.closest('.participant')!.getAttribute('data-split') === 'rows'
         return videos.map(video => {
           const box = video.getBoundingClientRect()
-          return { width: box.width, height: box.height, expectedWidth: tile.width / (tall ? 1 : videos.length), expectedHeight: tile.height / (tall ? videos.length : 1) }
+          return {
+            width: box.width,
+            height: box.height,
+            expectedWidth: tile.width / (tall ? 1 : videos.length),
+            expectedHeight: tile.height / (tall ? videos.length : 1),
+            fit: getComputedStyle(video).objectFit,
+          }
         })
       })
       for (const slot of partition) {
         expect(Math.abs(slot.width - slot.expectedWidth)).toBeLessThanOrEqual(1)
         expect(Math.abs(slot.height - slot.expectedHeight)).toBeLessThanOrEqual(1)
+        const slotAspect = slot.width / slot.height
+        const sourceAspect = 270 / 480
+        const retained = Math.min(slotAspect / sourceAspect, sourceAspect / slotAspect)
+        expect(slot.fit).toBe(retained >= 0.75 ? 'cover' : 'contain')
       }
       for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: 1 })
       for (const selector of ['#toggleMic', '#toggleCamera', '#callExtras', '#leaveCall']) {

@@ -305,7 +305,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setStyle(box, '--pic-w', `${picture.width}px`)
         setStyle(box, '--pic-h', `${picture.height}px`)
       }
-      setAttr(box, 'data-split', person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns')
+      const split = person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns'
+      const splitAspect = tile.height > 0
+        ? tile.width / tile.height * (split === 'rows' ? person.cameras.length : 1 / person.cameras.length)
+        : 0
+      setAttr(box, 'data-split', split)
       const labelWidth = portraitFrame ? picture.width : rect?.width
       setAttr(box, 'data-narrow', labelWidth !== undefined && labelWidth < narrowLabelWidth ? '' : null)
       setAttr(box, 'data-floating', out.floating === person.id ? '' : null)
@@ -315,12 +319,21 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       setStyle(box, '--camera-count', String(Math.max(1, person.cameras.length)))
       ensurePin(person, out)
       for (const [index, video] of person.cameras.entries()) {
+        const sourceAspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 0
+        const portrait = sourceAspect > 0 && sourceAspect < 1
+        // A portrait feed can fill its own slot when it only needs a
+        // modest crop. Keep the full image in a strongly mismatched slot.
+        const fillSplit = person.cameras.length > 1 && portrait
+          && Math.min(sourceAspect / splitAspect, splitAspect / sourceAspect) >= 1 - MAX_PORTRAIT_GALLERY_CROP
         setStyle(video, '--camera-index', String(index))
         setAttr(video, 'data-camera-index', String(index))
-        setAttr(video, 'data-camera-orientation', video.videoWidth > 0 && video.videoHeight > video.videoWidth ? 'portrait' : null)
+        setAttr(video, 'data-camera-orientation', portrait ? 'portrait' : null)
+        setAttr(video, 'data-camera-fill', fillSplit ? '' : null)
         pageVideo(video, !rect)
         setAttr(video, 'data-picture', picture ? '' : null)
-        setAttr(video, 'data-crop', picture && aspect !== undefined && picture.width > 0 && aspect < picture.width / picture.height ? 'vertical' : null)
+        const cropVertically = picture ? sourceAspect > 0 && sourceAspect < picture.width / picture.height
+          : fillSplit && sourceAspect < splitAspect
+        setAttr(video, 'data-crop', cropVertically ? 'vertical' : null)
       }
     }
 
@@ -379,6 +392,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       for (const video of person.cameras) {
         video.style.removeProperty('--camera-index')
         video.removeAttribute('data-camera-index')
+        video.removeAttribute('data-camera-fill')
         video.removeAttribute('data-picture')
         video.removeAttribute('data-crop')
       }

@@ -175,9 +175,8 @@
   background: transparent;
   margin: 0;
 }
-/* Featured upright cameras stay whole. Gallery and strip cameras are
-   cropped within the bound set by call-layout.ts. */
-#room[data-layout] > .participant > .media > video[data-camera-orientation='portrait']:not(.screenPreview) { object-fit: contain; }
+/* Featured upright cameras and strongly mismatched split cells stay whole. */
+#room[data-layout] > .participant > .media > video[data-camera-orientation='portrait']:not([data-camera-fill], .screenPreview) { object-fit: contain; }
 /* Every camera belonging to one person gets its own slot. Counting cameras
    in call-stage.ts excludes audio-only devices and shares; a third camera
    must not inherit the same half-tile as the second. Keep the live holders
@@ -211,7 +210,7 @@
   object-position: 50% 50%;
   border: 0;
 }
-#room[data-layout] > .participant[data-split] > .media > video[data-picture][data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
+#room[data-layout] > .participant[data-split] > .media > video:is([data-picture], [data-camera-fill])[data-crop="vertical"]:not(.screenPreview) { object-position: 50% 30%; }
 /* Keep the controls on the picture when a fixed slot is wider than its camera. */
 #room[data-layout] > .participant[data-portrait-frame] {
   --portrait-inset: var(--pic-x);
