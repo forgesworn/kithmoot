@@ -1,11 +1,9 @@
 {
-  "id": "2026-12-09-call-audio-veil-polls",
+  "id": "2026-12-09-room-group-settings",
   "date": "9 December 2026",
-  "title": "Call audio check and Veil polls",
+  "title": "Tidier room group settings",
   "changes": [
-    "Run diagnostics in a call to see whose audio is arriving patchy, and whether this device is the cause.",
-    "Hosted rooms can admit members from a Veil roster and run anonymous yes/no polls.",
-    "With a mouse, the drag grip on a chat stays out of the way until you point at the row, so names and keys have their full width again."
+    "When you edit a Veil room group, the groups you can include sit under a plain heading instead of in a box of their own."
   ],
-  "desktopVersion": "0.1.239"
+  "desktopVersion": "0.1.240"
 }
