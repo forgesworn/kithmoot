@@ -3,6 +3,14 @@ import type { MicInputMeter, MicPipeline } from './voice-pipeline.js'
 
 const CALIBRATION_MS = 3_000
 const MIN_CALIBRATION_READINGS = 10
+const METER_START_TIMEOUT_MS = 2_500
+
+interface Calibration {
+  ownsTest: boolean
+  startupTimer?: number
+  measurementTimer?: number
+  peaks: number[]
+}
 
 interface Hooks {
   call(): string | undefined
@@ -37,7 +45,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
   let call: string | undefined
   let watched: MicPipeline | undefined
   let recording: AbortController | undefined
-  let calibration: { timer: number; peaks: number[] } | undefined
+  let calibration: Calibration | undefined
   let calibrationResult = ''
   let localTest: AbortController | undefined
   let localPipeline: MicPipeline | undefined
@@ -58,7 +66,14 @@ export function installMicrophoneSettings(hooks: Hooks) {
 
   function paintMeter(reading: MicInputMeter): void {
     if (!dialog.open || !watched || hooks.call() !== call) return
-    if (calibration && Number.isFinite(reading.db)) calibration.peaks.push(reading.db)
+    if (calibration && Number.isFinite(reading.db)) {
+      if (calibration.measurementTimer === undefined) {
+        window.clearTimeout(calibration.startupTimer)
+        calibration.measurementTimer = window.setTimeout(finishCalibration, CALIBRATION_MS)
+        showCalibration()
+      }
+      calibration.peaks.push(reading.db)
+    }
     meter.value = reading.db
     track.style.setProperty('--mic-level', percentage(meter.value))
     track.toggleAttribute('data-overload', meter.value >= -1)
@@ -77,6 +92,13 @@ export function installMicrophoneSettings(hooks: Hooks) {
     status.textContent = state === 'waiting' ? 'Awaiting input' : `Gate ${state}`
   }
 
+  function showCalibration(): void {
+    const status = calibration
+      ? calibration.measurementTimer === undefined ? 'Starting microphone…' : 'Stay quiet for 3 seconds while we measure background noise.'
+      : calibrationResult
+    if (calibrationStatus.textContent !== status) calibrationStatus.textContent = status
+  }
+
   function refresh(): void {
     if (!dialog.open) return
     if (hooks.call() !== call) { stopTest(); dialog.close(); return }
@@ -90,7 +112,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
     }
     const input = callInput ?? (localPipeline?.state.status === 'ready' ? localPipeline : undefined)
     if (input !== watched) {
-      if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
+      if (calibration && watched) endCalibration('Calibration stopped. Your threshold was kept.')
       watched?.watchInput()
       watched = input
       watched?.watchInput(paintMeter)
@@ -106,18 +128,23 @@ export function installMicrophoneSettings(hooks: Hooks) {
       inputValue.textContent = '—'
       paintStatus(enabled.checked ? 'waiting' : 'off')
     }
+    if ((watched || live) && calibration && calibration.startupTimer === undefined && calibration.measurementTimer === undefined) {
+      calibration.startupTimer = window.setTimeout(() => {
+        endCalibration('Couldn’t get a microphone reading. Check the input and try again.')
+        refresh()
+      }, METER_START_TIMEOUT_MS)
+    }
     message.textContent = watched
       ? watched === localPipeline ? 'Private microphone test. Only you can hear the soundcheck.'
         : live ? '' : 'Your call microphone is muted. You can still check the input level here.'
-      : testError || (localTest ? 'Starting microphone…' : live ? 'Live meter unavailable on this device.' : '')
-    test.hidden = !!call && !localTest && (!!callInput || live)
+      : testError || (calibration ? '' : localTest ? 'Starting microphone…' : live ? 'Live meter unavailable on this device.' : '')
+    test.hidden = !!calibration?.ownsTest || (!!call && !localTest && (!!callInput || live))
     test.textContent = localTest ? 'Stop test' : 'Test microphone'
     soundcheck.disabled = !watched || (watched === callInput && !live) || !!recording || !!calibration
-    calibrate.disabled = !watched || !!recording
-    const instruction = test.hidden ? '' : 'Test your microphone to calibrate.'
-    const status = calibration ? 'Stay quiet for 3 seconds while we measure background noise.'
-      : calibrationResult || (watched ? '' : instruction)
-    if (calibrationStatus.textContent !== status) calibrationStatus.textContent = status
+    calibrate.disabled = !!recording
+    const action = calibration ? 'Cancel calibration' : 'Calibrate automatically'
+    if (calibrate.textContent !== action) calibrate.textContent = action
+    showCalibration()
   }
 
   async function listInputs(): Promise<void> {
@@ -141,8 +168,12 @@ export function installMicrophoneSettings(hooks: Hooks) {
     soundcheck.textContent = 'Record a soundcheck'
   }
 
-  function stopTest(): void {
-    if (calibration) endCalibration('Calibration stopped. Your threshold was kept.')
+  function stopTest(calibrationMessage = 'Calibration stopped. Your threshold was kept.'): void {
+    if (calibration) endCalibration(calibrationMessage)
+    releaseTest()
+  }
+
+  function releaseTest(): void {
     if (localTest) cancelRecording()
     localTest?.abort()
     localTest = undefined
@@ -152,6 +183,15 @@ export function installMicrophoneSettings(hooks: Hooks) {
     }
     localPipeline?.stop()
     localPipeline = undefined
+  }
+
+  function failTest(error: string): void {
+    if (calibration?.ownsTest) stopTest(error)
+    else {
+      stopTest('')
+      testError = error
+    }
+    refresh()
   }
 
   async function startTest(): Promise<void> {
@@ -164,9 +204,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
     try {
       pipeline = await hooks.createTest(() => {
         if (active.signal.aborted) return
-        stopTest()
-        testError = 'The microphone stopped. Check the input and try again.'
-        refresh()
+        failTest('The microphone stopped. Check the input and try again.')
       })
       if (active.signal.aborted) { pipeline.stop(); return }
       localPipeline = pipeline
@@ -177,11 +215,11 @@ export function installMicrophoneSettings(hooks: Hooks) {
       void listInputs()
     } catch (error) {
       if (active.signal.aborted) return
-      stopTest()
       const name = error instanceof DOMException ? error.name : ''
-      testError = name === 'NotAllowedError'
+      failTest(name === 'NotAllowedError'
         ? 'Allow microphone access in your browser or system settings, then try again.'
-        : 'Couldn’t test this microphone. Check that it’s connected, or choose another input.'
+        : 'Couldn’t open this microphone. Check that it’s connected, or choose another input.')
+      return
     }
     refresh()
   }
@@ -205,10 +243,12 @@ export function installMicrophoneSettings(hooks: Hooks) {
   }
 
   function endCalibration(result: string): void {
-    window.clearTimeout(calibration?.timer)
+    window.clearTimeout(calibration?.startupTimer)
+    window.clearTimeout(calibration?.measurementTimer)
+    const ownsTest = calibration?.ownsTest
     calibration = undefined
     calibrationResult = result
-    calibrate.textContent = 'Calibrate automatically'
+    if (ownsTest) releaseTest()
   }
 
   function finishCalibration(): void {
@@ -254,9 +294,11 @@ export function installMicrophoneSettings(hooks: Hooks) {
   })
   calibrate.addEventListener('click', () => {
     if (calibration) endCalibration('Calibration cancelled. Your threshold was kept.')
-    else if (watched && !recording) {
-      calibration = { timer: window.setTimeout(finishCalibration, CALIBRATION_MS), peaks: [] }
-      calibrate.textContent = 'Cancel calibration'
+    else if (!recording && !document.hidden) {
+      calibrationResult = ''
+      const ownsTest = !watched && !localTest && (!call || !hooks.live())
+      calibration = { ownsTest, peaks: [] }
+      if (ownsTest) void startTest()
     }
     refresh()
   })
@@ -277,7 +319,7 @@ export function installMicrophoneSettings(hooks: Hooks) {
     else void startTest()
   })
   device.addEventListener('change', () => {
-    const testing = !!localTest
+    const testing = !!localTest && !calibration?.ownsTest
     stopTest()
     clearClip()
     testError = ''

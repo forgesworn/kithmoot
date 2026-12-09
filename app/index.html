@@ -1426,8 +1426,11 @@
           <select id="micTestInput" aria-describedby="micTestNote"></select>
         </div>
       </div>
-      <button id="micTestToggle" class="primary" type="button" hidden>Test microphone</button>
       <div class="gateCard">
+        <div class="studioActions">
+          <button id="micGateCalibrate" class="primary" type="button" aria-describedby="micGateCalibration">Calibrate automatically</button>
+        </div>
+        <p id="micGateCalibration" class="note" role="status"></p>
         <div class="gateRow">
           <label class="gateSwitch"><input id="micGateEnabled" type="checkbox"> Noise gate</label>
           <span id="micGateStatus" class="gateStatus"></span>
@@ -1449,14 +1452,13 @@
         </div>
         <input id="micGateThreshold" type="range" step="1" aria-describedby="micGateHelp">
         <div class="studioActions">
-          <button id="micGateCalibrate" type="button" aria-describedby="micGateCalibration">Calibrate automatically</button>
           <button id="micGateReset" type="button">Reset to default</button>
         </div>
-        <p id="micGateCalibration" class="note" role="status"></p>
       </div>
       <p id="micGateMessage" class="note" role="status"></p>
       <audio id="micGateAudio" controls hidden aria-label="Your soundcheck"></audio>
       <form id="microphoneSettingsActions" class="studioFooter" method="dialog">
+        <button id="micTestToggle" type="button" hidden>Test microphone</button>
         <button id="micGateSoundcheck" type="button">Record a soundcheck</button>
       </form>
     </dialog>
