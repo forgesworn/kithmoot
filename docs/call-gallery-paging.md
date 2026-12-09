@@ -9,6 +9,9 @@ gap between visible cards even and preserving at least three quarters of the
 image height. A new camera mix waits eight seconds to change the reference
 shape unless the stage is already reflowing or settling after admission.
 
+When a small mixed gallery has room, the cameras use the proportions of their
+live pictures. A camera-off member can join the same rows with a square card.
+
 The last partial page uses the same row height as the full page. Camera-off
 members keep a named card. Screens have their own card in Gallery and take
 the stage in Screen view.

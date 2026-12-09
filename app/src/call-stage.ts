@@ -221,9 +221,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight),
     ]))
     const cameraAspects = new Map<string, number>()
+    const cameraOff = new Set<string>()
     const cameraGroups = new Map<string, number[]>()
     const votes = { upright: 0, wide: 0 }
     for (const person of shown) {
+      if (person.cameras.length === 0) cameraOff.add(person.id)
       const decoded = decodedCameras.get(person.id)!
       if (decoded.length === 0 || decoded.length !== person.cameras.length) continue
       if (decoded.length === 1) cameraAspects.set(person.id, decoded[0]!)
@@ -277,6 +279,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       view,
       people: shown.map(person => person.id),
       cameraAspects,
+      cameraOff,
       cameraGroups,
       self: self?.id,
       shares,

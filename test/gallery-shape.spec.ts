@@ -541,6 +541,21 @@ test('a mixed three-person gallery gives Ada and the two phone cameras room', as
     }
     console.log(line(info.project.name, '1500x660 chat-shut three mixed cameras', wide))
     await shot(ada, 'three-mixed-wide')
+
+    await ada.setViewportSize({ width: 1300, height: 880 })
+    await setChat(ada, 'open')
+    await addStandIns(ada, [{ name: 'Dee', camera: 'off' }], 2)
+    await settle(ada)
+    const withCameraOff = await measure(ada)
+    console.log(line(info.project.name, '1300x880 chat-open with a camera off', withCameraOff))
+    await shot(ada, 'three-mixed-one-camera-off')
+    expect(withCameraOff.tiles).toHaveLength(4)
+    expect(withCameraOff.pagerHidden).toBe(true)
+    expect(withCameraOff.tiles.find(t => t.name === 'Dee')?.cameras).toHaveLength(0)
+    expect(naturalCameraCards(withCameraOff.tiles.filter(t => t.cameraOn))).toBe(true)
+    for (const [index, camera] of cameras.entries()) {
+      expect(await camera.evaluate((video, stream) => video.isConnected && (video as HTMLVideoElement).srcObject === stream, streams[index])).toBe(true)
+    }
   } finally {
     await context.close()
   }

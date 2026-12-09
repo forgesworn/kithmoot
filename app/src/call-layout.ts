@@ -182,6 +182,8 @@ export interface LayoutInput {
   people: readonly string[]
   /** Decoded camera aspect for people with one camera. */
   cameraAspects?: ReadonlyMap<string, number>
+  /** People whose camera is off, so their geometry need not wait for a frame. */
+  cameraOff?: ReadonlySet<string>
   /** Decoded camera aspects for people whose entire camera group is ready. */
   cameraGroups?: ReadonlyMap<string, readonly number[]>
   /** This device's own person, when they are among `people`. */
@@ -240,21 +242,23 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
-/** Use the cameras' own shapes in a small mixed gallery. Keep the page's
- *  order and choose the tallest common height across one or two rows. */
-function mixedGalleryRows(area: Rect, aspects: readonly number[]): Rect[] | undefined {
-  if (aspects.some(aspect => !Number.isFinite(aspect) || aspect <= 0)) return undefined
-  if (!aspects.some(aspect => aspect < 1) || !aspects.some(aspect => aspect >= 1)) return undefined
+/** Fit the cameras' own shapes and any square camera-off cards in order.
+ *  Choose the tallest common height across one or two rows. */
+function mixedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[]): Rect[] | undefined {
+  if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
+  const cameras = aspects.filter(aspect => typeof aspect === 'number')
+  if (!cameras.some(aspect => aspect < 1) || !cameras.some(aspect => aspect >= 1)) return undefined
+  const ratios = aspects.map(aspect => aspect ?? 1)
   const rowHeight = (row: readonly number[]) =>
     (area.width - (row.length - 1) * TILE_GAP) / row.reduce((sum, aspect) => sum + aspect, 0)
 
   let bestHeight = 0
   let bestRows: (readonly number[])[] = []
-  for (let split = aspects.length; split > 0; split--) {
-    const rows = split === aspects.length ? [aspects] : [aspects.slice(0, split), aspects.slice(split)]
+  for (let split = ratios.length; split > 0; split--) {
+    const rows = split === ratios.length ? [ratios] : [ratios.slice(0, split), ratios.slice(split)]
     const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
     const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
-    if (height <= bestHeight || aspects.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', aspects.length))) continue
+    if (height <= bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', ratios.length))) continue
     bestRows = rows
     bestHeight = height
   }
@@ -466,7 +470,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const shape = input.galleryShape ?? 'wide'
     if (shape === 'square' && !input.compact && input.shares.length === 0 &&
       peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= 4) {
-      const fitted = mixedGalleryRows(area, peopleOnPage.map(id => input.cameraAspects?.get(id) ?? 0))
+      const fitted = mixedGalleryRows(area, peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)))
       if (fitted) {
         for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
         return result
