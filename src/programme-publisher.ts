@@ -115,11 +115,12 @@ export async function encodeProgramme(input: Readable, sink: Writable, options: 
   await runEncoder(input, encoderArgs(options.mimeType), { sink }, options)
 }
 
-/** Publish an authorised programme to an operator-configured RTMPS receiver. */
-export async function publishProgramme(input: Readable, options: ProgrammePublisherOptions): Promise<void> {
+/** Check the publisher configuration without opening the destination. */
+export async function verifyProgrammePublisher(
+  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'ffmpeg' | 'signal'>,
+): Promise<URL> {
   options.signal?.throwIfAborted()
   if (process.platform === 'win32') throw new Error('The RTMPS publisher requires a host with POSIX named pipes.')
-  const args = encoderArgs(options.mimeType)
   const destination = URL.parse(options.destination)
   if (!destination || destination.protocol !== 'rtmps:' || !destination.hostname || destination.username ||
       destination.password || destination.hash || destination.search || !/^\/[A-Za-z0-9._/-]+$/.test(destination.pathname)) {
@@ -138,6 +139,14 @@ export async function publishProgramme(input: Readable, options: ProgrammePublis
   if (!/^ffmpeg version n?8\.0\.1(?=[\s-])/.test(stdout)) {
     throw new Error('RTMPS publishing requires FFmpeg 8.0.1 for stream keys supplied over a private pipe.')
   }
+  return destination
+}
+
+/** Publish an authorised programme to an operator-configured RTMPS receiver. */
+export async function publishProgramme(input: Readable, options: ProgrammePublisherOptions): Promise<void> {
+  options.signal?.throwIfAborted()
+  const args = encoderArgs(options.mimeType)
+  const destination = await verifyProgrammePublisher(options)
   const hostname = destination.hostname.replace(/^\[|\]$/g, '')
   const relayFailure = new AbortController()
   const signal = options.signal ? AbortSignal.any([options.signal, relayFailure.signal]) : relayFailure.signal

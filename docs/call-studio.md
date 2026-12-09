@@ -103,6 +103,35 @@ holds the YouTube stream key. The room shows when the mixer starts sending
 to the receiver. Use YouTube Studio to confirm when the event is live on
 YouTube. Choose **Stop broadcast** to finish sending the feed.
 
+The `kithmoot-programme-receiver` command starts an operator-owned receiver
+without a custom server application. Run it on a host that can reach the
+provider and can serve WebSockets behind a TLS proxy. Put the stream key
+from YouTube Studio in an operator-only file. Use the channel ID from
+**Prepare YouTube broadcast** as the destination, and the RTMPS application
+URL from YouTube Studio as `--rtmps`.
+
+```sh
+kithmoot-programme-receiver \
+  --origin https://kithmoot.app \
+  --destination UCAAAAAAAAAAAAAAAAAAAAAA \
+  --rtmps rtmps://a.rtmps.youtube.com/live2 \
+  --stream-key-file /path/to/youtube-stream-key \
+  --receiver wss://broadcast.example.org/programme
+```
+
+Configure the TLS proxy to forward the WebSocket upgrade on `/programme`
+to `127.0.0.1:9040`, preserving the path and Origin header. Use the exact
+origin where the producer opens KithMoot. The installed desktop app uses
+`https://kithmoot.forgesworn.dev`. Add `--check` to validate the local setup
+without binding a port or connecting to the provider. For a source
+checkout, run `npm run build:lib` and invoke
+`node bin/kithmoot-programme-receiver.mjs` with the same options.
+
+When the producer is ready, enter `ticket` in the operator's private
+terminal. Copy the receiver address and the single-use ticket into
+**Go live**. The ticket expires after two minutes. Enter `quit` to close the
+receiver and end any active feed.
+
 The output uses the room mix and its selected video scene. Devices that
 agree before the producer starts can appear in that run. Unapproved devices,
 including Android clients, can continue using the call privately. A screen
@@ -112,9 +141,10 @@ gallery as a fallback. The output uses display names and a KithMoot title.
 ### X Spaces
 
 A host starts a Space from the X app on iOS or Android. The published Spaces
-API provides lookup and search for existing Spaces. X documents external
-RTMP and HLS ingest for its Live Producer video broadcasts. [Hosting a
-Space](https://help.x.com/en/using-x/spaces) · [Spaces API](https://docs.x.com/x-api/spaces/introduction) · [Live Producer](https://help.x.com/en/using-x/how-to-use-live-producer)
+API provides lookup and search for existing Spaces. X's external RTMP and
+HLS ingest is part of Media Studio's live video feature. X lists Media
+Studio under Premium and Premium+. [Hosting a
+Space](https://help.x.com/en/using-x/spaces) · [Spaces API](https://docs.x.com/x-api/spaces/introduction) · [Live Producer](https://help.x.com/en/using-x/how-to-use-live-producer) · [X Premium](https://help.x.com/en/using-x/x-premium)
 
 An audio handoff to a Space remains to be qualified. It needs a supported
 audio input on the host's device, separate permission naming the public Space,

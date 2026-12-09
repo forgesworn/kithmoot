@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { createInterface } from 'node:readline'
+import { parseArgs } from 'node:util'
+import { createProgrammeIngress } from '../dist/src/programme-ingress.js'
+import { programmeReceiverUrl } from '../dist/src/programme-output.js'
+import { publishProgramme, verifyProgrammePublisher } from '../dist/src/programme-publisher.js'
+
+const usage = `Usage: kithmoot-programme-receiver --origin APP_ORIGIN --destination ID \\
+  --rtmps APPLICATION_URL --stream-key-file FILE [options]
+
+  --origin          Exact origin of the KithMoot or compatible client
+  --destination     Destination ID shown to participants, usually the YouTube channel ID
+  --rtmps           RTMPS application URL from the streaming provider
+  --stream-key-file Operator's file containing the provider stream key
+  --receiver        Browser-facing WebSocket URL, including the path
+  --port            Loopback HTTP port behind the TLS proxy (default 9040)
+  --ffmpeg          Trusted FFmpeg executable (default ffmpeg)
+  --ca-file         Trust anchor for a private RTMPS receiver
+  --check           Validate local configuration and exit
+  --help            Show this help
+
+Run the receiver in an operator's terminal. Enter 'ticket' to issue a
+single-use code, or 'quit' to close the receiver.
+`
+
+async function run() {
+  let parsed
+  try {
+    parsed = parseArgs({ options: {
+      origin: { type: 'string' },
+      destination: { type: 'string' },
+      rtmps: { type: 'string' },
+      'stream-key-file': { type: 'string' },
+      receiver: { type: 'string' },
+      port: { type: 'string', default: '9040' },
+      ffmpeg: { type: 'string' },
+      'ca-file': { type: 'string' },
+      check: { type: 'boolean' },
+      help: { type: 'boolean' },
+    } })
+  } catch {
+    throw new Error('Check the options. Use --help for usage.')
+  }
+  const { values } = parsed
+  if (values.help) { process.stdout.write(usage); return }
+  const { origin, destination, rtmps, receiver, ffmpeg, port: portValue, check } = values
+  if (!origin || !destination || !rtmps || !values['stream-key-file']) {
+    throw new Error('Supply the client origin, destination ID, RTMPS URL and stream key file.')
+  }
+  const port = Number(portValue)
+  if (!/^\d{1,5}$/.test(portValue) || port > 65535) throw new Error('Enter a valid loopback port.')
+  if (!check && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+    throw new Error('Use an interactive terminal to issue private programme tickets.')
+  }
+  const receiverUrl = programmeReceiverUrl(receiver ?? `ws://127.0.0.1:${port}/programme`)
+  const streamKey = (await readFile(values['stream-key-file'], 'utf8')).trim()
+  const ca = values['ca-file'] ? await readFile(values['ca-file']) : undefined
+  const publisher = { destination: rtmps, streamKey, ffmpeg, ca }
+  await verifyProgrammePublisher(publisher)
+  const ingress = createProgrammeIngress({ origin, destination, async publish(input, mimeType, signal) {
+    process.stdout.write('Programme feed admitted. Check the provider for live status.\n')
+    try {
+      await publishProgramme(input, { ...publisher, mimeType, signal })
+      process.stdout.write('Programme feed finished.\n')
+    } catch (error) {
+      process.stdout.write(signal.aborted ? 'Programme feed ended.\n' : 'Programme delivery failed. Check the configured RTMPS destination and key.\n')
+      throw error
+    }
+  } })
+  if (check) {
+    await ingress.close()
+    process.stdout.write('Receiver configuration is valid.\n')
+    return
+  }
+
+  const server = createServer((_request, response) => response.writeHead(404).end())
+  server.on('upgrade', (request, socket, head) => {
+    if (request.url === receiverUrl.pathname) ingress.upgrade(request, socket, head)
+    else socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+  })
+  server.listen(port, '127.0.0.1')
+  try {
+    await once(server, 'listening')
+  } catch (error) {
+    await ingress.close()
+    throw error
+  }
+  const address = server.address()
+  if (!receiver && port === 0) receiverUrl.port = String(address.port)
+  process.stdout.write(`Receiver ${receiverUrl.href}\nDestination ${destination}\nListening on 127.0.0.1:${address.port}\nEnter 'ticket' to issue a private code.\n`)
+  const consoleInput = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+  consoleInput.on('line', line => {
+    if (line.trim() === 'quit') consoleInput.close()
+    else if (line.trim() === 'ticket') {
+      try {
+        process.stdout.write(`Single-use receiver ticket ${ingress.issueTicket()} (expires in two minutes)\n`)
+      } catch {
+        process.stdout.write('Finish the current programme before issuing another ticket.\n')
+      }
+    }
+  })
+  const closeConsole = () => consoleInput.close()
+  consoleInput.on('SIGINT', closeConsole)
+  process.once('SIGINT', closeConsole)
+  process.once('SIGTERM', closeConsole)
+  await once(consoleInput, 'close')
+  await Promise.all([ingress.close(), new Promise(resolve => server.close(resolve))])
+  process.off('SIGINT', closeConsole)
+  process.off('SIGTERM', closeConsole)
+}
+
+run().catch(error => {
+  process.stderr.write(`kithmoot-programme-receiver: ${error instanceof Error ? error.message : String(error)}\n`)
+  process.exitCode = 1
+})
