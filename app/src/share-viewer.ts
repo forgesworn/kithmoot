@@ -86,7 +86,6 @@ interface Viewer {
 /** Credited to nobody in particular - only reached if a caller never
  *  supplies `author`, which every real caller in main.ts does. */
 const UNKNOWN_AUTHOR: MarkAuthor = { key: '', label: '' }
-const FRAME_HANDOFF_MS = 3_000
 
 export interface ShareViewerOptions {
   onAnnotation?: (annotation: ScreenAnnotation, source?: ShareSource) => void
@@ -281,7 +280,6 @@ export class ShareViewer {
     host.append(bar, viewport, notice)
     let track: MediaStreamTrack | undefined
     let shareId: string | undefined
-    let holdUntil = 0
     let camera: MediaStreamTrack | undefined
     let showCamera = true
     let zoom = 1, x = 0, y = 0, width = 0, height = 0
@@ -456,6 +454,9 @@ export class ShareViewer {
     const pictureSize = () => lastFrame.hidden
       ? { width: video.videoWidth, height: video.videoHeight } : lastFrame
     const hasFrame = () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0
+    const reconnectingPicture = 'Screen sharing is reconnecting. Showing the last received frame.'
+    const setNotice = (text: string) => { if (notice.textContent !== text) notice.textContent = text }
+    const liveNotice = () => `${idleHint()} Fit to screen resets the view.`
     const clearLastFrame = () => {
       if (lastFrame.hidden) return
       lastFrame.hidden = true
@@ -470,27 +471,37 @@ export class ShareViewer {
       lastFrame.height = Math.max(1, Math.round(video.videoHeight * scale))
       try { context.drawImage(video, 0, 0, lastFrame.width, lastFrame.height) }
       catch { clearLastFrame(); return }
-      holdUntil = performance.now() + FRAME_HANDOFF_MS
       lastFrame.hidden = false
+    }
+    const revealLiveFrame = () => {
+      if (!hasFrame()) return
+      clearLastFrame()
+      if (notice.textContent === reconnectingPicture) setNotice(liveNotice())
     }
     const refresh = () => {
       if (popped && win.closed) { this.#closeView(view); return }
       const current = view.source()
-      const next = current?.track?.readyState === 'live' ? current.track : undefined
+      const ended = current?.status === 'ended' || current?.status === 'left'
+      const next = !ended && current?.track?.readyState === 'live' ? current.track : undefined
       const canHold = current?.id === shareId && (next || current?.status === 'reconnecting')
-      if (!canHold || performance.now() >= holdUntil) clearLastFrame()
+      if (!canHold) clearLastFrame()
       if (next !== track || current?.id !== shareId) {
-        // Rebinding clears the decoded picture before the new track has
-        // a frame. Keep the previous picture briefly, only for this share.
+        // Keep the last picture of this share until the new track decodes.
+        // The share ending or changing identity clears it immediately.
         if (canHold && track) holdLastFrame()
         shareId = current?.id
         track = next
         video.srcObject = next ? new MediaStream([next]) : null
-        notice.textContent = next ? `${idleHint()} Fit to screen resets the view.` : endedNotice(current)
-        if (next) void video.play().catch(() => { notice.textContent = 'Press the shared screen to start its video.' })
+        if (next) {
+          if (lastFrame.hidden) setNotice(liveNotice())
+          void video.play().catch(() => {
+            if (track === next && lastFrame.hidden) setNotice('Press the shared screen to start its video.')
+          })
+        }
       }
-      if (track && hasFrame()) clearLastFrame()
-      if (!next) notice.textContent = endedNotice(current)
+      if (track) revealLiveFrame()
+      if (!lastFrame.hidden) setNotice(reconnectingPicture)
+      else if (!next) setNotice(endedNotice(current))
       if (current) {
         title.textContent = current.title
         if (popped) doc.title = `${current.title} — KithMoot`
@@ -517,7 +528,7 @@ export class ShareViewer {
       paint()
     }
     video.addEventListener('loadedmetadata', paint)
-    video.addEventListener('loadeddata', () => { if (hasFrame()) { clearLastFrame(); paint() } })
+    video.addEventListener('loadeddata', () => { revealLiveFrame(); paint() })
     doc.addEventListener('fullscreenchange', paint)
     viewport.addEventListener('click', () => { if (track) void video.play().catch(() => {}) })
     const size = new ResizeObserver(paint); size.observe(viewport)

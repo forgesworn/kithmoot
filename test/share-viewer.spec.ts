@@ -5,7 +5,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { testRelaysFor } from './relays.js'
 import { build } from 'esbuild'
 
-test('the expanded share keeps its decoded picture until the replacement delivers a frame', async ({ page }) => {
+test('the expanded share keeps its decoded picture through a slow handoff or until sharing stops', async ({ page }) => {
   const module = await build({ entryPoints: ['app/src/share-viewer.ts'], bundle: true, format: 'iife', globalName: 'KithMootShare', write: false })
   await page.addScriptTag({ content: module.outputFiles[0]!.text })
   await page.addScriptTag({ content: `
@@ -22,25 +22,40 @@ test('the expanded share keeps its decoded picture until the replacement deliver
       first: () => first.frame('lime'),
       swap: () => { source.track = replacement.track; },
       next: () => replacement.frame('blue'),
-      interrupt: () => { source.track = interrupted.track; },
+      interrupt: () => { source.track = undefined; source.status = 'reconnecting'; },
+      resume: () => { source.track = interrupted.track; source.status = 'live'; },
       end: () => { source.status = 'ended'; source.track = undefined; },
     };
   ` })
   const control = (action: string) => page.evaluate(name => (window as unknown as { handoff: Record<string, () => void> }).handoff[name]!(), action)
   const video = page.locator('.shareStage > video')
   const retained = page.locator('.shareLastFrame')
+  const notice = page.locator('.shareViewerNotice')
   await expect(video).toBeAttached()
   await expect.poll(async () => { await control('first'); return video.evaluate((el: HTMLVideoElement) => el.readyState) }).toBeGreaterThanOrEqual(2)
   await control('swap')
   await expect(retained).not.toHaveAttribute('hidden', '')
+  // The old timeout dropped the last good frame even while this share was
+  // still active and the replacement had no picture.
+  await page.waitForTimeout(3_500)
+  expect(await video.evaluate((el: HTMLVideoElement) => el.readyState)).toBeLessThan(2)
+  await expect(retained).not.toHaveAttribute('hidden', '', { timeout: 750 })
+  await expect(notice).toHaveText('Screen sharing is reconnecting. Showing the last received frame.')
   const green = await retained.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')!.getImageData(10, 10, 1, 1).data[1])
   expect(green).toBeGreaterThan(200)
   await expect.poll(async () => { await control('next'); return video.evaluate((el: HTMLVideoElement) => el.readyState) }).toBeGreaterThanOrEqual(2)
   await expect(retained).toHaveAttribute('hidden', '')
+  await expect(notice).toContainText('Fit to screen resets the view.')
   await control('interrupt')
+  await expect(video).toHaveJSProperty('srcObject', null)
+  await expect(retained).not.toHaveAttribute('hidden', '')
+  await control('resume')
+  await expect(video).not.toHaveJSProperty('srcObject', null)
   await expect(retained).not.toHaveAttribute('hidden', '')
   await control('end')
   await expect(retained).toHaveAttribute('hidden', '')
+  await expect(video).toHaveJSProperty('srcObject', null)
+  await expect(notice).toHaveText('Screen sharing has ended.')
 })
 
 /** Wait for presence so the viewer joins this call instead of starting another. */
