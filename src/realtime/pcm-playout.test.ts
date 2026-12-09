@@ -16,9 +16,9 @@ it('renders sample-aligned slots independently and releases cleared, stale and c
   }
   runInNewContext(PCM_PLAYOUT_SOURCE, scope)
   const processor = new Worklet!({ processorOptions: { capacity: 32 } })
-  const send = (data: unknown) => port.onmessage({ data })
+  const send = (...data: unknown[]) => port.onmessage({ data })
   const block = (slot: number, epoch: number, start: number, samples: number[]) =>
-    send({ slot, epoch, start, samples: new Float32Array(samples) })
+    ({ slot, epoch, start, samples: new Float32Array(samples) })
   const render = (start: number) => {
     const outputs = Array.from({ length: 32 }, () => [new Float32Array(4)])
     scope.currentFrame = start
@@ -26,18 +26,15 @@ it('renders sample-aligned slots independently and releases cleared, stale and c
     return outputs.map(([samples]) => [...samples])
   }
 
-  block(0, 0, 2, [1, 2, 3, 4, 5, 6])
-  block(31, 0, 0, [7, 8, 9, 10])
+  send(block(0, 0, 2, [1, 2, 3, 4, 5, 6]), block(31, 0, 0, [7, 8, 9, 10]))
   let outputs = render(0)
   expect(outputs[0]).toEqual([0, 0, 1, 2])
   expect(outputs[31]).toEqual([7, 8, 9, 10])
   expect(outputs[1]).toEqual([0, 0, 0, 0])
   expect(port.postMessage).toHaveBeenLastCalledWith([31, 1])
 
-  send({ slot: 0, epoch: 1, clear: true })
-  block(0, 0, 4, [30, 30])
-  block(0, 1, 0, [40, 40])
-  block(31, 0, 5, [11, 12, 13, 14])
+  send({ slot: 0, epoch: 1, clear: true },
+    block(0, 0, 4, [30, 30]), block(0, 1, 0, [40, 40]), block(31, 0, 5, [11, 12, 13, 14]))
   outputs = render(4)
   expect(outputs[0]).toEqual([0, 0, 0, 0])
   expect(outputs[31]).toEqual([0, 11, 12, 13])

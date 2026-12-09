@@ -1,10 +1,14 @@
 // PCM remains inside the listener's audio graph. WebCodecs produces 48 kHz mono.
 const SAMPLE_RATE = 48_000
+const HANDOFF_MS = 8
 const START_LEAD = SAMPLE_RATE / 50
+const HANDOFF_SAMPLES = SAMPLE_RATE * HANDOFF_MS / 1_000
 const MAX_AHEAD = SAMPLE_RATE * .15
 const MAX_BLOCK_FRAMES = SAMPLE_RATE / 5
 const MAX_PENDING = 8
 const PROCESSOR = 'kithmoot-pcm-playout'
+
+type PcmBlock = { slot: number; epoch: number; start: number; samples: Float32Array<ArrayBuffer> }
 
 export interface RealtimePcmInput {
   push(frames: number, copy: (samples: Float32Array<ArrayBuffer>) => void): boolean
@@ -18,16 +22,18 @@ class PcmPlayout extends AudioWorkletProcessor {
     super();
     this.slots = Array.from({ length: capacity }, () => ({ epoch: 0, blocks: [], released: 0 }));
     this.port.onmessage = ({ data }) => {
-      const slot = this.slots[data.slot];
-      if (!slot) return;
-      if (data.clear) {
-        slot.released += slot.blocks.length;
-        slot.blocks.length = 0;
-        slot.epoch = data.epoch;
-      } else if (data.epoch === slot.epoch && slot.blocks.length < ${MAX_PENDING}) {
-        slot.blocks.push(data);
-      } else {
-        slot.released++;
+      for (const message of data) {
+        const slot = this.slots[message.slot];
+        if (!slot) continue;
+        if (message.clear) {
+          slot.released += slot.blocks.length;
+          slot.blocks.length = 0;
+          slot.epoch = message.epoch;
+        } else if (message.epoch === slot.epoch && slot.blocks.length < ${MAX_PENDING}) {
+          slot.blocks.push(message);
+        } else {
+          slot.released++;
+        }
       }
     };
   }
@@ -75,7 +81,26 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
   })
   const slots = Array.from({ length: capacity }, () => ({ active: false, pending: 0, epoch: 0 }))
   let closed = false, failed = false
-  node.onprocessorerror = () => { failed = true }
+  let handoff: ReturnType<typeof setTimeout> | undefined
+  let staged: PcmBlock[] = []
+  const stopHandoff = () => {
+    clearTimeout(handoff)
+    handoff = undefined
+  }
+  const fail = () => {
+    failed = true
+    stopHandoff()
+    staged = []
+  }
+  const flush = () => {
+    stopHandoff()
+    if (!staged.length) return
+    const blocks = staged
+    staged = []
+    try { node.port.postMessage(blocks, blocks.map(block => block.samples.buffer)) }
+    catch { fail() }
+  }
+  node.onprocessorerror = fail
   node.port.onmessage = ({ data }: MessageEvent<number[]>) => {
     for (let i = 0; i < data.length; i += 2) {
       const slot = slots[data[i]]
@@ -94,22 +119,27 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
       if (closed || failed || detached) return
       nextFrame = 0
       // Retain credits across generations until the processor discards the old audio.
-      node.port.postMessage({ slot: index, epoch: ++slot.epoch, clear: true })
+      flush()
+      if (!failed) node.port.postMessage([{ slot: index, epoch: ++slot.epoch, clear: true }])
     }
     return {
       push(frames, copy) {
         if (closed || failed || detached) throw new Error('Conference audio input stopped')
         if (!Number.isInteger(frames) || frames < 1 || frames > MAX_BLOCK_FRAMES || slot.pending >= MAX_PENDING) return false
         const now = Math.ceil(context.currentTime * SAMPLE_RATE)
-        const start = nextFrame > now ? nextFrame : now + START_LEAD
+        const background = globalThis.document?.hidden
+        const start = nextFrame > now ? nextFrame : now + START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
         if (start - now > MAX_AHEAD) return false
         const samples = new Float32Array(frames), epoch = slot.epoch
         copy(samples)
         if (closed || failed || detached || epoch !== slot.epoch || slot.pending >= MAX_PENDING) return false
-        node.port.postMessage({ slot: index, epoch, start, samples }, [samples.buffer])
+        staged.push({ slot: index, epoch, start, samples })
         nextFrame = start + frames
         slot.pending++
-        return true
+        // Background pages can have their timers throttled.
+        if (background) flush()
+        else handoff ??= setTimeout(flush, HANDOFF_MS)
+        return !failed
       },
       reset,
       close() {
@@ -127,6 +157,8 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
     close() {
       if (closed) return
       closed = true
+      stopHandoff()
+      staged = []
       node.onprocessorerror = null
       node.port.onmessage = null
       node.port.close()

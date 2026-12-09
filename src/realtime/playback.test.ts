@@ -69,7 +69,7 @@ function setup() {
   return { contexts, worklets, nodes, gains, analysers, output, constructions,
     rejectNullSink: () => { rejectNullSink = true }, failResume: () => { running = false }, failSource: () => { failSource = true } }
 }
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('conference audio mixer', () => {
   it('uses one processing context and one exported stream for independently controlled sources', async () => {
@@ -207,6 +207,47 @@ describe('conference audio mixer', () => {
     expect(copy).toHaveBeenCalledTimes(8)
     worklet.port.onmessage({ data: [0, 8] })
     expect(replacement.push(960, copy)).toBe(true)
+    mixer.close()
+  })
+
+  it('batches transfers from different sources and orders staged audio before a slot reset', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })
+    const [first, second] = await Promise.all([mixer.attachPcm('first'), mixer.attachPcm('second')])
+    const { port } = b.worklets[0]
+    const copy = (sample: number) => (audio: Float32Array) => { audio.fill(sample) }
+    expect(first.push(2, copy(.25))).toBe(true)
+    expect(second.push(4, copy(.5))).toBe(true)
+    expect(port.postMessage).not.toHaveBeenCalled()
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).toHaveBeenCalledOnce()
+    const [blocks, transfer] = port.postMessage.mock.calls[0]
+    expect(blocks).toEqual([
+      expect.objectContaining({ slot: 0, epoch: 0, samples: new Float32Array([.25, .25]) }),
+      expect.objectContaining({ slot: 1, epoch: 0, samples: new Float32Array([.5, .5, .5, .5]) }),
+    ])
+    expect(transfer).toEqual(blocks.map((block: { samples: Float32Array }) => block.samples.buffer))
+
+    expect(first.push(2, copy(.75))).toBe(true)
+    first.reset()
+    expect(port.postMessage.mock.calls[1][0]).toEqual([expect.objectContaining({ slot: 0, epoch: 0 })])
+    expect(port.postMessage.mock.calls[2][0]).toEqual([{ slot: 0, epoch: 1, clear: true }])
+    expect(second.push(2, copy(1))).toBe(true)
+    port.postMessage.mockClear()
+    mixer.close()
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).not.toHaveBeenCalled()
+  })
+
+  it('transfers audio immediately while the page is hidden', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('document', { hidden: true })
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+    const input = await mixer.attachPcm('first'), { port } = b.worklets[0]
+    expect(input.push(960, samples => { samples.fill(.25) })).toBe(true)
+    expect(port.postMessage).toHaveBeenCalledOnce()
+    expect(port.postMessage.mock.calls[0][0]).toEqual([expect.objectContaining({ start: 42 * 48_000 + 960 })])
+    expect(vi.getTimerCount()).toBe(0)
     mixer.close()
   })
 })

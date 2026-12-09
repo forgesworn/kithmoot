@@ -260,6 +260,20 @@ long gap. The estimate allows for clock drift and rebases after a sustained
 change in delivery delay. The fixture requires stale packets to be discarded,
 fresh playback to recover and both directions to meet the normal cadence gate.
 
+The optional PCM mixer transfers decoded blocks from multiple sources to
+one AudioWorklet in a short batch. The foreground path reserves 8 ms for
+the transfer, within the existing per-source queue limit. Hidden pages
+transfer immediately because browsers may throttle their timers. Playback
+still applies each source's own gain and measures its level independently.
+With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
+blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.
+The previous immediate path needed about 6,400 transfers. All 31 sources
+were audible at every sample. In a separate full 16-browser loopback call,
+all 240 playback paths advanced in each window. The slowest scheduled
+48.8 frames per second with the batched PCM mixer. All 24 links opened in
+the next full-browser run, which timed out waiting for audible playback
+from every source.
+
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real
 encrypted packet streams and count fresh datagrams from every peer they

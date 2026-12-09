@@ -50,8 +50,8 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
   const close = () => {
     if (closed) return
     closed = true
-    for (const input of inputs.values()) input.disconnect()
     pcmPlayout?.close()
+    for (const input of inputs.values()) input.disconnect()
     inputs.clear(); master?.disconnect(); limiter?.disconnect()
     for (const track of destination?.stream.getTracks() ?? []) track.stop()
     if (context) void context.close().catch(() => {})
