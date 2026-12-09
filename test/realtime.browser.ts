@@ -14,7 +14,7 @@ let own: { stop(): void }[] = [], share: BrowserShare | undefined
 let ice: { iceServers: RTCIceServer[]; iceTransportPolicy: RTCIceTransportPolicy }
 let mixer: RealtimeAudioMixer, audioSink: HTMLAudioElement
 let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
-let dropEvery = 0, incoming = 0, injectedDrops = 0
+let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
 const fromHex = (text: string) => Uint8Array.from(text.match(/../g)!, n => parseInt(n, 16))
@@ -61,8 +61,9 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
-async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean }) {
+async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; deferOutbound?: boolean }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
+  outboundPaused = options.deferOutbound ?? false
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
   session.start()
@@ -102,7 +103,11 @@ async function replace(operator: string) {
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice,
     onDatagram: bytes => { if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }; adapter!.receive(bytes) },
     onKeyFrameRequired: id => adapter!.requestKeyFrame(id), timeoutMs: 30_000 })
-  connection = next; adapter!.replaceForwarder(next)
+  connection = next
+  adapter!.replaceForwarder({
+    send: (bytes, options) => !outboundPaused && next.send(bytes, options),
+    close: () => next.close(),
+  })
 }
 async function metrics() {
   const media = received.map(row => {
@@ -155,5 +160,7 @@ async function shutdown() {
   return { callerTracksPreserved }
 }
 Object.assign(window, { realtimeFixture: { boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh,
+  setOutboundPaused(paused: boolean) { outboundPaused = paused },
+  transportStats() { return connection?.snapshot() ?? null },
   setLoss(every: number) { dropEvery = every } } })
 document.querySelector('#share')!.addEventListener('click', () => { void protectedShare().catch(error) })

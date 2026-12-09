@@ -22,6 +22,8 @@ const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
 const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio'].includes(media), 'Unknown generated media profile');
 const audioOnly = media === 'audio';
+const diagnoseForwardedAudio = audioOnly && !meshBaseline;
+const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
 assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
@@ -46,8 +48,9 @@ async function profile(name) {
   assert.equal(urls.length, 1);
   return { iceServers: [{ urls, username: p.username, credential: p.credential }], iceTransportPolicy: 'relay' };
 }
-function start(file, args = [], env = {}) {
-  const child = spawn(process.execPath, [file, ...args], { cwd: root, env: { ...process.env, DEBUG: '', NODE_DEBUG: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+function start(file, args = [], env = {}, useIpc = false) {
+  const stdio = useIpc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'];
+  const child = spawn(process.execPath, [file, ...args], { cwd: root, env: { ...process.env, DEBUG: '', NODE_DEBUG: '', ...env }, stdio });
   child.outputCounts = { stdoutBytes: 0, stderrBytes: 0 };
   child.stdout.on('data', data => { child.outputCounts.stdoutBytes += data.length; });
   child.stderr.on('data', data => { child.outputCounts.stderrBytes += data.length; });
@@ -70,12 +73,38 @@ async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
   await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
     maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
-  const child = start('dist/realtime-forwarder.mjs', [config]);
+  const child = diagnoseForwardedAudio
+    ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
+    : start('dist/realtime-forwarder.mjs', [config]);
+  child.periodicSamples = [];
+  if (diagnoseForwardedAudio) child.on('message', message => {
+    if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < 24) child.periodicSamples.push(message);
+  });
   let ready = false, failed = false;
   child.stdout.on('data', data => { if (data.toString().includes('Realtime operator ready')) ready = true; });
   child.once('exit', () => { failed = true; });
   await until(() => { if (failed) throw new Error('Independent operator failed to start'); return ready; }, 15000);
   return child;
+}
+let nextSnapshot = 0;
+async function operatorSnapshot(child) {
+  const id = ++nextSnapshot;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error('Audio operator snapshot timed out')), 6000);
+    function finish(error, result) {
+      clearTimeout(timer);
+      child.off('message', receive);
+      if (error) reject(error);
+      else resolve(result);
+    }
+    function receive(message) {
+      if (message?.id !== id) return;
+      if (!message.forwarding) finish(new Error('Audio operator stopped before taking a snapshot'));
+      else finish(null, { forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
+    }
+    child.on('message', receive);
+    child.send(id, error => { if (error) finish(error); });
+  });
 }
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.realtimeFixture[method](arg), { method, arg });
 async function healthy(pages, expected, timeout = 60000) {
@@ -119,6 +148,11 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (diagnoseForwardedAudio) {
+    await build({ entryPoints: [join(root, 'test/realtime-audio-operator.ts')], bundle: true, platform: 'node', format: 'esm',
+      outfile: diagnosticOperator });
+    results.artifacts.audioOperatorSha256 = await digest(diagnosticOperator);
+  }
   server = createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -147,7 +181,7 @@ try {
         page.on('pageerror', () => { group.browserError = true; });
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, ice: await profile('browser-' + i) }));
+          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, ice: await profile('browser-' + i) }));
       }
       if (group.protectedShare) {
         const popupEvent = pages[0].waitForEvent('popup'); await pages[0].locator('#share').click(); const popup = await popupEvent; protectedPopup = popup;
@@ -163,23 +197,38 @@ try {
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
-      await Promise.all(pages.map((page, i) => call(page, 'begin', { roomKey: key, ...(meshBaseline ? {} : { operator: getPublicKey(a) }), remote: descriptions.flatMap((d, j) => i === j ? [] : d) })));
+      const begin = (page, i) => call(page, 'begin', { roomKey: key,
+        ...(meshBaseline ? {} : { operator: getPublicKey(a) }), remote: descriptions.flatMap((d, j) => i === j ? [] : d) });
+      if (diagnoseForwardedAudio) {
+        // Keep the single-host burst of browser and ICE initialisation separate
+        // from measuring all established links under simultaneous media load.
+        for (let i = 0; i < pages.length; i += 4) {
+          await Promise.all(pages.slice(i, i + 4).map((page, j) => begin(page, i + j)));
+        }
+      } else await Promise.all(pages.map(begin));
       if (meshBaseline) await Promise.all(pages.map(page => call(page, 'startMesh')));
+      if (diagnoseForwardedAudio) {
+        group.operatorSamples = { connected: await operatorSnapshot(first), periodic: first.periodicSamples };
+        await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
+      }
       const expected = pages.map((_, i) => descriptions.flatMap((d, j) => i === j ? [] : d).length);
       group.initial = await healthy(pages, expected);
       assert(group.initial.every(row => row.transport.delivery === 'finite-lifetime' && row.transport.maxPacketLifeTimeMs === 250), 'The negotiated finite lifetime must be exactly250ms');
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);
       assert(group.continued.every((row, i) => row.adapter.receivedFrames > group.initial[i].adapter.receivedFrames));
+      if (group.operatorSamples) group.operatorSamples.measurementStart = await operatorSnapshot(first);
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       for (let i = 0; i < 8; i++) {
         await new Promise(resolve => setTimeout(resolve, 500));
         samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
       }
+      const durationMs = performance.now() - startedMeasurement;
+      if (group.operatorSamples) group.operatorSamples.measurementEnd = await operatorSnapshot(first);
       const final = samples.at(-1), markers = samples.flatMap(rows => rows.flatMap(r => r.media.filter(m => m.role === 'camera')));
       const latency = markers.filter(m => m.markerValid && Number.isFinite(m.latencyMs)).map(m => m.latencyMs).sort((a,b) => a-b);
-      group.measurement = { durationMs: performance.now() - startedMeasurement, requestedDurationMs: 4000,
+      group.measurement = { durationMs, requestedDurationMs: 4000,
         uploadBytes: final.map((r,i) => r.transport.sentBytes - baseline[i].transport.sentBytes),
         publishedFrames: final.map((r,i) => r.adapter.sentFrames - baseline[i].adapter.sentFrames),
         receivedFrames: final.map((r,i) => r.adapter.receivedFrames - baseline[i].adapter.receivedFrames),
@@ -255,6 +304,12 @@ try {
     } catch (error) {
       group.passed = false; group.failure = error.message;
       group.final = await Promise.all(pages.map(page => call(page, 'metrics').catch(() => ({ unavailable: true }))));
+      if (diagnoseForwardedAudio && first?.connected) {
+        group.operatorSamples ??= { periodic: first.periodicSamples };
+        await Promise.all(pages.map(page => call(page, 'setOutboundPaused', true).catch(() => {})));
+        group.operatorSamples.afterPausingPublishers = await operatorSnapshot(first).catch(() => null);
+        group.finalTransports = await Promise.all(pages.map(page => call(page, 'transportStats').catch(() => null)));
+      }
       // Only generated-fixture counters and playback states. No keys, peer
       // identities, candidates, SDP, addresses or media enter failure logs.
       process.stderr.write(JSON.stringify({ generatedFixtureFailure: true, participants: count,

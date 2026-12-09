@@ -226,6 +226,15 @@ scheduled Opus frames per second. It accepts groups of 2, 4, 8, 12, 16, 24
 or 32, and exits on the first failure. Run a larger group separately to
 measure it when a smaller one fails.
 
+The forwarded audio fixture opens its links in groups of four before
+starting simultaneous publication across all the links.
+Its test operator uses the same forwarder and native backend as the regular
+CLI. A private parent process pipe records aggregate ingress, forwarded and
+dropped datagrams, CPU time and event loop samples. After a failure, the
+fixture records live playback first, then pauses the synthetic publishers
+and requests a final operator snapshot. Counters taken after pausing can
+include traffic still being delivered from the live test.
+
 On 9 December 2026, the experimental audio-only profile passed on one M4
 Mac mini with headless Chromium and direct loopback ICE at eight and twelve
 speakers. In both twelve-speaker runs, all 132 paths advanced in every window.
@@ -240,6 +249,18 @@ scheduling. The run has yet to establish the first bottleneck or qualify
 32 simultaneous speakers. A separate four-client audio/video run passed
 protected share hide/resume, changed-source confirmation, induced loss and
 operator replacement with the shared playback clock.
+
+In the instrumented run on the same shared Mac, all sixteen links opened
+before publication. At the playback timeout, the browsers had sent about
+48,000 datagrams and received about 263,000 across all listeners. They
+received about 38,000 more during the first six seconds after the publishers
+paused. The operator's first five-second periodic sample arrived about
+29 seconds after process start, and the final operator snapshot timed out.
+A separate eight-client run under concurrent host load delivered all 24,345
+accepted datagrams by the time of the final browser snapshot, yet failed
+the live playback gate. Transport totals and the timing needed for playback
+both need to pass. Repeat on isolated machines to distinguish operator
+capacity from same-host scheduling contention.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older
