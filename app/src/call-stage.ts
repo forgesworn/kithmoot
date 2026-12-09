@@ -1,7 +1,7 @@
 import './call-layout.css'
 import {
   ActiveSpeaker, GalleryShape, StripOrder, CORNER_KEY, HIDE_NO_VIDEO_KEY, HIDE_SELF_KEY, MAX_PORTRAIT_GALLERY_CROP, VIEW_KEY,
-  cameraVote, effectiveMode, fitRect, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, splitAxis,
+  cameraVote, effectiveMode, fitGroupClearOfPreview, fitRect, frameCameraGroup, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, pictureRect, savePref, splitAxis,
   type CallView, type LayoutPrefs, type LayoutResult, type Rect, type ShareInput,
 } from './call-layout.js'
 import { GalleryPages, galleryPaging } from './gallery-pages.js'
@@ -287,23 +287,18 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     room.setAttribute('data-layout', out.mode)
     setAttr(room, 'data-slot-shape', out.mode === 'gallery' ? shape : null)
     setAttr(room, 'data-slot-shape-pending', out.mode === 'gallery' && !uprightPhone && decided.pending ? decided.pending : null)
+    const preview = out.floating === undefined ? undefined : out.people.get(out.floating)
 
     for (const person of everyone) {
       const slot = out.people.get(person.id)
       const box = person.box
       const cameraCount = person.cameras.length
       const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
-      // Fit an all-portrait group as one card before dividing it into
-      // camera cells. Otherwise a tall slot can leave black bands across
-      // every feed even though all the cameras have the same shape.
-      const split = slot && cameraCount > 1 ? splitAxis(slot, decoded)
-        : slot && slot.height > slot.width ? 'rows' : 'columns'
-      const ratio = split === 'rows' ? 1 / Math.max(1, cameraCount) : Math.max(1, cameraCount)
-      const groupAspect = cameraCount > 1 && cameraCount === decoded.length && decoded.every(aspect => aspect < 1)
-        ? decoded.reduce((sum, aspect) => sum + aspect, 0) / cameraCount * ratio
-        : undefined
-      const group = slot && groupAspect ? fitRect(slot, groupAspect) : undefined
-      const rect = group && group.width > 0 && group.height > 0 ? group : slot
+      const group = slot && cameraCount === decoded.length ? frameCameraGroup(slot, decoded) : undefined
+      const rect = group && preview && out.featured === person.id
+        ? fitGroupClearOfPreview(group.rect, preview, width, height, prefs.corner)
+        : group?.rect ?? slot
+      const split = group?.axis ?? (slot ? splitAxis(slot, decoded) : 'columns')
       if (!rect) {
         setAttr(box, 'data-layout-hidden', '')
         place(box, { x: 0, y: 0, width: 0, height: 0 })
@@ -326,7 +321,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setStyle(box, '--pic-w', `${picture.width}px`)
         setStyle(box, '--pic-h', `${picture.height}px`)
       }
-      const splitAspect = tile.height > 0 ? tile.width / tile.height / ratio : 0
+      const count = Math.max(1, cameraCount)
+      const splitAspect = tile.height > 0 ? tile.width / tile.height * (split === 'rows' ? count : 1 / count) : 0
       setAttr(box, 'data-split', split)
       const labelWidth = portraitFrame ? picture.width : rect?.width
       setAttr(box, 'data-narrow', labelWidth !== undefined && labelWidth < narrowLabelWidth ? '' : null)
@@ -334,19 +330,24 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       setAttr(box, 'data-featured', out.featured === person.id ? '' : null)
       setAttr(box, 'data-initials', initialsOf(person.name))
       setAttr(box, 'data-camera', person.cameras.length > 0 ? 'on' : 'off')
-      setStyle(box, '--camera-count', String(Math.max(1, person.cameras.length)))
+      setStyle(box, '--camera-count', String(count))
       ensurePin(person, out)
+      let offset = 0
       for (const [index, video] of person.cameras.entries()) {
         const sourceAspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 0
         const portrait = sourceAspect > 0 && sourceAspect < 1
-        // A portrait feed can fill its own slot when it only needs a
-        // modest crop. Keep the full image in a strongly mismatched slot.
-        const fillSplit = person.cameras.length > 1 && portrait
+        // Keep a newly arriving portrait feed whole if the temporary equal
+        // split would crop too much before every camera's aspect is known.
+        const fillSplit = !group && cameraCount > 1 && portrait
           && Math.min(sourceAspect / splitAspect, splitAspect / sourceAspect) >= 1 - MAX_PORTRAIT_GALLERY_CROP
         setStyle(video, '--camera-index', String(index))
+        const span = group?.spans[index]
+        setStyle(video, '--camera-offset', span === undefined ? '' : `${offset * 100}%`)
+        setStyle(video, '--camera-span', span === undefined ? '' : `${span * 100}%`)
+        offset += span ?? 0
         setAttr(video, 'data-camera-index', String(index))
         setAttr(video, 'data-camera-orientation', portrait ? 'portrait' : null)
-        setAttr(video, 'data-camera-fill', fillSplit ? '' : null)
+        setAttr(video, 'data-camera-fill', group || fillSplit ? '' : null)
         pageVideo(video, !rect)
         setAttr(video, 'data-picture', picture ? '' : null)
         const cropVertically = picture ? sourceAspect > 0 && sourceAspect < picture.width / picture.height
@@ -409,6 +410,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       for (const attr of ['data-layout-hidden', 'data-floating', 'data-featured', 'data-initials', 'data-camera', 'data-split', 'data-narrow', 'data-portrait-frame']) person.box.removeAttribute(attr)
       for (const video of person.cameras) {
         video.style.removeProperty('--camera-index')
+        video.style.removeProperty('--camera-offset')
+        video.style.removeProperty('--camera-span')
         video.removeAttribute('data-camera-index')
         video.removeAttribute('data-camera-fill')
         video.removeAttribute('data-picture')

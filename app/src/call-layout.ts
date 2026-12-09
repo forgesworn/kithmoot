@@ -290,6 +290,47 @@ export function splitAxis(tile: Rect, cameraAspects: readonly number[]): 'column
   return columns < rows ? 'columns' : 'rows'
 }
 
+/** Give each camera its own aspect whenever this person has an upright
+ *  feed. Columns share a height and rows share a width. */
+export function frameCameraGroup(tile: Rect, aspects: readonly number[]): {
+  rect: Rect; axis: 'columns' | 'rows'; spans: number[]
+} | undefined {
+  if (aspects.length < 2 || !aspects.some(aspect => aspect < 1)
+    || aspects.some(aspect => !Number.isFinite(aspect) || aspect <= 0)) return undefined
+  const combinedWidth = aspects.reduce((sum, aspect) => sum + aspect, 0)
+  const combinedHeight = aspects.reduce((sum, aspect) => sum + 1 / aspect, 0)
+  const columns = fitRect(tile, combinedWidth)
+  const rows = fitRect(tile, 1 / combinedHeight)
+  if (rows.width * rows.height > columns.width * columns.height) {
+    return { rect: rows, axis: 'rows', spans: aspects.map(aspect => 1 / (aspect * combinedHeight)) }
+  }
+  if (columns.width > 0 && columns.height > 0) {
+    return { rect: columns, axis: 'columns', spans: aspects.map(aspect => aspect / combinedWidth) }
+  }
+}
+
+/** Keep the self-view at its chosen size. Use the spare space above or
+ *  beside it when the other person's cameras can still stay large. */
+export function fitGroupClearOfPreview(group: Rect, preview: Rect, width: number, height: number, corner: Corner): Rect {
+  if (group.x + group.width <= preview.x || preview.x + preview.width <= group.x
+    || group.y + group.height <= preview.y || preview.y + preview.height <= group.y) return group
+  const gap = TILE_GAP
+  const previewAtTop = corner.startsWith('top')
+  const previewOnLeft = corner.endsWith('left')
+  const top = previewAtTop ? preview.y + preview.height + gap : gap
+  const bottom = previewAtTop ? height - gap : preview.y - gap
+  const left = previewOnLeft ? preview.x + preview.width + gap : gap
+  const right = previewOnLeft ? width - gap : preview.x - gap
+  const aspect = group.width / group.height
+  const vertical = fitRect({ x: 0, y: top, width: group.width, height: Math.max(0, bottom - top) }, aspect)
+  const horizontal = fitRect({ x: left, y: 0, width: Math.max(0, right - left), height: group.height }, aspect)
+  const fitted = vertical.width >= horizontal.width ? vertical : horizontal
+  if (fitted.width < group.width * .85) return group
+  // Centre the fitted group on the axis it can share with the preview.
+  if (fitted === vertical) return { ...fitted, x: Math.floor((width - fitted.width) / 2) }
+  return { ...fitted, y: Math.floor((height - fitted.height) / 2) }
+}
+
 /** The effective view: Share needs a share, and a call of two is a
  *  FaceTime-style call whatever was picked, unless a share is on the stage. */
 export function effectiveMode(input: Pick<LayoutInput, 'view' | 'people' | 'self' | 'shares' | 'compact'>): LayoutMode {

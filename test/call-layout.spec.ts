@@ -640,11 +640,16 @@ test('three cameras belonging to one person have separate visible slots', async 
       box.dataset.participant = 'three-camera-fixture'
       box.dataset.name = 'Three devices'
       const heading = document.createElement('h3'); heading.textContent = 'Three devices'; box.append(heading)
-      for (const [index, colour] of ['#3972c8', '#248556', '#c58b23'].entries()) {
-        const canvas = document.createElement('canvas'); canvas.width = 270; canvas.height = 480
+      const feeds = [
+        { colour: '#3972c8', label: 'Phone', width: 270, height: 480 },
+        { colour: '#248556', label: 'Tablet', width: 384, height: 480 },
+        { colour: '#c58b23', label: 'Upright camera', width: 450, height: 480 },
+      ]
+      for (const { colour, label, width, height } of feeds) {
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
         const ctx = canvas.getContext('2d')!
-        ctx.fillStyle = colour; ctx.fillRect(0, 0, 270, 480)
-        ctx.fillStyle = '#fff'; ctx.font = '32px sans-serif'; ctx.fillText(['Desktop', 'Android', 'Web'][index]!, 24, 100)
+        ctx.fillStyle = colour; ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = '#fff'; ctx.font = '32px sans-serif'; ctx.fillText(label, 24, 100)
         const video = document.createElement('video')
         video.muted = true; video.autoplay = true; video.playsInline = true
         video.srcObject = canvas.captureStream(2)
@@ -667,32 +672,21 @@ test('three cameras belonging to one person have separate visible slots', async 
     for (const size of [{ width: 1728, height: 996 }, { width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
       await page.setViewportSize(size)
       await expect.poll(overlaps, { message: `${size.width}: each device camera needs its own slot` }).toEqual([])
-      const partition = await cameras.evaluateAll(videos => {
-        const tile = videos[0]!.closest('.participant')!.getBoundingClientRect()
-        // The way the stage divided the tile: it says so on the tile.
-        const tall = videos[0]!.closest('.participant')!.getAttribute('data-split') === 'rows'
-        return videos.map(video => {
-          const box = video.getBoundingClientRect()
-          return {
-            width: box.width,
-            height: box.height,
-            expectedWidth: tile.width / (tall ? 1 : videos.length),
-            expectedHeight: tile.height / (tall ? videos.length : 1),
-            fit: getComputedStyle(video).objectFit,
-          }
-        })
-      })
-      for (const slot of partition) {
-        expect(Math.abs(slot.width - slot.expectedWidth)).toBeLessThanOrEqual(1)
-        expect(Math.abs(slot.height - slot.expectedHeight)).toBeLessThanOrEqual(1)
-        const slotAspect = slot.width / slot.height
-        const sourceAspect = 270 / 480
-        expect(Math.abs(slotAspect - sourceAspect), `${size.width}: the portrait feed has no large mats`).toBeLessThan(.04)
-        expect(slot.fit).toBe('cover')
-      }
+      await expect.poll(() => cameras.evaluateAll(videos => videos.map(video => {
+        const camera = video as HTMLVideoElement
+        const { width, height } = camera.getBoundingClientRect()
+        return { aspectMatches: Math.abs(width / height - camera.videoWidth / camera.videoHeight) < .04, fit: getComputedStyle(camera).objectFit }
+      })), { timeout: 5_000, message: `${size.width}: every portrait feed fills a slot in its own shape` })
+        .toEqual(Array.from({ length: 3 }, () => ({ aspectMatches: true, fit: 'cover' })))
       for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: 1 })
       for (const selector of ['#toggleMic', '#toggleCamera', '#callExtras', '#leaveCall']) {
         await expect(page.locator(selector), `${size.width}: ${selector}`).toBeInViewport({ ratio: 1 })
+      }
+      if (size.width === 1728) {
+        const preview = (await page.locator('#room > .participant[data-floating]').boundingBox())!
+        const group = (await page.locator('[data-participant="three-camera-fixture"]').boundingBox())!
+        expect(preview.width).toBeGreaterThan(176)
+        expect(preview.y - group.y - group.height).toBeGreaterThanOrEqual(TILE_GAP - 1)
       }
       await page.screenshot({ path: info.outputPath(`three-cameras-${size.width}.png`) })
     }
@@ -704,15 +698,22 @@ test('three cameras belonging to one person have separate visible slots', async 
     })
     await expect(cameras).toHaveCount(2)
     await expect.poll(overlaps).toEqual([])
-    const widths = await cameras.evaluateAll(videos => videos.map(video => video.getBoundingClientRect().width))
-    expect(Math.abs(widths[0]! - widths[1]!)).toBeLessThanOrEqual(1)
+    await expect.poll(() => cameras.evaluateAll(videos => videos.every(video => {
+      const camera = video as HTMLVideoElement
+      const { width, height } = camera.getBoundingClientRect()
+      return Math.abs(width / height - camera.videoWidth / camera.videoHeight) < .04
+    }))).toBe(true)
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('#room')).toHaveAttribute('data-compact-stage')
     for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: .95 })
     await expect.poll(overlaps).toEqual([])
     await page.setViewportSize({ width: 1280, height: 530 })
     await expect(page.locator('#room')).not.toHaveAttribute('data-layout')
-    await expect.poll(() => cameras.evaluateAll(videos => videos.every(video => !video.hasAttribute('data-camera-index') && !(video as HTMLElement).style.getPropertyValue('--camera-index')))).toBe(true)
+    await expect.poll(() => cameras.evaluateAll(videos => videos.every(video => {
+      const style = (video as HTMLElement).style
+      return !video.hasAttribute('data-camera-index')
+        && ['--camera-index', '--camera-offset', '--camera-span'].every(name => !style.getPropertyValue(name))
+    }))).toBe(true)
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'solo')
     await expect.poll(overlaps).toEqual([])

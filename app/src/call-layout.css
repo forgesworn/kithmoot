@@ -182,8 +182,8 @@
    must not inherit the same half-tile as the second. Keep the live holders
    where render() put them, and divide the picture inside those holders. */
 #room[data-layout] > .participant > .media > video:not(.screenPreview) {
-  inset: 0 auto auto calc(100% * var(--camera-index, 0) / var(--camera-count, 1));
-  width: calc(100% / var(--camera-count, 1));
+  inset: 0 auto auto var(--camera-offset, calc(100% * var(--camera-index, 0) / var(--camera-count, 1)));
+  width: var(--camera-span, calc(100% / var(--camera-count, 1)));
   height: 100%;
   box-sizing: border-box;
 }
@@ -191,9 +191,9 @@
   border-left: 2px solid var(--tile-bg);
 }
 #room[data-layout] > .participant[data-split='rows'] > .media > video:not(.screenPreview) {
-  inset: calc(100% * var(--camera-index, 0) / var(--camera-count, 1)) auto auto 0;
+  inset: var(--camera-offset, calc(100% * var(--camera-index, 0) / var(--camera-count, 1))) auto auto 0;
   width: 100%;
-  height: calc(100% / var(--camera-count, 1));
+  height: var(--camera-span, calc(100% / var(--camera-count, 1)));
 }
 #room[data-layout] > .participant[data-split='rows'] > .media > video[data-camera-index]:not([data-camera-index='0']):not(.screenPreview) {
   border-left: 0;

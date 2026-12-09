@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MAX_PORTRAIT_GALLERY_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
-  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
+  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitGroupClearOfPreview, fitRect, frameCameraGroup, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
   type Rect,
 } from './call-layout.js'
 
@@ -680,6 +680,36 @@ describe('pictureRect', () => {
       }
     }
   })
+})
+
+test('mixed device cameras each keep their shape across a wide and a tall stage', () => {
+  const aspects = [9 / 16, 16 / 9, 4 / 5]
+  const cases = [
+    { width: 800, height: 360, axis: 'columns' },
+    { width: 250, height: 650, axis: 'rows' },
+  ] as const
+  for (const { width, height, axis } of cases) {
+    const group = frameCameraGroup({ x: 10, y: 10, width, height }, aspects)!
+    expect(group.axis).toBe(axis)
+    expect(group.spans.reduce((sum, span) => sum + span, 0)).toBeCloseTo(1)
+    for (const [index, span] of group.spans.entries()) {
+      const { width, height } = group.rect
+      const fitted = axis === 'columns' ? width * span : height * span
+      const natural = axis === 'columns' ? height * aspects[index] : width / aspects[index]
+      expect(Math.abs(fitted - natural)).toBeLessThan(2)
+    }
+  }
+})
+
+test('grouped cameras leave a large self-view clear in each corner when there is room', () => {
+  for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+    const preview = cornerRect({ x: 10, y: 10, width: 880, height: 730 }, corner, 205, 367, 16)
+    const group = { x: 10, y: 185, width: 880, height: 380 }
+    expect(overlaps(group, preview)).toBe(true)
+    const fitted = fitGroupClearOfPreview(group, preview, 900, 750, corner)
+    expect(fitted.width).toBeGreaterThan(760)
+    expect(overlaps(fitted, preview)).toBe(false)
+  }
 })
 
 describe('splitAxis', () => {
