@@ -132,6 +132,7 @@ import { installCallStage } from './call-stage.js'
 import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
 import { observedCallConnection } from './call-connection.js'
+import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
 import { CallConnectionsPanel } from './call-connections-panel.js'
 import { installAgentsHear } from './call-agents-hear.js'
 import { installPeerAssist, PEER_ASSIST_PAUSED } from './call-assist.js'
@@ -6624,6 +6625,9 @@ function nameOfDevice(device: string): string {
   return shortKey(device)
 }
 
+/** Incoming call audio over the last ten seconds, fed by the assist poll. */
+const callAudioHealth = new CallAudioHealth()
+
 const peerAssist = installPeerAssist({
   session: () => session,
   mediaSession,
@@ -6633,6 +6637,7 @@ const peerAssist = installPeerAssist({
   setStatus,
   describeError,
   setToggle,
+  measure: callAudioHealth,
 })
 
 /** Whether this browser is the one that opened this room, as opposed to
@@ -28624,10 +28629,46 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
       if (callId && live.call?.id === callId) diagnosticConfirmedCalls.set(live, callId)
     } }
   }
+  const audio = connected ? callAudioFinding(live) : []
   if (connected && live.call && diagnosticConfirmedCalls.get(live) === live.call.id) {
-    return [signalling, relay, finding('media', 'passed', 'CALL_MEDIA_CONFIRMED', 'You confirmed two-way audio and video.')]
+    return [signalling, relay, finding('media', 'passed', 'CALL_MEDIA_CONFIRMED', 'You confirmed two-way audio and video.'), ...audio]
   }
-  return [signalling, relay, media]
+  return [signalling, relay, media, ...audio]
+}
+
+/**
+ * Incoming audio over the last ten seconds, per connection. A person is named
+ * only when their audio has a connection of its own; audio carried for several
+ * people by a volunteer or forwarder is described by its route. Nothing is
+ * said until a stream has enough audio to judge.
+ */
+function callAudioFinding(live: RoomSession): Finding[] {
+  const own = sessionConnections.get(live) ?? new Set<string>()
+  const carried = new Map<string, { names: Set<string>; shared: boolean; tier?: string }>()
+  for (const view of live.participants()) {
+    for (const device of view.devices) {
+      if (device === live.device || !view.call?.devices.includes(device)) continue
+      const route = live.routes.get(device)
+      const endpoint = route?.endpoint ?? device
+      const keys = [...own].filter(key => connectionDevice(key) === endpoint && openConnections.has(key))
+      const key = [...keys].reverse().find(k => openConnections.get(k)?.connectionState === 'connected') ?? keys.at(-1)
+      if (!key) continue
+      const entry = carried.get(key) ?? { names: new Set<string>(), shared: false, tier: route?.tier }
+      entry.names.add(shownAs(view.participant, view.name).name ?? 'Somebody')
+      if (endpoint !== device) entry.shared = true
+      carried.set(key, entry)
+    }
+  }
+  const now = Date.now()
+  const sources: AudioSource[] = []
+  for (const [key, entry] of carried) {
+    const measured = callAudioHealth.window(key, now)
+    if (!measured) continue
+    sources.push(!entry.shared && entry.names.size === 1 ? { name: [...entry.names][0], window: measured }
+      : { via: entry.tier === 'assist' ? 'a volunteer’s device' : entry.tier === 'forwarder' ? 'the room forwarder' : 'a shared route', window: measured })
+  }
+  const outcome = audioOutcome(sources)
+  return outcome ? [{ ...finding('audio', outcome.outcome, outcome.code, outcome.happened, outcome.next), figures: outcome.figures }] : []
 }
 
 function checkRoomList(target: DiagnosticTarget): Finding {

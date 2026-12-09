@@ -49,6 +49,9 @@ export interface PeerAssistHooks {
   /** Whether assist is paused. Defaults to `PEER_ASSIST_PAUSED`; tests of the
    *  control itself pass `() => false`. */
   paused?: () => boolean
+  /** Other measurements that share this poll's one `getStats()` per
+   *  connection per tick, such as call audio health. */
+  measure?: { update(key: string, stats: readonly StatLike[], now: number): void; forget(key: string): void }
 }
 
 export interface PeerAssist {
@@ -356,6 +359,7 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
       if (pc.connectionState === 'closed') {
         hooks.connections.delete(key)
         uplink.forget(key)
+        hooks.measure?.forget(key)
         continue
       }
       try {
@@ -363,6 +367,7 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
         ;(await pc.getStats()).forEach((stat) => stats.push(stat as StatLike))
         if (generation !== hooks.roomGeneration()) return
         uplink.update(key, stats, now)
+        hooks.measure?.update(key, stats, now)
       } catch {
         // A connection that will not answer for its own statistics tells us
         // nothing, which is exactly what it contributes until it does.
@@ -430,7 +435,7 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
       reachability.add({ candidate })
     },
     connectionKey: (tier, remote) => `${tier}:${remote}:${++connectionSeq}`,
-    forget: (key) => uplink.forget(key),
+    forget: (key) => { uplink.forget(key); hooks.measure?.forget(key) },
     render: renderAssist,
     start: () => {
       // The offer starts at whatever the person has already chosen, which is

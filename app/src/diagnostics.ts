@@ -1,3 +1,5 @@
+import type { AudioFigures } from './call-audio-health.js'
+
 export const symptoms = {
   rooms: 'I can’t see my rooms',
   room: 'I can’t open a room',
@@ -24,6 +26,7 @@ const stages = {
   signalling: 'Call signalling',
   turn: 'Call relay',
   media: 'Call media',
+  audio: 'Call audio',
 } as const
 export type Stage = keyof typeof stages
 export type Outcome = 'passed' | 'problem' | 'unknown' | 'ready'
@@ -33,6 +36,8 @@ export type Finding = {
   code: string
   happened: string
   next?: string
+  /** Numbers only, for the support summary. Never names, rooms or addresses. */
+  figures?: AudioFigures
   action?: { label: string; run: (signal?: AbortSignal) => void | Promise<void>; returnFrom?: () => void | Promise<void>; inPlace?: boolean }
 }
 export type DiagnosticTarget = {
@@ -59,15 +64,29 @@ export function finding(stage: Stage, outcome: Outcome, code: string, happened: 
   return { stage, outcome, code, happened, next }
 }
 
-/** Build from stage labels and application codes only. Never include the
- * rendered observation, captured errors, room context, or device names. */
+/** Measured figures as numbers with fixed words; anything else is dropped. */
+function figureWords(figures: AudioFigures | undefined): string {
+  if (!figures) return ''
+  const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+  const words = [
+    number(figures.filledPercent) ? `filled in ${figures.filledPercent}%` : '',
+    number(figures.events) ? `${figures.events} gaps` : '',
+    number(figures.lossPercent) ? `packets lost ${figures.lossPercent}%` : '',
+    number(figures.jitterBufferMs) ? `jitter buffer ${figures.jitterBufferMs} ms` : '',
+  ].filter(Boolean)
+  return words.length ? ` · last 10 s: ${words.join(', ')}` : ''
+}
+
+/** Build from stage labels, application codes and measured numbers only.
+ * Never include the rendered observation, captured errors, room context,
+ * names or device names. */
 export function supportSummary(version: string, platform: string, results: readonly Finding[]): string {
   return [
     'KithMoot support summary',
     `App version: ${version}`,
     `Platform: ${platform}`,
     ...results.filter(r => r.outcome === 'problem' || r.outcome === 'unknown')
-      .map(r => `${stages[r.stage]}: ${outcomeWords[r.outcome]} (${/^[A-Z][A-Z0-9_]{2,48}$/.test(r.code) ? r.code : 'CHECK_UNAVAILABLE'})`),
+      .map(r => `${stages[r.stage]}: ${outcomeWords[r.outcome]} (${/^[A-Z][A-Z0-9_]{2,48}$/.test(r.code) ? r.code : 'CHECK_UNAVAILABLE'})${figureWords(r.figures)}`),
   ].join('\n')
 }
 
