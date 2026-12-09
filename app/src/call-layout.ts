@@ -41,6 +41,8 @@ export const MIN_TILE_WIDTH = 176
 const SMALL_CALL_TILE_WIDTH = 120
 /** Natural camera cards are fitted only when the entire gallery fits on one page. */
 const MAX_FITTED_GALLERY_CARDS = 9
+/** Let an upright row use spare height while keeping its size close to its neighbours. */
+const MAX_GALLERY_ROW_SCALE = 1.6
 /** The upright gallery shape shows at least three quarters of a phone's
  *  portrait picture, while giving the name room across the bottom. */
 export const UPRIGHT_TILE_ASPECT = 3 / 4
@@ -247,15 +249,15 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
 }
 
 /** Fit the cameras' own shapes, camera-off cards and the presentation in order.
- *  Choose the tallest common height across up to three rows. With a share,
- *  prefer balanced rows if they can be just as tall. */
+ *  Start with the tallest common height across up to three rows. Give rows
+ *  with upright cameras more room when a wider row leaves spare height. */
 function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[], shape: SlotShape, hasPresentation: boolean): Rect[] | undefined {
   if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
   const cameras = aspects.filter(aspect => typeof aspect === 'number')
   if (cameras.length < 2 || !cameras.some(aspect => aspect < 1)) return undefined
-  // Keep the regular upright grid unless all cameras are upright and a feed
-  // is too tall for the standard card. Landscape cards keep their row.
-  if (!hasPresentation && shape === 'upright' && (cameras.some(aspect => aspect >= 1) || !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT))) return undefined
+  // Standard portrait cards and landscape cameras can share the regular
+  // upright grid. Fit the rows when a phone sends a taller picture.
+  if (!hasPresentation && shape === 'upright' && !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT)) return undefined
   const ratios = aspects.map(aspect => aspect ?? slotAspect(shape))
   // The template for a presentation stays wide before and after its first
   // frame. The share renderer fits the source inside it, including tall shares.
@@ -270,8 +272,8 @@ function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefi
     const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
     const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
     if (height < bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', 4))) return
-    const shortestRowWidth = hasPresentation ? Math.min(...rows.map(row =>
-      row.reduce((sum, aspect) => sum + Math.floor(height * aspect), (row.length - 1) * TILE_GAP))) : 0
+    const shortestRowWidth = Math.min(...rows.map(row =>
+      row.reduce((sum, aspect) => sum + Math.floor(height * aspect), (row.length - 1) * TILE_GAP)))
     if (height === bestHeight && shortestRowWidth <= bestShortestRowWidth) return
     bestRows = rows
     bestHeight = height
@@ -288,18 +290,34 @@ function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefi
   }
   if (!bestHeight) return undefined
 
-  const blockHeight = bestRows.length * bestHeight + (bestRows.length - 1) * TILE_GAP
+  const gaps = (bestRows.length - 1) * TILE_GAP
+  let first = 0
+  const growth = bestRows.map(row => {
+    const hasPortrait = aspects.slice(first, first + row.length).some(aspect => typeof aspect === 'number' && aspect < 1)
+    first += row.length
+    return !hasPresentation && hasPortrait ? Math.floor(Math.min(rowHeight(row), bestHeight * MAX_GALLERY_ROW_SCALE)) - bestHeight : 0
+  })
+  let remainingGrowth = growth.reduce((total, extra) => total + extra, 0)
+  let spareHeight = Math.min(remainingGrowth, area.height - gaps - bestRows.length * bestHeight)
+  const heights = growth.map(extra => {
+    const added = remainingGrowth > 0 ? Math.floor(spareHeight * extra / remainingGrowth) : 0
+    remainingGrowth -= extra
+    spareHeight -= added
+    return bestHeight + added
+  })
+  const blockHeight = heights.reduce((total, height) => total + height, gaps)
   let y = area.y + Math.floor((area.height - blockHeight) / 2)
   const rects: Rect[] = []
-  for (const row of bestRows) {
-    const widths = row.map(aspect => Math.floor(bestHeight * aspect))
+  for (const [index, row] of bestRows.entries()) {
+    const height = heights[index]!
+    const widths = row.map(aspect => Math.floor(height * aspect))
     const rowWidth = widths.reduce((sum, width) => sum + width, (row.length - 1) * TILE_GAP)
     let x = area.x + Math.floor((area.width - rowWidth) / 2)
     for (const width of widths) {
-      rects.push({ x, y, width, height: bestHeight })
+      rects.push({ x, y, width, height })
       x += width + TILE_GAP
     }
-    y += bestHeight + TILE_GAP
+    y += height + TILE_GAP
   }
   return rects
 }

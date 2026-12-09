@@ -857,6 +857,29 @@ describe('gallery rows', () => {
     }
   })
 
+  test('a narrow mixed gallery uses spare height for a portrait row', () => {
+    const people = ['bea', 'ada', 'cy']
+    const cameraAspects = new Map([['bea', 9 / 20], ['ada', 4 / 3], ['cy', 9 / 16]])
+    for (const order of [people, [...people].reverse()]) {
+      const result = layoutCall({ width: 410, height: 655, view: 'gallery', galleryShape: 'upright',
+        people: order, self: 'ada', shares: [], cameraAspects })
+      expect([...result.people.keys()]).toEqual(order)
+      const ada = result.people.get('ada')!
+      const cy = result.people.get('cy')!
+      expect(result.people.get('bea')!.y).toBe(ada.y)
+      expect(cy.height).toBeGreaterThan(ada.height * 1.45)
+      expect(cy.height).toBeLessThanOrEqual(ada.height * 1.6)
+      expect(Math.abs(cy.x + cy.width / 2 - 205)).toBeLessThanOrEqual(1)
+      for (const [id, card] of result.people) {
+        expect(card.width / card.height).toBeCloseTo(cameraAspects.get(id)!, 2)
+        expect(card.x).toBeGreaterThanOrEqual(TILE_GAP)
+        expect(card.y).toBeGreaterThanOrEqual(TILE_GAP)
+        expect(card.x + card.width).toBeLessThanOrEqual(410 - TILE_GAP)
+        expect(card.y + card.height).toBeLessThanOrEqual(655 - TILE_GAP)
+      }
+    }
+  })
+
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
     test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {

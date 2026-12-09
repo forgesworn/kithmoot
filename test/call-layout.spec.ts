@@ -603,6 +603,36 @@ test('portrait feeds fill their gallery cards on narrow and wide stages', async 
   }
 })
 
+test('a tall mixed gallery gives a portrait row space without adding padding', async ({ browser, baseURL }, info) => {
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 950, height: 1040 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true, 'portrait']])
+    await settle(page, 3)
+    await expect(page.locator('#galleryPager')).toBeHidden()
+    const gallery = page.locator('#room')
+    const pictures = gallery.locator('video:not(.screenPreview)')
+    await expect.poll(() => pictures.evaluateAll(videos => videos.map(element => {
+      const video = element as HTMLVideoElement
+      const card = video.closest('.participant')!.getBoundingClientRect()
+      const picture = video.getBoundingClientRect()
+      return video.videoWidth > 0 && Math.abs(card.width / card.height - video.videoWidth / video.videoHeight) < .01
+        && Math.abs(card.width - picture.width) <= 1 && Math.abs(card.height - picture.height) <= 1
+    }))).toEqual([true, true, true])
+    const cards = await tiles(page)
+    const ada = cards.find(card => card.name === 'Ada')!.box
+    const cy = cards.find(card => card.name === 'Cy')!.box
+    expect(cy.height).toBeGreaterThan(ada.height + 24)
+    expect(cy.y - ada.y - ada.height).toBe(TILE_GAP)
+    await page.screenshot({ path: info.outputPath('mixed-gallery-tall.png') })
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {
