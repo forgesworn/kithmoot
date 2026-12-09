@@ -880,6 +880,28 @@ describe('gallery rows', () => {
     }
   })
 
+  test('a mostly wide gallery enlarges a tall phone where the other cameras keep their height', () => {
+    const people = ['ada', 'bea', 'cy', 'dee']
+    const wideCameras = new Map(people.map(id => [id, 4 / 3]))
+    const input = { width: 1250, height: 400, view: 'gallery' as const, galleryShape: 'wide' as const,
+      people, self: 'ada', shares: [] }
+    const wide = layoutCall({ ...input, cameraAspects: wideCameras })
+    const mixed = layoutCall({ ...input, cameraAspects: new Map(wideCameras).set('bea', 9 / 20) })
+    const portrait = mixed.people.get('bea')!
+    expect(portrait.height).toBeGreaterThan(wide.people.get('bea')!.height + 40)
+    expect(portrait.width / portrait.height).toBeCloseTo(9 / 20, 2)
+    for (const [id, card] of mixed.people) {
+      expect(card.height).toBeGreaterThanOrEqual(wide.people.get(id)!.height)
+      expect(card.y).toBe(portrait.y)
+    }
+
+    const narrow = { ...input, width: 475, height: 400 }
+    const before = layoutCall({ ...narrow, cameraAspects: wideCameras })
+    const after = layoutCall({ ...narrow, cameraAspects: new Map(wideCameras).set('bea', 9 / 20) })
+    expect(after.people.get('cy')).toEqual(before.people.get('cy'))
+    expect(after.people.get('dee')).toEqual(before.people.get('dee'))
+  })
+
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
     test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {

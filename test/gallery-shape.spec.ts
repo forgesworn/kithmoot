@@ -240,7 +240,7 @@ async function cameraOn(page: Page, name: string): Promise<void> {
   }, name)
 }
 
-/** Samples every tile rect every 250 ms, and the shape attribute every 50 ms, from now until read. */
+/** Samples tile geometry every 250 ms and records shape changes until read. */
 async function startSampler(page: Page, reframing: readonly string[] = []): Promise<void> {
   await page.evaluate(reframing => {
     const room = document.getElementById('room')!
@@ -250,8 +250,8 @@ async function startSampler(page: Page, reframing: readonly string[] = []): Prom
       // A camera that rotates can shorten its card while its centre and row stay fixed.
       return [name, [r.x, r.y + r.height / 2, r.width, reframing.includes(name) ? 0 : r.height]]
     }))
-    const state = { base: snapshot(), largest: 0, shapes: [room.getAttribute('data-slot-shape')], pending: [room.getAttribute('data-slot-shape-pending')], timers: [] as number[] }
-    state.timers.push(window.setInterval(() => {
+    const state = { base: snapshot(), largest: 0, shapes: [room.getAttribute('data-slot-shape')], pending: [room.getAttribute('data-slot-shape-pending')] }
+    const geometry = window.setInterval(() => {
       const now = snapshot()
       for (const [name, rect] of Object.entries(now)) {
         const base = state.base[name]
@@ -259,20 +259,27 @@ async function startSampler(page: Page, reframing: readonly string[] = []): Prom
         for (let i = 0; i < 4; i++) state.largest = Math.max(state.largest, Math.abs(rect[i]! - base[i]!))
       }
       for (const name of Object.keys(state.base)) if (!now[name]) state.largest = Math.max(state.largest, 9999)
-    }, 250))
-    state.timers.push(window.setInterval(() => {
+    }, 250)
+    const attributes = new MutationObserver(() => {
       const shape = room.getAttribute('data-slot-shape'), pending = room.getAttribute('data-slot-shape-pending')
       if (shape !== state.shapes[state.shapes.length - 1]) state.shapes.push(shape)
       if (pending !== state.pending[state.pending.length - 1]) state.pending.push(pending)
-    }, 50));
-    (window as unknown as { __sampler: unknown }).__sampler = state
+    })
+    attributes.observe(room, { attributes: true, attributeFilter: ['data-slot-shape', 'data-slot-shape-pending'] })
+    const testWindow = window as unknown as { __sampler: unknown }
+    testWindow.__sampler = { state, stop: () => {
+      clearInterval(geometry)
+      attributes.disconnect()
+    } }
   }, reframing)
 }
 
 async function readSampler(page: Page): Promise<{ largest: number; shapes: (string | null)[]; pending: (string | null)[] }> {
   return page.evaluate(() => {
-    const state = (window as unknown as { __sampler: { largest: number; shapes: (string | null)[]; pending: (string | null)[]; timers: number[] } }).__sampler
-    for (const timer of state.timers) clearInterval(timer)
+    const { state, stop } = (window as unknown as { __sampler: {
+      state: { largest: number; shapes: (string | null)[]; pending: (string | null)[] }; stop: () => void
+    } }).__sampler
+    stop()
     return { largest: state.largest, shapes: state.shapes, pending: state.pending }
   })
 }
@@ -382,16 +389,19 @@ function checkCapture(project: string, label: string, m: Measure, want?: SlotSha
     // Page size follows the reference shape. A small mixed page can give
     // all its cameras their own proportions when their cards fit together.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
-    const mixed = want === 'square' && total === tiles.length && (total === 3 || total === 4)
-      && tiles.some(t => t.cameras[0] && t.cameras[0].vw < t.cameras[0].vh)
-      && tiles.some(t => t.cameras[0] && t.cameras[0].vw > t.cameras[0].vh)
+    const cameras = tiles.filter(tile => tile.cameraOn)
+    const fittedRows = layout && m.pagerHidden && total === tiles.length && total >= 3 && total <= 9
+      && cameras.length >= 2 && cameras.some(t => t.cameras[0] && t.cameras[0].vw < t.cameras[0].vh)
+      && naturalCameraCards(cameras)
+      && tiles.filter(tile => !tile.cameraOn).every(tile => Math.abs(tile.width - slotAspect(want) * tile.height) < 1.1)
+      && (want !== 'wide' || tiles.every(tile => tile.height >= layout.tile.height - 1))
     const regularRows = layout && tiles.every(tile => {
       const [camera] = tile.cameras
       const aspect = tile.cameras.length === 1 && camera.vh > 0 ? camera.vw / camera.vh : undefined
       const height = aspect !== undefined && aspect >= 1 ? pictureRect(layout.tile, aspect).height : layout.tile.height
       return Math.abs(tile.height - height) <= 3
     })
-    const ok = !!layout && tiles.length === layout.shown && (regularRows || (mixed && naturalCameraCards(tiles)))
+    const ok = !!layout && tiles.length === layout.shown && (regularRows || fittedRows)
     results.push(verdict(6, `${project} ${label} wants ${want} ${layout ? `${layout.shown}x ${round(layout.tile.width)}x${round(layout.tile.height)}` : '-'}, has ${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`)[0]} x${tiles.length} in ${round(m.room.clientWidth)}x${round(m.room.clientHeight)}${m.pagerHidden ? '' : ' paged'}`, ok))
   }
   const centreY = (tile: TileMeasure) => tile.y + tile.height / 2

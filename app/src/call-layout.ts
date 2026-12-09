@@ -512,16 +512,6 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const shape = input.galleryShape ?? 'wide'
     const hasPresentation = input.shares.length === 1 && sharesOnPage.length === 1
     const tileCount = peopleOnPage.length + sharesOnPage.length
-    if (!input.compact && (hasPresentation || (shape !== 'wide' && input.shares.length === 0)) &&
-      peopleOnPage.length === input.people.length && tileCount >= 3 && tileCount <= MAX_FITTED_GALLERY_CARDS) {
-      const fitted = fittedGalleryRows(area,
-        peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)), shape, hasPresentation)
-      if (fitted) {
-        for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
-        if (hasPresentation) shares.set(sharesOnPage[0]!, fitted[peopleOnPage.length]!)
-        return result
-      }
-    }
     const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
     const aspect = slotAspect(shape)
     const floor = slotFloor(shape, input.people.length + input.shares.length)
@@ -539,6 +529,21 @@ export function layoutCall(input: LayoutInput): LayoutResult {
         return pictureRect(tile, camera, useFullPicture ? 0 : MAX_PORTRAIT_GALLERY_CROP).width
       },
     })
+    if (!input.compact && (hasPresentation || input.shares.length === 0) && peopleOnPage.length === input.people.length
+      && tileCount >= 3 && tileCount <= MAX_FITTED_GALLERY_CARDS) {
+      const aspects = peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id))
+      const fitted = fittedGalleryRows(area, aspects, shape, hasPresentation)
+      // In a mostly wide gallery, reflow only when a portrait gets taller
+      // and every other tile can keep at least its current height.
+      if (fitted && (shape !== 'wide' || hasPresentation || (
+        fitted.every((card, index) => card.height >= rects[index]!.height)
+        && fitted.some((card, index) => (aspects[index] ?? 1) < 1 && card.height > rects[index]!.height)
+      ))) {
+        for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
+        if (hasPresentation) shares.set(sharesOnPage[0]!, fitted[peopleOnPage.length]!)
+        return result
+      }
+    }
     for (const [i, item] of items.entries()) {
       const slot = rects[i]
       if (item.share) shares.set(item.id, slot)

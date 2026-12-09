@@ -633,6 +633,43 @@ test('a tall mixed gallery gives a portrait row space without adding padding', a
   }
 })
 
+test('one tall camera gets a filled card in a mostly wide gallery', async ({ browser, baseURL }, info) => {
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1920, height: 590 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true], ['Dee', true]])
+    await settle(page, 4)
+
+    const room = page.locator('#room')
+    await expect(room).toHaveAttribute('data-slot-shape', 'wide')
+    await expect(page.locator('#galleryPager')).toBeHidden()
+    const bea = room.locator('[data-name="Bea"]')
+    const framing = await bea.evaluate(card => {
+      const video = card.querySelector('video')!
+      const tile = card.getBoundingClientRect()
+      const picture = video.getBoundingClientRect()
+      const name = card.querySelector('h3')!.getBoundingClientRect()
+      return {
+        width: tile.width, height: tile.height, aspect: video.videoWidth / video.videoHeight,
+        fills: tile.width === picture.width && tile.height === picture.height && getComputedStyle(video).objectFit === 'cover',
+        readable: name.left >= picture.left && name.right <= picture.right && name.bottom <= picture.bottom,
+      }
+    })
+    expect(framing.aspect).toBeCloseTo(9 / 20, 2)
+    expect(framing.width / framing.height).toBeCloseTo(framing.aspect, 2)
+    expect(framing.fills && framing.readable).toBe(true)
+    const cards = await tiles(page)
+    expect(cards.every(({ box }) => Math.abs(box.height - framing.height) <= 1)).toBe(true)
+    expect(framing.height).toBeGreaterThan(220)
+    await page.screenshot({ path: info.outputPath('mostly-wide-gallery.png') })
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {
