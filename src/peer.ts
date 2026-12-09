@@ -2,6 +2,7 @@ import { capCameraSender, type CameraRung } from './camera-budget.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { isSessionMismatch, replacesSession, sameShape, sdpSession, sdpShape, type SdpSession } from './sdp-shape.js'
+import { preferEfficientShareEncoding, shareBitrate } from './share-encoding.js'
 import type { SignalBody } from './signal.js'
 import type { TrackRole } from './types.js'
 
@@ -211,10 +212,7 @@ export function tuneShareSender(track: MediaStreamTrack, sender: unknown): void 
     const settings = track.getSettings()
     pixels = (settings.width ?? 0) * (settings.height ?? 0)
   } catch { /* a track that hides its size still gets the 1080p budget */ }
-  const maxBitrate = pixels > 3_686_400 ? 8_000_000
-    : pixels > 2_073_600 ? 6_500_000
-      : pixels > 921_600 ? 4_500_000
-        : 2_500_000
+  const maxBitrate = shareBitrate(pixels)
   const setParameters = (sender as { setParameters?: (parameters: RTCRtpSendParameters) => Promise<void> }).setParameters
   if (typeof setParameters !== 'function') return
   try {
@@ -777,6 +775,7 @@ export class Peer implements NegotiatingPeer {
         this.#armAudioSenderStartCheck()
         // Some engines expose no encodings before negotiation; now they do.
         if (this.#cameraRung !== undefined) this.#applyCameraRung()
+        this.#preferShareEncoding()
       }
       if (state === 'disconnected') {
         opts.onConnectionState?.(state)
@@ -1020,6 +1019,17 @@ export class Peer implements NegotiatingPeer {
       return
     }
     return this.#enqueue(() => this.#start(tracks))
+  }
+
+  #preferShareEncoding(): void {
+    const tier = this.#opts.context?.tier ?? 'direct'
+    if (this.#opts.onSender || (tier !== 'direct' && tier !== 'turn')) return
+    for (const sender of this.#pc.getSenders?.() ?? []) {
+      const track = sender.track
+      if (track?.kind !== 'video' || track.contentHint !== 'detail' || !this.#addedTracks.has(track)) continue
+      void preferEfficientShareEncoding(sender, () => !this.#closed && !this.#retiring &&
+        this.#pc.signalingState === 'stable' && this.#addedTracks.has(track))
+    }
   }
 
   async #start(tracks: MediaStreamTrack[]): Promise<void> {
@@ -1384,6 +1394,7 @@ export class Peer implements NegotiatingPeer {
       // The offer has been answered, so it is no longer anything to re-send.
       this.#clearNegotiationTimers()
       this.#hasRemoteDescription = true
+      this.#preferShareEncoding()
       await this.#drainCandidates()
       await this.#rebindAudioAfterRollback()
       this.#armAudioSenderStartCheck()
@@ -1586,6 +1597,7 @@ export class Peer implements NegotiatingPeer {
         ...(seq !== undefined ? { re: seq } : {}) })
     })
 
+    this.#preferShareEncoding()
     await this.#drainCandidates()
     await this.#rebindAudioAfterRollback()
     this.#armAudioSenderStartCheck()

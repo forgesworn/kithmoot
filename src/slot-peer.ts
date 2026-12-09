@@ -41,6 +41,7 @@ import { SlotSet, inferRoles, supportsSlots } from './peer-slots.js'
 import type { RoleResolver, SlotConnection } from './peer-slots.js'
 import { decideOffer, nextGeneration } from './peer-generation.js'
 import type { OutstandingOffer } from './peer-generation.js'
+import { preferEfficientShareEncoding } from './share-encoding.js'
 import type { SignalBody } from './signal.js'
 import type { TrackRole } from './types.js'
 
@@ -518,6 +519,7 @@ export class SlotPeer implements NegotiatingPeer {
       // A new generation's senders start uncapped; so do engines that expose
       // no encodings before negotiation.
       if (this.#cameraRung !== undefined) this.#applyCameraRung()
+      this.#preferShareEncoding()
       if (this.#retiring && this.#handoverTimer === undefined) {
         this.#handoverTimer = this.#clock.setTimer(MEDIA_HANDOVER_SETTLE_MS, () => {
           this.#handoverTimer = undefined
@@ -763,6 +765,7 @@ export class SlotPeer implements NegotiatingPeer {
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
     channel.send({ type: 'answer', sdp: answer.sdp, re: body.seq })
+    this.#preferShareEncoding()
     await this.#drainCandidates()
   }
 
@@ -775,6 +778,7 @@ export class SlotPeer implements NegotiatingPeer {
     await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp })
     this.#openingOfferSeq = undefined
     this.#hasRemoteDescription = true
+    this.#preferShareEncoding()
     await this.#drainCandidates()
   }
 
@@ -824,6 +828,18 @@ export class SlotPeer implements NegotiatingPeer {
 
   // ------------------------------------------------------------------ slots
 
+  #preferShareEncoding(): void {
+    const pc = this.#pc
+    const slots = this.#slots
+    if ((this.#tier !== 'direct' && this.#tier !== 'turn') || !pc?.currentLocalDescription ||
+        pc.signalingState !== 'stable' || !slots) return
+    const sender = slots.sender('screen')
+    if (!sender) return
+    const track = sender.track
+    void preferEfficientShareEncoding(sender, () => !this.#closed && this.#pc === pc &&
+      pc.signalingState === 'stable' && (!track || this.#tracks.includes(track)))
+  }
+
   async #applyTracks(): Promise<void> {
     const slots = this.#slots
     const inferred = this.#opts.trackRole ? undefined : inferRoles(this.#tracks)
@@ -838,6 +854,7 @@ export class SlotPeer implements NegotiatingPeer {
     if (!slots) return
     const broken = await slots.apply(this.#tracks, resolve)
     if (this.#cameraRung !== undefined) this.#applyCameraRung()
+    this.#preferShareEncoding()
     if (broken.length === 0) return
     // The only path in §3.1 where a slot change still costs a negotiation.
     // Expected never to happen; if it does, a rebuild is the repair, and it

@@ -24,7 +24,7 @@
  * `bind()` the answerer's, and there is deliberately no method that does both.
  */
 
-import type { RtpTransceiverLike, RTCPeerConnectionLike } from './peer.js'
+import type { RtpSenderLike, RtpTransceiverLike, RTCPeerConnectionLike } from './peer.js'
 import type { TrackRole } from './types.js'
 
 /**
@@ -199,6 +199,10 @@ export class SlotSet {
   /** The track a slot is sending, if any. */
   track(role: TrackRole): MediaStreamTrack | null {
     return this.#attached.get(role) ?? null
+  }
+
+  sender(role: TrackRole): RtpSenderLike | undefined {
+    return this.#byRole.get(role)?.sender
   }
 
   /**
