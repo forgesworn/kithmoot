@@ -160,6 +160,42 @@ for (const role of ['camera', 'screen share'] as const) {
   })
 }
 
+test('a stopped fixed-slot share leaves the stage and can restart on the same receiver', async ({ browser, baseURL }) => {
+  const sender = await newDeviceContext(browser, baseURL!)
+  const receiver = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [sender, receiver]) {
+      await context.addInitScript(() => sessionStorage.setItem('kithmoot.callProfile', '2'))
+    }
+    const ada = await sender.newPage(), bob = await receiver.newPage()
+    const room = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, room, 'Ada')
+    await joinWithMedia(bob, room, 'Bob')
+    const share = ada.locator('#toggleScreen')
+    const picture = bob.locator('#room .participant[data-self="false"] video.screenPreview:not(.awaitingFrame)').first()
+    const waitForPicture = async () => {
+      await expect(picture).toBeVisible()
+      await expect.poll(() => picture.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0)
+      return picture.getAttribute('data-track')
+    }
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'true')
+    const firstReceiver = await waitForPicture()
+    expect(firstReceiver).toBeTruthy()
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'false')
+    await expect(picture).toBeHidden({ timeout: 12_000 })
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'true')
+    expect(await waitForPicture()).toBe(firstReceiver)
+  } finally {
+    await Promise.all([sender.close(), receiver.close()])
+  }
+})
+
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
   test.setTimeout(150_000)
   const a = await newDeviceContext(browser, baseURL!)

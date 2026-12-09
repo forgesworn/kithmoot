@@ -16748,7 +16748,11 @@ function syncRemoteVideos(): void {
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
     const frames = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : undefined
-    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames)
+    // Fixed slots leave the MediaStream clock ticking after the sender has
+    // detached. Once we've seen RTP timestamps, a withdrawn picture needs
+    // fresh packets or a new frame to keep its place on the stage.
+    const useClock = publishing !== false || !rtpAt.has(entry.track)
+    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock)
     entry.last = clock
     entry.lastFrames = frames
     if (moving) {

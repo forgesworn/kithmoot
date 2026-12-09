@@ -284,10 +284,12 @@ export type PictureAction =
   | 'rebind'
 
 /** The playback clock only establishes progress once a picture exists. */
-export function pictureAdvanced(previous: number, current: number, hasFrame: boolean, previousFrames?: number, frames?: number): boolean {
+export function pictureAdvanced(
+  previous: number, current: number, hasFrame: boolean, previousFrames?: number, frames?: number, useClock = true,
+): boolean {
   // -1 marks a new/rebound sink. Its initial zero clock is not a decoded
   // frame: calling it played lets recovery park it before decoding starts.
-  return hasFrame && (current > Math.max(0, previous) + 0.001
+  return hasFrame && (useClock && current > Math.max(0, previous) + 0.001
     || previousFrames !== undefined && frames !== undefined && frames > previousFrames)
 }
 

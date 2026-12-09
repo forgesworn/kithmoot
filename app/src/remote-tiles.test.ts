@@ -552,6 +552,12 @@ describe('first-frame playback clock', () => {
     expect(pictureAdvanced(10, 10, false, 100, 110)).toBe(false)
     expect(pictureAdvanced(10, 10, true, 100, 0)).toBe(false)
   })
+
+  it('can rely on new frames when a withdrawn stream keeps advancing its clock', () => {
+    expect(pictureAdvanced(10, 11, true, 100, 100, false)).toBe(false)
+    expect(pictureAdvanced(10, 11, true, 0, 0, false)).toBe(false)
+    expect(pictureAdvanced(10, 11, true, 100, 101, false)).toBe(true)
+  })
   it('keeps a delayed first picture in place through repeated recovery polls', () => {
     let last = -1
     let state: PictureState = { stalled: 0, played: false, onScreen: true }
