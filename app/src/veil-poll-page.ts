@@ -8,6 +8,7 @@ import { castNodeRoomPollBallot, KithmootNodeError, readNodeRoomPoll } from '../
 import { readPollCircle } from '../../src/veil-room-poll.js'
 import { readEnrolmentKey } from './node-veil-admission.js'
 import { readVeilPollLink } from './veil-poll-link.js'
+import { verifiedPollResult } from './veil-poll-result.js'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const link = readVeilPollLink(location.hash)
@@ -53,10 +54,7 @@ if (!link) {
         }
       } else if (view.phase === 'counted' && view.counts) {
         const { ayes, noes, turnout } = view.counts
-        if (vote) {
-          const result = view.tally && vote.verifyTally(view.tally, Math.floor(Date.now() / 1000) + 30)
-          if (!result || !result.valid || result.ayes !== ayes || result.noes !== noes || result.turnout !== turnout) throw Error('This result could not be verified.')
-        }
+        if (vote) verifiedPollResult(view, vote, Math.floor(Date.now() / 1000) + 30)
         status.textContent = 'Voting closed.'
         element('pollYes').textContent = String(ayes)
         element('pollNo').textContent = String(noes)

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss:; base-uri 'none'; form-action 'none'" />
+    <title>Share a KithMoot poll result</title>
+  </head>
+  <body class="veilPollPage veilPollResultPage">
+    <main aria-labelledby="shareResultHeading">
+      <p class="pollApp">KithMoot</p>
+      <h1 id="shareResultHeading">Share poll result</h1>
+      <p id="shareResultStatus" role="status"></p>
+      <section id="shareResult" hidden aria-label="Poll result">
+        <img id="shareResultImage" hidden alt="" />
+        <label for="shareResultCaption">Caption</label>
+        <textarea id="shareResultCaption" rows="4" readonly></textarea>
+        <textarea id="shareResultAlt" rows="4" readonly hidden aria-label="Image alt text"></textarea>
+        <div class="pollResultActions">
+          <a id="shareResultDownload" class="pollDownload" download="kithmoot-poll-result.png" hidden>Download PNG</a>
+          <button type="button" id="shareResultImageButton" hidden>Share image</button>
+          <button type="button" id="shareResultCopyCaption">Copy caption</button>
+          <button type="button" id="shareResultCopyAlt">Copy alt text</button>
+          <a id="shareResultX" target="_blank" rel="noopener noreferrer">Open X draft</a>
+        </div>
+        <label for="shareResultLink">Results-only link</label>
+        <input id="shareResultLink" readonly spellcheck="false" aria-describedby="shareResultLinkHelp" />
+        <p id="shareResultLinkHelp" class="note">Send this copy to a moderator so they can share the result. It contains the question, totals and closing time.</p>
+        <button type="button" id="shareResultCopyLink">Copy results link</button>
+        <details id="shareResultNostr">
+          <summary>Post to Nostr</summary>
+          <form id="shareResultNostrForm">
+            <p class="note">Send a public text post to a relay you choose. Use the downloaded PNG to share the image in your preferred client.</p>
+            <label for="shareResultNostrText">Post text</label>
+            <textarea id="shareResultNostrText" rows="4" maxlength="1000" required></textarea>
+            <label for="shareResultNostrRelay">Public relay URL</label>
+            <input type="url" id="shareResultNostrRelay" placeholder="wss://relay.example" maxlength="512" required autocomplete="off" />
+            <button type="button" id="shareResultNostrConnect">Choose browser signer</button>
+            <p id="shareResultNostrAccount" class="note"></p>
+            <div class="pollResultActions">
+              <button type="submit" id="shareResultNostrPublish" class="primary" disabled>Publish public post</button>
+              <button type="button" id="shareResultNostrCancel" hidden>Cancel</button>
+            </div>
+            <p id="shareResultNostrStatus" role="status"></p>
+          </form>
+        </details>
+      </section>
+    </main>
+    <script type="module" src="/src/veil-poll-result-page.ts"></script>
+  </body>
+</html>

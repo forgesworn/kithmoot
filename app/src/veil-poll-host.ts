@@ -9,6 +9,7 @@ import type { DeviceStore } from './device-store.js'
 import { loadNodeGroups, resolveNodeGroup } from './node-groups.js'
 import { loadPairedNode, type BrowserNodeRoom } from './node-rooms.js'
 import { veilPollUrl } from './veil-poll-link.js'
+import { pollResultUrl, verifiedPollResult } from './veil-poll-result.js'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const now = () => Math.floor(Date.now() / 1000)
@@ -47,6 +48,8 @@ export function openVeilPollHost(held: BrowserNodeRoom, store: DeviceStore, base
   const duration = element<HTMLSelectElement>('roomPollDuration'), choice = element<HTMLSelectElement>('roomPollChoice')
   const refresh = element<HTMLButtonElement>('roomPollRefresh'), publish = element<HTMLButtonElement>('roomPollPublish')
   const viewer = element<HTMLInputElement>('roomPollViewerLink'), voter = element<HTMLInputElement>('roomPollVoterLink')
+  const share = element<HTMLAnchorElement>('roomPollShare'), shareStatus = element('roomPollShareStatus')
+  const verifiedLinks = new Map<string, Promise<string>>()
   let polls: VeilPollHostRow[] = [], offset = 0, busy = false
   let pending: { input: string; motion: Event } | undefined
   const pair = loadPairedNode(store, participant)
@@ -60,6 +63,34 @@ export function openVeilPollHost(held: BrowserNodeRoom, store: DeviceStore, base
 
   const pollLink = (row: VeilPollHostRow): VeilPollLink => ({ origin: node.origin, authority: node.authority, poll: row.id, ticket: row.ticket })
   const selected = () => polls.find(poll => poll.id === choice.value)
+  async function prepareResult(row: VeilPollHostRow): Promise<string> {
+    const view = await readNodeRoomPoll(pollLink(row), options)
+    if (!view.motion || !view.members) throw Error('The result proof is unavailable.')
+    const vote = createAdvisoryVote(view.motion, readPollCircle(view.members), node.authority)
+    return pollResultUrl(base, verifiedPollResult(view, vote, now() + offset + 30))
+  }
+  function renderShare(row: VeilPollHostRow | undefined): void {
+    share.hidden = true
+    share.removeAttribute('href')
+    shareStatus.textContent = ''
+    if (row?.phase !== 'counted') return
+    shareStatus.textContent = 'Checking the result proof…'
+    const currentResult = () => {
+      const selection = selected()
+      return allowed() && selection?.id === row.id && selection.phase === 'counted'
+    }
+    const ready = verifiedLinks.get(row.id) ?? prepareResult(row)
+    verifiedLinks.set(row.id, ready)
+    void ready.then(url => {
+      if (!currentResult()) return
+      share.href = url
+      share.hidden = false
+      shareStatus.textContent = ''
+    }, () => {
+      verifiedLinks.delete(row.id)
+      if (currentResult()) shareStatus.textContent = 'The result could not be verified. Refresh polls to try again.'
+    })
+  }
   function renderSelection(): void {
     const row = selected()
     element('roomPollExisting').hidden = !row
@@ -70,6 +101,7 @@ export function openVeilPollHost(held: BrowserNodeRoom, store: DeviceStore, base
       ? 'Voting closes at ' + new Date(row.closesAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.'
       : row?.phase === 'closed' ? 'Voting closed. The result is ready to publish.'
       : row?.phase === 'counted' ? 'Result published.' : 'Voting closed without enough ballots for a result.'
+    renderShare(row)
   }
   async function reload(selectedId = choice.value): Promise<void> {
     const answer = pollList(await manage({ action: 'list' }))
@@ -105,6 +137,9 @@ export function openVeilPollHost(held: BrowserNodeRoom, store: DeviceStore, base
   dialog.addEventListener('close', () => {
     controller.abort()
     viewer.value = voter.value = ''
+    share.hidden = true
+    share.removeAttribute('href')
+    shareStatus.textContent = ''
     form.reset()
     groupSelect.replaceChildren()
     choice.replaceChildren()

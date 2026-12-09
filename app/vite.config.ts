@@ -136,6 +136,7 @@ export default defineConfig({
         index: resolve(here, 'index.html'),
         'attachment-frame': resolve(here, 'attachment-frame.html'),
         poll: resolve(here, 'poll.html'),
+        'poll-result': resolve(here, 'poll-result.html'),
       },
     },
   },
@@ -150,7 +151,7 @@ export default defineConfig({
       disable: desktop,
       registerType: 'prompt',
       workbox: {
-        navigateFallbackDenylist: [/\/poll\.html$/],
+        navigateFallbackDenylist: [/\/poll(?:-result)?\.html$/],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         globPatterns: ['**/*.{js,wasm,css,html}', 'camera-vision/*.{tflite,md}', 'camera-vision/LICENSE', 'girnel/assets/*.svg', 'assets/600-*.webp'],
         globIgnores: ['camera-vision/runtime/**', 'camera-vision/vision_wasm_*', 'camera-runtime-sw.js', 'artwork-pack-sw.js', '**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
