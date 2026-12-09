@@ -207,6 +207,7 @@ npm run test:realtime:unit
 npm run typecheck
 npm run test:realtime
 REALTIME_TOPOLOGY=mesh npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
 ```
 
 The finite integration gate uses actual compiled Sapflow WASM, actual
@@ -217,6 +218,28 @@ comparison keeps codecs, encryption and datagrams constant. Reported upload
 counts application datagram bytes, excluding IP/DTLS/TURN overhead; frame-age
 measurements use checksummed synthetic pixel timestamps and same-host clocks.
 Invalid markers are missing observations, not latency values.
+
+The forwarded audio-only profile generates one Opus source per client.
+It checks every speaker-to-listener path for audible playback, progress in
+each of eight half-second windows and at least 40 of the expected 50
+scheduled Opus frames per second. It accepts groups of 2, 4, 8, 12, 16, 24
+or 32, and exits on the first failure. Run a larger group separately to
+measure it when a smaller one fails.
+
+On 9 December 2026, the experimental audio-only profile passed on one M4
+Mac mini with headless Chromium and direct loopback ICE at eight and twelve
+speakers. In both twelve-speaker runs, all 132 paths advanced in every window.
+The slowest path scheduled 43 to 44 frames per second. At sixteen, all links
+came up but the fixture timed out waiting for audible playback from every
+source.
+Publishers each sent about 3,000 frames. Listeners authenticated about
+18,200 to 19,400 frames each, around 40% of the frames sent by the other
+fifteen publishers, and scheduled fewer still. The receiver's input queue
+recorded zero drops. These results locate some of the loss before playback
+scheduling. The run has yet to establish the first bottleneck or qualify
+32 simultaneous speakers. A separate four-client audio/video run passed
+protected share hide/resume, changed-source confirmation, induced loss and
+operator replacement with the shared playback clock.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older

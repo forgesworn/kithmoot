@@ -628,10 +628,13 @@ Acceptance:
   synthetic signalling loads from real encoded/decoded media and physical
   acceptance; a configured cap is not a supported headcount.
 
-Current foundations: gallery/speaker/share layouts, speaker hold and strip
-ordering exist in `call-layout.ts`/`call-stage.ts`; gallery overflow currently
-scrolls. The reference forwarder's default cap is 24 devices per room
-(`server/forwarder.mjs`), not proof that a 24-person video call works well.
+The Gallery on web and desktop puts additional tiles on new pages and shows
+when a person on another page is speaking. Gallery, Speaker and Screen layouts,
+speaker hold and strip ordering live in `call-layout.ts` and `call-stage.ts`.
+The reference forwarder
+defaults to 24 devices per room (`server/forwarder.mjs`). The
+[experimental adapter qualification](realtime-call-adapter.md#qualification)
+records the measured media envelope separately.
 
 ## G13 — Attributed screen-share popouts with the sharer's camera
 

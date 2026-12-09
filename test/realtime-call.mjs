@@ -19,19 +19,23 @@ const output = resolve(process.env.REALTIME_RESULTS_DIR ?? join(root, 'test-resu
 const prepared = process.env.REALTIME_PREBUILT ? resolve(process.env.REALTIME_PREPARED_DIR ?? join(root, 'test-results/realtime')) : output;
 const profiles = process.env.REALTIME_PROFILES_DIR;
 const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
+const media = process.env.REALTIME_MEDIA ?? 'audio-video';
+assert(['audio-video', 'audio'].includes(media), 'Unknown generated media profile');
+const audioOnly = media === 'audio';
+const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
+const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
+assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
 // Native close is capped at 500 ms per ICE agent. Eight serial blackholed
 // closes measured 4.254 s; allow that finite cleanup plus process overhead.
-const shutdownGraceMs = 6000;
+const shutdownGraceMs = Math.max(6000, Math.max(...counts) * 500 + 2000);
 assert(!profiles || !meshBaseline, 'The mesh baseline uses explicit direct loopback ICE');
-const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
-assert(counts.every(n => [2, 4, 8].includes(n)));
 if (profiles) assert(((await stat(profiles)).mode & 0o077) === 0, 'Private profiles directory required');
 const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-realtime-'));
 const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -64,7 +68,8 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
 }
 async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
-  await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay], ...await profile(name) }), { mode: 0o600 });
+  await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
+    maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
   const child = start('dist/realtime-forwarder.mjs', [config]);
   let ready = false, failed = false;
   child.stdout.on('data', data => { if (data.toString().includes('Realtime operator ready')) ready = true; });
@@ -81,8 +86,9 @@ async function healthy(pages, expected, timeout = 60000) {
       if (rows.some(row => row.errors.length || row.adapter.closed || row.transport.closed || !row.transport.ready)) throw new Error('A realtime endpoint failed closed');
       return false;
     }
-    if (rows.every(row => row.media.every(v => v.width > 0 && v.rms > .003 && v.videoTime > .2 && v.audioTime > .2 && v.audible)
-      && row.adapter.decoders.every(d => d.videoFrames > 2 && d.audioFrames > 2))) return rows;
+    if (rows.every(row => row.media.every(v => v.rms > .003 && v.audioTime > .2 && v.audible
+        && (audioOnly || v.width > 0 && v.videoTime > .2))
+      && row.adapter.decoders.every(d => d.audioFrames > 2 && (audioOnly || d.videoFrames > 2)))) return rows;
     return false;
   }, timeout);
 }
@@ -133,16 +139,17 @@ try {
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
     let first, second, protectedPopup;
-    const group = { participants: count, protectedShare: count === 4, forwarderReplacement: false };
+    const group = { participants: count, protectedShare: count === 4 && !audioOnly, forwarderReplacement: false };
     try {
       for (let i = 0; i < count; i++) {
         const context = await browser.newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
         const page = await context.newPage(); pages.push(page);
         page.on('pageerror', () => { group.browserError = true; });
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
-        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`, namespace, index: i, ice: await profile('browser-' + i) }));
+        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
+          namespace, index: i, audioOnly, ice: await profile('browser-' + i) }));
       }
-      if (count === 4) {
+      if (group.protectedShare) {
         const popupEvent = pages[0].waitForEvent('popup'); await pages[0].locator('#share').click(); const popup = await popupEvent; protectedPopup = popup;
         // The exact generated input used by the product protected-share gate.
         const { syntheticSource } = await import(pathToFileURL(join(prepared, 'protected-source.mjs')).href);
@@ -182,16 +189,29 @@ try {
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
       assert(group.measurement.receivedFrames.every(n => n > 0));
-      assert(final.every((row,i) => row.adapter.decoders.every((d,j) => d.videoFrames > baseline[i].adapter.decoders[j].videoFrames + 2
-        && d.audioFrames > baseline[i].adapter.decoders[j].audioFrames + 2)), 'Every remote source must keep decoding fresh media');
-      assert(final.every((row,i) => row.media.every((m,j) => m.videoTime > baseline[i].media[j].videoTime + 1
-        && m.audioTime > baseline[i].media[j].audioTime + 1)), 'Every remote playback clock must keep advancing');
+      assert(final.every((row,i) => row.adapter.decoders.every((d,j) => d.audioFrames > baseline[i].adapter.decoders[j].audioFrames + 2
+        && (audioOnly || d.videoFrames > baseline[i].adapter.decoders[j].videoFrames + 2))), 'Every remote source must keep decoding fresh media');
+      assert(final.every((row,i) => row.media.every((m,j) => m.audioTime > baseline[i].media[j].audioTime + 1
+        && (audioOnly || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
+      if (audioOnly) {
+        const windows = samples.map((rows, window) => {
+          const previous = window === 0 ? baseline : samples[window - 1];
+          return rows.flatMap((row, i) => row.adapter.decoders.map((decoder, j) => decoder.audioFrames - previous[i].adapter.decoders[j].audioFrames));
+        });
+        const frames = group.measurement.decodedAudioFrames.flat();
+        group.measurement.audio = { directions: frames.length,
+          minFramesPerSecond: Math.min(...frames) * 1000 / group.measurement.durationMs,
+          stalledDirectionsPerWindow: windows.map(frameDeltas => frameDeltas.filter(delta => delta === 0).length) };
+        assert.equal(frames.length, count * (count - 1), 'Check every directed audio path');
+        assert(group.measurement.audio.stalledDirectionsPerWindow.every(n => n === 0), 'Every audio path must advance in every sample window');
+        assert(group.measurement.audio.minFramesPerSecond >= 40, 'Every audio path must deliver at least 40 of 50 expected Opus frames per second');
+      }
       group.measurement.freshPlaybackEverySource = true;
       if (profiles) group.relayEvidence = await until(async () => {
         const rows = await Promise.all(pages.map(page => call(page, 'metrics')));
         return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
       }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
-      if (count === 4 && !meshBaseline) {
+      if (group.protectedShare && !meshBaseline) {
         for (const row of group.continued.slice(1)) {
           const screen = row.media.find(m => m.role === 'screen'); assert(screen.pixels[0] < 80 && screen.pixels[5] > 130, 'Protected pixels did not survive forwarding');
         }

@@ -3,6 +3,7 @@ import { FrameSealer, FrameOpener, fragmentPacket, inspectDatagram, type Publica
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
 import { VideoFrameOrder } from './video-order.js'
+import { createRealtimeProcessingAudioContext } from './audio-context.js'
 
 export interface SourceBinding {
   sender: string
@@ -33,6 +34,7 @@ export class RealtimeCallAdapter {
   #decoders: Decoder[] = []
   #sealers = new Map<string, { sealer: FrameSealer; stream: number; encoder: Encoder | null }>()
   #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; sequence: number; videoOrder?: VideoFrameOrder }>()
+  #playbackContext: AudioContext | undefined
   #timer: ReturnType<typeof setInterval> | undefined
   #closed = false
   #requestedKeys = new Map<string, number>()
@@ -54,6 +56,11 @@ export class RealtimeCallAdapter {
     let stream = 1
     for (const source of this.options.remote) {
       const decoder = await createRealtimeDecoder({ config: this.options.config,
+        audio: !!source.audio, video: !!source.video,
+        getAudioContext: () => {
+          if (this.#closed) throw new Error('Realtime call stopped')
+          return this.#playbackContext ??= createRealtimeProcessingAudioContext()
+        },
         onKeyFrameRequired: () => { if (source.video) this.#requestKeyframe(source.video.id) },
         onError: () => this.#fail() })
       if (this.#closed) { decoder.close(); throw new Error('Realtime call stopped') }
@@ -159,6 +166,8 @@ export class RealtimeCallAdapter {
     const cleanup = [() => this.#queue.close(), () => this.#link?.close(),
       ...this.#encoders.map(encoder => () => encoder.close()), ...this.#decoders.map(decoder => () => decoder.close())]
     for (const close of cleanup) try { close() } catch { /* Complete the remaining owned-resource cleanup. */ }
+    if (this.#playbackContext) void this.#playbackContext.close().catch(() => {})
+    this.#playbackContext = undefined
     this.#link = null
     for (const state of this.#sealers.values()) state.sealer.close()
     for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.opener.close() }

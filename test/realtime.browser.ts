@@ -9,7 +9,7 @@ import { createRealtimeProcessingAudioContext } from '../src/realtime/audio-cont
 let runtime: TransportRuntime, queueFactory: QueueFactory
 let pool: InstanceType<TransportRuntime['RelayPool']>, session: InstanceType<TransportRuntime['RelaySwarmSession']>
 let adapter: RealtimeCallAdapter | undefined, connection: Awaited<ReturnType<typeof connectRealtimeService>> | undefined
-let local: LocalSource[] = [], received: { source: SourceBinding; video: HTMLVideoElement; audio: HTMLAudioElement }[] = []
+let local: LocalSource[] = [], received: { source: SourceBinding; video?: HTMLVideoElement }[] = []
 let own: { stop(): void }[] = [], share: BrowserShare | undefined
 let ice: { iceServers: RTCIceServer[]; iceTransportPolicy: RTCIceTransportPolicy }
 let mixer: RealtimeAudioMixer, audioSink: HTMLAudioElement
@@ -19,9 +19,10 @@ const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
 const fromHex = (text: string) => Uint8Array.from(text.match(/../g)!, n => parseInt(n, 16))
 function error(): void { errors.push('Realtime pipeline error') }
-function binding(role: 'camera' | 'screen'): SourceBinding {
-  return { sender: session.pubkey, role, video: newPublication(session.pubkey), audio: newPublication(session.pubkey) }
+function binding(role: 'camera' | 'screen', audioOnly = false): SourceBinding {
+  return { sender: session.pubkey, role, video: audioOnly ? undefined : newPublication(session.pubkey), audio: newPublication(session.pubkey) }
 }
+const publicationIds = (source: SourceBinding) => [source.video, source.audio].flatMap(publication => publication ? [publication.id] : [])
 function markerChecksum(stamp: number): number {
   // CRC-8 over low/high timestamp bytes. Unlike a byte XOR, this also rejects
   // two flipped bits in the same column of the timestamp and check bytes.
@@ -32,7 +33,7 @@ function markerChecksum(stamp: number): number {
   }
   return check
 }
-function generated(index: number): MediaStream {
+function generatedPicture(index: number): MediaStream {
   const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
   const context = canvas.getContext('2d')!
   let frame = 0
@@ -45,16 +46,22 @@ function generated(index: number): MediaStream {
     for (let bit = 0; bit < 24; bit++) { context.fillStyle = marker & (1 << bit) ? '#ffffff' : '#000000'; context.fillRect(bit * 12, 160, 10, 10) }
   }
   paint(); const timer = setInterval(paint, 50)
+  const stream = canvas.captureStream(15)
+  own.push({ stop: () => { clearInterval(timer); stream.getVideoTracks().forEach(track => track.stop()) } })
+  return stream
+}
+function generated(index: number, audioOnly: boolean): MediaStream {
   // This graph exports a tone track; only the listener's audio element needs
   // a speaker device. Duplicate hardware sinks exhaust headless output slots.
-  const stream = canvas.captureStream(15), audio = createRealtimeProcessingAudioContext()
+  const stream = audioOnly ? new MediaStream() : generatedPicture(index)
+  const audio = createRealtimeProcessingAudioContext()
   const oscillator = audio.createOscillator(), gain = audio.createGain(), destination = audio.createMediaStreamDestination()
   oscillator.frequency.value = 440 + index * 80; gain.gain.value = .1; oscillator.connect(gain); gain.connect(destination); oscillator.start()
   stream.addTrack(destination.stream.getAudioTracks()[0]!)
-  own.push({ stop: () => { clearInterval(timer); oscillator.stop(); stream.getTracks().forEach(t => t.stop()); void audio.close() } })
+  own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
-async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice }) {
+async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
@@ -62,7 +69,7 @@ async function boot(options: { base: string; relay: string; namespace: string; i
   mixer = await createRealtimeAudioMixer()
   audioSink = document.createElement('audio'); audioSink.autoplay = true; audioSink.srcObject = mixer.stream
   document.body.append(audioSink); await audioSink.play()
-  local.push({ ...binding('camera'), stream: generated(options.index) })
+  local.push({ ...binding('camera', options.audioOnly), stream: generated(options.index, options.audioOnly ?? false) })
   return describe()
 }
 function describe(): SourceBinding[] { return local.map(({ stream: _stream, ...description }) => description) }
@@ -75,10 +82,14 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
   adapter = await RealtimeCallAdapter.create({ roomKey: fromHex(options.roomKey), queueFactory, local, remote: options.remote,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
-      const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.autoplay = true; video.width = 240; video.height = 135; video.srcObject = new MediaStream(stream.getVideoTracks())
-      document.body.append(video); void video.play().catch(error)
-      mixer.attach(source.video!.id, stream)
-      received.push({ source, video, audio: audioSink })
+      let video: HTMLVideoElement | undefined
+      if (source.video) {
+        video = document.createElement('video'); video.muted = true; video.playsInline = true; video.autoplay = true
+        video.width = 240; video.height = 135; video.srcObject = new MediaStream(stream.getVideoTracks())
+        document.body.append(video); void video.play().catch(error)
+      }
+      if (source.audio) mixer.attach(source.audio.id, stream)
+      received.push({ source, video })
     } })
   if (options.operator) await replace(options.operator)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
@@ -86,8 +97,8 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
 }
 async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh!) }
 async function replace(operator: string) {
-  const publications = local.flatMap(v => [v.video!.id, v.audio!.id])
-  const subscriptions = received.flatMap(v => [v.source.video!.id, v.source.audio!.id])
+  const publications = local.flatMap(publicationIds)
+  const subscriptions = received.flatMap(v => publicationIds(v.source))
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice,
     onDatagram: bytes => { if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }; adapter!.receive(bytes) },
     onKeyFrameRequired: id => adapter!.requestKeyFrame(id), timeoutMs: 30_000 })
@@ -95,9 +106,9 @@ async function replace(operator: string) {
 }
 async function metrics() {
   const media = received.map(row => {
-    const rms = mixer.sampleRms(row.source.video!.id)
+    const rms = row.source.audio ? mixer.sampleRms(row.source.audio.id) : 0
     let pixels: number[] = [], latencyMs: number | null = null, markerValid = false
-    if (row.video.videoWidth) {
+    if (row.video?.videoWidth) {
       const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
       const ctx = canvas.getContext('2d')!; ctx.drawImage(row.video, 0, 0, 320, 180)
       pixels = [...ctx.getImageData(160, 90, 1, 1).data, ...ctx.getImageData(20, 20, 1, 1).data]
@@ -118,9 +129,9 @@ async function metrics() {
         if (markerValid) latencyMs = (Date.now() - stamp * 10) % 655360
       }
     }
-    return { role: row.source.role, rms, videoTime: row.video.currentTime, audioTime: row.audio.currentTime,
-      width: row.video.videoWidth, pixels, latencyMs, markerValid, audible: !row.audio.paused && !row.audio.muted,
-      audioError: row.audio.error?.code ?? null, videoError: row.video.error?.code ?? null }
+    return { role: row.source.role, rms, videoTime: row.video?.currentTime ?? 0, audioTime: audioSink.currentTime,
+      width: row.video?.videoWidth ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
+      audioError: audioSink.error?.code ?? null, videoError: row.video?.error?.code ?? null }
   })
   const report = connection ? await connection.pc.getStats() : new Map()
   const stats: Record<string, any>[] = []; report.forEach((v: Record<string, any>) => stats.push(v))
@@ -137,8 +148,9 @@ async function metrics() {
 async function shutdown() {
   adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()
   const callerTracksPreserved = local.filter(s => s.role === 'camera').every(s => s.stream.getTracks().every(t => t.readyState === 'live'))
-  for (const row of received) { row.video.pause(); row.audio.pause(); row.video.srcObject = row.audio.srcObject = null }
-  mixer.close()
+  for (const { video } of received) if (video) { video.pause(); video.srcObject = null }
+  if (audioSink) { audioSink.pause(); audioSink.srcObject = null }
+  mixer?.close()
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }

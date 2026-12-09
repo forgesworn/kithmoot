@@ -133,6 +133,31 @@ function decodedAudio(frames = 960) {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('realtime codec feature boundary', () => {
+  it('audio-only decoders share the call clock and close just their own output tracks', async () => {
+    const b = browser()
+    const context = new b.Context()
+    const options = { video: false, getAudioContext: () => context as unknown as AudioContext }
+    const first = await createRealtimeDecoder(options)
+    const second = await createRealtimeDecoder(options)
+    expect(b.contexts).toEqual([context])
+    expect(b.videoTracks).toHaveLength(0)
+    expect(b.decoders).toHaveLength(2)
+    expect(first.push(encoded('video'))).toBe(false)
+    expect(first.push(encoded('audio'))).toBe(true)
+    b.decoders[0].callbacks.output(decodedAudio())
+    first.close()
+    expect(b.audioTracks[0].stop).toHaveBeenCalledOnce()
+    expect(b.audioTracks[1].stop).not.toHaveBeenCalled()
+    expect(context.sources[0].stop).toHaveBeenCalledOnce()
+    expect(context.close).not.toHaveBeenCalled()
+    expect(second.push(encoded('audio'))).toBe(true)
+    b.decoders[1].callbacks.output(decodedAudio())
+    expect(second.stats().audioFrames).toBe(1)
+    second.close()
+    expect(b.audioTracks[1].stop).toHaveBeenCalledOnce()
+    expect(context.close).not.toHaveBeenCalled()
+    await context.close()
+  })
   it('uses null sinks for intermediate graphs while preserving exported audio and caller tracks', async () => {
     const b = browser(), input = new Track('audio')
     const encoder = await createRealtimeEncoder(new Stream([input]) as unknown as MediaStream, () => {})
