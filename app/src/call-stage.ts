@@ -649,7 +649,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const current: CallView = out.mode === 'solo' ? view : out.mode
     for (const [value, button] of bar.buttons) {
       setAttr(button, 'aria-pressed', String(value === current))
-      button.disabled = value === 'share' && shareCount === 0
+      const disabled = value === 'share' && shareCount === 0
+      if (button.disabled !== disabled) button.disabled = disabled
     }
     bar.move.hidden = out.mode !== 'solo'
   }

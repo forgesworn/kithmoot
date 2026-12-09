@@ -48,6 +48,8 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   const opener = byId('callExtras')!
   const menuEl = byId('callMoreMenu')!
   const content = byId('callExtrasContent')!
+  const callView = byId('callView')!
+  const layoutItems = new Map<HTMLButtonElement, HTMLButtonElement>()
 
   // --- Panels: the parts of the call that do not fit a menu row -----------
 
@@ -136,19 +138,19 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   function layout(menu: HTMLElement): void {
-    const view = byId('callView')
-    const choices = view && !view.hidden ? [...view.querySelectorAll<HTMLButtonElement>('.callViewChoice button')] : []
+    const choices = callView.hidden ? [] : [...callView.querySelectorAll<HTMLButtonElement>('.callViewChoice button')]
     const collapse = byId('callGalleryCollapse')
     const gallery = shown(byId('callSurfaceHeader')) && collapse
     if (choices.length === 0 && !gallery) return
     menuSubmenu(menu, 'Layout', sub => {
       for (const choice of choices) {
         const item = menuItem(sub, choice.textContent ?? '', () => choice.click(), { checked: choice.getAttribute('aria-pressed') === 'true', action: `layout-${choice.dataset.view}` })
-        if (choice.disabled) item.disabled = true
+        item.disabled = choice.disabled
+        layoutItems.set(choice, item)
       }
       const move = byId('moveSelfView')
-      if (view && !view.hidden && shown(move)) menuItem(sub, 'Move my picture', () => move.click(), { action: 'layout-move' })
-      for (const box of view?.querySelectorAll<HTMLInputElement>('.callViewPanel input[type="checkbox"]') ?? []) {
+      if (!callView.hidden && shown(move)) menuItem(sub, 'Move my picture', () => move.click(), { action: 'layout-move' })
+      for (const box of callView.querySelectorAll<HTMLInputElement>('.callViewPanel input[type="checkbox"]')) {
         menuItem(sub, box.parentElement?.textContent?.trim() ?? '', () => box.click(), { checked: box.checked, toggle: true, action: 'layout-option' })
       }
       if (gallery) {
@@ -159,6 +161,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   function build(): void {
+    layoutItems.clear()
     const compact = window.matchMedia(COMPACT).matches
     const callFirst = document.documentElement.hasAttribute('data-call-first')
     const record = byId<HTMLButtonElement>('recordToggle')
@@ -217,6 +220,21 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   const menu = wireMenu(opener, menuEl, { beforeOpen: build, sheet: SHEET })
+  // A presenter can arrive or leave while More is open. Update the existing
+  // items and keep keyboard navigation when the focused view disappears.
+  new MutationObserver(() => {
+    if (!menuEl.matches(':popover-open')) return
+    const focused = document.activeElement
+    for (const [choice, item] of layoutItems) {
+      if (item.disabled !== choice.disabled) item.disabled = choice.disabled
+      const checked = String(choice.getAttribute('aria-pressed') === 'true')
+      if (item.getAttribute('aria-checked') !== checked) item.setAttribute('aria-checked', checked)
+    }
+    const items = [...layoutItems.values()]
+    if (focused instanceof HTMLButtonElement && focused.disabled && items.includes(focused)) {
+      items.find(item => !item.disabled && item.getAttribute('aria-checked') === 'true')?.focus()
+    }
+  }).observe(callView, { attributes: true, subtree: true, attributeFilter: ['disabled', 'aria-pressed'] })
   window.matchMedia(SHEET).addEventListener('change', () => menu.close())
   menuEl.setAttribute('aria-label', 'More call controls')
 
