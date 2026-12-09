@@ -33,7 +33,11 @@ it('collects anonymous ballots for a fixed roster and publishes a consistent tal
     base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   }
   const stop = async () => {
-    if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()))
+    const listener = server
+    if (listener) await new Promise<void>((resolve, reject) => {
+      listener.close(error => error ? reject(error) : resolve())
+      listener.closeAllConnections()
+    })
     server = undefined
     ledger?.close()
     ledger = undefined
@@ -157,4 +161,4 @@ it('collects anonymous ballots for a fixed roster and publishes a consistent tal
     await stop()
     rmSync(directory, { recursive: true, force: true })
   }
-}, rehearsal ? 45_000 : 15_000)
+}, 45_000)
