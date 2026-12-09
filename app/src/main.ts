@@ -447,8 +447,9 @@ import type { FacePrivacyState } from './face-privacy.js'
 import type { MicPipeline, MicState } from './voice-pipeline.js'
 import { installMicrophoneSettings } from './microphone-settings.js'
 import { installCallStudioPanel } from './call-studio-panel.js'
-import { installBroadcastPanel } from './broadcast-panel.js'
-import { BROADCAST_CHANNEL, broadcastPreparation, sameBroadcastEndpoint, type BroadcastEndpoint, type BroadcastMessage } from '../../src/broadcast-consent.js'
+import { installBroadcastPanel, type BroadcastOutput } from './broadcast-panel.js'
+import { BROADCAST_CHANNEL, broadcastDestinationFields, broadcastDestinationId, broadcastPreparation, sameBroadcastEndpoint,
+  type BroadcastDestination, type BroadcastEndpoint, type BroadcastMessage } from '../../src/broadcast-consent.js'
 import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL, BROADCAST_RENEW_MS, BroadcastPermission, broadcastLive, type BroadcastLiveNotice, type BroadcastLiveResponse } from '../../src/broadcast-live.js'
 import { programmeReceiverUrl } from '../../src/programme-output.js'
 import { PROGRAMME_TICKET } from '../../src/programme-wire.js'
@@ -12285,15 +12286,17 @@ function broadcastChanged(): void {
       run.lastAnnouncement = now
       void run.held.liveLog.send(JSON.stringify(run.expected)).catch(() => {})
     }
-    run.permission?.refresh()
     run.onChange?.()
-    if (run.permission && !run.permission.signal.aborted && !run.abort.signal.aborted) feedLiveProgramme(run)
+    if (run.permission && !run.abort.signal.aborted) {
+      const until = run.permission.refresh()
+      if (until !== undefined) feedLiveProgramme(run, until)
+    }
   }
   const approved = broadcastApproval
   const live = current?.live
   if (approved && current?.canRespond && live && !current.held.liveLog.readOnly &&
       sameBroadcastEndpoint(current.me, approved.me) && sameBroadcastEndpoint(live.producer, approved.producer) &&
-      live.notice.offer === approved.offer && live.notice.youtubeChannel === approved.destination &&
+      live.notice.offer === approved.offer && broadcastDestinationId(live.notice) === approved.destination &&
       (!approved.run || approved.run === live.notice.run) && current.active?.decision(current.me) !== 'private' &&
       now - approved.lastRenewal >= BROADCAST_RENEW_MS) {
     approved.run = live.notice.run
@@ -12303,48 +12306,69 @@ function broadcastChanged(): void {
   broadcastPanel.refresh()
 }
 
-function feedLiveProgramme(run: LiveCallBroadcast): void {
+function feedLiveProgramme(run: LiveCallBroadcast, until?: number): void {
   const state = run.held.studio.state
+  const audioOnly = run.expected.xSpace !== undefined
   const people = new Map(run.held.studio.session.participants().map(person => [person.participant, person]))
   const tracks = new Map<MediaStreamTrack, ReturnType<typeof studioAudioSettings>>()
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
     const endpoint = run.admitted.get(device)
     const role = fixedRemoteRoles.get(audio.track) ?? tileRole(key)
-    if (!endpoint || meetingGated(device) || remoteAudioWithheld(key) || (role !== 'mic' && role !== 'screen-audio')) continue
+    if (!endpoint || meetingGated(device) || remoteAudioWithheld(key) || (role !== 'mic' && (audioOnly || role !== 'screen-audio'))) continue
     if (!people.get(endpoint.participant)?.tracks.some(track => track.device === device && track.role === role && !track.muted)) continue
     tracks.set(audio.track, studioAudioSettings(state, `${endpoint.participant}:${role}`))
   }
   if (run.admitted.has(run.producer.device) && meetingLetsMeSend()) {
     if (micTrack?.enabled) tracks.set(micTrack, studioAudioSettings(state, `${run.producer.participant}:mic`))
-    if (screenAudioTrack?.enabled) tracks.set(screenAudioTrack, studioAudioSettings(state, `${run.producer.participant}:screen-audio`))
+    if (!audioOnly && screenAudioTrack?.enabled) tracks.set(screenAudioTrack, studioAudioSettings(state, `${run.producer.participant}:screen-audio`))
   }
   run.programme.setTracks(tracks, studioAudioSettings(state, 'room'))
+  if (audioOnly && until !== undefined) run.programme.permitAudioOutput(until)
 }
 
-async function startLiveBroadcast(offer: string, receiver: string, ticket: string): Promise<void> {
+async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promise<void> {
   const current = callBroadcast()
   const active = current?.active
   if (!current?.canRespond || current.held.liveLog.readOnly || !active || active.id !== offer || current.live || liveCallBroadcast ||
       !sameBroadcastEndpoint(current.me, active.producer) || current.held.studio.session !== session) {
     throw new Error('Return to the moderated room and open its current broadcast request.')
   }
-  const url = programmeReceiverUrl(receiver).href
-  if (!PROGRAMME_TICKET.test(ticket)) throw new Error('Enter the receiver’s single-use ticket.')
+  const audioOnly = active.xSpace !== undefined
+  if (audioOnly !== ('deviceId' in output)) throw new Error('The broadcast destination changed.')
+  const receiver = 'receiver' in output ? { url: programmeReceiverUrl(output.receiver).href, ticket: output.ticket } : undefined
+  if (receiver && !PROGRAMME_TICKET.test(receiver.ticket)) throw new Error('Enter the receiver’s single-use ticket.')
   const admitted = new Map(current.endpoints.filter(endpoint => active.decision(endpoint) === 'allow').map(endpoint => [endpoint.device, endpoint]))
   if (!admitted.size) throw new Error('At least one device must allow its media before you go live.')
   const { held, me } = current
   const room = held.studio.session
   const expected: BroadcastLiveNotice = { ...held.studio.state.scope, op: 'live', join: me.join, offer,
     run: bytesToHex(randomBytes(16)), roleRevision: held.studio.state.revision, meetingVersion: current.meeting.version,
-    youtubeChannel: active.youtubeChannel,
+    ...broadcastDestinationFields(active),
   }
   const abort = new AbortController()
-  const programme = new LiveProgramme(reason => abort.abort(new Error(reason)))
-  const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, phase: 'connecting', lastAnnouncement: -Infinity }
+  const programme = new LiveProgramme(reason => abort.abort(new Error(reason)), audioOnly)
+  const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, phase: 'connecting', lastAnnouncement: Infinity }
   liveCallBroadcast = run
   let video: RecordingVideo | undefined
   try {
+    let playback: Promise<void> | undefined
+    if ('deviceId' in output) {
+      const timer = setTimeout(() => abort.abort(new Error('The selected audio output did not start.')), 8_000)
+      try {
+        await new Promise<void>((ready, failed) => {
+          playback = programme.playAudioOutput(output.deviceId, abort.signal, ready).catch(error => {
+            abort.abort(error)
+            failed(error)
+          })
+          broadcastPanel.refresh()
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+      abort.signal.throwIfAborted()
+    }
+    run.lastAnnouncement = -Infinity
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => abort.abort(new Error('Some devices could not renew permission. Ask again before going live.')), BROADCAST_LEASE_SECONDS * 1000)
       function clear() { clearTimeout(timer); delete run.onChange; abort.signal.removeEventListener('abort', failed) }
@@ -12362,7 +12386,17 @@ async function startLiveBroadcast(offer: string, receiver: string, ticket: strin
     })
     abort.signal.throwIfAborted()
     run.permission = new BroadcastPermission({ expected, producer: me, admitted: [...admitted.values()], read: () => scopedBroadcast(run)?.live })
-    run.permission.assert()
+    const until = run.permission.assert()
+    if (!receiver) {
+      const permissionEnded = run.permission.signal
+      permissionEnded.addEventListener('abort', () => abort.abort(permissionEnded.reason), { once: true })
+      feedLiveProgramme(run, until)
+      run.phase = 'sending'
+      broadcastPanel.refresh()
+      await playback
+      abort.signal.throwIfAborted()
+      return
+    }
     const scene = STUDIO_LAYOUTS[held.studio.state.get('room', 'scene')] ?? 'gallery'
     const share = scene === 'screen-camera' ? recordingShareChoices(room).find(choice => admitted.has(choice.device)) : undefined
     const layout = scene === 'screen-camera' && !share ? 'gallery' : scene
@@ -12371,7 +12405,7 @@ async function startLiveBroadcast(offer: string, receiver: string, ticket: strin
       snapshot: () => recordingVideoSnapshot(room, expected.call, origin, share, device => admitted.has(device)),
     })
     feedLiveProgramme(run)
-    await programme.send({ url, ticket, destination: expected.youtubeChannel, video: video.track, signal: abort.signal, permission: run.permission,
+    await programme.send({ ...receiver, destination: broadcastDestinationId(expected), video: video.track, signal: abort.signal, permission: run.permission,
       onReady: () => { run.phase = 'sending'; broadcastPanel.refresh() },
     })
   } finally {
@@ -12380,7 +12414,7 @@ async function startLiveBroadcast(offer: string, receiver: string, ticket: strin
     programme.close()
     video?.close()
     if (liveCallBroadcast === run) liveCallBroadcast = undefined
-    if (broadcastBinding === held) {
+    if (broadcastBinding === held && Number.isFinite(run.lastAnnouncement)) {
       void held.liveLog.send(JSON.stringify(broadcastResponse(expected, me, 'end'))).catch(() => {})
       const cancel: BroadcastMessage = { ...held.studio.state.scope, op: 'cancel', offer, join: me.join }
       void held.log.send(JSON.stringify(cancel)).catch(() => {})
@@ -12392,7 +12426,7 @@ async function startLiveBroadcast(offer: string, receiver: string, ticket: strin
 function stopLiveBroadcast(): void {
   const run = liveCallBroadcast
   if (!run || run.phase === 'stopping') return
-  if (run.phase === 'connecting') run.abort.abort(new DOMException('Broadcast cancelled.', 'AbortError'))
+  if (run.phase === 'connecting' || run.expected.xSpace !== undefined) run.abort.abort(new DOMException('Broadcast stopped.', 'AbortError'))
   else {
     run.phase = 'stopping'
     run.programme.stop()
@@ -12400,7 +12434,7 @@ function stopLiveBroadcast(): void {
   }
 }
 
-async function prepareBroadcast(channel: string): Promise<void> {
+async function prepareBroadcast(destination: BroadcastDestination): Promise<void> {
   const before = callBroadcast()
   if (!before?.canPrepare) throw new Error('Return to the moderated call to prepare a broadcast.')
   const { held, meeting, me } = before
@@ -12412,11 +12446,11 @@ async function prepareBroadcast(channel: string): Promise<void> {
   }
   const message: BroadcastMessage = {
     ...studio.state.scope, op: 'offer', join: me.join, roleRevision: studio.state.revision,
-    meetingVersion: meeting.version, youtubeChannel: channel,
+    meetingVersion: meeting.version, ...destination,
   }
   await held.log.send(JSON.stringify(message))
   const accepted = callBroadcast()?.active
-  if (!accepted || accepted.producer.join !== me.join || accepted.youtubeChannel !== channel) {
+  if (!accepted || accepted.producer.join !== me.join || broadcastDestinationId(accepted) !== broadcastDestinationId(destination)) {
     throw new Error('Your broadcast request did not become active. Check the call and try again.')
   }
 }
@@ -12427,7 +12461,7 @@ async function answerBroadcast(offer: string, action: 'allow' | 'private' | 'can
   if (current && live?.notice.offer === offer) {
     const approval = broadcastApproval
     if (action !== 'private' || !approval || approval.offer !== offer || !sameBroadcastEndpoint(current.me, approval.me) ||
-        !sameBroadcastEndpoint(live.producer, approval.producer) || live.notice.youtubeChannel !== approval.destination ||
+        !sameBroadcastEndpoint(live.producer, approval.producer) || broadcastDestinationId(live.notice) !== approval.destination ||
         (approval.run && approval.run !== live.notice.run)) {
       throw new Error('This broadcast is already in progress.')
     }
@@ -12453,7 +12487,7 @@ async function answerBroadcast(offer: string, action: 'allow' | 'private' | 'can
     throw new Error('Your choice did not reach the broadcast request. Please try again.')
   }
   if (action === 'allow' && view && broadcastBinding === held && sameBroadcastEndpoint(view.me, me) && accepted?.id === offer) {
-    broadcastApproval = { offer, producer: accepted.producer, me, destination: accepted.youtubeChannel, lastRenewal: -Infinity }
+    broadcastApproval = { offer, producer: accepted.producer, me, destination: broadcastDestinationId(accepted), lastRenewal: -Infinity }
     broadcastChanged()
   }
 }
@@ -12467,18 +12501,18 @@ const broadcastPanel = installBroadcastPanel({
     const producer = localRun?.producer ?? live?.producer ?? active?.producer
     if (!producer) return { canPrepare, canRespond }
     const id = localRun?.expected.offer ?? live?.notice.offer ?? active!.id
-    const youtubeChannel = localRun?.expected.youtubeChannel ?? live?.notice.youtubeChannel ?? active!.youtubeChannel
+    const destination = broadcastDestinationFields(localRun?.expected ?? live?.notice ?? active!)
     const host = shownAs(producer.participant, peers.find(person => person.participant === producer.participant)?.name, held.studio.session)
     const own = sameBroadcastEndpoint(producer, me)
     const approved = active?.id === id ? endpoints.filter(endpoint => active.decision(endpoint) === 'allow').length : 0
     const allowedHere = broadcastApproval?.offer === id && sameBroadcastEndpoint(me, broadcastApproval.me) &&
-      sameBroadcastEndpoint(producer, broadcastApproval.producer) && youtubeChannel === broadcastApproval.destination &&
+      sameBroadcastEndpoint(producer, broadcastApproval.producer) && broadcastDestinationId(destination) === broadcastApproval.destination &&
       (!broadcastApproval.run || broadcastApproval.run === (localRun?.expected.run ?? live?.notice.run))
     const decision = live || localRun ? allowedHere ? 'allow' : 'private' : active?.decision(me)
     return {
       canPrepare, canRespond,
       notice: {
-        id, youtubeChannel, host: host.name ?? shortKey(producer.participant), own, approved, decision,
+        id, destination, host: host.name ?? shortKey(producer.participant), own, approved, decision,
         phase: localRun?.phase ?? (live ? 'announced' : 'preparing'),
         expiresAt: live ? live.expiresAt / 1000 : active?.expiresAt,
         canStart: !!active && own && canRespond && !live && !localRun && held.studio.session === session && approved > 0,

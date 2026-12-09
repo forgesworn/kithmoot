@@ -1371,6 +1371,7 @@
         <button id="studioPreview" type="button" aria-expanded="false" aria-controls="studioPreviewArea">Preview programme</button>
         <button id="studioRecord" type="button">Record programme…</button>
         <button id="studioBroadcast" type="button" aria-haspopup="dialog" hidden>Prepare YouTube broadcast…</button>
+        <button id="studioBroadcastX" type="button" aria-haspopup="dialog" hidden>Prepare X Spaces audio…</button>
       </div>
       <div id="studioPreviewArea" hidden>
         <label id="studioPreviewShareLabel" hidden>Screen share <select id="studioPreviewShare"></select></label>
@@ -1384,9 +1385,9 @@
     <dialog id="broadcastPreparation" class="profileSettings" aria-labelledby="broadcastPreparationTitle">
       <form id="broadcastPreparationForm">
         <h2 id="broadcastPreparationTitle">Prepare YouTube broadcast</h2>
-        <p>Ask people in this call for permission to include their media in a possibly public broadcast. Media stays in the call while you prepare.</p>
-        <label class="studioSourceLabel" for="broadcastYouTubeChannel">YouTube channel URL or channel ID
-          <input id="broadcastYouTubeChannel" type="text" required maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="broadcastChannelHint">
+        <p id="broadcastPreparationIntro">Ask people in this call for permission to include their media in a possibly public broadcast. Media stays in the call while you prepare.</p>
+        <label class="studioSourceLabel" for="broadcastYouTubeChannel"><span id="broadcastAddressLabel">YouTube channel URL or channel ID</span>
+          <input id="broadcastYouTubeChannel" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="broadcastChannelHint">
         </label>
         <p id="broadcastChannelHint" class="note">Use the channel ID beginning with UC, or its youtube.com/channel/ address.</p>
         <p id="broadcastPreparationError" class="note" role="status"></p>
@@ -1400,17 +1401,26 @@
       <form id="broadcastOutputForm">
         <h2 id="broadcastOutputTitle">Go live</h2>
         <p id="broadcastOutputDestination"></p>
-        <p>Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
-        <label class="studioSourceLabel" for="broadcastReceiver">Programme receiver address
-          <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
-        </label>
-        <label class="studioSourceLabel" for="broadcastReceiverTicket">Single-use receiver ticket
-          <input id="broadcastReceiverTicket" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
-        </label>
+        <p id="broadcastOutputPrivacy">Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
+        <div id="broadcastReceiverFields">
+          <label class="studioSourceLabel" for="broadcastReceiver">Programme receiver address
+            <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
+          </label>
+          <label class="studioSourceLabel" for="broadcastReceiverTicket">Single-use receiver ticket
+            <input id="broadcastReceiverTicket" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+        </div>
+        <div id="broadcastAudioFields" hidden>
+          <p>Connect an audio interface to the phone hosting the Space as its microphone. Keep your call audio in headphones.</p>
+          <label class="studioSourceLabel" for="broadcastAudioDevice">Broadcast audio output
+            <select id="broadcastAudioDevice" required disabled></select>
+          </label>
+          <button id="broadcastChooseAudioDevice" type="button" hidden>Choose audio device…</button>
+        </div>
         <p id="broadcastOutputError" class="note" role="status"></p>
         <div class="studioFooter">
           <button id="broadcastOutputCancel" type="button">Back</button>
-          <button type="submit" class="primary">Start broadcast</button>
+          <button id="broadcastOutputStart" type="submit" class="primary">Start broadcast</button>
         </div>
       </form>
     </dialog>

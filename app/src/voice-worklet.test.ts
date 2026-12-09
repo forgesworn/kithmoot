@@ -2,18 +2,55 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { VOICE_PRESETS, type VoiceSettings } from '../../src/voice-effects.js'
 
 interface Processor {
-  port: { postMessage: ReturnType<typeof vi.fn>; onmessage: (event: { data: { type: string } }) => void }
+  port: { postMessage: ReturnType<typeof vi.fn>; onmessage: (event: { data: unknown }) => void }
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
 }
 let Processor: new (options?: { processorOptions?: { settings?: VoiceSettings } }) => Processor
+let PermissionProcessor: typeof Processor
 beforeEach(async () => {
   vi.resetModules()
   vi.stubGlobal('sampleRate', 48000)
   vi.stubGlobal('AudioWorkletProcessor', class { port = { postMessage: vi.fn(), onmessage: null } })
-  vi.stubGlobal('registerProcessor', (_name: string, constructor: typeof Processor) => { Processor = constructor })
+  vi.stubGlobal('registerProcessor', (name: string, constructor: typeof Processor) => {
+    if (name === 'kithmoot-voice-mask') Processor = constructor
+    if (name === 'kithmoot-programme-permission') PermissionProcessor = constructor
+  })
   await import('./voice-worklet.js')
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+it('keeps programme audio silent before permission, after expiry and after a late renewal', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const processor = new PermissionProcessor()
+  const samples = new Float32Array(128).fill(0.25)
+  function render() {
+    const channels = [new Float32Array(128), new Float32Array(128)]
+    processor.process([[samples]], [channels])
+    return channels.map(channel => channel[0])
+  }
+  expect(render()).toEqual([0, 0])
+  processor.port.onmessage({ data: 2000 })
+  expect(render()).toEqual([0.25, 0.25])
+  now.mockReturnValue(1500)
+  processor.port.onmessage({ data: 3000 })
+  now.mockReturnValue(2100)
+  expect(render()).toEqual([0.25, 0.25])
+  now.mockReturnValue(3000)
+  processor.port.onmessage({ data: 4000 })
+  expect(render()).toEqual([0, 0])
+  expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith('expired')
+})
+
+it('fails closed if the clock goes backwards during a programme', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const processor = new PermissionProcessor()
+  processor.port.onmessage({ data: 2000 })
+  now.mockReturnValue(900)
+  const output = new Float32Array(128)
+  processor.process([[new Float32Array(128).fill(1)]], [[output]])
+  expect(output[0]).toBe(0)
+  expect(processor.port.postMessage).toHaveBeenCalledExactlyOnceWith('expired')
+})
 
 it('starts the first block with the selected mask instead of raw identity settings', () => {
   const processor = new Processor({ processorOptions: { settings: VOICE_PRESETS.deep } })

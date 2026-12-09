@@ -1,4 +1,5 @@
-import { sameBroadcastEndpoint, youtubeBroadcastChannel, type BroadcastEndpoint, type BroadcastEnvelope, type BroadcastScope } from './broadcast-consent.js'
+import { broadcastDestinationId, readBroadcastDestination, sameBroadcastEndpoint,
+  type BroadcastDestination, type BroadcastEndpoint, type BroadcastEnvelope, type BroadcastScope } from './broadcast-consent.js'
 import { mayMix, type StudioRole } from './call-studio.js'
 import { compareMessages, sentAtMillis } from './message-order.js'
 
@@ -10,11 +11,10 @@ const CLOCK_SKEW_MS = 3_000
 const token = /^[0-9a-f]{32}$/
 
 interface RunMessage extends BroadcastScope { offer: string; run: string; join: string }
-export interface BroadcastLiveNotice extends RunMessage {
+export type BroadcastLiveNotice = RunMessage & BroadcastDestination & {
   op: 'live'
   roleRevision: number
   meetingVersion: number
-  youtubeChannel: string
 }
 export interface BroadcastLiveResponse extends RunMessage { op: 'renew' | 'withdraw' | 'end' }
 export type BroadcastLiveMessage = BroadcastLiveNotice | BroadcastLiveResponse
@@ -45,11 +45,11 @@ function readMessage(text: string, scope: BroadcastScope): BroadcastLiveMessage 
   if (m.call !== scope.call || m.epoch !== scope.epoch || typeof m.join !== 'string' || !token.test(m.join) ||
       typeof m.offer !== 'string' || !token.test(m.offer) || typeof m.run !== 'string' || !token.test(m.run)) return
   const base = { ...scope, join: m.join, offer: m.offer, run: m.run }
-  if (m.op === 'live' && Object.keys(m).length === 9 &&
-      typeof m.youtubeChannel === 'string' && youtubeBroadcastChannel(m.youtubeChannel) === m.youtubeChannel &&
+  const destination = m.op === 'live' ? readBroadcastDestination(m) : undefined
+  if (m.op === 'live' && destination && Object.keys(m).length === 9 &&
       typeof m.roleRevision === 'number' && Number.isSafeInteger(m.roleRevision) && m.roleRevision > 0 &&
       typeof m.meetingVersion === 'number' && Number.isSafeInteger(m.meetingVersion) && m.meetingVersion > 0) {
-    return { ...base, op: m.op, youtubeChannel: m.youtubeChannel, roleRevision: m.roleRevision, meetingVersion: m.meetingVersion }
+    return { ...base, ...destination, op: m.op, roleRevision: m.roleRevision, meetingVersion: m.meetingVersion }
   }
   if ((m.op === 'renew' || m.op === 'withdraw' || m.op === 'end') && Object.keys(m).length === 6) {
     return { ...base, op: m.op }
@@ -124,30 +124,33 @@ export class BroadcastPermission {
     this.refresh()
   }
 
-  refresh(): void {
+  refresh(): number | undefined {
     if (this.signal.aborted) return
     clearTimeout(this.#timer)
     const now = this.#now()
-    if (now < this.#checkedAt || now >= this.#validUntil) return this.stop()
+    if (now < this.#checkedAt || now >= this.#validUntil) { this.stop(); return }
     let current: BroadcastLiveState | undefined
-    try { current = this.#read() } catch { return this.stop() }
+    try { current = this.#read() } catch { this.stop(); return }
     const expected = this.#expected
     if (!current || !sameBroadcastEndpoint(this.#producer, current.producer) ||
-        current.notice.run !== expected.run || current.notice.offer !== expected.offer || current.notice.youtubeChannel !== expected.youtubeChannel ||
+        current.notice.run !== expected.run || current.notice.offer !== expected.offer ||
+        broadcastDestinationId(current.notice) !== broadcastDestinationId(expected) ||
         current.notice.call !== expected.call || current.notice.epoch !== expected.epoch ||
         current.notice.roleRevision !== expected.roleRevision || current.notice.meetingVersion !== expected.meetingVersion ||
-        !this.#admitted.length) return this.stop()
+        !this.#admitted.length) { this.stop(); return }
     const until = Math.min(current.expiresAt, ...this.#admitted.map(endpoint => current.permissionUntil(endpoint) ?? 0))
     const remaining = until - now
-    if (remaining <= 0) return this.stop()
+    if (!Number.isFinite(remaining) || remaining <= 0) { this.stop(); return }
     this.#checkedAt = now
     this.#validUntil = until
     this.#timer = setTimeout(() => this.refresh(), remaining)
+    return until
   }
 
-  assert(): void {
+  assert(): number {
     this.refresh()
     this.signal.throwIfAborted()
+    return this.#validUntil
   }
 
   stop(reason = new Error('Broadcast permission ended. The feed was stopped.')): void {

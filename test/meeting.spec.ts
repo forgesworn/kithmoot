@@ -519,8 +519,8 @@ test('YouTube broadcast preparation asks each call device and honours withdrawal
   }
 })
 
-async function useBroadcastSources(page: Page, colour: string, frequency: number, shareColour = colour): Promise<void> {
-  await page.addInitScript(({ colour, frequency, shareColour }) => {
+async function useBroadcastSources(page: Page, colour: string, frequency: number, shareColour = colour, shareTone = 0): Promise<void> {
+  await page.addInitScript(({ colour, frequency, shareColour, shareTone }) => {
     const fromDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     const video = (fill: string) => {
       const canvas = document.createElement('canvas')
@@ -534,27 +534,191 @@ async function useBroadcastSources(page: Page, colour: string, frequency: number
       track.stop = () => { clearInterval(timer); stop() }
       return track
     }
+    const audioTrack = async (frequency: number) => {
+      const audio = new AudioContext()
+      const destination = audio.createMediaStreamDestination()
+      const tone = audio.createOscillator()
+      const gain = audio.createGain()
+      tone.frequency.value = frequency
+      gain.gain.value = 0.35
+      tone.connect(gain).connect(destination)
+      tone.start()
+      await audio.resume()
+      const track = destination.stream.getAudioTracks()[0]!
+      const stop = track.stop.bind(track)
+      track.stop = () => { stop(); void audio.close() }
+      return track
+    }
     navigator.mediaDevices.getUserMedia = async constraints => {
       if (!constraints?.audio && !constraints?.video) return fromDevice(constraints)
       const stream = new MediaStream()
-      if (constraints.audio) {
-        const audio = new AudioContext()
-        const destination = audio.createMediaStreamDestination()
-        const tone = audio.createOscillator()
-        const gain = audio.createGain()
-        tone.frequency.value = frequency
-        gain.gain.value = 0.35
-        tone.connect(gain).connect(destination)
-        tone.start()
-        await audio.resume()
-        stream.addTrack(destination.stream.getAudioTracks()[0]!)
-      }
+      if (constraints.audio) stream.addTrack(await audioTrack(frequency))
       if (constraints.video) stream.addTrack(video(colour))
       return stream
     }
-    navigator.mediaDevices.getDisplayMedia = async () => new MediaStream([video(shareColour)])
-  }, { colour, frequency, shareColour })
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const stream = new MediaStream([video(shareColour)])
+      if (shareTone) stream.addTrack(await audioTrack(shareTone))
+      return stream
+    }
+  }, { colour, frequency, shareColour, shareTone })
 }
+
+interface BroadcastAudioTestOutput {
+  selected: string[]
+  unplug(): void
+  read(): { attached: boolean; videoTracks: number; allowedMic: number; privateMic: number; shareAudio: number }
+}
+
+async function observeBroadcastAudioOutput(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const id = 'test-interface'
+    const output = (deviceId: string, label: string) => ({ deviceId, label, kind: 'audiooutput' } as MediaDeviceInfo)
+    const devices = navigator.mediaDevices
+    const enumerate = devices.enumerateDevices.bind(devices)
+    let present = true
+    devices.enumerateDevices = async () => [
+      ...(await enumerate()).filter(device => device.kind !== 'audiooutput'),
+      output('default', 'System default'),
+      ...(present ? [output(id, 'USB broadcast interface')] : []),
+    ]
+    const routes = new WeakMap<HTMLMediaElement, string>()
+    const selected: string[] = []
+    Object.defineProperty(HTMLMediaElement.prototype, 'sinkId', {
+      configurable: true, get(this: HTMLMediaElement) { return routes.get(this) ?? '' },
+    })
+    HTMLMediaElement.prototype.setSinkId = async function (deviceId: string) {
+      selected.push(deviceId)
+      if (!present || deviceId !== id) throw new DOMException('Unknown output', 'NotFoundError')
+      routes.set(this, deviceId)
+    }
+    const play = HTMLMediaElement.prototype.play
+    let player: HTMLMediaElement | undefined
+    let monitor: AudioContext | undefined
+    let analyser: AnalyserNode | undefined
+    HTMLMediaElement.prototype.play = function () {
+      if (routes.get(this) === id && this.srcObject instanceof MediaStream) {
+        player = this
+        void monitor?.close()
+        monitor = new AudioContext()
+        analyser = monitor.createAnalyser()
+        analyser.fftSize = 8192
+        analyser.smoothingTimeConstant = 0
+        monitor.createMediaStreamSource(this.srcObject).connect(analyser)
+        void monitor.resume()
+      }
+      return play.call(this)
+    }
+    const instrument: BroadcastAudioTestOutput = {
+      selected,
+      unplug() { present = false; devices.dispatchEvent(new Event('devicechange')) },
+      read() {
+        const stream = player?.srcObject as MediaStream | null
+        const bands = new Float32Array(analyser?.frequencyBinCount ?? 0)
+        analyser?.getFloatFrequencyData(bands)
+        function level(hz: number) {
+          if (!monitor || !analyser) return -Infinity
+          const bin = Math.round(hz * analyser.fftSize / monitor.sampleRate)
+          return Math.max(...bands.subarray(bin - 1, bin + 2))
+        }
+        return { attached: !!stream, videoTracks: stream?.getVideoTracks().length ?? 0,
+          allowedMic: level(440), privateMic: level(1200), shareAudio: level(880) }
+      },
+    }
+    Object.assign(window, { broadcastAudioOutput: instrument })
+  })
+}
+
+test('moderated X Spaces audio routes only consenting microphones and stops on withdrawal or output loss', async ({ browser, baseURL }, info) => {
+  test.setTimeout(90_000)
+  const devices: BrowserContext[] = []
+  try {
+    for (let i = 0; i < 3; i++) devices.push(await newDeviceContext(browser, baseURL!))
+    const [host, guest, privateGuest] = await Promise.all(devices.map(device => device.newPage())) as [Page, Page, Page]
+    if (info.project.name === 'chromium') await host.setViewportSize({ width: 390, height: 844 })
+    await Promise.all([
+      observeBroadcastAudioOutput(host),
+      useBroadcastSources(guest, '#00ee00', 440, '#00ee00', 880),
+      useBroadcastSources(privateGuest, '#ee0000', 1200),
+    ])
+    const url = await createRoom(host, baseURL!)
+    for (const [page, name] of [[host, 'Ada'], [guest, 'Bob'], [privateGuest, 'Casey']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    for (const name of ['Bob', 'Casey']) {
+      await host.locator('#meetingPeople .hostRow', { hasText: name }).getByRole('button', { name: 'Make speaker' }).click()
+    }
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await Promise.all([turnOnMedia(guest), turnOnMedia(privateGuest)])
+    await guest.locator('#toggleScreen').click()
+    await expect(host.getByRole('button', { name: 'Expand screen share from Bob', exact: true })).toBeVisible()
+    await expect.poll(() => host.locator('audio[data-track]').count()).toBeGreaterThanOrEqual(3)
+
+    const notice = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+    const read = () => host.evaluate(() => (window as unknown as { broadcastAudioOutput: BroadcastAudioTestOutput }).broadcastAudioOutput.read())
+    async function start(capture = false) {
+      await chooseCallMore(host, 'Room mixer…')
+      await host.getByRole('button', { name: 'Prepare X Spaces audio…' }).click()
+      const request = host.getByRole('dialog', { name: 'Prepare X Spaces audio', exact: true })
+      await request.getByRole('textbox').fill('https://twitter.com/i/spaces/1abcDeFg?s=20')
+      await request.getByRole('button', { name: 'Ask for permission' }).click()
+      await expect(notice(guest)).toContainText('Allow microphone audio from this device in this public X Space.')
+      await expect(notice(guest).getByRole('link')).toHaveAttribute('href', 'https://x.com/i/spaces/1abcDeFg')
+      const openOutput = notice(host).getByRole('button', { name: 'Choose broadcast audio output…' })
+      await expect(openOutput).toBeDisabled()
+      await notice(guest).getByRole('button', { name: 'Allow this device' }).click()
+      await notice(privateGuest).getByRole('button', { name: 'Keep this device private' }).click()
+      await openOutput.click()
+      const output = host.getByRole('dialog', { name: 'Send audio to X Spaces' })
+      const send = output.getByRole('button', { name: 'Send audio', exact: true })
+      await expect(send).toBeDisabled()
+      await expect(output.locator('option')).toHaveText(['Select an audio output', 'USB broadcast interface'])
+      expect(await output.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      const back = await output.getByRole('button', { name: 'Back', exact: true }).boundingBox()
+      expect((await send.boundingBox())?.y).toBe(back?.y)
+      expect((await read()).attached).toBe(false)
+      await output.getByRole('combobox', { name: 'Broadcast audio output' }).selectOption({ label: 'USB broadcast interface' }, { timeout: 7_000 })
+      if (capture) await output.screenshot({ path: info.outputPath('select-x-spaces-output.png'), animations: 'disabled' })
+      await send.click()
+      await expect(notice(host)).toContainText('Sending approved microphones to the selected audio output.', { timeout: 22_000 })
+      await expect.poll(async () => (await read()).allowedMic).toBeGreaterThan(-55)
+      const audio = await read()
+      expect(audio.attached).toBe(true)
+      expect(audio.videoTracks).toBe(0)
+      expect(audio.privateMic).toBeLessThan(audio.allowedMic - 20)
+      expect(audio.shareAudio).toBeLessThan(audio.allowedMic - 20)
+    }
+    await start(true)
+    const firstOutput = Date.now()
+    await guest.locator('#toggleMic').click()
+    await expect(guest.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect.poll(async () => (await read()).allowedMic).toBeLessThan(-65)
+    await guest.locator('#toggleMic').click()
+    await expect.poll(async () => (await read()).allowedMic).toBeGreaterThan(-55)
+    await expect.poll(async () => Date.now() - firstOutput >= 17_000 && (await read()).allowedMic > -55,
+      { intervals: [1000], timeout: 22_000 }).toBe(true)
+    await notice(guest).getByRole('button', { name: 'Withdraw permission' }).click()
+    await expect.poll(async () => (await read()).attached).toBe(false)
+    await expect(notice(host)).toBeHidden()
+    await expect(notice(guest)).toBeHidden()
+    await start()
+    const routes = await host.evaluate(() => {
+      const fixture = (window as unknown as { broadcastAudioOutput: BroadcastAudioTestOutput }).broadcastAudioOutput
+      fixture.unplug()
+      return fixture.selected
+    })
+    expect(routes).toEqual(['test-interface', 'test-interface'])
+    await expect.poll(async () => (await read()).attached).toBe(false)
+    await expect(notice(host)).toBeHidden()
+    for (const page of [host, guest, privateGuest]) await expect(page.locator('#leaveCall')).toBeVisible()
+  } finally {
+    await Promise.all(devices.map(device => device.close()))
+  }
+})
 
 async function decodeBroadcast(bytes: Buffer, mimeType: string) {
   const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-f', mimeType.includes('/mp4') ? 'mov' : 'matroska', '-i', 'pipe:0',

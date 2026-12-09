@@ -12,7 +12,7 @@ export interface StudioAudioSettings {
 }
 
 const loaded = new WeakMap<AudioContext, Promise<void>>()
-function loadWorklet(context: AudioContext, url: string): Promise<void> {
+export function loadProgrammeWorklet(context: AudioContext, url: string): Promise<void> {
   let pending = loaded.get(context)
   if (!pending) {
     pending = context.audioWorklet.addModule(url)
@@ -105,7 +105,7 @@ export class StudioStrip {
     if (gate === null || this.#loading) return
     this.#loading = true
     // Keep forwarding audio until this browser has loaded the optional gate.
-    void Promise.resolve().then(() => loadWorklet(this.context, this.workletUrl)).then(() => {
+    void Promise.resolve().then(() => loadProgrammeWorklet(this.context, this.workletUrl)).then(() => {
       if (this.#disposed || !isNoiseGateThreshold(this.#settings?.gate)) return
       const worklet = new AudioWorkletNode(this.context, 'kithmoot-voice-mask', {
         processorOptions: { settings: VOICE_PRESETS.off, gate: this.#settings.gate },

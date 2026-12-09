@@ -146,11 +146,25 @@ HLS ingest is part of Media Studio's live video feature. X lists Media
 Studio under Premium and Premium+. [Hosting a
 Space](https://help.x.com/en/using-x/spaces) · [Spaces API](https://docs.x.com/x-api/spaces/introduction) · [Live Producer](https://help.x.com/en/using-x/how-to-use-live-producer) · [X Premium](https://help.x.com/en/using-x/x-premium)
 
-An audio handoff to a Space remains to be qualified. It needs a supported
-audio input on the host's device, separate permission naming the public Space,
-and an end-to-end check from a regular X account using the consented room mix.
-The programme capture and publisher interfaces below can be used independently
-of KithMoot's YouTube controls.
+Use a separate audio interface to feed a Mac or browser's output into the
+phone hosting the Space. The phone must recognise that audio as its microphone
+input. Keep normal call playback in headphones and monitor the Space from
+a separate device with its own microphone muted.
+
+1. On the phone, open the Space and copy its link.
+2. In the moderated KithMoot call, open **Room mixer** and choose
+   **Prepare X Spaces audio**. Paste the link and ask for permission.
+3. Each participating device sees the exact linked Space and explicitly
+   approves sending its microphone. The output carries those microphones
+   only, and uses the room mix and existing moderation controls.
+4. Choose **Choose broadcast audio output**, select the interface, then
+   **Send audio**. The browser must support explicit audio output.
+5. Use **Stop X Spaces audio** to cut the feed. End the Space in the X app.
+
+The local audio handoff uses the X app's microphone input. A physical
+interface and a regular X account still need end-to-end qualification.
+Guests can approve from KithMoot web or desktop. The native Android client
+stays private while it participates in the room.
 
 ### Live permission
 
@@ -186,6 +200,15 @@ to a local consumer. Replacing inputs or applying a mute keeps the same
 stereo output track and carries silence when nobody is feeding the mix.
 Call `close()` on teardown to stop the output and release its audio context.
 The application owns the microphone and remote input tracks.
+
+For a consented audio handoff, pass the bundled worklet URL in
+`permission.workletUrl` and call `permitOutputUntil()` with the current
+permission expiry in Unix milliseconds. The worklet holds silence before
+permission, checks the deadline on the audio thread, and stays silent when a
+deadline is missed. Stop the consumer when the permission signal aborts.
+`playProgrammeAudio()` from `kithmoot/programme-audio-output` routes the
+stream to an explicitly selected output and tears down playback on abort or
+when that device is lost.
 
 ### Live encoder input
 

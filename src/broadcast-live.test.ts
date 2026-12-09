@@ -104,6 +104,22 @@ describe('live broadcast permission', () => {
     }
   })
 
+  it('ties an X audio lease to the exact Space and rejects a mixed-destination notice', () => {
+    const { youtubeChannel, ...base } = notice
+    const expected = { ...base, xSpace: 'https://x.com/i/spaces/1abcd' }
+    let messages = [signedBy(producer, expected, 'live'), renew]
+    const guard = new BroadcastPermission({ expected, producer, admitted: [guest], now: () => nowMs,
+      read: () => broadcastLive({ ...input, messages }),
+    })
+    expect(guard.assert()).toBe(nowMs + duration)
+    const mixed = { ...live, text: JSON.stringify({ ...expected, youtubeChannel }) }
+    expect(broadcastLive({ ...input, messages: [mixed, renew] })).toBeUndefined()
+    const noncanonical = { ...live, text: JSON.stringify({ ...notice, youtubeChannel: `${youtubeChannel}\n` }) }
+    expect(broadcastLive({ ...input, messages: [noncanonical, renew] })).toBeUndefined()
+    messages = [signedBy(producer, { ...expected, xSpace: 'https://x.com/i/spaces/1changed' }, 'changed'), renew]
+    expect(() => guard.assert()).toThrow('Broadcast permission ended.')
+  })
+
   it('fails closed when the room permission state becomes unreadable', () => {
     let readable = true
     const guard = new BroadcastPermission({ expected: notice, producer, admitted: [guest], now: () => nowMs,

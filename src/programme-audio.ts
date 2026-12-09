@@ -1,10 +1,12 @@
-import { StudioStrip, type StudioAudioSettings } from './programme-audio-strip.js'
+import { loadProgrammeWorklet, StudioStrip, type StudioAudioSettings } from './programme-audio-strip.js'
 
 export type { StudioAudioSettings } from './programme-audio-strip.js'
 
 export interface ProgrammeAudioOptions {
   /** Same-origin URL of the matching bundled voice worklet. Omit for a plain sum. */
   processing?: { workletUrl: string; onFailure: (reason: string) => void }
+  /** Hold the mix silent until a renewable permission deadline reaches the audio thread. */
+  permission?: { workletUrl: string; onFailure: (reason: string) => void }
   /** The graph owns the context returned by this factory. */
   createContext?: () => AudioContext
 }
@@ -14,10 +16,13 @@ export class ProgrammeAudio {
   readonly stream: MediaStream
   readonly #context: AudioContext
   readonly #destination: MediaStreamAudioDestinationNode
+  readonly #output: AudioNode
   readonly #sources = new Map<MediaStreamTrack, { source: MediaStreamAudioSourceNode; strip?: StudioStrip }>()
   readonly #processing?: ProgrammeAudioOptions['processing']
   readonly #master?: StudioStrip
   readonly #peakCeiling?: WaveShaperNode
+  readonly #permissionReady?: Promise<void>
+  #permissionGate?: AudioWorkletNode
   #closed = false
 
   constructor(options: ProgrammeAudioOptions = {}) {
@@ -27,6 +32,19 @@ export class ProgrammeAudio {
     try {
       this.#destination = destination = this.#context.createMediaStreamDestination()
       this.stream = destination.stream
+      const output = options.permission ? this.#context.createGain() : destination
+      this.#output = output
+      if (options.permission) {
+        const { workletUrl, onFailure } = options.permission
+        this.#permissionReady = Promise.resolve().then(() => loadProgrammeWorklet(this.#context, workletUrl)).then(() => {
+          if (this.#closed) return
+          const gate = this.#permissionGate = new AudioWorkletNode(this.#context, 'kithmoot-programme-permission', { outputChannelCount: [2] })
+          gate.onprocessorerror = () => onFailure('the programme permission processor stopped')
+          gate.port.onmessage = () => onFailure('the programme audio permission ended')
+          output.connect(gate).connect(this.#destination)
+        })
+        void this.#permissionReady.catch(() => {})
+      }
       if (this.#processing) {
         const { workletUrl, onFailure } = this.#processing
         this.#master = new StudioStrip(this.#context, workletUrl, () => onFailure('the programme audio processor stopped'))
@@ -39,7 +57,7 @@ export class ProgrammeAudio {
           return magnitude <= knee ? input : Math.sign(input) *
             (knee + (ceiling - knee) * Math.tanh((magnitude - knee) / (ceiling - knee)))
         })
-        this.#master.output.connect(this.#peakCeiling).connect(destination)
+        this.#master.output.connect(this.#peakCeiling).connect(output)
       }
       // Keep the output clock running even when there are no input tracks.
       const silence = this.#context.createConstantSource()
@@ -58,6 +76,11 @@ export class ProgrammeAudio {
   /** Resume from the owning application's user gesture. */
   async resume(): Promise<void> {
     if (!this.#closed && this.#context.state !== 'running') await this.#context.resume()
+    await this.#permissionReady
+  }
+
+  permitOutputUntil(deadline: number): void {
+    this.#permissionGate?.port.postMessage(deadline)
   }
 
   /** Replace the authorised input set, keeping the same output track. Settings
@@ -85,7 +108,7 @@ export class ProgrammeAudio {
           strip.configure(settings)
           source.connect(strip.input)
           strip.output.connect(this.#master.input)
-        } else source.connect(this.#destination)
+        } else source.connect(this.#output)
         this.#sources.set(track, { source, strip })
       } catch {
         source?.disconnect()
@@ -108,6 +131,8 @@ export class ProgrammeAudio {
     this.#sources.clear()
     this.#master?.close()
     this.#peakCeiling?.disconnect()
+    this.#permissionGate?.disconnect()
+    this.#permissionGate?.port.close()
     void this.#context.close().catch(() => {})
   }
 }

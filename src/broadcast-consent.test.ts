@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { broadcastPreparation, youtubeBroadcastChannel, type BroadcastMessage } from './broadcast-consent.js'
+import { broadcastPreparation, xBroadcastSpace, youtubeBroadcastChannel, type BroadcastMessage } from './broadcast-consent.js'
 
 const scope = { call: 'a'.repeat(32), epoch: 5 }
 const host = { participant: '1'.repeat(64), device: '2'.repeat(64), join: '3'.repeat(32) }
@@ -45,6 +45,22 @@ describe('broadcast preparation', () => {
     const next = broadcastPreparation({ ...input, endpoints: [host, rejoined, guestPhone] })
     expect(next?.decision(guest)).toBeUndefined()
     expect(next?.decision(rejoined)).toBeUndefined()
+  })
+
+  it('normalises pasted X Space links and rejects other routes, authority lookalikes and ambiguous offers', () => {
+    const space = 'https://x.com/i/spaces/1abcdABCD'
+    expect(xBroadcastSpace(' https://twitter.com/i/spaces/1abcdABCD?s=20#tag ')).toBe(space)
+    for (const invalid of ['https://x.com.example/i/spaces/1abcdABCD', 'https://x.com@other.example/i/spaces/1a',
+      'https://x.com:443/i/spaces/1a', 'https://x.com/i/spaces/../a', 'https://x.com/name/status/1a',
+      'https://x.com/i/spaces/1a\nb', 'https://x.com/i/spaces/%31a']) expect(xBroadcastSpace(invalid)).toBeUndefined()
+    const xOffer = { ...scope, op: 'offer', join: host.join, roleRevision: 10, meetingVersion: 20, xSpace: space } as const
+    const request = send(host, xOffer, offerId)
+    const current = broadcastPreparation({ ...input, messages: [request, allow] })
+    expect(current?.xSpace).toBe(space)
+    expect(current?.decision(guest)).toBe('allow')
+    for (const malformed of [{ ...xOffer, youtubeChannel: channel }, { ...xOffer, xSpace: `${space}?s=20` }]) {
+      expect(broadcastPreparation({ ...input, messages: [{ ...request, text: JSON.stringify(malformed) }] })).toBeUndefined()
+    }
   })
 
   it('ends a request on expiry, change of room permissions or departure of the producer', () => {

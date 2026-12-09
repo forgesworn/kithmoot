@@ -7,31 +7,55 @@ export const BROADCAST_PREPARATION_SECONDS = 300
 
 export interface BroadcastScope { call: string; epoch: number }
 export interface BroadcastEndpoint { participant: string; device: string; join: string }
-interface BroadcastOffer extends BroadcastScope {
+export type BroadcastDestination = { youtubeChannel: string; xSpace?: never } | { xSpace: string; youtubeChannel?: never }
+
+type BroadcastOffer = BroadcastScope & BroadcastDestination & {
   op: 'offer'
   join: string
   roleRevision: number
   meetingVersion: number
-  youtubeChannel: string
 }
 interface BroadcastResponse extends BroadcastScope { op: 'allow' | 'private' | 'cancel'; join: string; offer: string }
 export type BroadcastMessage = BroadcastOffer | BroadcastResponse
 
 export type BroadcastEnvelope = Pick<ChatMessage, 'id' | 'device' | 'participant' | 'sentAt' | 'sentAtMs' | 'text'>
-export interface BroadcastPreparation {
+export type BroadcastPreparation = BroadcastDestination & {
   id: string
   producer: BroadcastEndpoint
-  youtubeChannel: string
   expiresAt: number
   decision(endpoint: BroadcastEndpoint): 'allow' | 'private' | undefined
 }
 
 const token = /^[0-9a-f]{32}$/
-const channelId = /^UC[A-Za-z0-9_-]{22}$/
 
 export function youtubeBroadcastChannel(value: string): string | undefined {
   const match = /^(?:https:\/\/(?:www\.)?youtube\.com\/channel\/)?(UC[A-Za-z0-9_-]{22})\/?$/.exec(value.trim())
   return match?.[1]
+}
+
+export function xBroadcastSpace(value: string): string | undefined {
+  const trimmed = value.trim()
+  if (trimmed.length > 512 || /\s/.test(trimmed)) return
+  const id = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/i\/spaces\/([a-zA-Z0-9]{1,64})\/?(?:[?#].*)?$/.exec(trimmed)?.[1]
+  if (id) return `https://x.com/i/spaces/${id}`
+}
+
+export function broadcastDestinationId(destination: BroadcastDestination): string {
+  return destination.xSpace === undefined ? destination.youtubeChannel : destination.xSpace
+}
+
+export function broadcastDestinationFields(destination: BroadcastDestination): BroadcastDestination {
+  return destination.xSpace === undefined ? { youtubeChannel: destination.youtubeChannel } : { xSpace: destination.xSpace }
+}
+
+export function readBroadcastDestination(message: Record<string, unknown>): BroadcastDestination | undefined {
+  if (!('xSpace' in message) && typeof message.youtubeChannel === 'string' &&
+      youtubeBroadcastChannel(message.youtubeChannel) === message.youtubeChannel) {
+    return { youtubeChannel: message.youtubeChannel }
+  }
+  if (!('youtubeChannel' in message) && typeof message.xSpace === 'string' && xBroadcastSpace(message.xSpace) === message.xSpace) {
+    return { xSpace: message.xSpace }
+  }
 }
 
 function readMessage(text: string, scope: BroadcastScope): BroadcastMessage | undefined {
@@ -41,10 +65,11 @@ function readMessage(text: string, scope: BroadcastScope): BroadcastMessage | un
   if (!value || typeof value !== 'object') return
   const m = value as Record<string, unknown>
   if (m.call !== scope.call || m.epoch !== scope.epoch || typeof m.join !== 'string' || !token.test(m.join)) return
-  if (m.op === 'offer' && Object.keys(m).length === 7 && typeof m.youtubeChannel === 'string' &&
-      channelId.test(m.youtubeChannel) && typeof m.roleRevision === 'number' && Number.isSafeInteger(m.roleRevision) && m.roleRevision > 0 &&
+  const destination = m.op === 'offer' ? readBroadcastDestination(m) : undefined
+  if (m.op === 'offer' && destination && Object.keys(m).length === 7 &&
+      typeof m.roleRevision === 'number' && Number.isSafeInteger(m.roleRevision) && m.roleRevision > 0 &&
       typeof m.meetingVersion === 'number' && Number.isSafeInteger(m.meetingVersion) && m.meetingVersion > 0) {
-    return { ...scope, op: m.op, join: m.join, roleRevision: m.roleRevision, meetingVersion: m.meetingVersion, youtubeChannel: m.youtubeChannel }
+    return { ...scope, ...destination, op: m.op, join: m.join, roleRevision: m.roleRevision, meetingVersion: m.meetingVersion }
   }
   if ((m.op === 'allow' || m.op === 'private' || m.op === 'cancel') && Object.keys(m).length === 5 &&
       typeof m.offer === 'string' && token.test(m.offer)) {
@@ -96,7 +121,7 @@ export function broadcastPreparation({
     }
     if (cancelled) continue
     return {
-      id: message.id, producer, youtubeChannel: payload.youtubeChannel, expiresAt: message.sentAt + BROADCAST_PREPARATION_SECONDS,
+      ...broadcastDestinationFields(payload), id: message.id, producer, expiresAt: message.sentAt + BROADCAST_PREPARATION_SECONDS,
       decision(endpoint) {
         const current = byDevice.get(endpoint.device)
         return current && sameBroadcastEndpoint(current, endpoint) ? decisions.get(endpoint.device) : undefined

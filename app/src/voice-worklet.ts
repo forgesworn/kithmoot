@@ -132,3 +132,44 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor(VOICE_WORKLET_NAME, VoiceMaskProcessor)
+
+/** Check wall time on the render thread so a suspended or blocked UI cannot extend consent. */
+class ProgrammePermissionProcessor extends AudioWorkletProcessor {
+  #deadline = 0
+  #lastTime = 0
+  #ended = false
+
+  constructor() {
+    super()
+    this.port.onmessage = ({ data }) => {
+      if (typeof data !== 'number' || !Number.isFinite(data)) return
+      const now = this.#readTime()
+      if (!this.#ended && data > now) this.#deadline = data
+    }
+  }
+
+  #readTime(): number {
+    const now = Date.now()
+    if (!this.#ended && (now < this.#lastTime || (this.#deadline !== 0 && now >= this.#deadline))) {
+      this.#ended = true
+      this.port.postMessage('expired')
+    }
+    this.#lastTime = now
+    return now
+  }
+
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    const now = this.#readTime()
+    if (!this.#ended && now < this.#deadline) {
+      const input = inputs[0]
+      const output = outputs[0]
+      if (input && output) for (let channel = 0; channel < output.length; channel++) {
+        const samples = input[channel] ?? input[0]
+        if (samples) output[channel]!.set(samples)
+      }
+    }
+    return true
+  }
+}
+
+registerProcessor('kithmoot-programme-permission', ProgrammePermissionProcessor)

@@ -1,5 +1,6 @@
 import type { BroadcastPermission } from '../../src/broadcast-live.js'
 import { ProgrammeAudio, type StudioAudioSettings } from '../../src/programme-audio.js'
+import { playProgrammeAudio } from '../../src/programme-audio-output.js'
 import { ProgrammeCapture } from '../../src/programme-capture.js'
 import { sendProgramme } from '../../src/programme-output.js'
 import { studioWorkletUrl } from './studio-audio.js'
@@ -11,14 +12,30 @@ export class LiveProgramme {
   readonly #resume: Promise<void>
   #capture?: ProgrammeCapture
 
-  constructor(onFailure: (reason: string) => void) {
-    this.#audio = new ProgrammeAudio({ processing: { workletUrl: studioWorkletUrl, onFailure } })
+  constructor(onFailure: (reason: string) => void, audioOutput = false) {
+    const worklet = { workletUrl: studioWorkletUrl, onFailure }
+    this.#audio = new ProgrammeAudio({ processing: worklet, permission: audioOutput ? worklet : undefined })
     this.#resume = this.#audio.resume()
     void this.#resume.catch(() => {})
   }
 
   setTracks(tracks: ReadonlyMap<MediaStreamTrack, StudioAudioSettings | undefined>, master?: StudioAudioSettings): void {
     this.#audio.setTracks(tracks, master)
+  }
+
+  permitAudioOutput(until: number): void {
+    // Leave time for audio already buffered between Chromium and the interface.
+    this.#audio.permitOutputUntil(until - 150)
+  }
+
+  async playAudioOutput(deviceId: string, signal: AbortSignal, onReady: () => void): Promise<void> {
+    await Promise.all([
+      this.#resume,
+      playProgrammeAudio({
+        stream: this.#audio.stream, deviceId, signal,
+        onReady: () => void this.#resume.then(() => { if (!signal.aborted) onReady() }, () => {}),
+      }),
+    ])
   }
 
   async send(options: { url: string; ticket: string; destination: string; permission: BroadcastPermission;

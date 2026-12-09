@@ -54,6 +54,10 @@
       "types": "./dist/src/programme-output.d.ts",
       "import": "./dist/src/programme-output.js"
     },
+    "./programme-audio-output": {
+      "types": "./dist/src/programme-audio-output.d.ts",
+      "import": "./dist/src/programme-audio-output.js"
+    },
     "./programme-publisher": {
       "types": "./dist/src/programme-publisher.d.ts",
       "node": "./dist/src/programme-publisher.js"
