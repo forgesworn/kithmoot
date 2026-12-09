@@ -76,7 +76,7 @@ html[data-call-first] #callStage > #whoIsHere:not([hidden]) {
 /* The callers' traces, moved here by call-focus.ts: under the pictures and
    above the controls, so each voice's line sits by its speaker rather than
    over the room's name. They follow the pictures in the same column. */
-html[data-call-first] #callStage > #callAudioActivity:not([hidden]) {
+html[data-call-first] #callStage > #callAudio:not([hidden]) {
   order: 1;
   flex: 0 0 auto;
   margin: 0;

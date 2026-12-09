@@ -19,6 +19,9 @@ import { invalidateBrowserMlsOwners } from './mls-lifecycle.js'
 import { findPublicCallRelays, type PublicRelayDiscoveryTrigger } from './public-call-relay-discovery.js'
 import { retireAccountNetworkRooms, accountNetworkRoomOpening } from './account-network-rooms.js'
 import { accountSyncServices } from './account-sync.js'
+import { CHAT_GROUPS_LABEL } from './chat-groups.js'
+import { chatGroupControls, paintChatGroupBar } from './chat-group-controls.js'
+import { chatGroupDrag } from './chat-group-drag.js'
 import { AccountNetwork, accountNetworkDefault, ACCOUNT_NETWORK_KEY, NOSTR_MODE_REQUIRED, PRIVATE_SYNC_PAUSED } from './account-network.js'
 import { AdmissionPreview, AdmissionPreviewCancelled } from './admission-preview.js'
 import { admissionRequestTransport } from './admission-request-transport.js'
@@ -216,7 +219,7 @@ import { describeShareError, isSystemRefusal } from './share-error.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
   NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull } from './error-copy.js'
-import { bindRoles, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
+import { bindRoles, isReceiving, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
 import { RemoteVolume } from './remote-volume.js'
 import { AutoplayBannerState } from './autoplay-banner.js'
 import { CallTabLock, type CallTabLockHandlers } from './call-tab-lock.js'
@@ -287,6 +290,8 @@ import {
   verifyChannels,
   signMeetingPolicy,
   verifyMeetingPolicy,
+  signAudioMeeting,
+  verifyAudioMeeting,
   signRecordingNotice,
   verifyRecordingNotice,
   signRecordingCaptureNotice,
@@ -484,7 +489,7 @@ import { CallWakeLock } from './wake-lock.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
 import { SIGNER_SILENT, SIGNER_WAITING, isSignerTimeout } from './signer-timeout.js'
-import { isMissingInvitation, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
+import { isInvitationLookupFailure, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
 import { signinRelays, withSignetRelay } from './signet-relays.js'
 import { icon, installIcons } from './icons.js'
 import { addReveal } from './reveal.js'
@@ -1230,6 +1235,7 @@ function renderNodeCallsFull(others: ParticipantView[]): void {
 /** How often a joined page re-fetches its TURN credential. The credential
  *  service mints for an hour; forty minutes keeps a fresh one in hand. */
 const ICE_REFRESH_MS = 40 * 60 * 1000
+const RELAY_STANDBY_GRACE_MS = 1_500
 
 // A default TURN server is a convenience, never a requirement - the design
 // this app follows is that no operator is protocol-mandated. STUN alone
@@ -2647,10 +2653,27 @@ async function forgetThisBrowserContents(): Promise<void> {
 }
 
 let accountSyncOwner: ReturnType<typeof accountSyncServices> | undefined
+const chatLayout = () => accountSyncOwner?.chatGroups
+const groupControls = chatGroupControls(chatLayout)
+const foldedChatGroups = new Set<string>()
+function chatLayoutChanged(): void {
+  lastRoomOrder = undefined
+  lastRoomSections = undefined
+  groupControls.refresh()
+  if (roomsListShown || window.kithmootDesktop) renderRooms()
+}
+window.addEventListener('storage', event => {
+  const account = nostrSession?.pubkey
+  if (!account || !event.key?.startsWith(CHAT_GROUPS_LABEL + '.' + account + '.')) return
+  chatLayout()?.reload()
+  chatLayoutChanged()
+})
 let bookmarks: RoomBookmarks | undefined
 let spryAccountSync: SpryAccountSync | undefined
 function stopSpryAccountSync(): void {
   accountSyncOwner?.close(); accountSyncOwner = undefined
+  foldedChatGroups.clear()
+  groupControls.refresh()
   spryAccountSync?.close(); spryAccountSync = undefined
   $('spryAccountSyncStatus').textContent = ''
 }
@@ -2795,6 +2818,7 @@ function startRoomBookmarks(account: SignetSession): void {
   const sync = accountSyncServices({ network: accountNetwork, account, store: deviceStore,
     pool: () => relayConnections.pool('default'), current: () => nostrSession === account,
     admissions: groupAdmissions(account.pubkey),
+    chatGroupsChanged: chatLayoutChanged,
     spry: pair => {
       if (pair) saveSpryPairing(localStorage, pair, account.pubkey)
       else if (loadSpryPairing(localStorage, account.pubkey)) removeSpryPairing(localStorage)
@@ -2806,6 +2830,8 @@ function startRoomBookmarks(account: SignetSession): void {
     spryStatus: message => { $('spryAccountSyncStatus').textContent = message },
     changed: () => {
       const rooms = knownRooms(roomStore()), ids = new Set(rooms.map(room => room.roomId))
+      const legacyPins = loadPins(localStorage)
+      chatLayout()?.importPins([...legacyPins].filter(id => ids.has(id)))
       for (const roomId of watchedRoomIds()) if (!ids.has(roomId)) stopWatching(roomId)
       queueListWatches(rooms)
       if (roomsListShown || window.kithmootDesktop) {
@@ -2832,8 +2858,11 @@ function startRoomBookmarks(account: SignetSession): void {
     },
   })
   accountSyncOwner = sync
+  groupControls.refresh()
   bookmarks = sync.bookmarks; spryAccountSync = sync.spry; readSync = sync.read
   refreshAccountRooms()
+  const accountChats = new Set(knownRooms(roomStore()).map(room => room.roomId))
+  sync.chatGroups?.importPins([...loadPins(localStorage)].filter(id => accountChats.has(id)))
   sync.start()
   if (!accountNetwork.nostr) {
     closeContactInbox()
@@ -3978,9 +4007,9 @@ async function admitFromGroupInvitation(
   try {
     return await requestPersistentRoomAdmission({ transport, invitation })
   } catch (err) {
-    const wider = isMissingInvitation(err) ? widerInvitationRelays(linkRelays, RELAYS, DEFAULT_RELAYS, url => relayConnections.isCircle(url)) : []
+    const wider = isInvitationLookupFailure(err) ? widerInvitationRelays(linkRelays, RELAYS, DEFAULT_RELAYS, url => relayConnections.isCircle(url)) : []
     if (wider.length === 0) throw err
-    console.error(`group invitation not on the link's relays; asking ${wider.length} more`)
+    console.error(`group invitation lookup returned no usable invitation; asking ${wider.length} more relays`)
     setStatus('Looking further for this room\u2019s invitation\u2026', 'progress')
     const lookup = relayConnections.pool(`lookup:${deriveInvitationId(invitation)}`, wider)
     try {
@@ -4228,7 +4257,8 @@ interface DockedCall {
 let dockedCall: DockedCall | undefined
 const callProjectContexts = new WeakMap<RoomSession, { call: string; project?: string }>()
 let callSurfaceScope = ''
-let galleryCollapsed = false
+let galleryCollapsed: boolean | undefined
+let newAudioRoom: string | undefined
 
 function docked(): boolean {
   return dockedCall !== undefined
@@ -7585,7 +7615,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   // silent calls, never asked for the microphone, unable to find the button.
   // A refusal leaves them in the call with the blocked-microphone notice.
   // Not beside another of their own devices: that one has the microphone.
-  if (!screenShare && !besideOwnDevice && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
+  if (!screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
     await toggleMic().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
   }
 }
@@ -8007,7 +8037,6 @@ function renderRoomInfo(): void {
   if (!roomId) return
   const me = meParticipant || currentParticipant()
   const peer = me ? dmPeer(roomPolicy, me) : undefined
-  renderLogo($('infoAvatar'), displayedRoomLogo(roomId, roomProjectContext), currentRoomLabel())
   $('infoName').textContent = currentRoomLabel()
   const views = session?.participants() ?? []
   const agents = views.filter(view => view.agent).length
@@ -9925,17 +9954,31 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // a person's own volume level - see `previewVolumeLevel` for the same
   // lookup while a slider is mid-drag, between renders.
   const deviceOwner = new Map<string, string>()
-  for (const view of views) for (const device of view.devices) deviceOwner.set(device, view.participant)
+  const supersededMics = new Set<string>()
+  const screenAudioDevices = new Set<string>()
+  const callId = owner?.call?.id ?? preferred?.id
+  for (const view of views) {
+    // A sender may not yet know it lost the mic. Once the winning claim is
+    // known here, the listener can silence the old feed immediately.
+    const activeCall = view.call
+    const winner = activeCall?.id === callId && view.mic && activeCall?.devices.includes(view.mic) ? view.mic : undefined
+    for (const device of view.devices) {
+      deviceOwner.set(device, view.participant)
+      if (winner && winner !== device) supersededMics.add(device)
+    }
+    for (const track of view.tracks) {
+      if (track.role === 'screen-audio') screenAudioDevices.add(track.device)
+    }
+  }
+  cachedSupersededMics = supersededMics
+  cachedScreenAudioDevices = screenAudioDevices
   const studio = mixState(owner)
   remoteVolume.setStudioMaster(studioAudioSettings(studio, 'room'), studioPanel.mediaError)
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
-    // Meeting mode: somebody not on the stage is not played, whatever their
-    // own app chose to send. See `meetingGated`.
-    const muted = remotePlaybackMuted({ soundHere: monitorHere, leftCall, ownDevice: ownDevices.has(device), gated: meetingGated(device) })
     const owner = deviceOwner.get(device)
     const level = owner !== undefined ? volumeLevel(owner) : 1
-    applyCallVolume(key, audio, owner, level, muted, studio)
+    applyCallVolume(key, audio, owner, level, callAudioMuted(key), studio)
   }
   studioPanel.refresh()
   feedRecorder()
@@ -10018,9 +10061,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const shareButtons = new Map([...box.querySelectorAll<HTMLButtonElement>(':scope > .shareExpand')].map(button => [button.dataset.shareDevice, button]))
     // Keep media holders and live share controls in place. Replacing an
     // Expand button during presence updates can interrupt a phone tap.
+    const heading = box.querySelector<HTMLHeadingElement>(':scope > h3') ?? document.createElement('h3')
     for (const child of [...box.children]) {
-      // The call stage's own controls (see call-stage.ts) are its to keep.
-      if (child.hasAttribute('data-call-layout')) continue
+      // Keep the heading and the call stage's own controls attached.
+      if (child === heading || child.hasAttribute('data-call-layout')) continue
       if (child instanceof HTMLButtonElement && child.classList.contains('shareExpand') && sharedDevices.has(child.dataset.shareDevice ?? '')) continue
       if (!child.classList.contains('media') || child.childElementCount === 0) child.remove()
     }
@@ -10043,35 +10087,44 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const shown = shownAs(view.participant, view.name)
     box.dataset.name = shown.name ?? 'Somebody'
 
-    const heading = document.createElement('h3')
+    // Keep heading buttons attached so keyboard focus and dialog return
+    // focus both survive updates from other people in the room.
+    const existingOpener = heading.querySelector<HTMLButtonElement>(':scope > .micSettingsAvatar')
+    const existingCheck = heading.querySelector<HTMLButtonElement>(':scope > .verifyChip')
+    for (const child of [...heading.childNodes]) {
+      if (child !== existingOpener && child !== existingCheck) child.remove()
+    }
     // The picture comes with the identity run now, ringed by what this
     // person has put in - see `pictureOf`.
     const selfOnCall = view.participant === me && onCall()
     const identity = identityRun(shown, view.participant === me, selfOnCall, false, true)
-    if (selfOnCall && identity.firstElementChild && !identity.firstElementChild.classList.contains('name')) {
-      const opener = document.createElement('button')
-      opener.className = 'micSettingsAvatar'
-      opener.type = 'button'
-      opener.setAttribute('aria-label', 'My microphone settings')
-      opener.setAttribute('aria-haspopup', 'dialog')
-      opener.title = 'My microphone settings'
-      opener.append(identity.firstElementChild)
-      opener.onclick = () => microphoneSettings.open(opener)
-      heading.append(opener)
-    }
-    heading.append(identity)
+    const avatar = identity.firstElementChild
+    if (selfOnCall && avatar && !avatar.classList.contains('name')) {
+      const opener = existingOpener ?? document.createElement('button')
+      if (!existingOpener) {
+        opener.className = 'micSettingsAvatar'
+        opener.type = 'button'
+        opener.setAttribute('aria-label', 'My microphone settings')
+        opener.setAttribute('aria-haspopup', 'dialog')
+        opener.title = 'My microphone settings'
+        opener.onclick = () => microphoneSettings.open(opener)
+        heading.prepend(opener)
+      }
+      if (opener.firstElementChild?.isEqualNode(avatar)) avatar.remove()
+      else opener.replaceChildren(avatar)
+    } else existingOpener?.remove()
     // In its own element so a tile with no picture in it can drop the
     // device count and stay one line wide. See `#room .participant` in
     // style.css for why that matters more than it sounds like it does.
     const devices = document.createElement('span')
     devices.className = 'devices'
     devices.textContent = ` · ${view.devices.length} device${view.devices.length === 1 ? '' : 's'}`
-    heading.append(devices)
+    identity.append(devices)
     if (view.devices.length > 1) {
       const badge = document.createElement('span')
       badge.className = 'badge'
       badge.textContent = 'one person'
-      heading.append(badge)
+      identity.append(badge)
     }
     if (view.agent) {
       // Self-declared, like a name: it says what this participant claims to
@@ -10080,17 +10133,22 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       badge.className = 'badge agent'
       badge.textContent = 'Agent'
       badge.title = 'This participant says it is an automated agent'
-      heading.append(badge)
-      if (agentsMayHear) heading.append(hearsYouNote())
-      if (view.owner) heading.append(ownerRun(view.owner, true))
-      else if (view.ownerClaim) heading.append(ownerClaimRun(view.ownerClaim, true))
+      identity.append(badge)
+      if (agentsMayHear) identity.append(hearsYouNote())
+      if (view.owner) identity.append(ownerRun(view.owner, true))
+      else if (view.ownerClaim) identity.append(ownerClaimRun(view.ownerClaim, true))
     }
-    if (view.participant !== me) {
-      heading.append(verifyChip(view, shown.name ?? ''))
+    if (view.participant === me) {
+      existingCheck?.remove()
+      heading.append(identity)
+    } else {
+      const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
+      if (!existingCheck) heading.append(check)
+      heading.insertBefore(identity, check)
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
     }
-    box.prepend(heading)
+    if (heading.parentElement !== box) box.prepend(heading)
     const place = (mediaEl: HTMLDivElement | undefined, label = ''): void => {
       if (!mediaEl || mediaEl.childElementCount === 0) { if (mediaEl?.parentElement === box) mediaEl.remove(); return }
       mediaEl.dataset.cameraLabel = label
@@ -10162,10 +10220,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       // screen after the tile was drawn.
       const mirrored = (): boolean => device === myDeviceId && shareMayShowItself
       const attribution = device === myDeviceId ? 'Your screen' : `${shown.name ?? 'Somebody'}’s screen`
-      const expandText = mirrored() ? 'Preview paused while sharing' : ready ? `${attribution} · Expand` : `${attribution} · Connecting…`
+      const expandText = mirrored() ? 'Share active · Local preview paused' : ready ? `${attribution} · Expand` : `${attribution} · Connecting…`
       if (expand.textContent !== expandText) expand.textContent = expandText
       expand.disabled = !ready || mirrored()
-      expand.setAttribute('aria-label', `Expand screen share from ${shown.name ?? 'Somebody'}`)
+      expand.setAttribute('aria-label', mirrored() ? expandText : `Expand screen share from ${shown.name ?? 'Somebody'}`)
       const openViewer = (): void => { if (!mirrored()) shareViewer.open(source, expand!) }
       expand.onclick = openViewer
       if (!ready) continue
@@ -11197,10 +11255,13 @@ function renderCurrentRoomLogo(): void {
   const me = meParticipant || currentParticipant()
   const roomId = currentRoomId(), image = roomId ? displayedRoomLogo(roomId, roomProjectContext) : undefined
   const show = !!roomId && (!!session || !!image) && !isQuietPolicy(roomPolicy) && !(me && dmPeer(roomPolicy, me))
+  const label = currentRoomLabel()
   const icon = $('roomLogo')
   icon.hidden = !show
-  if (show) renderLogo(icon, image, currentRoomLabel())
+  if (show) renderLogo(icon, image, label)
   else clearLogo(icon)
+  if (roomId) renderLogo($('infoAvatar'), show ? image : undefined, label)
+  else clearLogo($('infoAvatar'))
 }
 
 function renderRoomLogoControls(): void {
@@ -11898,7 +11959,7 @@ function sendHostControl(message: ControlMessage, said: string): void {
 // a device whose owner is not on the stage. See `meetingGated`.
 // ---------------------------------------------------------------------------
 
-interface SignedMeeting extends MeetingPolicy { sig: string }
+interface SignedMeeting extends MeetingPolicy { sig: string; audio?: string }
 interface SignedRecording extends RecordingNotice { sig: string; live?: LiveRecordingState }
 interface HeardRecording extends SignedRecording { since: number; heardAt: number }
 
@@ -12087,7 +12148,10 @@ const studioPanel = installCallStudioPanel({
     catch (error) { setStatus(describeError(error)) }
   },
 })
-$('openCallStudio').addEventListener('click', () => studioPanel.open($('callExtras')))
+$('openCallStudio').addEventListener('click', event => {
+  const button = $('openCallStudio')
+  studioPanel.open(event.detail > 0 || document.activeElement === button ? button : $('callExtras'))
+})
 
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()
@@ -12177,12 +12241,14 @@ function ingestMeeting(control: Extract<ControlMessage, { op: 'meeting' }>, sent
   if (!authority || !s) return
   const policy: MeetingPolicy = { on: control.on, speakers: control.speakers, version: control.version }
   if (!verifyMeetingPolicy({ roomId: s.roomId, policy, sig: control.sig, authority })) return
-  adoptMeeting(s, { ...policy, sig: control.sig }, sentAt >= nowSeconds() - 60)
+  const audio = policy.on && control.audio && verifyAudioMeeting(s.roomId, policy.version, control.audio, authority) ? control.audio : undefined
+  adoptMeeting(s, { ...policy, sig: control.sig, audio }, sentAt >= nowSeconds() - 60)
 }
 
 function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void {
   const before = meetings.get(s.roomId)
-  if (before && before.version >= next.version) return
+  if (before && (before.version > next.version ||
+      (before.version === next.version && (!next.audio || before.audio || before.sig !== next.sig)))) return
   meetings.set(s.roomId, next)
   if (studioBinding?.session === s) readCallStudio(studioBinding)
   if (s === mediaSession()) {
@@ -12229,19 +12295,21 @@ function stagePolicy(): MeetingPolicy {
   return roomMeeting() ?? { on: false, speakers: [], version: 0 }
 }
 
-async function publishMeeting(next: MeetingPolicy): Promise<void> {
+async function publishMeeting(next: MeetingPolicy, audio = !!roomMeeting()?.audio): Promise<void> {
   const s = session, authoritySk = invitationAuthoritySk
   if (!s || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can run it as a meeting.')
   const signed: SignedMeeting = { ...next, sig: signMeetingPolicy({ roomId: s.roomId, policy: next, authoritySk }) }
+  if (next.on && audio) signed.audio = signAudioMeeting(s.roomId, next.version, authoritySk)
   await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'meeting', ...signed }))
+  if (session !== s) return
   adoptMeeting(s, signed, true)
 }
 
-async function setMeetingMode(on: boolean): Promise<void> {
+async function setMeetingMode(on: boolean, audio = false): Promise<void> {
   let next = withMeetingMode(stagePolicy(), on, Date.now())
   // Whoever runs the meeting is on its stage.
   if (on && !next.speakers.includes(meParticipant)) next = withSpeaker(next, meParticipant, true, next.version)
-  await publishMeeting(next)
+  await publishMeeting(next, audio)
 }
 
 async function setSpeaker(participant: string, speaking: boolean): Promise<'applied' | 'requested'> {
@@ -12752,7 +12820,7 @@ function feedRecorder(): void {
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
     const person = active.session.participants().find(view => view.devices.includes(device))
-    if (!callDevices.has(device) || (active.notice.live && person?.recordingProfiles?.[device] !== 4) || meetingGated(device)) continue
+    if (!callDevices.has(device) || (active.notice.live && person?.recordingProfiles?.[device] !== 4) || meetingGated(device) || remoteAudioWithheld(key)) continue
     const role = tileRole(key)
     if (studio && person && (role === 'mic' || role === 'screen-audio')) {
       if (person.participant === mediaMe() && (role === 'mic' ? micTrack?.enabled : screenAudioTrack?.enabled)) continue
@@ -12919,6 +12987,7 @@ $('recordingDiscard').addEventListener('click', async () => {
 function renderMeeting(): void {
   const policy = roomMeeting()
   const on = !!policy?.on
+  const audio = !!policy?.audio
   const me = meParticipant
   const speaker = meetingAllows(policy, me, 'audio')
   const owner = session !== undefined && isRoomAuthority()
@@ -12926,20 +12995,29 @@ function renderMeeting(): void {
 
   const notice = $('meetingNotice')
   notice.hidden = !on
-  const raise = $('raiseHand') as HTMLButtonElement
-  raise.hidden = !on || speaker
   const up = handsUp.has(me)
-  raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
-  raise.setAttribute('aria-pressed', String(up))
+  for (const id of ['raiseHand', 'callRaiseHand']) {
+    const raise = $(id)
+    raise.hidden = !on || speaker || (id === 'callRaiseHand' && docked())
+    raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
+    raise.setAttribute('aria-pressed', String(up))
+  }
+  const hands = [...handsUp.keys()].filter(p => !meetingAllows(policy, p, 'audio'))
+  const moderation = $('openCallModeration')
+  moderation.hidden = !moderator || docked()
+  $('callRaisedHands').hidden = hands.length === 0
+  $('callRaisedHands').textContent = String(hands.length)
+  const raised = `${hands.length} ${hands.length === 1 ? 'hand' : 'hands'} raised`
+  moderation.setAttribute('aria-label', hands.length ? `Moderation, ${raised}` : 'Moderation')
   if (on) {
-    const hands = [...handsUp.keys()].filter(p => !meetingAllows(policy, p, 'audio'))
+    const label = audio ? 'Live audio' : 'Meeting mode'
     $('meetingNoticeText').textContent = moderator
-      ? `Meeting mode is on. ${hands.length === 0 ? 'No hands raised.' : `${hands.length} ${hands.length === 1 ? 'hand' : 'hands'} raised.`}`
+      ? `${label} is on. ${hands.length === 0 ? 'No hands raised.' : `${raised}.`}`
       : speaker
-        ? 'Meeting mode: you are a speaker.'
+        ? `${label}: you are a speaker.`
         : up
-          ? 'Meeting mode: your hand is up. The host can make you a speaker.'
-          : 'Meeting mode: only speakers can talk or show video.'
+          ? `${label}: your hand is up. The host can make you a speaker.`
+          : audio ? 'Live audio: you are listening. Raise your hand to speak.' : 'Meeting mode: only speakers can talk or show video.'
   }
 
   const record = $('recordToggle') as HTMLButtonElement
@@ -12966,8 +13044,9 @@ function renderMeeting(): void {
   if (!moderator) return
   const mode = $('meetingModeToggle') as HTMLButtonElement
   mode.hidden = !owner
-  mode.textContent = on ? 'End meeting mode' : 'Start meeting mode'
+  mode.textContent = audio ? 'End live audio mode' : on ? 'End meeting mode' : 'Start meeting mode'
   mode.setAttribute('aria-pressed', String(on))
+  $('meetingAudioToggle').hidden = !owner || audio
 
   const list = $('meetingPeople')
   list.replaceChildren()
@@ -13010,11 +13089,15 @@ $('meetingModeToggle').addEventListener('click', () => {
   const on = !roomMeeting()?.on
   setMeetingMode(on).catch((err) => setStatus(describeError(err)))
 })
+$('meetingAudioToggle').addEventListener('click', () => {
+  setMeetingMode(true, true).catch((err) => setStatus(describeError(err)))
+})
 $('recordToggle').addEventListener('click', () => {
   if (activeRecording) { void stopRecording(); return }
   startRecording().catch((err) => setStatus(describeError(err)))
 })
 $('raiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
+$('callRaiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
 
 /** A room left, or switched away from: its hands are its own, and a
  *  recording of its call stops with it. The policies stay, keyed by room,
@@ -14460,25 +14543,29 @@ function unreadBadge(className: string, count: number, label: string, opts: { st
 }
 
 function renderConversationNav(): void {
+  // New tabs or the unread control can move the message under the pointer.
+  if (messageActions.deferRedraw(renderConversationNav)) return
   const hasBoard = roomHasOwnBoard()
   $('roomBoardButton').hidden = !hasBoard
   if (!hasBoard) closeRoomBoardView()
   roomBoardPanel?.sync()
   workspaceWork?.render()
   renderWorkspace()
-  renderedTabKey = navTabs().map(([name]) => name ?? '').join('\n')
+  const tabs = navTabs()
+  renderedTabKey = tabs.map(([name]) => name ?? '').join('\n')
   const next = nextUnreadConversation()
   $('nextUnread').hidden = !next
   $('nextUnread').textContent = next ? `Next unread: ${next[1]} (${conversationUnread(next[0])})` : ''
   $('nextUnread').title = $('nextUnread').textContent ?? ''
   const nav = $('conversationNav')
+  const board = (!hasBoard || assignmentSummary.total > 0) && boardTab()
+  const hidden = tabs.length + (board ? 1 : 0) < 2
+  const visibilityChanged = nav.hidden !== hidden
   const focused = document.activeElement as HTMLElement | null
   const focusedChannel = focused && nav.contains(focused) ? focused.closest<HTMLElement>('[data-channel]')?.dataset.channel : undefined
   const scroll = nav.scrollLeft
   nav.replaceChildren()
-  const tabs = navTabs()
-  const board = (!hasBoard || assignmentSummary.total > 0) && boardTab()
-  nav.hidden = tabs.length + (board ? 1 : 0) < 2
+  nav.hidden = hidden
   for (const [name, label] of tabs) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -14528,6 +14615,7 @@ function renderConversationNav(): void {
   } else if (focused?.dataset.board && nav.contains(focused)) {
     nav.querySelector<HTMLButtonElement>('button[data-board]')?.focus({ preventScroll: true })
   }
+  if (visibilityChanged) messageActions.refresh()
 }
 
 function renderChannels(): void {
@@ -15793,6 +15881,7 @@ interface RemoteVideo {
   el: HTMLVideoElement
   container: HTMLDivElement
   track: MediaStreamTrack
+  frameEvents?: AbortController
   /** The last visible sink while its replacement decodes its first frame. */
   previous?: { el: HTMLVideoElement; expiresAt: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
@@ -15953,7 +16042,7 @@ const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
 let audioWaveforms: ReadonlyMap<string, readonly number[]> = new Map()
 let audioActivityScope = ''
-let callerMics: (Omit<ParticipantSignal, 'signal' | 'waveform'> & {
+let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveform'> & {
   source?: string
   status?: Exclude<AudioSignal, number | null>
 })[] = []
@@ -15962,6 +16051,7 @@ function paintAudioActivity(force = false): void {
   const owner = mediaSession()
   const callId = owner?.call?.id
   const scope = owner && callId && !leavingCall ? `${owner.roomId}:${callId}` : ''
+  $('callAudio').hidden = !scope
   // Resolve identity, membership and mic ownership on a call UI repaint.
   // Audio polling only reads the cached sources and updates their meters.
   if (force || scope !== audioActivityScope) {
@@ -16022,6 +16112,7 @@ function paintAudioActivity(force = false): void {
       ...person,
       signal: status ?? (local && !micTrack ? 'Off' : local && !micTrack?.enabled ? 'Muted'
         : reading ? audioLevels.get(source) ?? null : null),
+      speaking: !!source && speakingMonitor.isSpeaking(local ? source : tileDevice(source)),
       waveform: reading ? audioWaveforms.get(source) : undefined,
     }
   }), force)
@@ -16207,6 +16298,24 @@ function volumeLevel(participant: string): number {
  *  roster again on every tick. */
 let cachedMonitorHere = true
 let cachedOwnDevices = new Set<string>()
+let cachedSupersededMics = new Set<string>()
+let cachedScreenAudioDevices = new Set<string>()
+
+function remoteAudioWithheld(key: string): boolean {
+  const device = tileDevice(key)
+  const role = tileRole(key)
+  // A screen-audio receiver can outlive the share that announced it. Its
+  // packets alone cannot open a second audio path alongside the microphone.
+  if (role === 'screen-audio') return !cachedScreenAudioDevices.has(device)
+  return role === 'mic' && cachedSupersededMics.has(device)
+}
+
+function callAudioMuted(key: string): boolean {
+  const device = tileDevice(key)
+  return remoteAudioWithheld(key) || remotePlaybackMuted({
+    soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
+  })
+}
 
 /**
  * Routes `level` to every device of `view`'s that currently has live remote
@@ -16220,8 +16329,7 @@ function previewVolumeLevel(view: ParticipantView, level: number): void {
   for (const device of view.devices) {
     for (const [key, audio] of remoteAudios) {
       if (!key.startsWith(`${device}|`)) continue
-      const muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
-      applyCallVolume(key, audio, view.participant, level, muted, mixState())
+      applyCallVolume(key, audio, view.participant, level, callAudioMuted(key), mixState())
     }
   }
   paintVolumeMute(view.participant, level === 0)
@@ -16346,12 +16454,37 @@ function releasePreviousPicture(entry: RemoteVideo): void {
   entry.previous = undefined
 }
 
+function revealRemotePicture(entry: RemoteVideo): boolean {
+  if (!entry.el.classList.contains('awaitingFrame') || !hasVideoFrame(entry.el)) return false
+  entry.el.classList.remove('awaitingFrame')
+  entry.frameEvents?.abort()
+  entry.frameEvents = undefined
+  releasePreviousPicture(entry)
+  return true
+}
+
+function awaitRemotePicture(entry: RemoteVideo): void {
+  entry.frameEvents?.abort()
+  const el = entry.el
+  el.classList.add('awaitingFrame')
+  const events = new AbortController()
+  entry.frameEvents = events
+  const reveal = () => {
+    if (el.isConnected && onScreen(entry) && revealRemotePicture(entry)) repaint()
+  }
+  // A live MediaStream can advance before its sink is next checked by the
+  // watchdog. Use the first available data or playback event to reveal it.
+  el.addEventListener('loadeddata', reveal, { signal: events.signal })
+  el.addEventListener('timeupdate', reveal, { signal: events.signal })
+}
+
 function parkRemoteVideo(entry: RemoteVideo): void {
   releasePreviousPicture(entry)
   parkPicture(entry.el)
 }
 
 function removeRemoteVideo(entry: RemoteVideo): void {
+  entry.frameEvents?.abort()
   releasePreviousPicture(entry)
   releaseVideoSink(entry.el)
 }
@@ -16362,20 +16495,13 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
       !old.classList.contains('awaitingFrame') && hasVideoFrame(old)) {
     const next = old.cloneNode(false) as HTMLVideoElement
     next.muted = old.muted
-    next.classList.add('awaitingFrame')
     old.after(next)
     entry.previous = { el: old, expiresAt: performance.now() + PICTURE_HANDOFF_MS }
     entry.el = next
-    next.addEventListener('loadeddata', () => {
-      if (entry.el !== next || !next.isConnected || !hasVideoFrame(next)) return
-      releasePreviousPicture(entry)
-      next.classList.remove('awaitingFrame')
-      repaint()
-    }, { once: true })
   }
   entry.track = track
   entry.el.dataset.track = track.id
-  entry.el.classList.add('awaitingFrame')
+  awaitRemotePicture(entry)
   entry.el.srcObject = new MediaStream([track])
   entry.last = -1
   entry.lastFrames = undefined
@@ -16565,10 +16691,9 @@ function syncRemoteVideos(): void {
     if (moving) {
       noteProgress(entry.track, now)
     }
-    // Reveal real picture data even when a still frame's clock is zero.
-    // An initial empty sink must remain attached without claiming playback.
-    if (hasFrame && entry.el.classList.contains('awaitingFrame')) { entry.el.classList.remove('awaitingFrame'); changed = true }
-    if (entry.previous && (hasFrame || now >= entry.previous.expiresAt)) {
+    // A fallback for browsers that have frame data without a media event.
+    if (hasFrame && revealRemotePicture(entry)) changed = true
+    if (entry.previous && now >= entry.previous.expiresAt) {
       releasePreviousPicture(entry)
       changed = true
     }
@@ -16704,18 +16829,18 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
     // early screen receiver must never count as another camera meanwhile.
     el.classList.toggle('screenPreview', tileRole(key) === 'screen')
     if (!existing) {
-      el.srcObject = new MediaStream([track])
       el.autoplay = true
       el.playsInline = true
       el.muted = true
       // `ontrack` precedes the first decoded frame. Keep a tiny transparent
       // sink in the rendering tree so Chromium continues decoding; the HTML
       // `hidden` attribute maps to display:none and can suspend the decoder,
-      // leaving videoHeight at zero forever. The first moving frame removes
-      // this class in syncRemoteVideos above.
-      el.classList.add('awaitingFrame')
+      // leaving videoHeight at zero forever.
       el.dataset.track = track.id
-      remoteVideos.set(key, { el, container, track, last: -1, stalled: 0, played: false })
+      const entry = { el, container, track, last: -1, stalled: 0, played: false }
+      awaitRemotePicture(entry)
+      remoteVideos.set(key, entry)
+      el.srcObject = new MediaStream([track])
       if (meetingGated(device)) parkPicture(el)
       else container.append(el)
       callTimeline.record('track-added', short(device), 'video')
@@ -16753,7 +16878,7 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
       // The rule applies from the first sample, not from the next render:
       // a voice arriving on the device that does not hold the sound, or from
       // this person's own other device, must not play in between.
-      el.muted = remotePlaybackMuted({ soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device) })
+      el.muted = callAudioMuted(key)
       el.autoplay = true
       el.dataset.track = track.id
       remoteAudios.set(key, { el, track, last: -1 })
@@ -16810,11 +16935,12 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
  * `bindRoles` already knows which receivers this device should be showing.
  * Anything else is a tile nothing is claiming, whatever its counters say.
  */
-function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>): void {
+function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, role?: TrackAdvert['role']): void {
   const keep = new Set<unknown>(binding.values())
   const tiles = kind === 'video' ? remoteVideos : remoteAudios
   for (const [key, entry] of tiles) {
     if (tileDevice(key) !== device) continue
+    if (role !== undefined && tileRole(key) !== role) continue
     if (keep.has(entry.track)) continue
     if (kind === 'video') {
       const video = entry as RemoteVideo
@@ -16837,6 +16963,26 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
 /** Set by a tile coming down outside `syncRemoteVideos`, so the grid is
  *  repainted once rather than per tile. */
 let changedTiles = false
+
+/** A legacy peer can stop sending while the local side keeps sharing.
+ * Apply the usual binding decision to that preview before the recovery poll. */
+function reconcileNegotiatedScreen(device: string, pc: RTCPeerConnection): void {
+  const screen = remoteVideos.get(tileKey(device, 'screen'))
+  if (!screen || !pc.getTransceivers().some(({ receiver, currentDirection }) =>
+    receiver.track === screen.track && currentDirection !== null && !isReceiving(currentDirection),
+  )) return
+  const binding = bindRoles({
+    kind: 'video',
+    adverts: advertsFor(device),
+    receivers: deviceReceivers(device, performance.now()),
+    bound: boundTracks(device, 'video'),
+  })
+  dropUnboundTiles(device, 'video', binding, 'screen')
+  if (changedTiles) {
+    changedTiles = false
+    repaint()
+  }
+}
 
 function recoverRemoteTracks(): void {
   const session = mediaSession()
@@ -17360,6 +17506,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       latestConnections.set(key, pc)
       if (!roomNode || openConnections.get(key)?.connectionState !== 'connected') openConnections.set(key, pc)
       ownConnections.add(key)
+      pc.addEventListener('signalingstatechange', () => {
+        if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected' ||
+            openConnections.get(key) !== pc || !created || mediaSession() !== created) return
+        const device = connectionDevice(key)
+        if (device) reconcileNegotiatedScreen(device, pc)
+      })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
           if (latestConnections.get(key) === pc) openConnections.set(key, pc)
@@ -17559,18 +17711,23 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       registerConnection(pc, context)
       return pc as unknown as RTCPeerConnectionLike
     })
-    if (standbyIce) factory.onIceRestart = (connection, restart) => {
-      const pc = connection as unknown as RTCPeerConnection
-      if (!alive() || pc.signalingState === 'closed') return
-      if (!standbyConnections.has(pc)) {
-        try {
-          callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })
-          standbyConnections.add(pc)
-          const device = connectionDevices.get(pc)
-          if (device) standbyDevices.add(device)
-        } catch { /* The existing ICE restart may still recover the primary. */ }
+    if (standbyIce) {
+      // Give a momentary outage time to clear, then use the approved alternative.
+      factory.iceRestartGraceMs = connection => standbyConnections.has(connection as unknown as RTCPeerConnection)
+        ? undefined : RELAY_STANDBY_GRACE_MS
+      factory.onIceRestart = (connection, restart) => {
+        const pc = connection as unknown as RTCPeerConnection
+        if (!alive() || pc.signalingState === 'closed') return
+        if (!standbyConnections.has(pc)) {
+          try {
+            callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })
+            standbyConnections.add(pc)
+            const device = connectionDevices.get(pc)
+            if (device) standbyDevices.add(device)
+          } catch { /* The existing ICE restart may still recover the primary. */ }
+        }
+        restart()
       }
-      restart()
     }
 
     // A paired device joins on its credential alone. Only a device that
@@ -18116,7 +18273,17 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // alone, so no keyboard rises over the conversation.
     if (matchMedia('(pointer: fine)').matches && (!document.activeElement || document.activeElement === document.body)) ($('chatInput') as HTMLElement).focus({ preventScroll: true })
     renderComposer()
-    if (!chatOnly) await enableEntryMedia(requestedMedia)
+    if (newAudioRoom === s.roomId) {
+      try {
+        if (!roomMeeting(s)?.audio) await setMeetingMode(true, true)
+        if (session === s) {
+          newAudioRoom = undefined
+          await joinCall()
+        }
+      } catch (error) {
+        if (session === s) showCallDiagnosticFailure(error)
+      }
+    } else if (!chatOnly) await enableEntryMedia(requestedMedia)
   } catch (err) {
     const failed = session
     openingNodeRuntime?.close(); openingNodeRuntime = undefined
@@ -18879,13 +19046,26 @@ function listHeading(text: string): HTMLLIElement {
   return row
 }
 
-let roomListPress = false, roomListPaintPending = false
+let roomListPress: { pointer: number } | undefined
+let roomListPaintPending = false
+chatGroupDrag($('roomList'), chatLayout, (id, destination) => {
+  if (destination.type === 'chat') { openChatPair(id, destination.id); return }
+  const layout = chatLayout()
+  const group = layout?.groups().find(item => item.id === destination.id)
+  if (!group || !navigationRooms().some(room => room.roomId === id)) return
+  if (moveChatGroup(id, group.id)) setStatus(`Moved to ${group.name}.`, 'done')
+})
 document.addEventListener('pointerdown', event => {
-  if ((event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu')) roomListPress = true
+  if (event.isPrimary && (event.target as Element | null)?.closest('#roomList .open, #roomList .rowMenu, #roomList .chatGroupGrip')) {
+    roomListPress = { pointer: event.pointerId }
+  }
 }, { capture: true, passive: true })
-const releaseRoomListPress = (): void => {
+const releaseRoomListPress = (event: Event): void => {
+  const press = roomListPress
+  if (event instanceof PointerEvent && event.pointerId !== press?.pointer) return
   setTimeout(() => {
-    roomListPress = false
+    if (roomListPress !== press) return
+    roomListPress = undefined
     if (roomListPaintPending) { roomListPaintPending = false; renderRooms() }
   }, 0)
 }
@@ -18926,7 +19106,8 @@ function renderRooms(): void {
     listFilter === 'unread' ? unreadOf(room) > 0 : listFilter === 'mentions' ? roomHasMention(room) : true
   const matched = rooms.filter(room => matchesRoom(room, query, project) && passes(room))
   const pins = loadPins(localStorage)
-  const pinned = (room: KnownRoom) => pins.has(room.roomId)
+  const layout = chatLayout()
+  const pinned = (room: KnownRoom) => layout?.pinFor(room.roomId) ?? pins.has(room.roomId)
   const sorted = pinnedFirst(sortByActivity(matched, activityOf), pinned)
   const list = $('roomList')
   const held = list.contains(document.activeElement) || list.matches(':hover')
@@ -19006,6 +19187,7 @@ function renderRooms(): void {
     : hasUnsentWork() ? 'Your drafts stay here while you switch.' : ''
   const focused = document.activeElement as HTMLElement | null
   const focusedRoom = focused && list.contains(focused) ? focused.closest<HTMLElement>('[data-room]')?.dataset.room : undefined
+  const focusedGroup = focused && list.contains(focused) ? focused.dataset.group : undefined
   const action = focused?.dataset.action
   // A row's menu lives inside the row, so redrawing the rows takes an open
   // menu away from under the person about to choose from it: a preview
@@ -19022,43 +19204,92 @@ function renderRooms(): void {
   }
   // A repaint must not replace a row between a press and its click.
   if (roomListPress) { roomListPaintPending = true; return }
+  // Compare all saved chats so a search or collapsed section cannot hide the
+  // reason two people with the same name need distinct labels.
+  const peersByLabel = new Map<string, Set<string>>()
+  const labels = new Map<string, { name: string; peer?: string }>()
+  for (const room of rooms) {
+    const name = knownRoomLabel(room), peer = dmPeerOf(room)
+    labels.set(room.roomId, { name, peer })
+    if (!peer) continue
+    const key = name.toLocaleLowerCase()
+    const peers = peersByLabel.get(key) ?? new Set<string>()
+    peers.add(peer)
+    peersByLabel.set(key, peers)
+  }
+  const appendRoom = (room: KnownRoom): void => {
+    const { name, peer } = labels.get(room.roomId)!
+    const showPeer = peer !== undefined && (peersByLabel.get(name.toLocaleLowerCase())?.size ?? 0) > 1
+    list.append(roomRow(room, project, name, showPeer ? peer : undefined, !!layout && !filtering))
+  }
   list.innerHTML = ''
-  // Rooms that self-destructed, greyed, naming none (D2), until dismissed or
-  // a week has passed: nobody is left wondering where a room went.
-  if (!query && listFilter === 'all') for (const tombstone of destroyed) list.append(tombstoneRow(tombstone.id, tombstone.at))
-  // Pinned, then one group of chats, then Older and Ended folded away. A
-  // search, a chip, or a short list is one flat list with the pinned first,
-  // and never hides a match in a closed fold.
-  const flat = !!query || listFilter !== 'all' || rooms.length <= SECTION_THRESHOLD
-  if (flat) {
-    const heads = filtered.some(pinned) || invitations.length > 0
-    let section = ''
-    for (const room of filtered) {
-      const here = pinned(room) ? 'Pinned' : 'Chats'
-      if (heads && here !== section) { section = here; list.append(listHeading(here)) }
-      list.append(roomRow(room, project))
+  const pinnedRooms = filtered.filter(pinned)
+  const rest = filtered.filter(room => !pinned(room))
+  if (pinnedRooms.length) { list.append(listHeading('Pinned')); pinnedRooms.forEach(appendRoom) }
+  const personalGroups = filtering ? [] : layout?.groups() ?? []
+  const assigned = new Map<string | undefined, KnownRoom[]>()
+  for (const room of rest) {
+    const id = personalGroups.length ? layout?.groupFor(room.roomId) : undefined
+    const members = assigned.get(id) ?? []
+    members.push(room)
+    assigned.set(id, members)
+  }
+  for (const group of personalGroups) {
+    const members = assigned.get(group.id) ?? []
+    const folded = foldedChatGroups.has(group.id)
+    const head = document.createElement('li')
+    head.className = 'roomSection chatGroupHeading'
+    const heading = document.createElement('h3')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'chatGroupBar'
+    button.dataset.group = group.id
+    button.setAttribute('aria-expanded', String(!folded))
+    const title = document.createElement('span')
+    title.textContent = group.name
+    const count = document.createElement('span')
+    count.textContent = `${members.length} ${folded ? '▸' : '▾'}`
+    count.setAttribute('aria-hidden', 'true')
+    button.append(title, count)
+    paintChatGroupBar(button, group)
+    button.onclick = () => {
+      if (folded) foldedChatGroups.delete(group.id)
+      else foldedChatGroups.add(group.id)
+      renderRooms()
+      list.querySelector<HTMLButtonElement>(`[data-group="${group.id}"]`)?.focus({ preventScroll: true })
     }
+    heading.append(button)
+    head.append(heading)
+    list.append(head)
+    if (!folded) members.forEach(appendRoom)
+  }
+  const ungrouped = assigned.get(undefined) ?? []
+  if (filtering || rooms.length <= SECTION_THRESHOLD) {
+    if (ungrouped.length && (pinnedRooms.length || invitations.length || personalGroups.length)) {
+      list.append(listHeading(personalGroups.length ? 'Ungrouped' : 'Chats'))
+    }
+    ungrouped.forEach(appendRoom)
   } else {
     const now = nowSeconds()
     const freshSection = (room: KnownRoom): RoomSection =>
-      sectionOf({ pinned: pinned(room), ended: roomIsEnded(room), unread: roomUnreadPeople(room), activity: activityOf(room) }, now)
-    let sectionFor = freshSection
+      sectionOf({ pinned: false, ended: roomIsEnded(room), unread: roomUnreadPeople(room), activity: activityOf(room) }, now)
     const kept = lastRoomSections
-    if (held && kept) sectionFor = room => kept.get(room.roomId) ?? freshSection(room)
-    else lastRoomSections = new Map(filtered.map(room => [room.roomId, freshSection(room)] as const))
-    const where = (room: KnownRoom): RoomSection => sectionFor(room)
-    const pinnedRooms = filtered.filter(room => where(room) === 'pinned')
-    const chats = filtered.filter(room => ['unread', 'recent', 'other'].includes(where(room)))
-    if (pinnedRooms.length) { list.append(listHeading('Pinned')); for (const room of pinnedRooms) list.append(roomRow(room, project)) }
-    if (chats.length) { list.append(listHeading('Chats')); for (const room of chats) list.append(roomRow(room, project)) }
+    const where = (room: KnownRoom) => {
+      const section = held ? kept?.get(room.roomId) : undefined
+      return section && section !== 'pinned' ? section : freshSection(room)
+    }
+    if (!held || !kept) lastRoomSections = new Map(ungrouped.map(room => [room.roomId, freshSection(room)]))
+    const chats = ungrouped.filter(room => ['unread', 'recent', 'other'].includes(where(room)))
+    if (chats.length) { list.append(listHeading(personalGroups.length ? 'Ungrouped' : 'Chats')); chats.forEach(appendRoom) }
     for (const fold of ['older', 'ended'] as const) {
-      const members = filtered.filter(room => where(room) === fold)
+      const members = ungrouped.filter(room => where(room) === fold)
       if (!members.length) continue
       const folded = sectionFolded(fold)
       list.append(sectionHead(fold, members.length, folded))
-      if (!folded) for (const room of members) list.append(roomRow(room, project))
+      if (!folded) members.forEach(appendRoom)
     }
   }
+  if (!filtering) for (const tombstone of destroyed) list.append(tombstoneRow(tombstone.id, tombstone.at))
   // The list is one tab stop. Arrow keys move between rows; the row in the
   // room that is open, or the one the person was on, is the stop.
   const opens = Array.from(list.querySelectorAll<HTMLButtonElement>('.roomRow .open'))
@@ -19066,6 +19297,7 @@ function renderRooms(): void {
     ?? opens.find(open => open.getAttribute('aria-current') === 'true') ?? opens[0]
   for (const open of opens) open.tabIndex = open === stop ? 0 : -1
   for (const menu of list.querySelectorAll<HTMLElement>('.rowMenu')) menu.tabIndex = -1
+  if (focusedGroup) list.querySelector<HTMLButtonElement>(`[data-group="${focusedGroup}"]`)?.focus({ preventScroll: true })
   if (focusedRoom && action) {
     const row = Array.from(list.children).find(row => (row as HTMLElement).dataset.room === focusedRoom)
     const replacement = row?.querySelector<HTMLElement>(`[data-action="${action}"]`)
@@ -19202,13 +19434,11 @@ function roomRowState(room: KnownRoom): RoomRowState {
   return { preview, time, unreadVisible, unreadSpoken, unreadCount: split.people, agentCount: split.agents, presence, presenceCount: present.length, mention, description }
 }
 
-/** One row of the rooms list: the whole name and preview area is a single
- *  button (kept as `data-action="open"` and `aria-label="Open {room}"`, for
- *  the specs that already read that), a `⋯` menu for the actions that used
- *  to sit on the row at the same weight as opening it, and a hidden
- *  description carrying the fuller sentence a screen reader wants. */
-function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
-  const label = knownRoomLabel(room)
+/** A room row has one button to open it, a separate actions menu and a
+ *  screen-reader description of its latest activity. */
+function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?: string, groupable = false): HTMLLIElement {
+  const peerLabel = duplicatePeer ? shortNpub(duplicatePeer) : undefined
+  const actionLabel = peerLabel ? `${label}, ${peerLabel}` : label
   const state = roomRowState(room)
   const row = document.createElement('li')
   row.className = 'roomRow'
@@ -19220,7 +19450,7 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   open.type = 'button'
   open.className = 'open'
   open.dataset.action = 'open'
-  open.setAttribute('aria-label', `Open ${label}`)
+  open.setAttribute('aria-label', `Open ${actionLabel}`)
   open.setAttribute('aria-describedby', descId)
   // Nothing is switched while a send or an upload is in flight, and a room
   // being deleted from this device is not opened while it goes.
@@ -19230,7 +19460,7 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   open.addEventListener('click', () => { void switchRoom(room, project) })
 
   const ended = roomIsEnded(room)
-  const pinned = loadPins(localStorage).has(room.roomId)
+  const pinned = chatPinned(room.roomId)
   if (state.unreadCount > 0) row.classList.add('hasUnread')
   const avatar = document.createElement('span')
   avatar.className = 'roomAvatar'
@@ -19261,6 +19491,13 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   name.className = 'roomName'
   name.textContent = label
   text.append(name)
+  if (duplicatePeer && peerLabel) {
+    const identity = document.createElement('span')
+    identity.className = 'roomPeerIdentity'
+    identity.textContent = peerLabel
+    identity.title = npubOf(duplicatePeer)
+    text.append(identity)
+  }
   // An empty room is one line: "No messages yet" under every quiet room was
   // most of what a long list said. The description below still says it.
   if (state.preview !== NO_MESSAGES && state.preview !== CATCH_UP) {
@@ -19335,8 +19572,23 @@ function roomRow(room: KnownRoom, project?: string): HTMLLIElement {
   const spoken = [pinned ? 'Pinned' : '', mute !== undefined ? mutedUntilText(mute, nowSeconds()) : '', spokenFuse ?? '', state.description].filter(Boolean).map(unstopped)
   description.textContent = spoken.join('. ') + (state.description || !spoken.length ? '' : '.')
 
-  const [menuOpener, menu] = roomRowMenu(room, label)
-  row.append(open, aside, menuOpener, menu)
+  const [menuOpener, menu] = roomRowMenu(room, actionLabel)
+  row.append(open, aside)
+  if (groupable) {
+    row.dataset.groupChat = ''
+    const grip = document.createElement('button')
+    grip.type = 'button'
+    grip.className = 'chatGroupGrip quiet'
+    grip.dataset.action = 'group-grip'
+    grip.setAttribute('aria-label', `Move ${actionLabel} to a chat group`)
+    grip.title = 'Drag to a group or onto another chat'
+    const dots = document.createElement('span')
+    dots.setAttribute('aria-hidden', 'true')
+    grip.append(dots)
+    grip.onclick = () => { void moveChatToGroup(room) }
+    row.append(grip)
+  }
+  row.append(menuOpener, menu)
   // Right-click, and the Menu key or Shift+F10 on the focused row, open the
   // same menu where the pointer is (or the row, for a key).
   row.addEventListener('contextmenu', event => {
@@ -19485,12 +19737,13 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
     window.open(joinLinkBase() + new URL(room.link, location.href).hash, '_blank', 'noopener,noreferrer')
   }, { action: 'new-tab' })
   notificationsSubmenu(menu, room.roomId)
-  const pinned = loadPins(localStorage).has(room.roomId)
+  const pinned = chatPinned(room.roomId)
   menuItem(menu, pinned ? 'Unpin' : 'Pin', () => {
     togglePinned(room)
     // The row moves; focus goes with it, to its ⋯ button.
     $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"] .rowMenu`)?.focus({ preventScroll: false })
   }, { action: 'pin' })
+  if (chatLayout()) menuItem(menu, 'Move to group…', () => { void moveChatToGroup(room) }, { action: 'chat-group' })
   menuItem(menu, 'Add to a project', () => openProjectEditor(room, opener))
   menuItem(menu, roomProject(deviceStore, nostrSession?.pubkey, room.roomId) ? 'Change local group' : 'Group on this browser', () => openLocalGroupEditor(room, opener))
   // The room on screen is left first; forgetting it from under the person would strand the conversation they are reading.
@@ -19599,8 +19852,10 @@ function matchesRoom(room: KnownRoom, query: string, project = '*'): boolean {
   const shared = sharedProjects.forRoom(room.roomId)
   const local = roomProject(deviceStore, nostrSession?.pubkey, room.roomId)
   const inProject = project === '*' || (project.startsWith('shared:') ? shared.some(p => `shared:${p.key}` === project) : project === '' ? !shared.length && !local : !shared.length && `project:${local}` === project)
-  return inProject
-    && `${knownRoomLabel(room)} ${room.roomId} ${projectOf(room) ?? ''}`.toLocaleLowerCase().includes(query)
+  if (!inProject) return false
+  if (`${knownRoomLabel(room)} ${room.roomId} ${projectOf(room) ?? ''}`.toLocaleLowerCase().includes(query)) return true
+  const peer = dmPeerOf(room)
+  return peer !== undefined && (npubOf(peer).includes(query) || shortNpub(peer).includes(query))
 }
 
 function projectNames(rooms: KnownRoom[]): string[] {
@@ -19934,6 +20189,8 @@ function tearDownCallMedia(): void {
   }
   remoteVideos.clear()
   remoteAudios.clear()
+  cachedSupersededMics.clear()
+  cachedScreenAudioDevices.clear()
   for (const el of deviceMediaEls.values()) el.remove()
   deviceMediaEls.clear()
   for (const box of tileBoxes.values()) box.remove()
@@ -20278,10 +20535,13 @@ function renderDock(): void {
   const owner = mediaSession()
   const live = !!owner?.call
   const scope = live ? `${owner!.roomId}:${owner!.call!.id}` : ''
-  if (scope !== callSurfaceScope) { callSurfaceScope = scope; galleryCollapsed = false }
+  if (scope !== callSurfaceScope) { callSurfaceScope = scope; galleryCollapsed = undefined }
+  const audioFirst = live && !!roomMeeting(owner)?.audio
+  const hideGallery = galleryCollapsed ?? audioFirst
   surface.hidden = !c && ($('roomArea').hidden || ($('callBay').hidden && $('whoIsHere').hidden && $('roomArea').dataset.mobileView !== 'call' && import.meta.env.VITE_DESKTOP !== 'true'))
   surface.toggleAttribute('data-live', live)
-  surface.toggleAttribute('data-gallery-collapsed', live && galleryCollapsed)
+  surface.toggleAttribute('data-audio-first', audioFirst)
+  surface.toggleAttribute('data-gallery-collapsed', live && hideGallery)
   $('callSurfaceHeader').hidden = !live
   const origin = callOrigin(owner)
   // A private chat's call is with the person, not in a room.
@@ -20289,7 +20549,7 @@ function renderDock(): void {
   const chatRoomText = origin ? dockLabel(origin.roomName, origin.direct) : 'On the call'
   if (chatRoom.textContent !== chatRoomText) chatRoom.textContent = chatRoomText
   if (chatRoom.title !== chatRoomText) chatRoom.title = chatRoomText
-  const originText = origin ? `Call ${origin.direct ? 'with' : 'in'} ${origin.roomName}${origin.projectName ? ` · ${origin.projectName}` : ''}` : ''
+  const originText = origin ? `${audioFirst ? 'Live audio' : 'Call'} ${origin.direct ? 'with' : 'in'} ${origin.roomName}${origin.projectName ? ` · ${origin.projectName}` : ''}` : ''
   $('callSurfaceLogo').hidden = !live || !owner
   if (live && owner) {
     const project = callProjectContext(owner)
@@ -20300,9 +20560,12 @@ function renderDock(): void {
   }
   else clearLogo($('callSurfaceLogo'))
   if ($('callSurfaceOrigin').textContent !== originText) $('callSurfaceOrigin').textContent = originText
-  const collapse = $('callGalleryCollapse')
-  collapse.textContent = galleryCollapsed ? 'Show gallery' : 'Hide gallery'
-  collapse.setAttribute('aria-expanded', String(!galleryCollapsed))
+  $('callAudioGallery').hidden = !audioFirst
+  for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
+    const collapse = $(id)
+    collapse.textContent = hideGallery ? 'Show gallery' : 'Hide gallery'
+    collapse.setAttribute('aria-expanded', String(!hideGallery))
+  }
   dock.hidden = !c
   if (!c) return
   const text = dockLabel(c.label)
@@ -21056,8 +21319,72 @@ function currentKnownRoom(): KnownRoom | undefined {
 }
 
 /** Pin or unpin a room. The row moves, so the list is drawn again. */
+function chatPinned(id: string): boolean {
+  return chatLayout()?.pinFor(id) ?? loadPins(localStorage).has(id)
+}
+
+async function moveChatToGroup(room: KnownRoom): Promise<void> {
+  const layout = chatLayout()
+  if (!layout) return
+  const groups = layout.groups()
+  const others = navigationRooms().filter(other => other.roomId !== room.roomId)
+  if (!groups.length) {
+    if (others.length) await chooseChatPair(room, others, layout)
+    else groupControls.open()
+    return
+  }
+  const picker = document.createElement('select')
+  picker.setAttribute('aria-label', 'Destination group')
+  picker.append(new Option('Ungrouped', ''), ...groups.map(group => new Option(group.name, group.id)))
+  if (others.length) picker.append(new Option('Create group with another chat…', 'new'))
+  picker.value = layout.groupFor(room.roomId) ?? ''
+  if (!await confirmRoomAction({ title: 'Move to group', message: knownRoomLabel(room), content: picker, confirmLabel: 'Move chat' })) return
+  if (layout !== chatLayout()) return
+  if (picker.value === 'new') { await chooseChatPair(room, others, layout); return }
+  if (picker.value && !layout.groups().some(group => group.id === picker.value)) return
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.action : undefined
+  if (moveChatGroup(room.roomId, picker.value || null)) {
+    const row = $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"]`)
+    row?.querySelector<HTMLElement>(focus === 'group-grip' ? '.chatGroupGrip' : '.rowMenu')?.focus()
+  }
+}
+
+function moveChatGroup(id: string, group: string | null): boolean {
+  const layout = chatLayout()
+  if (!layout) return false
+  try {
+    layout.change(['move', id, group])
+    if (group && foldedChatGroups.delete(group)) renderRooms()
+    return true
+  } catch (reason) { setStatus(describeError(reason)); return false }
+}
+
+async function chooseChatPair(room: KnownRoom, others: KnownRoom[], layout: NonNullable<ReturnType<typeof chatLayout>>): Promise<void> {
+  const picker = document.createElement('select')
+  picker.setAttribute('aria-label', 'Other chat')
+  picker.append(...others.map(other => new Option(knownRoomLabel(other), other.roomId)))
+  if (await confirmRoomAction({ title: 'Choose another chat', message: knownRoomLabel(room), content: picker, confirmLabel: 'Continue' }) &&
+    layout === chatLayout()) openChatPair(room.roomId, picker.value)
+}
+
+function openChatPair(first: string, second: string): void {
+  const layout = chatLayout()
+  if (!layout || first === second) return
+  const rooms = navigationRooms()
+  const a = rooms.find(room => room.roomId === first), b = rooms.find(room => room.roomId === second)
+  if (!a || !b) return
+  groupControls.open({ ids: [first, second], labels: [knownRoomLabel(a), knownRoomLabel(b)], isCurrent: () => {
+    const ids = new Set(navigationRooms().map(room => room.roomId))
+    return chatLayout() === layout && ids.has(first) && ids.has(second)
+  } })
+}
+
 function togglePinned(room: KnownRoom): void {
-  setPinned(localStorage, room.roomId, !loadPins(localStorage).has(room.roomId))
+  const layout = chatLayout(), pinned = !chatPinned(room.roomId)
+  try {
+    if (layout) layout.change(['pin', room.roomId, pinned])
+    else setPinned(localStorage, room.roomId, pinned)
+  } catch (reason) { setStatus(describeError(reason)); return }
   lastRoomOrder = undefined
   lastRoomSections = undefined
   renderRooms()
@@ -21139,7 +21466,7 @@ function roomMenuModel(): RoomMenuModel {
     task: Boolean(session),
     project: Boolean(room) && !peer,
     end: canEndRoom(),
-    pinned: Boolean(room) && loadPins(localStorage).has(room!.roomId),
+    pinned: Boolean(room) && chatPinned(room!.roomId),
     notify: roomId ? notificationMode(deviceStore, nostrSession?.pubkey, { kind: 'room', id: roomId }) : undefined,
     muted: typeof (roomId ? roomMuteOf(roomId) : undefined) === 'object',
   }
@@ -21228,17 +21555,23 @@ const callConnections = new CallConnectionsPanel($('callConnectionsContent'), as
         finally { clearTimeout(timer) }
       }
       const via = route?.tier === 'assist' ? `volunteer ${nameOfDevice(endpoint)}` : route?.tier === 'forwarder' ? 'a room forwarder' : undefined
-      return { label: `Device ${index + 1}`, connection: observedCallConnection(connection?.[1].connectionState ?? 'connecting', rows, { via, nodeHost }) }
+      const state = connection?.[1].connectionState
+      const connectionDetails = observedCallConnection(state === undefined || state === 'new' ? 'Waiting for media connection' : state, rows, { via, nodeHost })
+      const playing: string[] = []
+      if (remoteVolume.isPlaying(tileKey(device, 'mic'))) playing.push('Microphone')
+      if (remoteVolume.isPlaying(tileKey(device, 'screen-audio'))) playing.push('Shared sound')
+      return { label: `Device ${index + 1}`, connection: connectionDetails, playing }
     })),
   })))
   if (mediaSession() !== s) throw Error('Call changed')
   return { room, people }
 })
-installCallMore({
+const callMore = installCallMore({
   invitePeople: () => roomMenuModel().invite ? () => openInviteDialog(false, $('callExtras')) : undefined,
   ipHidden: () => { const s = mediaSession(); return !!s && sessionRelayOnly.get(s) === true },
   connectionsChanged: open => callConnections.setOpen(open),
 })
+$('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
 installAgentsHear({
   agents: () => {
@@ -21595,7 +21928,7 @@ function inPrivateChatWith(peer: string): boolean {
 async function messagePerson(person: Person, note?: () => Promise<void>): Promise<string | undefined> {
   contactInboxMessage = ''
   await messageContact(person.pubkey, person.name, note)
-  if (inPrivateChatWith(person.pubkey)) { openDestination('chats'); return undefined }
+  if (inPrivateChatWith(person.pubkey)) { showRoomPane(); return undefined }
   return contactInboxMessage || 'The private chat did not open. Try again.'
 }
 
@@ -22695,7 +23028,13 @@ $('toggleMirror').addEventListener('click', () => {
   applyMirrorSelf()
 })
 $('callDockMic').addEventListener('click', () => { void toggleMic().catch(err => noteMediaBlocked('Microphone', err)) })
-$('callGalleryCollapse').addEventListener('click', () => { galleryCollapsed = !galleryCollapsed; renderDock(); callStage.refresh() })
+for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
+  $(id).addEventListener('click', () => {
+    galleryCollapsed = !$('callSurface').hasAttribute('data-gallery-collapsed')
+    renderDock()
+    callStage.refresh()
+  })
+}
 $('callDockBack').addEventListener('click', () => { if (dockedCall) void switchRoom(dockedCall.room) })
 $('callDockLeave').addEventListener('click', () => { void endDockedCall() })
 $('leaveCall').addEventListener('click', () => {
@@ -23842,7 +24181,9 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
+    const liveAudio = ($('roomLiveAudio') as HTMLInputElement).checked
     await startNewRoom()
+    if (liveAudio) newAudioRoom = currentRoomId()
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
     // make at the door: an account to reconnect, or an extension to use.
@@ -24052,6 +24393,7 @@ function openNewRoom(): void {
   const onNode = $('roomOnNode') as HTMLInputElement
   onNode.checked = !!paired
   onNode.dispatchEvent(new Event('change'))
+  ;($('roomLiveAudio') as HTMLInputElement).checked = false
   // The name this device would go in under: asked here, once, when there is none.
   // A creator who will meet the door (an account to reconnect, an extension)
   // is asked there, so only the ones who go straight in are asked here.
@@ -28059,7 +28401,7 @@ function paintArrivalFailure(err: unknown): void {
     ? `This room uses ${new URL(nodeAtDoor.origin).hostname}. The node and keeper need to be available to let you in. Check with the keeper, then try again. This room does not switch to public relays or another call server.`
     : valid
       ? persistent
-        ? 'Its invitation was not on the link\u2019s relays or on yours. If you know a relay the room uses, add it and try again. Otherwise ask someone in the room for a fresh invite link.'
+        ? 'Check your connection and choose Try the link again. If it still doesn’t open, add a relay the room uses or ask someone in the room for a fresh invite link.'
         : 'Nobody let you in. Somebody in the room has to be online and accept you: ask them, or try again when they are around. A room can also be kept open for anyone with the link (Room details, Keep this room open).'
       : 'Copy the whole invite link, including everything after #, then open it again.'
   $('arrivalLead').hidden = false
@@ -28122,12 +28464,9 @@ function roomDiagnosticFailure(error: unknown): Finding | undefined {
     if (error.reason === 'expired') return finding('access', 'problem', 'DEVICE_ACCESS_EXPIRED', 'This device’s access to the room node expired.',
       'Ask the room owner to approve access for this device again.')
   }
-  if (isMissingInvitation(error)) {
-    return reason.includes('could not be loaded')
-      ? finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation lookup didn’t finish.',
-        'Check your connection and retry room access.')
-      : finding('invitation', 'problem', 'INVITATION_NOT_FOUND', 'The invitation wasn’t found on the relays checked.',
-        'Ask the room owner for a fresh invite link.')
+  if (isInvitationLookupFailure(error)) {
+    return finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation could not be retrieved.',
+      'Check your connection and retry room access.')
   }
   const door = inspectNodeRoomLink(location.href, nowSeconds())
   if (door?.state === 'ended') return finding('invitation', 'problem', 'INVITATION_EXPIRED', 'The room in this invitation has ended.', 'Ask the room owner for a link to the current room.')

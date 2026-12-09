@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join } from './browser.js'
+import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, startRoom } from './browser.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
+import { openRoomCreationPage } from './room-creation-startup.js'
 
 /**
  * Meeting mode and recording, from both sides of the call.
@@ -65,6 +66,49 @@ async function openMeetingPanel(page: Page): Promise<void> {
   // Behind More, as Run as a meeting…, beside the call's other less-used controls.
   await openCallMeeting(page)
 }
+
+test('a live audio room opens with levels, mixer and host moderation without the gallery', async ({ browser, baseURL }) => {
+  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage()
+    const b = await guest.newPage()
+    await openRoomCreationPage(a, baseURL!)
+    await startRoom(a, { liveAudio: true })
+    await expect(a.locator('#callSurface')).toHaveAttribute('data-audio-first', '', { timeout: 45_000 })
+    await expect(a.locator('#whoIsHere')).toBeHidden()
+    await expect(a.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await a.locator('#openCallStudio').click()
+    const mixer = a.getByRole('dialog', { name: 'Room mixer' })
+    await expect(mixer).toBeVisible()
+    await mixer.getByRole('button', { name: 'Done' }).click()
+    await expect(a.locator('#openCallStudio')).toBeFocused()
+
+    await open(b, await a.locator('#shareUrl').inputValue(), 'Bob')
+    await join(b)
+    await expect(b.locator('#meetingNoticeText')).toContainText('Live audio')
+    await openCall(b)
+    await expect(b.locator('#callAudioActivity')).toBeVisible()
+    await expect(b.locator('#callSurface')).toHaveAttribute('data-gallery-collapsed', '')
+    await expect(b.locator('#toggleMic')).toHaveAttribute('aria-disabled', 'true')
+    await expect(b.locator('#openCallModeration')).toBeHidden()
+    await a.locator('#toggleMic').click()
+    await expect(b.locator('#room .participant[data-name="Ada"] audio')).toHaveCount(1, { timeout: 60_000 })
+
+    await b.locator('#callRaiseHand').click()
+    const moderation = a.getByRole('button', { name: 'Moderation, 1 hand raised' })
+    await moderation.click()
+    await a.locator('#meetingPeople').getByRole('button', { name: 'Make speaker' }).click()
+    await expect(b.locator('#toggleMic')).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(b.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect(b.locator('#callSurface')).toHaveAttribute('data-gallery-collapsed', '')
+    await b.locator('#callAudioGallery').click()
+    await expect(b.locator('#callSurface')).not.toHaveAttribute('data-gallery-collapsed', '')
+  } finally {
+    await Promise.all([host.close(), guest.close()])
+  }
+})
 
 test('meeting mode locks an attendee, and holds when the attendee\'s app ignores it', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
@@ -350,7 +394,7 @@ test('ordinary calls share one mixer and moderated calls enforce role changes', 
     await closeMixer(a)
     await closeMixer(b)
 
-    await openMeetingPanel(b)
+    await b.getByRole('button', { name: 'Moderation', exact: true }).click()
     const casey = b.locator('#meetingPeople .hostRow', { hasText: 'Casey' })
     await casey.getByRole('button', { name: 'Make speaker' }).click()
     await expect(c.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)

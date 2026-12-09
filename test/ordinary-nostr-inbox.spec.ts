@@ -7,14 +7,14 @@ import { unwrapEvent } from 'nostr-tools/nip17'
 import { npubEncode } from 'nostr-tools/nip19'
 import { matchFilter, matchFilters, type Filter } from 'nostr-tools/filter'
 import { NostrRelayPool } from '../src/relay-pool.js'
-import { accountDevice, signInAccount } from './nostr-account.js'
+import { accountDevice, configureAccountTestRelay, signInAccount } from './nostr-account.js'
 import { TEST_RELAY_WS, openSettings } from './browser.js'
 import { openNpubThread } from './people-scenario.js'
 import { createRoomInvitation } from '../src/invitation.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
 import { dmPolicy, localPeerCrypt } from '../src/dm.js'
-import { contactInvitationRumor, wrapContactInvitation } from '../src/contact-invitation.js'
+import { contactInvitationRumor, readContactInvitation, wrapContactInvitation } from '../src/contact-invitation.js'
 import { ordinaryHistoryKey } from '../app/src/nostr-message-history.js'
 import { peopleInboxEnabledKey } from '../app/src/people-nostr-inbox.js'
 import { parseNodeRoomLink } from '@forgesworn/fold-kit/node-room'
@@ -372,6 +372,68 @@ test('People shows a failed invitation to a new key beside its thread', async ({
     const list = page.locator('#roomList')
     await expect(list.getByRole('button', { name: `Open ${name}`, exact: true })).toHaveCount(1)
     await expect(list.locator(`[data-room="${roomId}"]`)).toContainText(name)
+  } finally { pool.close(); await context.close() }
+})
+
+test('Chats distinguishes a new private conversation from one under the same name', async ({ browser, baseURL }, info) => {
+  const account = generateSecretKey(), oldKey = generateSecretKey(), newKey = generateSecretKey()
+  const self = getPublicKey(account), oldPeer = getPublicKey(oldKey), newPeer = getPublicKey(newKey)
+  const secret = generateRoomSecret(), { roomId: oldRoom } = deriveRoom(secret)
+  const link = encodeRoomLink(baseURL!, { secret, relays: [TEST_RELAY_WS], iceUrls: [], policy: dmPolicy(self, oldPeer) })
+  const now = Math.floor(Date.now() / 1000), name = 'Ellis Moore'
+  const context = await accountDevice(browser, baseURL!, account), pool = new NostrRelayPool([TEST_RELAY_WS])
+  try {
+    await context.addInitScript(({ self, oldRoom, link, name, now }) => {
+      localStorage.setItem('kithmoot.profiles.enabled', 'true')
+      const key = `kithmoot.account.${self}.kithmoot.room.${oldRoom}`
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ roomId: oldRoom, link, chatLabel: name, openedAt: now - 60, readAt: 0 }))
+    }, { self, oldRoom, link, name, now })
+    await inboxList(pool, account, baseURL!); await inboxList(pool, newKey, baseURL!)
+    await pool.publish(finalizeEvent({ kind: 3, created_at: now, tags: [['p', newPeer]], content: '' }, account))
+    await pool.publish(finalizeEvent({ kind: 0, created_at: now, tags: [], content: JSON.stringify({ name }) }, newKey))
+    const page = await context.newPage(), sent = writes(page)
+    if (info.project.name === 'chromium-desktop') await page.setViewportSize({ width: 1100, height: 840 })
+    await configureAccountTestRelay(page, baseURL!)
+    await signInAccount(page, baseURL!)
+    const list = page.locator('#roomList'), oldRow = list.locator(`[data-room="${oldRoom}"]`)
+    await page.locator('#railChats').click()
+    await expect(oldRow.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
+    await openNpubThread(page, npubEncode(newPeer), newPeer)
+    await expect(page.locator('#peoplePaneTitle')).toHaveText(name)
+    await page.locator('#peopleInvite').click()
+    const choice = page.getByRole('menuitem', { name: /^A private chat/ })
+    await expect(choice).toContainText(`Starts a KithMoot chat with ${name}`)
+    await choice.click()
+    await expect(page.locator('#chatInput')).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => sent.filter(event => event.tags[0]?.[1] === newPeer).length).toBe(2)
+    expect(sent.filter(event => event.tags[0]?.[1] === oldPeer)).toEqual([])
+    const invitation = sent.filter(event => event.kind === 1059 && event.tags[0]?.[1] === newPeer)
+      .map(event => readContactInvitation(unwrapEvent(event, newKey), newPeer, Math.floor(Date.now() / 1000))).find(Boolean)
+    expect(invitation).toBeDefined()
+    expect(invitation!.room).not.toBe(oldRoom)
+
+    const back = page.getByRole('button', { name: 'Back to chats', exact: true })
+    await (await back.isVisible() ? back : page.locator('#railChats')).click()
+    const newRow = list.locator(`[data-room="${invitation!.room}"]`)
+    await expect(newRow.locator('.roomName')).toHaveText(name)
+    const npub = npubEncode(newPeer)
+    const short = (key: string) => `${key.slice(0, 13)}…${key.slice(-6)}`
+    const openNew = newRow.getByRole('button', { name: `Open ${name}, ${short(npub)}`, exact: true })
+    await expect(openNew).toBeVisible()
+    const identity = newRow.getByText(short(npub), { exact: true })
+    await expect(identity).toBeVisible()
+    expect(await identity.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await expect(newRow.getByRole('button', { name: `More for ${name}, ${short(npub)}`, exact: true })).toBeVisible()
+    await expect(oldRow.getByRole('button', { name: `Open ${name}, ${short(npubEncode(oldPeer))}`, exact: true })).toBeVisible()
+    await expect(openNew).toHaveAttribute('aria-current', 'true')
+
+    await page.goto(baseURL!)
+    await expect(openNew).toBeVisible({ timeout: 15_000 })
+    await page.locator('#homeRoomQuery').fill(npub)
+    await expect(openNew).toBeVisible()
+    await expect(oldRow).toHaveCount(0)
+    await openNew.click()
+    await expect(page.locator('#chatInput')).toBeVisible()
   } finally { pool.close(); await context.close() }
 })
 

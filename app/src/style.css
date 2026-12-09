@@ -1516,7 +1516,7 @@ video {
 .media:has(video.screenPreview.selfMirrorGuard) { position: relative; }
 video.screenPreview.selfMirrorGuard { visibility: hidden; }
 .media:has(video.screenPreview.selfMirrorGuard)::after {
-  content: 'You are sharing. The preview is paused here so it cannot show itself.';
+  content: 'Your share is active. The preview is paused only on this device.';
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -1559,8 +1559,8 @@ video.localCameraPreview, video.ownCameraView { transform: scaleX(-1); }
 html[data-mirror-self='false'] :is(video.localCameraPreview, video.ownCameraView) { transform: none; }
 
 /* A remote receiver needs a rendered sink before Chromium will reliably
-   decode its first frame. Keep that sink out of the tile layout without
-   using display:none; syncRemoteVideos reveals it as soon as its clock moves. */
+   decode its first frame. Keep the sink out of the tile layout until it has
+   a picture, and in the rendering tree so decoding can continue. */
 video.awaitingFrame {
   position: fixed !important;
   left: -2px !important;
@@ -3604,7 +3604,7 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
    sideways. The full name is always the row's accessible name regardless
    of where the visible text is cut. */
 #roomList .roomName { display: block; font-size: var(--fs-2); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-#roomList .roomPreview { font-size: var(--fs-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#roomList :is(.roomPreview, .roomPeerIdentity) { font-size: var(--fs-1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 #roomList .hasUnread .roomName { font-weight: 600; }
 #roomList .hasUnread .roomTime { font-weight: 600; color: var(--text); }
 #roomList .roomPin { display: inline-flex; vertical-align: -2px; margin-right: .3rem; color: var(--muted); }
@@ -4237,9 +4237,6 @@ button.primary:hover:not(:disabled) {
 }
 #identity #joinNostr.linkish:hover { color: var(--text); }
 #identity #joinNostr.linkish:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
-
-/* Tabs hide themselves when only Chat is left. */
-.conversationNav[hidden] { display: none; }
 
 /* File options fold away under the picker. */
 .attachOptions summary { cursor: pointer; color: var(--muted); font-size: var(--fs-2); }
@@ -5365,3 +5362,53 @@ html[data-call-docked] #callToggle { display: none !important; }
 #savedChatStatus { margin: .4rem 1rem; }
 
 #roomArea[data-saved-reader] #chatSearch { display: inline-flex; }
+
+#roomList .chatGroupHeading { padding: 0; margin-block: .7rem .25rem; }
+.chatGroupBar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.6rem;
+  padding: .52rem .75rem;
+  border: 0;
+  border-radius: .65rem;
+  background-color: var(--group-background, var(--bubble));
+  color: var(--group-text, var(--text));
+  text-align: left;
+  font-weight: 650;
+  background-size: cover;
+  background-position: center;
+}
+.chatGroupBar.hasImage {
+  background-image: linear-gradient(90deg, #000a, #0004), var(--group-image);
+  color: var(--group-text, white);
+}
+.chatGroupBar > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chatGroupBar > span + span { flex-shrink: 0; font-size: .8em; opacity: .8; }
+button.chatGroupBar:hover { background-color: var(--group-background, var(--selected)); }
+.chatGroupsDialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+.chatGroupsEntries { list-style: none; padding: 0; margin-block: .75rem; display: grid; gap: .4rem; }
+.chatGroupsEntries:empty { display: none; }
+.chatGroupsEntries li { display: flex; gap: .25rem; align-items: center; }
+.chatGroupsEntries .chatGroupBar { flex: 1; min-width: 0; }
+.chatGroupsEntries button:not(.chatGroupBar) { flex-shrink: 0; min-width: 2.5rem; min-height: 2.5rem; padding: .3rem; }
+#chatGroupForm { display: grid; gap: .5rem; }
+#chatGroupAppearance { min-width: 0; margin: .4rem 0; padding: .65rem; border: 1px solid var(--line); border-radius: .65rem; }
+#chatGroupAppearance:not([hidden]) { display: grid; gap: .45rem; }
+.chatGroupSwatches, .chatGroupSwatches label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.chatGroupSwatches input { width: 2rem; height: 2rem; padding: .15rem; }
+#chatGroupImage { max-width: 100%; font: inherit; color: var(--muted); }
+#chatGroupImage::file-selector-button {
+  min-height: 2.5rem;
+  padding: .35rem .7rem;
+  margin-inline-end: .5rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+#chatGroupImage::file-selector-button:hover { background: var(--selected); }

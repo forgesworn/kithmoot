@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { HIDE_HOST_CANDIDATES } from './local-address-filter.js'
-import { Peer, MAX_PENDING_CANDIDATES, tuneShareSender } from './peer.js'
+import { ICE_RESTART_GRACE_MS, Peer, MAX_PENDING_CANDIDATES, tuneShareSender } from './peer.js'
+import { SlotPeer } from './slot-peer.js'
 import { createFakeFactory, FakeRTCPeerConnection, fakeTrack as fakeMediaTrack } from '../test/fake-rtc.js'
 import type { SignalBody } from './signal.js'
 
@@ -11,6 +12,38 @@ const fakeAudioTrack = () => fakeMediaTrack('audio')
 
 const LOW = 'a'.repeat(64)
 const HIGH = 'b'.repeat(64)
+
+describe.each([Peer, SlotPeer])('%s ICE recovery grace', (PeerType) => {
+  it.each([1_500, undefined])('uses the per-connection grace %s when supplied', async (grace) => {
+    vi.useFakeTimers()
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), {
+      iceRestartGraceMs: vi.fn(() => grace),
+    })
+    const peer = new PeerType({
+      factory,
+      localDevice: LOW,
+      remoteDevice: HIGH,
+      onSignal: () => {},
+      onTrack: () => {},
+    })
+    try {
+      await peer.start([])
+      const pc = factory.instances[0]!
+      pc.setConnectionState('connected')
+      pc.setConnectionState('disconnected')
+      expect(factory.iceRestartGraceMs).toHaveBeenCalledExactlyOnceWith(pc)
+
+      const graceMs = grace ?? ICE_RESTART_GRACE_MS
+      await vi.advanceTimersByTimeAsync(graceMs - 1)
+      expect(pc.calls.some(call => call.method === 'restartIce')).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(pc.calls.filter(call => call.method === 'restartIce')).toHaveLength(1)
+    } finally {
+      peer.close()
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('tuneShareSender', () => {
   const hinted = (width: number, height: number): MediaStreamTrack => Object.assign(fakeMediaTrack('video'), {
@@ -211,6 +244,39 @@ describe('Peer: candidates written into the first description', () => {
       expect(answers()).toHaveLength(2)
       expect(answers()[1]!.sdp).toBe(answers()[0]!.sdp)
     } finally { peer.close() }
+  })
+
+  it('replays the confirmed answer with late candidates while a newer offer is pending', async () => {
+    const factory = createFakeFactory({ rewriteGatheredSdp: true, structuredSdp: true })
+    const signals: SignalBody[] = []
+    const remote = createFakeFactory({ structuredSdp: true })()
+    remote.addTrack(fakeAudioTrack())
+    const offer = { type: 'offer', roomId: '', sdp: (await remote.createOffer()).sdp, seq: 1 } as const
+    const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, candidateGatherMs: 0,
+      onSignal: body => signals.push(body), onTrack: () => {} })
+    try {
+      await peer.handleSignal(offer)
+      const pc = factory.instances[0]!
+      pc.emitCandidate({ candidate: 'candidate:1 1 udp 1686052607 198.51.100.4 61144 typ srflx raddr 192.168.1.20 rport 61144',
+        sdpMid: '0', sdpMLineIndex: 0, usernameFragment: pc.ufrag })
+      Object.defineProperty(pc, 'currentLocalDescription', { value: pc.localDescription })
+      await peer.start([fakeMediaTrack('video')])
+      await settle()
+      const outstanding = signals.find(signal => signal.type === 'offer')
+      expect(outstanding?.seq).toBeDefined()
+      expect(pc.signalingState).toBe('have-local-offer')
+
+      await peer.handleSignal(offer)
+      const replayed = signals.filter(signal => signal.type === 'answer').at(-1)
+      expect(replayed?.re).toBe(1)
+      expect(replayed?.sdp).toContain('typ srflx raddr 0.0.0.0 rport 0')
+      expect(replayed?.sdp).not.toContain('192.168.1.20')
+      expect(pc.signalingState).toBe('have-local-offer')
+      expect(pc.calls.filter(call => call.method === 'createAnswer')).toHaveLength(1)
+    } finally {
+      peer.close()
+      remote.close()
+    }
   })
 
   it('sends at once on a connection that is not gathering', async () => {

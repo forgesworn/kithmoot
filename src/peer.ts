@@ -179,6 +179,8 @@ export interface RTCPeerConnectionLike {
   close(): void
   readonly signalingState: RTCSignalingState
   readonly localDescription: RTCSessionDescriptionInit | null
+  /** The last negotiated description, even while a new offer is pending. */
+  readonly currentLocalDescription?: RTCSessionDescriptionInit | null
   /** Whether candidates are still being gathered. Optional: a double without
    *  it is treated as having nothing to wait for. See `CANDIDATE_GATHER_MS`. */
   readonly iceGatheringState?: RTCIceGatheringState
@@ -270,6 +272,8 @@ export interface PeerFactory {
   /** Opt in to bounded media overlap during replacement. The signalling
    * owner still closes the old connection; suppress its connectivity repairs. */
   onRetiring?: (peer: RTCPeerConnectionLike) => void
+  /** Override the disconnection grace for a connection with a known recovery path. */
+  iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
    * replace/close this connection or call restart once it is ready. The
    * continuation ignores a connection already closed or replaced. */
@@ -783,7 +787,8 @@ export class Peer implements NegotiatingPeer {
         // back. The route ladder still owns a connection that never came up.
         if (this.#everConnected && !this.#restarted && this.#pc.restartIce) {
           this.#clearGraceTimer()
-          this.#graceTimer = this.#after(this.#graceMs, () => {
+          const grace = this.#opts.factory.iceRestartGraceMs?.(this.#pc) ?? this.#graceMs
+          this.#graceTimer = this.#after(grace, () => {
             this.#graceTimer = undefined
             if (this.#pc.connectionState === 'disconnected') this.#restartIce()
           })
@@ -943,7 +948,7 @@ export class Peer implements NegotiatingPeer {
   async #gather(apply: () => Promise<void>, written: string | undefined, send: (sdp: string | undefined) => void): Promise<void> {
     if (this.#gatherMs <= 0) {
       await apply()
-      send(written)
+      send(this.#pc.localDescription?.sdp ?? written)
       return
     }
     const held: RTCIceCandidateInit[] = []
@@ -1281,11 +1286,20 @@ export class Peer implements NegotiatingPeer {
     void this.#enqueue(async () => {
       if (this.#closed) return
       if (this.#sendLocalOfferAgain()) return
-      if (this.#pc.signalingState === 'stable' && this.#lastAnswerSdp !== undefined) {
-        this.#onSignal({ type: 'answer', roomId: '', sdp: this.#lastAnswerSdp,
-          ...(this.#lastAnswerReplyTo !== undefined ? { re: this.#lastAnswerReplyTo } : {}) })
-      }
+      if (this.#pc.signalingState === 'stable') this.#replayAnswer()
     }).catch(() => {})
+  }
+
+  #replayAnswer(): void {
+    const cached = this.#lastAnswerSdp
+    if (cached === undefined) return
+    // The first answer and its following trickle may both have been lost.
+    // Use the browser's answer with the candidates it has gathered since,
+    // provided it still describes the negotiation that is being retried.
+    const local = this.#pc.currentLocalDescription ?? this.#pc.localDescription
+    const sdp = local?.type === 'answer' && sameShape(local.sdp, cached) ? local.sdp : cached
+    const re = this.#lastAnswerReplyTo
+    this.#onSignal({ type: 'answer', roomId: '', sdp, ...(re !== undefined ? { re } : {}) })
   }
 
   /**
@@ -1475,8 +1489,7 @@ export class Peer implements NegotiatingPeer {
       (this.#pc.signalingState === 'stable' || (this.polite && this.#pc.signalingState === 'have-local-offer'))
     ) {
       this.#lastAnswerReplyTo = seq
-      this.#onSignal({ type: 'answer', roomId: '', sdp: this.#lastAnswerSdp,
-        ...(seq !== undefined ? { re: seq } : {}) })
+      this.#replayAnswer()
       return
     }
 

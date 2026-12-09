@@ -22,10 +22,15 @@ export const RATE_WINDOW_SECONDS = 20
  * How many signals one sending device may deliver per window.
  *
  * Generous by design: one negotiation is an offer, an answer and a few dozen
- * trickled candidates, and a track toggle starts another. This is a bound on
- * abuse, not a traffic shaper - a peer that trips it is flooding.
+ * trickled candidates, and a track toggle starts another. The cap bounds
+ * work per sender even when several attempts overlap.
  */
 export const MAX_SIGNALS_PER_WINDOW = 120
+
+/** Leave room for descriptions and other control messages to finish a
+ * negotiation after a batch of trickled candidates. The total cap still
+ * applies to all signals from the device. */
+export const CONTROL_SIGNAL_RESERVE = 16
 
 /**
  * How many event ids and senders are remembered.
@@ -92,14 +97,16 @@ export class SignalGuard {
    * can pass twice the budget, which is a rounding error against a flood and
    * costs one number per sender instead of a list of timestamps.
    */
-  admitSender(sender: string, now: number): boolean {
+  admitSender(sender: string, now: number, isIceCandidate = false): boolean {
+    const limit = this.#senderLimit - (isIceCandidate ? CONTROL_SIGNAL_RESERVE : 0)
+    if (limit <= 0) return false
     const entry = this.#senders.get(sender)
     if (!entry || now - entry.windowStart >= RATE_WINDOW_SECONDS) {
       this.#senders.set(sender, { windowStart: now, count: 1 })
       this.#evictSenders()
       return true
     }
-    if (entry.count >= this.#senderLimit) return false
+    if (entry.count >= limit) return false
     entry.count++
     return true
   }

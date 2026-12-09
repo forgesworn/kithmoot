@@ -16,7 +16,7 @@ export class MessageActions {
   #anchor: HTMLElement | undefined
   #target: { id: string; author: string; focusKey?: string } | undefined
   #pressedPointer: number | undefined
-  #pendingRedraw: (() => void) | undefined
+  readonly #pendingRedraws = new Set<() => void>()
 
   constructor() {
     this.#panel.id = 'messageActionPanel'
@@ -29,10 +29,13 @@ export class MessageActions {
     document.body.append(this.#panel)
     const releasePress = (): void => {
       this.#pressedPointer = undefined
-      const redraw = this.#pendingRedraw
-      this.#pendingRedraw = undefined
-      // Let the button receive its click before replacing its row.
-      if (redraw) window.setTimeout(redraw, 0)
+      if (!this.#pendingRedraws.size) return
+      const redraws = [...this.#pendingRedraws]
+      this.#pendingRedraws.clear()
+      // Let the button receive its click before replacing or moving its row.
+      window.setTimeout(() => {
+        for (const redraw of redraws) redraw()
+      }, 0)
     }
     const endPress = (event: PointerEvent): void => {
       if (event.pointerId === this.#pressedPointer) releasePress()
@@ -69,10 +72,10 @@ export class MessageActions {
     window.visualViewport?.addEventListener('resize', () => this.#position())
   }
 
-  /** Keep the message control mounted from pointer-down through click. */
+  /** Keep the message control mounted and in place from pointer-down through click. */
   deferRedraw(redraw: () => void): boolean {
     if (this.#pressedPointer === undefined) return false
-    this.#pendingRedraw = redraw
+    this.#pendingRedraws.add(redraw)
     return true
   }
 

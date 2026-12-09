@@ -161,6 +161,33 @@ describe('bindRoles', () => {
     expect([...binding.values()], 'the stale receiver opened a second tile').toEqual([live])
   })
 
+  it('keeps an attached returning camera while Firefox settles its direction', () => {
+    const stale = track('old-firefox-camera', 'video')
+    const restarted = track('restarted-firefox-camera', 'video')
+    const screen = track('active-screen', 'video')
+    const receivers: ReceiverFacts[] = [
+      { track: stale, direction: 'inactive', progressing: true },
+      { track: restarted, direction: null },
+    ]
+    const camera = bindRoles({
+      kind: 'video',
+      adverts: [advert('camera', 'sender-camera')],
+      bound: new Map([['camera', restarted]]),
+      receivers,
+    })
+    expect([...camera.entries()]).toEqual([['camera', restarted]])
+
+    const withShare = bindRoles({
+      kind: 'video',
+      adverts: [advert('camera', 'sender-camera'), advert('screen', 'active-screen')],
+      bound: new Map([['camera', restarted], ['screen', screen]]),
+      receivers: [...receivers, receiving(screen, true)],
+    })
+    expect(withShare.get('camera')).toBe(restarted)
+    expect(withShare.get('screen')).toBe(screen)
+    expect([...withShare.values()]).not.toContain(stale)
+  })
+
   it('admits one whose packets are arriving only when nothing of its kind is receiving', () => {
     const lying = track('lying', 'audio')
     const alone = bindRoles({
@@ -295,6 +322,22 @@ describe('bindRoles', () => {
       prefer: arriving,
     })
     expect([...binding.values()].filter(t => t === arriving)).toHaveLength(1)
+  })
+
+  it('replaces a stopped camera as soon as the new receiver fires track', () => {
+    const stopped = track('previous-browser-id', 'video')
+    const resumed = track('resumed-browser-id', 'video')
+    const binding = bindRoles({
+      kind: 'video',
+      adverts: [advert('camera', 'sender-camera-id')],
+      receivers: [
+        { track: stopped, direction: 'inactive', progressing: true },
+        { track: resumed, direction: null },
+      ],
+      bound: new Map([['camera', stopped]]),
+      prefer: resumed,
+    })
+    expect([...binding]).toEqual([['camera', resumed]])
   })
 
   it('takes at most one advert per role, so a duplicate cannot open a second slot', () => {

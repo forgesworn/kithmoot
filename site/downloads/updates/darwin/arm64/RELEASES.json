@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.221",
+  "currentRelease": "0.1.238",
   "releases": [
     {
-      "version": "0.1.221",
+      "version": "0.1.238",
       "updateTo": {
-        "version": "0.1.221",
-        "name": "0.1.221",
-        "pub_date": "2026-12-07T00:34:41Z",
-        "notes": "An incoming message no longer interrupts Retry or Retry sync on an unchanged message in People.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.221/KithMoot-0.1.221-mac-arm64.zip",
-        "sha256": "5f5a78fca50d4c661be837e686e0ea1f1f221ca7c36fb698e78636a1b9b26881",
-        "size": 200544261
+        "version": "0.1.238",
+        "name": "0.1.238",
+        "pub_date": "2026-12-08T20:29:16Z",
+        "notes": "Drop a chat on a group header to move it, even when the group is collapsed. Drop one chat on another to name a new group for both. Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
+        "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239",
+        "size": 200554791
       }
     }
   ]

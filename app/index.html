@@ -57,6 +57,7 @@
       <nav id="rooms" aria-label="Chats" hidden>
         <div class="listHead">
           <h2 id="roomsHeading">Chats</h2>
+          <button id="chatGroupsButton" class="barBtn" type="button" aria-haspopup="dialog" aria-label="Manage chat groups" data-tip="Manage chat groups" hidden><svg class="i" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg></button>
           <button id="newMenuButton" class="barBtn" type="button" aria-label="New chat or room" data-tip="New chat or room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-compose"/></svg></button>
           <div id="newMenu" aria-label="New chat or room">
             <button id="newMenuRoom" type="button" role="menuitem" tabindex="-1"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>New room</span></button>
@@ -540,7 +541,15 @@
             <button id="callDockLeave" type="button" class="danger" aria-label="Leave call">Leave</button>
           </span>
         </div>
-        <div id="callAudioActivity" data-audio-activity hidden></div>
+        <div id="callAudio" hidden>
+          <div id="callAudioActivity" data-audio-activity hidden></div>
+          <div id="callAudioControls">
+            <button id="callAudioGallery" type="button" class="quiet" aria-expanded="false" aria-controls="whoIsHere" hidden>Show gallery</button>
+            <button id="openCallStudio" type="button" class="quiet" aria-label="Room mixer" aria-haspopup="dialog" aria-controls="callStudio" hidden>Mixer</button>
+            <button id="openCallModeration" type="button" class="quiet" aria-haspopup="dialog" aria-controls="meetingPanel" hidden>Moderation<span id="callRaisedHands" hidden></span></button>
+            <button id="callRaiseHand" type="button" class="quiet" aria-pressed="false" hidden>Raise your hand</button>
+          </div>
+        </div>
         <div id="callStage">
         <!-- Nobody is on a call, so the call area is one line: what the room
              is doing, and the way to start. Shown only by the installed
@@ -670,7 +679,6 @@
                  them. -->
             <div id="shareExtras" class="toggles shareExtras" hidden></div>
             <section id="callConnections"><div id="callConnectionsContent"></div></section>
-            <button id="openCallStudio" type="button" hidden>Room mixer</button>
             <button id="openMicrophoneSettings" type="button" hidden>My microphone</button>
             <button id="resumeCallMedia" type="button">Resume call media</button>
             <button id="toggleFloatingMarks" class="toggle" data-on="false" aria-pressed="false" hidden>Show drawings in a floating window</button>
@@ -692,6 +700,7 @@
               </p>
               <div class="hostRow">
                 <button id="meetingModeToggle" type="button" aria-pressed="false">Start meeting mode</button>
+                <button id="meetingAudioToggle" type="button" hidden>Start live audio</button>
               </div>
               <div id="meetingPeople"></div>
             </details>
@@ -921,7 +930,7 @@
         <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
         <p class="callChatShareStatus callShareStatus" data-call-share-remote role="status" hidden></p>
         <div id="chatAudioActivity" data-audio-activity hidden></div>
-        <nav id="conversationNav" class="conversationNav" aria-label="Room conversations"></nav>
+        <nav id="conversationNav" class="conversationNav" aria-label="Room conversations" hidden></nav>
         <div id="workAttention" class="workAttention" hidden>
           <span id="workAttentionText"></span>
           <button id="reviewWork" type="button">Review decisions</button>
@@ -1439,6 +1448,7 @@
         <p id="newRoomYourNameError" class="formError" hidden>Type the name people here will see.</p>
       </div>
       <label class="checkboxRow"><input id="roomAsk" type="checkbox" /> <span>Ask me before anyone joins</span></label>
+      <label class="checkboxRow"><input id="roomLiveAudio" type="checkbox" /> <span>Start as a live audio room</span></label>
       <label id="roomOnNodeRow" class="checkboxRow" hidden><input id="roomOnNode" type="checkbox" aria-describedby="roomOnNodeHint" /> <span>Host on my node</span></label>
       <p id="roomOnNodeHint" class="note" hidden>People always ask to join. Calls use your node, files are off, and the room self-destructs when closed.</p>
       <p id="roomAskHint" class="note" hidden>You let each person in yourself, so someone has to be in the room when they arrive.</p>
@@ -1618,6 +1628,34 @@
       </form>
     </dialog>
 
+    <dialog id="chatGroupsDialog" class="actionDialog chatGroupsDialog" aria-labelledby="chatGroupsTitle">
+      <h2 id="chatGroupsTitle">Chat groups</h2>
+      <p id="chatGroupsSync" class="note" role="status"></p>
+      <p id="chatGroupPair" class="note" hidden></p>
+      <ul id="chatGroupsEntries" class="chatGroupsEntries"></ul>
+      <form id="chatGroupForm">
+        <label for="chatGroupName">Group name</label>
+        <input id="chatGroupName" autocomplete="off" maxlength="120" required />
+        <fieldset id="chatGroupAppearance" hidden>
+          <legend>Header appearance</legend>
+          <div class="chatGroupSwatches">
+            <label for="chatGroupBackground">Background <input id="chatGroupBackground" type="color" value="#263247" /></label>
+            <label for="chatGroupText">Text <input id="chatGroupText" type="color" value="#ffffff" /></label>
+            <button id="chatGroupDefault" type="button" class="quiet">Use theme colours</button>
+          </div>
+          <label for="chatGroupImage">Header image</label>
+          <input id="chatGroupImage" type="file" accept="image/*" />
+          <button id="chatGroupClearImage" type="button" class="quiet" hidden>Remove image</button>
+          <div id="chatGroupPreview" class="chatGroupBar"></div>
+        </fieldset>
+        <p id="chatGroupError" class="note" role="alert" hidden></p>
+        <div class="actionDialogButtons">
+          <button id="chatGroupCancel" type="button" class="quiet" hidden>Cancel edit</button>
+          <button id="chatGroupsDone" type="button">Done</button>
+          <button id="chatGroupSave" type="submit" class="primary">Add group</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="projectEditor" aria-labelledby="projectEditorTitle">
       <form id="projectForm">
         <div class="sheetBar">

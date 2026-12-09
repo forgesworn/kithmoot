@@ -126,7 +126,7 @@ html[data-call-board] #workspaceContent > #callSurface > #callStage > #callBay {
    and while there are pictures their speaking rings say who is talking, so
    the audio chips give their row to the board. A voice call keeps them. */
 html[data-call-board] #workspaceContent > #callSurface #callView { display: none !important; }
-html[data-call-board][data-call-pane="live"] #workspaceContent > #callSurface > #callAudioActivity { display: none; }
+html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]) #callAudioActivity { display: none; }
 
 .microphoneSettings { width: min(28rem, calc(100vw - 2rem)); }
 .microphoneSettings h2, .studioHeader h2 { margin: 0; font-size: var(--fs-4); }

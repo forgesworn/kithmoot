@@ -3,6 +3,75 @@ import { collectAppDiagnostics } from './app-diagnostics.js'
 import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN } from './browser.js'
 import { nativeMicrophoneBrowser } from './native-microphone.js'
 
+test('quiet microphone input moves the live trace without labelling it as speech', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  await context.addInitScript(SYNTHETIC_MIC)
+  try {
+    const page = await context.newPage()
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    const ownMeter = page.locator('#callAudioActivity [data-audio-signal="mic"]')
+    const state = ownMeter.locator('.audioSignalState')
+    const trace = ownMeter.locator('.audioEnvelope')
+    const setInput = (amplitude: number) => page.evaluate(value => {
+      const { gain } = (window as unknown as { __syntheticMic: { gain: GainNode } }).__syntheticMic
+      gain.gain.value = value
+    }, amplitude)
+
+    await expect(state).toHaveText('Speaking')
+    await setInput(0.01)
+    await expect(state).toHaveText('Quiet', { timeout: 5000 })
+    await expect(ownMeter).not.toHaveAttribute('data-speaking')
+    await expect.poll(() => trace.evaluate(path =>
+      [...(path.getAttribute('d') ?? '').matchAll(/[ML][\d.]+,([\d.]+)/g)].some(point => Number(point[1]) !== 12),
+    )).toBe(true)
+    await setInput(0.3)
+    await expect(state).toHaveText('Speaking')
+
+    await page.locator('#toggleMic').click()
+    await expect(state).toHaveText('Muted')
+    await expect(trace).toHaveAttribute('d', 'M0 12H128')
+  } finally { await context.close() }
+})
+
+test('the noise gate meters local input while the call microphone is off or muted', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  await context.addInitScript(SYNTHETIC_MIC)
+  try {
+    const page = await context.newPage()
+    const url = await createRoom(page, baseURL!)
+    await open(page, url, 'Ada')
+    await join(page)
+    await openCall(page)
+    const mic = page.locator('#toggleMic')
+    const settings = page.locator('#callAudioActivity').getByRole('button', { name: 'Microphone settings for this call' })
+    const dialog = page.getByRole('dialog', { name: 'My microphone' })
+    const inputValue = dialog.locator('#micGateInputValue')
+    const capturedTrack = () => page.evaluate(() => {
+      const input = (window as unknown as { __syntheticMic?: { stream: MediaStream } }).__syntheticMic
+      return input?.stream.getAudioTracks()[0]?.readyState
+    })
+
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    await settings.click()
+    expect(await capturedTrack()).toBeUndefined()
+    await dialog.getByRole('button', { name: 'Test microphone' }).click({ timeout: 5000 })
+    await expect(inputValue).toHaveText(/^-\d+ dBFS$/)
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(capturedTrack).toBe('ended')
+
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'true')
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    await settings.click()
+    await expect(inputValue).toHaveText(/^-\d+ dBFS$/)
+    await expect(dialog.getByRole('button', { name: 'Record a soundcheck' })).toBeDisabled()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+  } finally { await context.close() }
+})
+
 test('measured audio stays visible without cameras, with playback muted and with reduced motion', async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000)
   const a = await newDeviceContext(browser, baseURL!)
@@ -129,6 +198,43 @@ test('five callers keep independent microphone traces as speakers change and lea
     throw error
   } finally {
     await fixture.close()
+  }
+})
+
+test('the call tile keeps keyboard focus and restores it after microphone settings close', async ({ browser, baseURL }) => {
+  const adaDevice = await newDeviceContext(browser, baseURL!)
+  const bobDevice = await newDeviceContext(browser, baseURL!)
+  await adaDevice.addInitScript(SYNTHETIC_MIC)
+  await bobDevice.addInitScript(SYNTHETIC_MIC)
+  try {
+    const ada = await adaDevice.newPage()
+    const bob = await bobDevice.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+
+    const bobTile = ada.locator('#room .participant[data-name="Bob"]')
+    const bobMuteBadge = bobTile.getByTitle('This person has muted their own microphone')
+    const microphoneSettings = ada.getByRole('button', { name: 'My microphone settings', exact: true })
+    const microphoneDialog = ada.getByRole('dialog', { name: 'My microphone', exact: true })
+    const bobMicrophone = bob.locator('#toggleMic')
+    await expect(bobTile).toBeVisible()
+    await microphoneSettings.focus()
+    await expect(microphoneSettings).toBeFocused()
+    await bobMicrophone.evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobMuteBadge).toHaveCount(1)
+    await expect(microphoneSettings).toBeFocused()
+    await ada.keyboard.press('Enter')
+    await expect(microphoneDialog).toBeVisible()
+
+    // The dialog's return target must also survive a roster update while it is open.
+    await bobMicrophone.evaluate((el: HTMLButtonElement) => el.click())
+    await expect(bobMuteBadge).toHaveCount(0)
+    await ada.keyboard.press('Escape')
+    await expect(microphoneDialog).toBeHidden()
+    await expect(microphoneSettings).toBeFocused()
+  } finally {
+    await Promise.all([adaDevice.close(), bobDevice.close()])
   }
 })
 

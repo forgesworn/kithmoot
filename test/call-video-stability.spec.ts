@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { createRoom, inbound, joinWithMedia, newDeviceContext } from './browser.js'
+import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
 
@@ -35,6 +35,33 @@ test('an undecoded receiver does not halve an existing camera', async ({ browser
     })
     await expect.poll(cameraFraction).toBeCloseTo(0.5, 1)
   } finally { await context.close() }
+})
+
+test('a remote camera becomes visible when its first frame is ready', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  await b.addInitScript(() => {
+    const browserWindow: Window = window
+    const schedule = browserWindow.setInterval.bind(browserWindow)
+    browserWindow.setInterval = (handler, delay, ...args) => {
+      // Hold the periodic tile check so only the browser's media events can
+      // reveal this picture. Leave other timers and real decoding running.
+      if (delay === 1_000 && typeof handler === 'function' && handler.toString().includes('tile-orphaned')) {
+        document.documentElement.dataset.videoWatchdogHeld = 'true'
+        return schedule(() => {}, delay)
+      }
+      return schedule(handler, delay, ...args)
+    }
+  })
+  try {
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+    await expect(bob.locator('html')).toHaveAttribute('data-video-watchdog-held', 'true')
+    const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
+    await expect.poll(() => camera.evaluate(el => (el as HTMLVideoElement).videoWidth)).toBeGreaterThan(0)
+    await expect(camera).not.toHaveClass(/\bawaitingFrame\b/, { timeout: 2_000 })
+  } finally { await a.close(); await b.close() }
 })
 
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
@@ -166,22 +193,49 @@ test('decoder recovery keeps the last picture on screen until a replacement has 
   } finally { await a.close(); await b.close() }
 })
 
-test('call connection details identify each person and observed direct media without interrupting playback', async ({ browser, baseURL }, testInfo) => {
+test('call connection details distinguish a joined caller waiting for media from live playback', async ({ browser, baseURL }, testInfo) => {
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
   try {
+    await a.addInitScript(SYNTHETIC_MIC)
+    for (const context of [a, b]) {
+      await context.addInitScript(() => {
+        const allowOffer = new Promise<void>(resolve => {
+          window.addEventListener('test-allow-call-offer', () => resolve(), { once: true })
+        })
+        const createOffer = RTCPeerConnection.prototype.createOffer
+        RTCPeerConnection.prototype.createOffer = async function (this: RTCPeerConnection, ...args: unknown[]) {
+          await allowOffer
+          return Reflect.apply(createOffer, this, args)
+        }
+      })
+    }
     const ada = await a.newPage(), bob = await b.newPage()
     const url = await createRoom(ada, baseURL!)
-    await joinWithMedia(ada, url, 'Ada')
-    await joinWithMedia(bob, url, 'Bob')
-    await expect.poll(() => bob.evaluate(inbound).then(stats => stats.framesDecoded)).toBeGreaterThan(10)
-    const before = await bob.evaluate(inbound).then(stats => stats.framesDecoded)
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await turnOnMicrophone(ada)
+    await expect(bob.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await bob.locator('#callExtras').click()
     await bob.getByRole('menuitem', { name: 'Connection details…' }).click()
     const panel = bob.getByRole('dialog', { name: 'Connection details' })
     await expect(panel).toBeVisible()
     await expect(panel).toContainText('Ada')
+    await expect(panel).toContainText('Waiting for media connection')
+    await expect(panel).toContainText('No received audio measured')
+    await expect(panel).toContainText('Playback feeds · None')
+
+    await Promise.all([ada, bob].map(page => page.evaluate(() => window.dispatchEvent(new Event('test-allow-call-offer')))))
     await expect(panel).toContainText('Direct to the other device')
+    await expect(panel).toContainText('Received audio · 1 stream ·')
+    await expect(panel).toContainText('Playback feeds · Microphone')
+    await expect(panel).toContainText('No inbound video measurements')
+    await ada.locator('#toggleCamera').click()
+    await expect(ada.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
     await expect(panel).toContainText('frames decoded')
+    const before = await bob.evaluate(inbound).then(stats => stats.framesDecoded)
     await expect.poll(() => bob.evaluate(inbound).then(stats => stats.framesDecoded)).toBeGreaterThan(before + 20)
     for (const width of [1440, 768, 390, 320]) {
       await bob.setViewportSize({ width, height: 850 })

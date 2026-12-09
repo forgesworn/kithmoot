@@ -66,7 +66,7 @@ export const SYNTHETIC_MIC = () => {
     osc.start()
     const stream = dest.stream
     if (constraints.video) for (const t of (await native({ video: constraints.video })).getVideoTracks()) stream.addTrack(t)
-    ;(window as unknown as { __syntheticMic: unknown }).__syntheticMic = { ctx, osc }
+    ;(window as unknown as { __syntheticMic: unknown }).__syntheticMic = { ctx, osc, gain, stream }
     return stream
   }
 }
@@ -660,10 +660,11 @@ export async function leaveToChats(page: Page): Promise<void> {
  * who has a real choice to make at the door (an account to reconnect, an
  * extension to use) sees the door instead; such specs handle it themselves.
  */
-export async function startRoom(page: Page, { name = 'Ada', roomName, ask = false }: { name?: string; roomName?: string; ask?: boolean } = {}): Promise<void> {
+export async function startRoom(page: Page, { name = 'Ada', roomName, ask = false, liveAudio = false }: { name?: string; roomName?: string; ask?: boolean; liveAudio?: boolean } = {}): Promise<void> {
   await openNewRoomForm(page)
   if (roomName !== undefined) await page.locator('#roomName').fill(roomName)
   if (ask) await page.locator('#roomAsk').check()
+  if (liveAudio) await page.getByLabel('Start as a live audio room').check()
   await nameCreator(page, name)
   await page.locator('#create').click()
   await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
@@ -740,18 +741,24 @@ export async function openCall(page: Page): Promise<void> {
   await expect(page.locator('#deviceControls')).toBeVisible()
 }
 
+/** Confirm the microphone is on after opening the call's controls. */
+export async function turnOnMicrophone(page: Page): Promise<void> {
+  // Default devices open the microphone asynchronously as the call starts.
+  // Wait for that path: a second click would mute an already-open mic or
+  // race capture startup. Suites which saved mic-on-join off enable it here.
+  const microphone = page.locator('#toggleMic')
+  const automaticMic = await page.evaluate(() => localStorage.getItem('kithmoot.call.micOnJoin') !== 'off')
+  if (!automaticMic && await microphone.getAttribute('data-on') !== 'true') await microphone.click()
+  await expect(microphone).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+}
+
 /** Camera and microphone on, from inside the room. The controls arrive with
  *  the room, so this is only ever called after joining. */
 export async function turnOnMedia(page: Page): Promise<void> {
   await openCall(page)
   if (await page.locator('#toggleCamera').getAttribute('data-on') !== 'true') await page.locator('#toggleCamera').click()
-  // Default devices open the microphone asynchronously as the call starts.
-  // Wait for that path: a second click would mute an already-open mic or
-  // race capture startup. Suites which saved mic-on-join off enable it here.
-  const automaticMic = await page.evaluate(() => localStorage.getItem('kithmoot.call.micOnJoin') !== 'off')
-  if (!automaticMic && await page.locator('#toggleMic').getAttribute('data-on') !== 'true') await page.locator('#toggleMic').click()
   await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
-  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+  await turnOnMicrophone(page)
 }
 
 /**

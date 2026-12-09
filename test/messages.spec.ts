@@ -101,6 +101,52 @@ test('replies sit in time order with a quote, edits show the latest, retractions
   }
 })
 
+test('a late agent roster keeps the message action under the pointer on a narrow screen', async ({ browser, baseURL }) => {
+  const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
+  await context.routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+  await device(context)
+  const link = encodeRoomLink(baseURL!, { secret: generateRoomSecret(), name: 'Workshop', relays: [relay.href], iceUrls: [] })
+  const rowan = await RoomAgent.join({ link, relays: [TEST_RELAY_WS], name: 'Rowan', agent: false })
+  let reviewer: RoomAgent | undefined
+  try {
+    const page = await context.newPage()
+    // Hold the room in the initial roster replay window. The agent presence
+    // just reveals the tabs, without the separate arrival announcement.
+    await page.clock.setFixedTime(new Date())
+    await page.goto(link)
+    await page.locator('#displayName').fill('Ada')
+    await page.locator('#join').click()
+    await rowan.chat.send('Keep this message in reach')
+    const more = page.locator('#chatLog .msg').filter({ hasText: 'Keep this message in reach' }).locator('.messageMore')
+    const nav = page.getByRole('navigation', { name: 'Room conversations' })
+    const viewport = page.locator('#chatViewport')
+    const navRow = page.locator('#conversationNav')
+    expect(await navRow.boundingBox()).toBeNull()
+    await more.hover()
+    const bounds = (await more.boundingBox())!
+    const chatBounds = (await viewport.boundingBox())!
+    await page.mouse.down()
+    try {
+      reviewer = await RoomAgent.join({ link, relays: [TEST_RELAY_WS], name: 'Reviewer' })
+      await expect(page.locator('#roomWho')).toContainText('1 agent')
+      await expect(page.locator('#presenceNotice')).toBeHidden()
+      expect(await navRow.boundingBox()).toBeNull()
+      const moved = (await more.boundingBox())!
+      expect(Math.abs(moved.y - bounds.y)).toBeLessThan(1)
+    } finally { await page.mouse.up() }
+    await expect(nav.getByRole('button', { name: 'Agents', exact: true })).toBeVisible()
+    expect((await viewport.boundingBox())!.height).toBeLessThan(chatBounds.height)
+    const reply = page.getByRole('dialog', { name: 'Message actions' }).getByRole('button', { name: 'Reply to Rowan' })
+    await reply.click()
+    await expect(page.locator('#composerContext')).toContainText('Replying to Rowan')
+  } finally {
+    await reviewer?.leave()
+    await rowan.leave()
+    await context.close()
+  }
+})
+
 test('Up in an empty composer edits your latest message, and only from a clean composer', async ({ browser, baseURL }) => {
   const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 800 } })

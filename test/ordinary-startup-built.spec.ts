@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { openRoomCreationPage } from './room-creation-startup.js'
 let server: Server, origin = ''
 const output = resolve('app/dist')
 test.beforeAll(async () => {
@@ -43,6 +44,27 @@ test('actual Vite app opens an empty profile behind both lifetime leases', async
   for (const lock of locks) expect(await available(probe, lock)).toBe(false)
   await page.close()
   for (const lock of locks) await expect.poll(() => available(probe, lock)).toBe(true)
+})
+
+test('room creation waits for protected startup while an image is still loading', async ({ page }) => {
+  test.setTimeout(15_000)
+  let releaseImage!: () => void
+  const imageHeld = new Promise<void>(resolve => { releaseImage = resolve })
+  await page.route(origin + '/j/held-startup-image.png', async route => {
+    await imageHeld
+    await route.abort()
+  })
+  await page.route(origin + '/j/', async route => {
+    const response = await route.fetch()
+    const html = (await response.text()).replace('</body>', '<img src="held-startup-image.png" alt=""></body>')
+    await route.fulfill({ response, body: html })
+  })
+  try {
+    const imageRequested = page.waitForRequest(origin + '/j/held-startup-image.png')
+    await Promise.all([imageRequested, openRoomCreationPage(page, origin + '/j/')])
+    await expect(page.locator('html')).toHaveAttribute('data-ordinary-startup', 'ready')
+    expect(await page.evaluate(() => document.readyState)).toBe('interactive')
+  } finally { releaseImage() }
 })
 
 test('actual built protected profile imports no SDK, legacy storage or provider', async ({ page, context }) => {

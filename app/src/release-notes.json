@@ -1,9 +1,11 @@
 {
-  "id": "2026-12-07-people-message-retry",
-  "date": "7 December 2026",
-  "title": "Retry People messages during inbox updates",
+  "id": "2026-12-08-chat-group-drag",
+  "date": "8 December 2026",
+  "title": "Drag chats into groups",
   "changes": [
-    "An incoming message no longer interrupts Retry or Retry sync on an unchanged message in People."
+    "Drop a chat on a group header to move it, even when the group is collapsed.",
+    "Drop one chat on another to name a new group for both.",
+    "Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top."
   ],
-  "desktopVersion": "0.1.221"
+  "desktopVersion": "0.1.238"
 }

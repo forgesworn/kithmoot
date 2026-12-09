@@ -1,9 +1,12 @@
+import type { Page } from '@playwright/test'
+
 /** Browser-side collection. Never export candidate addresses or room identity. */
-export async function performanceSample() {
+export async function performanceSample(includeDiagnosticDetails: boolean) {
   const peers = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
   const connections = await Promise.all(peers.map(async (pc, connection) => {
     const streams: Record<string, unknown>[] = []
     const paths: Record<string, unknown>[] = []
+    const audioSources = new Map<string, { energy: number | null; duration: number | null }>()
     let error: string | null = null
     try {
       const report = await pc.getStats()
@@ -16,12 +19,16 @@ export async function performanceSample() {
       report.forEach(row => {
         if (row.type === 'inbound-rtp' || row.type === 'outbound-rtp') {
           const stream: Record<string, unknown> = { series: `${connection}:${row.type}:${row.id}`, direction: row.type, kind: row.kind }
+          if (includeDiagnosticDetails && row.mid !== undefined) stream.mid = row.mid
           for (const key of ['bytesReceived', 'bytesSent', 'packetsReceived', 'packetsSent', 'packetsLost', 'framesDecoded', 'framesEncoded', 'framesPerSecond', 'frameWidth', 'frameHeight', 'jitter', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalAudioEnergy', 'totalSamplesDuration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason']) {
             if (typeof row[key] === 'number' || typeof row[key] === 'string') stream[key] = row[key]
           }
           const codec = byId.get(row.codecId)
           if (codec?.mimeType) stream.codec = codec.mimeType
           streams.push(stream)
+        }
+        if (includeDiagnosticDetails && row.type === 'media-source' && row.kind === 'audio' && row.trackIdentifier) {
+          audioSources.set(row.trackIdentifier, { energy: row.totalAudioEnergy ?? null, duration: row.totalSamplesDuration ?? null })
         }
         if (row.type === 'candidate-pair' && selected.has(row.id)) {
           const local = byId.get(row.localCandidateId)
@@ -30,7 +37,24 @@ export async function performanceSample() {
         }
       })
     } catch { error = 'getStats failed' }
-    return { connection, state: pc.connectionState, streams, paths, error }
+    const diagnostic = includeDiagnosticDetails ? {
+      // Match the per-connection SDP session numbers in the test runner.
+      // They are only used in memory and never written into a receipt.
+      localSession: /^o=\S+ (\S+)/m.exec(pc.localDescription?.sdp ?? '')?.[1],
+      remoteSession: /^o=\S+ (\S+)/m.exec(pc.remoteDescription?.sdp ?? '')?.[1],
+      iceState: pc.iceConnectionState,
+      iceGathering: pc.iceGatheringState,
+      signalling: pc.signalingState,
+      receiving: pc.getTransceivers().map(({ mid, currentDirection, receiver: { track } }) => ({
+        mid, direction: currentDirection, kind: track.kind, state: track.readyState, muted: track.muted,
+      })),
+      audioSenders: pc.getTransceivers().flatMap(({ mid, currentDirection, sender: { track } }) =>
+        track?.kind === 'audio' ? [{
+          mid, direction: currentDirection, state: track.readyState, enabled: track.enabled, muted: track.muted,
+          source: audioSources.get(track.id) ?? null,
+        }] : []),
+    } : undefined
+    return { connection, state: pc.connectionState, streams, paths, error, diagnostic }
   }))
   const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('#room video, .shareViewer video')).map((video, index) => {
     const frames = video.getVideoPlaybackQuality?.()
@@ -42,4 +66,39 @@ export async function performanceSample() {
   return { atMs: performance.now(), visibility: document.visibilityState, connections, videos,
     chatMutations: chatMutations ? { ...chatMutations } : { records: 0, added: 0, removed: 0 },
     chatRenderPlans: chatRenderPlans ? { append: chatRenderPlans.append, full: chatRenderPlans.full, reasons: { ...chatRenderPlans.reasons } } : null }
+}
+
+/** One bounded read across the active clients, keeping only anonymous device numbers and media stats. */
+export async function mediaFailureSnapshot(pages: readonly Page[]) {
+  const snapshots = await Promise.all(pages.map(async (page) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        page.evaluate(performanceSample, true).catch(() => null),
+        new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 5_000) }),
+      ])
+    } finally {
+      clearTimeout(timeout)
+    }
+  }))
+
+  const deviceBySession = new Map<string, number | null>()
+  snapshots.forEach((snapshot, index) => {
+    const device = index + 1
+    for (const connection of snapshot?.connections ?? []) {
+      const session = connection.diagnostic?.localSession
+      if (!session) continue
+      const previous = deviceBySession.get(session)
+      deviceBySession.set(session, previous === undefined || previous === device ? device : null)
+    }
+  })
+
+  return snapshots.map((snapshot, index) => ({
+    device: index + 1,
+    atMs: snapshot?.atMs ?? null,
+    connections: snapshot?.connections.map(({ diagnostic, ...connection }) => {
+      const { localSession: _local, remoteSession, ...states } = diagnostic ?? {}
+      return { ...connection, ...states, peer: remoteSession ? deviceBySession.get(remoteSession) ?? null : null }
+    }) ?? null,
+  }))
 }

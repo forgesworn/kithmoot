@@ -63,6 +63,55 @@ test('a delayed camera-off answer leaves the replacement camera offer pending', 
     pendingUnchanged: true, finalState: 'stable', replacementDirection: 'sendonly' })
 })
 
+test('a retried answer recovers the gathered ICE candidates when the first answer and trickle were lost', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const Peer = (window as unknown as { TestPeer: typeof import('../src/peer.js').Peer }).TestPeer
+    type Signal = import('../src/signal.js').SignalBody
+    type Connection = import('../src/peer.js').RTCPeerConnectionLike
+    const offererPc = new RTCPeerConnection(), answererPc = new RTCPeerConnection()
+    const offered: Signal[] = [], answered: Signal[] = []
+    const options = { onTrack: () => {}, candidateGatherMs: 0, offerRetry: { intervalMs: 30_000, wedgeMs: 60_000 } }
+    const offerer = new Peer({ ...options, factory: () => offererPc as unknown as Connection,
+      localDevice: '11'.repeat(32), remoteDevice: '22'.repeat(32), onSignal: body => offered.push(body) })
+    const answerer = new Peer({ ...options, factory: () => answererPc as unknown as Connection,
+      localDevice: '22'.repeat(32), remoteDevice: '11'.repeat(32), onSignal: body => answered.push(body) })
+    const audio = new AudioContext()
+    const mic = audio.createMediaStreamDestination().stream.getAudioTracks()[0]!
+    const waitFor = async (ready: () => boolean, description: string) => {
+      const deadline = Date.now() + 8_000
+      while (!ready()) {
+        if (Date.now() >= deadline) throw new Error(description)
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+    }
+    const answers = () => answered.filter(signal => signal.type === 'answer')
+    const hasCandidate = (signal: Signal) => /^a=candidate:/m.test(signal.sdp ?? '')
+    try {
+      await offerer.start([mic])
+      await waitFor(() => offered.some(signal => signal.type === 'offer'), 'The offerer did not send an offer')
+      const offer = offered.find(signal => signal.type === 'offer')!
+      await answerer.handleSignal(offer)
+      await waitFor(() => answererPc.iceGatheringState === 'complete', 'The answerer did not finish gathering')
+      const first = answers()[0]!
+      const lostTrickle = answered.some(signal => signal.type === 'ice')
+      // Drop the first answer and every candidate message from the answerer.
+      // Exercise both ways the answer can be resent before letting one through.
+      answerer.retransmitNow()
+      await waitFor(() => answers().length === 2, 'The answerer did not retry a rejected publish')
+      await answerer.handleSignal(offer)
+      const [, publishRetry, offerRetry] = answers()
+      await offerer.handleSignal(offerRetry!)
+      return { firstHadIce: hasCandidate(first), lostTrickle,
+        retriesCarryIce: hasCandidate(publishRetry!) && hasCandidate(offerRetry!),
+        sameOffer: offerRetry?.re === offer.seq && publishRetry?.re === offer.seq,
+        appliedWithIce: offererPc.signalingState === 'stable' && /^a=candidate:/m.test(offererPc.remoteDescription?.sdp ?? '') }
+    } finally {
+      offerer.close(); answerer.close(); mic.stop(); await audio.close()
+    }
+  })
+  expect(result).toEqual({ firstHadIce: false, lostTrickle: true, retriesCarryIce: true, sameOffer: true, appliedWithIce: true })
+})
+
 test('a screen from a conflicting first offer is still negotiated when the browser gives no new event', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const Peer = (window as unknown as { TestPeer: typeof import('../src/peer.js').Peer }).TestPeer

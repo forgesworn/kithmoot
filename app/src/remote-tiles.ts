@@ -154,18 +154,23 @@ export function bindRoles({ kind, adverts, receivers, bound, prefer }: BindInput
    */
   const receiving: TrackLike[] = []
   const arrivingOnly: TrackLike[] = []
+  // The track event confirms reception before currentDirection catches up.
+  // Count it here so a stopped receiver cannot take the camera slot and
+  // push the returning camera into the screen-share slot.
+  if (prefer && kindOf(prefer.kind) === kind && prefer.readyState !== 'ended') receiving.push(prefer)
   for (const facts of receivers) {
     if (kindOf(facts.track.kind) !== kind) continue
     if (facts.track === prefer) continue
     if (facts.track.readyState === 'ended') continue
-    if (isReceiving(facts.direction)) receiving.push(facts.track)
+    // Firefox can deliver ontrack and bind the new camera before it sets
+    // currentDirection. Keep that binding during a recovery pass in this
+    // window, or the old muted receiver can take the tile back.
+    const attachedBeforeDirection = kind === 'video' && facts.direction === null
+      && roles.some(role => bound?.get(role) === facts.track)
+    if (isReceiving(facts.direction) || attachedBeforeDirection) receiving.push(facts.track)
     else if (facts.progressing === true) arrivingOnly.push(facts.track)
   }
   const eligible = receiving.length > 0 ? receiving : arrivingOnly
-  // `ontrack` is proof in itself: the browser has just handed this track
-  // over, so it is receiving whatever a transceiver the app cannot find yet
-  // would have said.
-  if (prefer && kindOf(prefer.kind) === kind) eligible.unshift(prefer)
 
   const progressing = new Set<TrackLike>()
   for (const facts of receivers) if (facts.progressing) progressing.add(facts.track)
