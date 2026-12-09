@@ -134,6 +134,25 @@ describe('layoutCall', () => {
     }
   })
 
+  test('a two-person stage leaves room for a readable self-view with both sidebars open', () => {
+    const input = {
+      width: 540, height: 608, view: 'gallery' as const, people: ['me', 'phone'],
+      self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 16 / 9]]),
+    }
+    for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const out = layoutCall({ ...input, selfCorner })
+      const phone = out.people.get('phone')!, self = out.people.get('me')!
+      expect(self.width).toBeGreaterThanOrEqual(210)
+      expect(phone.height).toBeGreaterThanOrEqual(500)
+      expect(phone.width / phone.height).toBeCloseTo(9 / 16, 2)
+      expect(Math.abs(self.height - self.width * 9 / 16)).toBeLessThanOrEqual(0.5)
+      const [left, right] = selfCorner.endsWith('left') ? [self, phone] : [phone, self]
+      expect(right.x - left.x - left.width).toBe(TILE_GAP)
+      expect(left.x).toBeGreaterThanOrEqual(TILE_GAP)
+      expect(right.x + right.width).toBeLessThanOrEqual(input.width - TILE_GAP)
+    }
+  })
+
   test('an upright camera and large self-view use the stage together when each can fit', () => {
     const input = {
       width: 710, height: 655, view: 'gallery' as const, people: ['me', 'phone'],

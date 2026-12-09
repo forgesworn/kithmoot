@@ -366,7 +366,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     // a letterbox would waste, so the stage takes the room's own shape up
     // to that, and down to an upright phone's - see `SOLO_MIN_ASPECT`.
     const roomAspect = area.height > 0 ? area.width / area.height : TILE_ASPECT
-    const main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
+    let main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
     const selfAspect = input.cameraAspects?.get(input.self!)
     const aspect = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 ? selfAspect : TILE_ASPECT
     // Keep the self-view readable when it fits. Above the width floor it
@@ -386,9 +386,18 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const otherAspect = input.cameraAspects?.get(other)
     let preview: Rect
     if (otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
-      // Centre the two pictures together, using space beside the full-height
-      // portrait to give the self-view more room without covering the caller.
-      const width = pairedWidth
+      // Give the self-view more room when the caller can keep at least 85%
+      // of its height. Both feeds keep their shape and sit side by side.
+      const readableWidth = Math.floor(Math.min(224, area.width * 0.42, pairedHeight * aspect))
+      let width = pairedWidth
+      if (readableWidth > width) {
+        const fitted = fitRect({ ...area, width: area.width - gap - readableWidth }, otherAspect)
+        const previewHeight = Math.round(readableWidth / aspect)
+        if (fitted.height >= main.height * 0.85 && previewHeight <= fitted.height - margin * 2) {
+          main = fitted
+          width = readableWidth
+        }
+      }
       const pairWidth = main.width + gap + width
       const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
       const onLeft = corner.endsWith('left')
