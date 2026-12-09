@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.239",
+  "currentRelease": "0.1.241",
   "releases": [
     {
-      "version": "0.1.239",
+      "version": "0.1.241",
       "updateTo": {
-        "version": "0.1.239",
-        "name": "0.1.239",
-        "pub_date": "2026-12-09T11:01:00Z",
-        "notes": "Run diagnostics in a call to see whose audio is arriving patchy, and whether this device is the cause. Hosted rooms can admit members from a Veil roster and run anonymous yes/no polls. With a mouse, the drag grip on a chat stays out of the way until you point at the row, so names and keys have their full width again.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.239/KithMoot-0.1.239-mac-arm64.zip",
-        "sha256": "bec4c9dcf32b01ef2442d2c71a403dbad38954e01f7b954591ace7858f21e034",
-        "size": 200680452
+        "version": "0.1.241",
+        "name": "0.1.241",
+        "pub_date": "2026-12-09T17:25:19Z",
+        "notes": "Find Donkey Side-eye and Belly Laugh in GIFs alongside the three original donkey animations. Follow White Rabbit Scout down the Bitcoin rabbit hole with eight original themed emoji. Use 39 Room Signals in messages and reactions to express availability, access needs and how you are feeling.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.241/KithMoot-0.1.241-mac-arm64.zip",
+        "sha256": "81a77b3de28ea144167f1231e04f4a34df077b57f4bcbc455b5c4e016ba60828",
+        "size": 212326192
       }
     }
   ]
