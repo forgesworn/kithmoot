@@ -4,6 +4,7 @@ import { RealtimeCallAdapter, loadRealtimeRuntime, connectRealtimeService, newPu
   createRealtimeAudioMixer, type RealtimeAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
 import { BrowserShare } from '../app/src/browser-share.js'
 import { createMeshTransport } from './realtime-mesh.js'
+import { createOpusLoad } from './realtime-opus-load.js'
 import { createRealtimeProcessingAudioContext } from '../src/realtime/audio-context.js'
 
 let runtime: TransportRuntime, queueFactory: QueueFactory
@@ -14,6 +15,8 @@ let own: { stop(): void }[] = [], share: BrowserShare | undefined
 let ice: { iceServers: RTCIceServer[]; iceTransportPolicy: RTCIceTransportPolicy }
 let mixer: RealtimeAudioMixer, audioSink: HTMLAudioElement
 let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
+let lightPeerIndex: number | undefined
+let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
@@ -61,12 +64,18 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
-async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; deferOutbound?: boolean }) {
+async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean;
+  deferOutbound?: boolean; lightPeer?: boolean }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
   session.start()
+  if (options.lightPeer) {
+    lightPeerIndex = options.index
+    local.push({ ...binding('camera', true), stream: new MediaStream() })
+    return describe()
+  }
   mixer = await createRealtimeAudioMixer()
   audioSink = document.createElement('audio'); audioSink.autoplay = true; audioSink.srcObject = mixer.stream
   document.body.append(audioSink); await audioSink.play()
@@ -80,7 +89,17 @@ async function protectedShare(): Promise<void> {
   local.push({ ...binding('screen'), stream })
 }
 async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string }) {
-  adapter = await RealtimeCallAdapter.create({ roomKey: fromHex(options.roomKey), queueFactory, local, remote: options.remote,
+  const roomKey = fromHex(options.roomKey)
+  if (lightPeerIndex !== undefined) {
+    const publication = local[0]?.audio
+    const subscriptions = options.remote.flatMap(source => source.audio ? [source.audio] : [])
+    if (!publication || !options.operator || subscriptions.length !== options.remote.length) throw new Error('Invalid forwarded Opus fixture')
+    opusLoad = await createOpusLoad(lightPeerIndex, publication, subscriptions, roomKey)
+    connection = await connectRealtimeService({ runtime, session, operator: options.operator, publications: [publication.id],
+      subscriptions: subscriptions.map(source => source.id), ice, onDatagram: opusLoad.receive, timeoutMs: 30_000 })
+    return
+  }
+  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: options.remote,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
       let video: HTMLVideoElement | undefined
@@ -109,7 +128,7 @@ async function replace(operator: string) {
     close: () => next.close(),
   })
 }
-async function metrics() {
+async function metrics(includeIce = false) {
   const media = received.map(row => {
     const rms = row.source.audio ? mixer.sampleRms(row.source.audio.id) : 0
     let pixels: number[] = [], latencyMs: number | null = null, markerValid = false
@@ -138,7 +157,7 @@ async function metrics() {
       width: row.video?.videoWidth ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
       audioError: audioSink.error?.code ?? null, videoError: row.video?.error?.code ?? null }
   })
-  const report = connection ? await connection.pc.getStats() : new Map()
+  const report = connection && (!opusLoad || includeIce) ? await connection.pc.getStats() : new Map()
   const stats: Record<string, any>[] = []; report.forEach((v: Record<string, any>) => stats.push(v))
   // The transport names its actual selected pair. A controlled ICE agent's
   // candidate-pair report need not expose nominated=true on every sample.
@@ -146,12 +165,13 @@ async function metrics() {
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
   return { adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops,
+    wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }
 }
 async function shutdown() {
-  adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()
+  opusLoad?.close(); adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()
   const callerTracksPreserved = local.filter(s => s.role === 'camera').every(s => s.stream.getTracks().every(t => t.readyState === 'live'))
   for (const { video } of received) if (video) { video.pause(); video.srcObject = null }
   if (audioSink) { audioSink.pause(); audioSink.srcObject = null }
@@ -160,7 +180,12 @@ async function shutdown() {
   return { callerTracksPreserved }
 }
 Object.assign(window, { realtimeFixture: { boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh,
-  setOutboundPaused(paused: boolean) { outboundPaused = paused },
+  setOutboundPaused(paused: boolean) {
+    outboundPaused = paused
+    if (!opusLoad) return
+    if (paused) opusLoad.pause()
+    else if (connection) opusLoad.start(connection)
+  },
   transportStats() { return connection?.snapshot() ?? null },
   setLoss(every: number) { dropEvery = every } } })
 document.querySelector('#share')!.addEventListener('click', () => { void protectedShare().catch(error) })

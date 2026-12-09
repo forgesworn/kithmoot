@@ -208,6 +208,8 @@ npm run typecheck
 npm run test:realtime
 REALTIME_TOPOLOGY=mesh npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
+REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 npm run test:realtime
+REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 REALTIME_AUDIO_SUBSCRIPTIONS=listener npm run test:realtime
 ```
 
 The finite integration gate uses actual compiled Sapflow WASM, actual
@@ -225,6 +227,21 @@ each of eight half-second windows and at least 40 of the expected 50
 scheduled Opus frames per second. It accepts groups of 2, 4, 8, 12, 16, 24
 or 32, and exits on the first failure. Run a larger group separately to
 measure it when a smaller one fails.
+
+The single-listener profile runs one complete browser playback pipeline.
+The other peers publish pre-encoded fixture Opus through separate real
+encrypted packet streams and count fresh datagrams from every peer they
+subscribe to. Up to four lightweight peers share a browser page. At 32
+connections, the gate measures 31 authenticated and played audio paths and
+961 other directions at the browser data channels.
+It uses the same cadence threshold at each boundary. Run the full audio
+profile to qualify simultaneous playback at every endpoint.
+
+The listener-subscription control retains every publisher and measures
+31 played audio paths and 31 return data-channel paths at 32 connections.
+Each lightweight peer subscribes only to the full browser. This isolates
+the playback workload from the demand of routing each publication to
+every other peer.
 
 The forwarded audio fixture opens its links in groups of four before
 starting simultaneous publication across all the links.
@@ -261,6 +278,23 @@ accepted datagrams by the time of the final browser snapshot, yet failed
 the live playback gate. Transport totals and the timing needed for playback
 both need to pass. Repeat on isolated machines to distinguish operator
 capacity from same-host scheduling contention.
+
+The single-listener test passed at sixteen connections. Across the
+two local runs, the slowest of 15 playback paths scheduled 41 to 45 frames
+per second and the slowest of 225 other data-channel directions received
+46 to 47 per second. Every path advanced in each half-second window.
+At 32 connections and full subscriptions, all links opened in both runs
+and each of the 961 lightweight routes carried some data. The one full
+browser failed the audible playback gate both with one page per peer
+and with four lightweight peers per page.
+
+The 32-connection listener-subscription control passed. All 31 playback
+paths and 31 return directions advanced in all eight windows. The slowest
+path at each boundary delivered 49.5 frames per second over 4.24 seconds.
+The result shows that one browser played all the incoming sources with
+the lighter subscription set. Full distribution was the failing workload
+on this host. An independent network run and all-endpoint playback at 32
+connections remain open.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older
