@@ -25085,7 +25085,14 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-stop-ca
   })
 }
 $('toggleScreen').addEventListener('click', () => {
-  toggleScreen().catch(showShareError)
+  const button = $('toggleScreen')
+  const stoppingWithFocus = !!screenTrack && document.activeElement === button
+  void toggleScreen().then(() => {
+    if (stoppingWithFocus && !screenTrack && !button.getClientRects().length
+        && (document.activeElement === button || document.activeElement === document.body)) {
+      $('callExtras').focus({ preventScroll: true })
+    }
+  }).catch(showShareError)
 })
 $('shareScreenFromChat').addEventListener('click', () => {
   const fromHeader = document.activeElement === $('shareScreenFromChat')

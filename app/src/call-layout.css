@@ -256,6 +256,10 @@
   overflow: hidden;
   white-space: nowrap;
 }
+#room[data-layout="solo"] > .participant[data-featured] > h3 {
+  max-width: min(calc(100% - 16px), var(--featured-name-width, 100%));
+}
+#room[data-layout="solo"][data-featured-name-top] > .participant[data-featured] > h3 { top: 8px; bottom: auto; }
 #room:is([data-layout="speaker"], [data-layout="share"]) > .participant:not([data-featured], [data-floating]) > h3 {
   --label-inset: 3px;
   bottom: 4px;
@@ -283,7 +287,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#room[data-layout] > .participant[data-narrow] > h3 :is(img, .avatar, .picture) { display: none; }
+#room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 :is(img, .avatar, .picture) { display: none; }
 /* Full identity checks remain in the room roster; give the name the tile's space. */
 #room[data-layout] > .participant > h3 .verifyChip[data-call-neutral] { display: none; }
 #room[data-layout] > .participant > h3 :is(.devices, .pubkey, .nip05, .idkind) { display: none; }

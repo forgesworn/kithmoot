@@ -94,37 +94,43 @@ describe('layoutCall', () => {
 
   test('a portrait self-view stays readable across the stage sizes and corners', () => {
     const input = { view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }
-    for (const [width, height] of [[1000, 700], [430, 450]]) {
+    for (const [width, height, needsOverlay, minimum] of [
+      [1000, 700, false, 190],
+      [460, 450, false, MIN_TILE_WIDTH],
+      [430, 450, false, 155],
+      [360, 540, true, 160],
+      [240, 348, true, 100],
+    ] as const) {
       for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
         const out = layoutCall({ ...input, width, height, selfCorner })
         const main = out.people.get('phone')!, self = out.people.get('me')!
-        expect(self.width).toBeGreaterThanOrEqual(MIN_TILE_WIDTH)
+        expect(self.width).toBeGreaterThanOrEqual(minimum)
         expect(Math.abs(self.width / self.height - 9 / 16)).toBeLessThan(0.01)
-        expect(overlaps(self, main)).toBe(width === 430)
-        expect(self.x).toBeGreaterThanOrEqual(width === 430 ? main.x : TILE_GAP)
+        expect(overlaps(self, main)).toBe(needsOverlay)
+        if (needsOverlay) expect(self.width * self.height / (main.width * main.height)).toBeLessThan(0.34)
+        expect(self.x).toBeGreaterThanOrEqual(needsOverlay ? main.x : TILE_GAP)
         expect(self.y).toBeGreaterThanOrEqual(main.y)
-        expect(self.x + self.width).toBeLessThanOrEqual(width === 430 ? main.x + main.width : width - TILE_GAP)
+        expect(self.x + self.width).toBeLessThanOrEqual(needsOverlay ? main.x + main.width : width - TILE_GAP)
         expect(self.y + self.height).toBeLessThanOrEqual(main.y + main.height)
       }
     }
   })
 
-  test('a short stage uses the space beside a portrait feed for the self-view', () => {
+  test('a short stage fits a full-height portrait feed beside a readable self-view', () => {
     const input = {
       width: 500, height: 308, view: 'gallery' as const, people: ['me', 'phone'],
       self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 4 / 3]]),
     }
-    const main = fitRect({ x: TILE_GAP, y: TILE_GAP, width: 480, height: 288 }, 9 / 16)
     for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
       const result = layoutCall({ ...input, selfCorner })
-      expect(result.people.get('phone')).toEqual(main)
+      const main = result.people.get('phone')!
+      expect(main).toMatchObject({ y: TILE_GAP, width: 162, height: 288 })
       const preview = result.people.get('me')!
-      expect(preview.width).toBeGreaterThanOrEqual(MIN_TILE_WIDTH)
+      expect(preview.width).toBe(190)
       expect(preview.width / preview.height).toBeCloseTo(4 / 3, 2)
-      const overlap = Math.min(main.x + main.width, preview.x + preview.width) - Math.max(main.x, preview.x)
-      expect(overlap).toBeLessThan(preview.width / 2)
-      expect(preview.x).toBeGreaterThanOrEqual(TILE_GAP)
-      expect(preview.x + preview.width).toBeLessThanOrEqual(input.width - TILE_GAP)
+      const [left, right] = selfCorner.endsWith('left') ? [preview, main] : [main, preview]
+      expect(right.x - left.x - left.width).toBe(TILE_GAP)
+      expect(left.x).toBeCloseTo(input.width - right.x - right.width, 0)
     }
   })
 

@@ -160,6 +160,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
 
   function build(): void {
     const compact = window.matchMedia(COMPACT).matches
+    const callFirst = document.documentElement.hasAttribute('data-call-first')
     const record = byId<HTMLButtonElement>('recordToggle')
     const meeting = byId('meetingPanel')
     const floating = byId('toggleFloatingMarks')
@@ -168,9 +169,15 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     const wake = byId('wakeLockNote')
     const groups: Array<(menu: HTMLElement) => void> = [
       menu => {
-        // The bar carries Share on a screen wide enough; a phone's menu does.
+        // The bar carries Share and Full screen when there is room.
         const share = byId('toggleScreen')
-        if (compact && share) menuItem(menu, isOn(share) ? 'Stop sharing' : 'Share screen', () => share.click(), { checked: isOn(share), toggle: true, icon: 'screen', action: 'share' })
+        if (share && (compact || (callFirst && shown(share) && !share.getClientRects().length))) {
+          menuItem(menu, isOn(share) ? 'Stop sharing' : 'Share screen', () => share.click(), { checked: isOn(share), toggle: true, icon: 'screen', action: 'share' })
+        }
+        const fullscreen = byId('callFullscreen')
+        if (callFirst && shown(fullscreen) && !fullscreen.getClientRects().length) {
+          menuItem(menu, isOn(fullscreen) ? 'Exit full screen' : 'Full screen', () => fullscreen.click(), { icon: 'screen', action: 'fullscreen' })
+        }
         menuItem(menu, 'Effects…', () => showPanel(panels[0]), { icon: 'agent', id: 'callMoreEffects', action: 'effects' })
         layout(menu)
       },

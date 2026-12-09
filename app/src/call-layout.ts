@@ -324,7 +324,6 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     // to that, and down to an upright phone's - see `SOLO_MIN_ASPECT`.
     const roomAspect = area.height > 0 ? area.width / area.height : TILE_ASPECT
     const main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
-    people.set(other, main)
     const selfAspect = input.cameraAspects?.get(input.self!)
     const aspect = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 ? selfAspect : TILE_ASPECT
     // Keep the self-view readable when it fits. Above the width floor it
@@ -336,17 +335,34 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const targetWidth = Math.min(preferredWidth, heightLimit)
     const insideWidth = main.width - margin * 2
     const outsideWidth = Math.min(main.x - area.x, area.x + area.width - main.x - main.width) - margin
-    const beside = outsideWidth >= targetWidth
-    // A short stage can give a portrait feed too little width for an inset.
-    // Use the edge of the stage when at least half the preview fits beside it.
-    const atEdge = insideWidth < Math.min(MIN_TILE_WIDTH, targetWidth) && outsideWidth >= targetWidth / 2
-    const previewArea = beside || atEdge ? { ...main, x: area.x, width: area.width } : main
-    let width = Math.min(targetWidth, insideWidth)
-    if (beside) width = Math.min(360, Math.max(targetWidth, Math.round(area.width * 0.30)), outsideWidth, heightLimit)
-    else if (atEdge) width = targetWidth
-    width = Math.max(0, Math.floor(width))
-    const height = Math.round(width / aspect)
-    people.set(input.self!, cornerRect(previewArea, input.selfCorner ?? 'bottom-right', width, height, margin))
+    const corner = input.selfCorner ?? 'bottom-right'
+    const pairedWidth = Math.floor(Math.min(targetWidth, area.width - main.width - gap))
+    const minPairedWidth = Math.min(MIN_UPRIGHT_TILE_WIDTH, Math.floor(targetWidth))
+    const otherAspect = input.cameraAspects?.get(other)
+    let preview: Rect
+    if (outsideWidth < targetWidth && otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
+      // Use both side margins for a readable self-view beside the full-height camera.
+      const width = pairedWidth
+      const pairWidth = main.width + gap + width
+      const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
+      const onLeft = corner.endsWith('left')
+      preview = cornerRect(main, corner, width, Math.round(width / aspect), margin)
+      preview.x = onLeft ? pairX : pairX + main.width + gap
+      main.x = onLeft ? pairX + width + gap : pairX
+    } else {
+      const beside = outsideWidth >= targetWidth
+      // If only half of a readable inset fits beside a narrow feed, prefer the stage edge.
+      const atEdge = insideWidth < Math.min(MIN_TILE_WIDTH, targetWidth) && outsideWidth >= targetWidth / 2
+      const previewArea = beside || atEdge ? { ...main, x: area.x, width: area.width } : main
+      // An inset keeps at least two thirds of the other camera visible.
+      const overlayWidth = Math.sqrt(main.width * main.height * aspect / 3)
+      let width = Math.min(targetWidth, overlayWidth, atEdge ? area.width : insideWidth)
+      if (beside) width = Math.min(360, Math.max(targetWidth, Math.round(area.width * 0.30)), outsideWidth, heightLimit)
+      width = Math.max(0, Math.floor(width))
+      preview = cornerRect(previewArea, corner, width, Math.round(width / aspect), margin)
+    }
+    people.set(other, main)
+    people.set(input.self!, preview)
     result.floating = input.self
     result.featured = other
     return result

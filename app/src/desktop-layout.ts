@@ -22,6 +22,8 @@ if (import.meta.env.VITE_DESKTOP === 'true') {
   // top of the wrapper `wrapConversation` builds.
   const conversation = wrapConversation(stage)
   conversation.classList.add('desktopConversation')
+  const presenceNotice = document.getElementById('presenceNotice')
+  if (presenceNotice) conversation.prepend(presenceNotice)
   stage.before(content)
   content.append(stage, conversation)
 

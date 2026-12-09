@@ -46,6 +46,7 @@ interface Person {
 const LAYOUT_ATTR = 'data-call-layout'
 /** Use the compact label when the tile has fewer than ten ems of space. */
 const NARROW_LABEL_EM = 10
+const FEATURED_NAME_CLEARANCE_EM = 2.5
 
 export interface CallStage {
   /** Navigation retains the same owner; a different call starts fresh. */
@@ -66,6 +67,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   let knownShares = new Set<string>()
   let pinned: string | undefined
   let last: LayoutResult | undefined
+  let rootFontSize = 0
   let dragging = false
   let queued = 0
   let recheck: ReturnType<typeof setTimeout> | undefined
@@ -168,7 +170,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const width = room.clientWidth
     let height = room.clientHeight
     if (width === 0) return
-    const narrowLabelWidth = NARROW_LABEL_EM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const narrowLabelWidth = NARROW_LABEL_EM * rootFontSize
 
     const shares: (ShareInput & { video: HTMLVideoElement; owner: Person })[] = []
     for (const person of everyone) {
@@ -321,6 +324,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       }
     }
 
+    placeFeaturedName(out.floating === self?.id ? self?.box : undefined)
+
     // Each share's element, onto its place: positioned from its owner's
     // tile, because that is where it lives.
     for (const share of shares) {
@@ -365,6 +370,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     room.style.removeProperty('--call-stage-top')
     bar.root.hidden = true
     last = undefined
+    placeFeaturedName()
     for (const video of styled) unplaceVideo(video)
     styled.clear()
     for (const person of everyone) {
@@ -594,7 +600,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const talking = everyone.filter(person => !person.self && person.box.classList.contains('speaking')).map(person => person.name)
     // This device may be a companion with no incoming tracks, or its audio
     // analyser may be suspended. Lack of a detection does not prove silence.
-    const text = talking.length ? `Speaking: ${talking.join(', ')}` : 'No speech detected on this device'
+    const text = talking.length ? `Speaking: ${talking.join(', ')}` : 'No other speakers detected'
     setText(bar.speakingLine, text)
     setText(pager.speaking, text)
     setAttr(pager.speaking, 'title', talking.length ? text : null)
@@ -602,6 +608,29 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   }
 
   // --- Dragging your own picture in a call of two ---------------------------
+
+  function placeFeaturedName(preview?: HTMLElement): void {
+    const main = last?.mode === 'solo' && last.featured !== undefined ? last.people.get(last.featured) : undefined
+    let nameAtTop = false
+    let nameWidth = ''
+    if (main && preview) {
+      const left = parseFloat(preview.style.left)
+      const top = parseFloat(preview.style.top)
+      const right = left + parseFloat(preview.style.width)
+      const bottom = top + parseFloat(preview.style.height)
+      const spaceAbove = top - main.y
+      const spaceBelow = main.y + main.height - bottom
+      if (right > main.x && left < main.x + main.width && spaceAbove < main.height
+        && spaceBelow < FEATURED_NAME_CLEARANCE_EM * rootFontSize && spaceAbove > spaceBelow) {
+        // Allow for the caption's inset and the preview's outline and ring.
+        const spaceOnLeft = left - main.x - 12
+        nameAtTop = spaceOnLeft < NARROW_LABEL_EM * rootFontSize
+        if (!nameAtTop) nameWidth = `${spaceOnLeft}px`
+      }
+    }
+    setAttr(room, 'data-featured-name-top', nameAtTop ? '' : null)
+    setStyle(room, '--featured-name-width', nameWidth)
+  }
 
   const onPointerDown = (event: PointerEvent): void => {
     const box = (event.target as Element | null)?.closest<HTMLElement>('.participant[data-floating]')
@@ -616,6 +645,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const maxY = room.scrollHeight - box.offsetHeight
       box.style.left = `${Math.max(0, Math.min(maxX, start.left + e.clientX - start.x))}px`
       box.style.top = `${Math.max(0, Math.min(maxY, start.top + e.clientY - start.y))}px`
+      placeFeaturedName(box)
     }
     const up = (): void => {
       box.removeEventListener('pointermove', move)
@@ -623,11 +653,10 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       box.removeEventListener('pointercancel', up)
       box.removeAttribute('data-dragging')
       dragging = false
-      const main = last?.featured !== undefined ? last.people.get(last.featured) : undefined
-      if (main) {
+      if (last?.mode === 'solo') {
         const centreX = (parseFloat(box.style.left) || 0) + box.offsetWidth / 2
         const centreY = (parseFloat(box.style.top) || 0) + box.offsetHeight / 2
-        prefs.corner = nearestCorner(main, centreX, centreY)
+        prefs.corner = nearestCorner({ x: 0, y: 0, width: room.clientWidth, height: room.clientHeight }, centreX, centreY)
         savePref(storage, CORNER_KEY, prefs.corner)
       }
       apply()

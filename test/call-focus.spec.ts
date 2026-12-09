@@ -65,6 +65,7 @@ test('a voice call leaves messages and the composer in the window', async ({ bro
   const context = await newDeviceContext(browser, baseURL!, { colorScheme: 'dark' })
   const otherContext = await newDeviceContext(browser, baseURL!)
   try {
+    await context.addInitScript(SYNTHETIC_MIC)
     await otherContext.addInitScript(SYNTHETIC_MIC)
     const page = await context.newPage()
     await page.setViewportSize({ width: 1549, height: 1043 })
@@ -120,7 +121,9 @@ test('a voice call leaves messages and the composer in the window', async ({ bro
     await expect(page.locator('#chatForm')).toBeInViewport({ ratio: 1 })
     await expect(page.locator('#speakingNow')).toContainText('Bob')
     await other.locator('#toggleMic').click()
-    await expect(page.locator('#speakingNow')).toHaveText('No speech detected on this device', { timeout: 15_000 })
+    await page.locator('#toggleMic').click()
+    await expect(page.locator('#callAudioActivity [data-audio-signal="mic"] .audioSignalState')).toHaveText('Speaking')
+    await expect(page.locator('#speakingNow')).toHaveText('No other speakers detected', { timeout: 15_000 })
     await page.locator('#toggleCamera').click()
     await expect(page.locator('html')).toHaveAttribute('data-call-pane', 'controls')
     await expect(page.locator('#chatForm')).toBeInViewport({ ratio: 1 })
@@ -275,10 +278,14 @@ test('the call has the window: a full-height stage, one bar, one Leave', async (
     // to its ends, and the focus ring is there to see.
     await ada.locator('#toggleMic').focus()
     await ada.keyboard.press('ArrowRight')
+    await expect(ada.locator('#callMicSetup')).toBeFocused()
+    await ada.keyboard.press('ArrowRight')
     await expect(ada.locator('#toggleCamera')).toBeFocused()
     await ada.keyboard.press('ArrowLeft')
     await ada.keyboard.press('ArrowLeft')
-    await expect(ada.locator('#toggleMic')).not.toBeFocused()
+    await expect(ada.locator('#toggleMic')).toBeFocused()
+    await ada.keyboard.press('ArrowLeft')
+    await expect(ada.locator('#callFullscreen')).toBeFocused()
     await ada.keyboard.press('Home')
     await expect(ada.locator('#toggleMic')).toBeFocused()
     const ring = await ada.locator('#toggleMic').evaluate(el => getComputedStyle(el).outlineStyle)
@@ -349,6 +356,157 @@ test('the call has the window: a full-height stage, one bar, one Leave', async (
     await bob.keyboard.press('Escape')
     await expect(bob.locator('#callExtras')).toHaveAttribute('aria-expanded', 'false')
     await expect(bob.locator('#callExtras')).toBeFocused()
+  } finally {
+    for (const context of contexts) await context.close()
+  }
+})
+
+test('a short call window keeps its pictures above one row of controls', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000)
+  const context = await newDeviceContext(browser, baseURL!)
+  const contexts = [context]
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 960, height: 650 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    const bob = await joinCall(browser, baseURL!, url, 'Bob', contexts)
+    await expect.poll(() => visibleTiles(page)).toBe(2)
+    await expect(page.locator('#chatInput')).toBeInViewport()
+
+    const bar = page.getByRole('toolbar', { name: 'Call controls' })
+    const controls = bar.locator(':is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall):visible')
+    const rows = () => controls.evaluateAll(buttons => {
+      const counts = new Map<number, number>()
+      for (const button of buttons) {
+        const y = Math.round(button.getBoundingClientRect().top)
+        counts.set(y, (counts.get(y) ?? 0) + 1)
+      }
+      return [...counts.values()]
+    })
+    await mkdir(SHOTS, { recursive: true })
+    await shot(page, 'short-call-toolbar')
+    await expect.poll(rows).toHaveLength(1)
+    expect((await page.locator('#room').boundingBox())!.height).toBeGreaterThanOrEqual(360)
+    for (const button of await controls.all()) {
+      const { height, width } = (await button.boundingBox())!
+      expect(Math.min(height, width)).toBeGreaterThanOrEqual(44)
+    }
+    await expect(bar.getByRole('button', { name: 'Mic setup' })).toBeVisible()
+
+    await page.getByRole('separator', { name: 'Resize chat' }).press('End')
+    await expect.poll(rows).not.toContain(1)
+    await expect.poll(() => page.locator('#room[data-layout="solo"]').evaluate(room => {
+      const main = room.querySelector('[data-featured]')!.getBoundingClientRect()
+      const self = room.querySelector('[data-floating]')!.getBoundingClientRect()
+      const overlapWidth = Math.max(0, Math.min(main.right, self.right) - Math.max(main.left, self.left))
+      const overlapHeight = Math.max(0, Math.min(main.bottom, self.bottom) - Math.max(main.top, self.top))
+      return overlapWidth * overlapHeight / (main.width * main.height)
+    }), { message: 'the other camera stays visible at the minimum call width' }).toBeLessThan(0.34)
+    await shot(page, 'narrow-call-participant-name')
+    const nameClearsPreview = () => page.locator('#room[data-layout="solo"]').evaluate(room => {
+      const label = room.querySelector('[data-featured] > h3')!.getBoundingClientRect()
+      const preview = room.querySelector('[data-floating]')!.getBoundingClientRect()
+      return label.width > 0 && label.height > 0 && (
+        label.right + 2 <= preview.left || label.left >= preview.right + 2 ||
+        label.bottom + 2 <= preview.top || label.top >= preview.bottom + 2
+      )
+    })
+    await expect.poll(nameClearsPreview, { message: 'the other person’s name clears the preview', timeout: 5_000 }).toBe(true)
+    const previewMic = page.locator('#room > [data-floating]').getByRole('button', { name: 'My microphone settings' })
+    await expect(previewMic.locator(':scope > :first-child')).toBeVisible()
+    for (const corner of ['bottom left', 'top left', 'top right', 'bottom right']) {
+      await chooseCallLayout(page, 'Move my picture')
+      await expect(page.locator('#moveSelfView')).toHaveAttribute('aria-label', `Move my picture. Now ${corner}.`)
+      await expect.poll(nameClearsPreview, { message: `the name clears the preview at ${corner}` }).toBe(true)
+    }
+    const preview = (await page.locator('#room > [data-floating]').boundingBox())!
+    const other = (await page.locator('#room > [data-featured]').boundingBox())!
+    const previewX = preview.x + preview.width / 2
+    await page.mouse.move(previewX, preview.y + preview.height / 2)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(previewX, other.y + 40, { steps: 4 })
+      await expect.poll(nameClearsPreview, { message: 'the name stays clear while dragging up' }).toBe(true)
+      await page.mouse.move(previewX, other.y + other.height - 40, { steps: 4 })
+      await expect.poll(nameClearsPreview, { message: 'the name stays clear while dragging down' }).toBe(true)
+    } finally {
+      await page.mouse.up()
+    }
+    const traces = page.locator('#callAudioActivity')
+    const cards = traces.locator('.audioSignal')
+    await expect(cards).toHaveCount(2)
+    await shot(page, 'narrow-call-audio-strip')
+    await expect.poll(() => traces.evaluate(strip => {
+      const viewport = strip.getBoundingClientRect()
+      return [...strip.querySelectorAll('.audioSignal')].map(card => {
+        const { left, right, width } = card.getBoundingClientRect()
+        return {
+          width: Math.round(width),
+          clippedLeft: Math.round(Math.max(0, viewport.left - left)),
+          clippedRight: Math.round(Math.max(0, right - viewport.right)),
+        }
+      })
+    }), { message: 'both participant microphone meters fit at the minimum call width', timeout: 5_000 }).toEqual([
+      { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
+      { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
+    ])
+    for (const card of await cards.all()) expect((await card.boundingBox())!.width).toBeGreaterThanOrEqual(100)
+    for (const label of await cards.locator('.audioSignalLabel').all()) {
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `the meter shows ${await label.textContent()} in full`).toBe(true)
+    }
+    await expect(page.locator('#openCallStudio')).toBeHidden()
+    await expect(page.locator('#openCallModeration')).toBeHidden()
+
+    const ownMic = traces.getByRole('button', { name: 'Microphone settings for this call' })
+    const micSettings = page.getByRole('dialog', { name: 'Microphone & background noise' })
+    await ownMic.press('Enter')
+    await expect(micSettings).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(micSettings).toBeHidden()
+    await expect(ownMic).toBeFocused()
+
+    const more = bar.getByRole('button', { name: 'More call controls' })
+    const menu = page.getByRole('menu', { name: 'More call controls' })
+    await openCallMore(page)
+    await menu.getByRole('menuitem', { name: 'Room mixer…' }).click()
+    const mixer = page.getByRole('dialog', { name: 'Room mixer' })
+    await expect(mixer).toBeVisible()
+    await mixer.getByRole('button', { name: 'Done' }).click()
+    await expect(more).toBeFocused()
+
+    await openCallMore(page)
+    await menu.getByRole('menuitem', { name: 'Run as a meeting…' }).click()
+    const moderation = page.getByRole('dialog', { name: 'Run as a meeting' })
+    await expect(moderation).toBeVisible()
+    await moderation.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await expect(more).toBeFocused()
+
+    await expect(bar.getByRole('button', { name: 'Mic setup' })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Leave call' })).toBeVisible()
+    await expect(bar.locator('#callFullscreen')).toBeHidden()
+    await bar.getByRole('button', { name: 'Mic setup' }).press('End')
+    await expect(bar.getByRole('button', { name: 'Leave call' })).toBeFocused()
+    await openCallMore(page)
+    await menu.getByRole('menuitemcheckbox', { name: 'Share screen' }).click()
+    const share = bar.getByRole('button', { name: 'Stop screen sharing' })
+    await expect(share).toBeVisible()
+    await expect(share).toHaveAttribute('aria-pressed', 'true')
+    await expect(share.getByText('Stop', { exact: true })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Stop sharing', exact: true })).toBeHidden()
+    await expect(bob.locator('#room video.screenPreview:not(.awaitingFrame)')).toBeVisible()
+    await expect.poll(rows).not.toContain(1)
+    await shot(page, 'narrow-call-stop-sharing')
+    await share.click()
+    await expect(bar.locator('#toggleScreen')).toBeHidden()
+    await expect(more).toBeFocused()
+    await openCallMore(page)
+    await menu.getByRole('menuitem', { name: 'Full screen', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('workspaceContent')
+    await page.evaluate(() => document.exitFullscreen())
+    await page.locator('#callChatToggle').click()
+    await expect(page.locator('#openCallStudio')).toBeVisible()
+    await expect(page.locator('#openCallModeration')).toBeVisible()
   } finally {
     for (const context of contexts) await context.close()
   }

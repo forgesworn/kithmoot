@@ -581,6 +581,7 @@ export function installCallFocus(refreshStage: () => void, storage: Storage = lo
     full.querySelector(':scope > svg')?.remove()
     full.insertAdjacentHTML('afterbegin', on ? EXIT_FULL_SCREEN_ICON : FULL_SCREEN_ICON)
     fullWord.textContent = on ? 'Exit' : 'Full screen'
+    full.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen')
     full.title = on ? 'Leave full screen (Escape)' : 'Full screen'
     root.toggleAttribute('data-call-fullscreen', on)
     evaluate()
@@ -595,7 +596,7 @@ export function installCallFocus(refreshStage: () => void, storage: Storage = lo
         // A row reads left to right, a column (the end edge of a short
         // landscape phone) top to bottom.
         const from = a.getBoundingClientRect(), to = b.getBoundingClientRect()
-        return Math.abs(from.top - to.top) > Math.abs(from.left - to.left) ? from.top - to.top : from.left - to.left
+        return Math.abs(from.top - to.top) > 4 ? from.top - to.top : from.left - to.left
       })
   }
 

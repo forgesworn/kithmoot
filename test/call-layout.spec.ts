@@ -140,8 +140,8 @@ function expectSameBox(list: { name: string; box: Box }[], label: string): void 
   }
 }
 
-/** Strip cards share a height, with narrower cards for portrait cameras. */
-function expectFramedStrip(list: { name: string; box: Box; portraitAspect: number | null }[], label: string): void {
+/** Camera cards share a height, with narrower cards for portrait feeds. */
+function expectFramedCards(list: { name: string; box: Box; portraitAspect: number | null }[], label: string): void {
   const wide = list.find(tile => tile.portraitAspect === null)!
   for (const tile of list) {
     expect(Math.abs(tile.box.height - wide.box.height), `${label}: ${tile.name} has the common card height`).toBeLessThanOrEqual(2)
@@ -811,6 +811,17 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     await expect.poll(shape).toMatchObject({ widthGap: 0, heightGap: 0, fit: 'contain' })
     await expect.poll(portraitPicture).toBe(true)
     await mkdir(SHOTS, { recursive: true }); await shot(page, 'portrait-camera-solo')
+    await page.setViewportSize({ width: 960, height: 650 })
+    await expect(page.locator('#chatInput')).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => {
+      const two = await tiles(page)
+      const self = two.find(person => person.floating)?.box
+      const phone = two.find(person => person.name === 'Phone')?.box
+      return self && phone && self.width >= (publishesPortrait ? 128 : 180)
+        && self.x - phone.x - phone.width >= TILE_GAP - 1
+    }, { message: 'the readable self-view clears the portrait camera in a short desktop stage' }).toBe(true)
+    await shot(page, 'portrait-camera-solo-with-chat-960')
+    await page.setViewportSize({ width: 1440, height: 900 })
     const stream = await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)
     await source.evaluate(() => (window as unknown as { rotateTestPhone(portrait: boolean): void }).rotateTestPhone(false))
     await expect.poll(portraitPicture).toBe(false)
@@ -889,6 +900,8 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     // Two: a FaceTime call. The other person fills the stage, your own
     // picture floats in a corner.
     pages.push(await join(browser, baseURL!, url, 'Bob', contexts))
+    const bobCamera = first.locator('#room > .participant[data-name="Bob"] .media > video:not(.screenPreview, .awaitingFrame)')
+    await expect(bobCamera, "Bob's live camera is visible before checking the layout").toBeVisible({ timeout: 45_000 })
     await settle(first, 2)
     await expect(first.locator('#room')).toHaveAttribute('data-layout', 'solo')
     const two = await tiles(first)
@@ -925,13 +938,14 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await first.waitForTimeout(400)
     await shot(first, '2-one-to-one-top-right')
 
-    // Four, one of them with no camera: equal slots, each camera keeps its shape.
+    // Four, one of them with no camera: a common height and narrower portrait cards.
     await addStandIns(first, STAND_INS.slice(0, 2))
     await settle(first, 4)
     await expect(first.locator('#room')).toHaveAttribute('data-layout', 'gallery')
     const four = await tiles(first)
     expect(four.some(tile => tile.camera === 'off'), 'Di has no camera and should still have a tile').toBe(true)
-    expectSameBox(four, '4 people, gallery')
+    expectSameBox(four.filter(tile => tile.portraitAspect === null), '4 people, landscape gallery cards')
+    expectFramedCards(four, '4 people, gallery')
     await shot(first, '4-gallery')
 
     await chooseView(first, 'Speaker')
@@ -939,7 +953,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await first.waitForTimeout(400)
     const speaker4 = await tiles(first)
     const featured = await first.locator('#room > .participant[data-featured]').getAttribute('data-name')
-    expectFramedStrip(speaker4.filter(tile => tile.name !== featured), '4 people, speaker strip')
+    expectFramedCards(speaker4.filter(tile => tile.name !== featured), '4 people, speaker strip')
     await shot(first, '4-speaker')
     expect(await first.evaluate(() => localStorage.getItem('kithmoot.call-view'))).toBe('speaker')
     await chooseView(first, 'Gallery')
@@ -948,7 +962,8 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await addStandIns(first, STAND_INS.slice(2))
     await settle(first, 8)
     const eight = await tiles(first)
-    expectSameBox(eight, '8 people, gallery')
+    expectSameBox(eight.filter(tile => tile.portraitAspect === null), '8 people, landscape gallery cards')
+    expectFramedCards(eight, '8 people, gallery')
     await shot(first, '8-gallery')
 
     // Nothing moves while nobody joins or leaves, however the pictures are
@@ -961,7 +976,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     const speaker8 = await tiles(first)
     const featured8 = await first.locator('#room > .participant[data-featured]').getAttribute('data-name')
     const speakerStrip8 = speaker8.filter(tile => tile.name !== featured8)
-    expectFramedStrip(speakerStrip8, '8 people, speaker strip')
+    expectFramedCards(speakerStrip8, '8 people, speaker strip')
     await expectSlimStrip(first, speakerStrip8, '8 people, speaker')
     await shot(first, '8-speaker')
 
@@ -994,7 +1009,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await first.waitForTimeout(2000)
     const shared = await tiles(first)
     expect(shared).toHaveLength(8)
-    expectFramedStrip(shared, '8 people beside a share')
+    expectFramedCards(shared, '8 people beside a share')
     await expectSlimStrip(first, shared, '8 people beside a share')
     const stage = await first.locator('#room video.screenPreview').boundingBox()
     const roomBox = (await first.locator('#room').boundingBox())!
@@ -1020,7 +1035,9 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
 
     // Hide people without video: the three with cameras off go.
     await chooseCallLayout(first, 'Hide people without video')
-    await expect.poll(async () => (await tiles(first)).length).toBe(5)
+    await expect.poll(async () => (await tiles(first)).map(tile => tile.name).sort(), {
+      message: 'all five cameras stay visible alongside the screen share',
+    }).toEqual(['Ada', 'Bob', 'Cy', 'Ed', 'Gus'])
     await shot(first, '8-share-hide-no-video')
     expect(await first.evaluate(() => localStorage.getItem('kithmoot.call-hide-no-video'))).toBe('true')
 
