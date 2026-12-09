@@ -37,6 +37,16 @@ test('a speaker from a later page moves up when the viewer returns to page one',
   expect(pages.visible).toEqual(['a', 'f', 'd'])
 })
 
+test('a focused tile keeps its slot while other slots give priority to speakers', () => {
+  const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const pages = new GalleryPages()
+  pages.update(people, 3)
+  pages.update(people, 3, ['g', 'f', 'e'], 'c')
+  expect(pages.visible).toEqual(['f', 'g', 'c'])
+  pages.update(people, 3, ['g', 'f', 'e'])
+  expect(pages.visible).toEqual(['f', 'g', 'e'])
+})
+
 test('departure before a selected page keeps a surviving selected person visible', () => {
   const pages = new GalleryPages()
   pages.update(['a', 'b', 'c', 'd', 'e', 'f'], 2)

@@ -12,10 +12,12 @@ export class GalleryPages {
   get count(): number { return this.#order.length }
   get pages(): number { return Math.max(1, Math.ceil(this.count / this.#size)) }
   get visible(): string[] { return this.#order.slice(this.#page * this.#size, (this.#page + 1) * this.#size) }
+  has(id: string): boolean { return this.#order.includes(id) }
 
-  update(ids: readonly string[], size: number, priority: readonly string[] = []): void {
+  update(ids: readonly string[], size: number, priority: readonly string[] = [], focused?: string): void {
     const present = new Set(ids)
-    const anchor = this.visible.find(id => present.has(id))
+    const visible = this.visible
+    const anchor = visible.find(id => present.has(id))
     const order = this.#order.filter(id => present.has(id))
     const retained = new Set(order)
     for (const id of present) if (!retained.has(id)) order.push(id)
@@ -27,7 +29,10 @@ export class GalleryPages {
     this.go(this.#page)
     if (this.#page !== 0 || this.pages === 1) return
 
-    const first = new Set(priority.filter(id => present.has(id)).slice(0, this.#size))
+    const preferred = new Set<string>()
+    if (focused !== undefined && present.has(focused) && visible.includes(focused)) preferred.add(focused)
+    for (const id of priority) if (present.has(id)) preferred.add(id)
+    const first = new Set([...preferred].slice(0, this.#size))
     // Keep priority talkers already on the page in their own slots. Swap
     // newcomers with the lowest-priority slots, leaving other pages intact.
     let slot = this.#size - 1

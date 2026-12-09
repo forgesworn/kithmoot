@@ -121,7 +121,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // Voice-only calls keep the tiles mounted for audio but collapse their
     // gallery. The speaking label lives in the visible call bar, so update
     // it even when the gallery has no measurable width or height.
-    renderSpeaking(everyone)
+    const talking = everyone.filter(person => !person.self && person.box.classList.contains('speaking'))
+    renderSpeaking(talking)
     const anyPicture = everyone.some(person => person.cameras.length > 0 || person.shares.length > 0)
     if ((!anyPicture && !everyone.some(person => person.onCall)) || !room.isConnected) return clear(everyone)
     if (room.closest('[data-gallery-collapsed]')) {
@@ -136,6 +137,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const now = performance.now()
     const lead = stripOrder.update(speaking, visiblePin, now, new Set(shown.map(person => person.id)))
     const galleryPriority = lead.first.map(id => `p:${id}`)
+    const focused = document.activeElement
+    const focusedPerson = shown.find(person => person.box.contains(focused))
+    const focusedPersonKey = focusedPerson ? `p:${focusedPerson.id}` : undefined
     if (recheck) { clearTimeout(recheck); recheck = undefined }
 
     const compact = !media.matches && compactStage.matches
@@ -144,7 +148,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     if (!media.matches && !compact) {
       clear(everyone, true)
       if (lead.recheckIn !== undefined) recheck = setTimeout(schedule, lead.recheckIn + 20)
-      pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4, galleryPriority)
+      pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4, galleryPriority, focusedPersonKey)
       const visible = new Set(pages.visible)
       for (const person of everyone) {
         const hidden = !visible.has(`p:${person.id}`)
@@ -152,7 +156,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         for (const video of [...person.cameras, ...person.shares]) pageVideo(video, hidden)
       }
       setAttr(room, 'data-gallery-paged', pages.pages > 1 ? '' : null)
-      renderPager(true)
+      renderPager(true, talking)
       return
     }
     room.removeAttribute('data-gallery-paged')
@@ -242,7 +246,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const size = docked && pages.count
         ? pages.size
         : galleryPaging(width, height, tiles, shape, { showing: !pager.root.hidden, height: pagerHeight })
-      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority)
+      const focusedShare = focused instanceof HTMLButtonElement && focused.classList.contains('shareExpand')
+        ? shares.find(share => share.owner.box === focused.parentElement && share.video.dataset.shareDevice === focused.dataset.shareDevice)
+        : undefined
+      const focusedTile = focusedShare ? `s:${focusedShare.id}` : focusedPersonKey
+      pages.update([...shown.map(person => `p:${person.id}`), ...shares.map(share => `s:${share.id}`)], size, galleryPriority, focusedTile)
       gallery = {
         people: pages.visible.filter(id => id.startsWith('p:')).map(id => id.slice(2)),
         shares: pages.visible.filter(id => id.startsWith('s:')).map(id => id.slice(2)),
@@ -251,7 +259,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     }
     // The pager takes space from the compact and desktop stages. Size all
     // pictures against the stage that will paint, including that change.
-    renderPager(mode === 'gallery')
+    renderPager(mode === 'gallery', talking)
     height = room.clientHeight
     if (height === 0) return
     const out = layoutCall({
@@ -444,13 +452,27 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     return { root, label, previous, next, speaking }
   }
 
-  function renderPager(gallery: boolean): void {
+  function renderPager(gallery: boolean, talking: readonly Person[]): void {
     pager.root.hidden = !gallery || pages.pages <= 1
     if (pager.root.hidden) return
     setText(pager.label, `Page ${pages.page + 1} of ${pages.pages} · ${pages.count} tiles`)
     setAttr(pager.root, 'data-page', String(pages.page + 1))
-    pager.previous.disabled = pages.page === 0
-    pager.next.disabled = pages.page === pages.pages - 1
+    const atStart = pages.page === 0
+    const atEnd = pages.page === pages.pages - 1
+    const focused = document.activeElement
+    if ((atStart && focused === pager.previous) || (atEnd && focused === pager.next)) {
+      pager.root.focus({ preventScroll: true })
+    }
+    pager.previous.disabled = atStart
+    pager.next.disabled = atEnd
+    const visible = new Set(pages.visible)
+    const offPage = talking.filter(person => {
+      const id = `p:${person.id}`
+      return pages.has(id) && !visible.has(id)
+    })
+    const text = offPage.length ? `Speaking off page: ${offPage.map(person => person.name).join(', ')}` : ''
+    setText(pager.speaking, text)
+    setAttr(pager.speaking, 'title', text || null)
   }
 
   function boxOrigin(box: HTMLElement): { x: number; y: number } {
@@ -620,14 +642,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     bar.move.hidden = out.mode !== 'solo'
   }
 
-  function renderSpeaking(everyone: Person[]): void {
-    const talking = everyone.filter(person => !person.self && person.box.classList.contains('speaking')).map(person => person.name)
+  function renderSpeaking(talking: readonly Person[]): void {
     // This device may be a companion with no incoming tracks, or its audio
     // analyser may be suspended. Lack of a detection does not prove silence.
-    const text = talking.length ? `Speaking: ${talking.join(', ')}` : 'No other speakers detected'
+    const text = talking.length ? `Speaking: ${talking.map(person => person.name).join(', ')}` : 'No other speakers detected'
     setText(bar.speakingLine, text)
-    setText(pager.speaking, text)
-    setAttr(pager.speaking, 'title', talking.length ? text : null)
     setAttr(bar.speakingLine, 'data-quiet', talking.length ? null : '')
   }
 
@@ -734,6 +753,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   // in the same frame so it never slides out of view.
   const onScroll = (): void => { if (room.hasAttribute('data-layout')) apply() }
   room.addEventListener('scroll', onScroll, { passive: true })
+  room.addEventListener('focusout', schedule)
   schedule()
 
   return {
@@ -758,6 +778,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       room.removeEventListener('loadedmetadata', onVideoSize, true)
       room.removeEventListener('resize', onVideoSize, true)
       room.removeEventListener('scroll', onScroll)
+      room.removeEventListener('focusout', schedule)
       room.removeEventListener('pointerdown', onPointerDown)
       room.removeEventListener('pointerdown', startSwipe)
       room.removeEventListener('pointerup', finishSwipe)

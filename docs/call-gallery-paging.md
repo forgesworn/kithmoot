@@ -21,8 +21,10 @@ the draggable self-view retain their own gestures. Controls are at least 44px.
 A call owns its page, stable participant/share order and pin. Roster reorder and
 new arrivals do not reorder existing members. A resize or departure retains a
 surviving tile from the selected page. Another call starts with fresh selection.
-Page one gives priority to pinned and recently sustained speakers. The speaking
-line identifies speakers outside the selected page while the viewer pages manually.
+Page one gives priority to pinned and recently sustained speakers. A control
+keeps its tile on the page while focused. The gallery pager names speakers
+outside the selected page and retains keyboard focus at the first and last
+pages, where one of the direction buttons becomes unavailable.
 
 Off-page gallery video elements pause. Their received tracks, audio and separate
 share-viewer video sinks continue. Returning resumes the original gallery video;
