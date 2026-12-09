@@ -353,6 +353,25 @@ describe('realtime decoded playout', () => {
     expect(input.close).toHaveBeenCalledOnce()
   })
 
+  it('skips stale received and decoded Opus without delaying current speech', async () => {
+    const b = browser(), decoder = await createRealtimeDecoder({ video: false })
+    const codec = b.decoders[0], speech = (timestamp: number) => encoded('audio', 'key', timestamp)
+    expect(decoder.push(speech(1_000))).toBe(true)
+    b.advanceMs(620)
+    expect(decoder.push(speech(21_000))).toBe(false)
+    const late = decodedAudio()
+    codec.callbacks.output(late)
+    expect(late.close).toHaveBeenCalledOnce()
+    expect(late.copyTo).not.toHaveBeenCalled()
+    expect(decoder.push(speech(621_000))).toBe(true)
+    expect(codec.reset).toHaveBeenCalledOnce()
+    // A decoded Opus timestamp may remain on the old timeline after a gap.
+    codec.callbacks.output(decodedAudio())
+    expect(codec.decode).toHaveBeenCalledTimes(2)
+    expect(decoder.stats()).toMatchObject({ audioFrames: 1, audioDecodeDrops: { late: 2, playoutQueue: 0 } })
+    decoder.close()
+  })
+
   it('distinguishes audio decoder backpressure, stale timestamps and codec errors', async () => {
     const b = browser(), decoder = await createRealtimeDecoder({ video: false })
     const codec = b.decoders[0]

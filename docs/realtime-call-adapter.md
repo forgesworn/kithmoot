@@ -224,6 +224,7 @@ REALTIME_TOPOLOGY=mesh npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8 npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_BURST=6 npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_DELAY_MS=650 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 REALTIME_AUDIO_SUBSCRIPTIONS=listener npm run test:realtime
 ```
@@ -250,6 +251,14 @@ and per-path cadence requirements to both participants. On the same M4 Mac
 mini, the slowest path scheduled 33.1 frames per second with the previous
 decoder and 49.7 with the bounded wait. The previous decoder failed the
 40-frame threshold. The revised decoder passed both paths and all windows.
+
+The delayed-audio fixture holds one browser's incoming packets for 650 ms
+after playback starts, then releases them together. Each source tracks delay
+relative to its fastest arrival. The decoder rejects packets more than 200 ms
+behind that baseline and clears expired decoder work before resuming after a
+long gap. The estimate allows for clock drift and rebases after a sustained
+change in delivery delay. The fixture requires stale packets to be discarded,
+fresh playback to recover and both directions to meet the normal cadence gate.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real

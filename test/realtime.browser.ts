@@ -20,6 +20,7 @@ let lightPeerIndex: number | undefined
 let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
 let receiveAudioBatches: boolean | undefined
 let audioBurstSize = 0
+let delayedAudio: Uint8Array[] | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
@@ -130,6 +131,10 @@ async function replace(operator: string) {
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
     onDatagram: bytes => {
       if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }
+      if (delayedAudio) {
+        if (delayedAudio.length < 64) delayedAudio.push(bytes.slice())
+        return
+      }
       if (audioBurstSize === 0) { adapter!.receive(bytes); return }
       held.push(bytes)
       if (held.length < audioBurstSize) return
@@ -142,6 +147,15 @@ async function replace(operator: string) {
     send: (bytes, options) => !outboundPaused && next.send(bytes, options),
     close: () => next.close(),
   })
+}
+async function delayIncomingAudio(ms: number) {
+  if (!adapter || delayedAudio) throw new Error('Invalid delayed audio fixture')
+  const queued: Uint8Array[] = []
+  delayedAudio = queued
+  await new Promise(resolve => setTimeout(resolve, ms))
+  delayedAudio = undefined
+  for (const datagram of queued) adapter.receive(datagram)
+  return queued.length
 }
 async function metrics(includeIce = false) {
   const media = received.map(row => {
@@ -194,7 +208,7 @@ async function shutdown() {
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }
-Object.assign(window, { realtimeFixture: { boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh,
+Object.assign(window, { realtimeFixture: { boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused
     if (!opusLoad) return

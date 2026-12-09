@@ -1,6 +1,7 @@
 import { REALTIME_PCM_WORKLET_NAME, REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
 import type { RealtimePcmInput } from './pcm-playout.js'
+import { MAX_LATE_AUDIO_MS, RealtimeAudioTiming } from './audio-timing.js'
 
 /** Only compressed media crosses this boundary. The caller encrypts it. */
 export interface RealtimeEncodedFrame {
@@ -91,6 +92,7 @@ export interface RealtimeCodecStats {
 export interface RealtimeAudioDecodeDrops {
   order: number
   decoderQueue: number
+  late: number
   decoderError: number
   outputFormat: number
   playoutQueue: number
@@ -281,7 +283,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   const config = configuration(options.config)
   if (!(await probeRealtimeCodecs(config)).supported) throw new Error(REALTIME_CODEC_UNAVAILABLE)
   const r = runtime(), stats = freshStats()
-  const audioDecodeDrops: RealtimeAudioDecodeDrops = { order: 0, decoderQueue: 0, decoderError: 0, outputFormat: 0, playoutQueue: 0 }
+  const audioDecodeDrops: RealtimeAudioDecodeDrops = { order: 0, decoderQueue: 0, late: 0, decoderError: 0, outputFormat: 0, playoutQueue: 0 }
   const dropAudio = (reason: keyof RealtimeAudioDecodeDrops): false => {
     audioDecodeDrops[reason]++
     stats.droppedAudio++
@@ -295,16 +297,32 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   let closed = false, needsVideoKey = true, nextAudioTime = 0, lastVideoUs = -1, lastAudioUs = -1
   let requestedKey = false
   const pendingAudio: { chunk: CodecChunk; expiresAt: number }[] = []
+  const audioTiming = new RealtimeAudioTiming()
+  let lastAudioSubmission: number | undefined
   const pcm = options.audio !== false ? options.pcmPlayout : undefined
   const playing = new Map<AudioBufferSourceNode, number>()
   const discardExpiredAudio = (now: number) => {
-    while (pendingAudio.length && pendingAudio[0].expiresAt <= now) { pendingAudio.shift(); dropAudio('decoderQueue') }
+    while (pendingAudio.length) {
+      const { chunk, expiresAt } = pendingAudio[0]
+      if (audioTiming.isLate(chunk.timestamp, now)) dropAudio('late')
+      else if (expiresAt <= now) dropAudio('decoderQueue')
+      else break
+      pendingAudio.shift()
+    }
+  }
+  const submitAudio = (decoder: AudioDecoder, chunk: CodecChunk, now: number) => {
+    decoder.decode(chunk)
+    lastAudioSubmission = now
+  }
+  const resetAudioDecoder = (decoder: AudioDecoder) => {
+    decoder.reset(); decoder.configure(audioConfig(config))
+    lastAudioSubmission = undefined
   }
   const drainAudio = (decoder: AudioDecoder, now: number) => {
     discardExpiredAudio(now)
     while (pendingAudio.length && decoder.decodeQueueSize < MAX_CODEC_QUEUE) {
       const { chunk } = pendingAudio.shift()!
-      try { decoder.decode(chunk) } catch { dropAudio('decoderError') }
+      try { submitAudio(decoder, chunk, now) } catch { dropAudio('decoderError') }
     }
   }
   const stopAudio = () => {
@@ -333,8 +351,8 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
       lastVideoUs = -1; requestKey()
       drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
     } else {
-      stopAudio(); pcm?.reset(); lastAudioUs = -1
-      audioDecoder?.reset(); audioDecoder?.configure(audioConfig(config))
+      stopAudio(); pcm?.reset(); audioTiming.reset(); lastAudioUs = -1
+      if (audioDecoder) resetAudioDecoder(audioDecoder)
     }
   }
   try {
@@ -360,6 +378,9 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
           if (closed) return
           if (frame.sampleRate !== AUDIO_RATE || frame.numberOfChannels !== 1 || frame.numberOfFrames < 1 ||
               frame.numberOfFrames > AUDIO_RATE / 5) { dropAudio('outputFormat'); return }
+          if (lastAudioSubmission !== undefined && performance.now() - lastAudioSubmission > MAX_LATE_AUDIO_MS) {
+            dropAudio('late'); return
+          }
           if (pcm) {
             const queued = pcm.push(frame.numberOfFrames, samples => frame.copyTo(samples, { planeIndex: 0, format: 'f32-planar' }))
             if (queued) stats.audioFrames++
@@ -407,11 +428,18 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
           if (!decoder) return false
           if (frame.timestampUs <= lastAudioUs) return dropAudio('order')
           try {
-            const chunk = new r.EncodedAudioChunk(chunkOptions)
             const now = performance.now()
             lastAudioUs = frame.timestampUs
+            if (!audioTiming.observe(frame.timestampUs, now)) return dropAudio('late')
+            // The decoder has been idle long enough for any in-flight audio to be stale.
+            // Clear it before resuming with current speech.
+            if (lastAudioSubmission !== undefined && now - lastAudioSubmission > MAX_LATE_AUDIO_MS) {
+              discardExpiredAudio(now)
+              resetAudioDecoder(decoder)
+            }
+            const chunk = new r.EncodedAudioChunk(chunkOptions)
             drainAudio(decoder, now)
-            if (decoder.decodeQueueSize < MAX_CODEC_QUEUE) decoder.decode(chunk)
+            if (decoder.decodeQueueSize < MAX_CODEC_QUEUE) submitAudio(decoder, chunk, now)
             else {
               if (pendingAudio.length >= MAX_PENDING_AUDIO) { pendingAudio.shift(); dropAudio('decoderQueue') }
               pendingAudio.push({ chunk, expiresAt: now + MAX_AUDIO_DECODE_WAIT_MS })

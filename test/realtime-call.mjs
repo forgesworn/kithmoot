@@ -40,6 +40,10 @@ assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is out
 const audioBurstSize = Number(process.env.REALTIME_AUDIO_BURST ?? 0);
 assert(audioBurstSize === 0 || audioBurstSize === 6 && media === 'audio' && !meshBaseline && counts.length === 1 && counts[0] === 2,
   'The six-packet audio burst requires the two-participant forwarded playback profile');
+const audioDelayMs = Number(process.env.REALTIME_AUDIO_DELAY_MS ?? 0);
+assert(audioDelayMs === 0 || audioDelayMs === 650 && media === 'audio' && !meshBaseline
+  && counts.length === 1 && counts[0] === 2 && audioBurstSize === 0,
+  'The delayed-audio test requires two participants and ordinary forwarded audio');
 // Native close is capped at 500 ms per ICE agent. Eight serial blackholed
 // closes measured 4.254 s; allow that finite cleanup plus process overhead.
 const shutdownGraceMs = Math.max(6000, Math.max(...counts) * 500 + 2000);
@@ -50,7 +54,7 @@ const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, audioPlayout, receiveAudioBatches, audioBurstSize, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -286,6 +290,17 @@ try {
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);
       assert(group.continued.every((row, i) => receivedCount(row) > receivedCount(group.initial[i])));
+      if (audioDelayMs) {
+        const before = group.continued[0].adapter.decoders[0];
+        const released = await call(pages[0], 'delayIncomingAudio', audioDelayMs);
+        const recovered = await until(async () => {
+          const rows = await healthy(pages, expected, 5_000);
+          return rows[0].adapter.decoders[0].audioFrames >= before.audioFrames + 10 ? rows[0].adapter.decoders[0] : false;
+        }, 5_000, 'Delayed audio did not recover');
+        const rejectedLate = (recovered.audioDecodeDrops.late ?? 0) - (before.audioDecodeDrops.late ?? 0);
+        group.delayedAudio = { released, rejectedLate, recovered: true };
+        assert(released >= 20 && rejectedLate >= 10, 'Recovered playback must discard stale frames from a delayed burst');
+      }
       if (group.operatorSamples) await captureOperatorSample(first, group.operatorSamples, 'measurementStart');
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
