@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.222",
-  "versionCode": 245,
+  "versionName": "0.6.223",
+  "versionCode": 246,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72799772,
-  "apkSha256": "8493fcdf1d9fd3d70b93ff48638b7396a0191509d37f271a33066d5dacdb2045",
+  "apkBytes": 80667366,
+  "apkSha256": "4a284cb25034111bb4b4cc1113bd677f447f5a5274eb4482869719fdc072e903",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.222-production.apk",
+  "downloadFilename": "kithmoot-0.6.223-production.apk",
   "releaseNotes": [
-    "Open Mixer in a call or Live audio room for whole-call and individual gain and mute.",
-    "Shared changes follow room permissions across Android, desktop and web."
+    "Find Donkey Side-eye and Belly Laugh with the three original donkey GIFs.",
+    "Browse eight Rabbit hole icons and 39 Room Signals in the emoji picker. Send them in messages or use them as reactions."
   ]
 }
