@@ -53,6 +53,7 @@ function browser() {
     static async isConfigSupported() { return { supported: this.supported } }
     state = 'unconfigured'
     decodeQueueSize = 0
+    ondequeue: (() => void) | null = null
     close = vi.fn(() => { this.state = 'closed' })
     configure = vi.fn(() => { this.state = 'configured' })
     decode = vi.fn()
@@ -76,7 +77,10 @@ function browser() {
       const track = new Track('audio'); audioTracks.push(track)
       return { stream: new Stream([track]) }
     }
-    createBuffer = vi.fn(() => ({ copyToChannel: vi.fn() }))
+    createBuffer = vi.fn((_channels: number, frames: number) => {
+      const samples = new Float32Array(frames)
+      return { getChannelData: () => samples }
+    })
     createBufferSource = vi.fn(() => {
       const source = { buffer: null, onended: null, connect: vi.fn(), start: vi.fn(), stop: vi.fn(), disconnect: vi.fn() }
       this.sources.push(source); return source
@@ -121,7 +125,7 @@ function browser() {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:realtime-test')
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   return { encoders, decoders, contexts, worklets, pictures, audioData, drawing, videoTracks, audioTracks, videos,
-    support: FakeEncoder, decoderSupport: FakeDecoder, Context }
+    support: FakeEncoder, decoderSupport: FakeDecoder, Context, advanceMs(ms: number) { now += ms } }
 }
 function encoded(kind: 'video' | 'audio' = 'video', type: 'key' | 'delta' = 'key', timestampUs = 1000): RealtimeEncodedFrame {
   return { kind, type, timestampUs, durationUs: 20_000, data: new Uint8Array([1, 2, 3]) }
@@ -314,6 +318,7 @@ describe('realtime decoded playout', () => {
     for (const frame of frames) b.decoders[1].callbacks.output(frame)
     expect(context.sources.length).toBeLessThanOrEqual(8)
     expect(decoder.stats().droppedAudio).toBeGreaterThan(10)
+    expect(decoder.stats().audioDecodeDrops).toMatchObject({ outputFormat: 1, playoutQueue: decoder.stats().droppedAudio - 1 })
     expect(frames.every(frame => frame.close.mock.calls.length === 1)).toBe(true)
     decoder.discontinuity('audio')
     expect(context.sources.every(source => source.stop.mock.calls.length === 1)).toBe(true)
@@ -324,6 +329,55 @@ describe('realtime decoded playout', () => {
     expect(b.audioTracks[0].stop).toHaveBeenCalledOnce()
     expect(context.close).toHaveBeenCalledOnce()
     expect(decoder.push(encoded())).toBe(false)
+  })
+
+  it('distinguishes audio decoder backpressure, stale timestamps and codec errors', async () => {
+    const b = browser(), decoder = await createRealtimeDecoder({ video: false })
+    const codec = b.decoders[0]
+    expect(decoder.push(encoded('audio', 'key', 1000))).toBe(true)
+    expect(decoder.push(encoded('audio', 'key', 1000))).toBe(false)
+    codec.decodeQueueSize = 3
+    expect(decoder.push(encoded('audio', 'key', 2000))).toBe(true)
+    b.advanceMs(60)
+    codec.decodeQueueSize = 0
+    codec.ondequeue?.()
+    expect(codec.decode).toHaveBeenCalledOnce()
+    codec.decode.mockImplementationOnce(() => { throw new Error('Synthetic decode failure') })
+    expect(decoder.push(encoded('audio', 'key', 3000))).toBe(false)
+    expect(decoder.stats()).toMatchObject({ droppedAudio: 3, audioDecodeDrops: { order: 1, decoderQueue: 1, decoderError: 1 } })
+    decoder.close()
+  })
+
+  it('continues scheduling when the audio clock advances while ended events lag', async () => {
+    const b = browser(), decoder = await createRealtimeDecoder({ video: false }), context = b.contexts[0]
+    for (let i = 0; i < 24; i++) {
+      context.currentTime = i * .02
+      b.decoders[0].callbacks.output(decodedAudio())
+    }
+    expect(decoder.stats()).toMatchObject({ audioFrames: 24, droppedAudio: 0 })
+    expect(context.sources[0].disconnect).toHaveBeenCalledOnce()
+    expect(context.sources[0].stop).not.toHaveBeenCalled()
+    decoder.close()
+    expect(context.sources.at(-1)?.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('drains the newest bounded decoder burst in order and clears pending audio on replacement', async () => {
+    const b = browser(), decoder = await createRealtimeDecoder({ video: false })
+    const codec = b.decoders[0]
+    codec.decodeQueueSize = 3
+    for (let i = 1; i <= 4; i++) expect(decoder.push(encoded('audio', 'key', i * 20_000))).toBe(true)
+    expect(codec.decode).not.toHaveBeenCalled()
+    codec.decodeQueueSize = 0
+    codec.ondequeue?.()
+    expect(codec.decode.mock.calls.map(([chunk]) => (chunk as { timestamp: number }).timestamp)).toEqual([40_000, 60_000, 80_000])
+    expect(decoder.stats().audioDecodeDrops?.decoderQueue).toBe(1)
+    codec.decodeQueueSize = 3
+    expect(decoder.push(encoded('audio', 'key', 100_000))).toBe(true)
+    decoder.discontinuity('audio')
+    codec.ondequeue?.()
+    expect(codec.decode).toHaveBeenCalledTimes(3)
+    decoder.close()
+    expect(codec.ondequeue).toBeNull()
   })
 })
 

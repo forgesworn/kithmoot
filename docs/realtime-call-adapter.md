@@ -64,6 +64,12 @@ delta never advances the delivered cursor past that keyframe. Lost chains
 are fenced and request recovery rather than feeding incomplete dependencies
 to a decoder.
 
+When an Opus decoder is busy, the receiver gives up to three additional
+compressed frames a 60 ms local decode deadline. It drops expired or
+oldest waiting frames, drains the rest in timestamp order as the decoder
+frees capacity and discards pending audio when a forwarder is replaced.
+The snapshot distinguishes decoder backpressure from PCM scheduling drops.
+
 The adapter and operator wrapper have no persistent call logger. Operator
 startup/refusal messages are generic. Dependency debugging is refused before
 connections because it can contain ICE credentials. Operating-system,
@@ -208,6 +214,7 @@ npm run typecheck
 npm run test:realtime
 REALTIME_TOPOLOGY=mesh npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_BURST=6 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 REALTIME_AUDIO_SUBSCRIPTIONS=listener npm run test:realtime
 ```
@@ -227,6 +234,13 @@ each of eight half-second windows and at least 40 of the expected 50
 scheduled Opus frames per second. It accepts groups of 2, 4, 8, 12, 16, 24
 or 32, and exits on the first failure. Run a larger group separately to
 measure it when a smaller one fails.
+
+The two-participant burst fixture delivers each sequence of six incoming
+audio packets together at the decoder. It applies the same audible-playback
+and per-path cadence requirements to both participants. On the same M4 Mac
+mini, the slowest path scheduled 33.1 frames per second with the previous
+decoder and 49.7 with the bounded wait. The previous decoder failed the
+40-frame threshold. The revised decoder passed both paths and all windows.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real
@@ -319,6 +333,18 @@ runs leave the first saturated resource unresolved. Playback at all 32
 endpoints and an independent network run remain open. A separate four-client
 camera and protected-share run passed with batching on and off, including
 induced loss and operator replacement.
+
+Two later 24-browser runs instrumented the decoder and PCM queues. Before
+the short decoder wait, the browsers authenticated 360,324 frames, dropped
+178,844 at decoder submission and scheduled 63,220. With the short wait and
+the reduced-copy PCM path, browsers authenticated 339,548 frames, dropped
+51,977 at the decoder queue and scheduled 70,607. The PCM scheduling limit
+accounted for another 216,964 drops in the second run. Both ran on the shared
+Mac and timed out at the audible-playback gate. The 16-browser comparison
+was inconclusive. The previous decoder's run failed during peer setup. The
+revised decoder's run reached media and timed out at the playback gate.
+The revised decoder passed the eight-browser run, with all 56 paths advancing
+in every window and the slowest scheduling 49.5 frames per second.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older

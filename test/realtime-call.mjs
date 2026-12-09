@@ -35,6 +35,9 @@ const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
 assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
+const audioBurstSize = Number(process.env.REALTIME_AUDIO_BURST ?? 0);
+assert(audioBurstSize === 0 || audioBurstSize === 6 && media === 'audio' && !meshBaseline && counts.length === 1 && counts[0] === 2,
+  'The six-packet audio burst requires the two-participant forwarded playback profile');
 // Native close is capped at 500 ms per ICE agent. Eight serial blackholed
 // closes measured 4.254 s; allow that finite cleanup plus process overhead.
 const shutdownGraceMs = Math.max(6000, Math.max(...counts) * 500 + 2000);
@@ -45,7 +48,7 @@ const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, receiveAudioBatches, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, receiveAudioBatches, audioBurstSize, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -234,7 +237,7 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches,
+          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           ice: await profile('browser-' + i) }));
       }
       if (group.protectedShare) {

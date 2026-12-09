@@ -18,6 +18,7 @@ let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
 let lightPeerIndex: number | undefined
 let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
 let receiveAudioBatches: boolean | undefined
+let audioBurstSize = 0
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')
@@ -66,10 +67,11 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   return stream
 }
 async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean;
-  deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean }) {
+  deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
   receiveAudioBatches = options.receiveAudioBatches
+  audioBurstSize = options.audioBurstSize ?? 0
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
   session.start()
@@ -121,8 +123,16 @@ async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh
 async function replace(operator: string) {
   const publications = local.flatMap(publicationIds)
   const subscriptions = received.flatMap(v => publicationIds(v.source))
+  const held: Uint8Array[] = []
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
-    onDatagram: bytes => { if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }; adapter!.receive(bytes) },
+    onDatagram: bytes => {
+      if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }
+      if (audioBurstSize === 0) { adapter!.receive(bytes); return }
+      held.push(bytes)
+      if (held.length < audioBurstSize) return
+      for (const datagram of held) adapter!.receive(datagram)
+      held.length = 0
+    },
     onKeyFrameRequired: id => adapter!.requestKeyFrame(id), timeoutMs: 30_000 })
   connection = next
   adapter!.replaceForwarder({
