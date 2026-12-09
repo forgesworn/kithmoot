@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>One thing at a time</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#fff0bd"/><stop offset=".46" stop-color="#ecc785"/><stop offset="1" stop-color="#c88450"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#926544"/><stop offset="1" stop-color="#5e4545"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#b59cab" stroke="#655a73" stroke-width="2.6" d="m31 47 108-25c7-1 12 3 14 10l23 102c2 7-2 12-9 14L57 174c-6 2-11-2-13-8L21 62c-1-8 3-13 10-15Z"/>
+    <path fill="#cbb2bb" d="m36 47 98-23c9-1 13 0 15 8l22 94-26-79-3 0-89 22Z"/>
+    <path fill="url(#surface)" stroke="#926544" stroke-width="3" d="M29 46h111c9 0 15 6 15 15v95c0 8-6 15-15 15H29c-8 0-14-7-14-15V61c0-9 6-15 14-15Z"/>
+    <path fill="url(#cream)" stroke="#b38b57" stroke-width="1.75" d="M31 55h107c5 0 8 3 8 8v89c0 5-3 9-8 9H31c-5 0-8-4-8-9V63c0-5 3-8 8-8Z"/>
+    <path fill="none" stroke="#fff8df" stroke-width="2" d="M28 79V65c0-4 2-6 6-6h98"/>
+    <circle cx="83" cy="107" r="28" fill="#698f7b" stroke="#587766" stroke-width="2"/>
+    <path fill="none" stroke="#c7e2bb" stroke-width="1.7" d="M61 105c1-10 10-19 20-20"/>
+    <path fill="none" stroke="#fff5d4" stroke-width="8" d="m69 109 10 10 19-24"/>
+    <path fill="none" stroke="#bd9e77" stroke-width="2.1" d="M51 145h64"/>
+  </g>
+</svg>

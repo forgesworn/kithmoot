@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Honey Badger Holds the Keys</title>
+  <defs>
+    <linearGradient id="silver" x2=".58" y2="1">
+      <stop stop-color="#fff1dc"/><stop offset=".46" stop-color="#d8cbcb"/><stop offset="1" stop-color="#92818d"/>
+    </linearGradient>
+    <radialGradient id="fur" cx=".54" cy=".25" r=".87">
+      <stop stop-color="#71606a"/><stop offset=".46" stop-color="#4c3e49"/><stop offset="1" stop-color="#27202c"/>
+    </radialGradient>
+    <radialGradient id="nose" cx=".34" cy=".24" r=".8">
+      <stop stop-color="#a08589"/><stop offset=".51" stop-color="#51404a"/><stop offset="1" stop-color="#2c2129"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".44" y2="1">
+      <stop stop-color="#fff0ad"/><stop offset=".29" stop-color="#efbb58"/><stop offset="1" stop-color="#b26927"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fur)" stroke="#30252d" stroke-width="2.7" d="M15 88C4 73 8 53 20 37c8-11 26-20 43-20 17 0 29 6 35 17 5 7 2 14 5 22 3 7 11 12 10 21-1 9-12 21-26 25-14 8-26 17-45 14-15-3-24-13-27-28Z"/>
+  <path fill="url(#silver)" stroke="#5e4a54" stroke-width="1.6" d="M10 77c-3-13 1-28 7-38l-4 2c5-10 17-18 27-20l-5-2c10-3 22-4 30-3l-2-3c9 1 18 4 24 7l-1-3c9 5 15 13 17 23-6-6-11-8-19-9-11-1-20 0-28 5-9 3-17 4-24 12-7 7-11 17-12 31Z"/>
+  <path fill="none" stroke="#fff6e9" stroke-width="1.5" stroke-linecap="round" opacity=".68" d="M20 44c6-9 14-14 23-17m-24 26c6-8 12-12 17-14m15-17 13-2m8 3 11 3"/>
+  <path fill="#322731" stroke="#2e222b" stroke-width="1.7" d="M32 63c-4-9-1-18 6-19 6 0 10 8 7 12-5-4-9-2-13 7Z"/>
+  <path fill="url(#fur)" stroke="#3d2e37" stroke-width="1.8" d="M51 66c4-13 16-20 29-17l-2 5c8-3 17-5 23-1 4 5 4 11 10 17 5 7-3 18-12 23-10 6-28 7-38 3-9-5-13-17-10-30Z"/>
+  <path fill="#f4dba9" d="M62 63c6-4 14-3 18 1-2 7-9 10-15 7-3-2-5-5-3-8Zm27-5c4-5 9-3 11 2 1 3-3 7-7 6-4 0-6-5-4-8Z"/>
+  <path fill="#33232b" d="M67 65c4-4 10-2 11 1-1 4-5 6-9 4-3-1-3-3-2-5Zm26-7c4-2 6 0 6 3 0 2-3 4-5 3-3-1-3-4-1-6Z"/>
+  <path fill="#fff8e5" d="M70 65a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9Zm24-7a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z"/>
+  <path fill="url(#nose)" stroke="#3b292f" stroke-width="1.8" d="M87 66c4-5 15-4 20 1 6 7-2 13-10 13-8 0-15-9-10-14Z"/>
+  <path fill="#bb9693" opacity=".66" d="M91 68c4-3 9-2 12 0-2 2-10 3-12 0Z"/>
+  <path fill="#321f26" d="M62 77c9 8 25 11 40 4-5 15-31 19-40-4Z"/>
+  <path fill="#f3cdaa" d="m68 82 8 3-2 5Zm11 4 7 1-3 6Zm10 0 8-2-2 5-4 2Z"/>
+  <path fill="url(#gold)" stroke="#624031" stroke-width="2.5" fill-rule="evenodd" d="M46 95c8-4 17-2 23 4l42-17c4-2 8 0 10 4l2 5c1 3 0 5-3 6l-8 3-5-5-4 2 2 6-7 3-2-6-5 2 2 5-6 3-2-5-12 5c-1 8-7 14-16 15-10 2-21-4-23-13-2-7 5-14 12-17Zm2 6c-6 3-9 8-7 12 2 5 9 7 14 5 7-2 10-10 6-15-3-3-8-4-13-2Z"/>
+  <path fill="none" stroke="#ffe5a0" stroke-width="1.6" stroke-linecap="round" d="m77 102 36-15m-74 24c-2-5 2-9 6-11"/>
+  <path fill="url(#fur)" stroke="#342833" stroke-width="1.9" d="M29 89c6-5 14-7 22-3 7 3 11 8 10 13-1 4-6 5-10 2-1 4-6 5-10 3-2 5-8 5-12 1-4-3-4-12 0-16Z"/>
+  <path fill="#edccb0" d="M34 100c5 1 7 4 5 8-2 2-4 0-4-2Zm9-1c5 0 9 4 7 6-2 2-5 1-6-1Zm9-3c4 0 8 3 7 5-1 3-5 2-6 0Z"/>
+</svg>

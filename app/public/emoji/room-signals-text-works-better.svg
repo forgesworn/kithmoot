@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Text works better</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c3d8f4"/><stop offset=".46" stop-color="#839fce"/><stop offset="1" stop-color="#5975a5"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#4a628e"/><stop offset="1" stop-color="#334462"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#4a628e" stroke-width="3.1" d="M21 42c8-12 27-19 49-19h53c34 0 57 19 57 49v11c0 28-21 46-52 48H72l-30 29 3-31C24 124 12 108 12 86V69c0-10 3-19 9-27Z"/>
+    <path fill="none" stroke="#eaf3ff" stroke-width="2.6" opacity=".88" d="M19 69c0-24 19-39 48-40m8 0h41"/>
+    <path fill="url(#recess)" stroke="#3f5277" stroke-width="2.6" d="M51 61h90c7 0 11 4 13 11l8 35c1 6-3 10-9 10H40c-6 0-10-4-9-10l8-35c2-7 6-11 12-11Z"/>
+    <path fill="#7181a3" d="M34 107h125v5H34Z"/>
+    <path fill="none" stroke="#d0def3" stroke-width="1.55" opacity=".62" d="M42 79l2-7c1-5 4-7 8-7h38"/>
+    <path fill="url(#cream)" d="M51 73h11v9H51Zm16 0h12v9H67Zm17 0h12v9H84Zm17 0h12v9h-12Zm17 0h12v9h-12Zm17 0h8l2 9h-10ZM48 87h13v9H47Zm18 0h12v9H66Zm17 0h13v9H83Zm18 0h13v9h-13Zm18 0h12v9h-12Zm17 0h10l2 9h-12ZM44 101h13v7H42Zm19 0h67v7H63Zm73 0h13l2 7h-15Z"/>
+  </g>
+</svg>

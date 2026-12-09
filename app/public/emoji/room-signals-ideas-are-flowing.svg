@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>My ideas are flowing</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c3d8f4"/><stop offset=".46" stop-color="#839fce"/><stop offset="1" stop-color="#5975a5"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#4a628e"/><stop offset="1" stop-color="#334462"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#4a628e" stroke-width="3.15" d="M22 91c0-16 12-28 28-28 13 0 23 9 29 20l17 28c7 11 14 18 24 18 9 0 16-7 16-16 0-8-6-14-12-15l7-25 43 37-16 3c-1 23-17 41-39 41-22 0-36-13-46-30L57 96c-3-5-6-7-10-7-6 0-9 3-9 9v20H21Z"/>
+    <path fill="none" stroke="#e3edfc" stroke-width="2.7" opacity=".86" d="M28 88c3-11 11-18 23-18 10 0 18 7 24 18l16 28c7 10 17 20 29 20 13 0 21-9 22-20"/>
+    <path fill="#d7a972" stroke="#8d6a63" stroke-width="2" d="m92 21 7 16 15 7-15 6-7 16-6-16-16-6 16-7Zm50 12 4 9 9 4-9 4-4 9-4-9-9-4 9-4Z"/>
+    <path fill="none" stroke="#ffe7bb" stroke-width="1.6" d="m92 25-5 13-13 6"/>
+    <path fill="none" stroke="#7693ba" stroke-width="4.3" d="M27 135v7m0 11v5"/>
+  </g>
+</svg>

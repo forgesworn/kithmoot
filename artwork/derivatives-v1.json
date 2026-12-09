@@ -2,11 +2,11 @@
   "version": 1,
   "generator": "scripts/build-artwork-derivatives.mjs",
   "counts": {
-    "chatArtStatic": 28,
-    "chatArtAnimated": 4,
+    "chatArtStatic": 30,
+    "chatArtAnimated": 6,
     "emojiStatic": 163,
     "thumbnails": 16,
-    "total": 211
+    "total": 215
   },
   "tools": {
     "cwebp": {
@@ -1489,6 +1489,514 @@
             ],
             "format": {
               "size": "2462218"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/donkey-belly-laugh.png",
+        "bytes": 240415,
+        "sha256": "65aedc13ea54a89c26bc496b37c680f692525925cb7dac96e2e54cfb37311d3b"
+      },
+      "output": {
+        "path": "app/public/chat-art/donkey-belly-laugh.webp",
+        "bytes": 91274,
+        "sha256": "f059f39fe5420016a499d604582042cae088f83ac8cc4eb560d18b970c5bf3d9"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/donkey-belly-laugh.gif",
+        "bytes": 3235733,
+        "sha256": "71532c4770c9e4b83efa4f40e66b6c1b126144042b3888734201cecf2825f1f1"
+      },
+      "output": {
+        "path": "app/public/chat-art/donkey-belly-laugh.animated.webp",
+        "bytes": 2179244,
+        "sha256": "5b37d61b0c7dedd18d003ee9a50cb7923efc172567a895ec0377e77a9fa73a64"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 72,
+        "durationMs": 3000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40
+        ],
+        "source": {
+          "frameCount": 72,
+          "durationMs": 3000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "24/1",
+                "avg_frame_rate": "25/1",
+                "duration": "3.000000",
+                "nb_read_frames": "72"
+              }
+            ],
+            "format": {
+              "duration": "3.000000",
+              "size": "3235733"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "2179244"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/donkey-sideeye.png",
+        "bytes": 233468,
+        "sha256": "62d83bebf5ca74e4672d366388a6fe7efb0c9f05865d01c72cab2daf83db2687"
+      },
+      "output": {
+        "path": "app/public/chat-art/donkey-sideeye.webp",
+        "bytes": 87818,
+        "sha256": "a1ff8ccbe139fa11946d6b9a70e2d4f681fcbca2986f95c291199fa111911e0f"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/donkey-sideeye.gif",
+        "bytes": 3335408,
+        "sha256": "7294c9634eae6872f75b050d93c1cc89b95c3f05681bea5e145e071047b684ba"
+      },
+      "output": {
+        "path": "app/public/chat-art/donkey-sideeye.animated.webp",
+        "bytes": 2248028,
+        "sha256": "499d98cbfac7d289345b96a05caa538349320c599b21bce58e84d52e5396a50a"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 72,
+        "durationMs": 3000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40,
+          40,
+          40,
+          50,
+          40,
+          40,
+          40
+        ],
+        "source": {
+          "frameCount": 72,
+          "durationMs": 3000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40,
+            40,
+            40,
+            50,
+            40,
+            40,
+            40
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "24/1",
+                "avg_frame_rate": "25/1",
+                "duration": "3.000000",
+                "nb_read_frames": "72"
+              }
+            ],
+            "format": {
+              "duration": "3.000000",
+              "size": "3335408"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "2248028"
             }
           }
         }
@@ -7615,14 +8123,14 @@
   ],
   "totals": {
     "static": {
-      "files": 191,
-      "sourceBytes": 12749895,
-      "derivativeBytes": 6155292
+      "files": 193,
+      "sourceBytes": 13223778,
+      "derivativeBytes": 6334384
     },
     "animated": {
-      "files": 4,
-      "sourceBytes": 15886791,
-      "derivativeBytes": 11194326
+      "files": 6,
+      "sourceBytes": 22457932,
+      "derivativeBytes": 15621598
     },
     "thumbnail": {
       "files": 16,
@@ -7630,9 +8138,9 @@
       "derivativeBytes": 759220
     },
     "overall": {
-      "files": 211,
-      "sourceBytes": 48477526,
-      "derivativeBytes": 18108838
+      "files": 215,
+      "sourceBytes": 55522550,
+      "derivativeBytes": 22715202
     }
   }
 }

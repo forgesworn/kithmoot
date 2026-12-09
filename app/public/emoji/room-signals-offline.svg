@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Offline</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#e0e3e4"/><stop offset=".46" stop-color="#b9c1c7"/><stop offset="1" stop-color="#839199"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="96" cy="96" r="70" fill="none" stroke="#68767e" stroke-width="6" stroke-dasharray="19 12"/>
+    <circle cx="96" cy="96" r="55" fill="none" stroke="url(#body)" stroke-width="21"/>
+    <path fill="none" stroke="#697881" stroke-width="13" d="m54 139 84-86"/>
+    <path fill="none" stroke="#c5cfd0" stroke-width="6" d="m51 136 85-86"/>
+    <path fill="none" stroke="#f0f0e9" stroke-width="3.3" d="M44 88c3-20 16-36 37-41"/>
+  </g>
+</svg>

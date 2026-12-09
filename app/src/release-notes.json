@@ -1,11 +1,11 @@
 {
-  "id": "2026-12-09-call-audio-veil-polls",
+  "id": "2026-12-09-room-artwork",
   "date": "9 December 2026",
-  "title": "Call audio check and Veil polls",
+  "title": "New donkey GIFs and emoji collections",
   "changes": [
-    "Run diagnostics in a call to see whose audio is arriving patchy, and whether this device is the cause.",
-    "Hosted rooms can admit members from a Veil roster and run anonymous yes/no polls.",
-    "With a mouse, the drag grip on a chat stays out of the way until you point at the row, so names and keys have their full width again."
+    "Find Donkey Side-eye and Belly Laugh in GIFs alongside the three original donkey animations.",
+    "Follow White Rabbit Scout down the Bitcoin rabbit hole with eight original themed emoji.",
+    "Use 39 Room Signals in messages and reactions to express availability, access needs and how you are feeling."
   ],
-  "desktopVersion": "0.1.239"
+  "desktopVersion": "0.1.240"
 }

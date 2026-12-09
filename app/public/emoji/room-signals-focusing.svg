@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Focusing</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#dcd4f2"/><stop offset=".46" stop-color="#aca0d4"/><stop offset="1" stop-color="#7b6ca3"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" stroke="#625d89" stroke-width="13" d="M22 59V35q0-13 13-13h24m74 0h24q13 0 13 13v24m0 74v24q0 13-13 13h-24m-74 0H35q-13 0-13-13v-24"/>
+    <circle cx="96" cy="96" r="55" fill="url(#body)" stroke="#5c537d" stroke-width="5"/>
+    <path fill="none" stroke="#eee5f4" stroke-width="3" d="M47 95c0-23 15-40 37-46"/>
+    <circle cx="96" cy="96" r="36" fill="#7b70a8" stroke="#6d6298" stroke-width="3"/>
+    <circle cx="96" cy="96" r="17" fill="#faebca" stroke="#5f537e" stroke-width="3"/>
+  </g>
+</svg>

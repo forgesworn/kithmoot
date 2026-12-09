@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Change of plan threw me</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#ffddd0"/><stop offset=".46" stop-color="#edaa9f"/><stop offset="1" stop-color="#c76d7d"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#95576a"/><stop offset="1" stop-color="#653d56"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#95576a" stroke-width="3" d="M24 118h50c16 0 28-10 28-28V60h-16l30-38 29 38h-16v30c0 39-24 58-55 58H24c-8 0-12-7-12-15 0-8 4-15 12-15Z"/>
+    <path fill="none" stroke="#ffe5d3" stroke-width="2.4" opacity=".86" d="M21 126h49c21 0 38-12 38-36V56m-9 0 17-24 19 24"/>
+    <path fill="none" stroke="#8a657a" stroke-width="6" stroke-dasharray="6 8" d="M137 132h34"/>
+    <path fill="none" stroke="#8a657a" stroke-width="6" d="m168 120 11 12-11 12"/>
+    <path fill="none" stroke="#a36f83" stroke-width="4.9" d="m39 66 11 14m6-23 7 17M31 85l13 6"/>
+  </g>
+</svg>

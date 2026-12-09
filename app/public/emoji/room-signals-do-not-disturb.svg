@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Do not disturb</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#f5c9c2"/><stop offset=".46" stop-color="#d28b92"/><stop offset="1" stop-color="#ac647d"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="96" cy="96" r="73" fill="url(#body)" stroke="#77485e" stroke-width="5"/>
+    <path fill="none" stroke="#f9dfd4" stroke-width="4" d="M32 87c5-29 24-48 51-54m11-2 11 1"/>
+    <rect x="45" y="84" width="102" height="26" rx="13" fill="#9b5e76" stroke="#975a73" stroke-width="3"/>
+    <rect x="45" y="79" width="102" height="26" rx="13" fill="#fff1da" stroke="#925366" stroke-width="3.5"/>
+    <path fill="none" stroke="#b77183" stroke-width="3" d="M92 158c27 2 50-16 60-36"/>
+  </g>
+</svg>
