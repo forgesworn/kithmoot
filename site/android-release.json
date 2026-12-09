@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.217",
-  "versionCode": 240,
+  "versionName": "0.6.218",
+  "versionCode": 241,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72750620,
-  "apkSha256": "8f88a6412cc56eb28fcd247ae02fa28cb2f8918c0cf11d9591190dff51c70479",
+  "apkSha256": "91aca63b754d32d46091571756308d369557bd27b6f187c766f1cf207286d868",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.217-production.apk",
+  "downloadFilename": "kithmoot-0.6.218-production.apk",
   "releaseNotes": [
-    "Drag a chat onto a group header to move it, including collapsed groups.",
-    "Drag one chat onto another to name a new group for both.",
-    "Tap the grip or use TalkBack actions to group chats without dragging."
+    "Portrait calls keep more of a wide camera picture visible.",
+    "Camera framing adapts as the picture turns, and shared screens keep their edges visible."
   ]
 }
