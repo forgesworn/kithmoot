@@ -390,12 +390,12 @@ function checkCapture(project: string, label: string, m: Measure, want?: SlotSha
     // all its cameras their own proportions when their cards fit together.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
     const cameras = tiles.filter(tile => tile.cameraOn)
-    const fittedRows = layout && m.pagerHidden && total === tiles.length && total >= 3 && total <= 9
+    const fittedRows = layout !== undefined && m.pagerHidden && total === tiles.length && total >= 3 && total <= 9
       && cameras.length >= 2 && cameras.some(t => t.cameras[0] && t.cameras[0].vw < t.cameras[0].vh)
       && naturalCameraCards(cameras)
       && tiles.filter(tile => !tile.cameraOn).every(tile => Math.abs(tile.width - slotAspect(want) * tile.height) < 1.1)
       && (want !== 'wide' || tiles.every(tile => tile.height >= layout.tile.height - 1))
-    const regularRows = layout && tiles.every(tile => {
+    const regularRows = layout !== undefined && tiles.every(tile => {
       const [camera] = tile.cameras
       const aspect = tile.cameras.length === 1 && camera.vh > 0 ? camera.vw / camera.vh : undefined
       const height = aspect !== undefined && aspect >= 1 ? pictureRect(layout.tile, aspect).height : layout.tile.height
