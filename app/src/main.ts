@@ -16265,7 +16265,7 @@ interface RemoteVideo {
   track: MediaStreamTrack
   frameEvents?: AbortController
   /** The last visible sink while its replacement decodes its first frame. */
-  previous?: { el: HTMLVideoElement; graceUntil: number }
+  previous?: { el: HTMLVideoElement; graceUntil: number; interruptedUntil?: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
   last: number
   /** Decoded frames are independent evidence when a browser's clock stalls. */
@@ -16838,6 +16838,15 @@ function releasePreviousPicture(entry: RemoteVideo): void {
   entry.previous = undefined
 }
 
+/** Give a failed handoff a short window to find a new receiver. The deadline
+ * belongs to the visible picture and survives further receiver changes. */
+function holdInterruptedPicture(entry: RemoteVideo, publishing: boolean | undefined, now: number): boolean {
+  const previous = entry.previous
+  if (!previous || publishing !== true) return false
+  previous.interruptedUntil ??= now + UNCONFIRMED_PICTURE_GRACE_MS
+  return now < previous.interruptedUntil
+}
+
 function revealRemotePicture(entry: RemoteVideo): boolean {
   if (!entry.el.classList.contains('awaitingFrame') || !hasVideoFrame(entry.el)) return false
   entry.el.classList.remove('awaitingFrame')
@@ -17099,6 +17108,7 @@ function syncRemoteVideos(): void {
   }
   for (const [key, entry] of remoteVideos) {
     const publishing = advertised(key, roster.get(tileDevice(key)))
+    if (entry.track.readyState === 'ended' && holdInterruptedPicture(entry, publishing, now)) continue
     const clock = entry.el.currentTime
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
@@ -17115,10 +17125,13 @@ function syncRemoteVideos(): void {
     }
     // A fallback for browsers that have frame data without a media event.
     if (hasFrame && revealRemotePicture(entry)) changed = true
-    // Replacing a decoder must not blank a camera or share still advertised
-    // by the sender. Keep one previous sink until the replacement can paint.
-    // The short grace remains when the sender no longer confirms the role.
-    if (entry.previous && publishing !== true && now >= entry.previous.graceUntil) {
+    // A normal handoff holds the picture until the replacement can paint.
+    // Remove it after the grace period if the handoff fails or the role
+    // is no longer confirmed.
+    if (entry.previous && (
+      now >= (entry.previous.interruptedUntil ?? Infinity) ||
+      publishing !== true && now >= entry.previous.graceUntil
+    )) {
       releasePreviousPicture(entry)
       changed = true
     }
@@ -17285,6 +17298,10 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
       // A replacement track or an updated role may now hold this tile.
       const current = [...remoteVideos].find(([, entry]) => entry.track === track)
       if (!current) return
+      if (current[1].previous) {
+        const person = mediaSession()?.participants().find(view => view.devices.includes(device))
+        if (holdInterruptedPicture(current[1], advertised(current[0], person), performance.now())) return
+      }
       removeRemoteVideo(current[1])
       remoteVideos.delete(current[0])
       callTimeline.record('track-removed', short(device), 'video')
@@ -17360,7 +17377,7 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
  * `bindRoles` already knows which receivers this device should be showing.
  * Anything else is a tile nothing is claiming, whatever its counters say.
  */
-function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, role?: TrackAdvert['role']): void {
+function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, person?: ParticipantView, role?: TrackAdvert['role']): void {
   const keep = new Set<unknown>(binding.values())
   const tiles = kind === 'video' ? remoteVideos : remoteAudios
   for (const [key, entry] of tiles) {
@@ -17369,6 +17386,7 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
     if (keep.has(entry.track)) continue
     if (kind === 'video') {
       const video = entry as RemoteVideo
+      if (holdInterruptedPicture(video, advertised(key, person), performance.now())) continue
       if (onScreen(video)) changedTiles = true
       removeRemoteVideo(video)
       remoteVideos.delete(key)
@@ -17413,7 +17431,7 @@ function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
     if (replacement && (role !== 'screen' || advertised(key, person) !== false)) {
       attachRemoteTrack(device, replacement.receiver.track, key)
     } else if (role === 'screen') {
-      dropUnboundTiles(device, 'video', binding, role)
+      dropUnboundTiles(device, 'video', binding, person, role)
     }
   }
   if (changedTiles) {
@@ -17439,7 +17457,8 @@ function recoverRemoteTracks(): void {
     readReceivers(pc, now, receivers)
   }
   for (const [device, receivers] of byDevice) {
-    const adverts = advertsFor(device, roster?.get(device))
+    const person = roster?.get(device)
+    const adverts = advertsFor(device, person)
     for (const kind of ['video', 'audio'] as const) {
       // The same decision `attachRemoteTrack` makes, made for the whole
       // device at once: who should hold each slot, given what the roster
@@ -17468,7 +17487,7 @@ function recoverRemoteTracks(): void {
           || onScreen(entry as RemoteVideo) && !entry.el.hasAttribute('data-gallery-off-page'))
         if (entry?.track !== track || !entry.el.isConnected || resume) attachRemoteTrack(device, track, key)
       }
-      if (kind === 'video') dropUnboundTiles(device, kind, binding)
+      if (kind === 'video') dropUnboundTiles(device, kind, binding, person)
     }
   }
   if (changedTiles) {
