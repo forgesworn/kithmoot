@@ -763,6 +763,18 @@ describe('gallery rows', () => {
     expect(third).toEqual(wide.people.get('p2'))
     expect(last).toEqual(wide.people.get('p3'))
   })
+  test('two upright devices take up only their visible width in a landscape gallery row', () => {
+    const people = ['ada', 'bob', 'cleo']
+    const input = { width: 1200, height: 340, view: 'gallery' as const, people, self: 'ada', shares: [] }
+    const group = [9 / 16, 9 / 16]
+    const original = layoutCall(input)
+    const grouped = layoutCall({ ...input, cameraGroups: new Map([['ada', group]]) })
+    const [ada, bob, cleo] = [...grouped.people.values()]
+    expect(ada.width).toBe(frameCameraGroup(original.people.get('ada')!, group)?.rect.width)
+    expect(ada.height).toBe(bob.height)
+    expect(bob.x - (ada.x + ada.width)).toBe(TILE_GAP)
+    expect(Math.abs(ada.x + cleo.x + cleo.width - input.width)).toBeLessThanOrEqual(1)
+  })
   test('with no shape given the gallery is wide', () => {
     const a = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [] })
     const b = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [], galleryShape: 'wide' })

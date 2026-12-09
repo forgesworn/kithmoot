@@ -216,10 +216,18 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // The shape of every gallery tile, decided in every mode so the answer
     // is ready when the view returns to Gallery. Every person in the gallery
     // votes, on every page, so turning a page never reshapes anything.
+    const decodedCameras = new Map(everyone.map(person => [person.id,
+      person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight),
+    ]))
+    const cameraAspects = new Map<string, number>()
+    const cameraGroups = new Map<string, number[]>()
     const votes = { upright: 0, wide: 0 }
     for (const person of shown) {
-      const [camera] = person.cameras
-      const vote = cameraVote(person.cameras.length === 1 && camera.videoWidth > 0 && camera.videoHeight > 0 ? [camera.videoWidth / camera.videoHeight] : [])
+      const decoded = decodedCameras.get(person.id)!
+      if (decoded.length === 0 || decoded.length !== person.cameras.length) continue
+      if (decoded.length === 1) cameraAspects.set(person.id, decoded[0]!)
+      else cameraGroups.set(person.id, decoded)
+      const vote = cameraVote(decoded)
       if (vote) votes[vote]++
     }
     const signature = [view, docked, width, height, prefs.hideSelf, prefs.hideNoVideo, [...shownIds].join(), shares.map(share => share.id).join()].join('|')
@@ -267,12 +275,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       height,
       view,
       people: shown.map(person => person.id),
-      // Multiple cameras keep their existing split presentation.
-      cameraAspects: new Map(shown.flatMap(person => {
-        const camera = person.cameras.length === 1 ? person.cameras[0] : undefined
-        if (!camera || camera.videoWidth <= 0 || camera.videoHeight <= 0) return []
-        return [[person.id, camera.videoWidth / camera.videoHeight] as const]
-      })),
+      cameraAspects,
+      cameraGroups,
       self: self?.id,
       shares,
       gallery,
@@ -293,8 +297,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const slot = out.people.get(person.id)
       const box = person.box
       const cameraCount = person.cameras.length
-      const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
-      const group = slot && cameraCount === decoded.length ? frameCameraGroup(slot, decoded) : undefined
+      const decoded = decodedCameras.get(person.id)!
+      const cameraGroup = cameraGroups.get(person.id)
+      const group = slot && cameraGroup ? frameCameraGroup(slot, cameraGroup) : undefined
       const rect = group && preview && out.featured === person.id
         ? fitGroupClearOfPreview(group.rect, preview, width, height, prefs.corner)
         : group?.rect ?? slot

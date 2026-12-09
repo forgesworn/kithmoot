@@ -642,8 +642,8 @@ test('three cameras belonging to one person have separate visible slots', async 
       const heading = document.createElement('h3'); heading.textContent = 'Three devices'; box.append(heading)
       const feeds = [
         { colour: '#3972c8', label: 'Phone', width: 270, height: 480 },
-        { colour: '#248556', label: 'Tablet', width: 384, height: 480 },
-        { colour: '#c58b23', label: 'Upright camera', width: 450, height: 480 },
+        { colour: '#248556', label: 'Tablet', width: 450, height: 480 },
+        { colour: '#c58b23', label: 'Upright camera', width: 384, height: 480 },
       ]
       for (const { colour, label, width, height } of feeds) {
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
@@ -717,6 +717,22 @@ test('three cameras belonging to one person have separate visible slots', async 
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'solo')
     await expect.poll(overlaps).toEqual([])
+
+    await page.setViewportSize({ width: 1728, height: 820 })
+    await addStandIns(page, [['Bob', true], ['Cleo', true], ['Drew', true]])
+    await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
+    await expect(page.locator('#room')).toHaveAttribute('data-slot-shape', 'wide')
+    await settle(page, 5)
+    const gallery = await tiles(page)
+    const pair = gallery.find(person => person.name === 'Three devices')!.box
+    const row = gallery.map(person => person.box).filter(box => Math.abs(box.y - pair.y) <= 2).sort((a, b) => a.x - b.x)
+    expect(row.length).toBeGreaterThan(1)
+    const index = row.indexOf(pair)
+    const left = row[index - 1]
+    const right = row[index + 1]
+    if (left) expect(Math.abs(pair.x - (left.x + left.width) - TILE_GAP)).toBeLessThanOrEqual(2)
+    if (right) expect(Math.abs(right.x - (pair.x + pair.width) - TILE_GAP)).toBeLessThanOrEqual(2)
+    await page.screenshot({ path: info.outputPath('portrait-group-gallery.png') })
   } finally { await context.close() }
 })
 

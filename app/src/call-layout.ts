@@ -181,6 +181,8 @@ export interface LayoutInput {
   people: readonly string[]
   /** Decoded camera aspect for people with one camera. */
   cameraAspects?: ReadonlyMap<string, number>
+  /** Decoded camera aspects for people whose entire camera group is ready. */
+  cameraGroups?: ReadonlyMap<string, readonly number[]>
   /** This device's own person, when they are among `people`. */
   self?: string
   shares: readonly ShareInput[]
@@ -421,7 +423,10 @@ export function layoutCall(input: LayoutInput): LayoutResult {
       aspect, minWidth, capacity: input.gallery?.capacity,
       cardWidth: (tile, index) => {
         const item = items[index]
-        const camera = item.share ? undefined : input.cameraAspects?.get(item.id)
+        if (item.share) return tile.width
+        const group = input.cameraGroups?.get(item.id)
+        if (group) return frameCameraGroup(tile, group)?.rect.width ?? tile.width
+        const camera = input.cameraAspects?.get(item.id)
         return camera !== undefined && camera < 1 ? pictureRect(tile, camera, MAX_PORTRAIT_GALLERY_CROP).width : tile.width
       },
     })
