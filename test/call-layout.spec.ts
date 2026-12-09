@@ -528,8 +528,8 @@ test('a six-person mixed gallery fits tall phones and Ada without padding', asyn
     const cameras = await pictures.elementHandles()
     await expect(gallery).toHaveAttribute('data-slot-shape', 'square')
     await expect(page.locator('#galleryPager')).toBeHidden()
-    // Web sends a portrait self-view. The Mac renderer uses the 4:3 test camera.
-    const selfAspect = info.project.name === 'chromium-desktop' ? 4 / 3 : 9 / 16
+    // A desktop browser keeps the original 4:3 test camera, as the app does.
+    const selfAspect = 4 / 3
     await expect.poll(() => pictures.evaluateAll(videos => videos.map(element => {
       const video = element as HTMLVideoElement
       return video.videoHeight ? video.videoWidth / video.videoHeight : 0
@@ -573,28 +573,33 @@ test('portrait feeds fill their gallery cards on narrow and wide stages', async 
     await page.setViewportSize({ width: 1440, height: 900 })
     const url = await createRoom(page, baseURL!)
     await joinWithMedia(page, url, 'Ada')
-    await page.locator('#toggleCamera').click()
-    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true, 'portrait'], ['Dee', true, 'tall']])
+    // Ada's real camera keeps the pane live while resizing. The stand-ins
+    // supply tile shapes to the gallery but do not advertise call tracks.
+    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true, 'portrait'], ['Dee', false]])
     const room = page.locator('#room')
-    const cameras = room.locator('.participant video:not(.screenPreview)')
-    await expect(cameras).toHaveCount(3)
+    const cameras = room.locator('[data-name="Bea"] video, [data-name="Cy"] video')
+    await expect(cameras).toHaveCount(2)
     const live = await cameras.elementHandles()
     const narrowWidth = info.project.name === 'chromium-desktop' ? 960 : 390
     for (const width of [1440, narrowWidth, 1440]) {
       await page.setViewportSize({ width, height: 900 })
-      await expect(room).toHaveAttribute('data-slot-shape', 'upright')
+      await expect(room).toHaveAttribute('data-layout', 'gallery')
       await expect(page.locator('#galleryPager')).toBeHidden()
-      await expect(room.locator('[data-name="Ada"][data-camera="off"]')).toBeVisible()
-      await expect.poll(() => cameras.evaluateAll(videos => videos.map(element => {
+      await expect(room.locator('[data-name="Dee"][data-camera="off"]')).toBeVisible()
+      await expect.poll(() => cameras.evaluateAll((videos, cropLimit) => videos.map(element => {
         const video = element as HTMLVideoElement
         const card = video.closest('.participant')!
         const tile = card.getBoundingClientRect()
         const picture = video.getBoundingClientRect()
         const name = card.querySelector('h3')!.getBoundingClientRect()
-        return video.videoHeight > 0 && Math.abs(tile.width / tile.height - video.videoWidth / video.videoHeight) < .01 &&
+        const cameraAspect = video.videoWidth / video.videoHeight
+        const slotAspect = tile.width / tile.height
+        const retained = Math.min(cameraAspect / slotAspect, slotAspect / cameraAspect)
+        return retained >= 1 - cropLimit - 0.01 &&
+          (getComputedStyle(video).objectFit === 'cover' || Math.abs(cameraAspect - slotAspect) < 0.01) &&
           picture.width === tile.width && picture.height === tile.height &&
           name.left >= picture.left && name.right <= picture.right && name.bottom <= picture.bottom
-      }))).toEqual([true, true, true])
+      }), MAX_PORTRAIT_GALLERY_CROP)).toEqual([true, true])
       await page.screenshot({ path: info.outputPath(`portrait-gallery-${width}.png`) })
     }
     for (const camera of live) expect(await camera.evaluate(video => video.isConnected)).toBe(true)
@@ -1009,7 +1014,7 @@ for (const phone of [false, true]) {
         expect(nextBox.width).toBeGreaterThanOrEqual(44); expect(nextBox.height).toBeGreaterThanOrEqual(44)
         expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(844)
         const cards = await tiles(page)
-        expectSameBox(cards, 'portrait web gallery')
+        expectGalleryCards(cards, 'phone gallery with portrait and desktop cameras')
         expect(await page.locator('#room').getAttribute('data-slot-shape')).toBe('upright')
         expect(new Set(cards.map(card => card.box.x)).size).toBeGreaterThan(1)
         await shot(page, 'phone-gallery-first-page')
@@ -1039,7 +1044,10 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
   const publishesPortrait = info.project.name !== 'chromium-desktop'
   const contexts: BrowserContext[] = []
   const viewer = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
-  const phone = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  const phone = await newDeviceContext(browser, baseURL!, {
+    reducedMotion: 'reduce',
+    ...(publishesPortrait ? { isMobile: true, hasTouch: true } : {}),
+  })
   contexts.push(viewer, phone)
   await phone.addInitScript(() => {
     localStorage.setItem('kithmoot.call.effectMode', 'off')
@@ -1071,7 +1079,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     await page.setViewportSize({ width: 1440, height: 900 })
     const url = await createRoom(page, baseURL!, undefined, 'Viewer')
     await joinWithMedia(page, url, 'Viewer')
-    await source.setViewportSize({ width: 1440, height: 900 })
+    await source.setViewportSize(publishesPortrait ? { width: 390, height: 844 } : { width: 1440, height: 900 })
     await open(source, url, 'Phone'); await joinDoor(source)
     await expect(source.locator('#callToggle')).toHaveText('Join call', { timeout: 60_000 })
     await source.locator('#callToggle').click(); await source.locator('#toggleCamera').click()
@@ -1101,7 +1109,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
       const people = await tiles(page)
       const self = people.find(person => person.floating)?.box
       const phone = people.find(person => person.name === 'Phone')?.box
-      return self && phone && self.width >= (publishesPortrait ? 176 : 225)
+      return self && phone && self.width >= 225
         && Math.abs(self.x - phone.x - phone.width - TILE_GAP) <= 1
     }, { message: 'the larger self-view sits beside the portrait caller' }).toBe(true)
     await mkdir(SHOTS, { recursive: true }); await shot(page, 'portrait-camera-solo')
@@ -1111,12 +1119,13 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
       const two = await tiles(page)
       const self = two.find(person => person.floating)?.box
       const phone = two.find(person => person.name === 'Phone')?.box
-      return self && phone && self.width >= (publishesPortrait ? 128 : 180)
+      return self && phone && self.width >= 180
         && self.x - phone.x - phone.width >= TILE_GAP - 1
     }, { message: 'the readable self-view clears the portrait camera in a short desktop stage' }).toBe(true)
     await shot(page, 'portrait-camera-solo-with-chat-960')
     await page.setViewportSize({ width: 1440, height: 900 })
     const stream = await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)
+    if (publishesPortrait) await source.setViewportSize({ width: 844, height: 390 })
     await source.evaluate(() => (window as unknown as { rotateTestPhone(portrait: boolean): void }).rotateTestPhone(false))
     await expect.poll(portraitPicture).toBe(false)
     if (publishesPortrait) {

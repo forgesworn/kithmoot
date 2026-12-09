@@ -8881,7 +8881,10 @@ async function toggleCamera(): Promise<void> {
   } else {
     const { CameraPipeline: CameraPipelineCtor } = await import('./video-pipeline.js')
     const pipeline = new CameraPipelineCtor({
-      portrait: import.meta.env.VITE_DESKTOP !== 'true',
+      // Pick phone framing when capture starts, so resizing a call window
+      // leaves the published picture and its framing alone.
+      portrait: import.meta.env.VITE_DESKTOP !== 'true' &&
+        window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
       mode: savedEffectMode,
       facePrivacy: savedFacePrivacyMode,
       onFacePrivacyChange: state => { if (generation === callGeneration) renderFacePrivacyState(state) },
