@@ -9,7 +9,7 @@
  * see me" - and no property on an `RTCPeerConnection` says it. Counters do.
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { PairHealth, PairLadder, SLOT_DEAD_MS, SLOT_GRACE_MS, HEALTH_SAMPLE_MS, RTCP_DEAD_MS, HEALTH_REPORT_MS } from './pair-health.js'
 import type { LadderAction, PairHealthSample, SlotVerdict } from './pair-health.js'
 import { FakeRTCPeerConnection, FakeRtcLink, fakeTrack } from '../test/fake-rtc.js'
@@ -197,6 +197,42 @@ describe('what one slot is doing', () => {
 })
 
 describe('mapping a stats report to a slot', () => {
+  it('uses the complete connection report for idle slots in a mic-only call', async () => {
+    const h = await harness({ sending: [], receiving: ['mic'] })
+    const idleReceivers = (['camera', 'screen', 'screen-audio'] as const).map((role) => {
+      const receiver = h.transceiver('a', role).receiver
+      // The fake creates an RTP row for each receiver track. Model the
+      // browser report with no RTP rows for slots that never received media.
+      receiver.track = null
+      return vi.spyOn(receiver, 'getStats')
+    })
+
+    await h.run(SLOT_GRACE_MS + HEALTH_SAMPLE_MS * 2)
+
+    expect(h.verdict('mic')).toBe('ok')
+    expect(h.samples.at(-1)?.transportOk).toBe(true)
+    for (const readStats of idleReceivers) expect(readStats).not.toHaveBeenCalled()
+  })
+
+  it('counts video before its advert arrives even if only the audio stats have a mid', async () => {
+    const h = await harness({ sending: [], receiving: ['mic', 'camera'] })
+    h.advertised.delete('camera')
+    const readStats = h.a.getStats.bind(h.a)
+    vi.spyOn(h.a, 'getStats').mockImplementation(async () => {
+      const report = await readStats()
+      const camera = report.get(`inbound-${midOf('camera')}`)
+      if (camera) delete camera.mid
+      return report
+    })
+
+    await h.run(HEALTH_SAMPLE_MS * 2)
+
+    expect(h.samples.at(-1)?.slots.find((slot) => slot.role === 'camera')).toMatchObject({
+      inbound: 'idle',
+      progressed: true,
+    })
+  })
+
   it('falls back to the receiver\'s own report where the browser omits mid', async () => {
     // Firefox does. A sampler that only read `inbound-rtp.mid` would see an
     // empty report there and call every slot on every Firefox pair dead.

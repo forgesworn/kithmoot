@@ -262,14 +262,18 @@ export class PairHealth {
     const inboundByMid = new Map<string, Record<string, unknown>>()
     const remoteInboundBySsrc = new Map<number, Record<string, unknown>>()
     const outboundByMid = new Map<string, Record<string, unknown>>()
+    let inboundMissingMid = false
     const report = await pc.getStats()
     report.forEach((raw) => {
       const stat = raw as Record<string, unknown>
       const mid = typeof stat.mid === 'string' ? stat.mid : undefined
-      if (stat.type === 'inbound-rtp' && mid !== undefined) inboundByMid.set(mid, stat)
-      else if (stat.type === 'outbound-rtp' && mid !== undefined) outboundByMid.set(mid, stat)
+      if (stat.type === 'inbound-rtp') {
+        if (mid === undefined) inboundMissingMid = true
+        else inboundByMid.set(mid, stat)
+      } else if (stat.type === 'outbound-rtp' && mid !== undefined) outboundByMid.set(mid, stat)
       else if (stat.type === 'remote-inbound-rtp' && typeof stat.ssrc === 'number') remoteInboundBySsrc.set(stat.ssrc, stat)
     })
+    const incompleteInbound = inboundMissingMid || inboundByMid.size === 0
 
     const health: SlotHealth[] = []
     for (const role of SLOT_ORDER) {
@@ -284,10 +288,10 @@ export class PairHealth {
       else if (memory.liveSince === undefined) memory.liveSince = Math.max(now, this.#connectedAt ?? now)
 
       let stat = mid === null ? undefined : inboundByMid.get(mid)
-      // §3.4: "where a browser omits `mid`, fall back to
-      // `transceiver.receiver.getStats()`". That report is scoped to one
-      // receiver, so the m-line it belongs to is known without the field.
-      if (stat === undefined && transceiver?.receiver?.getStats) {
+      // A scoped report can recover a row with no mid or a missing live
+      // slot. When every inbound row has a mid, use the connection report
+      // for idle slots too. This still counts media arriving before its advert.
+      if (stat === undefined && (live || incompleteInbound) && transceiver?.receiver?.getStats) {
         try {
           const scoped = await transceiver.receiver.getStats()
           scoped.forEach((raw) => {
