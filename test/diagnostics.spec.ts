@@ -237,6 +237,7 @@ test('call diagnostics reports patchy incoming audio, and not a clean or muted c
     await until('Needs attention')
     await audio('Needs attention').click()
     await expect(dialog).toContainText(/Audio from Friend is patchy: about 1 in \d+ of the last 10 seconds was filled in\./)
+    await expect(dialog).toContainText('Run this check on both devices while the sound is breaking up.')
     await dialog.getByRole('button', { name: 'Preview support summary' }).click()
     const summary = await dialog.getByRole('textbox', { name: 'Support summary preview' }).inputValue()
     expect(summary).toMatch(/Call audio: Needs attention \(CALL_AUDIO_PATCHY\) · last 10 s: filled in \d+(\.\d)?%/)

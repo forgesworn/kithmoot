@@ -197,17 +197,19 @@ describe('call audio outcome', () => {
       .toMatch(/^Audio from Sam is patchy/)
   })
 
-  it('points at this device when everyone sounds patchy', () => {
+  it('starts with shared paths when all measured routes are patchy', () => {
     const outcome = audioOutcome([{ name: 'Sam', window: bad }, { name: 'Ada', window: { ...bad, filled: 0.12 } }])!
     expect(outcome.happened).toBe('Audio from Sam and Ada is patchy: about 1 in 8 of the last 10 seconds was filled in.')
-    expect(outcome.next).toContain('this device’s connection')
+    expect(outcome.next).toContain('this device’s connection and any call relay')
     expect(outcome.figures!.filledPercent).toBe(12)
   })
 
-  it('points at the far end when only one person sounds patchy', () => {
-    const outcome = audioOutcome([{ name: 'Sam', window: bad }, { name: 'Ada', window: clean }])!
-    expect(outcome.happened).toMatch(/^Audio from Sam is patchy/)
-    expect(outcome.next).toContain('at their end')
+  it('asks people to compare both directions when one source is patchy', () => {
+    for (const sources of [[{ name: 'Sam', window: bad }], [{ name: 'Sam', window: bad }, { name: 'Ada', window: clean }]]) {
+      const outcome = audioOutcome(sources)!
+      expect(outcome.happened).toMatch(/^Audio from Sam is patchy/)
+      expect(outcome.next).toContain('Run this check on both devices while the sound is breaking up.')
+    }
   })
 
   it('describes shared routes without naming anyone', () => {
