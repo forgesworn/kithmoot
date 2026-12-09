@@ -16488,7 +16488,13 @@ function revealRemotePicture(entry: RemoteVideo): boolean {
   entry.el.classList.remove('awaitingFrame')
   entry.frameEvents?.abort()
   entry.frameEvents = undefined
-  releasePreviousPicture(entry)
+  if (entry.previous) {
+    releasePreviousPicture(entry)
+    // The receiver was staged with the old picture's geometry. A window
+    // resize can change that geometry while the receiver is decoding.
+    // Put the new picture in the current slot before giving up this frame.
+    callStage.refresh()
+  }
   return true
 }
 

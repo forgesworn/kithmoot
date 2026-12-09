@@ -69,6 +69,7 @@ for (const role of ['camera', 'screen share'] as const) {
     const sender = await newDeviceContext(browser, baseURL!), receiver = await newDeviceContext(browser, baseURL!)
     try {
       const ada = await sender.newPage(), bob = await receiver.newPage()
+      if (role === 'screen share') await bob.setViewportSize({ width: 1440, height: 900 })
       const url = await createRoom(ada, baseURL!)
       await joinWithMedia(ada, url, 'Ada')
       await joinWithMedia(bob, url, 'Bob')
@@ -124,8 +125,36 @@ for (const role of ['camera', 'screen share'] as const) {
       await expect.poll(async () => (result = await replaceReceiver()) !== undefined).toBe(true)
       expect(result!).toMatchObject({ oldVisible: true, replacementWaiting: true })
       await expect(picture).not.toHaveAttribute('data-track', result!.trackId)
+      if (role === 'screen share') {
+        // The incoming video was cloned before the window changed size. On
+        // the frame that replaces the old picture it needs the latest slot.
+        const before = (await picture.boundingBox())!
+        await bob.setViewportSize({ width: 900, height: 650 })
+        await expect.poll(async () => {
+          const resized = (await picture.boundingBox())!
+          return Math.max(Math.abs(resized.width - before.width), Math.abs(resized.height - before.height))
+        }).toBeGreaterThan(20)
+        await picture.evaluate((outgoing: HTMLVideoElement, trackId) => {
+          const parent = outgoing.parentElement!
+          const incoming = [...parent.querySelectorAll<HTMLVideoElement>('video')].find(video => video.dataset.track === trackId)!
+          const rect = outgoing.getBoundingClientRect()
+          const observer = new MutationObserver(() => {
+            if (outgoing.isConnected || incoming.classList.contains('awaitingFrame')) return
+            const next = incoming.getBoundingClientRect()
+            const change = Math.max(...(['x', 'y', 'width', 'height'] as const).map(key => Math.abs(rect[key] - next[key])))
+            parent.dataset.handoffShift = String(change)
+            observer.disconnect()
+          })
+          observer.observe(parent, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+        }, result!.trackId)
+      }
       await bob.evaluate(() => window.dispatchEvent(new Event('test-resume-negotiated-video')))
       await expect(picture).toHaveAttribute('data-track', result!.trackId)
+      if (role === 'screen share') {
+        const shift = await picture.locator('..').getAttribute('data-handoff-shift')
+        expect(shift).not.toBeNull()
+        expect(Number(shift), 'the replacement should appear in the resized screen slot immediately').toBeLessThan(3)
+      }
       await expect.poll(() => picture.evaluate(video => (video as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
     } finally { await sender.close(); await receiver.close() }
   })
