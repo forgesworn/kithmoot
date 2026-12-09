@@ -126,7 +126,7 @@ describe('layoutCall', () => {
       const main = result.people.get('phone')!
       expect(main).toMatchObject({ y: TILE_GAP, width: 162, height: 288 })
       const preview = result.people.get('me')!
-      expect(preview.width).toBe(190)
+      expect(preview.width).toBeGreaterThanOrEqual(245)
       expect(preview.width / preview.height).toBeCloseTo(4 / 3, 2)
       const [left, right] = selfCorner.endsWith('left') ? [preview, main] : [main, preview]
       expect(right.x - left.x - left.width).toBe(TILE_GAP)
@@ -198,6 +198,23 @@ describe('layoutCall', () => {
       expect(out.mode).toBe('gallery')
       expect(same([...out.people.values()])).toBe(true)
     }
+  })
+
+  test('a wide camera in an upright gallery has a picture-shaped card with its row position intact', () => {
+    const input = {
+      width: 390, height: 540, view: 'gallery' as const, galleryShape: 'upright' as const,
+      people: ['ada', 'bob', 'clea'], self: 'ada', shares: [],
+      cameraAspects: new Map([['bob', 9 / 16], ['clea', 9 / 16]]),
+    }
+    const before = layoutCall(input).people
+    const after = layoutCall({ ...input, cameraAspects: new Map([...input.cameraAspects, ['ada', 16 / 9]]) }).people
+    const ada = after.get('ada')!, slot = before.get('ada')!
+    expect(ada.width).toBe(slot.width)
+    expect(ada.height).toBeLessThan(slot.height)
+    expect(Math.abs(ada.y + ada.height / 2 - slot.y - slot.height / 2)).toBeLessThanOrEqual(1)
+    expect(pictureRect(ada, 16 / 9)).toEqual(ada)
+    expect(after.get('bob')).toEqual(before.get('bob'))
+    expect(after.get('clea')).toEqual(before.get('clea'))
   })
 
   test('the answer depends on the room and the list, never on a share\'s picture', () => {
@@ -754,7 +771,7 @@ describe('splitAxis', () => {
 describe('gallery rows', () => {
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
-    test(`undecoded and landscape cameras share the same ${shape} box`, () => {
+    test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {
       for (const [width, height] of rooms) {
         for (const n of [3, 4, 5, 8, 9]) {
           const base = { width, height, view: 'gallery' as const, people: ids(n), self: 'p0', shares: [], galleryShape: shape, compact: width === 880 }
@@ -764,7 +781,13 @@ describe('gallery rows', () => {
           expect(same(rects)).toBe(true)
           expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
           const landscape = layoutCall({ ...base, cameraAspects: new Map(ids(n).map((id, i) => [id, i % 2 ? 16 / 9 : 4 / 3] as const)) })
-          expect(landscape.people).toEqual(out.people)
+          for (const [id, slot] of out.people) {
+            const card = landscape.people.get(id)!
+            expect(card).toMatchObject({ x: slot.x, width: slot.width })
+            expect(card.height).toBeLessThanOrEqual(slot.height)
+            expect(Math.abs(card.y + card.height / 2 - slot.y - slot.height / 2)).toBeLessThanOrEqual(1)
+            if (shape === 'wide') expect(card).toEqual(slot)
+          }
         }
       }
     })
@@ -872,14 +895,14 @@ const GOLDEN: Record<string, string> = {
   "share 9 two shares in 1000x700": "share|f:-|s:-|1336x700|p4=10,553,103,137;p0=123,553,206,137;p1=339,553,103,137;p2=452,553,103,137;p3=565,553,206,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,140,485,272;t=505,140,485,272",
   "share 9 scrolled in 1000x700": "share|f:-|s:-|1336x700|p0=10,553,206,137;p1=226,553,103,137;p2=339,553,103,137;p3=452,553,206,137;p4=668,553,103,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,130,980,533",
   "solo top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,26,294,165|",
-  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=409,10,382,679;me=209,26,190,338|",
+  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=441,10,382,679;me=177,26,254,452|",
   "solo top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=680,26,294,165|",
-  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=209,10,382,679;me=601,26,190,338|",
+  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=177,10,382,679;me=569,26,254,452|",
   "solo bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,509,294,165|",
-  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=409,10,382,679;me=209,335,190,338|",
+  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=441,10,382,679;me=177,221,254,452|",
   "solo bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=680,509,294,165|",
-  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=209,10,382,679;me=601,335,190,338|",
-  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=127,10,382,679;me=519,474,353,199|",
+  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=177,10,382,679;me=569,221,254,452|",
+  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=124,10,382,679;me=516,470,360,203|",
   "speaker 3 in 1400x700": "speaker|f:p2|s:-|1400x700|p2=312,10,510,680;p0=1134,175,256,170;p1=1198,355,128,170|",
   "speaker 3 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p0=1134,175,256,170;p2=1198,355,128,170|",
   "speaker 3 with a share in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p2=1198,85,128,170;p0=1134,265,256,170|s=1134,445,256,170",
@@ -899,13 +922,13 @@ const GOLDEN: Record<string, string> = {
   "share 9 two shares in 1400x700": "share|f:-|s:-|1400x1630|p4=1198,10,128,170;p0=1134,190,256,170;p1=1198,370,128,170;p2=1198,550,128,170;p3=1134,730,256,170;p5=1198,910,128,170;p6=1134,1090,256,170;p7=1198,1270,128,170;p8=1198,1450,128,170|s=269,11,595,334;t=269,355,595,334",
   "share 9 scrolled in 1400x700": "share|f:-|s:-|1400x1630|p0=1134,10,256,170;p1=1198,190,128,170;p2=1198,370,128,170;p3=1134,550,256,170;p4=1198,730,128,170;p5=1198,910,128,170;p6=1134,1090,256,170;p7=1198,1270,128,170;p8=1198,1450,128,170|s=10,130,1114,680",
   "solo top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,26,360,203|",
-  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=609,10,382,679;me=409,26,190,338|",
+  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=641,10,382,679;me=377,26,254,452|",
   "solo top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=928,26,360,203|",
-  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=409,10,382,679;me=801,26,190,338|",
+  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=377,10,382,679;me=769,26,254,452|",
   "solo bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,470,360,203|",
-  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=609,10,382,679;me=409,335,190,338|",
+  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=641,10,382,679;me=377,221,254,452|",
   "solo bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=928,470,360,203|",
-  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=409,10,382,679;me=801,335,190,338|",
+  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=377,10,382,679;me=769,221,254,452|",
   "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=324,10,382,679;me=716,470,360,203|",
   "speaker 3 in 790x450": "speaker|f:p2|s:-|790x450|p2=148,10,322,429;p0=618,112,162,108;p1=658,230,81,108|",
   "speaker 3 unfeatured in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p0=618,112,162,108;p2=658,230,81,108|",
@@ -933,7 +956,7 @@ const GOLDEN: Record<string, string> = {
   "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=367,11,241,428;me=181,110,176,313|",
   "solo bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=532,294,229,129|",
   "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=181,11,241,428;me=432,110,176,313|",
-  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=131,11,241,428;me=382,267,277,156|",
+  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=89,11,241,428;me=340,220,360,203|",
   "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=214,587,190,107|",
   "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=84,825,190,107|",
   "speaker six wide": "speaker|f:p3|s:-|1400x910|p3=10,37,1114,626;p0=1134,10,256,170;p1=1134,190,256,170;p2=1134,370,256,170;p4=1134,550,256,170;p5=1134,730,256,170|",

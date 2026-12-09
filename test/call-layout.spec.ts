@@ -457,6 +457,42 @@ test('an upright gallery camera fills its card beside a landscape camera', async
   }
 })
 
+test('a wide camera fills its own card in an upright phone gallery', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'chromium', 'The phone gallery is exercised with touch Chromium')
+  const context = await newDeviceContext(browser, baseURL!, { isMobile: true, hasTouch: true })
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bob', true, 'portrait'], ['Cleo', true, 'portrait'], ['Drew', true]])
+    const room = page.locator('#room')
+    await expect(room).toHaveAttribute('data-slot-shape', 'upright')
+    const camera = room.locator('[data-name="Drew"] video')
+    await camera.evaluate((video: HTMLVideoElement) => {
+      const stream = video.srcObject as MediaStream
+      const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      track.canvas.width = 854
+    })
+    await expect.poll(() => camera.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(854)
+    await settle(page, 4)
+    await mkdir(SHOTS, { recursive: true })
+    await shot(page, 'wide-camera-in-upright-gallery')
+    await expect.poll(() => camera.evaluate((video: HTMLVideoElement) => {
+      const card = video.closest('.participant')!
+      const slot = card.getBoundingClientRect(), picture = video.getBoundingClientRect()
+      const name = card.querySelector('h3')!.getBoundingClientRect()
+      return {
+        fillsCard: Math.abs(picture.height - slot.height) <= 1,
+        keepsPicture: picture.width / picture.height >= video.videoWidth / video.videoHeight * .595,
+        nameOnPicture: name.top >= picture.top && name.bottom <= picture.bottom,
+      }
+    })).toEqual({ fillsCard: true, keepsPicture: true, nameOnPicture: true })
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {
@@ -1049,9 +1085,10 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     // And by dragging it to the top right.
     const floating = first.locator('#room > .participant[data-floating]')
     const start = await floating.boundingBox()
+    const dragArea = (await first.locator('#room').boundingBox())!
     await first.mouse.move(start!.x + start!.width / 2, start!.y + start!.height / 2)
     await first.mouse.down()
-    await first.mouse.move(theirs.box.x + theirs.box.width - 60, theirs.box.y + 60, { steps: 8 })
+    await first.mouse.move(dragArea.x + dragArea.width * .8, dragArea.y + dragArea.height * .15, { steps: 8 })
     await first.mouse.up()
     await expect.poll(() => first.evaluate(() => localStorage.getItem('kithmoot.call-self-corner'))).toBe('top-right')
     await first.waitForTimeout(400)

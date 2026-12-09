@@ -10,8 +10,8 @@
 //
 // Three promises it keeps, and the tests hold it to:
 //
-//  - Gallery tiles share a row height, with upright cameras taking narrower
-//    cards. Columns and page capacity follow the overall camera mix.
+//  - Gallery tiles share row centres. The cards fit the visible pictures
+//    while columns and page capacity follow the overall camera mix.
 //    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, the strip uses a common thumbnail height and
 //    narrower cards for upright cameras. Camera orientation can change the
@@ -379,9 +379,9 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const insideWidth = main.width - margin * 2
     const outsideWidth = Math.min(main.x - area.x, area.x + area.width - main.x - main.width) - margin
     const corner = input.selfCorner ?? 'bottom-right'
-    const pairedWidth = Math.floor(Math.min(
-      Math.max(targetWidth, Math.round(area.width * .36)), 360, heightLimit, area.width - main.width - gap,
-    ))
+    // A preview beside the caller can use up to two thirds of the stage height.
+    const pairedHeight = Math.min(main.height - margin * 2, Math.max(maxHeight, main.height * 2 / 3))
+    const pairedWidth = Math.floor(Math.min(360, pairedHeight * aspect, area.width - main.width - gap))
     const minPairedWidth = Math.min(MIN_UPRIGHT_TILE_WIDTH, Math.floor(targetWidth))
     const otherAspect = input.cameraAspects?.get(other)
     let preview: Rect
@@ -433,7 +433,16 @@ export function layoutCall(input: LayoutInput): LayoutResult {
         return camera !== undefined && camera < 1 ? pictureRect(tile, camera, MAX_PORTRAIT_GALLERY_CROP).width : tile.width
       },
     })
-    for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
+    for (const [i, item] of items.entries()) {
+      const slot = rects[i]
+      if (item.share) shares.set(item.id, slot)
+      else {
+        const camera = input.cameraAspects?.get(item.id)
+        // Wide cameras in upright rows can leave bands above and below the
+        // feed. Frame the card around the picture without moving the row.
+        people.set(item.id, camera !== undefined && camera >= 1 ? pictureRect(slot, camera) : slot)
+      }
+    }
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result
   }
