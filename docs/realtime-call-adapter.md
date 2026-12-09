@@ -274,6 +274,9 @@ dropped datagrams, accepted channel sends, CPU time and event loop samples.
 With [negotiated audio batching](realtime-wire.md#optional-audio-batching),
 one channel send can carry several separately authenticated datagrams.
 Set `REALTIME_AUDIO_BATCHING=0` for the individual-datagram control.
+The fixture saves the browser cadence even when an operator diagnostic
+reply times out. It records the failed sample and requires both playback
+and operator measurements for the full gate.
 After a failure, the fixture records live playback first, then pauses the
 synthetic publishers and requests a final operator snapshot. Counters taken
 after pausing can include traffic still being delivered from the live test.

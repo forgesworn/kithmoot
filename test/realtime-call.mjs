@@ -119,6 +119,13 @@ async function operatorSnapshot(child) {
     child.send(id, error => { if (error) finish(error); });
   });
 }
+async function captureOperatorSample(child, samples, phase) {
+  try { samples[phase] = await operatorSnapshot(child); }
+  catch (error) {
+    samples.failures ??= {};
+    samples.failures[phase] = error.message === 'Audio operator snapshot timed out' ? 'timeout' : 'unavailable';
+  }
+}
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.realtimeFixture[method](arg), { method, arg });
 const receivedCount = row => row.adapter?.receivedFrames ?? row.wireAudioFrames?.reduce((sum, frames) => sum + frames, 0) ?? row.transport.received;
 const publishedCount = row => row.adapter?.sentFrames ?? row.transport.sent;
@@ -269,7 +276,8 @@ try {
       } else await Promise.all(pages.map(begin));
       if (meshBaseline) await Promise.all(pages.map(page => call(page, 'startMesh')));
       if (diagnoseForwardedAudio) {
-        group.operatorSamples = { connected: await operatorSnapshot(first), periodic: first.periodicSamples };
+        group.operatorSamples = { periodic: first.periodicSamples };
+        await captureOperatorSample(first, group.operatorSamples, 'connected');
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
       const expected = pages.map((_, i) => sourcesFor(i).length);
@@ -278,7 +286,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);
       assert(group.continued.every((row, i) => receivedCount(row) > receivedCount(group.initial[i])));
-      if (group.operatorSamples) group.operatorSamples.measurementStart = await operatorSnapshot(first);
+      if (group.operatorSamples) await captureOperatorSample(first, group.operatorSamples, 'measurementStart');
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       for (let i = 0; i < 8; i++) {
@@ -286,7 +294,7 @@ try {
         samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
       }
       const durationMs = performance.now() - startedMeasurement;
-      if (group.operatorSamples) group.operatorSamples.measurementEnd = await operatorSnapshot(first);
+      const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
       const final = samples.at(-1), markers = samples.flatMap(rows => rows.flatMap(r => r.media.filter(m => m.role === 'camera')));
       const latency = markers.filter(m => m.markerValid && Number.isFinite(m.latencyMs)).map(m => m.latencyMs).sort((a,b) => a-b);
       group.measurement = { durationMs, requestedDurationMs: 4000,
@@ -301,6 +309,11 @@ try {
         connectionCopies: meshBaseline ? count-1 : 1, latencySamples: latency.length, invalidMarkerSamples: markers.length - latency.length,
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
+      if (audioOnly) {
+        group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts);
+        if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
+      }
+      await endSample;
       assert(group.measurement.receivedFrames.every(n => n > 0));
       assert(group.measurement.decodedAudioFrames.every(row => row.every(n => n > 2))
         && (audioOnly || group.measurement.decodedVideoFrames.every(row => row.every(n => n > 2))),
@@ -308,13 +321,12 @@ try {
       assert(final.every((row,i) => row.media.every((m,j) => m.audioTime > baseline[i].media[j].audioTime + 1
         && (audioOnly || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
       if (audioOnly) {
-        group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts);
-        if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
         assertCadence(group.measurement.audio, group.playbackEndpoints * (count - 1), 'browser playback');
         if (oneListener) assertCadence(group.measurement.wireAudio, (count - 1) * (listenerSubscriptions ? 1 : count - 1),
           'data channel delivery');
       }
       group.measurement.freshPlaybackEverySource = true;
+      assert(!group.operatorSamples?.failures, 'Audio operator snapshots incomplete');
       if (profiles) group.relayEvidence = await until(async () => {
         const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
         return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
