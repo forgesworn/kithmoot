@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.218",
-  "versionCode": 241,
+  "versionName": "0.6.219",
+  "versionCode": 242,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 72750620,
-  "apkSha256": "91aca63b754d32d46091571756308d369557bd27b6f187c766f1cf207286d868",
+  "apkSha256": "aff7ec087574e36463c4bf312850a1d97e162b027de481d86adbefd79ea4743c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.218-production.apk",
+  "downloadFilename": "kithmoot-0.6.219-production.apk",
   "releaseNotes": [
-    "Portrait calls keep more of a wide camera picture visible.",
-    "Camera framing adapts as the picture turns, and shared screens keep their edges visible."
+    "Android applies the room’s speaker controls while task history loads.",
+    "Listeners can raise a hand and follow stage changes when a relay cannot provide complete task history."
   ]
 }
