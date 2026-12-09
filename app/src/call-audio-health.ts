@@ -220,13 +220,13 @@ export function audioOutcome(sources: readonly AudioSource[]): {
   const routes = [...new Set(bad.filter(source => !source.name).map(source => source.via ?? 'a shared route'))]
   const parts = [...names.length ? [`audio from ${list(names)}`] : [], ...routes.length ? [`audio arriving through ${list(routes)}`] : []]
   const subject = parts.join(' and ')
-  const everyone = bad.length === sources.length && sources.length > 1
+  const allMeasuredRoutesAffected = bad.length === sources.length && sources.length > 1
   return {
     outcome: 'problem', code: 'CALL_AUDIO_PATCHY',
     happened: `${subject[0].toUpperCase()}${subject.slice(1)} ${parts.length > 1 ? 'are' : 'is'} patchy: ${shareWords(worst.window.filled)} of the last 10 seconds was filled in.`,
-    next: everyone
-      ? 'Everyone sounds patchy, so this device’s connection is the likely cause. Move closer to the Wi-Fi or switch networks, then check again.'
-      : 'This usually comes from a weak connection at their end. If others sound fine, ask them to move closer to their Wi-Fi or switch networks.',
+    next: allMeasuredRoutesAffected
+      ? 'Start by checking this device’s connection and any call relay. Compare your results with someone else in the call.'
+      : 'Run this check on both devices while the sound is breaking up. Compare the results and check both connections and any call relay.',
     figures: audioFigures(worst.window),
   }
 }
