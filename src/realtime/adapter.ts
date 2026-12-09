@@ -1,5 +1,5 @@
 import { createRealtimeEncoder, createRealtimeDecoder, type RealtimeCodecConfig } from './codec.js'
-import { FrameSealer, FrameOpener, fragmentPacket, inspectDatagram, type Publication, type CompressedFrame } from './wire.js'
+import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
 import { VideoFrameOrder } from './video-order.js'
@@ -134,9 +134,9 @@ export class RealtimeCallAdapter {
   }
   receive(datagram: Uint8Array): void {
     if (this.#closed) return
-    const meta = inspectDatagram(datagram)
-    if (!meta) return
-    const receiver = this.#receivers.get(meta.publication)
+    const publication = datagramPublication(datagram)
+    if (!publication) return
+    const receiver = this.#receivers.get(publication)
     if (!receiver) return
     const frame = receiver.opener.push(datagram)
     if (frame && frame.kind === receiver.kind) {

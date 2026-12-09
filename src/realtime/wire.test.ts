@@ -46,6 +46,23 @@ describe('participant-bound realtime encryption', () => {
     sealer.close()
   })
 
+  it('opens a complete audio datagram within another buffer without retaining or changing it', () => {
+    const sealer = new FrameSealer(PUBLICATION, ROOM), opener = new FrameOpener(PUBLICATION, ROOM)
+    const input = frame(65, 'audio')
+    const packet = fragmentPacket(sealer.seal(input).packet)[0]
+    const container = new Uint8Array(packet.length + 12).fill(255)
+    container.set(packet, 7)
+    const datagram = container.subarray(7, -5)
+    const opened = opener.push(datagram)
+    expect(opened).toEqual({ ...input, sequence: 0 })
+    expect(datagram).toEqual(packet)
+    expect(opener.snapshot()).toEqual({ assemblies: 0, bytes: 0 })
+    expect(opener.push(datagram)).toBeNull()
+    datagram.fill(0)
+    expect(opened?.data).toEqual(input.data)
+    opener.close(); sealer.close()
+  })
+
   it('refuses another room, sender or publication without sharing their keys', () => {
     const sealer = new FrameSealer(PUBLICATION, ROOM), datagrams = fragmentPacket(sealer.seal(frame(30000)).packet)
     const wrongBindings = [
