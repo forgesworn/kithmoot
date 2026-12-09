@@ -472,7 +472,16 @@ export function layoutCall(input: LayoutInput): LayoutResult {
       // of its height. Both feeds keep their shape and sit side by side.
       const sameHeight = Math.floor(Math.min(main.height, (area.width - gap) / (otherAspect + aspect)))
       const equalHeight = aspect < 1 && sameHeight >= main.height * .85
-      const readableWidth = Math.floor(Math.min(224, area.width * 0.42, pairedHeight * aspect))
+      const widePreview = selfAspect === aspect && aspect >= 1
+      // Give a live landscape preview the spare width beside an upright
+      // caller. With both sidebars open, use up to 320px if the caller can
+      // still keep 85% of its height.
+      const preferredPairWidth = widePreview
+        ? Math.min(Math.max(320, area.width - main.width - gap),
+          Math.sqrt(main.width * main.height * aspect * .8),
+          area.width - gap - Math.ceil(main.width * .86))
+        : Math.min(224, area.width * .42)
+      const readableWidth = Math.floor(Math.min(preferredPairWidth, pairedHeight * aspect))
       let width = pairedWidth
       if (equalHeight) {
         main = { ...main, y: area.y + Math.floor((area.height - sameHeight) / 2), width: Math.floor(sameHeight * otherAspect), height: sameHeight }
@@ -489,8 +498,10 @@ export function layoutCall(input: LayoutInput): LayoutResult {
       const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
       const onLeft = corner.endsWith('left')
       const x = onLeft ? pairX : pairX + main.width + gap
+      const height = Math.round(width / aspect)
       preview = equalHeight ? { x, y: main.y, width, height: sameHeight }
-        : { ...cornerRect(main, corner, width, Math.round(width / aspect), margin), x }
+        : widePreview ? { x, y: main.y + Math.round((main.height - height) * (corner.startsWith('top') ? 1 / 3 : 2 / 3)), width, height }
+          : { ...cornerRect(main, corner, width, height, margin), x }
       main.x = onLeft ? pairX + width + gap : pairX
     } else {
       const beside = outsideWidth >= targetWidth

@@ -175,6 +175,27 @@ describe('layoutCall', () => {
     }
   })
 
+  test('the landscape self-view sits near eye level beside a tall caller', () => {
+    const call = {
+      height: 655, view: 'gallery' as const, people: ['me', 'ada'], self: 'me', shares: [],
+      cameraAspects: new Map([['ada', 9 / 16], ['me', 4 / 3]]),
+    }
+    for (const [width, minPreviewWidth] of [[680, 320], [1000, 470]] as const) {
+      for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+        const out = layoutCall({ ...call, width, selfCorner })
+        const ada = out.people.get('ada')!, self = out.people.get('me')!
+        const [left, right] = selfCorner.endsWith('left') ? [self, ada] : [ada, self]
+        const centreOffset = self.y + self.height / 2 - ada.y - ada.height / 2
+        expect(right.x - left.x - left.width).toBe(TILE_GAP)
+        expect(self.width).toBeGreaterThanOrEqual(minPreviewWidth)
+        expect(ada.height).toBeGreaterThanOrEqual((call.height - 2 * TILE_GAP) * .85)
+        expect(self.width / self.height).toBeCloseTo(4 / 3, 2)
+        expect(Math.abs(centreOffset)).toBeLessThan((ada.height - self.height) / 4)
+        expect(centreOffset < 0).toBe(selfCorner.startsWith('top'))
+      }
+    }
+  })
+
   test('a narrow portrait thumbnail keeps the portrait crop limit in a short call', () => {
     const sourceAspect = 9 / 20
     const out = layoutCall({

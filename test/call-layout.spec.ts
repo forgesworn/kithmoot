@@ -1268,13 +1268,19 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     await expect.poll(async () => (await shape()).tile).toBeCloseTo(9 / 16, 2)
     await expect.poll(shape).toMatchObject({ widthGap: 0, heightGap: 0, fit: 'contain' })
     await expect.poll(portraitPicture).toBe(true)
-    await expect.poll(async () => {
+    const pairBounds = async () => {
       const people = await tiles(page)
-      const self = people.find(person => person.floating)?.box
-      const phone = people.find(person => person.name === 'Phone')?.box
-      return self && phone && self.width >= 225
-        && Math.abs(self.x - phone.x - phone.width - TILE_GAP) <= 1
-    }, { message: 'the larger self-view sits beside the portrait caller' }).toBe(true)
+      const self = people.find(person => person.floating)!.box
+      const phone = people.find(person => person.name === 'Phone')!.box
+      const centreOffset = self.y + self.height / 2 - phone.y - phone.height / 2
+      return { self, phone, centreOffset }
+    }
+    await expect.poll(async () => {
+      const { self, phone, centreOffset } = await pairBounds()
+      return self.width >= 300 && Math.abs(self.x - phone.x - phone.width - TILE_GAP) <= 1
+        && centreOffset > 0 && centreOffset < (phone.height - self.height) / 4
+    }, { message: 'the larger self-view sits near eye level beside the portrait caller' }).toBe(true)
+    await info.attach('mixed-two-person-camera-bounds', { body: JSON.stringify(await pairBounds()), contentType: 'application/json' })
     await mkdir(SHOTS, { recursive: true }); await shot(page, 'portrait-camera-solo')
     await page.setViewportSize({ width: 960, height: 650 })
     await expect(page.locator('#chatInput')).toBeInViewport({ ratio: 1 })
