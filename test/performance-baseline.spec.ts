@@ -117,7 +117,7 @@ function secondaryBrowserSettings(devices: number) {
 
 /** Opt-in diagnostic workload with synthetic media. */
 for (const workload of workloads) {
-  test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL }, info) => {
+  test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL, launchOptions, channel, headless }, info) => {
     const devices = Number(process.env.PERF_DEVICES ?? 2)
     const seconds = Number(process.env.PERF_SECONDS ?? 45)
     if (!Number.isInteger(devices) || devices < 2 || devices > 32) throw new Error('PERF_DEVICES must be 2–32')
@@ -132,20 +132,32 @@ for (const workload of workloads) {
     }
     const isSpeaker = (index: number) => hasCall && index < speakers
     const secondary = secondaryBrowserSettings(devices)
+    const localBrowserProcesses = Number(process.env.PERF_LOCAL_BROWSER_PROCESSES ?? 1)
+    if (!Number.isInteger(localBrowserProcesses) || localBrowserProcesses < 1 || localBrowserProcesses > devices) {
+      throw new Error('PERF_LOCAL_BROWSER_PROCESSES must be between 1 and PERF_DEVICES')
+    }
+    if (secondary && localBrowserProcesses > 1) {
+      throw new Error('Choose PERF_LOCAL_BROWSER_PROCESSES or PERF_SECOND_BROWSER_WS for a run')
+    }
     const contexts: BrowserContext[] = []
-    let secondBrowser: Browser | undefined
+    const pages: Page[] = []
+    const browsers: Browser[] = [browser]
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 7, qualified: false,
-      evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
+      schemaVersion: 8, qualified: false,
+      evidence: secondary ? 'synthetic workload across two browser processes'
+        : `synthetic workload in ${localBrowserProcesses} local browser processes on one host`,
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
       host: { platform: os.platform(), release: os.release(), architecture: os.arch(), cpus: os.cpus().length, loadAverageAtStart: os.loadavg() },
       browser: browser.version(), secondBrowserVersion: null as string | null,
       secondBrowserDevices: secondary?.count ?? 0,
+      requestedLocalBrowserProcesses: localBrowserProcesses,
+      browserProcessVersions: [browser.version()],
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
+      clientBrowserProcess: [] as number[],
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
       workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
       presentationCodec: presentationCodec ? { requested: presentationCodec, senders: 0 } : null,
@@ -174,18 +186,25 @@ for (const workload of workloads) {
     }
     try {
       if (secondary) {
-        secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
+        const secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
           throw new Error('Could not connect to the second Chromium process. Check the local tunnel and Playwright versions.')
         })
+        browsers.push(secondBrowser)
+        result.browserProcessVersions.push(secondBrowser.version())
         result.secondBrowserVersion = secondBrowser.version()
       }
-      const pages: Page[] = []
+      for (let processIndex = 1; processIndex < localBrowserProcesses; processIndex++) {
+        const local = await browser.browserType().launch({ ...launchOptions, channel, headless })
+        browsers.push(local)
+        result.browserProcessVersions.push(local.version())
+      }
       const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
       for (let device = 0; device < devices; device++) {
-        const deviceBrowser = secondBrowser && device < result.secondBrowserDevices ? secondBrowser : browser
-        const context = await newDeviceContext(deviceBrowser, baseURL!, { ignoreHTTPSErrors: true })
+        const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
+        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
-        result.clientPlacement.push(deviceBrowser === secondBrowser ? 'secondary' : 'coordinator')
+        result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
+        result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
         await context.addInitScript(SYNTHETIC_MIC)
         // Once promoted, a guest starts capture with the button in the call bar.
@@ -414,6 +433,7 @@ for (const workload of workloads) {
       // Avoid publishing Playwright errors containing room URLs or identities.
       result.failure = error instanceof Error ? error.name : 'UnknownError'
       if (joinPage) {
+        if (hasCall) result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, result.joins.length))
         result.arrivalOutcome = await joinPage.evaluate(() => {
           const retry = document.getElementById('retryArrival')
           if (!retry?.getClientRects().length) return null
@@ -436,7 +456,7 @@ for (const workload of workloads) {
       } finally {
         await seedAgent?.leave().catch(() => {})
         await Promise.allSettled(contexts.map(context => context.close()))
-        await secondBrowser?.close().catch(() => {})
+        await Promise.allSettled(browsers.slice(1).map(local => local.close()))
       }
     }
   })

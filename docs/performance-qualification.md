@@ -79,16 +79,28 @@ presentation is already active when that client opens the link. Join records
 give the furthest stage reached and time spent opening the link, entering the
 room, finding the call and starting media.
 
-If a media check fails, each reachable caller's last connection snapshot
-records the anonymous peer where it can be matched, ICE and negotiation state,
-selected route, RTP packet counts and decoded media counters. A missing peer
-match or unavailable snapshot remains explicit. Candidate addresses and SDP
-contents are omitted.
+If a call client cannot join or a media check fails, the collector snapshots
+the attempted clients' connections. It records the anonymous peer where it
+can be matched, ICE and negotiation state, selected route, RTP packet counts
+and decoded media counters. A missing peer match or unavailable snapshot
+remains explicit. Candidate addresses and SDP contents are omitted.
 
 The default remains a video call. Run the complete synthetic workload matrix
 with `PERF_WORKLOADS=idle,chat,audio,video,share`. Chat sends one message per
 collection step, rotates the sender and waits for delivery to every client;
 reports contain delivery counts and latency, never message contents.
+
+To spread local clients across separate Chromium processes, set
+`PERF_LOCAL_BROWSER_PROCESSES`. The collector distributes clients evenly and
+records each client's process and the browser versions. Chromium's fake audio
+output is shared by the clients in a process. In a 12-client trial with one
+process, the last two clients connected and received RTP without producing
+audio samples. With six clients per process, all 132 receive streams advanced
+in every observed window. Both runs used the same Mac and app revision.
+
+```sh
+PERF_DEVICES=12 PERF_LOCAL_BROWSER_PROCESSES=2 PERF_WORKLOAD=audio PERF_SECONDS=18 npx playwright test -c playwright.performance.config.ts
+```
 
 To share a workload between hosts, start a second Chromium with Playwright's
 `launchServer` and the same Chromium flags as the collector. Bind its control
@@ -99,7 +111,8 @@ forwarded WebSocket endpoint and `PERF_SECOND_BROWSER_DEVICES` to the number
 of clients it should run. The second browser gets the first clients, so the
 late join still runs on the coordinator. Reports include browser placement
 and versions. The automation connection and app signalling use the tunnels,
-while WebRTC negotiates its own media route.
+while WebRTC negotiates its own media route. Leave `PERF_LOCAL_BROWSER_PROCESSES`
+at its default of one for this setup.
 
 `PERF_SEED_MESSAGES=500` seeds up to the retained 500-message window through a
 real `RoomAgent` before the browser clients rejoin. The seed writer uses distinct
@@ -157,7 +170,8 @@ a 45-minute synthetic soak. The private JSON is under the run's ignored
 `test-results/.../performance/baseline.json` directory. Reports always declare
 `qualified: false`, zero physical devices and unavailable battery/thermal data.
 This collector covers foreground workloads, a docked call, one share popout and
-one hidden camera tab across one or two browser processes. Locked operation,
+one hidden camera tab across configurable local processes or two host placements.
+Locked operation,
 route forcing, network
 impairment, churn, multiple shares, gallery/speaker/pin comparisons and
 physical-device capture remain additional work. It performs no third-party
