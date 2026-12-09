@@ -57,7 +57,7 @@ async function join(browser: Browser, baseURL: string, url: string, name: string
  * Somebody on the call, as far as the stage can tell: a tile shaped the way
  * `render()` shapes one, with a canvas standing in for a camera.
  */
-async function addStandIns(page: Page, people: [string, boolean, 'portrait'?][]): Promise<void> {
+async function addStandIns(page: Page, people: [string, boolean, ('portrait' | 'tall')?][]): Promise<void> {
   await page.evaluate(list => {
     const room = document.getElementById('room')!
     for (const [index, [name, camera, orientation]] of list.entries()) {
@@ -74,7 +74,7 @@ async function addStandIns(page: Page, people: [string, boolean, 'portrait'?][])
       box.append(heading)
       if (camera) {
         const canvas = document.createElement('canvas')
-        canvas.width = orientation === 'portrait' ? 270 : 640
+        canvas.width = orientation === 'tall' ? 216 : orientation === 'portrait' ? 270 : 640
         canvas.height = 480
         const ctx = canvas.getContext('2d')!
         const hue = (index * 67) % 360
@@ -149,6 +149,26 @@ function expectFramedCards(list: { name: string; box: Box; portraitAspect: numbe
       expect(Math.abs(tile.box.width - wide.box.width), `${label}: ${tile.name} has the wide card width`).toBeLessThanOrEqual(1)
     } else {
       expect(tile.box.width, `${label}: ${tile.name} has a narrower portrait card`).toBeLessThan(wide.box.width)
+    }
+  }
+}
+
+function expectGalleryCards(list: Awaited<ReturnType<typeof tiles>>, label: string): void {
+  if (list.every(card => card.portraitAspect === null)) {
+    expectSameBox(list, label)
+    return
+  }
+  for (const card of list) {
+    const { width, height, x, y } = card.box
+    expect(width, `${label}: ${card.name} has a readable card`).toBeGreaterThanOrEqual(88)
+    if (card.portraitAspect !== null) {
+      expect(width / height, `${label}: ${card.name} has an upright card`).toBeLessThan(1)
+    }
+    for (const other of list) {
+      if (other === card) continue
+      const overlaps = x < other.box.x + other.box.width && x + width > other.box.x
+        && y < other.box.y + other.box.height && y + height > other.box.y
+      expect(overlaps, `${label}: ${card.name} and ${other.name} have separate cards`).toBe(false)
     }
   }
 }
@@ -489,6 +509,57 @@ test('a wide camera fills its own card in an upright phone gallery', async ({ br
         nameOnPicture: name.top >= picture.top && name.bottom <= picture.bottom,
       }
     })).toEqual({ fillsCard: true, keepsPicture: true, nameOnPicture: true })
+  } finally {
+    await context.close()
+  }
+})
+
+test('a six-person mixed gallery fits tall phones and Ada without padding', async ({ browser, baseURL }, info) => {
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1600, height: 950 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true], ['Dee', true, 'tall'], ['Eli', true], ['Fran', false]])
+    const gallery = page.locator('#room')
+    const pictures = gallery.locator('.participant video:not(.screenPreview)')
+    await expect(pictures).toHaveCount(5)
+    const cameras = await pictures.elementHandles()
+    await expect(gallery).toHaveAttribute('data-slot-shape', 'square')
+    await expect(page.locator('#galleryPager')).toBeHidden()
+    // Web sends a portrait self-view. The Mac renderer uses the 4:3 test camera.
+    const selfAspect = info.project.name === 'chromium-desktop' ? 4 / 3 : 9 / 16
+    await expect.poll(() => pictures.evaluateAll(videos => videos.map(element => {
+      const video = element as HTMLVideoElement
+      return video.videoHeight ? video.videoWidth / video.videoHeight : 0
+    }))).toEqual([selfAspect, 9 / 20, 4 / 3, 9 / 20, 4 / 3])
+    await page.screenshot({ path: info.outputPath('six-person-1600.png') })
+
+    const streams = await pictures.evaluateAll(videos => videos.map(video => ((video as HTMLVideoElement).srcObject as MediaStream).id))
+    for (const width of [1600, 1360]) {
+      await page.setViewportSize({ width, height: 950 })
+      await expect(page.locator('#galleryPager')).toBeHidden()
+      await expect.poll(() => gallery.evaluate(room => {
+        const cards = Array.from(room.querySelectorAll<HTMLElement>(':scope > .participant:not([data-layout-hidden])'))
+        return cards.filter(card => {
+          const camera = card.querySelector('video:not(.screenPreview)') as HTMLVideoElement | null
+          if (!camera) return false
+          const tile = card.getBoundingClientRect()
+          const picture = camera.getBoundingClientRect()
+          const name = card.querySelector('h3')!.getBoundingClientRect()
+          return Math.abs(tile.width / tile.height - camera.videoWidth / camera.videoHeight) > .03 ||
+            Math.abs(picture.width - tile.width) > 1 || Math.abs(picture.height - tile.height) > 1 ||
+            name.left < picture.left || name.right > picture.right
+        }).map(card => card.dataset.name)
+      }), { timeout: 3_000 }).toEqual([])
+      await expect(gallery.locator('[data-name="Ada"] h3')).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: info.outputPath(`six-person-${width}.png`) })
+    }
+    expect(await Promise.all(cameras.map(camera => camera.evaluate(video => ({
+      attached: video.isConnected,
+      stream: ((video as HTMLVideoElement).srcObject as MediaStream).id,
+    }))))).toEqual(streams.map(stream => ({ attached: true, stream })))
   } finally {
     await context.close()
   }
@@ -1101,8 +1172,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await expect(first.locator('#room')).toHaveAttribute('data-layout', 'gallery')
     const four = await tiles(first)
     expect(four.some(tile => tile.camera === 'off'), 'Di has no camera and should still have a tile').toBe(true)
-    expectSameBox(four.filter(tile => tile.portraitAspect === null), '4 people, landscape gallery cards')
-    expectFramedCards(four, '4 people, gallery')
+    expectGalleryCards(four, '4 people, gallery')
     await shot(first, '4-gallery')
 
     await chooseView(first, 'Speaker')
@@ -1119,8 +1189,7 @@ test('every face is one box, from a call of two to a call of eight', async ({ br
     await addStandIns(first, STAND_INS.slice(2))
     await settle(first, 8)
     const eight = await tiles(first)
-    expectSameBox(eight.filter(tile => tile.portraitAspect === null), '8 people, landscape gallery cards')
-    expectFramedCards(eight, '8 people, gallery')
+    expectGalleryCards(eight, '8 people, gallery')
     await shot(first, '8-gallery')
 
     // Nothing moves while nobody joins or leaves, however the pictures are

@@ -39,6 +39,8 @@ export const TILE_GAP = 10
 export const MIN_TILE_WIDTH = 176
 /** Small calls can keep everyone visible on a narrow stage at this width. */
 const SMALL_CALL_TILE_WIDTH = 120
+/** Natural camera cards are fitted only when the entire gallery fits on one page. */
+const MAX_FITTED_GALLERY_CARDS = 9
 /** The upright gallery shape shows at least three quarters of a phone's
  *  portrait picture, while giving the name room across the bottom. */
 export const UPRIGHT_TILE_ASPECT = 3 / 4
@@ -243,7 +245,7 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
 }
 
 /** Fit the cameras' own shapes and any square camera-off cards in order.
- *  Choose the tallest common height across one or two rows. */
+ *  Choose the tallest common height across up to three rows. */
 function mixedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[]): Rect[] | undefined {
   if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
   const cameras = aspects.filter(aspect => typeof aspect === 'number')
@@ -254,13 +256,21 @@ function mixedGalleryRows(area: Rect, aspects: readonly (number | null | undefin
 
   let bestHeight = 0
   let bestRows: (readonly number[])[] = []
-  for (let split = ratios.length; split > 0; split--) {
-    const rows = split === ratios.length ? [ratios] : [ratios.slice(0, split), ratios.slice(split)]
+  const consider = (rows: (readonly number[])[]) => {
     const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
     const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
-    if (height <= bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', ratios.length))) continue
+    if (height <= bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', 4))) return
     bestRows = rows
     bestHeight = height
+  }
+  consider([ratios])
+  for (let split = ratios.length - 1; split > 0; split--) {
+    const first = ratios.slice(0, split)
+    consider([first, ratios.slice(split)])
+    if (ratios.length <= 4) continue
+    for (let next = ratios.length - 1; next > split; next--) {
+      consider([first, ratios.slice(split, next), ratios.slice(next)])
+    }
   }
   if (!bestHeight) return undefined
 
@@ -469,7 +479,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
     const shape = input.galleryShape ?? 'wide'
     if (shape === 'square' && !input.compact && input.shares.length === 0 &&
-      peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= 4) {
+      peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= MAX_FITTED_GALLERY_CARDS) {
       const fitted = mixedGalleryRows(area, peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)))
       if (fitted) {
         for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
