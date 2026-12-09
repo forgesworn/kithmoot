@@ -273,6 +273,15 @@ html[data-list='off'][data-destination='chats'] #listColumn { display: none; }
 @media (any-pointer: fine) {
   #roomList .roomRow[data-group-chat] .rowMenu { right: calc(24px + var(--s2) + var(--s1)); }
 }
+/* With a mouse alone, a chat drags from anywhere on its row, so the grip
+   waits over the time like the ⋯ until the row is pointed at or focused,
+   and costs the name and its key no width. A touch screen keeps the grip
+   in a column of its own. */
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  #roomList .roomRow[data-group-chat] { grid-template-columns: minmax(0, 1fr) auto; }
+  #roomList .chatGroupGrip { position: absolute; right: var(--s1); top: 50%; transform: translateY(-50%); background: var(--selected); opacity: 0; }
+  #roomList .roomRow:is(:hover, :focus-within) .chatGroupGrip { opacity: 1; }
+}
 @media (any-pointer: coarse) {
   #roomList .roomRow[data-group-chat] { grid-template-columns: minmax(0, 1fr) auto 44px 44px; gap: var(--s1); }
   #roomList .chatGroupGrip { width: 44px; height: 44px; }
