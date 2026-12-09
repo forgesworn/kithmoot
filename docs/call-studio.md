@@ -132,11 +132,13 @@ terminal. Copy the receiver address and the single-use ticket into
 **Go live**. The ticket expires after two minutes. Enter `quit` to close the
 receiver and end any active feed.
 
-The output uses the room mix and its selected video scene. Devices that
-agree before the producer starts can appear in that run. Unapproved devices,
-including Android clients, can continue using the call privately. A screen
-share scene takes the first authorised active share when starting, with the
-gallery as a fallback. The output uses display names and a KithMoot title.
+The output uses the room mix and its selected video scene. A guest can
+review the channel and choose whether their microphone, camera and shared
+screen may be included. Devices that agree before the producer starts can
+appear in that run. Guests can stay private or withdraw permission and
+continue using the call. A screen share scene takes the first authorised
+active share when starting, with the gallery as a fallback. The output uses
+display names and a KithMoot title.
 
 ### X Spaces
 
@@ -163,10 +165,14 @@ a separate device with its own microphone muted.
 
 The local audio handoff uses the X app's microphone input. A physical
 interface and a regular X account still need end-to-end qualification.
-Guests can approve from KithMoot web or desktop. The native Android client
-stays private while it participates in the room.
 
 ### Live permission
+
+On Android, tap the broadcast request in the call to see the destination and
+review which media the producer is requesting. Choose **Allow this broadcast**
+or **Stay private**. To withdraw, tap the active permission notice and choose
+**Withdraw permission**. The producer starts and stops the output from
+KithMoot on desktop or web.
 
 The live control channel carries a producer announcement and short-lived
 device renewals for one broadcast run. Each announcement names the call,
@@ -174,8 +180,8 @@ policy revisions and exact destination. Each renewal is signed by a device
 in its current attendance and tied to that run. Clients can renew every five
 seconds. An announcement or renewal expires after sixteen seconds. The
 channel uses the current room encryption key and skips the chat archive.
-The web and desktop renderers renew permission for this attendance while
-the broadcast remains active.
+Web, desktop and Android renew permission for this attendance while the
+broadcast remains active.
 
 An output pins its producer, destination and admitted devices when it starts.
 Use `BroadcastPermission` to check that set on room updates and before
