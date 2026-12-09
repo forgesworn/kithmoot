@@ -273,6 +273,18 @@ html[data-list='off'][data-destination='chats'] #listColumn { display: none; }
 @media (any-pointer: fine) {
   #roomList .roomRow[data-group-chat] .rowMenu { right: calc(24px + var(--s2) + var(--s1)); }
 }
+/* With a mouse alone, a chat drags from anywhere on its row, so the grip
+   waits over the time like the ⋯ until the row is pointed at or focused,
+   rather than taking a column from the name and its key. The time's column
+   is kept just wide enough for the grip and the ⋯ beside it (24px grip,
+   its offset and a 4px clearance), so neither covers the name on hover.
+   A touch screen keeps the grip in a column of its own. */
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  #roomList .roomRow[data-group-chat] { grid-template-columns: minmax(0, 1fr) auto; }
+  #roomList .roomRow[data-group-chat] .roomAside { min-width: calc(24px + 2 * var(--s1) + max(32px, 2rem) - var(--s2)); }
+  #roomList .chatGroupGrip { position: absolute; right: var(--s1); top: 50%; transform: translateY(-50%); background: var(--selected); opacity: 0; }
+  #roomList .roomRow:is(:hover, :focus-within) .chatGroupGrip { opacity: 1; }
+}
 @media (any-pointer: coarse) {
   #roomList .roomRow[data-group-chat] { grid-template-columns: minmax(0, 1fr) auto 44px 44px; gap: var(--s1); }
   #roomList .chatGroupGrip { width: 44px; height: 44px; }

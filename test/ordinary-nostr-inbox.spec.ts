@@ -423,6 +423,13 @@ test('Chats distinguishes a new private conversation from one under the same nam
     const identity = newRow.getByText(short(npub), { exact: true })
     await expect(identity).toBeVisible()
     expect(await identity.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    // Pointing at the row brings up its ⋯, and a chat group grip, beside the
+    // name and key, never over them.
+    await newRow.hover()
+    const nameBox = await openNew.boundingBox()
+    for (const control of await newRow.locator(':scope > :is(.rowMenu, .chatGroupGrip)').all()) {
+      expect((await control.boundingBox())!.x).toBeGreaterThanOrEqual(nameBox!.x + nameBox!.width)
+    }
     await expect(newRow.getByRole('button', { name: `More for ${name}, ${short(npub)}`, exact: true })).toBeVisible()
     await expect(oldRow.getByRole('button', { name: `Open ${name}, ${short(npubEncode(oldPeer))}`, exact: true })).toBeVisible()
     await expect(openNew).toHaveAttribute('aria-current', 'true')
