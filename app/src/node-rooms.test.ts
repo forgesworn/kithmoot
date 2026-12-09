@@ -96,6 +96,21 @@ describe('browser node custody', () => {
     storeNodeRoom(f.store, f.state, NOW)
     expect(loadNodeRoom(f.store, f.participant, f.room, NOW)).toMatchObject({ phase: 'active', node: { room: f.room } })
   })
+  it('keeps the approved roster on a pending Veil room and rejects a damaged or downgraded room record', () => {
+    const f = fixture()
+    const node = readNodeRoom(signNodeRoom({ authoritySk: f.authoritySk, room: f.room, serviceKey: f.node.serviceKey,
+      origin: f.node.origin, now: NOW, endsAt: NOW + 3600 }), NOW)!
+    const veil = { startsAt: NOW, members: [getPublicKey(generateSecretKey()), getPublicKey(generateSecretKey())].sort() }
+    const key = NODE_ROOM_PREFIX + f.participant + '.' + f.room
+    storeNodeRoom(f.store, { ...f.state, node, phase: 'creating', grant: undefined, veil }, NOW)
+    expect(loadNodeRoom(f.store, f.participant, f.room, NOW)?.veil).toEqual(veil)
+    const raw = JSON.parse(f.store.get(key)!)
+    expect(raw.v).toBe(2)
+    f.store.set(key, JSON.stringify({ ...raw, v: 1 }))
+    expect(loadNodeRoom(f.store, f.participant, f.room, NOW)).toBeUndefined()
+    f.store.set(key, JSON.stringify({ ...raw, veil: undefined }))
+    expect(loadNodeRoom(f.store, f.participant, f.room, NOW)).toBeUndefined()
+  })
   it('revalidates room secrets, authority keys, device grants and descriptor signatures on restore', () => {
     const f = fixture(); storeNodeRoom(f.store, f.state, NOW)
     const key = NODE_ROOM_PREFIX + f.participant + '.' + f.room, saved = JSON.parse(f.store.get(key)!)

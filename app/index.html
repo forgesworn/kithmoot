@@ -370,6 +370,40 @@
           <p id="nodeAccountNote" class="note"></p>
           <p id="nodePairingStatus" class="note" role="status"></p>
           <div id="nodeOperations"></div>
+          <details id="nodeGroups" class="relayFacts" hidden>
+            <summary>Room groups</summary>
+            <p class="note">Save groups on this device for your paired node. Rooms use the roster issued when they’re created.</p>
+            <label for="nodeGroupSelect">Group</label>
+            <select id="nodeGroupSelect"></select>
+            <form id="nodeGroupForm">
+              <label for="nodeGroupName">Group name</label>
+              <input id="nodeGroupName" maxlength="64" required autocomplete="off" />
+              <label for="nodeGroupMembers">Public enrolment keys</label>
+              <textarea id="nodeGroupMembers" rows="3" maxlength="65536" autocomplete="off" spellcheck="false"
+                        aria-describedby="nodeGroupMembersHelp"></textarea>
+              <p id="nodeGroupMembersHelp" class="note">Paste the public keys for people or bots, one per line.</p>
+              <fieldset id="nodeGroupInclude" hidden>
+                <legend>Include groups</legend>
+                <div id="nodeGroupChildren"></div>
+              </fieldset>
+              <p id="nodeGroupCount" class="note"></p>
+              <ul id="nodeGroupPreview" class="nodeGroupPreview"></ul>
+              <div class="relayActions">
+                <button id="nodeGroupSave" type="submit" class="primary">Save group</button>
+                <button id="nodeGroupDelete" type="button" hidden>Delete group…</button>
+              </div>
+              <p id="nodeGroupStatus" class="note" role="status"></p>
+            </form>
+          </details>
+          <details class="relayFacts">
+            <summary>Veil enrolment key</summary>
+            <p class="note">Save a dedicated private key file and give its public key to the organiser. Use the file when the room asks for membership.</p>
+            <button id="nodeMakeVeilKey" type="button">Create enrolment key</button>
+            <div id="nodeVeilPublicKeyRow" hidden>
+              <label for="nodeVeilPublicKey">Public key to share</label>
+              <input id="nodeVeilPublicKey" readonly spellcheck="false" />
+            </div>
+          </details>
           <p class="note">Calls in hosted rooms always use that node, so people in the room don’t see each other’s IP addresses. Files are off in these rooms.</p>
         </section>
         <section class="settingsPage callsPage" data-settings-page="callSpry" data-settings-title="Your Spry node" hidden>
@@ -1426,6 +1460,74 @@
       <p id="nodeWaitingHelp" class="note">Ask the host to open this room in KithMoot and look for your request. Keep this open for their reply. The request expires after ten minutes.</p>
       <form method="dialog"><button type="submit">Cancel request</button></form>
     </dialog>
+    <dialog id="nodeVeilDialog" class="profileSettings" aria-labelledby="nodeVeilTitle">
+      <form id="nodeVeilForm">
+        <h2 id="nodeVeilTitle">Veil membership</h2>
+        <p id="nodeVeilHost" class="note"></p>
+        <div id="nodeVeilRosterRow">
+          <label for="nodeVeilRoster">Private roster from the organiser</label>
+          <textarea id="nodeVeilRoster" rows="3" maxlength="16384" autocomplete="off" spellcheck="false"></textarea>
+        </div>
+        <label for="nodeVeilKey">Private enrolment key file</label>
+        <input id="nodeVeilKey" type="file" accept=".txt,text/plain" required aria-describedby="nodeVeilKeyNote" />
+        <p id="nodeVeilKeyNote" class="note">KithMoot uses the key on this device to prove membership.</p>
+        <p id="nodeVeilStatus" class="note" role="status"></p>
+        <div class="relayActions"><button id="nodeVeilCancel" type="button">Cancel</button><button id="nodeVeilCheck" type="submit" class="primary">Check membership</button></div>
+      </form>
+    </dialog>
+    <dialog id="nodeVeilShare" class="profileSettings" aria-labelledby="nodeVeilShareTitle">
+      <form method="dialog">
+        <h2 id="nodeVeilShareTitle">Private Veil roster</h2>
+        <p class="note">Copy this roster and share it privately with the people you enrolled. They need it alongside the room link.</p>
+        <textarea id="nodeVeilShareText" rows="5" readonly spellcheck="false" aria-label="Private Veil roster"></textarea>
+        <div class="relayActions"><button type="submit">Done</button></div>
+      </form>
+    </dialog>
+    <dialog id="roomPolls" class="profileSettings veilPollHost" aria-labelledby="roomPollsTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="roomPollsTitle">Veil polls</h2>
+        <form method="dialog"><button type="submit">Done</button></form>
+      </div>
+      <form id="roomPollForm">
+        <fieldset id="roomPollFields">
+          <legend>New yes/no poll</legend>
+          <label for="roomPollQuestion">Question</label>
+          <input id="roomPollQuestion" required maxlength="280" autocomplete="off" />
+          <label for="roomPollGroup">Eligible group</label>
+          <select id="roomPollGroup" required aria-describedby="roomPollGroupHelp"></select>
+          <p id="roomPollGroupHelp" class="note">The poll uses the group’s enrolment keys at opening.</p>
+          <div class="veilPollOptions">
+            <label>Voting time
+              <select id="roomPollDuration">
+                <option value="60">1 minute</option>
+                <option value="180" selected>3 minutes</option>
+                <option value="300">5 minutes</option>
+                <option value="600">10 minutes</option>
+              </select>
+            </label>
+            <label>Minimum turnout
+              <input id="roomPollQuorum" type="number" min="1" max="16" value="2" required />
+            </label>
+          </div>
+          <button type="submit" class="primary">Open poll</button>
+        </fieldset>
+      </form>
+      <section id="roomPollExisting" hidden>
+        <label for="roomPollChoice">Room polls</label>
+        <select id="roomPollChoice"></select>
+        <p id="roomPollPhase" class="note"></p>
+        <label for="roomPollViewerLink">Audience link</label>
+        <input id="roomPollViewerLink" readonly spellcheck="false" />
+        <button id="roomPollCopyViewer" type="button">Copy audience link</button>
+        <label for="roomPollVoterLink">Private voting link</label>
+        <input id="roomPollVoterLink" readonly spellcheck="false" aria-describedby="roomPollVoterHelp" />
+        <p id="roomPollVoterHelp" class="note">Share privately with enrolled voters. The link gives access to the roster.</p>
+        <button id="roomPollCopyVoter" type="button">Copy private link</button>
+        <button id="roomPollPublish" type="button" class="primary" hidden>Publish result</button>
+      </section>
+      <button id="roomPollRefresh" type="button">Refresh polls</button>
+      <p id="roomPollStatus" class="note" role="status"></p>
+    </dialog>
     <!-- The room creation form opens from the New menu on any screen. -->
     <dialog id="newRoomDialog" class="profileSettings" aria-labelledby="newRoomHeading">
     <section id="setup">
@@ -1451,6 +1553,11 @@
       <label class="checkboxRow"><input id="roomLiveAudio" type="checkbox" /> <span>Start as a live audio room</span></label>
       <label id="roomOnNodeRow" class="checkboxRow" hidden><input id="roomOnNode" type="checkbox" aria-describedby="roomOnNodeHint" /> <span>Host on my node</span></label>
       <p id="roomOnNodeHint" class="note" hidden>People always ask to join. Calls use your node, files are off, and the room self-destructs when closed.</p>
+      <div id="nodeRoomGroupRow" hidden>
+        <label for="nodeRoomGroup">Veil membership</label>
+        <select id="nodeRoomGroup" aria-describedby="nodeRoomGroupHint"></select>
+        <p id="nodeRoomGroupHint" class="note" role="status"></p>
+      </div>
       <p id="roomAskHint" class="note" hidden>You let each person in yourself, so someone has to be in the room when they arrive.</p>
       <!-- A conference room: a group room that ends on a date and is
            wiped from relays then. Only for a group: a room that asks
@@ -1878,6 +1985,7 @@
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
           </button>
           <div id="infoNodeHosted" class="infoRow" hidden><span class="infoRowText"><span class="infoRowTitle">Hosted on</span><span id="infoNodeHost" class="infoRowSub"></span></span></div>
+          <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">
             <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span></span>
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>

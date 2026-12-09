@@ -4,13 +4,14 @@ import { connect, isIPv4, type Socket } from 'node:net'
 import { X509Certificate } from 'node:crypto'
 import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
 import { isHostName } from '../../group-grants.js'
+import { VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
 
 export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: number; spryPort: number; shelterPort: number; turnPorts?: NodeTurnPorts; relayPortFirst?: number; relayPortCount?: number }
 type Certificate = Pick<SecureContextOptions, 'cert' | 'key'>
 const methods = new Map<string, readonly string[]>([
   ['/node/v1/info', ['GET', 'OPTIONS']], ['/node/v1/status', ['GET', 'POST', 'OPTIONS']],
   ...['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation',
-    '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials'].map(path => [path, ['POST', 'OPTIONS']] as const),
+    '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', ...Object.values(VEIL_POLL_ROUTES)].map(path => [path, ['POST', 'OPTIONS']] as const),
 ])
 const requestHeaders = ['authorization', 'content-type', 'origin', 'access-control-request-method', 'access-control-request-headers']
 const responseHeaders = ['content-type', 'access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'vary', 'retry-after']
@@ -59,7 +60,7 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     if (requests >= 16) return fail(503)
     requests++
     try {
-      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' ? 16384 : 65536
+      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : 65536
       const chunks: Buffer[] = []; let bytes = 0
       for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) { fail(413); return }; chunks.push(Buffer.from(chunk)) }
       const body = Buffer.concat(chunks), forwarded = headers(request)

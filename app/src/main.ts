@@ -4,6 +4,9 @@ import { publishToInboxRelays } from './nostr-message-publish.js'
 import { directChatName } from './direct-chat-name.js'
 import { admin2ProductSelected, browserMlsEnabled } from './mls-invitation-profile.js'
 import { NodeSettings } from './node-settings.js'
+import { NodeRoomGroupPicker } from './node-group-settings.js'
+import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
+import { nodeVeilRoster } from './node-veil-admission.js'
 import { NodeMigrationFrameReceiver, encodeNodeMigrationFrames } from '@forgesworn/fold-kit/node-migration'
 import { requestOwnerApprovedRoomAdmission } from '@forgesworn/fold-kit'
 import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/node-migration-history.js'
@@ -6070,8 +6073,12 @@ async function admitOwnNodeDevice(node: NodeRoomRecord, participant: Participant
   const authoritySk = hexToBytes(shared.key), roomSecret = hexToBytes(secret)
   try {
     setStatus('Opening your room…', 'progress')
-    return await admitOwnBrowserNodeDevice(deviceStore, node, participant, { authoritySk, secret: roomSecret, members: shared.members, removed: shared.removed }, { allowed: current })
-  } catch { return undefined }
+    return await admitOwnBrowserNodeDevice(deviceStore, node, participant, { authoritySk, secret: roomSecret, members: shared.members, removed: shared.removed },
+      { allowed: current, authoriseVeil: confirmBrowserVeil })
+  } catch (error) {
+    if (error instanceof BrowserVeilCancelled) throw new AdmissionPreviewCancelled(true)
+    return undefined
+  }
   finally { authoritySk.fill(0); roomSecret.fill(0) }
 }
 
@@ -6218,7 +6225,7 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
     if (held?.phase === 'creating') {
       const pair = loadPairedNode(deviceStore, participant.pubkey)
       if (!pair) throw Error('Pair your node again to finish creating this room.')
-      await resumeBrowserNodeCreation(deviceStore, held, pair, participant, { allowed: current })
+      await resumeBrowserNodeCreation(deviceStore, held, pair, participant, { allowed: current, authoriseVeil: confirmBrowserVeil })
     }
     if (!held) {
       if (expectedAccount && !nostrSession) {
@@ -6241,12 +6248,13 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
         const request: NonNullable<typeof diagnosticNodeRequest> = { room: node.room, attempt: generation, accepted: false }
         diagnosticNodeRequest = request
         $('nodeWaitingHost').textContent = `Hosted on ${host}.`
-        const cancel = () => controller.abort(); waiting.addEventListener('close', cancel, { once: true }); waiting.showModal()
+        const cancel = () => controller.abort(); waiting.addEventListener('close', cancel, { once: true })
         try {
           held = await askBrowserNodeRoom(deviceStore, node, participant, { name: joiningName() ?? 'Guest', allowed: current,
-            signal: controller.signal, onRequestAccepted: () => { request.accepted = true } })
+            signal: controller.signal, authoriseVeil: confirmBrowserVeil, beforeAsk: () => waiting.showModal(),
+            onRequestAccepted: () => { request.accepted = true } })
         } catch (error) {
-          if (controller.signal.aborted) throw new AdmissionPreviewCancelled(true)
+          if (controller.signal.aborted || error instanceof BrowserVeilCancelled) throw new AdmissionPreviewCancelled(true)
           if (current()) request.failure = roomDiagnosticFailure(error)
           throw error
         }
@@ -6909,14 +6917,21 @@ async function startNewRoom(): Promise<void> {
     const account = nostrSession
     const creating = () => nodeRoom?.phase === 'creating' && nodeRoom.participant === owner.pubkey && nodeRoom.node.serviceKey === pair.serviceKey ? nodeRoom : undefined
     let held = creating()
+    let veilMembers: string[] | undefined
+    if (!held) {
+      try { veilMembers = nodeRoomGroups.members(pair) }
+      catch (error) { throw new PersonError(error instanceof Error ? error.message : 'Check the selected Veil group.') }
+      if (veilMembers && endsAt === undefined) throw new PersonError('Choose when this Veil room ends.')
+    }
     // A node turns requests away for load (one household's devices share one
     // address and one request budget) or misses the client's timeout. Both
     // pass, so wait and try again before telling anyone. A retry resumes the
     // room the first attempt already saved, never makes a second one.
     for (let attempt = 1; ; attempt++) {
       try {
-        if (held) await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: () => nostrSession === account })
+        if (held) await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: () => nostrSession === account, authoriseVeil: confirmBrowserVeil })
         else held = await createBrowserNodeRoom(deviceStore, pair, owner, { endsAt, name: sanitiseDisplayName(($('roomName') as HTMLInputElement).value), allowed: () => nostrSession === account,
+          veilMembers, authoriseVeil: confirmBrowserVeil,
           prepared: pending => { adoptNodeRoom(pending); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom() } })
         break
       } catch (error) {
@@ -8077,6 +8092,7 @@ function renderRoomInfo(): void {
   setInfoSub('infoSubNotifications', 'Nudge me when I am away')
   $('infoNodeHosted').hidden = !nodeRoom
   $('infoNodeHost').textContent = nodeRoom ? new URL(nodeRoom.node.origin).hostname : ''
+  $('showNodeVeilRoster').hidden = !nodeRoom?.veil || nodeRoom.phase !== 'active'
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomFilesLine()
@@ -21511,6 +21527,14 @@ function renderRoomMenu(): void {
       }
       if (model.invite) menuItem(menu, 'Invite people…', () => openInviteDialog(false), { icon: 'personAdd', action: 'invite' })
       if (model.agent) menuItem(menu, 'Add an agent…', addAnAgent, { icon: 'agent', action: 'agent' })
+      const held = nodeRoom, active = session
+      if (held?.authoritySk && held.phase === 'active' && active && active.roomId === held.node.room) {
+        menuItem(menu, 'Veil polls…', () => {
+          const current = () => nodeRoom === held && session === active
+          void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
+            .catch(error => setStatus(describeError(error)))
+        }, { action: 'polls' })
+      }
     },
     menu => {
       if (roomId) notificationsSubmenu(menu, roomId)
@@ -24383,6 +24407,14 @@ function openSheet(dialog: HTMLDialogElement, field: string): void {
   $(field).focus()
 }
 const newRoomDialog = $('newRoomDialog') as HTMLDialogElement
+const nodeRoomGroups = new NodeRoomGroupPicker(deviceStore, () => {
+  const owner = nostrSession?.pubkey
+  return owner ? loadPairedNode(deviceStore, owner) : undefined
+})
+$('showNodeVeilRoster').addEventListener('click', () => {
+  if (nodeRoom?.veil && nodeRoom.phase === 'active') showPrivateVeilRoster(nodeVeilRoster(nodeRoom.node, nodeRoom.veil))
+})
+$('nodeVeilShare').addEventListener('close', () => { ($('nodeVeilShareText') as HTMLTextAreaElement).value = '' })
 $('roomOnNode').addEventListener('change', () => {
   const on = ($('roomOnNode') as HTMLInputElement).checked
   $('roomOnNodeHint').hidden = !on
@@ -24391,6 +24423,7 @@ $('roomOnNode').addEventListener('change', () => {
   $('roomAsk').dispatchEvent(new Event('change'))
   ;($('roomWhenEnds') as HTMLSelectElement).disabled = on
   if (on) ($('roomWhenEnds') as HTMLSelectElement).value = 'destruct'
+  nodeRoomGroups.render(on)
 })
 function openNewRoom(): void {
   const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)

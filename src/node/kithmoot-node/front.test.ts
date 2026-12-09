@@ -73,10 +73,15 @@ it('keeps exact signed HTTP bodies and public audience while hiding proxy-only r
     expect((await request(path, { method: 'POST', body, headers: { 'content-type': 'application/json', authorization: 'Nostr public-test-proof' } })).status).toBe(200)
     expect(received.at(-1)).toMatchObject({ backend: 'desk', path, body, headers: { authorization: 'Nostr public-test-proof' } })
   }
+  for (const path of ['/node/v1/polls/view', '/node/v1/polls/ballot', '/node/v1/polls/manage']) {
+    expect((await request(path, { method: 'POST', body, headers: { 'content-type': 'application/json' } })).status).toBe(200)
+    expect(received.at(-1)).toMatchObject({ backend: 'desk', path, body })
+    expect(received.at(-1)?.headers.authorization).toBeUndefined()
+  }
   for (const path of ['/v1/pairings', '/v1/grants/devices', '/node/v1/status?extra=1', 'https://other.example/node/v1/info']) expect((await request(path)).status).toBe(404)
   expect((await request('/node/v1/info', { headers: { cookie: 'tracking=1' } })).status).toBe(421)
   expect((await request('/node/v1/info', { headers: { host: 'other.example' } })).status).toBe(421)
-  expect(received).toHaveLength(5)
+  expect(received).toHaveLength(8)
 })
 it('carries binary TURN over trusted TLS on the TURN hostname, including TURN ALPN', async () => {
   for (const alpn of [undefined, ['stun.turn']]) {
