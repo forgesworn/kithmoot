@@ -24,6 +24,7 @@ import { NostrRelayPool } from '../src/relay-pool.js'
 import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
 import { npubEncode, nsecEncode } from 'nostr-tools/nip19'
+import { NODE_VERSION } from '../src/node/kithmoot-node/version.js'
 
 /** Modules across the invite QR as drawn: the finder's top row is seven
  * modules after a four-module quiet zone, so its run gives the scale. */
@@ -324,7 +325,7 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
     await keeper.locator('#actionConfirm').click()
     await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
     await keeper.locator('#nodeCheck').click()
-    await expect(keeper.locator('#nodeFacts')).toContainText('Version 0.1.0-rc.1')
+    await expect(keeper.locator('#nodeFacts')).toContainText('Version ' + NODE_VERSION)
     await keeper.screenshot({ path: info.outputPath('node-settings.png') })
     await keeper.setViewportSize({ width: 390, height: 844 })
     await keeper.screenshot({ path: info.outputPath('node-settings-phone.png') })
