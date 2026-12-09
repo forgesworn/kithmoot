@@ -1,7 +1,7 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
 import { RealtimeCallAdapter, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
-  createRealtimeAudioMixer, type RealtimeAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
+  createRealtimeAudioMixer, type RealtimePcmAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
 import { BrowserShare } from '../app/src/browser-share.js'
 import { createMeshTransport } from './realtime-mesh.js'
 import { createOpusLoad } from './realtime-opus-load.js'
@@ -13,7 +13,8 @@ let adapter: RealtimeCallAdapter | undefined, connection: Awaited<ReturnType<typ
 let local: LocalSource[] = [], received: { source: SourceBinding; video?: HTMLVideoElement }[] = []
 let own: { stop(): void }[] = [], share: BrowserShare | undefined
 let ice: { iceServers: RTCIceServer[]; iceTransportPolicy: RTCIceTransportPolicy }
-let mixer: RealtimeAudioMixer, audioSink: HTMLAudioElement
+let mixer: RealtimePcmAudioMixer, audioSink: HTMLAudioElement
+let usePcmPlayout = false
 let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
 let lightPeerIndex: number | undefined
 let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
@@ -67,7 +68,7 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   return stream
 }
 async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean;
-  deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number }) {
+  deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number; audioPlayout?: string; maxSources?: number }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
   receiveAudioBatches = options.receiveAudioBatches
@@ -80,7 +81,8 @@ async function boot(options: { base: string; relay: string; namespace: string; i
     local.push({ ...binding('camera', true), stream: new MediaStream() })
     return describe()
   }
-  mixer = await createRealtimeAudioMixer()
+  usePcmPlayout = options.audioPlayout === 'pcm'
+  mixer = await createRealtimeAudioMixer({ maxSources: options.maxSources })
   audioSink = document.createElement('audio'); audioSink.autoplay = true; audioSink.srcObject = mixer.stream
   document.body.append(audioSink); await audioSink.play()
   local.push({ ...binding('camera', options.audioOnly), stream: generated(options.index, options.audioOnly ?? false) })
@@ -104,6 +106,7 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
     return
   }
   adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: options.remote,
+    audioMixer: usePcmPlayout ? mixer : undefined,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
       let video: HTMLVideoElement | undefined
@@ -112,7 +115,7 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
         video.width = 240; video.height = 135; video.srcObject = new MediaStream(stream.getVideoTracks())
         document.body.append(video); void video.play().catch(error)
       }
-      if (source.audio) mixer.attach(source.audio.id, stream)
+      if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
       received.push({ source, video })
     } })
   if (options.operator) await replace(options.operator)

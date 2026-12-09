@@ -1,5 +1,6 @@
 import { REALTIME_PCM_WORKLET_NAME, REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import type { RealtimePcmInput } from './pcm-playout.js'
 
 /** Only compressed media crosses this boundary. The caller encrypts it. */
 export interface RealtimeEncodedFrame {
@@ -271,6 +272,7 @@ export interface RealtimeDecoderOptions {
   video?: boolean
   /** The call owns this clock. Each decoder still owns its source track. */
   getAudioContext?(): AudioContext
+  pcmPlayout?: RealtimePcmInput
   onKeyFrameRequired?(): void
   onError?(message: string): void
 }
@@ -293,6 +295,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   let closed = false, needsVideoKey = true, nextAudioTime = 0, lastVideoUs = -1, lastAudioUs = -1
   let requestedKey = false
   const pendingAudio: { chunk: CodecChunk; expiresAt: number }[] = []
+  const pcm = options.audio !== false ? options.pcmPlayout : undefined
   const playing = new Map<AudioBufferSourceNode, number>()
   const discardExpiredAudio = (now: number) => {
     while (pendingAudio.length && pendingAudio[0].expiresAt <= now) { pendingAudio.shift(); dropAudio('decoderQueue') }
@@ -313,7 +316,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
     if (closed) return
     closed = true
     if (audioDecoder) audioDecoder.ondequeue = null
-    closeCodec(videoDecoder); closeCodec(audioDecoder); stopAudio()
+    closeCodec(videoDecoder); closeCodec(audioDecoder); stopAudio(); pcm?.close()
     for (const track of outputTracks) track.stop()
     if (context && !options.getAudioContext) void context.close().catch(() => {})
   }
@@ -330,7 +333,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
       lastVideoUs = -1; requestKey()
       drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
     } else {
-      stopAudio(); lastAudioUs = -1
+      stopAudio(); pcm?.reset(); lastAudioUs = -1
       audioDecoder?.reset(); audioDecoder?.configure(audioConfig(config))
     }
   }
@@ -349,14 +352,21 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
       videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
     }
     if (options.audio !== false) {
-      const audioContext = context = options.getAudioContext?.() ?? createRealtimeProcessingAudioContext()
-      const destination = audioContext.createMediaStreamDestination()
-      outputTracks.push(...destination.stream.getAudioTracks())
+      const audioContext = pcm ? undefined : (context = options.getAudioContext?.() ?? createRealtimeProcessingAudioContext())
+      const destination = audioContext?.createMediaStreamDestination()
+      if (destination) outputTracks.push(...destination.stream.getAudioTracks())
       audioDecoder = new r.AudioDecoder({ error: fail, output: frame => {
         try {
           if (closed) return
           if (frame.sampleRate !== AUDIO_RATE || frame.numberOfChannels !== 1 || frame.numberOfFrames < 1 ||
               frame.numberOfFrames > AUDIO_RATE / 5) { dropAudio('outputFormat'); return }
+          if (pcm) {
+            const queued = pcm.push(frame.numberOfFrames, samples => frame.copyTo(samples, { planeIndex: 0, format: 'f32-planar' }))
+            if (queued) stats.audioFrames++
+            else dropAudio('playoutQueue')
+            return
+          }
+          if (!audioContext || !destination) return
           const now = audioContext.currentTime
           if (nextAudioTime - now > MAX_AUDIO_AHEAD_SECONDS) { dropAudio('playoutQueue'); return }
           if (playing.size >= 12) {
@@ -379,10 +389,10 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
       } })
       audioDecoder.configure(audioConfig(config))
       audioDecoder.ondequeue = () => { if (!closed && audioDecoder) drainAudio(audioDecoder, performance.now()) }
-      if (audioContext.state !== 'running') await audioContext.resume()
-      if (audioContext.state !== 'running') throw new Error()
+      if (audioContext && audioContext.state !== 'running') await audioContext.resume()
+      if (audioContext && audioContext.state !== 'running') throw new Error()
     }
-    if (!outputTracks.length) throw new Error()
+    if (!outputTracks.length && !pcm) throw new Error()
     return {
       stream: new MediaStream(outputTracks),
       push(frame) {

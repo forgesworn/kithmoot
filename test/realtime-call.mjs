@@ -21,6 +21,8 @@ const profiles = process.env.REALTIME_PROFILES_DIR;
 const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
 const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
+const audioPlayout = process.env.REALTIME_AUDIO_PLAYOUT ?? 'tracks';
+assert(['pcm', 'tracks'].includes(audioPlayout), 'Unknown audio playback graph');
 const oneListener = media === 'audio-listener';
 assert(!oneListener || !meshBaseline, 'The single-listener profile requires forwarding');
 const audioSubscriptions = process.env.REALTIME_AUDIO_SUBSCRIPTIONS ?? 'all';
@@ -48,7 +50,7 @@ const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, receiveAudioBatches, audioBurstSize, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -238,6 +240,7 @@ try {
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
           namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          audioPlayout, maxSources: count - 1 + Number(group.protectedShare),
           ice: await profile('browser-' + i) }));
       }
       if (group.protectedShare) {

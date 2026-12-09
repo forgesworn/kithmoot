@@ -163,6 +163,14 @@ advertisement. Codec configuration must likewise be participant-authorised.
    Close the adapter and owned playback resources when leaving. Caller-owned
    camera/share tracks are preserved for their existing owner to stop.
 
+The SDK also offers a shared PCM playback path for qualification. Pass the
+mixer as the adapter's `audioMixer` option to connect decoded audio directly
+to one audio worklet. The adapter registers each input under its audio
+publication ID and releases it when the decoder closes. The mixer still owns
+per-source gain and RMS, and the application still owns the mixer and its
+sink. In this mode `onRemoteStream` supplies video tracks only. An audio-only
+source supplies an empty stream.
+
 To replace an unavailable operator, connect to another explicitly selected
 operator and call `replaceForwarder`. Neither operator receives the room
 key, and the replacement does not require a software publisher lookup or
@@ -214,6 +222,7 @@ npm run typecheck
 npm run test:realtime
 REALTIME_TOPOLOGY=mesh npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8 npm run test:realtime
 REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_BURST=6 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 npm run test:realtime
 REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 REALTIME_AUDIO_SUBSCRIPTIONS=listener npm run test:realtime

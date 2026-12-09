@@ -331,6 +331,28 @@ describe('realtime decoded playout', () => {
     expect(decoder.push(encoded())).toBe(false)
   })
 
+  it('routes decoded audio to the mixer and resets that input on replacement', async () => {
+    const b = browser()
+    const input = { push: vi.fn((frames: number, copy: (samples: Float32Array) => void) => {
+      copy(new Float32Array(frames))
+      return true
+    }), reset: vi.fn(), close: vi.fn() }
+    const decoder = await createRealtimeDecoder({ video: false, pcmPlayout: input })
+    const frame = decodedAudio()
+    b.decoders[0].callbacks.output(frame)
+    input.push.mockReturnValueOnce(false)
+    b.decoders[0].callbacks.output(decodedAudio())
+    expect(b.contexts).toHaveLength(0)
+    expect(decoder.stream.getTracks()).toHaveLength(0)
+    expect(frame.copyTo).toHaveBeenCalledOnce()
+    expect(frame.close).toHaveBeenCalledOnce()
+    expect(decoder.stats()).toMatchObject({ audioFrames: 1, audioDecodeDrops: { playoutQueue: 1 } })
+    decoder.discontinuity('audio')
+    expect(input.reset).toHaveBeenCalledOnce()
+    decoder.close(); decoder.close()
+    expect(input.close).toHaveBeenCalledOnce()
+  })
+
   it('distinguishes audio decoder backpressure, stale timestamps and codec errors', async () => {
     const b = browser(), decoder = await createRealtimeDecoder({ video: false })
     const codec = b.decoders[0]

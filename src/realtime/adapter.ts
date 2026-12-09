@@ -4,6 +4,7 @@ import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
 import { VideoFrameOrder } from './video-order.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import type { RealtimePcmAudioMixer } from './playback.js'
 
 export interface SourceBinding {
   sender: string
@@ -18,6 +19,9 @@ export interface RealtimeCallOptions {
   local: readonly LocalSource[]
   remote: readonly SourceBinding[]
   config?: RealtimeCodecConfig
+  /** Use this listener-owned mixer for decoded audio, keyed by publication ID. */
+  audioMixer?: Pick<RealtimePcmAudioMixer, 'attachPcm'>
+  /** With audioMixer set, the stream carries video only and may be empty. */
   onRemoteStream: (source: SourceBinding, stream: MediaStream) => void
   onKeyFrameRequired?: (publication: string) => void
   onError?: (error: Error) => void
@@ -55,14 +59,15 @@ export class RealtimeCallAdapter {
   async #init(): Promise<void> {
     let stream = 1
     for (const source of this.options.remote) {
+      const pcm = source.audio && await this.options.audioMixer?.attachPcm(source.audio.id)
       const decoder = await createRealtimeDecoder({ config: this.options.config,
-        audio: !!source.audio, video: !!source.video,
+        audio: !!source.audio, video: !!source.video, pcmPlayout: pcm,
         getAudioContext: () => {
           if (this.#closed) throw new Error('Realtime call stopped')
           return this.#playbackContext ??= createRealtimeProcessingAudioContext()
         },
         onKeyFrameRequired: () => { if (source.video) this.#requestKeyframe(source.video.id) },
-        onError: () => this.#fail() })
+        onError: () => this.#fail() }).catch(error => { pcm?.close(); throw error })
       if (this.#closed) { decoder.close(); throw new Error('Realtime call stopped') }
       this.#decoders.push(decoder)
       for (const publication of [source.video, source.audio]) if (publication) {
