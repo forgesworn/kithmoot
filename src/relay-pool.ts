@@ -277,10 +277,10 @@ export class NostrRelayPool implements RelayTransport {
   #whenIdle: (() => void)[] = []
   readonly #authTimeout: number
   readonly #verifyEvent = boundedEventVerifier()
-  /** When each relay last said anything on this pool's socket: an event, its
-   *  own EOSE or CLOSED, an OK or a NOTICE. A socket heard from lately needs
-   *  no liveness probe. */
+  /** When each socket first opened or its relay last answered with an event,
+   *  EOSE, CLOSED, OK or NOTICE. Both start a quiet period before probing. */
   readonly #heardAt = new Map<string, number>()
+  readonly #probes = new Map<string, Promise<void>>()
   /** Redials waiting out their jitter, by relay. */
   readonly #reconnects = new Map<string, ReturnType<typeof setTimeout>>()
   readonly #random: () => number
@@ -372,6 +372,9 @@ export class NostrRelayPool implements RelayTransport {
         const forget = () => { if (receipt && ownedDials.get(key) === receipt) ownedDials.delete(key) }
         try {
           const result = await connect(abort)
+          // Only a newly opened socket starts a quiet period. Reusing an
+          // open socket to send a request says nothing about its liveness.
+          if (receipt && ownedDials.get(key) === receipt && current(key)) this.#heard(key)
           forget(); if (receipt) this.#dials.release(receipt)
           return result
         } catch (error) {
@@ -458,7 +461,6 @@ export class NostrRelayPool implements RelayTransport {
       // This URL-only callback may be duplicated or arrive after another dial.
       if (generation === this.#generation) {
         this.#mark(url, { state: 'connected', lastConnectedAt: Date.now(), lastError: undefined })
-        this.#heard(normalizeURL(url))
       }
     }
     pool.onRelayConnectionFailure = url => {
@@ -1014,7 +1016,15 @@ export class NostrRelayPool implements RelayTransport {
     // and every probe is a `REQ` a relay counts against this address.
     const connected = [...this.#pool.listConnectionStatus().entries()].filter(([url, ok]) => ok &&
       now - this.#lastHeard(url) >= this.#probeQuietMs && !this.#dials.readHeld(url)).map(([url]) => url)
-    await Promise.all(connected.map(url => this.#probeRelay(url, timeoutMs, generation)))
+    await Promise.all(connected.map(url => {
+      const pending = this.#probes.get(url)
+      if (pending) return pending
+      const probe = this.#probeRelay(url, timeoutMs, generation).finally(() => {
+        if (this.#probes.get(url) === probe) this.#probes.delete(url)
+      })
+      this.#probes.set(url, probe)
+      return probe
+    }))
   }
 
   async #probeRelay(url: string, timeoutMs: number, generation: number): Promise<void> {
@@ -1463,6 +1473,7 @@ export class NostrRelayPool implements RelayTransport {
     this.#reconnects.clear()
     for (const stop of [...this.#backgroundStops]) stop()
     this.#backgroundStops.clear()
+    this.#probes.clear()
   }
 
   /** Latch before cancelling long resources. Existing connected publications

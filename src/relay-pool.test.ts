@@ -827,6 +827,9 @@ describe('NostrRelayPool', () => {
     const missed = evt()
     a.seed(missed)
     const probed = pool.probe(3_000)
+    // Cross a clock tick before the library reuses the open socket. That
+    // local step has to count as silence unless the relay sends a reply.
+    vi.setSystemTime(Date.now() + 1)
     // The reopened socket answers normally; a relay that has genuinely gone
     // quiet stays silent, so this has to happen before the probe's own
     // timeout decides the connection is dead and reopens it.
@@ -840,6 +843,7 @@ describe('NostrRelayPool', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     // The reconnect resubscribes, and a fresh `REQ` replays whatever the
     // relay holds - including what arrived while the old socket sat silent.
+    expect(a.attempts).toBe(2)
     expect(seen).toEqual([missed.id])
   })
 
