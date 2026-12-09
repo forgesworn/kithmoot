@@ -471,9 +471,14 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     if (otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
       // Give the self-view more room when the caller can keep at least 85%
       // of its height. Both feeds keep their shape and sit side by side.
+      const sameHeight = Math.floor(Math.min(main.height, (area.width - gap) / (otherAspect + aspect)))
+      const equalHeight = aspect < 1 && sameHeight >= main.height * .85
       const readableWidth = Math.floor(Math.min(224, area.width * 0.42, pairedHeight * aspect))
       let width = pairedWidth
-      if (readableWidth > width) {
+      if (equalHeight) {
+        main = { ...main, y: area.y + Math.floor((area.height - sameHeight) / 2), width: Math.floor(sameHeight * otherAspect), height: sameHeight }
+        width = Math.floor(sameHeight * aspect)
+      } else if (readableWidth > width) {
         const fitted = fitRect({ ...area, width: area.width - gap - readableWidth }, otherAspect)
         const previewHeight = Math.round(readableWidth / aspect)
         if (fitted.height >= main.height * 0.85 && previewHeight <= fitted.height - margin * 2) {
@@ -484,8 +489,9 @@ export function layoutCall(input: LayoutInput): LayoutResult {
       const pairWidth = main.width + gap + width
       const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
       const onLeft = corner.endsWith('left')
-      preview = cornerRect(main, corner, width, Math.round(width / aspect), margin)
-      preview.x = onLeft ? pairX : pairX + main.width + gap
+      const x = onLeft ? pairX : pairX + main.width + gap
+      preview = equalHeight ? { x, y: main.y, width, height: sameHeight }
+        : { ...cornerRect(main, corner, width, Math.round(width / aspect), margin), x }
       main.x = onLeft ? pairX + width + gap : pairX
     } else {
       const beside = outsideWidth >= targetWidth

@@ -1164,6 +1164,44 @@ for (const phone of [false, true]) {
   })
 }
 
+test('two upright pictures fill aligned cards in a one-to-one call', async ({ browser, baseURL }, info) => {
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('kithmoot.call.effectMode', 'off')
+      const openDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        if (!constraints?.video) return openDevice(constraints)
+        const canvas = document.createElement('canvas')
+        canvas.width = 270; canvas.height = 480
+        const ctx = canvas.getContext('2d')!
+        const draw = () => {
+          ctx.fillStyle = '#204458'; ctx.fillRect(0, 0, 270, 480)
+          ctx.fillStyle = '#97cbd2'; ctx.beginPath(); ctx.arc(135, 230, 60, 0, 2 * Math.PI); ctx.fill()
+        }
+        draw(); setInterval(draw, 100)
+        return canvas.captureStream(10)
+      }
+    })
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await addStandIns(page, [['Bea', true, 'portrait']])
+    await expect(page.locator('#room')).toHaveAttribute('data-layout', 'solo')
+    await expect.poll(async () => {
+      const [ada, bea] = (await tiles(page)).sort((a, b) => a.name.localeCompare(b.name))
+      return !!ada && !!bea && ada.portraitAspect === bea.portraitAspect && ada.portraitAspect !== null
+        && ada.box.width >= 280 && ada.box.y === bea.box.y && ada.box.height === bea.box.height
+        && Math.abs(ada.box.width - bea.box.width) <= 1
+        && ada.box.x - bea.box.x - bea.box.width === TILE_GAP
+    }).toBe(true)
+    await page.screenshot({ path: info.outputPath('aligned-portrait-cameras.png') })
+  } finally {
+    await context.close()
+  }
+})
+
 test('a remote phone camera keeps rendering through live rotation', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved')
   const publishesPortrait = info.project.name !== 'chromium-desktop'
