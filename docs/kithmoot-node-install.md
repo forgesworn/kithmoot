@@ -1,16 +1,18 @@
-# KithMoot node private Linux installer
+# KithMoot Node Linux installer
 
-This is a private engineering candidate for Debian 12+ or Ubuntu 24.04+ with
-systemd, on a rented server or hosted Archy. Whoever deploys it runs it.
+The signed Linux release candidates are for Debian 13 or Ubuntu 24.04 with
+systemd and glibc 2.39 or later, on a rented server or hosted Archy. Whoever
+deploys the node runs it.
 Do not run it at home. The node keeps encrypted room traffic and device access
 records, and holds no room or keeper signing keys. Disable provider snapshots
 and backups where the deployment permits it; deletion cannot erase those copies.
 
-The candidate is not publicly downloadable. A public release still needs
-approved signed Spry and Shelter artefacts, corresponding source and complete
-licence notices. Shelter here is `wok-roomd`, the room relay in the public Wok
-repository. This workflow builds from binaries you supply and publishes none.
-The existing ForgeSworn public TURN service remains unchanged.
+Download the signed release candidate, manifest, signature and verifier from
+[KithMoot releases](https://github.com/forgesworn/kithmoot/releases). Follow
+the verifier command in that release's notes before extracting an archive.
+The bundles include Node.js, Spry and Shelter. Shelter is `wok-roomd`, the
+room relay in the public Wok repository. The release includes dependency
+provenance and redistribution notices.
 
 ## Build and verify a private candidate
 
