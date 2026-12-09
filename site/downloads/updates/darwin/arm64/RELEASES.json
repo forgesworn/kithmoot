@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.236",
+  "currentRelease": "0.1.238",
   "releases": [
     {
-      "version": "0.1.236",
+      "version": "0.1.238",
       "updateTo": {
-        "version": "0.1.236",
-        "name": "0.1.236",
-        "pub_date": "2026-12-08T15:33:25Z",
-        "notes": "One playback feed when someone switches microphones, live audio controls in calls, and audio-first rooms with visible moderation.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.236/KithMoot-0.1.236-mac-arm64.zip",
-        "sha256": "a201f8dfe7614913da4ed7199d87fef648fa0e928dade4b57945da2fd48472f3",
-        "size": 200546877
+        "version": "0.1.238",
+        "name": "0.1.238",
+        "pub_date": "2026-12-08T20:29:16Z",
+        "notes": "Drop a chat on a group header to move it, even when the group is collapsed. Drop one chat on another to name a new group for both. Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
+        "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239",
+        "size": 200554791
       }
     }
   ]

@@ -1,14 +1,11 @@
 {
-  "id": "2026-12-08-live-call-audio",
+  "id": "2026-12-08-chat-group-drag",
   "date": "8 December 2026",
-  "title": "Live audio and call controls",
+  "title": "Drag chats into groups",
   "changes": [
-    "When a person switches devices, the call plays their current microphone. A stopped screen share cannot leave a second sound feed playing.",
-    "The call bar opens the live audio controls. The noise gate shows the microphone level while you adjust it, and Connection details shows which audio feeds are playing.",
-    "Create a live audio room for speakers and listeners, with moderation controls and raised hands in the call bar.",
-    "Two-person calls give your own camera more room on desktop and keep the whole camera picture in view on a portrait phone.",
-    "Share a KithMoot window with the call while its own preview pauses to keep the picture from repeating.",
-    "When someone stops sharing their screen, their preview clears while other shares continue."
+    "Drop a chat on a group header to move it, even when the group is collapsed.",
+    "Drop one chat on another to name a new group for both.",
+    "Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top."
   ],
-  "desktopVersion": "0.1.236"
+  "desktopVersion": "0.1.238"
 }

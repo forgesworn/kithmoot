@@ -57,6 +57,7 @@
       <nav id="rooms" aria-label="Chats" hidden>
         <div class="listHead">
           <h2 id="roomsHeading">Chats</h2>
+          <button id="chatGroupsButton" class="barBtn" type="button" aria-haspopup="dialog" aria-label="Manage chat groups" data-tip="Manage chat groups" hidden><svg class="i" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg></button>
           <button id="newMenuButton" class="barBtn" type="button" aria-label="New chat or room" data-tip="New chat or room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-compose"/></svg></button>
           <div id="newMenu" aria-label="New chat or room">
             <button id="newMenuRoom" type="button" role="menuitem" tabindex="-1"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>New room</span></button>
@@ -1648,6 +1649,34 @@
       </form>
     </dialog>
 
+    <dialog id="chatGroupsDialog" class="actionDialog chatGroupsDialog" aria-labelledby="chatGroupsTitle">
+      <h2 id="chatGroupsTitle">Chat groups</h2>
+      <p id="chatGroupsSync" class="note" role="status"></p>
+      <p id="chatGroupPair" class="note" hidden></p>
+      <ul id="chatGroupsEntries" class="chatGroupsEntries"></ul>
+      <form id="chatGroupForm">
+        <label for="chatGroupName">Group name</label>
+        <input id="chatGroupName" autocomplete="off" maxlength="120" required />
+        <fieldset id="chatGroupAppearance" hidden>
+          <legend>Header appearance</legend>
+          <div class="chatGroupSwatches">
+            <label for="chatGroupBackground">Background <input id="chatGroupBackground" type="color" value="#263247" /></label>
+            <label for="chatGroupText">Text <input id="chatGroupText" type="color" value="#ffffff" /></label>
+            <button id="chatGroupDefault" type="button" class="quiet">Use theme colours</button>
+          </div>
+          <label for="chatGroupImage">Header image</label>
+          <input id="chatGroupImage" type="file" accept="image/*" />
+          <button id="chatGroupClearImage" type="button" class="quiet" hidden>Remove image</button>
+          <div id="chatGroupPreview" class="chatGroupBar"></div>
+        </fieldset>
+        <p id="chatGroupError" class="note" role="alert" hidden></p>
+        <div class="actionDialogButtons">
+          <button id="chatGroupCancel" type="button" class="quiet" hidden>Cancel edit</button>
+          <button id="chatGroupsDone" type="button">Done</button>
+          <button id="chatGroupSave" type="submit" class="primary">Add group</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="projectEditor" aria-labelledby="projectEditorTitle">
       <form id="projectForm">
         <div class="sheetBar">

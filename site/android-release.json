@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.215",
-  "versionCode": 238,
+  "versionName": "0.6.217",
+  "versionCode": 240,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 72693276,
-  "apkSha256": "8692037361866dfa45ab90e54c2e516453fa705cc73c345095f3f420034919e8",
+  "apkBytes": 72750620,
+  "apkSha256": "8f88a6412cc56eb28fcd247ae02fa28cb2f8918c0cf11d9591190dff51c70479",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.215-production.apk",
+  "downloadFilename": "kithmoot-0.6.217-production.apk",
   "releaseNotes": [
-    "See a short npub beside saved private chats when two contacts use the same name.",
-    "Search Chats by full or short npub to open the right conversation, including chats restored from a KithMoot node."
+    "Drag a chat onto a group header to move it, including collapsed groups.",
+    "Drag one chat onto another to name a new group for both.",
+    "Tap the grip or use TalkBack actions to group chats without dragging."
   ]
 }
