@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws'
 import { chooseCallMore, createRoom, inbound, INSTRUMENT, join as joinRoom, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from '../../test/browser.js'
 import { HOME } from '../policy.mjs'
-import { stopIsolatedApp } from './isolated-app.mjs'
+import { confirmFixtureCallClose, stopIsolatedApp } from './isolated-app.mjs'
 
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relay = 'wss://desktop-microphone-test.invalid'
@@ -26,6 +26,7 @@ async function launch(profile: string): Promise<ElectronApplication> {
   })
   expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.238')
   expect(await app.evaluate(() => process.platform)).toBe('win32')
+  await confirmFixtureCallClose(app)
   await app.context().routeWebSocket(url => url.origin === relay, socket => {
     const backend = new WebSocket('ws://127.0.0.1:17777')
     const pending: (string | Buffer)[] = []
@@ -160,8 +161,9 @@ test('two desktop apps keep one audible microphone per person when one peer reco
       await turnOnMicrophone(guest)
       await Promise.all([expectLiveMic(host), expectLiveMic(guest)])
     })
+    console.log('Explicit leave and rejoin kept a single live microphone on each desktop.')
   } finally {
     await Promise.allSettled(apps.map((app, index) => stopIsolatedApp(app, profiles[index])))
-    await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true })))
+    await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })))
   }
 })

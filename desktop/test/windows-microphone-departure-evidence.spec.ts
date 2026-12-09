@@ -7,7 +7,7 @@ import WebSocket from 'ws'
 import { createRoom, INSTRUMENT, join as joinRoom, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from '../../test/browser.js'
 import { HOME } from '../policy.mjs'
 
-import { stopIsolatedApp } from './isolated-app.mjs'
+import { confirmFixtureCallClose, stopIsolatedApp } from './isolated-app.mjs'
 
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relay = 'wss://desktop-microphone-test.invalid'
@@ -27,6 +27,7 @@ async function launch(profile: string): Promise<ElectronApplication> {
   })
   expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.238')
   expect(await app.evaluate(() => process.platform)).toBe('win32')
+  await confirmFixtureCallClose(app)
   await app.context().routeWebSocket(url => url.origin === relay, socket => {
     const backend = new WebSocket('ws://127.0.0.1:17777')
     const pending: (string | Buffer)[] = []
@@ -98,7 +99,7 @@ async function audioRoutes(page: Page) {
 }
 
 for (const departure of ['leave', 'close'] as const) {
-  test(`signed desktop microphone packets stop after ${departure}`, async () => {
+  test(`Windows desktop microphone packets stop after ${departure}`, async () => {
     test.setTimeout(120_000)
     process.env.E2E_RELAYS = relay
     const profiles = await Promise.all(['host', 'guest', 'second'].map(name =>
@@ -130,7 +131,15 @@ for (const departure of ['leave', 'close'] as const) {
       const before = (await heard()).filter(route => route.audible)
       const extraId = before.find(route => route.id !== firstId)!.id
       if (departure === 'leave') await extra.locator('#leaveCall').click()
-      else await stopIsolatedApp(apps.pop(), profiles[2])
+      else {
+        const app = apps[2]
+        const child = app.process()
+        await app.evaluate(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows()[0]
+          setTimeout(() => window.close(), 50)
+        })
+        await expect.poll(() => child.exitCode, { timeout: 12_000, message: 'The confirmed call window close must exit the Windows app' }).toBe(0)
+      }
       const start = Date.now()
       const samples: { elapsed: number; routes: Awaited<ReturnType<typeof audioRoutes>> }[] = []
       try {
@@ -149,7 +158,7 @@ for (const departure of ['leave', 'close'] as const) {
       }
     } finally {
       await Promise.allSettled(apps.map((app, index) => stopIsolatedApp(app, profiles[index])))
-      await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true })))
+      await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })))
     }
   })
 }
