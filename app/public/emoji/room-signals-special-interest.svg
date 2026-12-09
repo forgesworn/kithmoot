@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Ask me about my interest</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#efdffa"/><stop offset=".46" stop-color="#c4afe9"/><stop offset="1" stop-color="#9783c0"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#756590"/><stop offset="1" stop-color="#463b66"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#6a5b87" stroke-width="2.8" d="M14 83c26-12 61-12 82 1 23-12 55-12 82 0v77c-25-9-59-8-82 9-24-18-58-17-82-9Z"/>
+    <path fill="url(#cream)" stroke="#8c7694" stroke-width="2.2" d="M21 77c31-10 59-5 75 8 17-13 47-18 75-8v72c-28-6-59-1-75 14-18-17-46-20-75-13Z"/>
+    <path fill="none" stroke="#b18b8f" stroke-width="2" d="M96 89v69m-67-21c19-3 37-1 53 8m27 0c15-8 34-11 51-9"/>
+    <path fill="none" stroke="#ab8d95" stroke-width="3.4" opacity=".8" d="M34 101c18-2 34 0 44 6m-44 7c18-2 34 2 46 7m33-14c13-5 26-8 45-5m-44 18c15-5 30-7 46-5"/>
+    <path fill="#865b51" stroke="#926544" stroke-width="2.4" d="m96 16 10 22 25 2-19 16 5 24-21-12-22 12 5-24-19-16 25-2Z"/>
+    <path fill="#f1c47c" d="m96 20 9 20 22 2-17 14 4 21-18-12-18 12 4-21-17-14 22-2Z"/>
+    <path fill="none" stroke="#fff1b8" stroke-width="2.1" d="m95 26-6 16-17 2m37 14 3 15"/>
+    <path fill="none" stroke="#a288b5" stroke-width="2.8" d="M49 29v12m-6-6h12m95-3v14m-7-7h14"/>
+  </g>
+</svg>

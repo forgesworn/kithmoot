@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Available</title>
+  <defs>
+    <radialGradient id="body" cx=".29" cy=".23" r=".86">
+      <stop stop-color="#d7efd1"/><stop offset=".46" stop-color="#83b99c"/><stop offset="1" stop-color="#4f8a7c"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#body)" stroke="#3f665b" stroke-width="5" d="M97 20c43 0 75 25 75 61s-32 61-74 61c-9 0-18-1-25-4l-49 28 11-44C24 111 19 98 19 83c0-37 35-63 78-63Z"/>
+    <path fill="none" stroke="#e5f4d1" stroke-width="3.2" d="M27 79c3-24 24-43 50-49m9-1 10-1"/>
+    <path fill="none" stroke="#3e675c" stroke-width="18" d="m66 84 21 21 40-42"/>
+    <path fill="none" stroke="#f7f5da" stroke-width="12" d="m66 82 21 21 40-42"/>
+  </g>
+</svg>

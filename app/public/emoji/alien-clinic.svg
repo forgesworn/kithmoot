@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Alien Clinic</title>
+  <defs>
+    <radialGradient id="skin" cx=".35" cy=".26" r=".82">
+      <stop stop-color="#e0f9a3"/><stop offset=".46" stop-color="#94ce79"/><stop offset="1" stop-color="#458879"/>
+    </radialGradient>
+    <radialGradient id="eye" cx=".43" cy=".28" r=".79">
+      <stop stop-color="#607298"/><stop offset=".46" stop-color="#303653"/><stop offset="1" stop-color="#20233b"/>
+    </radialGradient>
+    <linearGradient id="plaster" x2=".2" y2="1">
+      <stop stop-color="#f8e2fa"/><stop offset="1" stop-color="#ba94da"/>
+    </linearGradient>
+    <linearGradient id="vial" x2="1" y2=".2">
+      <stop stop-color="#84bdd2"/><stop offset=".49" stop-color="#edfef6"/><stop offset="1" stop-color="#8bd3d9"/>
+    </linearGradient>
+    <linearGradient id="cap" x2="1" y2=".15">
+      <stop stop-color="#6f608d"/><stop offset=".45" stop-color="#ac97c5"/><stop offset="1" stop-color="#6f608d"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#skin)" stroke="#395954" stroke-width="2.6" d="M43 73c-6 7-16 10-22 17-6 6-8 15-4 22 4 8 18 10 36 11 20 1 38-3 46-12 5-6 2-15-4-21-6-7-18-8-24-17Z"/>
+  <path fill="none" stroke="#f3f8af" stroke-width="2" stroke-linecap="round" opacity=".67" d="M21 101c2-8 7-11 13-13"/>
+  <path fill="url(#skin)" stroke="#395954" stroke-width="2.7" d="M9 42C7 23 23 8 47 6c25-3 45 8 48 28 3 15-6 31-17 42-11 11-20 16-28 15-8-1-19-9-28-20C15 63 10 52 9 42Z"/>
+  <path fill="none" stroke="#f2fbbf" stroke-width="2.2" stroke-linecap="round" opacity=".72" d="M16 35c3-12 11-18 20-21m6-2 7-1"/>
+  <path fill="url(#eye)" stroke="#334451" stroke-width="1.7" d="M19 37c12-6 29 6 32 18 3 8-3 11-10 9-14-4-26-16-22-27Zm64-7c8 6 3 20-5 28-6 7-16 9-18 1-3-9 11-30 23-29Z"/>
+  <path fill="#ecfff2" opacity=".83" d="M23 38c7-2 16 3 20 8-4 1-13-2-20-8Zm46 6c3-6 9-10 14-10 0 4-6 10-14 10Z"/>
+  <path fill="#395b55" d="M49 67c2-2 5-1 5 1-1 1-4 1-5-1Zm9 0c0-2 2-3 4-2 0 2-3 3-4 2Z"/>
+  <path fill="none" stroke="#426358" stroke-width="1.8" stroke-linecap="round" d="M46 73c5 6 15 6 20-1"/>
+  <path fill="#ecb391" opacity=".68" d="M27 62c4 0 8 2 8 4-1 2-6 1-9-1-2-1-1-3 1-3Zm53-1c4-1 6-3 6-5-4-1-8 2-9 4 0 1 2 1 3 1Z"/>
+  <g transform="rotate(-19 37 99)">
+    <rect x="21" y="91" width="33" height="15" rx="5.5" fill="url(#plaster)" stroke="#765686" stroke-width="1.7"/>
+    <rect x="32" y="92.5" width="11" height="12" rx="2.5" fill="#ead4f2"/>
+    <path fill="#9577ad" d="M25.5 95h2v2h-2zm1 5h2v2h-2zm21-5h2v2h-2zm0 5h2v2h-2z"/>
+  </g>
+  <path fill="url(#skin)" stroke="#395954" stroke-width="2.3" d="M77 102c6-4 16-6 24-4 4 1 4 6 0 8 3 1 3 6-2 8-6 3-16 1-21-2-4-2-6-7-1-10Z"/>
+  <g transform="rotate(11 104 83)">
+    <path fill="url(#vial)" stroke="#3e6479" stroke-width="2.3" d="M96 67h14v7c5 2 6 5 6 10v24c0 4-3 6-6 6H96c-4 0-6-3-6-6V84c0-5 2-8 6-10Z"/>
+    <path fill="#77c1bf" d="M92 88c8-3 13 2 22-1v19c0 4-1 5-5 5H97c-3 0-5-2-5-5Z"/>
+    <rect x="93" y="61" width="20" height="10" rx="2.2" fill="url(#cap)" stroke="#574b76" stroke-width="2"/>
+    <rect x="91.5" y="86" width="23" height="17" rx="3" fill="#fcf4e3"/>
+    <path fill="#8a699d" d="M101 89h4v4h4v4h-4v4h-4v-4h-4v-4h4Z"/>
+    <path fill="none" stroke="#fffdf0" stroke-width="1.9" stroke-linecap="round" d="M95 83c0-2 1-3 3-4"/>
+  </g>
+  <path fill="url(#skin)" stroke="#395954" stroke-width="2.2" d="M72 108c0-4 3-6 8-8 3-2 6-7 10-6 5 1 4 6-1 10 6-2 9-1 9 3 0 3-6 6-11 7 3 0 4 3 1 5-8 4-17-3-16-11Z"/>
+</svg>

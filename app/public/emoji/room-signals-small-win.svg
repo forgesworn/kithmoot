@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Small win</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#e7eebd"/><stop offset=".46" stop-color="#b6cd90"/><stop offset="1" stop-color="#7a9e78"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#688168"/><stop offset="1" stop-color="#405f57"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#688168" stroke-width="3" d="M62 16h28l16 65-25 12Zm42 0h28l-19 76-25-12Z"/>
+    <path fill="none" stroke="#e2edbb" stroke-width="2.25" opacity=".8" d="m70 20 14 54m26-52-9 43"/>
+    <path fill="#9b795a" stroke="#795d4f" stroke-width="2.6" d="M86 67h20c5 0 8 3 8 8v18H78V75c0-5 3-8 8-8Zm1 9v9h18v-9Z" fill-rule="evenodd"/>
+    <circle cx="96" cy="124" r="50" fill="#b98458" stroke="#86644f" stroke-width="2.8"/>
+    <circle cx="96" cy="123" r="43" fill="url(#cream)" stroke="#d9ac73" stroke-width="2.2"/>
+    <path fill="#d4a16f" d="M57 124c0 22 18 39 39 39 19 0 36-13 40-30-9 14-23 25-40 25-18 0-34-14-39-34Z"/>
+    <path fill="none" stroke="#fff1c9" stroke-width="2.8" d="M59 122c0-18 11-31 27-35"/>
+    <path fill="none" stroke="#658377" stroke-width="9.7" d="m77 123 12 13 26-29"/>
+    <path fill="none" stroke="#ebc788" stroke-width="4.3" d="M28 112h12m-5-18 7 8m121 12h-12m6-18-7 8"/>
+  </g>
+</svg>

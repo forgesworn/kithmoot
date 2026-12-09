@@ -1,10 +1,12 @@
 import { FAMILIAR_ART, FAMILIAR_DRAWINGS } from './familiar-art-data.js'
+import { ROOM_ART } from './room-art-data.js'
 export { FAMILIAR_ART, FORGEMOJI_SOURCE } from './familiar-art-data.js'
 
 export const HUMAN_SKIN_TONES = ['', '🏻', '🏼', '🏽', '🏾', '🏿'] as const
 const canonical = (emoji: string): string => emoji.replaceAll('\uFE0F', '')
-const drawings = new Map<string, string>(FAMILIAR_DRAWINGS.map(item => [canonical(item.emoji), item.file]))
-const definitions = new Map<string, (typeof FAMILIAR_ART)[number]>(FAMILIAR_ART.map(item => [canonical(item.emoji), item]))
+const drawings = new Map<string, string>([...FAMILIAR_DRAWINGS, ...ROOM_ART].map(item => [canonical(item.emoji), item.file]))
+const pickerArt = [...FAMILIAR_ART, ...ROOM_ART]
+const definitions = new Map(pickerArt.map(item => [canonical(item.emoji), item] as const))
 
 /** Preserve standard Unicode meanings, including explicitly chosen human skin tones. */
 export function withSkinTone(emoji: string, tone: number): string {
@@ -13,7 +15,7 @@ export function withSkinTone(emoji: string, tone: number): string {
 }
 export function familiarArtwork(emoji: string): string | undefined { return drawings.get(canonical(emoji)) }
 export function isFamiliarEmoji(value: unknown): value is string { return typeof value === 'string' && drawings.has(canonical(value)) }
-export const FAMILIAR_SHORTCODES: readonly string[] = FAMILIAR_ART.map(item => item.emoji).filter(emoji => /^:fs_[a-z0-9_]+:$/.test(emoji))
+export const FAMILIAR_SHORTCODES: readonly string[] = pickerArt.map(item => item.emoji).filter(emoji => /^:fs_[a-z0-9_]+:$/.test(emoji))
 const familiarShortcodePattern = FAMILIAR_SHORTCODES.length ? new RegExp(`(${FAMILIAR_SHORTCODES.join('|')})`, 'g') : undefined
 const familiarShortcodes = new Set(FAMILIAR_SHORTCODES)
 export function familiarLabel(emoji: string): string | undefined { return definitions.get(canonical(emoji).replace(/[\u{1F3FB}-\u{1F3FF}]/u, ''))?.title }

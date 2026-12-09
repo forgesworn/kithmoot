@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Please check in</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#e7eebd"/><stop offset=".46" stop-color="#b6cd90"/><stop offset="1" stop-color="#7a9e78"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#688168"/><stop offset="1" stop-color="#405f57"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#a7a3c9" stroke="#6d678c" stroke-width="2.9" d="M129 57c30 0 50 18 50 47 0 13-4 23-14 31l6 29-25-18c-6 2-12 3-18 3-30 0-54-19-54-45 0-29 23-47 55-47Z"/>
+    <path fill="none" stroke="#dbd4e6" stroke-width="2.3" d="M135 63c16 1 27 8 33 19"/>
+    <path fill="url(#surface)" stroke="#688168" stroke-width="3" d="M77 24c38 0 66 22 66 51 0 31-30 52-67 52-8 0-16-1-23-3l-31 21 6-34c-10-9-16-21-16-36 0-31 28-51 65-51Z"/>
+    <path fill="none" stroke="#f4f0cb" stroke-width="2.3" opacity=".84" d="M19 75c0-23 21-41 48-43m10-1 11 0"/>
+    <path fill="#ad6875" stroke="#88586a" stroke-width="2.15" d="M75 105c-7-6-29-20-29-35 0-8 6-14 14-14 6 0 11 4 15 9 4-5 9-9 15-9 8 0 14 6 14 14 0 15-22 29-29 35Z"/>
+    <path fill="none" stroke="#e9a597" stroke-width="2.1" d="M51 69c1-6 6-9 10-8m21 4c3-4 8-5 11-3"/>
+    <path fill="none" stroke="#655a82" stroke-width="4" d="M127 117h23m-14 10h17"/>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Written recap</title>
+  <defs>
+    <linearGradient id="cover" x1=".15" y1=".12" x2=".88" y2=".92">
+      <stop stop-color="#596d9e"/><stop offset=".47" stop-color="#3e5280"/><stop offset="1" stop-color="#293b61"/>
+    </linearGradient>
+    <linearGradient id="page" x1=".12" y1=".07" x2=".86" y2=".97">
+      <stop stop-color="#fff8e5"/><stop offset=".47" stop-color="#f8e8c9"/><stop offset=".79" stop-color="#e7cea8"/><stop offset="1" stop-color="#d2a985"/>
+    </linearGradient>
+    <linearGradient id="wire" x2=".7" y2="1">
+      <stop stop-color="#ffebba"/><stop offset=".43" stop-color="#d9af76"/><stop offset="1" stop-color="#8b604c"/>
+    </linearGradient>
+    <linearGradient id="enamel" x1=".26" y1=".29" x2=".63" y2=".8">
+      <stop stop-color="#a4d2bd"/><stop offset=".32" stop-color="#75b5a7"/><stop offset=".7" stop-color="#3f827d"/><stop offset="1" stop-color="#34656d"/>
+    </linearGradient>
+    <linearGradient id="metal" x1=".26" y1=".29" x2=".63" y2=".8">
+      <stop stop-color="#fff1c4"/><stop offset=".42" stop-color="#e5b77c"/><stop offset="1" stop-color="#9c684a"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-8 80 96)">
+    <path fill="url(#cover)" stroke="#2d3e5c" stroke-width="2.6" d="M20 31c0-7 5-11 12-11h93c8 0 13 5 13 12v117c0 7-4 12-11 14l-33 2-24 13v-14H31c-7 0-11-5-11-12Z"/>
+    <path fill="#d5b187" stroke="#867063" stroke-width="1.6" d="M26 32c0-6 5-11 11-11h85c7 0 11 4 11 11v115c0 6-5 10-11 11H37c-6 0-11-4-11-10Z"/>
+    <path fill="url(#page)" stroke="#aa886c" stroke-width="1.6" d="M27 31c0-6 5-10 11-10h83c6 0 10 4 10 10v110c0 6-5 10-11 10H37c-7 0-10-4-10-10Z"/>
+    <path fill="none" stroke="#fff8e1" stroke-width="2.1" stroke-linecap="round" d="M32 45v-12c0-4 2-7 6-7h76"/>
+    <path fill="none" stroke="#b99172" stroke-width="1.55" stroke-linecap="round" d="M33 154h80"/>
+    <g fill="none" stroke-linecap="round">
+      <path stroke="#8e6b5b" stroke-width="7" d="M47 32V18m21 14V18m21 14V18m21 14V18"/>
+      <path stroke="url(#wire)" stroke-width="5" d="M47 31V16m21 15V16m21 15V16m21 15V16"/>
+      <path stroke="#fae3b7" stroke-width="1.4" d="M46 18v8m21-8v8m21-8v8m21-8v8"/>
+      <path stroke="#525973" stroke-width="5.6" d="M48 57h58m-58 18h53m-53 18h58m-58 18h33"/>
+    </g>
+  </g>
+  <path fill="url(#enamel)" stroke="#314d58" stroke-width="2.6" d="m95 127 52-71c2-3 8-4 12-1l12 9c4 3 5 8 2 12l-51 71Z"/>
+  <path fill="none" stroke="#d5ebcb" stroke-width="1.9" stroke-linecap="round" opacity=".85" d="m103 124 49-67"/>
+  <path fill="url(#metal)" stroke="#735b50" stroke-width="2" stroke-linejoin="round" d="m98 124 26 18-10 14-29 12 2-28Z"/>
+  <path fill="#e9e2d1" stroke="#625b5c" stroke-width="1.8" stroke-linejoin="round" d="m87 142 9 12-11 14-9 3 2-9Z"/>
+  <path fill="#344451" d="M76 171l3-11 7 5-2 4Z"/>
+  <path fill="none" stroke="#725841" stroke-width="1.7" stroke-linecap="round" d="m85 162 8-8"/>
+  <path fill="url(#metal)" stroke="#725747" stroke-width="1.8" d="m142 63 27 19-5 6-27-19Z"/>
+</svg>

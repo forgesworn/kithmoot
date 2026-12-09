@@ -1,0 +1,334 @@
+{
+  "roomSignalsSource": "https://github.com/TheCryptoDonkey/room-signals/tree/4c9759a995a05c42faecdd8e78e6b12e461c3123",
+  "icons": [
+    {
+      "slug": "white-rabbit-scout",
+      "title": "White Rabbit Scout",
+      "keywords": "rabbit role scout follow white rabbit wonderland adventure headlamp",
+      "category": "Rabbit hole",
+      "sha256": "0a557ee7e2a9f396b964f2cffc945b0ceb37db07dbf2d63fe583fef5622ab0cf"
+    },
+    {
+      "slug": "bitcoin-rabbit-hole",
+      "title": "Bitcoin Rabbit Hole",
+      "keywords": "bitcoin btc orange coin follow white rabbit rabbit hole",
+      "category": "Rabbit hole",
+      "sha256": "480c8ffa06c25f9481995c1ff790e41dcab984c1205fb1f5b8010da89852ac75"
+    },
+    {
+      "slug": "donkey-guide",
+      "title": "Donkey Guide",
+      "keywords": "follow the donkey lantern guide cryptodonkey",
+      "category": "Rabbit hole",
+      "sha256": "afbc988038a15c5a4b1b546788558fb766eded91088d07ddabf8fcac4f82b270"
+    },
+    {
+      "slug": "badger-map-keeper",
+      "title": "Badger Map Keeper",
+      "keywords": "badger role map trail guide keeper",
+      "category": "Rabbit hole",
+      "sha256": "cf671fe1f176753541b7f458d147abbd63095b7da3214880073c3e25da900745"
+    },
+    {
+      "slug": "honey-badger-key",
+      "title": "Honey Badger Key",
+      "keywords": "honey badger role key unlock bitcoin",
+      "category": "Rabbit hole",
+      "sha256": "fe761072b106fcaa0e566bf35f487ad46a7620272eb78f5ea394a7afb03da68a"
+    },
+    {
+      "slug": "redacted-dossier",
+      "title": "Redacted Dossier",
+      "keywords": "alien conspiracy secret classified document tinfoil",
+      "category": "Rabbit hole",
+      "sha256": "4bdb50a44886a091d84a81f4b558a53c16edf9594379bb2d882c8129590f56a9"
+    },
+    {
+      "slug": "proof-of-moo",
+      "title": "Proof of Moo",
+      "keywords": "alien farming ufo flying saucer cow farm abduction",
+      "category": "Rabbit hole",
+      "sha256": "e472ef0239cb43bd87e748f1704bfce819bb2605279c69abb310f5ba8dd8876c"
+    },
+    {
+      "slug": "alien-clinic",
+      "title": "Alien Clinic",
+      "keywords": "alien clinic vaccine vaccination medicine outer space",
+      "category": "Rabbit hole",
+      "sha256": "5a94261ecddeb070eab648c926a6f87220b0f59fe4d10f9b4acc38d10fb3ad0b"
+    },
+    {
+      "slug": "room-signals-available",
+      "title": "Available",
+      "keywords": "Available status Happy to talk. room signals",
+      "category": "Room Signals",
+      "sha256": "00cb18b5395fc71e3cb1e617675316ef3d688eb57d21ed2722acab09ff7d6058"
+    },
+    {
+      "slug": "room-signals-busy",
+      "title": "Busy",
+      "keywords": "Busy status Messages are welcome. Expect a slower reply. room signals",
+      "category": "Room Signals",
+      "sha256": "94a457300dc0ed5971ed90b795f7e7741ed717898e5868a01e44fcb76c06abc7"
+    },
+    {
+      "slug": "room-signals-away",
+      "title": "Away",
+      "keywords": "Away status Stepped away from the room. room signals",
+      "category": "Room Signals",
+      "sha256": "0e968eb2acb5dc8e486b9173c5b3c7fd5efc77ea1ad140247f104d1aecdc2220"
+    },
+    {
+      "slug": "room-signals-back-soon",
+      "title": "Back soon",
+      "keywords": "Back soon status Taking a short break. room signals",
+      "category": "Room Signals",
+      "sha256": "bd196ff7ba605b9fe0b30c01dd5b69bb9e75e8b2f967774b141fc55502043bcb"
+    },
+    {
+      "slug": "room-signals-do-not-disturb",
+      "title": "Do not disturb",
+      "keywords": "Do not disturb status Please wait to reach out. room signals",
+      "category": "Room Signals",
+      "sha256": "f7383055f7334f35b4633a086dc7a3590b9542dc9bcfff6c1457e2a31a615681"
+    },
+    {
+      "slug": "room-signals-focusing",
+      "title": "Focusing",
+      "keywords": "Focusing status Heads down for a while. room signals",
+      "category": "Room Signals",
+      "sha256": "2a9d19b0c33d000a4d44de2c277bbde8359bdf9304e8118329d290057d10ff61"
+    },
+    {
+      "slug": "room-signals-listening",
+      "title": "Listening",
+      "keywords": "Listening status Here and listening. I may stay quiet. room signals",
+      "category": "Room Signals",
+      "sha256": "92126be1bd86c56d149ffc775aad1f8c7378b49a2597fa85cf843ae2c0469239"
+    },
+    {
+      "slug": "room-signals-in-a-call",
+      "title": "In a call",
+      "keywords": "In a call status Already on a call. room signals",
+      "category": "Room Signals",
+      "sha256": "ce96704984bc1eacffa5e23a99b42a6aec866943e3b4cc011cc91232b44beae9"
+    },
+    {
+      "slug": "room-signals-offline",
+      "title": "Offline",
+      "keywords": "Offline status Shown when someone is disconnected. room signals",
+      "category": "Room Signals",
+      "sha256": "00c18318ba9e38669a60d32991422eebcaa039ef6ade703e7cf0307377c23323"
+    },
+    {
+      "slug": "room-signals-low-stimulation",
+      "title": "Low stimulation",
+      "keywords": "Low stimulation expression room signals",
+      "category": "Room Signals",
+      "sha256": "f8c650a22339e3a593766fd74180ad5271b9dc4110940a3ae5752d0789bf9710"
+    },
+    {
+      "slug": "room-signals-give-me-a-moment",
+      "title": "Give me a moment",
+      "keywords": "Give me a moment expression room signals",
+      "category": "Room Signals",
+      "sha256": "c8d2b8dba4e354f071872f0d779f3a7b70e48a3539227bb8df751b489eb6fff8"
+    },
+    {
+      "slug": "room-signals-written-recap",
+      "title": "Written recap",
+      "keywords": "Written recap expression room signals",
+      "category": "Room Signals",
+      "sha256": "3ef9c0613f64f5add824138371abf8ddc528d8252ba23845996f29bd15793d45"
+    },
+    {
+      "slug": "room-signals-adhd",
+      "title": "ADHD",
+      "keywords": "ADHD identity room signals",
+      "category": "Room Signals",
+      "sha256": "2b7a166fa5a0a4526bbf433baedb918e320bf8403edf52677441988195b44d5d"
+    },
+    {
+      "slug": "room-signals-autistic",
+      "title": "Autistic",
+      "keywords": "Autistic identity room signals",
+      "category": "Room Signals",
+      "sha256": "5e90fe6757e2cd05dd3af76826bb8f9dbfec99f7f21c08bc1c9c9b7dcbdd48f2"
+    },
+    {
+      "slug": "room-signals-neurodivergent",
+      "title": "Neurodivergent",
+      "keywords": "Neurodivergent identity room signals",
+      "category": "Room Signals",
+      "sha256": "2aa16b8c76c587dd4d84667468dfbaf1d58bcdf9a2cd7d4a7013b75fb5a9f55f"
+    },
+    {
+      "slug": "room-signals-text-works-better",
+      "title": "Text works better",
+      "keywords": "Text works better expression room signals",
+      "category": "Room Signals",
+      "sha256": "008e0992e64c705e61245bd06eae2bc7b2b795998acb05289b65e94cbcae8c65"
+    },
+    {
+      "slug": "room-signals-captions-please",
+      "title": "Captions please",
+      "keywords": "Captions please expression room signals",
+      "category": "Room Signals",
+      "sha256": "1dec2be4448b4152f66aa489b4d8b5a1dfe2889456cc2108a3c37617adc0760e"
+    },
+    {
+      "slug": "room-signals-direct-is-helpful",
+      "title": "Direct is helpful",
+      "keywords": "Direct is helpful expression room signals",
+      "category": "Room Signals",
+      "sha256": "96063df279d039c3ca5c0d7c6d4dea736f031a6f99aa1d8ff44479f4f13a0b41"
+    },
+    {
+      "slug": "room-signals-one-thing-at-a-time",
+      "title": "One thing at a time",
+      "keywords": "One thing at a time expression room signals",
+      "category": "Room Signals",
+      "sha256": "4995773557843172417ba49e39896f2c55f50ebe0790d44936541bee66a9a7f1"
+    },
+    {
+      "slug": "room-signals-clear-plan",
+      "title": "I need a clear plan",
+      "keywords": "I need a clear plan expression room signals",
+      "category": "Room Signals",
+      "sha256": "9974b7f8b4a730f405f11c5aae732b997aff60b7f96793c87a4936299a565f6c"
+    },
+    {
+      "slug": "room-signals-camera-off",
+      "title": "Listening, camera off",
+      "keywords": "Listening, camera off expression room signals",
+      "category": "Room Signals",
+      "sha256": "1b2dc1c5fd563028182ab6cb12fa30c156d679bc175dfb5f425ea37409d63131"
+    },
+    {
+      "slug": "room-signals-here-to-listen",
+      "title": "I\u2019m here, just listening",
+      "keywords": "I\u2019m here, just listening expression room signals",
+      "category": "Room Signals",
+      "sha256": "e0794b7c34ea312714f8a08baa1afa085228f23ce247528cc5d78b059bff93dd"
+    },
+    {
+      "slug": "room-signals-taking-a-break",
+      "title": "I\u2019m taking a break",
+      "keywords": "I\u2019m taking a break expression room signals",
+      "category": "Room Signals",
+      "sha256": "4b8bf05f23c1dda1df2aa8143f2673c5c4cc59ec3f933d7a5431042df6474e52"
+    },
+    {
+      "slug": "room-signals-body-doubling",
+      "title": "Work alongside me",
+      "keywords": "Work alongside me expression room signals",
+      "category": "Room Signals",
+      "sha256": "5c158f092d01c8e00fdc9f7f4105cea223bcf3a8a82dab63696104b3f42ac43c"
+    },
+    {
+      "slug": "room-signals-deep-focus",
+      "title": "Deep focus",
+      "keywords": "Deep focus expression room signals",
+      "category": "Room Signals",
+      "sha256": "22d2c310547b464be0f1c89a832019c8b8c1fe7a3340f2fdc0f5abb319bdc027"
+    },
+    {
+      "slug": "room-signals-happy-stimming",
+      "title": "Happy stimming",
+      "keywords": "Happy stimming expression room signals",
+      "category": "Room Signals",
+      "sha256": "3e7054fc4af4b18a1fca0bdce01e5f393bfd2df99e7eb86f9613902fa1cc4ebf"
+    },
+    {
+      "slug": "room-signals-special-interest",
+      "title": "Ask me about my interest",
+      "keywords": "Ask me about my interest expression room signals",
+      "category": "Room Signals",
+      "sha256": "e381b1b442d6164a348ed966c72ddf5cef5878d1f35a5e12ea914c535fc122b1"
+    },
+    {
+      "slug": "room-signals-i-need-to-move",
+      "title": "I need to move",
+      "keywords": "I need to move expression room signals",
+      "category": "Room Signals",
+      "sha256": "600072eec8648acc2f2baa005a3c40ffbac72b86acc4d407ea1894a6d7851d94"
+    },
+    {
+      "slug": "room-signals-excited",
+      "title": "Good kind of excited",
+      "keywords": "Good kind of excited expression room signals",
+      "category": "Room Signals",
+      "sha256": "a1760ed62d7fc16ee9e3d222d0875917bdefbd1bd7a74d10426816b956a903a4"
+    },
+    {
+      "slug": "room-signals-too-much-input",
+      "title": "Too much input",
+      "keywords": "Too much input expression room signals",
+      "category": "Room Signals",
+      "sha256": "a253164297212cdd1ecfe6059bf7391c52a53bb24259ee6a1767ee215d0f9854"
+    },
+    {
+      "slug": "room-signals-low-energy",
+      "title": "My battery is low",
+      "keywords": "My battery is low expression room signals",
+      "category": "Room Signals",
+      "sha256": "ff71090e32c33394695b83a0c23ccf59fb06d84f3dc928d453e22016e404bf47"
+    },
+    {
+      "slug": "room-signals-brain-fog",
+      "title": "Brain fog",
+      "keywords": "Brain fog expression room signals",
+      "category": "Room Signals",
+      "sha256": "444350947d7c936e163a30c0cf80ffa6a5976431c28bdee7653e262dd3825996"
+    },
+    {
+      "slug": "room-signals-check-in-with-me",
+      "title": "Please check in",
+      "keywords": "Please check in expression room signals",
+      "category": "Room Signals",
+      "sha256": "8daf7eecf3e614440fec31d7f9768ad0d423d2e5dc58d58580d8b60ab68b8f14"
+    },
+    {
+      "slug": "room-signals-it-clicked",
+      "title": "It clicked",
+      "keywords": "It clicked expression room signals",
+      "category": "Room Signals",
+      "sha256": "6473c69c9f1158ba70ddaf2eac8e082ad6f5562d68bbdcbfbab708f4e72cb4d3"
+    },
+    {
+      "slug": "room-signals-small-win",
+      "title": "Small win",
+      "keywords": "Small win expression room signals",
+      "category": "Room Signals",
+      "sha256": "7a13d28647f44a9b4dd67cb29e7428ba422865976a2e492a1075f05fd1f4e0c7"
+    },
+    {
+      "slug": "room-signals-out-of-words",
+      "title": "Words are hard right now",
+      "keywords": "Words are hard right now expression room signals",
+      "category": "Room Signals",
+      "sha256": "c9666a99ea35908299c3f26527f348943b695cfd545ab0feca7e3ee5153dd71d"
+    },
+    {
+      "slug": "room-signals-change-of-plan",
+      "title": "Change of plan threw me",
+      "keywords": "Change of plan threw me expression room signals",
+      "category": "Room Signals",
+      "sha256": "003af05cc54f45e2daa517d476f88400ecc805186247b4a4dc7309b557c36b31"
+    },
+    {
+      "slug": "room-signals-ideas-are-flowing",
+      "title": "My ideas are flowing",
+      "keywords": "My ideas are flowing expression room signals",
+      "category": "Room Signals",
+      "sha256": "bf1cc5111bc3ba67a2d25af8ca1f5394d601346f2d90f6e88b17f42e5f78ccd0"
+    },
+    {
+      "slug": "room-signals-up-for-a-chat",
+      "title": "I\u2019m up for a chat",
+      "keywords": "I\u2019m up for a chat expression room signals",
+      "category": "Room Signals",
+      "sha256": "11239d01178c33de03cfaf37d717a18c2dcea5c558c14331d0a629743a3a6910"
+    }
+  ]
+}

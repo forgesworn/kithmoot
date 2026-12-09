@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Direct is helpful</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c7efda"/><stop offset=".46" stop-color="#77bdab"/><stop offset="1" stop-color="#407f7d"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#456977"/><stop offset="1" stop-color="#284753"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#456977" stroke-width="3" d="M96 25c48 0 80 22 80 60 0 36-32 62-78 62-9 0-18-1-26-3-14 12-34 24-53 28l11-43c-10-10-15-25-15-42 0-38 34-62 81-62Z"/>
+    <path fill="none" stroke="#e7f6df" stroke-width="2.45" opacity=".83" d="M23 81c4-26 29-44 59-48m8-2 13 0"/>
+    <path fill="none" stroke="#467f7c" stroke-width="2.5" opacity=".62" d="m34 136-7 25c16-5 27-13 40-24"/>
+    <path fill="url(#recess)" stroke="#395966" stroke-width="2.5" d="M48 78h61V64c0-3 3-4 6-1l34 24c3 2 3 4 0 6l-34 24c-3 2-6 1-6-2v-14H48c-4 0-6-2-6-6V84c0-4 2-6 6-6Z"/>
+    <path fill="none" stroke="#def0d6" stroke-width="2.2" opacity=".83" d="M48 83h66V70l27 19"/>
+  </g>
+</svg>

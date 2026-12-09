@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Listening, camera off</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c3d8f4"/><stop offset=".46" stop-color="#839fce"/><stop offset="1" stop-color="#5975a5"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#4a628e"/><stop offset="1" stop-color="#334462"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#4a628e" stroke-width="3.2" d="M30 50h92c10 0 15 6 15 15v14l32-17c5-3 10 0 10 6v59c0 6-5 9-10 6l-32-16v13c0 9-5 15-15 15H30c-10 0-16-6-16-15V65c0-9 6-15 16-15Z"/>
+    <rect x="24" y="60" width="101" height="75" rx="10" fill="url(#recess)" stroke="#4a628e" stroke-width="1.55"/>
+    <circle cx="74" cy="98" r="23" fill="#7891ba" stroke="#3e5277" stroke-width="2.8"/>
+    <path fill="#52688e" d="M76 77c8 0 15 5 19 12L77 85l-7 6-4-10Zm-22 20 13-11-1 10 7 6-17 9c-2-4-3-9-2-14Zm14 21 2-15 8 3 10-11 6 14c-5 8-17 13-26 9Z"/>
+    <path fill="none" stroke="#e3eeff" stroke-width="2.2" opacity=".82" d="M20 71c0-10 5-15 14-15h71m32 30 33-18"/>
+    <path fill="none" stroke="#6b475f" stroke-width="18" d="m39 37 114 118"/>
+    <path fill="none" stroke="#e7a3a7" stroke-width="12" d="m39 37 114 118"/>
+    <path fill="none" stroke="#f7c8c0" stroke-width="2.2" opacity=".87" d="m39 35 108 111"/>
+  </g>
+</svg>

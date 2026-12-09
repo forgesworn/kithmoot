@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Deep focus</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c3d8f4"/><stop offset=".46" stop-color="#839fce"/><stop offset="1" stop-color="#5975a5"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#4a628e"/><stop offset="1" stop-color="#334462"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" stroke="#4a628e" stroke-width="10" d="M18 55V28a10 10 0 0 1 10-10h27m82 0h27a10 10 0 0 1 10 10v27m0 82v27a10 10 0 0 1-10 10h-27m-82 0H28a10 10 0 0 1-10-10v-27"/>
+    <path fill="none" stroke="#9fb9dc" stroke-width="2.4" d="M16 54V28c0-5 6-11 12-11h26m84 0h27c6 0 9 5 9 11v26"/>
+    <circle cx="96" cy="96" r="60" fill="url(#recess)" stroke="#455b7c" stroke-width="3"/>
+    <circle cx="96" cy="96" r="51" fill="url(#surface)" stroke="#b9ceea" stroke-width="1.7"/>
+    <circle cx="96" cy="96" r="34" fill="#596995" stroke="#5d709d" stroke-width="2.15"/>
+    <path fill="none" stroke="#b4bee0" stroke-width="2" d="M66 96c0-15 10-26 25-29"/>
+    <circle cx="96" cy="96" r="16" fill="url(#cream)" stroke="#666386" stroke-width="2.8"/>
+    <path fill="none" stroke="#ebf3fd" stroke-width="2.4" opacity=".82" d="M50 91c2-18 14-31 30-36m7-3 7-1m2 93c15 0 31-9 40-23"/>
+    <circle cx="91" cy="91" r="4" fill="#fff7df"/>
+  </g>
+</svg>

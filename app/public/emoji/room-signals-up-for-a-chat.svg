@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>I’m up for a chat</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#c7efda"/><stop offset=".46" stop-color="#77bdab"/><stop offset="1" stop-color="#407f7d"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#456977"/><stop offset="1" stop-color="#284753"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#a5a4c8" stroke="#6c678a" stroke-width="3" d="M125 71c30 0 53 18 53 46 0 13-5 24-14 31l6 23-26-15c-6 2-13 3-19 3-29 0-54-18-54-42 0-28 23-46 54-46Z"/>
+    <path fill="none" stroke="#e8dcee" stroke-width="2.35" d="M130 77c21 1 36 11 40 26"/>
+    <path fill="url(#surface)" stroke="#456977" stroke-width="3.2" d="M77 20c38 0 66 22 66 53 0 30-29 51-66 51-7 0-15-1-23-3l-30 19 7-32c-11-10-18-21-18-35 0-31 27-53 64-53Z"/>
+    <path fill="none" stroke="#e7f3d8" stroke-width="2.45" opacity=".86" d="M20 70c3-22 22-39 47-43m8 0 11 0"/>
+    <circle cx="54" cy="73" r="6.5" fill="#355a62"/><circle cx="77" cy="73" r="6.5" fill="#355a62"/><circle cx="100" cy="73" r="6.5" fill="#355a62"/>
+    <path fill="none" stroke="#625c86" stroke-width="4.3" d="M118 130h35m-34 10h24"/>
+  </g>
+</svg>
