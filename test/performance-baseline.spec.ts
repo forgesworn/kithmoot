@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createRoom, newDeviceContext, open, openCall, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
+import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { RoomAgent } from '../src/agent.js'
 
@@ -68,7 +68,7 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   return { session, network }
 }
 
-type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'start-media' | 'complete'
+type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 
 function secondaryBrowserSettings(devices: number) {
   const endpoint = process.env.PERF_SECOND_BROWSER_WS
@@ -92,6 +92,14 @@ for (const workload of workloads) {
     if (!Number.isInteger(devices) || devices < 2 || devices > 32) throw new Error('PERF_DEVICES must be 2–32')
     if (lateJoin && devices < 3) throw new Error('A late-join workload needs at least three devices')
     if (!Number.isFinite(seconds) || seconds < 10 || seconds > 2700) throw new Error('PERF_SECONDS must be 10–2700')
+    const hasCall = ['audio', 'video', 'share'].includes(workload)
+    const hasCamera = workload === 'video' || workload === 'share'
+    const moderated = process.env.PERF_SPEAKERS !== undefined
+    const speakers = Number(process.env.PERF_SPEAKERS ?? devices)
+    if (moderated && (!hasCall || !Number.isInteger(speakers) || speakers < 1 || speakers > devices)) {
+      throw new Error('PERF_SPEAKERS needs an audio, video or share workload and a count from 1 to PERF_DEVICES')
+    }
+    const isSpeaker = (index: number) => hasCall && index < speakers
     const secondary = secondaryBrowserSettings(devices)
     const contexts: BrowserContext[] = []
     let secondBrowser: Browser | undefined
@@ -99,7 +107,7 @@ for (const workload of workloads) {
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 5, qualified: false,
+      schemaVersion: 6, qualified: false,
       evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
@@ -108,16 +116,16 @@ for (const workload of workloads) {
       secondBrowserDevices: secondary?.count ?? 0,
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
-      workload: { kind: workload, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
-      requestedPublishers: { camera: ['video', 'share'].includes(workload) ? devices : 0,
-        audio: ['audio', 'video', 'share'].includes(workload) ? devices : 0, share: workload === 'share' ? 1 : 0 },
-      cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0,
+      requestedPublishers: { camera: hasCamera ? speakers : 0, audio: hasCall ? speakers : 0, share: workload === 'share' ? 1 : 0 },
+      requestedAudienceDevices: moderated ? devices - speakers : 0,
+      cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0, audienceDevices: 0,
       popouts: 0, chatMessagesDelivered: 0, chatDeliveryMs: [] as number[],
       routeRequested: 'mesh preferred; loopback signalling', battery: null, thermal: null,
       startedAt: new Date().toISOString(), measurementStartedAt: null as string | null, joinedMs: [] as number[],
       joins: [] as Array<{
-        device: number; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
+        device: number; role: 'speaker' | 'audience' | 'room'; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
         existingSharePublishers: number; stageMs: Partial<Record<JoinStage, number>>;
       }>,
       mediaReadiness: [] as Array<{
@@ -145,13 +153,15 @@ for (const workload of workloads) {
         result.clientPlacement.push(deviceBrowser === secondBrowser ? 'secondary' : 'coordinator')
         result.syntheticBrowserClients++
         await context.addInitScript(SYNTHETIC_MIC)
+        // Once promoted, a guest starts capture with the button in the call bar.
+        if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()
         page.on('pageerror', err => { if (process.env.PERF_DEBUG === '1') console.log(`[pageerror] device ${device}: ${err.message}`) })
         page.on('console', msg => { if (process.env.PERF_DEBUG === '1' && msg.type() === 'error') console.log(`[console.error] device ${device}: ${msg.text()}`) })
         pages.push(page)
         targets.push({ page, device, presentation: 'primary', monitor: await monitorPage(context, page, hidden && device === 0) })
       }
-      const room = await createRoom(pages[0]!, baseURL!, undefined, 'Device 1')
+      const room = await createRoom(pages[0]!, baseURL!, undefined, 'Device 1', { moderated })
       if (requestedSeedMessages) {
         let seedTime = Math.floor(Date.now() / 1000) - requestedSeedMessages * 3 - 60
         seedAgent = await RoomAgent.join({ link: room, name: 'History seed', agent: false, now: () => seedTime })
@@ -165,10 +175,11 @@ for (const workload of workloads) {
       }
       async function expectMedia(page: Page, index: number, joinedDevices: number) {
         const started = Date.now()
+        const remoteSpeakers = hasCall ? Math.min(joinedDevices, speakers) - Number(isSpeaker(index)) : 0
         const check: (typeof result.mediaReadiness)[number] = {
           receiver: index + 1, joinedDevices,
-          expectedAudio: result.requestedPublishers.audio ? joinedDevices - 1 : 0,
-          expectedVideo: result.requestedPublishers.camera ? joinedDevices - 1 + (result.sharePublishers > 0 && index > 0 ? 1 : 0) : 0,
+          expectedAudio: remoteSpeakers,
+          expectedVideo: (hasCamera ? remoteSpeakers : 0) + (result.sharePublishers > 0 && index > 0 ? 1 : 0),
           observedAudio: null, observedVideo: null, elapsedMs: 0,
         }
         result.mediaReadiness.push(check)
@@ -194,7 +205,7 @@ for (const workload of workloads) {
           result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
           throw error
         })
-        if (!result.requestedPublishers.audio) {
+        if (!isSpeaker(index)) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
         }
@@ -217,16 +228,18 @@ for (const workload of workloads) {
         const started = Date.now()
         let stageStarted = started
         const attempt: (typeof result.joins)[number] = {
-          device: index + 1, stage: 'open-invite', elapsedMs: 0,
+          device: index + 1, role: isSpeaker(index) ? 'speaker' : hasCall ? 'audience' : 'room', stage: 'open-invite', elapsedMs: 0,
           existingCameraPublishers: result.cameraPublishers,
           existingSharePublishers: result.sharePublishers, stageMs: {},
         }
         result.joins.push(attempt)
+        if (process.env.PERF_DEBUG === '1') console.log(`[perf-debug] device ${attempt.device} ${attempt.role}: ${attempt.stage}`)
         const advance = (next: JoinStage) => {
           const now = Date.now()
           attempt.stageMs[attempt.stage] = now - stageStarted
           attempt.stage = next
           stageStarted = now
+          if (process.env.PERF_DEBUG === '1') console.log(`[perf-debug] device ${attempt.device} ${attempt.role}: ${next}`)
         }
         try {
           await open(page, room, `Device ${index + 1}`)
@@ -246,13 +259,31 @@ for (const workload of workloads) {
           }
           // Join the existing call after its roster entry arrives, rather than
           // starting a second call before another client's presence settles.
-          if (result.requestedPublishers.audio) {
+          if (hasCall) {
             if (index > 0) {
               advance('find-call')
               await expect(page.locator('#callToggle')).toHaveText('Join call')
             }
+            if (moderated && index > 0) {
+              await openCall(page)
+              await expect(page.locator('#toggleMic')).toHaveClass(/meetingLocked/)
+              await expect(page.locator('#toggleCamera')).toHaveClass(/meetingLocked/)
+              if (isSpeaker(index)) {
+                advance('grant-speaker')
+                await page.locator('#callSurface').getByRole('button', { name: 'Raise your hand', exact: true }).click({ timeout: 30_000 })
+                const host = pages[0]!
+                await openCallMeeting(host)
+                const raised = host.locator('#meetingPeople .hostRow').filter({ has: host.locator('.handRaised') })
+                await raised.getByRole('button', { name: 'Make speaker', exact: true }).click({ timeout: 30_000 })
+                await expect(page.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
+              }
+            }
             advance('start-media')
-            if (result.requestedPublishers.camera) {
+            if (!isSpeaker(index)) {
+              await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+              await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
+              result.audienceDevices++
+            } else if (hasCamera) {
               await turnOnMedia(page)
               result.cameraPublishers++
             } else {
@@ -260,7 +291,7 @@ for (const workload of workloads) {
               await turnOnMicrophone(page)
               await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
             }
-            result.audioPublishers++
+            if (isSpeaker(index)) result.audioPublishers++
           }
           advance('complete')
           joinPage = undefined

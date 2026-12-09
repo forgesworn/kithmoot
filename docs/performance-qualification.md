@@ -59,6 +59,19 @@ start and elapsed time, including when setup fails. Run it separately from norma
 E2E_PORT=4273 PERF_DEVICES=2 PERF_SECONDS=45 npx playwright test -c playwright.performance.config.ts
 ```
 
+Set `PERF_SPEAKERS` to create a moderated call with that many speakers,
+including the host. Other clients join the audience. The test uses the
+normal room creation, raised-hand and speaker controls. Each client must
+receive the expected speakers' media. Audience clients must keep both
+capture controls off and have no attached WebRTC sender tracks. The report
+records the role of each join, the audience size and the number of publishers
+separately. The following command joins two speakers and six listeners.
+The last listener arrives after the host starts sharing.
+
+```sh
+PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JOIN=1 PERF_SECONDS=15 npx playwright test -c playwright.performance.config.ts
+```
+
 For a late-join check, use `PERF_LATE_JOIN=1` with video or share and at least
 three clients. The collector waits for audio and decoded video in the existing
 call before opening the last client's invite. In the share workload the

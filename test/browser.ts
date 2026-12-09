@@ -660,11 +660,14 @@ export async function leaveToChats(page: Page): Promise<void> {
  * who has a real choice to make at the door (an account to reconnect, an
  * extension to use) sees the door instead; such specs handle it themselves.
  */
-export async function startRoom(page: Page, { name = 'Ada', roomName, ask = false, liveAudio = false }: { name?: string; roomName?: string; ask?: boolean; liveAudio?: boolean } = {}): Promise<void> {
+export async function startRoom(page: Page, {
+  name = 'Ada', roomName, ask = false, liveAudio = false, moderated = false,
+}: { name?: string; roomName?: string; ask?: boolean; liveAudio?: boolean; moderated?: boolean } = {}): Promise<void> {
   await openNewRoomForm(page)
   if (roomName !== undefined) await page.locator('#roomName').fill(roomName)
   if (ask) await page.locator('#roomAsk').check()
   if (liveAudio) await page.getByRole('radio', { name: 'Live audio', exact: true }).check()
+  else if (moderated) await page.getByRole('radio', { name: 'Moderated call', exact: true }).check()
   await nameCreator(page, name)
   await page.locator('#create').click()
   await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
@@ -677,10 +680,10 @@ export async function nameCreator(page: Page, name: string): Promise<void> {
 }
 
 /** Start a room and return its link. The creator is inside it as `name`. */
-export async function createRoom(page: Page, baseURL: string, relays = testRelays(), name = 'Ada'): Promise<string> {
+export async function createRoom(page: Page, baseURL: string, relays = testRelays(), name = 'Ada', { moderated = false } = {}): Promise<string> {
   if (relays) await page.addInitScript(urls => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: urls.map(url => ({ url, read: true, write: true })) })), relays)
   await openRoomCreationPage(page, baseURL)
-  await startRoom(page, { name })
+  await startRoom(page, { name, moderated })
   // The link exists as soon as the room does, but the drawer around it stays
   // hidden until somebody opens it: wait for the value rather than for it to
   // be on screen.
