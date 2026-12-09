@@ -565,6 +565,44 @@ test('a six-person mixed gallery fits tall phones and Ada without padding', asyn
   }
 })
 
+test('portrait feeds fill their gallery cards on narrow and wide stages', async ({ browser, baseURL }, info) => {
+  test.skip(!['chromium', 'chromium-desktop'].includes(info.project.name), 'Synthetic camera fixture needs Chromium')
+  const context = await newDeviceContext(browser, baseURL!, { reducedMotion: 'reduce' })
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await page.locator('#toggleCamera').click()
+    await addStandIns(page, [['Bea', true, 'tall'], ['Cy', true, 'portrait'], ['Dee', true, 'tall']])
+    const room = page.locator('#room')
+    const cameras = room.locator('.participant video:not(.screenPreview)')
+    await expect(cameras).toHaveCount(3)
+    const live = await cameras.elementHandles()
+    const narrowWidth = info.project.name === 'chromium-desktop' ? 960 : 390
+    for (const width of [1440, narrowWidth, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(room).toHaveAttribute('data-slot-shape', 'upright')
+      await expect(page.locator('#galleryPager')).toBeHidden()
+      await expect(room.locator('[data-name="Ada"][data-camera="off"]')).toBeVisible()
+      await expect.poll(() => cameras.evaluateAll(videos => videos.map(element => {
+        const video = element as HTMLVideoElement
+        const card = video.closest('.participant')!
+        const tile = card.getBoundingClientRect()
+        const picture = video.getBoundingClientRect()
+        const name = card.querySelector('h3')!.getBoundingClientRect()
+        return video.videoHeight > 0 && Math.abs(tile.width / tile.height - video.videoWidth / video.videoHeight) < .01 &&
+          picture.width === tile.width && picture.height === tile.height &&
+          name.left >= picture.left && name.right <= picture.right && name.bottom <= picture.bottom
+      }))).toEqual([true, true, true])
+      await page.screenshot({ path: info.outputPath(`portrait-gallery-${width}.png`) })
+    }
+    for (const camera of live) expect(await camera.evaluate(video => video.isConnected)).toBe(true)
+  } finally {
+    await context.close()
+  }
+})
+
 test('a medium desktop window keeps the pictures and chat usable together', async ({ browser, baseURL }) => {
   const contexts: BrowserContext[] = []
   try {

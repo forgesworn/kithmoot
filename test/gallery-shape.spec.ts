@@ -241,12 +241,14 @@ async function cameraOn(page: Page, name: string): Promise<void> {
 }
 
 /** Samples every tile rect every 250 ms, and the shape attribute every 50 ms, from now until read. */
-async function startSampler(page: Page): Promise<void> {
-  await page.evaluate(() => {
+async function startSampler(page: Page, reframing: readonly string[] = []): Promise<void> {
+  await page.evaluate(reframing => {
     const room = document.getElementById('room')!
     const snapshot = () => Object.fromEntries([...room.querySelectorAll<HTMLElement>(':scope > .participant:not([data-layout-hidden])')].map(tile => {
       const r = tile.getBoundingClientRect()
-      return [tile.dataset.name ?? 'you', [r.x, r.y, r.width, r.height]]
+      const name = tile.dataset.name ?? 'you'
+      // A camera that rotates can shorten its card while its centre and row stay fixed.
+      return [name, [r.x, r.y + r.height / 2, r.width, reframing.includes(name) ? 0 : r.height]]
     }))
     const state = { base: snapshot(), largest: 0, shapes: [room.getAttribute('data-slot-shape')], pending: [room.getAttribute('data-slot-shape-pending')], timers: [] as number[] }
     state.timers.push(window.setInterval(() => {
@@ -264,7 +266,7 @@ async function startSampler(page: Page): Promise<void> {
       if (pending !== state.pending[state.pending.length - 1]) state.pending.push(pending)
     }, 50));
     (window as unknown as { __sampler: unknown }).__sampler = state
-  })
+  }, reframing)
 }
 
 async function readSampler(page: Page): Promise<{ largest: number; shapes: (string | null)[]; pending: (string | null)[] }> {
@@ -644,7 +646,7 @@ test('a new camera mix waits and then reflows only once (check 12)', async ({ br
     await ada.waitForTimeout(3500)
     expect((await measure(ada)).shape).toBe('upright')
     await shot(ada, 'sequence-1-before')
-    await startSampler(ada)
+    await startSampler(ada, ['Bea', 'Cy', 'Ed'])
     const log = (what: string, at: number) => console.log(`[gallery] check 12 +${((Date.now() - at) / 1000).toFixed(1)}s ${what}`)
     const start = Date.now()
     await rotateStandIn(ada, 'Bea', 'wide'); log('Bea wide (3 upright, 1 wide)', start)
@@ -666,7 +668,7 @@ test('a new camera mix waits and then reflows only once (check 12)', async ({ br
     await shot(ada, 'sequence-3-after')
     const late = await readSampler(ada)
     log(`after: shapes ${JSON.stringify(late.shapes)}`, third)
-    expect(early.largest, 'nothing moved for the first 7.5 s').toBe(0)
+    expect(early.largest, 'the gallery keeps its row positions during the hold').toBe(0)
     expect(early.shapes).toEqual(['upright'])
     expect(late.shapes, 'the shape changes exactly once').toEqual(['upright', 'wide'])
     await settle(ada)

@@ -11,8 +11,8 @@
 // Three promises it keeps, and the tests hold it to:
 //
 //  - Gallery tiles share row centres. The cards fit the visible pictures
-//    while page capacity follows the overall camera mix. A small mixed
-//    gallery uses the camera shapes to pick the rows as well.
+//    while page capacity follows the overall camera mix. A small gallery
+//    with upright cameras uses the camera shapes to pick the rows as well.
 //    The grid waits for the new mix to hold or for a reflow already due.
 //  - In Speaker and Share, the strip uses a common thumbnail height and
 //    narrower cards for upright cameras. Camera orientation can change the
@@ -50,6 +50,8 @@ export const MIN_UPRIGHT_TILE_WIDTH = 108
 export const MAX_PICTURE_CROP = 0.4
 /** Keep enough of an upright picture for it to read as portrait beside wide cameras. */
 export const MAX_PORTRAIT_GALLERY_CROP = 0.25
+/** Below this aspect the standard upright card would lose too much of the feed. */
+const TALL_CAMERA_ASPECT = UPRIGHT_TILE_ASPECT * (1 - MAX_PORTRAIT_GALLERY_CROP)
 /** How long a new camera mix must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
@@ -244,13 +246,16 @@ export function slotFloor(shape: SlotShape, count = Infinity): number {
   return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
 }
 
-/** Fit the cameras' own shapes and any square camera-off cards in order.
+/** Fit the cameras' own shapes and any camera-off cards in order.
  *  Choose the tallest common height across up to three rows. */
-function mixedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[]): Rect[] | undefined {
+function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[], shape: 'upright' | 'square'): Rect[] | undefined {
   if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
   const cameras = aspects.filter(aspect => typeof aspect === 'number')
-  if (!cameras.some(aspect => aspect < 1) || !cameras.some(aspect => aspect >= 1)) return undefined
-  const ratios = aspects.map(aspect => aspect ?? 1)
+  if (cameras.length < 2 || !cameras.some(aspect => aspect < 1)) return undefined
+  // Keep the regular upright grid unless all cameras are upright and a feed
+  // is too tall for the standard card. Landscape cards keep their row.
+  if (shape === 'upright' && (cameras.some(aspect => aspect >= 1) || !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT))) return undefined
+  const ratios = aspects.map(aspect => aspect ?? slotAspect(shape))
   const rowHeight = (row: readonly number[]) =>
     (area.width - (row.length - 1) * TILE_GAP) / row.reduce((sum, aspect) => sum + aspect, 0)
 
@@ -478,9 +483,10 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     const peopleOnPage = input.gallery?.people ?? input.people
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
     const shape = input.galleryShape ?? 'wide'
-    if (shape === 'square' && !input.compact && input.shares.length === 0 &&
+    if (shape !== 'wide' && !input.compact && input.shares.length === 0 &&
       peopleOnPage.length === input.people.length && peopleOnPage.length >= 3 && peopleOnPage.length <= MAX_FITTED_GALLERY_CARDS) {
-      const fitted = mixedGalleryRows(area, peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)))
+      const fitted = fittedGalleryRows(area,
+        peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id)), shape)
       if (fitted) {
         for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
         return result
@@ -498,7 +504,9 @@ export function layoutCall(input: LayoutInput): LayoutResult {
         const group = input.cameraGroups?.get(item.id)
         if (group) return frameCameraGroup(tile, group)?.rect.width ?? tile.width
         const camera = input.cameraAspects?.get(item.id)
-        return camera !== undefined && camera < 1 ? pictureRect(tile, camera, MAX_PORTRAIT_GALLERY_CROP).width : tile.width
+        if (camera === undefined || camera >= 1) return tile.width
+        const useFullPicture = camera < TALL_CAMERA_ASPECT && Math.floor(tile.height * camera) >= slotFloor('upright', 4)
+        return pictureRect(tile, camera, useFullPicture ? 0 : MAX_PORTRAIT_GALLERY_CROP).width
       },
     })
     for (const [i, item] of items.entries()) {

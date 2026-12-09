@@ -816,6 +816,25 @@ describe('gallery rows', () => {
     }
   })
 
+  test('a phone gallery fits tall portrait feeds alongside a camera-off card', () => {
+    const people = ['ada', 'bea', 'cy', 'dee']
+    const cameras = new Map([['bea', 9 / 20], ['cy', 9 / 16], ['dee', 9 / 20]])
+    for (const [width, height] of [[390, 620], [850, 650]]) {
+      const result = layoutCall({ width, height, view: 'gallery', galleryShape: 'upright',
+        people, self: 'ada', shares: [], cameraAspects: cameras, cameraOff: new Set(['ada']) })
+      expect([...result.people.keys()]).toEqual(people)
+      const cards = [...result.people.values()]
+      for (const [id, aspect] of cameras) {
+        const card = result.people.get(id)!
+        expect(card.width / card.height).toBeCloseTo(aspect, 2)
+        expect(card.width).toBeGreaterThanOrEqual(88)
+      }
+      expect(cards.some((card, index) => cards.slice(index + 1).some(next => overlaps(card, next)))).toBe(false)
+      expect(cards.every(card => card.x >= TILE_GAP && card.y >= TILE_GAP &&
+        card.x + card.width <= width - TILE_GAP && card.y + card.height <= height - TILE_GAP)).toBe(true)
+    }
+  })
+
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
   for (const shape of ['wide', 'upright', 'square'] as const) {
     test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {
@@ -854,6 +873,19 @@ describe('gallery rows', () => {
     expect(Math.abs(first.x + phone.x + phone.width - input.width)).toBeLessThanOrEqual(1)
     expect(third).toEqual(wide.people.get('p2'))
     expect(last).toEqual(wide.people.get('p3'))
+  })
+  test('an extra-tall camera fits its full frame on a gallery page when its card remains readable', () => {
+    const people = ids(32)
+    const input = { width: 648, height: 650, view: 'gallery' as const, people, self: 'p0', shares: [],
+      galleryShape: 'square' as const, gallery: { people: people.slice(0, 4), shares: [], capacity: 4 } }
+    const original = layoutCall(input)
+    const fitted = layoutCall({ ...input, cameraAspects: new Map([['p1', 9 / 20]]) })
+    const phone = fitted.people.get('p1')!
+    expect(phone.width / phone.height).toBeCloseTo(9 / 20, 2)
+    expect(phone.height).toBe(original.people.get('p1')!.height)
+    expect(phone.y).toBe(original.people.get('p1')!.y)
+    expect(fitted.people.get('p2')).toEqual(original.people.get('p2'))
+    expect(fitted.people.get('p3')).toEqual(original.people.get('p3'))
   })
   test('two upright devices take up only their visible width in a landscape gallery row', () => {
     const people = ['ada', 'bob', 'cleo']
