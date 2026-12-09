@@ -1102,6 +1102,75 @@ async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Await
   return page
 }
 
+test('an organiser backs up private groups and restores them in a fresh browser', async ({ browser, baseURL }) => {
+  const ownerKey = generateSecretKey(), crewKey = getPublicKey(generateSecretKey()), botKey = getPublicKey(generateSecretKey())
+  const pair = { v: 1, owner: getPublicKey(ownerKey), origin: 'https://node.example', serviceKey: getPublicKey(generateSecretKey()) }
+  const contexts: BrowserContext[] = []
+  const traffic: string[] = []
+  const passphrase = 'test crew recovery at midnight'
+  async function editor() {
+    const context = await accountDevice(browser, baseURL!, ownerKey)
+    contexts.push(context)
+    const page = await context.newPage()
+    await signInAccount(page, baseURL!)
+    await page.evaluate(pair => localStorage.setItem('kithmoot.node-pair.v1.' + pair.owner, JSON.stringify(pair)), pair)
+    await openCallSettings(page, 'Your KithMoot node')
+    await page.locator('#nodeGroups summary').click()
+    await page.route('https://node.example/**', route => { traffic.push(route.request().url()); return route.abort() })
+    return page
+  }
+  async function save(page: Page, name: string, members: string[], child?: string) {
+    await page.locator('#nodeGroupSelect').selectOption('')
+    await page.locator('#nodeGroups').getByLabel('Group name', { exact: true }).fill(name)
+    await page.getByLabel('Public enrolment keys', { exact: true }).fill(members.join('\n'))
+    if (child) await page.locator('#nodeGroupChildren').getByLabel(child, { exact: true }).check()
+    await page.getByRole('button', { name: 'Save group', exact: true }).click()
+    await expect(page.locator('#nodeGroupStatus')).toHaveText('Group saved on this device.')
+  }
+  try {
+    const original = await editor()
+    await save(original, 'Bots', [botKey])
+    await save(original, 'Derby sample crew', [crewKey, botKey], 'Bots')
+    await original.getByRole('button', { name: 'Back up groups…' }).click()
+    const backup = original.getByRole('dialog', { name: 'Back up room groups' })
+    await expect(backup.getByLabel('Backup passphrase', { exact: true })).toBeFocused()
+    await backup.getByLabel('Backup passphrase', { exact: true }).fill(passphrase)
+    await backup.getByLabel('Confirm passphrase').fill(passphrase)
+    const [download] = await Promise.all([original.waitForEvent('download'), backup.getByRole('button', { name: 'Download encrypted backup' }).click()])
+    const file = { name: download.suggestedFilename(), mimeType: 'application/json', buffer: readFileSync((await download.path())!) }
+    expect(file.name).toBe('kithmoot-room-groups.json')
+    for (const value of [crewKey, botKey, passphrase, 'Derby sample crew', pair.owner, pair.serviceKey]) {
+      expect(file.buffer.toString()).not.toContain(value)
+    }
+    await expect(original.getByRole('button', { name: 'Back up groups…' })).toBeFocused()
+
+    const fresh = await editor()
+    await fresh.setViewportSize({ width: 320, height: 700 })
+    await expect(fresh.getByRole('button', { name: 'Back up groups…' })).toBeDisabled()
+    await fresh.getByRole('button', { name: 'Restore groups…' }).click()
+    const restore = fresh.getByRole('dialog', { name: 'Restore room groups' })
+    await restore.getByLabel('Encrypted backup file').setInputFiles(file)
+    const password = restore.getByLabel('Backup passphrase', { exact: true })
+    await password.fill('wrong synthetic passphrase')
+    await restore.getByRole('button', { name: 'Unlock backup' }).click()
+    await expect(restore.getByRole('status')).toContainText('Could not unlock this backup.')
+    await password.fill(passphrase)
+    await restore.getByRole('button', { name: 'Unlock backup' }).click()
+    await expect(restore.getByRole('status')).toContainText('2 groups ready.')
+    await expect(restore.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    expect(await fresh.locator('#nodeGroupBackupDialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true)
+    await restore.getByRole('button', { name: 'Restore groups', exact: true }).click()
+    await expect(fresh.locator('#nodeGroupStatus')).toHaveText('2 groups restored on this device.')
+    await fresh.locator('#nodeGroupSelect').selectOption({ label: 'Derby sample crew' })
+    await expect(fresh.locator('#nodeGroupCount')).toHaveText('2 distinct enrolment keys')
+    await expect(fresh.locator('#nodeGroupPreview')).toContainText('Direct, Bots')
+    expect(traffic).toEqual([])
+  } finally {
+    ownerKey.fill(0)
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
 test('an organiser creates a Veil room from nested groups and a member proves eligibility before asking to join', async ({ browser, baseURL }, info) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(info.project.name !== 'chromium', 'one browser is enough for the local node walkthrough')
@@ -1187,6 +1256,12 @@ test('an organiser creates a Veil room from nested groups and a member proves el
     await member.locator('#chatInput').fill('Ready for the shift')
     await member.locator('#chatInput').press('Enter')
     await expect(keeper.locator('#chatLog')).toContainText('Ready for the shift')
+    await expect.poll(() => fixture.ledger.active().length).toBe(2)
+    await openRoomDetails(keeper)
+    await keeper.locator('#hostPanel > summary').click()
+    await keeper.locator('#hostList').getByRole('button', { name: 'Remove', exact: true }).click()
+    await keeper.getByRole('button', { name: 'Remove from room', exact: true }).click()
+    await expect.poll(() => fixture.ledger.active().length).toBe(1)
   } finally {
     for (const key of [organiserKey, memberKey, botKey, otherKey]) key.fill(0)
     await Promise.all(contexts.map(context => context.close()))
@@ -1203,13 +1278,18 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
   const keys = Array.from({ length: 8 }, () => generateSecretKey()), outsider = generateSecretKey()
   const traffic: Array<{ path: string; body: unknown; authorization?: string; cookie?: string }> = []
   let pollSockets = 0
+  let loseFirstBallotReply = false
   const openPoll = async (url: string) => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 360, height: 740 } })
     contexts.push(context)
     await context.route('https://node.example/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname, headers = request.headers()
       if (request.method() === 'POST') traffic.push({ path, body: request.postDataJSON(), authorization: headers.authorization, cookie: headers.cookie })
-      await route.fulfill({ response: await route.fetch({ url: fixture.desk + path }) })
+      const response = await route.fetch({ url: fixture.desk + path })
+      if (path.endsWith('/ballot') && loseFirstBallotReply && response.ok()) {
+        loseFirstBallotReply = false
+        await route.abort('failed')
+      } else await route.fulfill({ response })
     })
     const page = await context.newPage()
     page.on('websocket', () => { pollSockets++ })
@@ -1254,12 +1334,20 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     await ballot(first, outsider, 'Yes')
     await expect(first.locator('#pollBallotStatus')).toContainText('outside the poll’s voter roster')
     expect(traffic.filter(entry => entry.path.endsWith('/ballot'))).toHaveLength(0)
+    loseFirstBallotReply = true
+    await ballot(first, keys[0], 'Yes')
+    await expect(first.locator('#pollBallotStatus')).toContainText(/unavailable|could not/i)
     await ballot(first, keys[0], 'Yes')
     await expect(first.locator('#pollBallotStatus')).toHaveText('Ballot accepted.')
     await ballot(second, keys[1], 'No')
     await expect(second.locator('#pollBallotStatus')).toHaveText('Ballot accepted.')
+    const others = await Promise.all(keys.slice(2).map(() => openPoll(voterUrl)))
+    await Promise.all(others.map(async (page, index) => {
+      await ballot(page, keys[index + 2], index < 5 ? 'Yes' : 'No')
+      await expect(page.locator('#pollBallotStatus')).toHaveText('Ballot accepted.')
+    }))
     const submissions = traffic.filter(entry => entry.path.endsWith('/ballot'))
-    expect(submissions).toHaveLength(2)
+    expect(submissions).toHaveLength(9)
     expect(submissions.every(entry => !entry.authorization && !entry.cookie)).toBe(true)
     expect(Object.keys(submissions[0].body as object).sort()).toEqual(['contribution', 'poll', 'ticket'])
     expect(JSON.stringify(submissions)).not.toContain(nsecEncode(keys[0]))
@@ -1275,11 +1363,11 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     expect(resultUrl.search).toBe('')
     expect(resultUrl.pathname).toBe('/j/poll-result.html')
     expect(readPollResult(resultUrl.hash)).toEqual({
-      question: 'Approve the agenda?', ayes: 1, noes: 1, closesAt: expect.any(Number),
+      question: 'Approve the agenda?', ayes: 6, noes: 2, closesAt: expect.any(Number),
     })
     await audience.getByRole('button', { name: 'Refresh poll' }).click()
-    await expect(audience.locator('#pollYes')).toHaveText('1')
-    await expect(audience.locator('#pollNo')).toHaveText('1')
+    await expect(audience.locator('#pollYes')).toHaveText('6')
+    await expect(audience.locator('#pollNo')).toHaveText('2')
     await expect(audience.locator('#pollResultTrust')).toHaveText('Result reported by the host’s node.')
     await first.getByRole('button', { name: 'Refresh poll' }).click()
     await expect(first.locator('#pollResultTrust')).toHaveText('Veil proof verified on this device.')

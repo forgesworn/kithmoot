@@ -12,7 +12,7 @@ export interface NodeGroup {
 
 export interface NodeGroupMember { key: string; via: string[] }
 
-type GroupScope = Pick<PairedKithmootNode, 'owner' | 'serviceKey'>
+export type NodeGroupScope = Pick<PairedKithmootNode, 'owner' | 'serviceKey'>
 
 export const NODE_GROUPS_PREFIX = 'kithmoot.node-groups.v1.'
 const KEY = /^[0-9a-f]{64}$/
@@ -20,7 +20,7 @@ const ID = /^[a-zA-Z0-9_-]{1,64}$/
 const MAX_GROUPS = 256
 const MAX_MEMBER_ENTRIES = 4096
 const MAX_STORE_LENGTH = 1024 * 1024
-const storageKey = (scope: GroupScope): string => NODE_GROUPS_PREFIX + scope.owner + '.' + scope.serviceKey
+const storageKey = (scope: NodeGroupScope): string => NODE_GROUPS_PREFIX + scope.owner + '.' + scope.serviceKey
 
 function memberKey(value: string): string {
   const input = value.trim()
@@ -70,29 +70,54 @@ function checkedGroups(value: unknown): NodeGroup[] {
   return groups
 }
 
-export function loadNodeGroups(store: DeviceStore, scope: GroupScope): NodeGroup[] {
-  const raw = store.get(storageKey(scope))
-  if (raw === null) return []
+export function parseNodeGroups(raw: string): NodeGroup[] {
   if (raw.length > MAX_STORE_LENGTH) throw Error('The saved groups are too large to read.')
   return checkedGroups(JSON.parse(raw))
 }
 
-function storeGroups(store: DeviceStore, scope: GroupScope, groups: readonly NodeGroup[]): NodeGroup[] {
-  const checked = checkedGroups(groups), json = JSON.stringify(checked)
-  if (json.length > MAX_STORE_LENGTH) throw Error('The groups are too large to save.')
-  store.set(storageKey(scope), json)
-  return checked
+export function loadNodeGroups(store: DeviceStore, scope: NodeGroupScope): NodeGroup[] {
+  const raw = store.get(storageKey(scope))
+  return raw === null ? [] : parseNodeGroups(raw)
 }
 
-export function saveNodeGroup(store: DeviceStore, scope: GroupScope, group: NodeGroup): NodeGroup[] {
+function encodeGroups(value: unknown): { groups: NodeGroup[]; json: string } {
+  const groups = checkedGroups(value), json = JSON.stringify(groups)
+  if (json.length > MAX_STORE_LENGTH) throw Error('The groups are too large to save.')
+  return { groups, json }
+}
+
+export function serialiseNodeGroups(groups: readonly NodeGroup[]): string {
+  return encodeGroups(groups).json
+}
+
+function storeGroups(store: DeviceStore, scope: NodeGroupScope, input: readonly NodeGroup[]): NodeGroup[] {
+  const { groups, json } = encodeGroups(input)
+  store.set(storageKey(scope), json)
+  return groups
+}
+
+export function saveNodeGroup(store: DeviceStore, scope: NodeGroupScope, group: NodeGroup): NodeGroup[] {
   const groups = loadNodeGroups(store, scope)
   const next = groups.filter(previous => previous.id !== group.id)
   return storeGroups(store, scope, [...next, group])
 }
 
-export function removeNodeGroup(store: DeviceStore, scope: GroupScope, id: string): NodeGroup[] {
+export function removeNodeGroup(store: DeviceStore, scope: NodeGroupScope, id: string): NodeGroup[] {
   return storeGroups(store, scope, loadNodeGroups(store, scope).filter(group => group.id !== id)
     .map(group => ({ ...group, groups: group.groups.filter(included => included !== id) })))
+}
+
+export function prepareNodeGroupRestore(store: DeviceStore, scope: NodeGroupScope, input: readonly NodeGroup[]) {
+  const { groups, json } = encodeGroups(input)
+  const key = storageKey(scope), previous = store.get(key)
+  return {
+    count: groups.length,
+    replacing: previous !== null && previous !== '[]',
+    apply() {
+      if (store.get(key) !== previous) throw Error('The saved groups changed. Open the backup again to continue.')
+      store.set(key, json)
+    },
+  }
 }
 
 export function resolveNodeGroup(input: readonly NodeGroup[], id: string): NodeGroupMember[] {

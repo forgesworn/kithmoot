@@ -161,6 +161,14 @@ keys and other groups. KithMoot shows the distinct keys and the groups that
 include them. The group names and hierarchy are saved in that organiser's
 browser for the paired account and node.
 
+Choose **Back up groups** to download a passphrase-encrypted file. Keep its
+passphrase separately and save enrolment private-key files separately. The
+backup carries the group names and hierarchy and their public enrolment keys.
+Re-pair the same account and node in the new browser and choose **Restore
+groups**. Unlocking previews the group count. Confirm before replacing any
+groups already saved in that browser. Editing or restoring groups affects
+future rooms and polls. Use the room's member controls to withdraw live access.
+
 When hosting a new room on the node, choose a group under **Veil membership**
 and set a room lifetime. KithMoot sends the enrolled keys with the signed
 owner request. The keeper uses their private enrolment key file to prove
@@ -191,7 +199,9 @@ key file in their browser and can verify the tally there. The ballot is
 submitted directly to the node without a chat account or device signature.
 The node can observe IP addresses and timing, and people who hold the
 private link can see the roster and the anonymous ballots in the tally. Use
-dedicated enrolment keys for voting.
+dedicated enrolment keys for voting. Use different keys in groups whose
+membership you want to keep separate. Shared keys reveal overlap to anyone who
+holds both rosters. Per-poll key images scope duplicate detection to one motion.
 
 The node records one choice per eligible key and checks the closing time
 in the same transaction. It can collect votes while the keeper's browser is
@@ -214,6 +224,17 @@ for posting, and you can attach the downloaded image. **Post to Nostr**
 publishes an editable public text post after you choose a browser signer and
 confirm a secure relay. To attach the image on Nostr, use the PNG in a
 client that supports image uploads.
+
+For an isolated poll rehearsal, run the loopback test with eight synthetic
+voters and two waves of 2,000 audience reads. It verifies the result after
+restarting the HTTP listener and reopening its SQLite ledger. The fixture uses
+distinct audience addresses and reports acknowledgement and read timings. The
+regular Node request limits still apply to viewers sharing an address. Measure
+meeting audio, video and chat separately on the intended deployment.
+
+```sh
+KITHMOOT_REHEARSE_VEIL_AUDIENCE=1 npx vitest run src/node/kithmoot-node/polls.test.ts
+```
 
 ## What the node writes to its log
 

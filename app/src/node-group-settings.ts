@@ -1,6 +1,7 @@
 import type { PairedKithmootNode } from '../../src/kithmoot-node.js'
 import { confirmAction } from './confirm-action.js'
 import type { DeviceStore } from './device-store.js'
+import { openNodeGroupBackup } from './node-group-backup-ui.js'
 import { loadNodeGroups, removeNodeGroup, resolveNodeGroup, saveNodeGroup, type NodeGroup } from './node-groups.js'
 import { MAX_VEIL_MEMBERS, MIN_VEIL_MEMBERS } from './node-veil-admission.js'
 
@@ -18,10 +19,13 @@ export class NodeGroupSettings {
       this.save()
     })
     element<HTMLButtonElement>('nodeGroupDelete').addEventListener('click', () => void this.remove())
+    element('nodeGroupBackup').addEventListener('click', () => this.backup('backup'))
+    element('nodeGroupRestore').addEventListener('click', () => this.backup('restore'))
   }
 
   render(selected?: string): void {
     const pair = this.paired()
+    if (this.currentScope !== scope(pair)) element<HTMLDialogElement>('nodeGroupBackupDialog').close()
     element('nodeGroups').hidden = !pair
     if (!pair) {
       this.currentScope = undefined
@@ -40,6 +44,7 @@ export class NodeGroupSettings {
       element<HTMLTextAreaElement>('nodeGroupMembers').value = group?.members.join('\n') ?? ''
       element<HTMLButtonElement>('nodeGroupSave').disabled = false
       element<HTMLButtonElement>('nodeGroupDelete').hidden = !group
+      element<HTMLButtonElement>('nodeGroupBackup').disabled = groups.length === 0
       const children = element('nodeGroupChildren')
       children.replaceChildren(...groups.filter(item => item.id !== group?.id).map(item => {
         const label = document.createElement('label')
@@ -76,9 +81,20 @@ export class NodeGroupSettings {
     element('nodeGroupCount').textContent = ''
     element<HTMLButtonElement>('nodeGroupSave').disabled = true
     element('nodeGroupDelete').hidden = true
+    element<HTMLButtonElement>('nodeGroupBackup').disabled = true
   }
 
   private message(text: string): void { element('nodeGroupStatus').textContent = text }
+
+  private backup(mode: 'backup' | 'restore'): void {
+    const pair = this.paired()
+    if (!pair || scope(pair) !== this.currentScope) return
+    openNodeGroupBackup(mode, this.store, pair, () => scope(this.paired()) === scope(pair), message => {
+      this.render()
+      this.message(message)
+      element(mode === 'backup' ? 'nodeGroupBackup' : 'nodeGroupRestore').focus()
+    })
+  }
 
   private save(): void {
     const pair = this.paired()
