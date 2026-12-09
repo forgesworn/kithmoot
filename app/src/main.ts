@@ -16570,6 +16570,17 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
  *  browser. */
 const tileLiveness = new TileLiveness()
 
+/** A fresh roster view for a sweep. Keep the first match for a device. */
+function participantsByDevice(views: readonly ParticipantView[]): Map<string, ParticipantView> {
+  const roster = new Map<string, ParticipantView>()
+  for (const view of views) {
+    for (const device of view.devices) {
+      if (!roster.has(device)) roster.set(device, view)
+    }
+  }
+  return roster
+}
+
 /**
  * Whether the roster still says this device is sending this role.
  *
@@ -16589,23 +16600,29 @@ const tileLiveness = new TileLiveness()
  * to say about the device at all: a device between heartbeats is not a
  * device that has turned everything off.
  */
-function advertised(key: string): boolean | undefined {
+function advertised(key: string, person: ParticipantView | undefined): boolean | undefined {
   const device = tileDevice(key), role = tileRole(key)
-  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   if (!person) return undefined
   if (!role) return false
   return person.tracks.some(track => track.device === device && track.role === role)
 }
 
 /** Everything this device is advertising right now. */
-function advertsFor(device: string): TrackAdvert[] {
-  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
+function advertsFor(device: string, person: ParticipantView | undefined): TrackAdvert[] {
   return person?.tracks.filter(track => track.device === device) ?? []
 }
 
 /** The remote device an `openConnections` key belongs to. */
 function connectionDevice(key: string): string | undefined {
   return /^[^:]+:([0-9a-f]{64}):\d+$/.exec(key)?.[1]
+}
+
+function* connectedMediaPeers(): IterableIterator<[string, RTCPeerConnection]> {
+  for (const [key, pc] of openConnections) {
+    if (pc.connectionState !== 'connected') continue
+    const device = connectionDevice(key)
+    if (device) yield [device, pc]
+  }
 }
 
 /** When RTP was last seen moving on a track, on `performance.now()`'s clock. */
@@ -16663,22 +16680,23 @@ function trackReceivingRtp(track: MediaStreamTrack, now: number): boolean {
 }
 
 /**
- * What this page is receiving from `device`, with the two facts the tile
- * mapping needs about each receiver: the transceiver direction, which is how
- * a stale receiver is told from a live one, and whether its packets are
- * moving, which is how two live-looking ones are told apart.
+ * Sample RTP on this peer. When building a tile binding, also collect the
+ * transceiver direction and whether packets are moving. These distinguish
+ * stale receivers from live ones and rank receivers with the same direction.
  */
+function readReceivers(pc: RTCPeerConnection, now: number, facts?: ReceiverFacts[]): void {
+  for (const { receiver, currentDirection } of pc.getTransceivers()) {
+    const track = receiver?.track
+    if (!track) continue
+    noteRtp(receiver, track, now)
+    facts?.push({ track, direction: currentDirection, progressing: trackProgressing(track, now), role: fixedRemoteRoles.get(track) })
+  }
+}
+
 function deviceReceivers(device: string, now: number): ReceiverFacts[] {
   const facts: ReceiverFacts[] = []
-  for (const [key, pc] of openConnections) {
-    if (pc.connectionState !== 'connected') continue
-    if (connectionDevice(key) !== device) continue
-    for (const transceiver of pc.getTransceivers()) {
-      const track = transceiver.receiver?.track
-      if (!track) continue
-      noteRtp(transceiver.receiver, track, now)
-      facts.push({ track, direction: transceiver.currentDirection, progressing: trackProgressing(track, now), role: fixedRemoteRoles.get(track) })
-    }
+  for (const [peerDevice, pc] of connectedMediaPeers()) {
+    if (peerDevice === device) readReceivers(pc, now, facts)
   }
   return facts
 }
@@ -16698,9 +16716,10 @@ function boundTracks(device: string, kind: MediaKind): Map<TrackAdvert['role'], 
  *  already held by a receiver with a better claim. */
 function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined {
   const kind = kindOf(track.kind)
+  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   const binding = bindRoles({
     kind,
-    adverts: advertsFor(device),
+    adverts: advertsFor(device, person),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, kind),
     prefer: track,
@@ -16710,13 +16729,21 @@ function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined
 }
 
 function syncRemoteVideos(): void {
+  const devices = new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))
+  if (devices.size === 0) {
+    tileLiveness.retain([])
+    return
+  }
+  const roster = participantsByDevice(mediaSession()?.participants() ?? [])
   let changed = false
   const now = performance.now()
   // One look at every receiver first, so the RTP half of the liveness rule
   // is up to date for every tile before any of them is judged by it.
-  for (const device of new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))) deviceReceivers(device, now)
+  for (const [device, pc] of connectedMediaPeers()) {
+    if (devices.has(device)) readReceivers(pc, now)
+  }
   for (const [key, entry] of remoteVideos) {
-    const publishing = advertised(key)
+    const publishing = advertised(key, roster.get(tileDevice(key)))
     const clock = entry.el.currentTime
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
@@ -16790,7 +16817,7 @@ function syncRemoteVideos(): void {
     entry.last = clock
     const progressedAt = trackProgressAt.get(entry.track)
     if (progressedAt !== undefined) tileLiveness.progressed(key, progressedAt)
-    if (entry.track.readyState !== 'ended' && !tileLiveness.gone(key, advertised(key), now)) continue
+    if (entry.track.readyState !== 'ended' && !tileLiveness.gone(key, advertised(key, roster.get(tileDevice(key))), now)) continue
     entry.el.remove()
     remoteAudios.delete(key)
     remoteVolume.detach(key)
@@ -17013,9 +17040,10 @@ function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
       receiver.track === entry.track && currentDirection !== null && !isReceiving(currentDirection))
   })
   if (stopped.length === 0) return
+  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   const binding = bindRoles({
     kind: 'video',
-    adverts: advertsFor(device),
+    adverts: advertsFor(device, person),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, 'video'),
   })
@@ -17023,7 +17051,7 @@ function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
     const key = tileKey(device, role)
     const replacement = transceivers.find(({ receiver, currentDirection }) =>
       receiver.track === binding.get(role) && isReceiving(currentDirection))
-    if (replacement && (role !== 'screen' || advertised(key) !== false)) {
+    if (replacement && (role !== 'screen' || advertised(key, person) !== false)) {
       attachRemoteTrack(device, replacement.receiver.track, key)
     } else if (role === 'screen') {
       dropUnboundTiles(device, 'video', binding, role)
@@ -17039,15 +17067,20 @@ function recoverRemoteTracks(): void {
   const session = mediaSession()
   if (!session) return
   const now = performance.now()
-  const devices = new Set<string>()
-  for (const [key, pc] of openConnections) {
-    if (pc.connectionState !== 'connected') continue
-    const device = connectionDevice(key)
-    if (device && session.participants().some(view => view.devices.includes(device))) devices.add(device)
+  let roster: Map<string, ParticipantView> | undefined
+  const byDevice = new Map<string, ReceiverFacts[]>()
+  for (const [device, pc] of connectedMediaPeers()) {
+    roster ??= participantsByDevice(session.participants())
+    if (!roster.has(device)) continue
+    let receivers = byDevice.get(device)
+    if (!receivers) {
+      receivers = []
+      byDevice.set(device, receivers)
+    }
+    readReceivers(pc, now, receivers)
   }
-  for (const device of devices) {
-    const receivers = deviceReceivers(device, now)
-    const adverts = advertsFor(device)
+  for (const [device, receivers] of byDevice) {
+    const adverts = advertsFor(device, roster?.get(device))
     for (const kind of ['video', 'audio'] as const) {
       // The same decision `attachRemoteTrack` makes, made for the whole
       // device at once: who should hold each slot, given what the roster
@@ -17064,7 +17097,7 @@ function recoverRemoteTracks(): void {
         // one here every two seconds would be the black box again, on a
         // timer. A slot that is advertised, or whose packets are moving, is
         // a slot somebody should be seeing.
-        if (!entry && advertised(key) === false && !trackProgressing(track, now)) continue
+        if (!entry && !adverts.some(advert => advert.role === role) && !trackProgressing(track, now)) continue
         // Safari can keep the sink connected but pause it when a rebuilt peer
         // swaps in a new MediaStream. A connected element is not necessarily a
         // playing one; make the recovery path repair both states.
