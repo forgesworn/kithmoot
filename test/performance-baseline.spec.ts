@@ -16,11 +16,17 @@ const popout = process.env.PERF_POPOUT === '1'
 const hidden = process.env.PERF_HIDDEN === '1'
 const lateJoin = process.env.PERF_LATE_JOIN === '1'
 const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
+const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
 if (hidden && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A hidden workload needs cameras')
 if (!Number.isSafeInteger(requestedSeedMessages) || requestedSeedMessages < 0 || requestedSeedMessages > 500) throw new Error('PERF_SEED_MESSAGES must be 0–500')
+if (presentationPauseMs !== 0 &&
+  (!Number.isInteger(presentationPauseMs) || presentationPauseMs < 250 || presentationPauseMs > 3_000 ||
+    workloads.some(value => value !== 'share'))) {
+  throw new Error('PERF_PRESENTATION_PAUSE_MS needs a share workload and a duration of 250–3000')
+}
 
 /** Count transport work without retaining request URLs, frame bodies or identities. */
 async function monitorPage(context: BrowserContext, page: Page, hide = false) {
@@ -107,7 +113,7 @@ for (const workload of workloads) {
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 6, qualified: false,
+      schemaVersion: 7, qualified: false,
       evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
@@ -117,6 +123,9 @@ for (const workload of workloads) {
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
       workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      presentationPause: presentationPauseMs > 0 ? {
+        requestedMs: presentationPauseMs, startedAtMs: null as number | null, resumedAtMs: null as number | null,
+      } : null,
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
       requestedPublishers: { camera: hasCamera ? speakers : 0, audio: hasCall ? speakers : 0, share: workload === 'share' ? 1 : 0 },
       requestedAudienceDevices: moderated ? devices - speakers : 0,
@@ -342,7 +351,25 @@ for (const workload of workloads) {
           return { device, presentation, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
+        if (result.presentationPause) {
+          result.presentationPause.resumedAtMs = clients[0]?.media.presentationSource?.resumedAtMs ?? null
+          if (result.samples.length === 1) {
+            result.presentationPause.startedAtMs = await pages[0]!.evaluate(duration => {
+              const source = window.__syntheticPresentation
+              if (!source) throw new Error('Synthetic presentation source is missing')
+              const startedAtMs = performance.now()
+              source.pauseUntilMs = startedAtMs + duration
+              return startedAtMs
+            }, presentationPauseMs)
+          }
+        }
         await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
+      }
+      if (result.presentationPause) {
+        const { startedAtMs, resumedAtMs } = result.presentationPause
+        expect(startedAtMs, 'Synthetic presentation pause started').not.toBeNull()
+        expect(resumedAtMs, 'Synthetic presentation resumed during collection').not.toBeNull()
+        expect(resumedAtMs! - startedAtMs!).toBeGreaterThanOrEqual(presentationPauseMs)
       }
     } catch (error) {
       // Avoid publishing Playwright errors containing room URLs or identities.

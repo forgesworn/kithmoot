@@ -120,6 +120,16 @@ readiness poll (inbound/outbound stream counters, per-client camera pipeline
 diagnostics from `window.kithmootCameraDiagnostics`) and page errors, for
 diagnosing a failed collection run.
 
+For presentation freezes, compare the host's canvas draw count and longest
+draw gap (`presentationSource`) with its outbound video source and encode
+counters, then compare the counters for decoded frames and freezes on the
+viewers. Source counters can be missing in the browser report and can be
+shared across outbound streams. Do not add them together. Set
+`PERF_PRESENTATION_PAUSE_MS=1800` with the share workload to deliberately
+pause the synthetic source after the first sample and verify the diagnostic
+signature. Pause timings use the host page's clock. This measures synthetic
+capture only.
+
 Use `PERF_WORKLOAD=audio PERF_DOCKED=1` to measure a call while one client is
 on Home. Use `PERF_WORKLOAD=share PERF_DOCKED=1 PERF_POPOUT=1` to keep a live
 share popout open alongside that docked call. The collector measures the

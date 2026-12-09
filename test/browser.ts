@@ -71,23 +71,61 @@ export const SYNTHETIC_MIC = () => {
   }
 }
 
+declare global {
+  interface Window {
+    __syntheticPresentation?: {
+      trackId: string
+      drawnFrames: number
+      lastDrawAtMs: number
+      maxGapMs: number
+      maxGapEndedAtMs: number | null
+      pauseUntilMs: number
+      resumedAtMs: number | null
+    }
+  }
+}
+
 /** Synthetic presentation only: tests never capture the machine's desktop. */
 export const SYNTHETIC_SCREEN = () => {
   navigator.mediaDevices.getDisplayMedia = async () => {
     const canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 900
     const ctx = canvas.getContext('2d')!
-    let frame = 0
+    const source: NonNullable<Window['__syntheticPresentation']> = {
+      trackId: '',
+      drawnFrames: 0,
+      lastDrawAtMs: 0,
+      maxGapMs: 0,
+      maxGapEndedAtMs: null,
+      pauseUntilMs: 0,
+      resumedAtMs: null,
+    }
     const draw = () => {
+      const now = performance.now()
+      if (now < source.pauseUntilMs) return
       ctx.fillStyle = '#123047'; ctx.fillRect(0, 0, 1600, 900)
       ctx.fillStyle = '#fff'; ctx.font = '70px sans-serif'; ctx.fillText('Synthetic workshop presentation', 65, 150)
-      ctx.fillStyle = '#efb64c'; ctx.fillRect((frame++ * 7) % 1300, 300, 250, 350)
+      ctx.fillStyle = '#efb64c'; ctx.fillRect((source.drawnFrames * 7) % 1300, 300, 250, 350)
       ctx.fillStyle = '#65dfba'; ctx.fillRect(1500, 0, 100, 900)
+      const gapMs = now - source.lastDrawAtMs
+      if (source.drawnFrames > 0 && gapMs > source.maxGapMs) {
+        source.maxGapMs = gapMs
+        source.maxGapEndedAtMs = now
+      }
+      if (source.pauseUntilMs > 0) source.resumedAtMs ??= now
+      source.drawnFrames++
+      source.lastDrawAtMs = now
     }
     draw(); const timer = setInterval(draw, 80)
     const stream = canvas.captureStream(12)
     const track = stream.getVideoTracks()[0]!
+    source.trackId = track.id
+    window.__syntheticPresentation = source
     const stop = track.stop.bind(track)
-    track.stop = () => { clearInterval(timer); stop() }
+    track.stop = () => {
+      clearInterval(timer)
+      if (window.__syntheticPresentation === source) delete window.__syntheticPresentation
+      stop()
+    }
     // A canvas capture has no `displaySurface`, and a share with no hint is
     // treated as one that may show KithMoot itself, which withholds its own
     // preview (`mayShowItself`, app/src/self-mirror-guard.ts). These stand
