@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.238",
+  "currentRelease": "0.1.239",
   "releases": [
     {
-      "version": "0.1.238",
+      "version": "0.1.239",
       "updateTo": {
-        "version": "0.1.238",
-        "name": "0.1.238",
-        "pub_date": "2026-12-08T20:29:16Z",
-        "notes": "Drop a chat on a group header to move it, even when the group is collapsed. Drop one chat on another to name a new group for both. Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
-        "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239",
-        "size": 200554791
+        "version": "0.1.239",
+        "name": "0.1.239",
+        "pub_date": "2026-12-09T11:01:00Z",
+        "notes": "Run diagnostics in a call to see whose audio is arriving patchy, and whether this device is the cause. Hosted rooms can admit members from a Veil roster and run anonymous yes/no polls. With a mouse, the drag grip on a chat stays out of the way until you point at the row, so names and keys have their full width again.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.239/KithMoot-0.1.239-mac-arm64.zip",
+        "sha256": "bec4c9dcf32b01ef2442d2c71a403dbad38954e01f7b954591ace7858f21e034",
+        "size": 200680452
       }
     }
   ]

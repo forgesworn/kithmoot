@@ -1,11 +1,11 @@
 {
-  "id": "2026-12-08-chat-group-drag",
-  "date": "8 December 2026",
-  "title": "Drag chats into groups",
+  "id": "2026-12-09-call-audio-veil-polls",
+  "date": "9 December 2026",
+  "title": "Call audio check and Veil polls",
   "changes": [
-    "Drop a chat on a group header to move it, even when the group is collapsed.",
-    "Drop one chat on another to name a new group for both.",
-    "Use the drag grip with the keyboard to move or group chats. Pinned chats stay at the top."
+    "Run diagnostics in a call to see whose audio is arriving patchy, and whether this device is the cause.",
+    "Hosted rooms can admit members from a Veil roster and run anonymous yes/no polls.",
+    "With a mouse, the drag grip on a chat stays out of the way until you point at the row, so names and keys have their full width again."
   ],
-  "desktopVersion": "0.1.238"
+  "desktopVersion": "0.1.239"
 }
