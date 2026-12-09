@@ -4,11 +4,9 @@
 
    `html[data-call-bar]` is set for as long as this device is on a call that
    is on screen, on a phone and in a voice call too: the bar, its words and
-   More are the same everywhere. `html[data-call-first]` is only ever set
-   above 900px wide and 540px tall with pictures to show; everything about
-   putting the stage beside the conversation is scoped to it, so the phone
-   and short-landscape layouts in style.css (`#roomArea[data-mobile-view]`)
-   never see those rules. Outside the bar, its own additions are absent. */
+   More are the same everywhere. `html[data-call-first]` puts pictures beside
+   the conversation in wide windows. Phones and compact landscape windows
+   use their own call and chat views (`#roomArea[data-mobile-view]`). */
 
 .callBarOnly { display: none; }
 

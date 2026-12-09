@@ -282,6 +282,14 @@ test('live pictures stay in their slots when shared screens start and stop', asy
       }))
       const measurement = await viewer.evaluate(() => (window as unknown as PictureSampler).finishPictureMeasurement())
       rooms.push({ count, measurement })
+      if (sender === 'Bob' && count === 1) {
+        for (const size of [{ width: 1170, height: 500 }, { width: 1360, height: 450 }, { width: 1280, height: 800 }]) {
+          await viewer.setViewportSize(size)
+          await expect(viewer.locator('#room')).toHaveAttribute('data-layout', 'share')
+          await expect(shares).toBeInViewport({ ratio: .95 })
+          await expect(viewer.locator('#leaveCall')).toBeInViewport({ ratio: 1 })
+        }
+      }
     }
     await info.attach('picture-geometry', { body: JSON.stringify(rooms, null, 2), contentType: 'application/json' })
     for (const [i, { count, measurement }] of rooms.entries()) {
@@ -318,10 +326,11 @@ test('cameras have separate visible slots as soon as the desktop stage appears a
       await viewer.setViewportSize(size)
       if (size.width < 700) {
         await expect(stage).toHaveAttribute('data-compact-stage')
-        await expect(stage).toHaveAttribute('data-layout', 'gallery')
       } else {
-        await expect(stage).not.toHaveAttribute('data-layout')
+        await expect(viewer.locator('html')).toHaveAttribute('data-call-first')
       }
+      await expect(stage).toHaveAttribute('data-layout', 'gallery')
+      for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: .95 })
       await stage.evaluate(room => {
         // This listener runs after the app handles resize. The new viewport
         // needs its gallery before a frame can paint the fallback cards.
@@ -731,13 +740,17 @@ test('three cameras belonging to one person have separate visible slots', async 
     await expect(page.locator('#room')).toHaveAttribute('data-compact-stage')
     for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: .95 })
     await expect.poll(overlaps).toEqual([])
-    await page.setViewportSize({ width: 1280, height: 530 })
+    await page.locator('#callChatToggle').click()
     await expect(page.locator('#room')).not.toHaveAttribute('data-layout')
     await expect.poll(() => cameras.evaluateAll(videos => videos.every(video => {
       const style = (video as HTMLElement).style
       return !video.hasAttribute('data-camera-index')
         && ['--camera-index', '--camera-offset', '--camera-span'].every(name => !style.getPropertyValue(name))
     }))).toBe(true)
+    await page.locator('#callChatBarReturn').click()
+    await page.setViewportSize({ width: 1280, height: 530 })
+    await expect(page.locator('#room')).toHaveAttribute('data-layout', 'solo')
+    for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: .95 })
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect(page.locator('#room')).toHaveAttribute('data-layout', 'solo')
     await expect.poll(overlaps).toEqual([])

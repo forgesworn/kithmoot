@@ -25,7 +25,7 @@ import { GalleryPages, galleryPaging } from './gallery-pages.js'
  * The phone call tab uses the same bounded stage inside its compact shell.
  */
 
-/** Where the bounded picture layout runs without the compact call shell. */
+/** The standard desktop breakpoint for the bounded picture layout. */
 export const DESKTOP_STAGE = '(min-width: 701px) and (min-height: 541px)'
 
 /** Viewports that use the dedicated call tab in the compact shell. */
@@ -145,7 +145,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const compact = !media.matches && compactStage.matches
       && document.querySelector('html[data-call-bar] #roomArea[data-mobile-view="call"]') !== null
     room.toggleAttribute('data-compact-stage', compact)
-    if (!media.matches && !compact) {
+    // A wide, short window still bounds its live stage beside the conversation.
+    if (!media.matches && !compact && !document.documentElement.hasAttribute('data-call-first')) {
       clear(everyone, true)
       if (lead.recheckIn !== undefined) recheck = setTimeout(schedule, lead.recheckIn + 20)
       pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4, galleryPriority, focusedPersonKey)
