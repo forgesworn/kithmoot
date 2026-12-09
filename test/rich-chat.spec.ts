@@ -327,7 +327,8 @@ test('built-in GIF and stickers arrive locally on another client without uploads
     await writer.chat.send('GIF: Future coffee', { artwork: [unknown] })
     await expect(receiver!.locator('#chatLog')).toContainText('GIF: Future coffee')
     await expect(receiver!.locator('#chatLog .chatArtwork')).toHaveCount(2)
-    for (const [slug, title] of [['donkey-laugh', 'Donkey laugh'], ['donkey-facepalm', 'Donkey facepalm'], ['donkey-bitcoin', 'Donkey Bitcoin']] as const) {
+    const donkeyArt = [['donkey-belly-laugh', 'Donkey belly laugh'], ['donkey-sideeye', 'Donkey side-eye'], ['donkey-facepalm', 'Donkey facepalm'], ['donkey-bitcoin', 'Donkey Bitcoin']] as const
+    for (const [slug, title] of donkeyArt) {
       await openGIFs(page!)
       await (await artworkSearch(page!, 'Search GIFs and stickers')).fill(title)
       await page!.getByRole('button', { name: `Add ${title}.gif`, exact: true }).click()
@@ -351,7 +352,7 @@ test('built-in GIF and stickers arrive locally on another client without uploads
     expect(chatEvents.length).toBeGreaterThanOrEqual(2)
     for (const event of chatEvents) {
       expect(event.content).not.toContain('kithmoot-original-v1')
-      for (const id of ['coffee', 'donkey-laugh', 'donkey-facepalm', 'donkey-bitcoin']) expect(JSON.stringify(event.tags)).not.toContain(id)
+      for (const id of ['coffee', ...donkeyArt.map(([slug]) => slug)]) expect(JSON.stringify(event.tags)).not.toContain(id)
       expect(JSON.stringify(event)).not.toContain(message.artwork![0]!.sha256)
     }
     await page!.screenshot({ path: test.info().outputPath('local-gif-phone.png') })

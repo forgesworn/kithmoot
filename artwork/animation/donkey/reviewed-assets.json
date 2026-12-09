@@ -22,5 +22,21 @@
   "donkey-bitcoin.png": {
     "bytes": 179945,
     "sha256": "5e5ace7fd49d260dca46a54f5374a84f95530c462d48c205d15c603c862ce09c"
+  },
+  "donkey-sideeye.gif": {
+    "bytes": 3335408,
+    "sha256": "7294c9634eae6872f75b050d93c1cc89b95c3f05681bea5e145e071047b684ba"
+  },
+  "donkey-sideeye.png": {
+    "bytes": 233468,
+    "sha256": "62d83bebf5ca74e4672d366388a6fe7efb0c9f05865d01c72cab2daf83db2687"
+  },
+  "donkey-belly-laugh.gif": {
+    "bytes": 3235733,
+    "sha256": "71532c4770c9e4b83efa4f40e66b6c1b126144042b3888734201cecf2825f1f1"
+  },
+  "donkey-belly-laugh.png": {
+    "bytes": 240415,
+    "sha256": "65aedc13ea54a89c26bc496b37c680f692525925cb7dac96e2e54cfb37311d3b"
   }
 }
