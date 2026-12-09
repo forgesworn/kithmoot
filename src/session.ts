@@ -3446,8 +3446,10 @@ export class RoomSession {
    * like a changed track list, because nothing has arrived. Tracks are a
    * separate matter: a device can be on a call with everything switched
    * off, which is how somebody listens in from a train.
+   * An interactive join can roll back its provisional membership when the
+   * relay does not confirm it, so the person can try again.
    */
-  async setCall(call: CallMembership | null): Promise<void> {
+  async setCall(call: CallMembership | null, { rollbackOnFailure = false } = {}): Promise<void> {
     if (!this.#self || this.#left) return
     const { call: previous, ...rest } = this.#self
     this.#self = call ? { ...rest, call: { id: call.id.toLowerCase(), since: Math.floor(call.since) } } : rest
@@ -3465,7 +3467,19 @@ export class RoomSession {
     }
     // Local call membership takes effect before a slow relay echoes it.
     if (this.#opts.node) this.#notify()
-    await this.#publishEntry(true)
+    try {
+      await this.#publishEntry(true)
+    } catch (error) {
+      // Compare the membership object so a late failure cannot undo a newer
+      // join or leave. Keep track and credential changes made while publishing.
+      const self = this.#self
+      if (rollbackOnFailure && next && self?.call === next) {
+        const { call: _failed, ...current } = self
+        this.#self = previous ? { ...current, call: previous } : current
+        this.#notify()
+      }
+      throw error
+    }
     for (const [state, on] of bells) void this.#ringBell(state, on)
   }
 

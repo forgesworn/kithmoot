@@ -7490,6 +7490,8 @@ $('callTabNoticeTake').addEventListener('click', () => {
   joinCall().catch(showCallDiagnosticFailure)
 })
 
+let pendingCallJoin: { session: RoomSession } | undefined
+
 /** Join the room's call, or start one. A captured screen is a share-only
  *  start, so it skips the usual microphone-on-join preference. */
 async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
@@ -7560,6 +7562,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (!await consentToRecordedCall() || session !== s || s.call || s.closed || generation !== callGeneration) return
   if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return
   const existing = s.calls()[0]
+  const wasLeftCall = leftCall
   leftCall = false
   callWanted = true
   const id = existing?.id ?? newCallId()
@@ -7571,7 +7574,24 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (besideOwnDevice && !micTrack) monitorClaimedAt = WEAK_MONITOR_CLAIM
   callProjectContexts.set(s, { call: id, project: roomProjectContext })
   logCall('call-declared', undefined, `${existing ? 'joined' : 'started'} ${id.slice(0, 8)} on ${screenShare ? 'Share screen' : 'Join'}${besideOwnDevice ? ', beside another own device' : ''}`)
-  await s.setCall({ id, since: nowSeconds() })
+  const pending = { session: s }
+  pendingCallJoin = pending
+  try {
+    await s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
+  } catch (error) {
+    if (mediaSession() !== s || generation !== callGeneration) return
+    if (!s.call) {
+      leftCall = wasLeftCall
+      callWanted = false
+      if (besideOwnDevice && monitorClaimedAt === WEAK_MONITOR_CLAIM) monitorClaimedAt = undefined
+      callProjectContexts.delete(s)
+      if (!callIsLive() && !$('callBay').hidden) setCallOpen(false)
+      updateUi()
+    }
+    throw error
+  } finally {
+    if (pendingCallJoin === pending) pendingCallJoin = undefined
+  }
   if (mediaSession() !== s || generation !== callGeneration || !s.call) return
   if (nodeRuntimes.has(s)) {
     nodeCallJoinedAt = Date.now(); nodeCallReached.clear()
@@ -9885,7 +9905,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   const preferred = owner?.calls()[0]
   const convergence = callToConverge(owner?.call?.id, preferred,
     !!activeRecording || currentRecordingView(owner).state !== 'off')
-  if (owner && convergence && !convergingCalls.has(owner)) {
+  if (owner && convergence && pendingCallJoin?.session !== owner && !convergingCalls.has(owner)) {
     // Media already belongs to the room. Agree on its deterministic call id
     // before signed recordings bind their inputs to one of two raced starts.
     // A recorded call requires the normal explicit admission instead.

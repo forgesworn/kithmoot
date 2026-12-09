@@ -1,6 +1,58 @@
 import { test, expect } from '@playwright/test'
+import type { Event } from 'nostr-tools/pure'
+import { KINDS } from '../src/kinds.js'
+import { encodeRoomLink } from '../src/link.js'
+import { decodeRosterEvent } from '../src/roster.js'
+import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { createRoom, inbound, join, newDeviceContext, open, openCall } from './browser.js'
+import { testRelaysFor } from './relays.js'
+
+test('a failed call publication leaves the room open and the call retryable', async ({ browser, baseURL }) => {
+  const relayUrl = new URL('/__test-relay', baseURL!)
+  relayUrl.protocol = 'wss:'
+  const relays = testRelaysFor(baseURL!)
+  test.skip(relays?.length !== 1 || relays[0] !== relayUrl.href, 'needs one local test relay')
+  const secret = generateRoomSecret()
+  const room = deriveRoom(secret)
+  const link = encodeRoomLink(baseURL!, { secret, relays: [relayUrl.href], iceUrls: [] })
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    let refuseCall = true
+    let refused = 0
+    await context.routeWebSocket(relayUrl.href, socket => {
+      const relay = socket.connectToServer()
+      socket.onMessage(raw => {
+        const [verb, event] = JSON.parse(String(raw)) as [string, Event | undefined]
+        if (refuseCall && verb === 'EVENT' && event?.kind === KINDS.ROSTER &&
+          decodeRosterEvent(event, { ...room, now: Math.floor(Date.now() / 1000) })?.call) {
+          refused++
+          socket.send(JSON.stringify(['OK', event.id, false, 'error: test call publication refused']))
+          return
+        }
+        relay.send(raw)
+      })
+    })
+    const page = await context.newPage()
+    await open(page, link, 'Ada')
+    await join(page)
+    await expect(page.locator('#roomArea')).toBeVisible()
+    const call = page.locator('#callToggle')
+    await call.click()
+    await expect(page.locator('#status')).toContainText('test call publication refused')
+    expect(refused).toBeGreaterThan(0)
+    await expect(page.locator('#roomArea')).toBeVisible()
+    await expect(page.locator('#deviceControls')).toBeHidden()
+    await expect(call).toHaveText('Start call', { timeout: 3_000 })
+
+    refuseCall = false
+    await openCall(page)
+    await expect(call).toHaveText('Leave call')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+  } finally {
+    await context.close()
+  }
+})
 
 // Joining a call switches the microphone on, so the browser asks for it
 // there and then (1 November 2026). The rest of the suite saves

@@ -217,6 +217,27 @@ describe('RoomSession', () => {
     expect(observer.calls()).toEqual([])
   })
 
+  it('keeps a newer call when an earlier interactive join fails late', async () => {
+    const transport = new SimTransport(new SimRelay())
+    const member = new RoomSession({
+      transport, secret: secret(), identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(), now, announceJitterMs: 0,
+    })
+    await member.join([], {})
+    let refuse!: (error: Error) => void
+    const stalled = new Promise<void>((_, reject) => { refuse = reject })
+    vi.spyOn(transport, 'publish').mockImplementationOnce(() => stalled)
+    const first = member.setCall({ id: 'a'.repeat(32), since: NOW }, { rollbackOnFailure: true })
+    const failure = expect(first).rejects.toThrow('Relay unavailable')
+
+    const next = { id: 'b'.repeat(32), since: NOW + 1 }
+    await member.setCall(next)
+    refuse(new Error('Relay unavailable'))
+
+    await failure
+    expect(member.call).toEqual(next)
+  })
+
   it('rings one start bell for the first device on a call and one end bell for the last off it', async () => {
     const relay = new SimRelay()
     const make = () => new RoomSession({
