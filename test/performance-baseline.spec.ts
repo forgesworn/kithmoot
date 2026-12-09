@@ -17,6 +17,7 @@ const hidden = process.env.PERF_HIDDEN === '1'
 const lateJoin = process.env.PERF_LATE_JOIN === '1'
 const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
+const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
@@ -26,6 +27,30 @@ if (presentationPauseMs !== 0 &&
   (!Number.isInteger(presentationPauseMs) || presentationPauseMs < 250 || presentationPauseMs > 3_000 ||
     workloads.some(value => value !== 'share'))) {
   throw new Error('PERF_PRESENTATION_PAUSE_MS needs a share workload and a duration of 250–3000')
+}
+if (presentationCodec && (!['vp8', 'h264'].includes(presentationCodec) || workloads.some(workload => workload !== 'share'))) {
+  throw new Error('PERF_PRESENTATION_CODEC needs a share workload and either vp8 or h264')
+}
+
+/** Select an already-negotiated codec on each synthetic share sender. */
+async function selectPresentationCodec(page: Page, codec: string): Promise<number> {
+  return page.evaluate(async mimeType => {
+    const source = window.__syntheticPresentation
+    if (!source) throw new Error('Synthetic presentation source is missing')
+    const peers = (window as Window & { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+    const senders = peers.filter(pc => pc.connectionState === 'connected')
+      .flatMap(pc => pc.getSenders().filter(sender => sender.track?.id === source.trackId))
+    if (!senders.length) throw new Error('No connected synthetic presentation senders')
+    await Promise.all(senders.map(async sender => {
+      const parameters = sender.getParameters()
+      const codec = parameters.codecs.find(candidate => candidate.mimeType.toLowerCase() === mimeType)
+      const encoding: (RTCRtpEncodingParameters & { codec?: RTCRtpCodecParameters }) | undefined = parameters.encodings[0]
+      if (!codec || !encoding) throw new Error(`Presentation sender did not negotiate ${mimeType}`)
+      encoding.codec = codec
+      await sender.setParameters(parameters)
+    }))
+    return senders.length
+  }, `video/${codec}`)
 }
 
 /** Count transport work without retaining request URLs, frame bodies or identities. */
@@ -123,6 +148,7 @@ for (const workload of workloads) {
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
       workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      presentationCodec: presentationCodec ? { requested: presentationCodec, senders: 0 } : null,
       presentationPause: presentationPauseMs > 0 ? {
         requestedMs: presentationPauseMs, startedAtMs: null as number | null, resumedAtMs: null as number | null,
       } : null,
@@ -313,6 +339,19 @@ for (const workload of workloads) {
       }
       if (workload === 'share' && !lateJoin) await startShare()
       for (const [index, page] of pages.entries()) await expectMedia(page, index, devices)
+      if (presentationCodec && result.presentationCodec) {
+        const host = pages[0]!
+        const senders = await selectPresentationCodec(host, presentationCodec)
+        result.presentationCodec.senders = senders
+        await expect.poll(async () => {
+          const sample = await host.evaluate(performanceSample, false)
+          return sample.connections.filter(connection => connection.state === 'connected' && connection.streams.some(stream => {
+            const source = stream.videoSource as { syntheticPresentation?: boolean } | undefined
+            return source?.syntheticPresentation === true &&
+              typeof stream.codec === 'string' && stream.codec.toLowerCase() === `video/${presentationCodec}`
+          })).length
+        }, { message: `Synthetic presentation links sending ${presentationCodec}` }).toBe(senders)
+      }
       if (popout) {
         const viewer = pages[1]!
         await viewer.getByRole('button', { name: 'Expand screen share from Device 1', exact: true }).click()

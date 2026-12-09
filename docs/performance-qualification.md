@@ -130,6 +130,13 @@ pause the synthetic source after the first sample and verify the diagnostic
 signature. Pause timings use the host page's clock. This measures synthetic
 capture only.
 
+Run the same share workload with `PERF_PRESENTATION_CODEC=vp8` and
+`PERF_PRESENTATION_CODEC=h264` to compare encoders. The collector selects a
+negotiated codec on each synthetic presentation sender after the call starts
+and waits for RTP stats to confirm every selection before measuring. Compare
+encoded frames, encode time per frame and receiver freezes at the same share
+resolution. The room publisher's camera codecs follow normal negotiation.
+
 Use `PERF_WORKLOAD=audio PERF_DOCKED=1` to measure a call while one client is
 on Home. Use `PERF_WORKLOAD=share PERF_DOCKED=1 PERF_POPOUT=1` to keep a live
 share popout open alongside that docked call. The collector measures the
