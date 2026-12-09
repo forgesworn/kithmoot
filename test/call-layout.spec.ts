@@ -44,12 +44,7 @@ async function join(browser: Browser, baseURL: string, url: string, name: string
   await joinDoor(page)
   await expect(page.locator('#roomArea')).toBeVisible()
   await expect(page.locator('#callToggle')).toHaveText('Join call', { timeout: 60_000 })
-  await page.locator('#callToggle').click()
-  await expect(page.locator('#deviceControls')).toBeVisible()
-  await page.locator('#toggleCamera').click()
-  await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
-  await page.locator('#toggleMic').click()
-  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+  await turnOnMedia(page)
   return page
 }
 
