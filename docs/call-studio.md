@@ -1,20 +1,21 @@
 # Call studio
 
-## My microphone
+## Mic setup
 
-In a call, open **My microphone** from your own tile, the microphone strip
-or the **More** menu. Switch on **Noise gate** and raise the threshold while
-you are quiet until the gate closes. Speak softly and check that it opens.
-The line on the input meter marks the threshold. The device remembers the
-setting. **Record a soundcheck** plays back a short
-sample of your outgoing microphone, including its gate and voice effect.
-The sample stays in memory and is discarded when you close the panel.
+Open **Mic setup** before joining or beside mute during a call. Select
+**Test microphone** if the input meter is idle. Choose **Calibrate automatically**
+and stay quiet for three seconds while KithMoot measures the background noise
+and sets the threshold. Speak softly and check that the gate opens. You can
+adjust the threshold directly or choose **Reset to default**. KithMoot uses
+your saved setting in every room on this device.
+
+On web and desktop, **Record a soundcheck** plays back a short sample of
+your outgoing microphone, including its gate and voice effect. The sample
+stays in memory and is discarded when you close the panel.
 
 The gate reduces quiet sound between phrases. Background sound above the
 threshold still passes while the gate is open. The outgoing track retains
 its existing mute, voice masking and WebRTC noise-control settings.
-On Android, open your own tile's name or your card in the microphone strip
-to adjust the outgoing gate and see the microphone input level.
 
 ## Room mixer
 
@@ -31,8 +32,9 @@ Call members see shared
 changes and who made them. **Undo** restores the previous value for that
 control.
 
-Ordinary calls have one mix that every caller can edit. In **Run as a meeting**,
-the room owner can assign the following moderation roles under **Room mixer**.
+Ordinary calls have one mix that every caller can edit. Choose **Moderated call**
+when creating a room to make callers join as audience until invited to speak.
+The room owner can assign the following moderation roles under **Room mixer**.
 
 | Role | Access |
 | --- | --- |
@@ -50,10 +52,11 @@ Each listener's headphone volume remains a device setting.
 
 ## Live audio rooms
 
-On desktop and web, select **Live audio** under **Call mode** when creating a
-room, or open **Moderation → Start live audio** in a call you own. People
-join with their microphone off and see live microphone levels in place of
-the gallery. **Show gallery** opens the pictures when you need them.
+Select **Live audio** under **Call mode** when creating a room on desktop, web
+or Android. On desktop and web, you can also open **Moderation → Start live audio**
+in a call you own. People join with their microphone off and see live microphone
+levels in place of the gallery. **Show gallery** opens the pictures when you
+need them.
 
 Listeners can raise a hand from the call surface. The room owner, Admins
 and Moderators can open **Moderation** there to see raised hands and move
@@ -76,6 +79,145 @@ arrive. The programme targets 1280×720 at 30 fps, 3 Mbit/s video and
 depends on the inputs and browser encoder. The existing in-memory capture
 limit can end a programme recording sooner at these settings.
 
-The existing signed recording warnings, late-join consent and local Save
-and Share controls apply. Direct live output to external services is outside
-this implementation.
+The signed recording warnings, late-join consent and local Save and Share
+controls apply to recordings. Broadcasting uses its own notice and permission.
+
+### Prepare a YouTube broadcast
+
+On desktop or web, the owner, an admin, a host or a co-host can open
+**More → Room mixer → Prepare YouTube broadcast**. Enter the YouTube channel
+ID or its channel URL. The call shows the exact destination and lets each
+device allow its media, stay private or withdraw. The person preparing the
+broadcast can see how many devices have agreed and cancel the request.
+
+A request lasts five minutes. It and its answers travel in an encrypted
+room channel with relay expiration and no local chat archive. Permission is
+specific to the request and a device's current attendance. A device that
+joins or rejoins starts private. Ending meeting mode or changing its signed
+stage or role policy invalidates preparation.
+
+Once a device agrees, the producer can choose **Go live** on the call's
+broadcast notice. Enter the operator's programme receiver address and
+single-use receiver ticket, then choose **Start broadcast**. The receiver
+holds the YouTube stream key. The room shows when the mixer starts sending
+to the receiver. Use YouTube Studio to confirm when the event is live on
+YouTube. Choose **Stop broadcast** to finish sending the feed.
+
+The output uses the room mix and its selected video scene. Devices that
+agree before the producer starts can appear in that run. Unapproved devices,
+including Android clients, can continue using the call privately. A screen
+share scene takes the first authorised active share when starting, with the
+gallery as a fallback. The output uses display names and a KithMoot title.
+
+### X Spaces
+
+A host starts a Space from the X app on iOS or Android. The published Spaces
+API provides lookup and search for existing Spaces. X documents external
+RTMP and HLS ingest for its Live Producer video broadcasts. [Hosting a
+Space](https://help.x.com/en/using-x/spaces) · [Spaces API](https://docs.x.com/x-api/spaces/introduction) · [Live Producer](https://help.x.com/en/using-x/how-to-use-live-producer)
+
+An audio handoff to a Space remains to be qualified. It needs a supported
+audio input on the host's device, separate permission naming the public Space,
+and an end-to-end check from a regular X account using the consented room mix.
+The programme capture and publisher interfaces below can be used independently
+of KithMoot's YouTube controls.
+
+### Live permission
+
+The live control channel carries a producer announcement and short-lived
+device renewals for one broadcast run. Each announcement names the call,
+policy revisions and exact destination. Each renewal is signed by a device
+in its current attendance and tied to that run. Clients can renew every five
+seconds. An announcement or renewal expires after sixteen seconds. The
+channel uses the current room encryption key and skips the chat archive.
+The web and desktop renderers renew permission for this attendance while
+the broadcast remains active.
+
+An output pins its producer, destination and admitted devices when it starts.
+Use `BroadcastPermission` to check that set on room updates and before
+sending each frame. Share its abort signal with capture and transport.
+A withdrawal, expired renewal or policy change ends the whole feed, as encoded
+data waiting to be sent may already contain that person's media. A late or
+rejoining device starts private. A missed renewal ends that run even if a new
+renewal arrives later.
+
+### Shared browser audio
+
+Browser applications can import `ProgrammeAudio` from
+`kithmoot/programme-audio`. Serve the package asset
+`kithmoot/programme-worklet.js` from the application's origin and pass its
+URL as `processing.workletUrl` to enable the same channel and master
+processing as the KithMoot recorder. The processing failure callback lets
+the consumer stop or report a failed feed.
+
+Call `resume()` from the producer's gesture, pass the authorised audio
+tracks and their channel settings to `setTracks()`, and attach `stream`
+to a local consumer. Replacing inputs or applying a mute keeps the same
+stereo output track and carries silence when nobody is feeding the mix.
+Call `close()` on teardown to stop the output and release its audio context.
+The application owns the microphone and remote input tracks.
+
+### Live encoder input
+
+Browser applications can pass the mix's output track and an optional composed
+video track to `ProgrammeCapture` from `kithmoot/programme-capture`. The capture
+selects a browser-supported WebM (Opus, with VP8 for video) or fragmented MP4
+(AAC, with H.264 for video). Use `mimeType` to configure the receiving encoder.
+Read `stream` in order and in full for each session. Its chunks belong to one
+container stream and may depend on earlier bytes.
+
+Keep reading through EOF after `stop()` to flush the encoder input. Abort the
+supplied signal when permission changes or when the consumer fails. Aborting
+discards unread bytes and errors the stream. If unread media exceeds 8 MiB by
+default, capture ends with an error so a slow destination cannot build an
+unbounded backlog. Both tracks remain under the caller's ownership.
+
+### Browser-to-publisher transport
+
+An operator can mount `createProgrammeIngress()` from
+`kithmoot/programme-ingress` at an HTTPS WebSocket upgrade route. Configure
+the exact application origin, a destination identifier such as a YouTube
+channel ID, and the `publish(input, mimeType, signal)` callback. The callback
+can forward the feed to `publishProgramme()` with operator-managed credentials
+and must release its resources when the signal aborts. Call `close()` when
+shutting down the receiver.
+
+Issue a ticket with `issueTicket()` from trusted application code after
+checking who can publish. It expires after two minutes, replaces any unused
+ticket, and admits one feed to that origin and destination. Give the ticket
+to the authorised browser over an authenticated connection. The browser
+passes it with the destination, `wss:` address, capture MIME type, stream and
+signal to `sendProgramme()` from `kithmoot/programme-output`. Keep tickets and
+provider keys out of URLs and logs. Plain WebSockets are accepted on loopback
+for local use.
+
+The sender waits for admission before reading capture and for acknowledgement
+before sending each frame. This bounds the transfer queue when the receiver
+is busy. The receiver aborts its publisher on disconnect or inactivity.
+Share the browser signal with capture and abort it if broadcast permission
+changes. On a normal finish, call `capture.stop()` and await `sendProgramme()`
+to drain the receiver. Receiver admission precedes provider readiness.
+
+### Encoder and RTMPS publisher
+
+Node applications can import `encodeProgramme()` and `publishProgramme()` from
+`kithmoot/programme-publisher`. Both accept an ordered Node readable stream and
+the browser capture's MIME type. `encodeProgramme()` takes a Node writable
+stream for live FLV. `publishProgramme()` sends live FLV to the operator's
+RTMPS application URL with a separate stream key. The publisher checks the
+receiver's certificate and hostname and supplies the key over a private
+process pipe. The audio-only feed encodes stereo AAC. A video feed adds H.264
+at 1280×720 and 30 frames per second with a two-second keyframe interval.
+
+Use a trusted FFmpeg installation with `libx264`. The RTMPS publisher runs on a
+POSIX host with `mkfifo` and requires FFmpeg 8.0.1. FFmpeg 8.1.3 reads the private
+preset but drops its RTMP stream key, so the publisher checks the encoder version
+before connecting. The calling application chooses the programme inputs,
+obtains permission to broadcast and supplies the operator's destination.
+
+`npm run test:programme-capture` checks browser capture, ticket admission,
+and encrypted publishing to a local receiver using synthetic audio and video.
+The permission fixture checks that a signed withdrawal or expired renewal
+closes the browser capture and provider connection while the caller's track
+stays live. The tests need FFmpeg 8.0.1, OpenSSL and the installed Playwright
+browsers.

@@ -466,7 +466,7 @@ html[data-call-bar] #deviceControls #leaveCall:hover { background: var(--call-le
   html[data-call-bar] #deviceControls .toggles > #hideShare { min-width: 64px; white-space: normal; }
   html[data-call-bar] #deviceControls .callBarEnd > #callFullscreen { min-width: 72px; }
   html[data-call-bar] #deviceControls .callBarEnd > #callChatToggle[aria-expanded='false'] { min-width: 64px; }
-  html[data-call-bar] #deviceControls > .callShareStatus > button { display: none; }
+  html[data-call-bar] #deviceControls > .callShareStatus > [data-stop-call-share] { display: none; }
   html[data-call-bar] #deviceControls > #agentsHearChip:not([hidden]) {
     order: -1;
     flex-basis: 100%;

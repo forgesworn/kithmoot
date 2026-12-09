@@ -1,4 +1,5 @@
 import { getPublicKey } from 'nostr-tools/pure'
+import { bytesToHex } from '@noble/hashes/utils'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { assertNodeRoomTransport, assertNodeCallFactory } from './kithmoot-node.js'
 import type { ExpirationDeadline } from './expiration.js'
@@ -26,6 +27,8 @@ import { sanitiseLightningAddress } from './donations.js'
 import { resolveSingularRoles } from './roles.js'
 import { KINDS } from './kinds.js'
 import { recordingProfile, readLiveRecordingState, verifyLiveRecordingState, type LiveRecordingState } from './live-recording.js'
+import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import { evaluateAccess, evaluateAgentAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import { Mesh } from './mesh.js'
@@ -126,6 +129,8 @@ export interface ParticipantView {
   callProfiles?: Record<string, number>
   /** Devices whose UI understands signed audio/video capture details. */
   recordingProfiles?: Record<string, 2 | 3 | 4>
+  /** Join tokens for the current page sessions of devices on this call. */
+  callJoins?: Record<string, string>
   tracks: Array<TrackAdvert & { device: string }>
   /**
    * Offers this person's devices have made to relay for the room.
@@ -834,7 +839,7 @@ export class RoomSession {
   readonly #boardWatches = new Set<{ told: boolean; onActive: () => void; stop?: () => void }>()
   /** What this device is currently advertising, so an answer to a new
    *  arrival carries the same state as the announcement did. */
-  #self?: { credential: DeviceCredential; tracks: TrackAdvert[]; claims: Partial<Record<SingularRole, number>>; call?: CallMembership }
+  #self?: { credential: DeviceCredential; tracks: TrackAdvert[]; claims: Partial<Record<SingularRole, number>>; call?: CallMembership; callJoin?: string }
   #name?: string
   #nameAt?: number
   #profile?: RoomProfile
@@ -1073,7 +1078,7 @@ export class RoomSession {
   /** Only the exact one-shot native construction cell receives these closures.
    * The returned plans are opaque and have no public Session entry point. */
   #nativeView(): NativeSessionView {
-    type Self = { credential: DeviceCredential; tracks: TrackAdvert[]; claims: Partial<Record<SingularRole, number>>; call?: CallMembership }
+    type Self = { credential: DeviceCredential; tracks: TrackAdvert[]; claims: Partial<Record<SingularRole, number>>; call?: CallMembership; callJoin?: string }
     type Prepared = {
       readonly candidate: NativeSessionCandidate
       readonly credential: DeviceCredential
@@ -3224,7 +3229,7 @@ export class RoomSession {
       ...(this.#opts.proof ? { proof: this.#opts.proof } : {}),
       ...(reply ? { reply: true } : {}),
       ...(left ? { left: true } : {}),
-      ...(self.call && !left ? { call: self.call } : {}),
+      ...(self.call && !left ? { call: self.call, callJoin: self.callJoin } : {}),
     }
     const event = encodeRosterEvent(entry, {
       roomId: this.roomId,
@@ -3451,8 +3456,14 @@ export class RoomSession {
    */
   async setCall(call: CallMembership | null, { rollbackOnFailure = false } = {}): Promise<void> {
     if (!this.#self || this.#left) return
-    const { call: previous, ...rest } = this.#self
-    this.#self = call ? { ...rest, call: { id: call.id.toLowerCase(), since: Math.floor(call.since) } } : rest
+    const { call: previous, callJoin, ...rest } = this.#self
+    if (call) {
+      const id = call.id.toLowerCase()
+      this.#self = {
+        ...rest, call: { id, since: Math.floor(call.since) },
+        callJoin: (previous?.id === id && callJoin) || bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
+      }
+    } else this.#self = rest
     const next = this.#self.call
     if (previous?.id !== next?.id) this.#clearOutgoingLiveRecording()
     // Decided before the entry goes out, on the presence as it stood: the
@@ -3474,8 +3485,8 @@ export class RoomSession {
       // join or leave. Keep track and credential changes made while publishing.
       const self = this.#self
       if (rollbackOnFailure && next && self?.call === next) {
-        const { call: _failed, ...current } = self
-        this.#self = previous ? { ...current, call: previous } : current
+        const { call: _failed, callJoin: _failedJoin, ...current } = self
+        this.#self = previous ? { ...current, call: previous, callJoin } : current
         this.#notify()
       }
       throw error
@@ -3563,6 +3574,10 @@ export class RoomSession {
     return this.#self?.call
   }
 
+  get callJoin(): string | undefined {
+    return this.#self?.call ? this.#self.callJoin : undefined
+  }
+
   /**
    * Stop restating presence on the heartbeat, without leaving the room or
    * its chat.
@@ -3642,7 +3657,7 @@ export class RoomSession {
    */
   async farewellCall(): Promise<void> {
     if (!this.#self || this.#left) return
-    const { call: _off, ...rest } = this.#self
+    const { call: _off, callJoin: _join, ...rest } = this.#self
     this.#self = { ...rest, tracks: [], claims: {} }
     if (this.#opts.node) this.#notify()
     await this.#publishEntry(true, true)
@@ -3862,6 +3877,11 @@ export class RoomSession {
     if (!this.#chat) throw new Error('join the room before using a channel')
     const existing = this.#channels.get(name)
     if (existing) return existing
+    const broadcastLifetime = name === BROADCAST_CHANNEL ? BROADCAST_PREPARATION_SECONDS
+      : name === BROADCAST_LIVE_CHANNEL ? BROADCAST_LEASE_SECONDS : undefined
+    const expiresAt = broadcastLifetime !== undefined
+      ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
+      : this.#eventExpiration()
     const log = new ChatLog({
       isBlocked: participant => this.#blocked(participant),
       transport: this.#opts.transport,
@@ -3877,14 +3897,14 @@ export class RoomSession {
       now: this.#now,
       ...(this.#nowMs ? { nowMs: this.#nowMs } : {}),
       ...(this.#epochRoot() ? { epoch: this.#epochRoot() } : {}),
-      pastEpochs: this.#pastEpochs,
+      ...(broadcastLifetime === undefined ? { pastEpochs: this.#pastEpochs } : {}),
       isRemoved: participant => this.#removed.has(participant),
       ...(this.#ownerToCarry() ? { owner: this.#ownerToCarry() } : {}),
       ...(this.#ownerClaimToCarry() ? { ownerClaim: this.#ownerClaimToCarry() } : {}),
-      ...(this.#opts.archive ? { archive: this.#opts.archive } : {}),
-      ...(this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
-      ...(this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
-      expiresAt: this.#eventExpiration(),
+      ...(broadcastLifetime === undefined && this.#opts.archive ? { archive: this.#opts.archive } : {}),
+      ...(broadcastLifetime === undefined && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
+      ...(broadcastLifetime === undefined && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      expiresAt,
       ...(this.#opts.node && !this.#opts.node.existing ? { files: 'off' as const } : {}),
       protocol: this.#opts.protocol,
     })
@@ -4286,6 +4306,12 @@ export class RoomSession {
         if (!session) continue
         view.sids = view.sids ?? {}
         view.sids[device] = session.sid
+        const endpoint = recordingPresence.get(device)
+        if (endpoint?.sid === session.sid && endpoint.call && endpoint.call.id === view.call?.id &&
+            view.call.devices.includes(device) && endpoint.callJoin) {
+          view.callJoins ??= {}
+          view.callJoins[device] = endpoint.callJoin
+        }
       }
     }
 
@@ -4339,7 +4365,7 @@ export class RoomSession {
     // anyway - so there is only one path to test.
     let farewell: Promise<void> = Promise.resolve()
     if (this.#self && !this.#left) {
-      const { call: off, ...rest } = this.#self
+      const { call: off, callJoin: _join, ...rest } = this.#self
       this.#self = { ...rest, tracks: [], claims: {} }
       // The last one off a call rings it closed, inside the same bound as
       // the farewell, because the transport may be closed the moment this

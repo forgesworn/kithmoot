@@ -38,6 +38,27 @@
       "default": "./dist/src/index.js"
     },
     "./package.json": "./package.json",
+    "./programme-audio": {
+      "types": "./dist/src/programme-audio.d.ts",
+      "import": "./dist/src/programme-audio.js"
+    },
+    "./programme-capture": {
+      "types": "./dist/src/programme-capture.d.ts",
+      "import": "./dist/src/programme-capture.js"
+    },
+    "./programme-ingress": {
+      "types": "./dist/src/programme-ingress.d.ts",
+      "node": "./dist/src/programme-ingress.js"
+    },
+    "./programme-output": {
+      "types": "./dist/src/programme-output.d.ts",
+      "import": "./dist/src/programme-output.js"
+    },
+    "./programme-publisher": {
+      "types": "./dist/src/programme-publisher.d.ts",
+      "node": "./dist/src/programme-publisher.js"
+    },
+    "./programme-worklet.js": "./dist/src/programme-worklet.js",
     "./realtime": {
       "types": "./dist/src/realtime/index.d.ts",
       "import": "./dist/src/realtime/index.js"
@@ -52,6 +73,7 @@
     "vectors/kithmoot-vectors.json",
     "llms.txt",
     "CHANGELOG.md",
+    "docs/call-studio.md",
     "docs/decisions.md",
     "docs/agents.md",
     "docs/nostr-identity.md",
@@ -66,7 +88,7 @@
     "artwork:generate": "node scripts/build-artwork-derivatives.mjs",
     "artwork:check": "node scripts/build-original-chat-art.mjs --check && node scripts/build-artwork-derivatives.mjs --check",
     "build": "node scripts/prepare-camera-vision.mjs && node scripts/check-link-web.mjs && node scripts/check-vmls-wasm.mjs && npm run build:context && npm run artwork:check && vite build --config app/vite.config.ts && node scripts/build-artwork-derivatives.mjs --check-built && node scripts/check-no-telemetry.mjs app/dist && node scripts/check-no-telemetry.mjs app/short-link/dist",
-    "build:lib": "npm run build:context && tsc -p tsconfig.json",
+    "build:lib": "npm run build:context && tsc -p tsconfig.json && node scripts/build-voice-worklet.mjs",
     "build:realtime": "node scripts/build-realtime.mjs",
     "test:realtime": "node test/realtime-call.mjs",
     "test:realtime:unit": "vitest run src/realtime/*.test.ts --maxWorkers=1",
@@ -77,6 +99,7 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts --testTimeout=40000",
     "test:e2e": "playwright test",
+    "test:programme-capture": "npm run build:lib && playwright test --config playwright.programme-capture.config.ts",
     "test:node-endurance": "playwright test --config playwright.node-endurance.config.ts",
     "test:node-capacity": "playwright test --config playwright.node-capacity.config.ts",
     "test:vault": "playwright test -c playwright.vault.config.ts",
@@ -131,7 +154,8 @@
     "timezones-ical-library": "3.0.0",
     "werift": "^0.24.4",
     "yjs": "13.6.33",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
@@ -146,8 +170,7 @@
     "typescript": "^5.6.0",
     "vite": "^8.2.2",
     "vite-plugin-pwa": "^1.3.0",
-    "vitest": "^4.1.11",
-    "ws": "^8.21.3"
+    "vitest": "^4.1.11"
   },
   "bin": {
     "kithmoot-context": "./bin/kithmoot-context.mjs",

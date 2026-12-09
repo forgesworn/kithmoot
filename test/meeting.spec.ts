@@ -1,7 +1,13 @@
-import { test, expect, type Page } from '@playwright/test'
-import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, nameCreator, openNewRoomForm, startRoom } from './browser.js'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { Readable } from 'node:stream'
+import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, nameCreator, openNewRoomForm, startRoom, turnOnMedia } from './browser.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { openRoomCreationPage } from './room-creation-startup.js'
+import { createProgrammeIngress } from '../src/programme-ingress.js'
 
 /**
  * Meeting mode and recording, from both sides of the call.
@@ -428,12 +434,267 @@ test('ordinary calls share one mixer and moderated calls enforce role changes', 
     await closeMixer(a)
     await closeMixer(b)
 
-    await b.getByRole('button', { name: 'Moderation', exact: true }).click()
+    await openMeetingPanel(b)
     const casey = b.locator('#meetingPeople .hostRow', { hasText: 'Casey' })
     await casey.getByRole('button', { name: 'Make speaker' }).click()
     await expect(c.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
     await expect(casey.getByRole('button', { name: 'Move to audience' })).toBeVisible()
   } finally {
     await Promise.all([aContext.close(), bContext.close(), cContext.close()])
+  }
+})
+
+test('YouTube broadcast preparation asks each call device and honours withdrawal', async ({ browser, baseURL }, info) => {
+  const hostContext = await newDeviceContext(browser, baseURL!)
+  const guestContext = await newDeviceContext(browser, baseURL!)
+  const lateContext = await newDeviceContext(browser, baseURL!)
+  try {
+    const host = await hostContext.newPage()
+    const guest = await guestContext.newPage()
+    const late = await lateContext.newPage()
+    if (info.project.name === 'chromium') await guest.setViewportSize({ width: 390, height: 844 })
+    const url = await createRoom(host, baseURL!)
+    await joinWithMedia(host, url, 'Ada')
+    await joinWithMedia(guest, url, 'Bob')
+
+    const notices = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+    const prepare = async () => {
+      await chooseCallMore(host, 'Room mixer…')
+      await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+      const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
+      await request.getByRole('textbox').fill('https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx')
+      await request.getByRole('button', { name: 'Ask for permission' }).click()
+      await expect(request).toBeHidden()
+    }
+
+    await chooseCallMore(host, 'Room mixer…')
+    await expect(host.locator('#studioBroadcast')).toBeHidden()
+    await host.getByRole('button', { name: 'Done', exact: true }).click()
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    await expect(guest.locator('#meetingNotice')).toBeVisible()
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await chooseCallMore(guest, 'Room mixer…')
+    await expect(guest.locator('#studioBroadcast')).toBeHidden()
+    await guest.getByRole('dialog', { name: 'Room mixer' }).getByRole('button', { name: 'Done' }).click()
+
+    await prepare()
+    await expect(notices(guest)).toContainText('Ada is preparing a YouTube broadcast.')
+    expect(await notices(guest).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await expect(notices(guest).getByRole('link')).toHaveAttribute('href', 'https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx')
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await notices(guest).getByRole('button', { name: 'Allow this device' }).click()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+
+    await open(late, url, 'Casey')
+    await join(late)
+    await expect(notices(late)).toBeHidden()
+    await openCall(late)
+    await expect(notices(late).getByRole('button', { name: 'Allow this device' })).toBeVisible()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+    await notices(late).getByRole('button', { name: 'Keep this device private' }).click()
+    await expect(notices(late)).toContainText('This device will stay private.')
+    await expect(notices(host)).toContainText('1 device has agreed.')
+
+    await notices(guest).getByRole('button', { name: 'Withdraw permission' }).click()
+    await expect(notices(guest)).toContainText('This device will stay private.')
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await notices(host).getByRole('button', { name: 'Cancel broadcast request' }).click()
+    await expect(notices(guest)).toBeHidden()
+    await expect(notices(late)).toBeHidden()
+
+    await prepare()
+    const allow = notices(guest).getByRole('button', { name: 'Allow this device' })
+    await expect(allow).toBeVisible()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await allow.click()
+    await expect(notices(host)).toContainText('1 device has agreed.')
+    await guest.locator('#leaveCall').click()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+    await openCall(guest)
+    await expect(allow).toBeVisible()
+    await expect(notices(host)).toContainText('0 devices have agreed.')
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close(), lateContext.close()])
+  }
+})
+
+async function useBroadcastSources(page: Page, colour: string, frequency: number, shareColour = colour): Promise<void> {
+  await page.addInitScript(({ colour, frequency, shareColour }) => {
+    const fromDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    const video = (fill: string) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 320; canvas.height = 180
+      const pixels = canvas.getContext('2d')!
+      pixels.fillStyle = fill
+      pixels.fillRect(0, 0, 320, 180)
+      const track = canvas.captureStream(0).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      const timer = setInterval(() => { pixels.fillRect(0, 0, 320, 180); track.requestFrame() }, 65)
+      const stop = track.stop.bind(track)
+      track.stop = () => { clearInterval(timer); stop() }
+      return track
+    }
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      if (!constraints?.audio && !constraints?.video) return fromDevice(constraints)
+      const stream = new MediaStream()
+      if (constraints.audio) {
+        const audio = new AudioContext()
+        const destination = audio.createMediaStreamDestination()
+        const tone = audio.createOscillator()
+        const gain = audio.createGain()
+        tone.frequency.value = frequency
+        gain.gain.value = 0.35
+        tone.connect(gain).connect(destination)
+        tone.start()
+        await audio.resume()
+        stream.addTrack(destination.stream.getAudioTracks()[0]!)
+      }
+      if (constraints.video) stream.addTrack(video(colour))
+      return stream
+    }
+    navigator.mediaDevices.getDisplayMedia = async () => new MediaStream([video(shareColour)])
+  }, { colour, frequency, shareColour })
+}
+
+async function decodeBroadcast(bytes: Buffer, mimeType: string) {
+  const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-threads', '1', '-f', mimeType.includes('/mp4') ? 'mov' : 'matroska', '-i', 'pipe:0',
+    '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1',
+    '-map', '0:v:0', '-vf', 'scale=12:8', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:3',
+  ], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+  const sound: Buffer[] = [], pixels: Buffer[] = [], errors: Buffer[] = []
+  ffmpeg.stdout!.on('data', data => sound.push(data))
+  ffmpeg.stderr!.on('data', data => errors.push(data))
+  ;(ffmpeg.stdio[3] as Readable).on('data', data => pixels.push(data))
+  ffmpeg.stdin!.on('error', () => {})
+  const ended = once(ffmpeg, 'close')
+  ffmpeg.stdin!.end(bytes)
+  const [exitCode] = await ended
+  expect(exitCode, Buffer.concat(errors).toString()).toBe(0)
+  return { sound: Buffer.concat(sound), pixels: Buffer.concat(pixels) }
+}
+
+function toneLevel(sound: Buffer, frequency: number): number {
+  let sine = 0, cosine = 0
+  const samples = Math.min(16000, sound.length / 4)
+  const start = sound.length / 4 - samples
+  for (let i = 0; i < samples; i++) {
+    const radians = 2 * Math.PI * frequency * i / 16000
+    const amplitude = sound.readFloatLE((start + i) * 4)
+    sine += amplitude * Math.sin(radians)
+    cosine += amplitude * Math.cos(radians)
+  }
+  return 2 * Math.hypot(sine, cosine) / samples
+}
+
+test('moderated Go live sends consenting media and stops when a device withdraws', async ({ browser, baseURL }, info) => {
+  test.skip(spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0, 'FFmpeg is needed to check the received picture and sound.')
+  const destination = 'UC' + 'x'.repeat(22)
+  const received: Buffer[] = []
+  let mimeType = ''
+  let disconnected = false
+  let firstMediaAt = 0
+  const ingress = createProgrammeIngress({ origin: new URL(baseURL!).origin, destination, async publish(input, mime, signal) {
+    mimeType = mime
+    try {
+      for await (const data of input) {
+        firstMediaAt ||= Date.now()
+        received.push(data)
+      }
+    } catch (error) { if (!signal.aborted) throw error }
+    finally { disconnected = signal.aborted }
+  } })
+  const receiver = createServer((_, response) => response.writeHead(404).end())
+  receiver.on('upgrade', ingress.upgrade)
+  await once(receiver.listen(0, '127.0.0.1'), 'listening')
+  const receiverUrl = `ws://127.0.0.1:${(receiver.address() as AddressInfo).port}/programme`
+  const devices: BrowserContext[] = []
+  try {
+    for (let i = 0; i < 3; i++) devices.push(await newDeviceContext(browser, baseURL!))
+    const [host, guest, privateGuest] = await Promise.all(devices.map(device => device.newPage())) as [Page, Page, Page]
+    const screenScene = info.project.name === 'chromium-desktop'
+    if (!screenScene) await host.setViewportSize({ width: 390, height: 844 })
+    await Promise.all([useBroadcastSources(guest, screenScene ? '#2828ee' : '#00ee00', 440, '#00ee00'), useBroadcastSources(privateGuest, '#ee0000', 1200)])
+    const url = await createRoom(host, baseURL!)
+    await open(host, url, 'Ada')
+    await join(host)
+    await openCall(host)
+    for (const [page, name] of [[guest, 'Bob'], [privateGuest, 'Casey']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    for (const name of ['Bob', 'Casey']) {
+      await host.locator('#meetingPeople .hostRow', { hasText: name }).getByRole('button', { name: 'Make speaker' }).click()
+    }
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await Promise.all([turnOnMedia(guest), turnOnMedia(privateGuest)])
+    await expect.poll(async () => (await host.evaluate(remotePictures)).filter(picture => picture.width > 0).length).toBeGreaterThanOrEqual(2)
+    if (screenScene) {
+      await guest.locator('#toggleScreen').click()
+      await privateGuest.locator('#toggleScreen').click()
+      await expect(host.getByRole('button', { name: 'Expand screen share from Bob', exact: true })).toBeVisible()
+      await expect(host.getByRole('button', { name: 'Expand screen share from Casey', exact: true })).toBeVisible()
+    }
+
+    const notice = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+    await chooseCallMore(host, 'Room mixer…')
+    if (screenScene) {
+      await host.locator('#studioSource').selectOption('room')
+      const programmeScene = host.getByLabel('Programme scene', { exact: true })
+      await programmeScene.selectOption({ label: 'Screen share' })
+      await expect(programmeScene).toHaveValue('2')
+    }
+    await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+    const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast' })
+    await request.getByRole('textbox').fill(destination)
+    await request.getByRole('button', { name: 'Ask for permission' }).click()
+    await expect(notice(host).getByRole('button', { name: 'Go live…' })).toBeDisabled()
+    await notice(guest).getByRole('button', { name: 'Allow this device' }).click()
+    await notice(privateGuest).getByRole('button', { name: 'Keep this device private' }).click()
+    await expect(notice(privateGuest)).toContainText('This device will stay private.')
+    expect(received).toHaveLength(0)
+
+    await notice(host).getByRole('button', { name: 'Go live…' }).click()
+    const output = host.getByRole('dialog', { name: 'Go live' })
+    expect(await output.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await output.getByLabel('Programme receiver address').fill(receiverUrl)
+    await output.getByLabel('Single-use receiver ticket').fill('mistyped-ticket')
+    await output.getByRole('button', { name: 'Start broadcast' }).click()
+    await expect(output.locator('#broadcastOutputError')).toContainText('single-use ticket')
+    expect(received).toHaveLength(0)
+    await output.getByLabel('Single-use receiver ticket').fill(ingress.issueTicket())
+    await output.getByRole('button', { name: 'Start broadcast' }).click()
+    await expect(notice(host)).toContainText('Sending programme to the receiver.', { timeout: 23_000 })
+    await expect(notice(privateGuest)).toContainText('This device stays private.')
+    await expect.poll(() => received.length, { timeout: 10_000 }).toBeGreaterThan(10)
+    const { sound, pixels } = await decodeBroadcast(Buffer.concat(received), mimeType)
+    expect(sound.length).toBeGreaterThan(16000 * 4)
+    const allowedTone = toneLevel(sound, 440)
+    expect(allowedTone).toBeGreaterThan(0.01)
+    expect(toneLevel(sound, 1200)).toBeLessThan(allowedTone / 12)
+    let green = 0, red = 0
+    for (let offset = 0; offset < pixels.length; offset += 3) {
+      const [r, g, b] = pixels.subarray(offset, offset + 3)
+      if (g! > 110 && r! < 90 && b! < 90) green++
+      if (r! > 110 && g! < 90 && b! < 90) red++
+    }
+    expect(green).toBeGreaterThan(20)
+    expect(red).toBe(0)
+
+    const firstChunks = received.length
+    await expect.poll(() => firstMediaAt && Date.now() - firstMediaAt > 17_000 ? received.length : 0,
+      { timeout: 21_000 }).toBeGreaterThan(firstChunks)
+    expect(disconnected).toBe(false)
+    await notice(guest).getByRole('button', { name: 'Withdraw permission' }).click()
+    await expect.poll(() => disconnected, { timeout: 6500 }).toBe(true)
+    await expect(notice(host)).toBeHidden()
+    await expect(guest.locator('#leaveCall')).toBeVisible()
+    await expect(privateGuest.locator('#leaveCall')).toBeVisible()
+  } finally {
+    await Promise.all(devices.map(device => device.close()))
+    await ingress.close()
+    await new Promise<void>(resolve => receiver.close(() => resolve()))
   }
 })

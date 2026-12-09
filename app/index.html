@@ -533,6 +533,7 @@
           <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
           <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
           <p class="callShareStatus" data-call-share-remote role="status" hidden></p>
+          <div class="callBroadcastStatus callShareStatus" data-broadcast-notice hidden></div>
           <span id="callDockRecordingNotice" role="status" hidden></span>
           <span id="callDockRecordingElapsed" aria-live="off" hidden></span>
           <span class="callDockActions">
@@ -620,6 +621,7 @@
                 <button id="agentsConsentYes" type="button" class="primary">Let agents hear me</button>
               </div>
             </div>
+            <div class="callBroadcastStatus callShareStatus" data-broadcast-notice hidden></div>
             <p id="recordingAuthorityHint" class="note" hidden>Join the call to record it.</p>
             <p id="micIndicator" class="indicator"></p>
             <!-- The browser or the system has refused the microphone or camera:
@@ -922,6 +924,7 @@
             <span id="callChatBarRoom" class="callDockText">On the call</span>
             <span id="callChatBarElapsed" class="callDockElapsed" aria-live="off"></span>
           </span>
+          <div class="callBroadcastStatus callShareStatus" data-broadcast-notice hidden></div>
           <span class="callDockActions">
             <button id="callChatBarMic" type="button" aria-pressed="false" data-on="false" aria-label="Microphone"><span class="callLabel callLabelOn">Mute</span><span class="callLabel callLabelOff">Turn mic on</span></button>
             <button id="chatMicSetup" type="button" aria-haspopup="dialog" aria-controls="microphoneSettings"><span>Mic setup</span></button>
@@ -1367,6 +1370,7 @@
       <div class="studioActions">
         <button id="studioPreview" type="button" aria-expanded="false" aria-controls="studioPreviewArea">Preview programme</button>
         <button id="studioRecord" type="button">Record programme…</button>
+        <button id="studioBroadcast" type="button" aria-haspopup="dialog" hidden>Prepare YouTube broadcast…</button>
       </div>
       <div id="studioPreviewArea" hidden>
         <label id="studioPreviewShareLabel" hidden>Screen share <select id="studioPreviewShare"></select></label>
@@ -1375,6 +1379,39 @@
       <form class="studioFooter" method="dialog">
         <p id="callStudioStatus" class="note" role="status"></p>
         <button type="submit">Done</button>
+      </form>
+    </dialog>
+    <dialog id="broadcastPreparation" class="profileSettings" aria-labelledby="broadcastPreparationTitle">
+      <form id="broadcastPreparationForm">
+        <h2 id="broadcastPreparationTitle">Prepare YouTube broadcast</h2>
+        <p>Ask people in this call for permission to include their media in a possibly public broadcast. Media stays in the call while you prepare.</p>
+        <label class="studioSourceLabel" for="broadcastYouTubeChannel">YouTube channel URL or channel ID
+          <input id="broadcastYouTubeChannel" type="text" required maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="broadcastChannelHint">
+        </label>
+        <p id="broadcastChannelHint" class="note">Use the channel ID beginning with UC, or its youtube.com/channel/ address.</p>
+        <p id="broadcastPreparationError" class="note" role="status"></p>
+        <div class="studioFooter">
+          <button id="broadcastPreparationCancel" type="button">Cancel</button>
+          <button id="broadcastPreparationSend" type="submit" class="primary">Ask for permission</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="broadcastOutput" class="profileSettings" aria-labelledby="broadcastOutputTitle">
+      <form id="broadcastOutputForm">
+        <h2 id="broadcastOutputTitle">Go live</h2>
+        <p id="broadcastOutputDestination"></p>
+        <p>Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
+        <label class="studioSourceLabel" for="broadcastReceiver">Programme receiver address
+          <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
+        </label>
+        <label class="studioSourceLabel" for="broadcastReceiverTicket">Single-use receiver ticket
+          <input id="broadcastReceiverTicket" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <p id="broadcastOutputError" class="note" role="status"></p>
+        <div class="studioFooter">
+          <button id="broadcastOutputCancel" type="button">Back</button>
+          <button type="submit" class="primary">Start broadcast</button>
+        </div>
       </form>
     </dialog>
     <dialog id="microphoneSettings" class="profileSettings microphoneSettings" aria-labelledby="microphoneSettingsTitle">
