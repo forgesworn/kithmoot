@@ -26,6 +26,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
   /** Room limit for both the ledger and Shelter. Omitted keeps their shared default of 32. */
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
   /** Supervisor tick interval. Default 1000; the production supervisor ticks every 2000. */ heartbeatMs?: number;
+  now?: () => number;
   onRequest?: (value: { method: string; path: string; origin?: string }) => void } = {}) {
   const spry = process.env.E2E_NODE_SPRY_BINARY, shelter = process.env.E2E_NODE_SHELTER_BINARY
   if (!shelter || !options.chatOnly && !spry) throw Error('Set checked native fixture executables; chat-only qualification needs Shelter and supplies no real TURN service')
@@ -91,8 +92,8 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
       }
       await new Promise(r => setTimeout(r, 40))
     }
-    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
-    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key)
+    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), now: options.now, ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
+    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now)
     http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')
     const desk = `http://127.0.0.1:${address.port}`

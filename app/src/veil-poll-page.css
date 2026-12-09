@@ -1,0 +1,21 @@
+.veilPollPage main {
+  box-sizing: border-box;
+  display: block;
+  margin: clamp(1rem, 12vh, 7rem) auto;
+  max-width: 36rem;
+  padding: clamp(1rem, 5vw, 2.25rem);
+  width: calc(100% - 2rem);
+  background: var(--surface);
+  border-radius: var(--r-m);
+  overflow-wrap: anywhere;
+}
+.veilPollPage .pollApp { color: var(--accent); font-weight: 600; margin: 0 0 var(--s3); }
+.veilPollPage h1 { margin: 0; color: var(--text); }
+.veilPollPage #pollHost, .veilPollPage #pollStatus { color: var(--muted); }
+.veilPollPage form { display: grid; gap: var(--s2); margin-top: var(--s4); }
+.veilPollPage [hidden] { display: none; }
+.veilPollPage fieldset { border: 0; min-width: 0; padding: 0; }
+.veilPollPage fieldset label { display: inline-flex; align-items: center; min-height: 44px; margin-inline-end: var(--s4); }
+.veilPollPage input[type='file'] { max-width: 100%; }
+.veilPollPage dl { display: flex; gap: var(--s4); }
+.veilPollPage dd { margin: 0; font-size: var(--fs-5); }

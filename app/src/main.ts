@@ -21527,6 +21527,14 @@ function renderRoomMenu(): void {
       }
       if (model.invite) menuItem(menu, 'Invite people…', () => openInviteDialog(false), { icon: 'personAdd', action: 'invite' })
       if (model.agent) menuItem(menu, 'Add an agent…', addAnAgent, { icon: 'agent', action: 'agent' })
+      const held = nodeRoom, active = session
+      if (held?.authoritySk && held.phase === 'active' && active && active.roomId === held.node.room) {
+        menuItem(menu, 'Veil polls…', () => {
+          const current = () => nodeRoom === held && session === active
+          void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
+            .catch(error => setStatus(describeError(error)))
+        }, { action: 'polls' })
+      }
     },
     menu => {
       if (roomId) notificationsSubmenu(menu, roomId)

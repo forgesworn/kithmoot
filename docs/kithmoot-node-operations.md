@@ -98,6 +98,16 @@ codes. Unknown request fields and routes fail closed.
 * `POST /node/v1/veil/admit` takes `room` and the signed Veil `request`. It
   returns the admitted device's `sessionPubkey` and `expiresAt` after committing
   the membership proof. The same device still needs the keeper's room grant.
+* `POST /node/v1/polls/manage` uses the room authority's NIP-98 signature.
+  Its actions open a signed motion with a roster, list retained polls,
+  prepare a tally after closing, and publish that exact tally signed by the
+  same authority.
+* `POST /node/v1/polls/view` takes a poll ID and an optional private ticket.
+  A valid ticket adds the signed motion, roster and any published proof to
+  the audience view.
+* `POST /node/v1/polls/ballot` takes a poll ID, ticket and Veil contribution.
+  The view and ballot routes reject requests carrying an account
+  authorisation header or cookies.
 * `POST /groups/v1/events` takes a keeper-signed kind 27541 event. Its
   NIP-98 signer must also be that keeper. The node verifies the enrolled
   authority, server, expiry, reset floor, grant identity and protected keys.
@@ -164,6 +174,32 @@ room device's signature.
 The roster is fixed when the room is made. Editing a group changes the keys
 used for future rooms. Operators can observe device keys, connection IPs and
 timing. Use dedicated enrolment keys and share each roster deliberately.
+
+### Veil polls
+
+In a hosted room, the keeper can open **Veil polls** from the room menu.
+Choose a saved group of 2 to 16 enrolment keys, a yes/no question, the
+voting time and minimum turnout. The host's room authority signs the motion.
+Editing the saved group affects future polls. For a moderated meeting, use
+a group containing the speakers' dedicated voting keys.
+
+Share the audience link with viewers. It shows the question, closing time
+and the node's reported result. Share the private voting link only with
+enrolled voters. It carries a poll-specific ticket that gives access to the
+signed motion, roster and final proof. Voters use their private enrolment
+key file in their browser and can verify the tally there. The ballot is
+submitted directly to the node without a chat account or device signature.
+The node can observe IP addresses and timing, and people who hold the
+private link can see the roster and the anonymous ballots in the tally. Use
+dedicated enrolment keys for voting.
+
+The node records one choice per eligible key and checks the closing time
+in the same transaction. It can collect votes while the keeper's browser is
+away. After the deadline the keeper refreshes the poll and publishes the
+result once minimum turnout has been met. The result covers the ballots the
+node accepted. The first choice counts, and retrying that choice while the
+poll is open returns its acknowledgement. The node erases poll records
+with the room or one day after the deadline, whichever comes first.
 
 ## What the node writes to its log
 

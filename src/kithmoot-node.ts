@@ -12,6 +12,9 @@ import { spryHash, type SpryCredential, type SpryOffer } from './spry.js'
 import { NostrRelayPool, type RelayTransport, type RelayPoolClient } from './relay-pool.js'
 import type { PeerContext, PeerFactory, RTCPeerConnectionLike } from './peer.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from './turn-configuration.js'
+import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, VEIL_POLL_MAX_QUESTION, VEIL_POLL_MAX_VOTERS,
+  type VeilPollLink, type VeilPollView } from './veil-room-poll.js'
+import type { Contribution } from 'nostr-veil/proof'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -48,7 +51,7 @@ export type NodeDeviceAccess =
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
 const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials'])
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage])
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -98,16 +101,70 @@ async function request(origin: string, path: string, value: unknown, identity: P
   const proof: Event = { ...template, created_at: signed.created_at, pubkey: signed.pubkey, id: signed.id, sig: signed.sig }
   if (signed.pubkey !== identity.pubkey || signed.kind !== template.kind || !Number.isSafeInteger(signed.created_at) || signed.created_at < signedAt - 60 || signed.created_at > signedAt + 30 || signed.content !== ''
     || JSON.stringify(signed.tags) !== JSON.stringify(template.tags) || !verifyEventUncached(proof)) return invalid()
+  return postNodeJson(url, content, options, 'Nostr ' + btoa(JSON.stringify(proof)))
+}
+
+async function postNodeJson(url: string, content: string, options: NodeClientOptions, authorization?: string): Promise<Record<string, unknown>> {
   if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   let status = 0
   try {
     const response = await (options.fetcher ?? fetch)(url, { method: 'POST', body: content,
-      headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(proof))}` },
+      headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
     status = response.status
     if (!response.ok) throw new KithmootNodeError(status, status === 408 || status === 425 || status === 429 || status >= 500 ? 'unavailable' : 'refused', await refusalCode(response))
     return await body(response)
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
+}
+
+type VeilPollCommand = { action: 'list' } | { action: 'open'; motion: Event; members: readonly string[] }
+  | { action: 'prepare'; poll: string } | { action: 'publish'; poll: string; tally: Event }
+
+/** The only identity used by poll management is this room's authority. */
+export function manageNodeRoomPoll(record: NodeRoomRecord, authority: ParticipantIdentity, command: VeilPollCommand,
+  options: NodeClientOptions = {}) {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  if (node.authority !== authority.pubkey) return invalid()
+  return request(node.origin, VEIL_POLL_ROUTES.manage, { ...command, room: node.room }, authority, options)
+}
+
+function pollAddress(link: VeilPollLink, path: string): string {
+  if (!pollHex(link.poll) || link.ticket !== undefined && (!pollHex(link.ticket) || !pollHex(link.authority))) return invalid()
+  return nodeOrigin(link.origin) + path
+}
+
+/** A viewer needs a pinned poll link. The private invitation additionally carries its roster ticket. */
+export async function readNodeRoomPoll(link: VeilPollLink, options: NodeClientOptions = {}): Promise<VeilPollView> {
+  const value = await postNodeJson(pollAddress(link, VEIL_POLL_ROUTES.view),
+    JSON.stringify({ poll: link.poll, ticket: link.ticket }), options)
+  const { poll, question, closesAt, phase } = value
+  if (poll !== link.poll || typeof question !== 'string' || !question || question.length > VEIL_POLL_MAX_QUESTION
+    || typeof closesAt !== 'number' || !Number.isSafeInteger(closesAt) || closesAt <= 0
+    || phase !== 'open' && phase !== 'closed' && phase !== 'no-quorum' && phase !== 'counted') return invalid()
+  const view: VeilPollView = { poll, question, closesAt, phase }
+  if (link.ticket !== undefined) {
+    const config = readPollMotion(value.motion, link.authority, link.poll)
+    if (config.motion.content !== question || config.closesAt !== closesAt) return invalid()
+    view.motion = config.motion
+    view.members = readPollCircle(value.members).members
+  } else if (value.motion !== undefined || value.members !== undefined || value.tally !== undefined) return invalid()
+  if (phase !== 'counted') return view
+  const counts = value.counts
+  if (!pollObject(counts, ['ayes', 'noes', 'turnout'])
+    || typeof counts.ayes !== 'number' || typeof counts.noes !== 'number' || typeof counts.turnout !== 'number'
+    || ![counts.ayes, counts.noes].every(count => Number.isSafeInteger(count) && count >= 0)
+    || counts.ayes + counts.noes !== counts.turnout || counts.turnout > (view.members?.length ?? VEIL_POLL_MAX_VOTERS)) return invalid()
+  view.counts = { ayes: counts.ayes, noes: counts.noes, turnout: counts.turnout }
+  if (view.members) view.tally = value.tally as Event
+  return view
+}
+
+/** The proof authenticates the ballot. This request carries no account or room device signature. */
+export async function castNodeRoomPollBallot(link: VeilPollLink, contribution: Contribution, options: NodeClientOptions = {}): Promise<void> {
+  if (link.ticket === undefined) return invalid()
+  const answer = await postNodeJson(pollAddress(link, VEIL_POLL_ROUTES.ballot),
+    JSON.stringify({ poll: link.poll, ticket: link.ticket, contribution }), options)
+  if (answer.accepted !== true || answer.keyImage !== contribution.keyImage) return invalid()
 }
 export function parseKithmootNodePairingLink(fragment: string, now = Math.floor(Date.now() / 1000)): NodePairingLink {
   try {

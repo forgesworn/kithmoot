@@ -5,7 +5,7 @@ import { join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
-import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, TEST_RELAY_WS } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, roomMenuItem, TEST_RELAY_WS } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { openRoomUrl } from './relays.js'
@@ -1188,6 +1188,95 @@ test('an organiser creates a Veil room from nested groups and a member proves el
   } finally {
     for (const key of [organiserKey, memberKey, botKey, otherKey]) key.fill(0)
     await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
+
+test('a host opens an eight-key Veil poll and viewers see the result without the voter roster', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY || browserName !== 'chromium', 'requires Chromium and the checked room relay')
+  test.setTimeout(90_000)
+  let offset = 0
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true, now: () => Math.floor(Date.now() / 1000) + offset })
+  const contexts: BrowserContext[] = [], log: string[] = []
+  const keys = Array.from({ length: 8 }, () => generateSecretKey()), outsider = generateSecretKey()
+  const traffic: Array<{ path: string; body: unknown; authorization?: string; cookie?: string }> = []
+  let pollSockets = 0
+  const openPoll = async (url: string) => {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 360, height: 740 } })
+    contexts.push(context)
+    await context.route('https://node.example/**', async route => {
+      const request = route.request(), path = new URL(request.url()).pathname, headers = request.headers()
+      if (request.method() === 'POST') traffic.push({ path, body: request.postDataJSON(), authorization: headers.authorization, cookie: headers.cookie })
+      await route.fulfill({ response: await route.fetch({ url: fixture.desk + path }) })
+    })
+    const page = await context.newPage()
+    page.on('websocket', () => { pollSockets++ })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Open poll', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Approve the agenda?' })).toBeVisible()
+    return page
+  }
+  const ballot = async (page: Page, key: Uint8Array, choice: 'Yes' | 'No') => {
+    await page.locator('#pollKey').setInputFiles({ name: 'test-enrolment.txt', mimeType: 'text/plain', buffer: Buffer.from(nsecEncode(key) + '\n') })
+    await page.getByRole('radio', { name: choice, exact: true }).check()
+    await page.getByRole('button', { name: 'Cast vote' }).click()
+  }
+  try {
+    const { owner } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Moderated meeting')
+    await openCallSettings(owner, 'Your KithMoot node')
+    await owner.locator('#nodeGroups summary').click()
+    await owner.locator('#nodeGroupName').fill('Speaker panel')
+    await owner.locator('#nodeGroupMembers').fill(keys.map(key => npubEncode(getPublicKey(key))).join('\n'))
+    await owner.locator('#nodeGroupSave').click()
+    await expect(owner.locator('#nodeGroupStatus')).toHaveText('Group saved on this device.')
+    await closeSettings(owner)
+    await roomMenuItem(owner, 'Veil polls…')
+    const host = owner.getByRole('dialog', { name: 'Veil polls' })
+    await host.getByLabel('Question').fill('Approve the agenda?')
+    await host.getByLabel('Eligible group').selectOption({ label: 'Speaker panel (8)' })
+    await host.getByLabel('Voting time').selectOption('60')
+    await host.getByRole('button', { name: 'Open poll', exact: true }).click()
+    await expect(host.getByRole('status')).toHaveText('Poll open. Share the links below.')
+
+    const audienceUrl = await host.getByLabel('Audience link').inputValue()
+    const voterUrl = await host.getByLabel('Private voting link').inputValue()
+    expect(audienceUrl).not.toContain('ticket=')
+    expect(audienceUrl).not.toContain('authority=')
+    expect(voterUrl).toContain('ticket=')
+    const audience = await openPoll(audienceUrl)
+    await expect(audience.locator('#pollBallot')).toBeHidden()
+    const first = await openPoll(voterUrl)
+    const second = await openPoll(voterUrl)
+    await ballot(first, outsider, 'Yes')
+    await expect(first.locator('#pollBallotStatus')).toContainText('outside the poll’s voter roster')
+    expect(traffic.filter(entry => entry.path.endsWith('/ballot'))).toHaveLength(0)
+    await ballot(first, keys[0], 'Yes')
+    await expect(first.locator('#pollBallotStatus')).toHaveText('Ballot accepted.')
+    await ballot(second, keys[1], 'No')
+    await expect(second.locator('#pollBallotStatus')).toHaveText('Ballot accepted.')
+    const submissions = traffic.filter(entry => entry.path.endsWith('/ballot'))
+    expect(submissions).toHaveLength(2)
+    expect(submissions.every(entry => !entry.authorization && !entry.cookie)).toBe(true)
+    expect(Object.keys(submissions[0].body as object).sort()).toEqual(['contribution', 'poll', 'ticket'])
+    expect(JSON.stringify(submissions)).not.toContain(nsecEncode(keys[0]))
+    expect(JSON.stringify(submissions)).not.toContain(Buffer.from(keys[0]).toString('hex'))
+
+    offset = 65
+    for (const page of [owner, first, second]) await page.clock.setFixedTime(new Date(Date.now() + offset * 1000))
+    await host.getByRole('button', { name: 'Refresh polls' }).click()
+    await host.getByRole('button', { name: 'Publish result' }).click()
+    await expect(host.getByRole('status')).toHaveText('Result published.')
+    await audience.getByRole('button', { name: 'Refresh poll' }).click()
+    await expect(audience.locator('#pollYes')).toHaveText('1')
+    await expect(audience.locator('#pollNo')).toHaveText('1')
+    await expect(audience.locator('#pollResultTrust')).toHaveText('Result reported by the host’s node.')
+    await first.getByRole('button', { name: 'Refresh poll' }).click()
+    await expect(first.locator('#pollResultTrust')).toHaveText('Veil proof verified on this device.')
+    expect(pollSockets).toBe(0)
+    expect(await audience.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  } finally {
+    for (const key of [...keys, outsider]) key.fill(0)
+    await Promise.all(contexts.map(context => context.close().catch(() => {})))
     await fixture.close()
   }
 })

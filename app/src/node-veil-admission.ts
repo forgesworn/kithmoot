@@ -38,7 +38,7 @@ export function readNodeVeilRoster(text: string, node: NodeRoomRecord): NodeVeil
   return nodeVeilRoster(node, readNodeVeilPolicy(value, node.endsAt))
 }
 
-function readEnrolmentKey(text: string): Uint8Array {
+export function readEnrolmentKey(text: string): Uint8Array {
   const value = text.trim()
   if (KEY.test(value)) return hexToBytes(value)
   try {

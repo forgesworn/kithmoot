@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src https:; base-uri 'none'; form-action 'none'" />
+    <title>KithMoot poll</title>
+  </head>
+  <body class="veilPollPage">
+    <main aria-labelledby="pollHeading">
+      <p class="pollApp">KithMoot</p>
+      <h1 id="pollHeading">Veil poll</h1>
+      <p id="pollHost"></p>
+      <button id="pollRefresh" type="button" class="primary" hidden>Open poll</button>
+      <p id="pollStatus" role="status"></p>
+      <form id="pollBallot" hidden>
+        <label for="pollKey">Private enrolment key file</label>
+        <input id="pollKey" type="file" accept=".txt,text/plain" required aria-describedby="pollKeyHelp" />
+        <p id="pollKeyHelp" class="note">The key stays on this device. The node receives your ballot proof and can see your connection address.</p>
+        <fieldset>
+          <legend>Your vote</legend>
+          <label><input type="radio" name="choice" value="1" required /> Yes</label>
+          <label><input type="radio" name="choice" value="0" required /> No</label>
+        </fieldset>
+        <button type="submit" id="pollCast" class="primary">Cast vote</button>
+      </form>
+      <p id="pollBallotStatus" role="status"></p>
+      <section id="pollResult" aria-labelledby="pollResultHeading" hidden>
+        <h2 id="pollResultHeading">Result</h2>
+        <dl>
+          <div><dt>Yes</dt><dd id="pollYes"></dd></div>
+          <div><dt>No</dt><dd id="pollNo"></dd></div>
+        </dl>
+        <p id="pollResultTrust" class="note"></p>
+      </section>
+    </main>
+    <script type="module" src="/src/veil-poll-page.ts"></script>
+  </body>
+</html>

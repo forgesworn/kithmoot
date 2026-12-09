@@ -1483,6 +1483,51 @@
         <div class="relayActions"><button type="submit">Done</button></div>
       </form>
     </dialog>
+    <dialog id="roomPolls" class="profileSettings veilPollHost" aria-labelledby="roomPollsTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="roomPollsTitle">Veil polls</h2>
+        <form method="dialog"><button type="submit">Done</button></form>
+      </div>
+      <form id="roomPollForm">
+        <fieldset id="roomPollFields">
+          <legend>New yes/no poll</legend>
+          <label for="roomPollQuestion">Question</label>
+          <input id="roomPollQuestion" required maxlength="280" autocomplete="off" />
+          <label for="roomPollGroup">Eligible group</label>
+          <select id="roomPollGroup" required aria-describedby="roomPollGroupHelp"></select>
+          <p id="roomPollGroupHelp" class="note">The poll uses the group’s enrolment keys at opening.</p>
+          <div class="veilPollOptions">
+            <label>Voting time
+              <select id="roomPollDuration">
+                <option value="60">1 minute</option>
+                <option value="180" selected>3 minutes</option>
+                <option value="300">5 minutes</option>
+                <option value="600">10 minutes</option>
+              </select>
+            </label>
+            <label>Minimum turnout
+              <input id="roomPollQuorum" type="number" min="1" max="16" value="2" required />
+            </label>
+          </div>
+          <button type="submit" class="primary">Open poll</button>
+        </fieldset>
+      </form>
+      <section id="roomPollExisting" hidden>
+        <label for="roomPollChoice">Room polls</label>
+        <select id="roomPollChoice"></select>
+        <p id="roomPollPhase" class="note"></p>
+        <label for="roomPollViewerLink">Audience link</label>
+        <input id="roomPollViewerLink" readonly spellcheck="false" />
+        <button id="roomPollCopyViewer" type="button">Copy audience link</button>
+        <label for="roomPollVoterLink">Private voting link</label>
+        <input id="roomPollVoterLink" readonly spellcheck="false" aria-describedby="roomPollVoterHelp" />
+        <p id="roomPollVoterHelp" class="note">Share privately with enrolled voters. The link gives access to the roster.</p>
+        <button id="roomPollCopyVoter" type="button">Copy private link</button>
+        <button id="roomPollPublish" type="button" class="primary" hidden>Publish result</button>
+      </section>
+      <button id="roomPollRefresh" type="button">Refresh polls</button>
+      <p id="roomPollStatus" class="note" role="status"></p>
+    </dialog>
     <!-- The room creation form opens from the New menu on any screen. -->
     <dialog id="newRoomDialog" class="profileSettings" aria-labelledby="newRoomHeading">
     <section id="setup">

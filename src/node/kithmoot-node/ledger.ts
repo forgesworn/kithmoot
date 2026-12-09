@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto'
 import { createAnonymousAdmissionGate, type AdmissionChallenge, type AnonymousAdmissionGrant,
   type AnonymousAdmissionRequest, type AnonymousAdmissionStoreResult } from 'nostr-veil/profiles'
 import { parseGroupEvent, isHostName, MAX_GRANT_SECONDS, type GroupEvent, type ParsedGrant } from '../../group-grants.js'
+import { NodeRoomPolls } from './polls.js'
+import { NodeRefusal } from './refusal.js'
 
-export class NodeRefusal extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code) }
-}
+export { NodeRefusal } from './refusal.js'
 export interface NodeRoom { room: string; authority: string; inviter: string; ends?: number; existing?: true }
 export interface DeviceAccess { room: string; device: string; expires: number; turn: boolean; read: boolean; write: boolean }
 export interface NodeOperation { id: string; room: string; binding: string; phase: string; payload: Record<string, unknown>; result: Record<string, unknown> }
@@ -48,6 +48,7 @@ function veilPolicy(room: NodeRoom, value: unknown): string | undefined {
 /** Durable authorisation and work records. No room or authority secret enters
  * this store. Network work always happens after a committed transaction. */
 export class NodeLedger {
+  readonly polls: NodeRoomPolls
   readonly #db: DatabaseSync
   readonly #guard: DatabaseSync
   readonly #clock: () => number
@@ -109,6 +110,7 @@ export class NodeLedger {
       if (version < 2) this.#transaction(() => {
         db.exec("ALTER TABLE rooms ADD COLUMN existing INTEGER NOT NULL DEFAULT 0 CHECK(existing IN (0,1)); PRAGMA user_version=2")
       })
+      this.polls = new NodeRoomPolls(db, room => this.room(room), this.#clock, run => this.#transaction(run))
       const identity = hash(canonical({ host: this.#host, service: this.#serviceKey, salt: this.#salt }))
       const storedIdentity = this.meta('identity')
       if (storedIdentity && storedIdentity !== identity) throw new Error('Node state identity changed')
@@ -338,6 +340,7 @@ export class NodeLedger {
     this.#transaction(() => {
       this.#db.prepare('DELETE FROM grants WHERE expiration<=?').run(now)
       this.#db.prepare('DELETE FROM veil_challenges WHERE expires<=?').run(now)
+      this.polls.collect(now)
       this.#db.prepare('DELETE FROM floors WHERE created+?<?').run(MAX_GRANT_SECONDS + 30, now)
       this.#db.prepare('UPDATE closed SET proof=NULL WHERE closed_at+?<?').run(30 * 86400, now)
       // Keep the opaque anti-replay marker for the longest possible signed grant.
