@@ -639,8 +639,8 @@ test('three cameras belonging to one person have separate visible slots', async 
         expect(Math.abs(slot.height - slot.expectedHeight)).toBeLessThanOrEqual(1)
         const slotAspect = slot.width / slot.height
         const sourceAspect = 270 / 480
-        const retained = Math.min(slotAspect / sourceAspect, sourceAspect / slotAspect)
-        expect(slot.fit).toBe(retained >= 0.75 ? 'cover' : 'contain')
+        expect(Math.abs(slotAspect - sourceAspect), `${size.width}: the portrait feed has no large mats`).toBeLessThan(.04)
+        expect(slot.fit).toBe('cover')
       }
       for (const camera of await cameras.all()) await expect(camera).toBeInViewport({ ratio: 1 })
       for (const selector of ['#toggleMic', '#toggleCamera', '#callExtras', '#leaveCall']) {

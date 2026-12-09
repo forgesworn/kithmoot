@@ -281,18 +281,31 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setAttr(room, 'data-slot-shape-pending', out.mode === 'gallery' && !uprightPhone && decided.pending ? decided.pending : null)
 
     for (const person of everyone) {
-      const rect = out.people.get(person.id)
+      const slot = out.people.get(person.id)
       const box = person.box
+      const cameraCount = person.cameras.length
+      const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
+      // Fit an all-portrait group as one card before dividing it into
+      // camera cells. Otherwise a tall slot can leave black bands across
+      // every feed even though all the cameras have the same shape.
+      const split = slot && cameraCount > 1 ? splitAxis(slot, decoded)
+        : slot && slot.height > slot.width ? 'rows' : 'columns'
+      const ratio = split === 'rows' ? 1 / Math.max(1, cameraCount) : Math.max(1, cameraCount)
+      const groupAspect = cameraCount > 1 && cameraCount === decoded.length && decoded.every(aspect => aspect < 1)
+        ? decoded.reduce((sum, aspect) => sum + aspect, 0) / cameraCount * ratio
+        : undefined
+      const group = slot && groupAspect ? fitRect(slot, groupAspect) : undefined
+      const rect = group && group.width > 0 && group.height > 0 ? group : slot
       if (!rect) {
         setAttr(box, 'data-layout-hidden', '')
         place(box, { x: 0, y: 0, width: 0, height: 0 })
       } else {
         box.removeAttribute('data-layout-hidden')
+        out.people.set(person.id, rect)
         if (!(dragging && out.floating === person.id)) place(box, rect)
       }
       // Which way one person's cameras split their tile: see call-layout.css.
       const tile = rect ?? { x: 0, y: 0, width: 0, height: 0 }
-      const decoded = person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight)
       const aspect = decoded[0]
       const fitted = rect && out.featured !== person.id && person.cameras.length === 1
       const maxCrop = out.mode === 'gallery' && aspect !== undefined && aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined
@@ -305,10 +318,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setStyle(box, '--pic-w', `${picture.width}px`)
         setStyle(box, '--pic-h', `${picture.height}px`)
       }
-      const split = person.cameras.length > 1 ? splitAxis(tile, decoded) : tile.height > tile.width ? 'rows' : 'columns'
-      const splitAspect = tile.height > 0
-        ? tile.width / tile.height * (split === 'rows' ? person.cameras.length : 1 / person.cameras.length)
-        : 0
+      const splitAspect = tile.height > 0 ? tile.width / tile.height / ratio : 0
       setAttr(box, 'data-split', split)
       const labelWidth = portraitFrame ? picture.width : rect?.width
       setAttr(box, 'data-narrow', labelWidth !== undefined && labelWidth < narrowLabelWidth ? '' : null)
