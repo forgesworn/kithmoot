@@ -23,6 +23,7 @@ export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number;
 export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
   veil?: { startsAt: number; members: readonly string[] }
 }
+type NodeVeilAdmission = { sessionPubkey: string; expiresAt: number }
 export interface NodeRelayOptions { websocketImplementation?: typeof WebSocket; now?: () => number; allowed?: () => boolean }
 export interface PairedKithmootNode { v: 1; origin: string; serviceKey: string; owner: string; turnPorts?: NodeTurnPorts }
 export interface NodeOwnerStatus {
@@ -149,9 +150,24 @@ export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRe
 }
 
 export async function requestNodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<AdmissionChallenge> {
+  const result = await nodeVeilChallenge(record, device, false, options)
+  return 'challenge' in result ? result.challenge : invalid()
+}
+
+/** Reuse a committed membership for the current room device, or request a fresh challenge. */
+export function resumeNodeVeilAdmission(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}) {
+  return nodeVeilChallenge(record, device, true, options)
+}
+
+async function nodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, resume: boolean,
+  options: NodeClientOptions): Promise<{ challenge: AdmissionChallenge } | { admission: NodeVeilAdmission }> {
   const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, clock())
   if (node.endsAt === undefined || node.endsAt <= clock()) throw new KithmootNodeError(0, 'expired')
-  const answer = await request(node.origin, '/node/v1/veil/challenge', { room: node.room }, device, options)
+  const answer = await request(node.origin, '/node/v1/veil/challenge', { room: node.room, ...(resume ? { resume } : {}) }, device, options)
+  if (resume && 'sessionPubkey' in answer) {
+    if (answer.sessionPubkey !== device.pubkey || answer.expiresAt !== node.endsAt || node.endsAt <= clock()) return invalid()
+    return { admission: { sessionPubkey: device.pubkey, expiresAt: node.endsAt } }
+  }
   const now = clock(), { applicantPubkey, audience, issuedAt, expiresAt, nonce } = answer
   if (answer.version !== 1 || answer.type !== 'nostr-veil-admission-challenge' || applicantPubkey !== device.pubkey
     || audience !== `wok-room:${node.room}` || typeof nonce !== 'string' || !KEY.test(nonce)
@@ -160,7 +176,7 @@ export async function requestNodeVeilChallenge(record: NodeRoomRecord, device: P
     || expiresAt > node.endsAt || expiresAt - issuedAt > 120) return invalid()
   const { createAdmissionChallenge } = await import('nostr-veil/profiles')
   const challenge = createAdmissionChallenge({ applicantPubkey, audience, issuedAt, expiresAt, nonce })
-  return challenge.id === answer.id ? challenge : invalid()
+  return challenge.id === answer.id ? { challenge } : invalid()
 }
 
 export async function submitNodeVeilAdmission(record: NodeRoomRecord, device: ParticipantIdentity,

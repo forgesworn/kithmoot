@@ -3,6 +3,8 @@ import type { ParticipantIdentity } from '../../src/identity.js'
 import type { DeviceStore } from './device-store.js'
 import { confirmAction } from './confirm-action.js'
 import { loadPairedNode, storePairedNode, unpairNode, nodeCloseReferences, forgetNodeCloseReference } from './node-rooms.js'
+import { NodeGroupSettings } from './node-group-settings.js'
+import { bindVeilEnrolmentKey } from './node-veil-ui.js'
 
 /** Owner actions are always explicit. Opening a pairing link only fills the
  * private form; no request is made until Pair and the target confirmation. */
@@ -10,11 +12,17 @@ export class NodeSettings {
   private revision = 0
   private controller?: AbortController
   private busy = false
+  private readonly groups: NodeGroupSettings
   constructor(private readonly options: {
     store: DeviceStore
     owner: () => ParticipantIdentity | undefined
     changed: () => void
   }) {
+    this.groups = new NodeGroupSettings(options.store, () => {
+      const owner = this.options.owner()
+      return owner && loadPairedNode(this.options.store, owner.pubkey)
+    })
+    bindVeilEnrolmentKey()
     this.element<HTMLButtonElement>('nodePair').addEventListener('click', () => void this.pair())
     this.element<HTMLButtonElement>('nodeCheck').addEventListener('click', () => void this.check())
     this.element<HTMLButtonElement>('nodeUnpair').addEventListener('click', () => void this.remove())
@@ -42,6 +50,7 @@ export class NodeSettings {
     this.element('nodeFacts').textContent = pair ? 'Paired on this device. Choose Check status to contact your node.' : ''
     this.message('')
     this.renderOperations()
+    this.groups.render()
   }
   private message(text: string): void { this.element('nodePairingStatus').textContent = text }
   private async pair(): Promise<void> {

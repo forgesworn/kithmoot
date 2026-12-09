@@ -669,6 +669,14 @@ html[data-destination='settings'] main:has(#settingsPane) #workspaceContent { ov
 .callsPage .note { margin: var(--s1) 0 var(--s2); }
 @media (any-pointer: coarse) { .callsPage input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: 44px; } }
 .callsPage input[type='checkbox'] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--accent); }
+#nodeGroups fieldset, #nodeGroups textarea, #nodeVeilDialog textarea, #nodeVeilShare textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+#nodeGroupPreview { max-height: 12rem; overflow: auto; padding-inline-start: var(--s5); overflow-wrap: anywhere; }
+#nodeGroupPreview:empty { display: none; }
+#nodeVeilDialog input[type='file'] { max-width: 100%; }
 .relayPage details { margin: 0 0 var(--s5); }
 .relayPage summary { padding: var(--s3) 0; cursor: pointer; }
 .relayPage #relayDetailsList .note { margin: var(--s1) 0 0; overflow-wrap: anywhere; }

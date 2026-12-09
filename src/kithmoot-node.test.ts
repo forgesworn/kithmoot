@@ -19,7 +19,7 @@ import { encodeRosterEvent } from './roster.js'
 import { SimRelay } from '../test/sim-relay.js'
 import { enrolNodeRoom, nodeTurnCredentials, queryNodeAccess, postNodeGrant, parseKithmootNodePairingLink, claimKithmootNode, nodeRoomTransport,
   nodeQuietRoomTransport, nodeCallFactory, nodeKeeperInbox, queryKithmootNodeStatus, assertNodeRoomTransport, assertNodeCallFactory,
-  requestNodeVeilChallenge, submitNodeVeilAdmission, type NodeDeviceAccess } from './kithmoot-node.js'
+  requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission, type NodeDeviceAccess } from './kithmoot-node.js'
 
 const NOW = 1_900_000_000
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -66,6 +66,22 @@ it('sends only the protocol fields when enrolling or submitting a Veil proof', a
     { room: node.room, authority: node.authority, inviter: node.authority, ends: endsAt, veil },
     { room: node.room }, { room: node.room, request: admission },
   ])
+})
+
+it('resumes Veil admission only for the pinned room and requesting device', async () => {
+  const f = fixture(), endsAt = NOW + 3600
+  const node = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, origin: f.node.origin,
+    serviceKey: f.node.serviceKey, now: NOW, endsAt }), NOW)!
+  const admission = { sessionPubkey: f.identity.pubkey, expiresAt: endsAt }
+  const fetcher = vi.fn<typeof fetch>(async () => response(admission))
+  const options = { now: () => NOW, fetcher }
+  expect(await resumeNodeVeilAdmission(node, f.identity, options)).toEqual({ admission })
+  expect(fetcher).toHaveBeenCalledWith('https://node.example/node/v1/veil/challenge',
+    expect.objectContaining({ body: JSON.stringify({ room: node.room, resume: true }) }))
+  fetcher.mockResolvedValueOnce(response({ ...admission, sessionPubkey: node.authority }))
+  await expect(resumeNodeVeilAdmission(node, f.identity, options)).rejects.toThrow()
+  fetcher.mockResolvedValueOnce(response({ ...admission, expiresAt: endsAt + 1 }))
+  await expect(resumeNodeVeilAdmission(node, f.identity, options)).rejects.toThrow()
 })
 
 describe('node TURN route gathering', () => {

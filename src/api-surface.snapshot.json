@@ -1086,6 +1086,7 @@
     "resolveConversation",
     "resolveFrameSender",
     "resolveSingularRoles",
+    "resumeNodeVeilAdmission",
     "retractionText",
     "ringTier",
     "rms",

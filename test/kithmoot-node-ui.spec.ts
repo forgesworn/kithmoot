@@ -23,7 +23,7 @@ import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom } from '.
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
-import { npubEncode } from 'nostr-tools/nip19'
+import { npubEncode, nsecEncode } from 'nostr-tools/nip19'
 
 /** Modules across the invite QR as drawn: the finder's top row is seven
  * modules after a four-module quiet zone, so its run gives the scale. */
@@ -1099,6 +1099,98 @@ async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Await
   await signInAccount(page, baseURL)
   return page
 }
+
+test('an organiser creates a Veil room from nested groups and a member proves eligibility before asking to join', async ({ browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
+  test.skip(info.project.name !== 'chromium', 'one browser is enough for the local node walkthrough')
+  test.setTimeout(90_000)
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
+  const contexts: BrowserContext[] = [], log: string[] = [], enrolments: Array<{ veil?: { members: string[] } }> = []
+  const organiserKey = generateSecretKey(), memberKey = generateSecretKey(), botKey = generateSecretKey(), otherKey = generateSecretKey()
+  const keyFile = (key: Uint8Array) => ({ name: 'test-enrolment.txt', mimeType: 'text/plain', buffer: Buffer.from(nsecEncode(key) + '\n') })
+  try {
+    const keeper = await ownerSyncDevice(browser, baseURL!, fixture, generateSecretKey(), contexts, 'keeper', log, page => {
+      page.on('request', request => {
+        if (request.url() === 'https://node.example/node/v1/enrol' && request.method() === 'POST') enrolments.push(request.postDataJSON())
+      })
+    })
+    await openCallSettings(keeper, 'Your KithMoot node')
+    await keeper.locator('#nodePairingInput').fill(fixture.pairing())
+    await keeper.locator('#nodePair').click()
+    await keeper.locator('#actionConfirm').click()
+    await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#nodeGroups summary').click()
+
+    async function saveGroup(name: string, keys: Uint8Array[], children: string[] = []): Promise<void> {
+      await keeper.locator('#nodeGroupSelect').selectOption('')
+      await keeper.locator('#nodeGroupName').fill(name)
+      await keeper.locator('#nodeGroupMembers').fill(keys.map(key => npubEncode(getPublicKey(key))).join('\n'))
+      for (const child of children) await keeper.locator('#nodeGroupChildren').getByLabel(child, { exact: true }).check()
+      await keeper.locator('#nodeGroupSave').click()
+      await expect(keeper.locator('#nodeGroupStatus')).toHaveText('Group saved on this device.')
+    }
+
+    await saveGroup('Stage', [memberKey, botKey])
+    await saveGroup('Sound', [otherKey])
+    await saveGroup('Crew', [organiserKey, memberKey], ['Stage'])
+    await expect(keeper.locator('#nodeGroupCount')).toHaveText('3 distinct enrolment keys')
+    await expect(keeper.locator('#nodeGroupPreview')).toContainText('Direct, Stage')
+    await closeSettings(keeper)
+
+    await openNewRoomForm(keeper)
+    await keeper.locator('#roomName').fill('Shift chat')
+    if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Keeper')
+    await keeper.locator('#nodeRoomGroup').selectOption({ label: 'Crew' })
+    await expect(keeper.locator('#nodeRoomGroupHint')).toContainText('3 enrolment keys')
+    await expect(keeper.locator('#roomEnds')).toHaveValue('1')
+    await keeper.locator('#create').click()
+    await expect(keeper.locator('#nodeVeilDialog')).toBeVisible()
+    await keeper.locator('#nodeVeilKey').setInputFiles(keyFile(organiserKey))
+    await keeper.locator('#nodeVeilCheck').click()
+    await expect(keeper.locator('#chatInput')).toBeVisible()
+    expect(enrolments).toHaveLength(1)
+    const keys = [organiserKey, memberKey, botKey].map(getPublicKey).sort()
+    expect(enrolments[0]?.veil?.members).toEqual(keys)
+    expect(Object.keys(enrolments[0]?.veil ?? {}).sort()).toEqual(['members', 'startsAt'])
+    expect(JSON.stringify(enrolments[0])).not.toMatch(/Crew|Stage|Sound/)
+    await expect.poll(() => keeper.locator('#shareUrl').inputValue()).not.toBe('')
+    const invitation = await keeper.locator('#shareUrl').inputValue()
+
+    await openRoomDetails(keeper)
+    await keeper.locator('#showNodeVeilRoster').click()
+    const roster = await keeper.locator('#nodeVeilShareText').inputValue()
+    expect(JSON.parse(roster).members).toEqual(keys)
+    await keeper.locator('#nodeVeilShare').getByRole('button', { name: 'Done' }).click()
+    await keeper.locator('#roomSheetClose').click()
+
+    const member = await nodeGuest(browser, baseURL!, fixture, contexts, log)
+    await openRoomUrl(member, invitation)
+    const door = member.getByRole('dialog', { name: 'Ask to join this room?' })
+    await expect(door).toBeVisible()
+    await door.getByLabel('Your name').fill('Crew member')
+    await door.getByRole('button', { name: 'Ask to join', exact: true }).click()
+    await expect(member.locator('#nodeVeilDialog')).toBeVisible()
+    await member.locator('#nodeVeilRoster').fill(roster)
+    await member.locator('#nodeVeilKey').setInputFiles(keyFile(otherKey))
+    await member.locator('#nodeVeilCheck').click()
+    await expect(member.locator('#nodeVeilStatus')).toContainText('could not prove membership')
+    expect(log.some(entry => entry.startsWith('guest POST /node/v1/veil/admit'))).toBe(false)
+    await expect(keeper.locator('.approvalCard.knock')).toHaveCount(0)
+    await member.locator('#nodeVeilKey').setInputFiles(keyFile(memberKey))
+    await member.locator('#nodeVeilCheck').click()
+    await expect(member.locator('#nodeWaiting')).toBeVisible()
+    expect(log.some(entry => entry.startsWith('guest POST /node/v1/veil/admit 2'))).toBe(true)
+    await keeper.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(member.locator('#chatInput')).toBeVisible()
+    await member.locator('#chatInput').fill('Ready for the shift')
+    await member.locator('#chatInput').press('Enter')
+    await expect(keeper.locator('#chatLog')).toContainText('Ready for the shift')
+  } finally {
+    for (const key of [organiserKey, memberKey, botKey, otherKey]) key.fill(0)
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
 
 test('a People invitation leads to a two-way chat on the private node relay', async ({ browser, baseURL }, info) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')

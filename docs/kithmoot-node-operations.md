@@ -133,16 +133,37 @@ audience is `wok-room:<room id>` and the period ends at the signed room end.
 Each room device, including the keeper's, uses its own room-scoped signer
 with `requestNodeVeilChallenge()`. Its enrolment client builds the Veil
 request for that device and sends it with `submitNodeVeilAdmission()`. The
-device can then continue through the keeper's existing grant exchange. A
-new challenge and proof from the same enrolment slot and device can recover
-a lost response while the period is open. The keeper grant uses the same
-device key and expires by the room end.
+device can then continue through the keeper's existing grant exchange.
+`resumeNodeVeilAdmission()` returns the committed admission for that device
+or a fresh challenge. This lets it recover a lost response while the period
+is open. The keeper grant uses the same device key and expires by the room end.
 
 The Node ledger stores the approved roster, short-lived challenge records,
 and one scoped key image per admitted device. A signed keeper revocation
 also withdraws that device's Veil admission. Room erasure removes the Veil
 records. Enrolling a Veil room upgrades the ledger so older Node binaries
 refuse to open it.
+
+The browser app manages room groups under **Settings → Calls → Your KithMoot
+node**. Each member can create an enrolment key there, save the private key
+file and give the public key to the organiser. A group can include public
+keys and other groups. KithMoot shows the distinct keys and the groups that
+include them. The group names and hierarchy are saved in that organiser's
+browser for the paired account and node.
+
+When hosting a new room on the node, choose a group under **Veil membership**
+and set a room lifetime. KithMoot sends the enrolled keys with the signed
+owner request. The keeper uses their private enrolment key file to prove
+membership before the node can grant the room device access. From Room info,
+the keeper can open **Show private Veil roster** and share that configuration
+privately alongside the room link. A browser guest pastes the roster and
+chooses their enrolment key file before asking the keeper to join. The key
+file is read in the browser. The node receives the resulting proof and the
+room device's signature.
+
+The roster is fixed when the room is made. Editing a group changes the keys
+used for future rooms. Operators can observe device keys, connection IPs and
+timing. Use dedicated enrolment keys and share each roster deliberately.
 
 ## What the node writes to its log
 
