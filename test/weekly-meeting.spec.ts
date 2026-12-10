@@ -1,6 +1,8 @@
 import { test, expect, type Browser, type BrowserContextOptions } from '@playwright/test'
 import { testRelaysFor } from './relays.js'
 import { readFile } from 'node:fs/promises'
+import { createRoomInvitation, encodeRoomLink } from '@forgesworn/fold-kit'
+import { weeklyLink } from '../app/src/weekly-meeting.js'
 import { createRoom, join, openInvite, openRoomInfoPage } from './browser.js'
 
 // Real, separate browser profiles. Opening a schedule needs no media grants.
@@ -59,6 +61,34 @@ test('the host shares a weekly return link and a visitor can save the series bef
     await visitor.close()
     await host.close()
   }
+})
+
+test('the browser calendar link keeps the private weekly URL opt-in', async ({ page, baseURL }) => {
+  const host = createRoomInvitation(true)
+  const room = new URL(encodeRoomLink(new URL('/j/', baseURL!).href, {
+    invitation: host.invitation, relays: [], iceUrls: [],
+  }))
+  const weekly = weeklyLink(room, {
+    title: 'Thursday show', first: '2027-03-18T20:00', zone: 'Europe/London', minutes: 60,
+  }, host.inviterSk)
+  const calendarOnly = new URL(weekly)
+  calendarOnly.pathname = '/n/weekly-calendar.html'
+
+  await page.goto(calendarOnly.href)
+  await expect(page.getByRole('heading', { name: 'Thursday show' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open room' })).toHaveAttribute('href', room.href)
+  const invitationChoice = page.getByRole('checkbox', { name: 'Include the private room invitation in my calendar' })
+  await expect(invitationChoice).not.toBeChecked()
+  const button = page.getByRole('button', { name: 'Download weekly calendar event' })
+  const download = page.waitForEvent('download')
+  await button.click()
+  expect(await readFile((await (await download).path())!, 'utf8')).not.toContain('URL:')
+
+  await invitationChoice.check()
+  const privateDownload = page.waitForEvent('download')
+  await button.click()
+  const contents = (await readFile((await (await privateDownload).path())!, 'utf8')).replaceAll('\r\n ', '')
+  expect(contents).toContain('URL:' + weekly.href)
 })
 
 test('replacing the room invitation retires admission through an old weekly link', async ({ browser, baseURL }) => {

@@ -5,7 +5,13 @@ import { build as esbuild } from 'esbuild'
 
 const entries = { 'open.js': 'src/short-link-open.ts', 'weekly.js': 'src/weekly-meeting-page.ts' } as const
 type Script = keyof typeof entries
-const staticFiles = ['index.html', 'weekly.html', 'weekly.css']
+// The calendar address stays with the browser on Android, where weekly.html opens the app.
+const staticFiles = new Map([
+  ['index.html', 'index.html'],
+  ['weekly.html', 'weekly.html'],
+  ['weekly-calendar.html', 'weekly.html'],
+  ['weekly.css', 'weekly.css'],
+])
 const root = resolve(import.meta.dirname, 'short-link')
 /** Built beside the page rather than in app/dist, which is served at /j/:
  * this page lives at /n/. deploy/deploy.sh copies it into the release. */
@@ -32,10 +38,11 @@ function serve(script: (file: Script) => Promise<string>, directory: string): Co
     if (path === '/n') { res.statusCode = 301; res.setHeader('location', '/n/' + (req.url?.slice(2) ?? '')); res.end(); return }
     if (!path?.startsWith('/n/')) return next()
     const file = path.slice(3) || 'index.html'
-    if (staticFiles.includes(file)) {
+    const source = staticFiles.get(file)
+    if (source) {
       res.setHeader('content-type', file.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8')
       res.setHeader('cache-control', 'no-cache')
-      res.end(readFileSync(resolve(directory, file)))
+      res.end(readFileSync(resolve(directory, source)))
       return
     }
     if (file === 'open.js' || file === 'weekly.js') {
@@ -69,7 +76,7 @@ export function shortLinkPage(desktop: boolean): Plugin {
     async closeBundle() {
       if (!building || desktop) return
       mkdirSync(shortLinkOut, { recursive: true })
-      for (const file of staticFiles) writeFileSync(resolve(shortLinkOut, file), readFileSync(resolve(root, file)))
+      for (const [file, source] of staticFiles) writeFileSync(resolve(shortLinkOut, file), readFileSync(resolve(root, source)))
       for (const file of Object.keys(entries) as Script[]) writeFileSync(resolve(shortLinkOut, file), await bundle(file))
     },
   }
