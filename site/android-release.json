@@ -7,7 +7,7 @@
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 85578525,
-  "apkSha256": "5762b565d6c285380de4fe5177fe20ce510700c75f7c6880e99e7e260d0735f9",
+  "apkSha256": "f59d8b4d96351cda08cdef9818e5cddaf5a523390a8ec84b59d4eec910d130f4",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
