@@ -112,7 +112,8 @@ import { CALL_STANCE_LABELS, CALL_STANCE_TITLES, PaneSettler, callPane, callStan
 import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNotificationLevel, roomMute, muteRoom, unmuteRoom, pruneMutes, nextMuteEnd, MUTE_FOR, type NotificationScope, type NotificationMode } from './notification-scopes.js'
 import { preferredReaction } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS } from '../../src/public-relays.js'
-import { nostrInboxRelayDraft } from './nostr-inbox-settings.js'
+import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
+import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileServer, resolveFileDestination, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
@@ -9340,13 +9341,8 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
   } else {
     const owner = mediaSession()
     if (!owner || owner.closed || meetingRefuses()) return
-    // Absent on iOS Safari and unreliable on Android Chrome - which is
-    // exactly why the mobile app is native rather than a browser tab.
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error(
-        'This browser cannot share a screen. iOS has no way to do it from any browser - ' +
-          'use a desktop browser, or the Android app.',
-      )
+      throw new Error('Screen sharing is unavailable in this browser. Try a desktop browser or the KithMoot Android app.')
     }
     // Processing left off: shared sound is usually a video or music playing
     // in a tab, not somebody's voice, and echo cancellation tuned for speech
@@ -23691,6 +23687,7 @@ $('appProfileSettings').addEventListener('click', () => closeAppSettingsFor(() =
 $('dmRelaySettingsOpen').addEventListener('click', () => closeAppSettingsFor(() => void openDmRelaySettings()))
 $('dmRelaySettingsClose').addEventListener('click', () => ($('dmRelaySettings') as HTMLDialogElement).close())
 $('dmRelaySave').addEventListener('click', () => void saveDmRelaySettings())
+$('dmRelayRetry').addEventListener('click', () => void loadDmRelaySettings())
 
 /** Where this account's DM relay list is read from and written to: the
  *  relays everybody looks in, and the ones it names. */
@@ -23698,28 +23695,45 @@ function dmRelayListHome(listed: string[] = []): string[] {
   return distinctRelays([...RELAYS, ...PROFILE_RELAYS, ...listed])
 }
 
-async function openDmRelaySettings(): Promise<void> {
-  if (!requireNostrFeature()) return
-  const dialog = $('dmRelaySettings') as HTMLDialogElement
+const dmRelayEditor = new DmRelayEditorGate<NonNullable<typeof nostrSession>>()
+
+/** This account's own DM relay list, read from the relays everybody looks in,
+ *  each asked alone, and told apart by what each one said. Only the settings
+ *  page asks this: it waits longer than `lookUpDmRelayLists`, which other
+ *  callers rely on to be quick. Asks no relay beyond `dmRelayListHome`. */
+async function checkOwnDmRelayList(author: string): Promise<DmRelayListLookup> {
+  accountNetwork.requireNostr()
+  const networkCurrent = accountNetwork.current()
+  const urls = dmRelayListHome()
+  const pool = relayConnections.pool('profiles', urls)
+  try {
+    const held = new Set(pool.describe().filter(relay => relay.read).map(relay => relay.url))
+    const result = await lookUpOwnDmRelayList(pool, author, urls.filter(url => held.has(url)), DM_RELAY_SETTINGS_LOOKUP_MS)
+    if (!networkCurrent()) throw new Error(NOSTR_MODE_REQUIRED)
+    return result
+  } finally {
+    setTimeout(() => pool.close(), DM_RELAY_POOL_LINGER_MS)
+  }
+}
+
+async function loadDmRelaySettings(): Promise<void> {
   const field = $('dmRelayList') as HTMLTextAreaElement
-  const status = $('dmRelayStatus')
+  const save = $('dmRelaySave') as HTMLButtonElement
   const account = nostrSession
   if (!account) return
-  field.value = ''
-  field.disabled = true
-  ;($('dmRelaySave') as HTMLButtonElement).disabled = true
-  status.textContent = 'Looking up your list…'
-  dialog.showModal()
-  try {
-    const current = latestDmRelayList(await lookUpDmRelayLists([account.pubkey], dmRelayListHome()), account.pubkey)
-    if (nostrSession !== account) return
-    field.value = nostrInboxRelayDraft(current)
-    status.textContent = current.length ? '' : 'Public defaults are ready. Save them to receive Nostr messages and invitations, or edit the list.'
-    field.disabled = false
-    ;($('dmRelaySave') as HTMLButtonElement).disabled = false
-  } catch {
-    status.textContent = 'Your inbox relay list could not be checked. Close and reopen this page to retry before replacing it.'
-  }
+  await dmRelayEditor.load(account, () => nostrSession, {
+    setField: (value, editable) => { field.value = value; field.disabled = !editable },
+    setSaveEnabled: enabled => { save.disabled = !enabled },
+    setRetryVisible: visible => { ($('dmRelayRetry') as HTMLButtonElement).hidden = !visible },
+    setStatus: text => { $('dmRelayStatus').textContent = text },
+  }, () => checkOwnDmRelayList(account.pubkey))
+}
+
+async function openDmRelaySettings(): Promise<void> {
+  if (!requireNostrFeature()) return
+  if (!nostrSession) return
+  ;($('dmRelaySettings') as HTMLDialogElement).showModal()
+  await loadDmRelaySettings()
 }
 
 async function saveDmRelaySettings(): Promise<void> {
@@ -23727,7 +23741,7 @@ async function saveDmRelaySettings(): Promise<void> {
   const field = $('dmRelayList') as HTMLTextAreaElement
   const status = $('dmRelayStatus')
   const account = nostrSession
-  if (!account) return
+  if (!account || !dmRelayEditor.allows(account)) return
   const urls = field.value.split(/[\s,]+/).map(url => url.trim()).filter(Boolean)
   let template: ReturnType<typeof dmRelayListTemplate>
   try {

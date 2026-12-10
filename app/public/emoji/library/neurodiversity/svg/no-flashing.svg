@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="No flashing, please">
+  <title>No flashing, please</title>
+  <desc>Please keep flashing or flickering visuals off.</desc>
+  <defs><linearGradient id="km-neurodiversity-no-flashing-spark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2a1"/><stop offset="1" stop-color="#e68f2d"/></linearGradient><linearGradient id="km-neurodiversity-no-flashing-stop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9f9b"/><stop offset="1" stop-color="#e55366"/></linearGradient></defs>
+  <path d="M32 7L38 23L55 19L45 32L54 46L38 41L32 57L26 41L10 46L19 32L9 20L26 23Z" fill="url(#km-neurodiversity-no-flashing-spark)" stroke="#834424" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 16L34 24M18 23L23 26" fill="none" stroke="#fff7cb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 9L54 55" fill="none" stroke="#652740" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 9L54 55" fill="none" stroke="#fff1e9" stroke-width="6.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 9L54 55" fill="none" stroke="url(#km-neurodiversity-no-flashing-stop)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

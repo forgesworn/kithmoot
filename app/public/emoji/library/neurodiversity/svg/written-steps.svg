@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Write the steps, please">
+  <title>Write the steps, please</title>
+  <desc>Written steps would help me follow the instructions in order.</desc>
+  <defs><linearGradient id="km-neurodiversity-written-steps-board" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a7d9ff"/><stop offset="1" stop-color="#6398ce"/></linearGradient><linearGradient id="km-neurodiversity-written-steps-clip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe6a6"/><stop offset="1" stop-color="#efb068"/></linearGradient></defs>
+  <rect x="9" y="10" width="46" height="49" fill="url(#km-neurodiversity-written-steps-board)" rx="6" stroke="#344d76" stroke-width="2.5"/><rect x="14" y="15" width="36" height="39" fill="#fcf5df" rx="3"/><path d="M22 11H26Q26 5 32 5Q38 5 38 11H42V19H22Z" fill="url(#km-neurodiversity-written-steps-clip)" stroke="#7a5053" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="10" r="1.5" fill="#955c4d"/><path d="M19 28H21M19 36H21M19 44H21" fill="none" stroke="#5574b2" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 28H44M27 36H40M27 44H42" fill="none" stroke="#564f73" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
