@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.249",
+  "currentRelease": "0.1.250",
   "releases": [
     {
-      "version": "0.1.249",
+      "version": "0.1.250",
       "updateTo": {
-        "version": "0.1.249",
-        "name": "0.1.249",
-        "pub_date": "2026-12-10T21:47:35Z",
-        "notes": "The Neurodiversity collection now has 51 emoji. Desktop can also stay available for calls while its window is hidden.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.249/KithMoot-0.1.249-mac-arm64.zip",
-        "sha256": "7fe7e081a47b8cab6340665126731c5064badd118425e3e55a4a68e5e60ef50e",
-        "size": 211216294
+        "version": "0.1.250",
+        "name": "0.1.250",
+        "pub_date": "2026-12-10T22:46:32Z",
+        "notes": "Fixes a Linux crash when opening or quitting from the tray. Choose File → Keep listening for calls to keep receiving calls from saved rooms while the window is hidden.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.250/KithMoot-0.1.250-mac-arm64.zip",
+        "sha256": "e69ec04492d62c1702a63b94b5104250273f04c9b68a168342ce9c37d58b80a7",
+        "size": 212592394
       }
     }
   ]
