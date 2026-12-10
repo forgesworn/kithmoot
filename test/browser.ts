@@ -596,16 +596,18 @@ export async function newDeviceContext(browser: Browser, baseURL: string, option
   // A call somebody else started rings as a banner pinned over the top of the
   // window (calm shell, stage 5). The specs that use these devices join calls
   // by the header's button, which the banner would cover, so these devices
-  // decline it the moment it shows. Declining only stops the ringing; the ring
-  // banner's own specs (calm-shell.spec.ts) use plain contexts and answer it.
+  // dismiss it with Escape the moment it shows. Escape only stops the ringing
+  // here; Decline would tell the caller, who would then see "<name> declined
+  // the call." above the call. The ring banner's own specs (calm-shell.spec.ts,
+  // call-devices.spec.ts) use plain contexts and answer or decline it.
   await context.addInitScript(() => {
-    const decline = (): void => {
+    const dismiss = (): void => {
       const banner = document.getElementById('ringBanner')
-      if (banner?.matches(':popover-open')) document.getElementById('ringDecline')?.click()
+      if (banner?.matches(':popover-open')) banner.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     }
     document.addEventListener('DOMContentLoaded', () => {
-      new MutationObserver(decline).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'class', 'style'] })
-      setInterval(decline, 250)
+      new MutationObserver(dismiss).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open', 'class', 'style'] })
+      setInterval(dismiss, 250)
     })
   })
   return context

@@ -122,7 +122,8 @@ test('a voice call leaves messages and the composer in the window', async ({ bro
     await expect(page.locator('#speakingNow')).toContainText('Bob')
     await other.locator('#toggleMic').click()
     await page.locator('#toggleMic').click()
-    await expect(page.locator('#callAudioActivity [data-audio-signal="mic"] .audioSignalState')).toHaveText('Speaking')
+    // In the strip, or on desktop inside this device's own picture now its camera is on.
+    await expect(page.locator(':is(#room, #callAudioActivity) [data-audio-signal="mic"] .audioSignalState')).toHaveText('Speaking')
     await expect(page.locator('#speakingNow')).toHaveText('No other speakers detected', { timeout: 15_000 })
     await page.locator('#toggleCamera').click()
     await expect(page.locator('html')).toHaveAttribute('data-call-pane', 'controls')
@@ -188,8 +189,11 @@ async function expectCallFirst(page: Page, label: string): Promise<void> {
   const bar = (await page.locator('#roomArea > .roomBar').boundingBox())!
   const origin = (await page.locator('#callSurfaceHeader').boundingBox())!
   const activity = page.locator('#callAudioActivity')
-  await expect(activity).toBeInViewport({ ratio: 1 })
-  const activityBox = (await activity.boundingBox())!
+  // The desktop app draws a camera caller's trace inside their picture, so
+  // its strip holds only the callers it cannot place there, often nobody.
+  const strip = test.info().project.name !== 'chromium-desktop' || await activity.locator('.audioSignal').count() > 0
+  if (strip) await expect(activity).toBeInViewport({ ratio: 1 })
+  const activityBox = strip ? (await activity.boundingBox())! : { height: 0 }
   expect(activityBox.height, `${label}: audio activity stays compact`).toBeLessThanOrEqual(64)
   expect(origin.height, `${label}: the origin header stays compact`).toBeLessThanOrEqual(52)
   expect(stage.y, `${label}: the stage starts below more than its headers and audio activity`).toBeLessThanOrEqual(bar.y + bar.height + origin.height + activityBox.height + 24)

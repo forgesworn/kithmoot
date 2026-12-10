@@ -205,7 +205,7 @@ test('People puts unread messages above frequent conversations and keeps contact
     await showPeople()
     // Messages come first, unread above read, in the inbox's own order (C9).
     await expect.poll(order).toEqual([incoming, top, latest])
-    await expect(rows.first().getByRole('button')).toHaveAccessibleName(/message request/)
+    await expect(rows.first().getByRole('button')).toHaveAccessibleName(/Message request/)
     await expect(avatar).toBeAttached()
     await expect.poll(pictureIsLoaded).toBe(true)
     await rows.first().getByRole('button').first().click()

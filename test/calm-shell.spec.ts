@@ -703,7 +703,8 @@ for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }
       const screenCapture = await page.evaluate(() => typeof navigator.mediaDevices?.getDisplayMedia === 'function')
       const header = [
         ...(size.width < 900 ? ['backToRooms'] : []),
-        'roomIdentity', 'callToggle',
+        // Mic setup sits beside the call control until this device is on the call.
+        'roomIdentity', 'roomMicSetup', 'callToggle',
         ...(screenCapture ? ['shareScreenFromChat'] : []),
         'roomBoardButton',
         ...(size.width >= 600 ? ['chatSearch'] : []),
