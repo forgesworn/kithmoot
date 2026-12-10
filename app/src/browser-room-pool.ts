@@ -165,7 +165,7 @@ export class BrowserRoomPool implements ManagedRelayPool {
   setAuthentication(entries: Parameters<NostrRelayPool['setAuthentication']>[0]): void { this.#public?.setAuthentication(entries) }
   reconnect(): void { if (this.#public) this.#public.reconnect(); else void this.#refresh() }
   async probe(timeoutMs?: number): Promise<void> { await this.#public?.probe(timeoutMs) }
-  async query(url: string, filters: Filter[], timeoutMs = 8_000, maxEvents?: number): Promise<{ events: Event[]; complete: boolean }> {
+  async query(url: string, filters: Filter[], timeoutMs = 8_000, maxEvents?: number): Promise<{ events: Event[]; complete: boolean; closed?: true }> {
     if (maxEvents !== undefined && (!Number.isSafeInteger(maxEvents) || maxEvents < 1)) throw new Error('invalid query event limit')
     await this.#open()
     if (this.#public) return this.#public.query(url, filters, timeoutMs, maxEvents)
