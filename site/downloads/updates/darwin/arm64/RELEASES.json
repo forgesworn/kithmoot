@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.242",
+  "currentRelease": "0.1.243",
   "releases": [
     {
-      "version": "0.1.242",
+      "version": "0.1.243",
       "updateTo": {
-        "version": "0.1.242",
-        "name": "0.1.242",
-        "pub_date": "2026-12-10T05:56:36Z",
-        "notes": "Get a larger self-view in two-person calls and better framing for portrait cameras. Larger galleries use pages and give sustained speakers priority. Keep the last camera or presentation picture visible while its replacement loads, and take a stopped share off the stage. Open Mic setup beside the call controls. Stay quiet for automatic calibration, set the threshold yourself, or reset it. Choose Moderated call when making a room so guests join as listeners and can ask to speak.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.242/KithMoot-0.1.242-mac-arm64.zip",
-        "sha256": "4a46a0211a663ff12919da18347a200c3b702fab70f3f47d4c03dd1b225dfd12",
-        "size": 212348003
+        "version": "0.1.243",
+        "name": "0.1.243",
+        "pub_date": "2026-12-10T06:20:05Z",
+        "notes": "Calls accept the ports advertised by your paired Spry node, including TLS on port 443.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.243/KithMoot-0.1.243-mac-arm64.zip",
+        "sha256": "a008ffaeb48105b2d8bbb4613471edda352dced140a8715601d0f528bc14c497",
+        "size": 212347401
       }
     }
   ]
