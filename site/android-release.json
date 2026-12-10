@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.233",
-  "versionCode": 256,
+  "versionName": "0.6.234",
+  "versionCode": 257,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85278319,
-  "apkSha256": "792b7ad2ea17e089456bdd0ae78c3570e8c340eafcf5936163f2d38a7c223ebd",
+  "apkBytes": 85401199,
+  "apkSha256": "fbe1f1e9830eb0fe06f3c54f541145ad00e3e516eccf1676e4acb1f93a470da6",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.233-production.apk",
+  "downloadFilename": "kithmoot-0.6.234-production.apk",
   "releaseNotes": [
-    "End an ordinary room for everyone from its settings when you are the native room owner.",
-    "Keep chat attachments and long text documents away from the general file server in rooms connected to Bothy."
+    "Share and open encrypted chat and board files through a paired Bothy connection.",
+    "Allow Bothy files per room and review or remove private uploads in room settings."
   ]
 }
