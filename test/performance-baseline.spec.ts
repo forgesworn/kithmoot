@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { RoomAgent } from '../src/agent.js'
+import { KINDS } from '../src/kinds.js'
 
 const workloads = (process.env.PERF_WORKLOADS ?? process.env.PERF_WORKLOAD ?? 'video').split(',').map(value => value.trim())
 if (new Set(workloads).size !== workloads.length || workloads.some(value => !['idle', 'chat', 'audio', 'video', 'share'].includes(value))) {
@@ -18,6 +19,7 @@ const lateJoin = process.env.PERF_LATE_JOIN === '1'
 const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
+const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
@@ -51,6 +53,60 @@ async function selectPresentationCodec(page: Page, codec: string): Promise<numbe
     }))
     return senders.length
   }, `video/${codec}`)
+}
+
+type InvitationRead = {
+  envelopes: number
+  retirements: number
+  firstEnvelopeMs: number | null
+  eoseMs: number | null
+  closeMs: number | null
+}
+
+/** Correlate an invitation request with its wire response. Subscription IDs
+ * are used only as map keys and the receipt holds counters and durations. */
+function invitationReadMonitor() {
+  const reads: InvitationRead[] = []
+  const pending = new Map<string, { sentAt: number; read: InvitationRead }>()
+  function decode(payload: string): unknown[] {
+    try { return JSON.parse(payload) as unknown[] }
+    catch { return [] }
+  }
+  function frame(socket: string, timestamp: number, payload: string, outgoing: boolean): void {
+    // Skip bulk event traffic unless a lookup is outstanding on this target.
+    if (outgoing ? !/^\["(?:REQ|CLOSE)"/.test(payload) : pending.size === 0) return
+    const match = /^\["(REQ|CLOSE|EVENT|EOSE|CLOSED)","([a-z0-9]{1,64})"/.exec(payload)
+    if (!match) return
+    const [, type, subscription] = match
+    const key = `${socket}:${subscription}`
+    if (outgoing && type === 'REQ') {
+      if (reads.length >= 32) return
+      const filters = decode(payload).slice(2) as Array<{ kinds?: number[] } | null>
+      if (!filters.some(filter => Array.isArray(filter?.kinds) &&
+        filter.kinds.includes(KINDS.GROUP_INVITATION) && filter.kinds.includes(KINDS.INVITATION_RETIREMENT))) return
+      const read = { envelopes: 0, retirements: 0, firstEnvelopeMs: null, eoseMs: null, closeMs: null }
+      reads.push(read)
+      pending.set(key, { sentAt: timestamp, read })
+      return
+    }
+    const lookup = pending.get(key)
+    if (!lookup) return
+    const elapsed = Math.round((timestamp - lookup.sentAt) * 1000)
+    if (!outgoing && type === 'EVENT') {
+      const event = decode(payload)[2] as { kind?: number } | null | undefined
+      if (event?.kind === KINDS.GROUP_INVITATION) {
+        lookup.read.envelopes++
+        lookup.read.firstEnvelopeMs ??= elapsed
+      }
+      if (event?.kind === KINDS.INVITATION_RETIREMENT) lookup.read.retirements++
+    } else if (!outgoing && type === 'EOSE') {
+      lookup.read.eoseMs ??= elapsed
+    } else if ((outgoing && type === 'CLOSE') || (!outgoing && type === 'CLOSED')) {
+      lookup.read.closeMs = elapsed
+      pending.delete(key)
+    }
+  }
+  return { frame, reads }
 }
 
 /** Count transport work without retaining request URLs, frame bodies or identities. */
@@ -92,11 +148,18 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   session.on('Network.webSocketClosed', () => { network.socketsClosed++ })
   const frameBytes = (frame: { opcode: number; payloadData: string }) => frame.opcode === 2
     ? Buffer.byteLength(frame.payloadData, 'base64') : Buffer.byteLength(frame.payloadData, 'utf8')
-  session.on('Network.webSocketFrameSent', event => { network.framesSent++; network.frameBytesSent += frameBytes(event.response) })
-  session.on('Network.webSocketFrameReceived', event => { network.framesReceived++; network.frameBytesReceived += frameBytes(event.response) })
+  const invitationReads = traceInvitations ? invitationReadMonitor() : undefined
+  session.on('Network.webSocketFrameSent', event => {
+    network.framesSent++; network.frameBytesSent += frameBytes(event.response)
+    if (event.response.opcode === 1) invitationReads?.frame(event.requestId, event.timestamp, event.response.payloadData, true)
+  })
+  session.on('Network.webSocketFrameReceived', event => {
+    network.framesReceived++; network.frameBytesReceived += frameBytes(event.response)
+    if (event.response.opcode === 1) invitationReads?.frame(event.requestId, event.timestamp, event.response.payloadData, false)
+  })
   await session.send('Network.enable')
   await session.send('Performance.enable')
-  return { session, network }
+  return { session, network, invitationReads: invitationReads?.reads }
 }
 
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
@@ -142,6 +205,7 @@ for (const workload of workloads) {
     const contexts: BrowserContext[] = []
     const pages: Page[] = []
     const browsers: Browser[] = [browser]
+    const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
@@ -198,7 +262,6 @@ for (const workload of workloads) {
         browsers.push(local)
         result.browserProcessVersions.push(local.version())
       }
-      const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
       for (let device = 0; device < devices; device++) {
         const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
         const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
@@ -448,7 +511,9 @@ for (const workload of workloads) {
         const directory = info.outputPath('performance')
         await mkdir(directory, { recursive: true, mode: 0o700 })
         const file = path.join(directory, 'baseline.json')
-        await writeFile(file, JSON.stringify({ ...result, endedAt: new Date().toISOString(),
+        const invitationReads = traceInvitations ? targets.filter(target => target.presentation === 'primary')
+          .map(({ device, monitor }) => ({ device: device + 1, reads: monitor.invitationReads })) : undefined
+        await writeFile(file, JSON.stringify({ ...result, invitationReads, endedAt: new Date().toISOString(),
           measurementElapsedMs: measurementStarted === undefined ? null : Date.now() - measurementStarted,
           loadAverageAtEnd: os.loadavg(),
         }, null, 2) + '\n', { mode: 0o600 })
