@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.231",
-  "versionCode": 254,
+  "versionName": "0.6.232",
+  "versionCode": 255,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85266031,
-  "apkSha256": "42e1ebea3e4ffd9c1fc5c4c355aa6a0a668ceb394dbbd622db5e6221ec5f7b68",
+  "apkBytes": 85274223,
+  "apkSha256": "c589fba0bdeab765a8ad56bcb4a7f81a7e101b06fbfde633cdbd0afd19ab0952",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.231-production.apk",
+  "downloadFilename": "kithmoot-0.6.232-production.apk",
   "releaseNotes": [
     "Save and reuse Veil groups to start private Node meetings and run polls.",
-    "Create signed room introductions or bot sponsorships, and review them as a keeper.",
-    "Attach files to room boards and download weekly meeting calendar files through your browser."
+    "Create signed room introductions or bot sponsorships and invite agents offered in ordinary rooms.",
+    "Attach board files on supported room storage and download weekly calendar files through your browser."
   ]
 }
