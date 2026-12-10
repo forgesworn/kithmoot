@@ -185,12 +185,12 @@ timing. Use dedicated enrolment keys and share each roster deliberately.
 
 ### Private room introductions
 
-In a hosted room, open **Room details → Room introductions**. The keeper
-chooses sponsor account keys on their device. A sponsor can create a signed
-introduction for the guest’s account key and send the sealed text privately
-to the keeper. The keeper uses **Check and save introduction** in the same
-room. When the guest asks to join with that account, only the keeper’s
-approval card shows the introduction. The keeper still decides whether to
+In a hosted room, open **Room details → Manage sponsors** to choose who can vouch
+for guests on this keeper device. A sponsor can open **Room introductions** to
+sign an introduction for the guest’s account key and send it privately to the
+keeper. In that room, the keeper opens **Review introductions** and chooses
+**Check and save introduction**. When the guest asks to join with that account,
+the keeper’s approval card shows the introduction. The keeper still decides whether to
 let the guest in. Existing membership checks, including any Veil gate,
 apply before the keeper sees the request.
 
@@ -206,18 +206,19 @@ keys, so a Veil enrolment group cannot grant sponsorship by itself.
 
 ### Sponsor groups and message introductions
 
-In **Room details → Room introductions**, keep individual sponsors or choose
-a group from **Manage sponsor groups on this device**. Groups may include
-other sponsor groups. **Save sponsors** grants the reviewed account keys
+In **Room details → Manage sponsors**, choose individuals from saved contacts,
+paste public keys, or choose a group. Use **Edit sponsor groups** to create or
+update a group. Groups may include other sponsor groups. **Save sponsors**
+grants the reviewed account keys
 sponsorship in this room. An account removed from the group loses that route
 to sponsorship. Newly added accounts require a fresh review. Individual
 sponsorship and group sponsorship can overlap. This list lives on the keeper
 device and uses KithMoot account keys. The Veil enrolment roster is separate.
 
 In **People → Add a contact → Private message introductions**, a sponsor can
-sign a referral for a sender and seal it to a single recipient. Share the
-sealed text privately. The recipient must already hold the sponsor’s contact
-card or a Signet contact grant. An accepted introduction adds the sponsor’s
+choose **Introduce someone**, sign a referral and seal it to a single recipient.
+Share the sealed text privately. The recipient chooses **Use an introduction**
+and must already hold the sponsor’s contact card or a Signet contact grant. An accepted introduction adds the sponsor’s
 name to a matching message request for this browser session, for up to one
 day. Replying, clearing introductions, switching accounts, or blocking the
 sponsor removes the label. The signed referral stays off relays. Signers can
@@ -225,9 +226,8 @@ read the introduction they sign or decrypt.
 
 ### Sponsored bots
 
-For a hosted meeting that ends within 24 hours, a sponsor can choose
-**Sponsor this account as a bot until the meeting ends** when creating an
-introduction. The sponsor supplies the bot’s KithMoot account key. The
+For a hosted meeting that ends within 24 hours, open **Room details → Sponsor a bot**
+to create an introduction for a bot. The sponsor supplies the bot’s KithMoot account key. The
 keeper’s pending join request shows the sponsor and end time. A keeper
 still lets the bot in explicitly on its first join. The node grant is bound
 to the bot’s device and ends at the meeting’s signed deadline. Use the
@@ -251,16 +251,17 @@ only with intended participants.
 
 Open **Room details → Moderator endorsements** in a moderated hosted call.
 The keeper can approve two to sixteen fresh public endorsement keys. Each
-approver uses **Endorse a moderator** to download a dedicated private key
-file and sends only the displayed public key to the keeper. Saving the keys
+approver can use **Need an endorsement key?** to download a dedicated private
+key file and send only the displayed public key to the keeper. Saving the keys
 requires two distinct endorsements before this keeper device signs a new
 moderator assignment. Keepers using more than one device manage this policy
 on each device.
 
-Choose the candidate and seal a request for each approver. Approvers check
-the signed candidate against the room and return the sealed endorsement
-privately. The request binds the candidate, room, call and role revision, and
-expires within 15 minutes. A key counts once per request. When the threshold
+Choose the candidate, then use **Share requests** to prepare a private request
+for each approver. Approvers review the signed candidate against the room and
+return the sealed endorsement privately. The keeper uses **Check replies** to
+record endorsements and see how many have been counted. The request binds the
+candidate, room, call and role revision, and expires within 15 minutes. A key counts once per request. When the threshold
 is met, the keeper can assign the role. The room receives its usual signed
 role update. It receives neither the endorsement roster nor the proofs.
 

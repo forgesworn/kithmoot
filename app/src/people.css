@@ -457,6 +457,15 @@
 .peoplePane .peopleHeaderSub { margin: 0; font-size: var(--fs-1); line-height: var(--lh-1); color: var(--muted); }
 .peoplePane .peopleHeaderActions { display: flex; flex: none; align-items: center; gap: var(--s1); }
 .peoplePane .peopleHeaderSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peoplePane .peopleIntroduction {
+  margin: var(--s2) var(--s3) 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 /* On a phone the two call buttons move into More, so the name keeps its room. */
 @media (max-width: 599px) { .peoplePane .peopleCall { display: none; } }
 

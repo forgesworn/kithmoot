@@ -5434,3 +5434,30 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustDialog :is(input:not([type="checkbox"]), textarea, select) { inline-size: 100%; }
 .trustDialog { overflow-wrap: anywhere; }
 .trustKeyList { max-block-size: 12rem; overflow: auto; overflow-wrap: anywhere; }
+.trustDialog .trustHeader {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding-block: var(--s2);
+  margin-block-end: var(--s2);
+  background: var(--panel);
+  box-shadow: 0 -.75rem var(--panel);
+}
+.trustHeader h2 { margin: 0; font-size: var(--fs-4); color: var(--text); }
+.trustHeader button { flex: none; }
+.trustDialog .trustChoices { display: flex; gap: var(--s2); flex-wrap: wrap; margin-block-end: var(--s2); }
+.trustChoices button { flex: 1 1 7rem; padding-inline: var(--s2); }
+.trustChoices button[aria-pressed="true"] { background: var(--selected); color: var(--text); font-weight: 600; }
+.trustDialog label:not([hidden]) { display: block; }
+.trustDialog :is(input, textarea, select) { margin-block-end: var(--s2); }
+.trustDialog .trustStatus:empty { margin: 0; }
+.trustDialog details { margin-block: var(--s2); }
+.trustDialog summary { cursor: pointer; padding-block: var(--s2); }
+.trustDialog fieldset label:not([hidden]) { display: flex; gap: var(--s2); align-items: baseline; }
+.trustDialog .trustAccountList { list-style: none; padding: 0; margin: var(--s2) 0; }
+.trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.trustAccountList button { min-height: 36px; }

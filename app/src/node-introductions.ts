@@ -67,12 +67,16 @@ function readIntroduction(node: NodeRoomRecord, event: Event): NodeIntroduction 
   return { id: event.id, sponsor: event.pubkey, applicant, expiresAt, createdAt: event.created_at, ...(bot ? { bot: true } : {}) }
 }
 
+export function canSponsorBot(node: NodeRoomRecord, now: number): boolean {
+  return node.endsAt !== undefined && node.endsAt > now && node.endsAt <= now + TTL
+}
+
 export async function createNodeIntroduction(node: NodeRoomRecord, identity: ParticipantIdentity, guest: string, now: number, bot = false): Promise<string> {
   const applicant = introductionAccountKey(guest)
   if (applicant === identity.pubkey) throw Error('Choose another person to introduce.')
   const expiresAt = Math.min(now + TTL, node.endsAt ?? Infinity)
   if (expiresAt <= now) throw Error('This room has ended.')
-  if (bot && expiresAt !== node.endsAt) throw Error('Choose a hosted meeting ending within 24 hours to sponsor a bot.')
+  if (bot && !canSponsorBot(node, now)) throw Error('Choose a hosted meeting ending within 24 hours to sponsor a bot.')
   const content = JSON.stringify([1, node.event.id, applicant, expiresAt, ...(bot ? ['bot'] : [])])
   const event = await identity.signEvent({ kind: KIND, created_at: now, tags: [], content })
   if (event.pubkey !== identity.pubkey || event.content !== content || event.created_at !== now || !readIntroduction(node, event)) {
