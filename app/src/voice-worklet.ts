@@ -1,3 +1,4 @@
+import { InputSkips } from '../../src/input-skips.js'
 import { NoiseGate, isNoiseGateThreshold } from '../../src/noise-gate.js'
 import {
   VoiceMasker,
@@ -16,6 +17,8 @@ import {
  *
  * DSP uses preallocated buffers. A small progress message is sent twice a
  * second so a stopped processor cannot hide behind a running context clock.
+ * It also carries the skips counted in the input (`src/input-skips.ts`), for
+ * the call diagnostics.
  */
 
 // The `AudioWorkletGlobalScope` is not in lib.dom, so its three globals are
@@ -51,6 +54,8 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
   #alive = true
   #frames = 0
   #lastReport = 0
+  /** Counted on the input, before the gate and the mask, on the first channel. */
+  readonly #skips = new InputSkips(sampleRate)
 
   constructor(options?: { processorOptions?: { settings?: VoiceSettings; gate?: number | null; meter?: boolean } }) {
     super()
@@ -83,10 +88,13 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
       for (const target of output) target.fill(0)
       return this.#alive
     }
+    const first = input?.[0]
+    if (first) this.#skips.push(first)
+    else this.#skips.gap()
     this.#frames += output[0]?.length ?? 0
     if (this.#frames - this.#lastReport >= sampleRate / 2) {
       this.#lastReport = this.#frames
-      this.port.postMessage({ type: 'rendered', frames: this.#frames })
+      this.port.postMessage({ type: 'rendered', frames: this.#frames, skips: this.#skips.count, skippedMs: Math.round(this.#skips.silentMs) })
     }
     const frameCount = output[0]?.length ?? 0
     const gated = this.#gate.enabled

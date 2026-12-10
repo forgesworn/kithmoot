@@ -257,3 +257,57 @@ test('call diagnostics reports patchy incoming audio, and not a clean or muted c
     await expect(audio('Needs attention')).toHaveCount(0)
   } finally { await Promise.all([context.close(), friendContext.close()]) }
 })
+
+test('call diagnostics counts skips in this device’s outgoing microphone audio', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000)
+  const [context, friendContext] = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    for (const device of [context, friendContext]) await device.addInitScript(SYNTHETIC_MIC)
+    const page = await context.newPage()
+    const link = await createRoom(page, baseURL!)
+    await joinWithMedia(page, link, 'Ada')
+    const friend = await friendContext.newPage()
+    await joinWithMedia(friend, link, 'Friend')
+    await expect.poll(() => receivedAudioSeconds(friend), { timeout: 60_000, message: 'Friend must hear Ada for a while' }).toBeGreaterThan(12)
+
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Run diagnostics' }).click()
+    const dialog = page.locator('#diagnostics')
+    await dialog.getByRole('button', { name: 'The call won’t connect' }).click()
+    const outgoing = (outcome: string) => dialog.getByRole('button', { name: `Outgoing audio · ${outcome}` })
+    const until = async (outcome: string) => expect(async () => {
+      if (!await outgoing(outcome).isVisible()) {
+        await dialog.getByRole('button', { name: 'Check again' }).click({ timeout: 2_000 })
+        await expect(outgoing(outcome)).toBeVisible({ timeout: 3_000 })
+      }
+    }).toPass({ timeout: 45_000 })
+
+    // A continuous tone. A loaded machine can still skip once or twice on its own.
+    await until('Confirmed')
+    await outgoing('Confirmed').click()
+    await expect(dialog).toContainText(/Your microphone’s audio (has run without a skip|skipped (once|twice)) since it opened for this call\./)
+
+    // Starve the buffer behind the graph's microphone input three times: the
+    // microphone's own clock stops for about 30 ms while the graph keeps
+    // pulling, as when the device's audio arrives late.
+    await page.evaluate(async () => {
+      const { ctx } = (window as unknown as { __syntheticMic: { ctx: AudioContext } }).__syntheticMic
+      for (let i = 0; i < 3; i++) {
+        await ctx.suspend()
+        await new Promise(resolve => setTimeout(resolve, 30))
+        await ctx.resume()
+        await new Promise(resolve => setTimeout(resolve, 1_000))
+      }
+    })
+    await until('Needs attention')
+    await outgoing('Needs attention').click()
+    await expect(dialog).toContainText(/Your microphone’s audio skipped \d+ times since it opened for this call\./)
+    await expect(dialog).toContainText('leave the call and join again')
+    await dialog.getByRole('button', { name: 'Preview support summary' }).click()
+    const summary = await dialog.getByRole('textbox', { name: 'Support summary preview' }).inputValue()
+    const counted = summary.match(/Outgoing audio: Needs attention \(CALL_MIC_SKIPPING\) · since the microphone opened: (\d+) skips, \d+ ms silent/)
+    expect(counted, summary).not.toBeNull()
+    expect(Number(counted![1])).toBeGreaterThanOrEqual(3)
+    for (const hidden of ['Friend', 'Ada']) expect(summary.includes(hidden)).toBe(false)
+  } finally { await Promise.all([context.close(), friendContext.close()]) }
+})

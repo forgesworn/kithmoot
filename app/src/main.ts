@@ -141,6 +141,7 @@ import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
 import { observedCallConnection } from './call-connection.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
+import { outgoingAudioOutcome } from './outgoing-audio-health.js'
 import { CallConnectionsPanel } from './call-connections-panel.js'
 import { installAgentsHear } from './call-agents-hear.js'
 import { installPeerAssist, PEER_ASSIST_PAUSED } from './call-assist.js'
@@ -29308,11 +29309,22 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
       if (callId && live.call?.id === callId) diagnosticConfirmedCalls.set(live, callId)
     } }
   }
-  const audio = connected ? callAudioFinding(live) : []
+  const audio = connected ? [...callAudioFinding(live), ...outgoingAudioFinding()] : []
   if (connected && live.call && diagnosticConfirmedCalls.get(live) === live.call.id) {
     return [signalling, relay, finding('media', 'passed', 'CALL_MEDIA_CONFIRMED', 'You confirmed two-way audio and video.'), ...audio]
   }
   return [signalling, relay, media, ...audio]
+}
+
+/**
+ * This device's microphone on its way into the voice graph, since it opened
+ * for the call. Said only while the graph is what is being sent: a raw
+ * fallback track does not pass through it.
+ */
+function outgoingAudioFinding(): Finding[] {
+  if (!mic || !micTrack || mic.state.status !== 'ready' || mic.track !== micTrack) return []
+  const outcome = outgoingAudioOutcome(mic.inputSkips)
+  return outcome ? [{ ...finding('outgoing', outcome.outcome, outcome.code, outcome.happened, outcome.next), figures: outcome.figures }] : []
 }
 
 /**
