@@ -21,8 +21,33 @@ export function installMessageIntroductions(options: {
   const clear = element<HTMLButtonElement>('messageIntroClear')
   const makeMode = element<HTMLButtonElement>('messageIntroMakeMode')
   const checkMode = element<HTMLButtonElement>('messageIntroCheckMode')
-  const pickSender = bindTrustContactPicker(element('messageIntroSenderContact'), key => { sender.value = npubEncode(key) })
-  const pickRecipient = bindTrustContactPicker(element('messageIntroRecipientContact'), key => { recipient.value = npubEncode(key) })
+  const senderSelect = element<HTMLSelectElement>('messageIntroSenderContact')
+  function pickAccount(select: HTMLSelectElement, field: HTMLInputElement) {
+    const manual = field.parentElement!
+    function showKey(value: boolean): void {
+      field.required = value
+      manual.hidden = !value
+    }
+    const populate = bindTrustContactPicker(select, key => {
+      field.value = npubEncode(key)
+      showKey(false)
+    }, () => {
+      field.value = ''
+      showKey(true)
+      field.focus()
+    })
+    select.addEventListener('change', () => {
+      if (select.value) return
+      field.value = ''
+      showKey(false)
+    })
+    return (contacts: readonly TrustContact[]) => {
+      populate(contacts)
+      showKey(select.disabled)
+    }
+  }
+  const pickSender = pickAccount(senderSelect, sender)
+  const pickRecipient = pickAccount(element('messageIntroRecipientContact'), recipient)
   function show(mode: 'create' | 'receive'): void {
     make.hidden = mode !== 'create'
     receive.hidden = mode !== 'receive'
@@ -31,8 +56,7 @@ export function installMessageIntroductions(options: {
     status.textContent = ''
     if (dialog.open) {
       dialog.scrollTop = 0
-      const select = element<HTMLSelectElement>('messageIntroSenderContact')
-      ;(mode === 'receive' ? incoming : select.disabled ? sender : select).focus()
+      ;(mode === 'receive' ? incoming : senderSelect.disabled ? sender : senderSelect).focus()
     }
   }
   makeMode.addEventListener('click', () => show('create'))
@@ -129,7 +153,8 @@ export function installMessageIntroductions(options: {
     element('messageIntroShare').hidden = true
     status.textContent = ''
     makeMode.disabled = checkMode.disabled = false
-    pickSender([]); pickRecipient([])
+    pickSender([])
+    pickRecipient([])
     for (const button of dialog.querySelectorAll<HTMLButtonElement>('button[data-intro-task]')) button.disabled = false
     const target = opener
     opener = undefined
@@ -143,7 +168,8 @@ export function installMessageIntroductions(options: {
       clean()
       clear.hidden = saved.size === 0
       const contacts = options.contacts()
-      pickSender(contacts); pickRecipient(contacts)
+      pickSender(contacts)
+      pickRecipient(contacts)
       dialog.showModal()
       show('create')
     },

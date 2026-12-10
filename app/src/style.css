@@ -5447,9 +5447,10 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
   background: var(--panel);
   box-shadow: 0 -.75rem var(--panel);
 }
-.trustHeader h2 { margin: 0; font-size: var(--fs-5); color: var(--text); }
+.trustHeader h2 { margin: 0; font-size: var(--fs-4); color: var(--text); }
 .trustHeader button { flex: none; }
 .trustDialog .trustChoices { display: flex; gap: var(--s2); flex-wrap: wrap; margin-block-end: var(--s2); }
+.trustChoices button { flex: 1 1 7rem; padding-inline: var(--s2); }
 .trustChoices button[aria-pressed="true"] { background: var(--selected); color: var(--text); font-weight: 600; }
 .trustDialog label:not([hidden]) { display: block; }
 .trustDialog :is(input, textarea, select) { margin-block-end: var(--s2); }

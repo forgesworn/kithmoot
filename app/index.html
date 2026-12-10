@@ -1573,14 +1573,18 @@
           <label for="messageIntroSenderContact">Person you’re introducing</label>
           <select id="messageIntroSenderContact"></select>
         </div>
-        <label for="messageIntroSender">Account key of the person you’re introducing</label>
-        <input id="messageIntroSender" maxlength="64" required autocomplete="off" spellcheck="false" />
+        <div id="messageIntroSenderManual">
+          <label for="messageIntroSender">Account key of the person you’re introducing</label>
+          <input id="messageIntroSender" maxlength="64" required autocomplete="off" spellcheck="false" />
+        </div>
         <div class="trustContactPicker" hidden>
           <label for="messageIntroRecipientContact">Who should receive the introduction?</label>
           <select id="messageIntroRecipientContact"></select>
         </div>
-        <label for="messageIntroRecipient">Recipient’s account key</label>
-        <input id="messageIntroRecipient" maxlength="64" required autocomplete="off" spellcheck="false" />
+        <div id="messageIntroRecipientManual">
+          <label for="messageIntroRecipient">Recipient’s account key</label>
+          <input id="messageIntroRecipient" maxlength="64" required autocomplete="off" spellcheck="false" />
+        </div>
         <p class="note">Share the sealed introduction privately with the recipient. It expires after one day.</p>
         <button type="submit" class="primary" data-intro-task>Create introduction</button>
         <div id="messageIntroShare" hidden>
