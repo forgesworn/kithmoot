@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.235",
-  "versionCode": 258,
+  "versionName": "0.6.236",
+  "versionCode": 259,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85438063,
-  "apkSha256": "4e994fad80e88f2bbb19fa9457c6b79c197e1728852d34579578c8bf8f7ef604",
+  "apkBytes": 85578525,
+  "apkSha256": "5762b565d6c285380de4fe5177fe20ce510700c75f7c6880e99e7e260d0735f9",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.235-production.apk",
+  "downloadFilename": "kithmoot-0.6.236-production.apk",
   "releaseNotes": [
-    "Request private endorsements to appoint a call moderator in a Node room.",
-    "Review and endorse a request on Android with an approved key file."
+    "Choose from 51 emoji in Neurodiversity, including I use AAC and Quiet company.",
+    "Find names and plain-language meanings for the new sensory, communication and task support emoji."
   ]
 }
