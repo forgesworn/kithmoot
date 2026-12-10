@@ -9340,13 +9340,8 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
   } else {
     const owner = mediaSession()
     if (!owner || owner.closed || meetingRefuses()) return
-    // Absent on iOS Safari and unreliable on Android Chrome - which is
-    // exactly why the mobile app is native rather than a browser tab.
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error(
-        'This browser cannot share a screen. iOS has no way to do it from any browser - ' +
-          'use a desktop browser, or the Android app.',
-      )
+      throw new Error('Screen sharing is unavailable in this browser. Try a desktop browser or the KithMoot Android app.')
     }
     // Processing left off: shared sound is usually a video or music playing
     // in a tab, not somebody's voice, and echo cancellation tuned for speech
