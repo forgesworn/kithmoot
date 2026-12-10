@@ -44,7 +44,9 @@ function openSchedule(): void {
 
 calendar.addEventListener('click', () => {
   if (!current) return
-  const data = weeklyCalendar(current.schedule, current.uid, new Date(), include.checked ? new URL(location.href) : undefined)
+  const returnLink = new URL(location.href)
+  returnLink.pathname = '/n/weekly.html'
+  const data = weeklyCalendar(current.schedule, current.uid, new Date(), include.checked ? returnLink : undefined)
   const url = URL.createObjectURL(new Blob([data], { type: 'text/calendar;charset=utf-8' }))
   const download = document.createElement('a')
   download.href = url
