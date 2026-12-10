@@ -198,6 +198,23 @@ test('a relay-only call retries a temporary credential failure without reopening
   } finally { await context.close() }
 })
 
+test('screen sharing during a call reports unavailable browser capture', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!)
+    await openCall(page)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined })
+    })
+
+    const share = page.locator('#toggleScreen')
+    await share.click({ timeout: 10_000 })
+    await expect(page.locator('#status')).toContainText('Screen sharing is unavailable in this browser.')
+    await expect(share).toHaveAttribute('aria-label', 'Screen share')
+  } finally { await context.close() }
+})
+
 test('screen sharing from chat releases capture when the required relay is unavailable', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
   await context.addInitScript(() => localStorage.setItem('kithmoot.hide-ip.v1', '1'))
