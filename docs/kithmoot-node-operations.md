@@ -183,6 +183,27 @@ The roster is fixed when the room is made. Editing a group changes the keys
 used for future rooms. Operators can observe device keys, connection IPs and
 timing. Use dedicated enrolment keys and share each roster deliberately.
 
+### Private room introductions
+
+In a hosted room, open **Room details → Room introductions**. The keeper
+chooses sponsor account keys on their device. A sponsor can create a signed
+introduction for the guest’s account key and send the sealed text privately
+to the keeper. The keeper uses **Check and save introduction** in the same
+room. When the guest asks to join with that account, only the keeper’s
+approval card shows the introduction. The keeper still decides whether to
+let the guest in. Existing membership checks, including any Veil gate,
+apply before the keeper sees the request.
+
+The introduction is sealed to the room authority and bound to the signed
+room descriptor and guest account. It expires after 24 hours or when the
+room ends, whichever comes first. KithMoot does not publish it. The sponsor’s
+signer sees the introduction it signs, and a remote signer receives that data
+through its own connection. The sponsor list and sealed introductions stay on
+the keeper’s device. Removing a
+sponsor discards their pending introductions. Forgetting the room removes
+the local introduction settings. The sponsor list takes KithMoot account
+keys, so a Veil enrolment group cannot grant sponsorship by itself.
+
 ### Veil polls
 
 In a hosted room, the keeper can open **Veil polls** from the room menu.

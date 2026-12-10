@@ -1505,6 +1505,38 @@
         </div>
       </form>
     </dialog>
+    <dialog id="nodeIntroductions" class="profileSettings" aria-labelledby="nodeIntroductionTitle">
+      <h2 id="nodeIntroductionTitle">Room introductions</h2>
+      <form id="nodeIntroductionCreate">
+        <label for="nodeIntroductionGuest">Guest’s KithMoot account key</label>
+        <input id="nodeIntroductionGuest" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+        <p class="note">A signed introduction is sealed for the keeper. Share it with them privately. The guest still asks to join.</p>
+        <button id="nodeIntroductionMake" type="submit" class="primary">Create introduction</button>
+        <div id="nodeIntroductionOutput" hidden>
+          <label for="nodeIntroductionEnvelope">Sealed introduction</label>
+          <textarea id="nodeIntroductionEnvelope" rows="3" readonly spellcheck="false"></textarea>
+          <button id="nodeIntroductionCopy" type="button">Copy introduction</button>
+        </div>
+      </form>
+      <section id="nodeIntroductionManage" hidden>
+        <h3>Sponsors for this room</h3>
+        <form id="nodeSponsorForm">
+          <label for="nodeSponsorKeys">Sponsor account keys</label>
+          <textarea id="nodeSponsorKeys" rows="3" maxlength="4352" autocomplete="off" spellcheck="false" aria-describedby="nodeSponsorHelp"></textarea>
+          <p id="nodeSponsorHelp" class="note">Enter one account key per line. These choices are kept on this device. Removing a sponsor discards their saved introductions.</p>
+          <button type="submit">Save sponsors</button>
+        </form>
+        <form id="nodeIntroductionImport">
+          <label for="nodeIntroductionIncoming">Introduction from a sponsor</label>
+          <textarea id="nodeIntroductionIncoming" rows="3" maxlength="4096" autocomplete="off" spellcheck="false" required></textarea>
+          <button type="submit">Check and save introduction</button>
+        </form>
+        <ul id="nodeIntroductionPending"></ul>
+      </section>
+      <p id="nodeIntroductionStatus" class="note" role="status"></p>
+      <form method="dialog"><button type="submit">Done</button></form>
+    </dialog>
+
     <dialog id="nodeVeilShare" class="profileSettings" aria-labelledby="nodeVeilShareTitle">
       <form method="dialog">
         <h2 id="nodeVeilShareTitle">Private Veil roster</h2>
@@ -2017,6 +2049,7 @@
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
           </button>
           <div id="infoNodeHosted" class="infoRow" hidden><span class="infoRowText"><span class="infoRowTitle">Hosted on</span><span id="infoNodeHost" class="infoRowSub"></span></span></div>
+          <button id="openNodeIntroductions" type="button" class="infoRow" aria-haspopup="dialog" hidden>Room introductions</button>
           <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">
             <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span></span>
