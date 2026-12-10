@@ -26,8 +26,13 @@ test('a saved room rings with the window hidden and the same window can reopen',
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile } })
   let sender: Relay | undefined
   try {
-    await app.evaluate(({ ipcMain }) => {
+    await app.evaluate(({ ipcMain, Tray }) => {
       const notices: unknown[] = []
+      const originalMenu = Tray.prototype.setContextMenu
+      Tray.prototype.setContextMenu = function (menu) {
+        Object.assign(globalThis, { backgroundCallTray: menu })
+        originalMenu.call(this, menu)
+      }
       Object.assign(globalThis, { backgroundCallNotices: notices })
       ipcMain.removeAllListeners('desktop:notify')
       ipcMain.on('desktop:notify', (_event, content) => notices.push(content))
@@ -61,12 +66,15 @@ test('a saved room rings with the window hidden and the same window can reopen',
     await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { backgroundCallNotices: unknown[] }).backgroundCallNotices))
       .toContainEqual(expect.objectContaining({ roomId: saved.roomId, title: saved.name, body: 'Somebody is calling',
         tag: `kithmoot:${saved.roomId}:call:${call.id}`, silent: false }))
-    const reopened = await app.evaluate(({ app, BrowserWindow }) => {
-      app.emit('activate')
-      const window = BrowserWindow.getAllWindows()[0]!
-      return { id: window.id, visible: window.isVisible() }
+    await app.evaluate(() => {
+      const { backgroundCallTray } = globalThis as typeof globalThis & { backgroundCallTray: Electron.Menu }
+      const open = backgroundCallTray.items.find(item => item.label === 'Open KithMoot')
+      if (!open) throw new Error('The background call tray has no Open action')
+      open.click()
     })
-    expect(reopened).toEqual({ id: hidden.id, visible: true })
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
+      return BrowserWindow.getAllWindows().map(window => ({ id: window.id, visible: window.isVisible() }))
+    })).toEqual([{ id: hidden.id, visible: true }])
     await expect(page.locator('#roomTitle')).toHaveText(open.name)
   } finally {
     sender?.close()

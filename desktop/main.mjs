@@ -265,8 +265,9 @@ function keepListening() {
     backgroundTray = new Tray(icon)
     backgroundTray.setToolTip('KithMoot is listening for calls')
     backgroundTray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open KithMoot', click: revealMainWindow },
-      { label: 'Quit KithMoot', click: () => app.quit() },
+      // Showing or quitting destroys the tray. Leave the native menu callback first.
+      { label: 'Open KithMoot', click: () => setImmediate(revealMainWindow) },
+      { label: 'Quit KithMoot', click: () => setImmediate(() => app.quit()) },
     ]))
   } catch (error) {
     clearBackgroundTray()
