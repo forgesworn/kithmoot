@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-10-spry-turn-addresses",
+  "id": "2026-12-10-call-frame-continuity",
   "date": "10 December 2026",
-  "title": "Connect to more paired Spry relays",
+  "title": "Steadier video during calls",
   "changes": [
-    "Calls accept the ports advertised by your paired Spry node, including TLS on port 443."
+    "Keep the last camera or screen-share picture visible while a replacement video stream starts."
   ],
-  "desktopVersion": "0.1.243"
+  "desktopVersion": "0.1.244"
 }
