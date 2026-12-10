@@ -3779,7 +3779,7 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
 .emojiTabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0; }
 .emojiTabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .emojiGrid .familiarEmoji { width: 2rem; height: 2rem; }
-.familiarEmoji { position: relative; display: inline-block; width: 1.5em; height: 1.5em; vertical-align: middle; color: transparent; line-height: 1.5em; }
+.familiarEmoji { position: relative; display: inline-block; width: 1.5em; height: 1.5em; overflow: hidden; vertical-align: middle; color: transparent; line-height: 1.5em; }
 .familiarEmoji img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 /* Reactions sit under the bubble, a quiet pill each: 26px on a fine pointer,
    32px on touch, with the hit area carried past the pill. Nothing overlaps
@@ -5172,6 +5172,9 @@ html[data-call-docked] #callToggle { display: none !important; }
 .cultEmoji img { width: 100%; height: 100%; }
 .cultEmoji > span { position: absolute; right: -.2em; bottom: -.2em; font-size: .7em; }
 .cultSticker .cultEmoji { width: 7rem; height: 7rem; font-size: 3rem; }
+.singleEmoji.text > .familiarEmoji { display: block; width: 5rem; height: 5rem; }
+.singleEmoji.text > .unicodeEmoji { display: block; width: fit-content; font-size: 4.1rem; line-height: 1.12; }
+.singleEmojiName { display: block; padding-top: .22rem; font-size: .78rem; line-height: 1.25; opacity: .8; user-select: none; }
 .cultEmoji[class~="600_spin"] { animation: cult-spin 3s linear infinite; }
 .cultEmoji[class~="600_rainbow"] { animation: cult-rainbow 4s linear infinite; }
 @keyframes cult-spin { to { transform: rotate(360deg); } }

@@ -18,6 +18,9 @@
 .chatArtPicker .emojiGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: .25rem; margin: 0; }
 .chatArtPicker .emojiGrid button { display: flex; align-items: center; justify-content: center; height: 58px; padding: .2rem; font-size: 2rem; }
 .chatArtPicker .emojiGrid .familiarEmoji, .chatArtPicker .emojiGrid .cultEmoji { width: 44px; height: 44px; flex: none; }
+.chatArtPicker .emojiGridNamed { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.chatArtPicker .emojiGridNamed button { flex-direction: column; justify-content: start; min-height: 76px; height: auto; padding: .2rem .28rem .35rem; }
+.emojiPickerName { display: block; font-size: .65rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .chatArtPicker .mediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: .5rem; }
 .chatArtPickerMediaCard { min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
 .chatArtPicker .mediaGrid .chatArtPickerMediaCard > button:first-child { display: flex; flex-direction: column; align-items: center; width: 100%; padding: .45rem; text-align: center; }

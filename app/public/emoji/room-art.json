@@ -61,274 +61,313 @@
       "slug": "room-signals-available",
       "title": "Available",
       "keywords": "Available status Happy to talk. room signals",
-      "category": "Room Signals",
-      "sha256": "00cb18b5395fc71e3cb1e617675316ef3d688eb57d21ed2722acab09ff7d6058"
+      "category": "Availability",
+      "sha256": "00cb18b5395fc71e3cb1e617675316ef3d688eb57d21ed2722acab09ff7d6058",
+      "description": "Happy to talk."
     },
     {
       "slug": "room-signals-busy",
       "title": "Busy",
       "keywords": "Busy status Messages are welcome. Expect a slower reply. room signals",
-      "category": "Room Signals",
-      "sha256": "94a457300dc0ed5971ed90b795f7e7741ed717898e5868a01e44fcb76c06abc7"
+      "category": "Availability",
+      "sha256": "94a457300dc0ed5971ed90b795f7e7741ed717898e5868a01e44fcb76c06abc7",
+      "description": "Messages are welcome. Expect a slower reply."
     },
     {
       "slug": "room-signals-away",
       "title": "Away",
       "keywords": "Away status Stepped away from the room. room signals",
-      "category": "Room Signals",
-      "sha256": "0e968eb2acb5dc8e486b9173c5b3c7fd5efc77ea1ad140247f104d1aecdc2220"
+      "category": "Availability",
+      "sha256": "0e968eb2acb5dc8e486b9173c5b3c7fd5efc77ea1ad140247f104d1aecdc2220",
+      "description": "Stepped away from the room."
     },
     {
       "slug": "room-signals-back-soon",
       "title": "Back soon",
       "keywords": "Back soon status Taking a short break. room signals",
-      "category": "Room Signals",
-      "sha256": "bd196ff7ba605b9fe0b30c01dd5b69bb9e75e8b2f967774b141fc55502043bcb"
+      "category": "Availability",
+      "sha256": "bd196ff7ba605b9fe0b30c01dd5b69bb9e75e8b2f967774b141fc55502043bcb",
+      "description": "Taking a short break."
     },
     {
       "slug": "room-signals-do-not-disturb",
       "title": "Do not disturb",
       "keywords": "Do not disturb status Please wait to reach out. room signals",
-      "category": "Room Signals",
-      "sha256": "f7383055f7334f35b4633a086dc7a3590b9542dc9bcfff6c1457e2a31a615681"
+      "category": "Availability",
+      "sha256": "f7383055f7334f35b4633a086dc7a3590b9542dc9bcfff6c1457e2a31a615681",
+      "description": "Please wait to reach out."
     },
     {
       "slug": "room-signals-focusing",
       "title": "Focusing",
       "keywords": "Focusing status Heads down for a while. room signals",
-      "category": "Room Signals",
-      "sha256": "2a9d19b0c33d000a4d44de2c277bbde8359bdf9304e8118329d290057d10ff61"
+      "category": "Availability",
+      "sha256": "2a9d19b0c33d000a4d44de2c277bbde8359bdf9304e8118329d290057d10ff61",
+      "description": "Heads down for a while."
     },
     {
       "slug": "room-signals-listening",
       "title": "Listening",
       "keywords": "Listening status Here and listening. I may stay quiet. room signals",
-      "category": "Room Signals",
-      "sha256": "92126be1bd86c56d149ffc775aad1f8c7378b49a2597fa85cf843ae2c0469239"
+      "category": "Availability",
+      "sha256": "92126be1bd86c56d149ffc775aad1f8c7378b49a2597fa85cf843ae2c0469239",
+      "description": "Here and listening. I may stay quiet."
     },
     {
       "slug": "room-signals-in-a-call",
       "title": "In a call",
       "keywords": "In a call status Already on a call. room signals",
-      "category": "Room Signals",
-      "sha256": "ce96704984bc1eacffa5e23a99b42a6aec866943e3b4cc011cc91232b44beae9"
+      "category": "Availability",
+      "sha256": "ce96704984bc1eacffa5e23a99b42a6aec866943e3b4cc011cc91232b44beae9",
+      "description": "Already on a call."
     },
     {
       "slug": "room-signals-offline",
       "title": "Offline",
       "keywords": "Offline status Shown when someone is disconnected. room signals",
-      "category": "Room Signals",
-      "sha256": "00c18318ba9e38669a60d32991422eebcaa039ef6ade703e7cf0307377c23323"
+      "category": "Availability",
+      "sha256": "00c18318ba9e38669a60d32991422eebcaa039ef6ade703e7cf0307377c23323",
+      "description": "Shown when someone is disconnected."
     },
     {
       "slug": "room-signals-low-stimulation",
       "title": "Low stimulation",
       "keywords": "Low stimulation expression room signals",
-      "category": "Room Signals",
-      "sha256": "f8c650a22339e3a593766fd74180ad5271b9dc4110940a3ae5752d0789bf9710"
+      "category": "Neurodiversity",
+      "sha256": "f8c650a22339e3a593766fd74180ad5271b9dc4110940a3ae5752d0789bf9710",
+      "description": "A quieter, lower-stimulation space would help."
     },
     {
       "slug": "room-signals-give-me-a-moment",
       "title": "Give me a moment",
       "keywords": "Give me a moment expression room signals",
-      "category": "Room Signals",
-      "sha256": "c8d2b8dba4e354f071872f0d779f3a7b70e48a3539227bb8df751b489eb6fff8"
+      "category": "Neurodiversity",
+      "sha256": "c8d2b8dba4e354f071872f0d779f3a7b70e48a3539227bb8df751b489eb6fff8",
+      "description": "I need a little more time to process or respond."
     },
     {
       "slug": "room-signals-written-recap",
       "title": "Written recap",
       "keywords": "Written recap expression room signals",
-      "category": "Room Signals",
-      "sha256": "3ef9c0613f64f5add824138371abf8ddc528d8252ba23845996f29bd15793d45"
+      "category": "Neurodiversity",
+      "sha256": "3ef9c0613f64f5add824138371abf8ddc528d8252ba23845996f29bd15793d45",
+      "description": "A written recap would help me follow what was agreed."
     },
     {
       "slug": "room-signals-adhd",
       "title": "ADHD",
       "keywords": "ADHD identity room signals",
-      "category": "Room Signals",
-      "sha256": "2b7a166fa5a0a4526bbf433baedb918e320bf8403edf52677441988195b44d5d"
+      "category": "Neurodiversity",
+      "sha256": "2b7a166fa5a0a4526bbf433baedb918e320bf8403edf52677441988195b44d5d",
+      "description": "I identify as having ADHD."
     },
     {
       "slug": "room-signals-autistic",
       "title": "Autistic",
       "keywords": "Autistic identity room signals",
-      "category": "Room Signals",
-      "sha256": "5e90fe6757e2cd05dd3af76826bb8f9dbfec99f7f21c08bc1c9c9b7dcbdd48f2"
+      "category": "Neurodiversity",
+      "sha256": "5e90fe6757e2cd05dd3af76826bb8f9dbfec99f7f21c08bc1c9c9b7dcbdd48f2",
+      "description": "I identify as autistic."
     },
     {
       "slug": "room-signals-neurodivergent",
       "title": "Neurodivergent",
       "keywords": "Neurodivergent identity room signals",
-      "category": "Room Signals",
-      "sha256": "2aa16b8c76c587dd4d84667468dfbaf1d58bcdf9a2cd7d4a7013b75fb5a9f55f"
+      "category": "Neurodiversity",
+      "sha256": "2aa16b8c76c587dd4d84667468dfbaf1d58bcdf9a2cd7d4a7013b75fb5a9f55f",
+      "description": "I identify as neurodivergent."
     },
     {
       "slug": "room-signals-text-works-better",
       "title": "Text works better",
       "keywords": "Text works better expression room signals",
-      "category": "Room Signals",
-      "sha256": "008e0992e64c705e61245bd06eae2bc7b2b795998acb05289b65e94cbcae8c65"
+      "category": "Neurodiversity",
+      "sha256": "008e0992e64c705e61245bd06eae2bc7b2b795998acb05289b65e94cbcae8c65",
+      "description": "I can communicate more easily in writing."
     },
     {
       "slug": "room-signals-captions-please",
       "title": "Captions please",
       "keywords": "Captions please expression room signals",
-      "category": "Room Signals",
-      "sha256": "1dec2be4448b4152f66aa489b4d8b5a1dfe2889456cc2108a3c37617adc0760e"
+      "category": "Neurodiversity",
+      "sha256": "1dec2be4448b4152f66aa489b4d8b5a1dfe2889456cc2108a3c37617adc0760e",
+      "description": "Captions would help me follow along."
     },
     {
       "slug": "room-signals-direct-is-helpful",
       "title": "Direct is helpful",
       "keywords": "Direct is helpful expression room signals",
-      "category": "Room Signals",
-      "sha256": "96063df279d039c3ca5c0d7c6d4dea736f031a6f99aa1d8ff44479f4f13a0b41"
+      "category": "Neurodiversity",
+      "sha256": "96063df279d039c3ca5c0d7c6d4dea736f031a6f99aa1d8ff44479f4f13a0b41",
+      "description": "Please use direct, explicit language."
     },
     {
       "slug": "room-signals-one-thing-at-a-time",
       "title": "One thing at a time",
       "keywords": "One thing at a time expression room signals",
-      "category": "Room Signals",
-      "sha256": "4995773557843172417ba49e39896f2c55f50ebe0790d44936541bee66a9a7f1"
+      "category": "Neurodiversity",
+      "sha256": "4995773557843172417ba49e39896f2c55f50ebe0790d44936541bee66a9a7f1",
+      "description": "Please give me one question or task at a time."
     },
     {
       "slug": "room-signals-clear-plan",
       "title": "I need a clear plan",
       "keywords": "I need a clear plan expression room signals",
-      "category": "Room Signals",
-      "sha256": "9974b7f8b4a730f405f11c5aae732b997aff60b7f96793c87a4936299a565f6c"
+      "category": "Neurodiversity",
+      "sha256": "9974b7f8b4a730f405f11c5aae732b997aff60b7f96793c87a4936299a565f6c",
+      "description": "A clear plan would help me know what to expect."
     },
     {
       "slug": "room-signals-camera-off",
       "title": "Listening, camera off",
       "keywords": "Listening, camera off expression room signals",
-      "category": "Room Signals",
-      "sha256": "1b2dc1c5fd563028182ab6cb12fa30c156d679bc175dfb5f425ea37409d63131"
+      "category": "Neurodiversity",
+      "sha256": "1b2dc1c5fd563028182ab6cb12fa30c156d679bc175dfb5f425ea37409d63131",
+      "description": "My camera is off while I listen."
     },
     {
       "slug": "room-signals-here-to-listen",
-      "title": "I\u2019m here, just listening",
-      "keywords": "I\u2019m here, just listening expression room signals",
-      "category": "Room Signals",
-      "sha256": "e0794b7c34ea312714f8a08baa1afa085228f23ce247528cc5d78b059bff93dd"
+      "title": "I’m here, just listening",
+      "keywords": "I’m here, just listening expression room signals",
+      "category": "Neurodiversity",
+      "sha256": "e0794b7c34ea312714f8a08baa1afa085228f23ce247528cc5d78b059bff93dd",
+      "description": "I’m following the conversation quietly."
     },
     {
       "slug": "room-signals-taking-a-break",
-      "title": "I\u2019m taking a break",
-      "keywords": "I\u2019m taking a break expression room signals",
-      "category": "Room Signals",
-      "sha256": "4b8bf05f23c1dda1df2aa8143f2673c5c4cc59ec3f933d7a5431042df6474e52"
+      "title": "I’m taking a break",
+      "keywords": "I’m taking a break expression room signals",
+      "category": "Neurodiversity",
+      "sha256": "4b8bf05f23c1dda1df2aa8143f2673c5c4cc59ec3f933d7a5431042df6474e52",
+      "description": "I need a short break."
     },
     {
       "slug": "room-signals-body-doubling",
       "title": "Work alongside me",
       "keywords": "Work alongside me expression room signals",
-      "category": "Room Signals",
-      "sha256": "5c158f092d01c8e00fdc9f7f4105cea223bcf3a8a82dab63696104b3f42ac43c"
+      "category": "Neurodiversity",
+      "sha256": "5c158f092d01c8e00fdc9f7f4105cea223bcf3a8a82dab63696104b3f42ac43c",
+      "description": "Having someone work alongside me would help."
     },
     {
       "slug": "room-signals-deep-focus",
       "title": "Deep focus",
       "keywords": "Deep focus expression room signals",
-      "category": "Room Signals",
-      "sha256": "22d2c310547b464be0f1c89a832019c8b8c1fe7a3340f2fdc0f5abb319bdc027"
+      "category": "Neurodiversity",
+      "sha256": "22d2c310547b464be0f1c89a832019c8b8c1fe7a3340f2fdc0f5abb319bdc027",
+      "description": "I’m absorbed in what I’m working on."
     },
     {
       "slug": "room-signals-happy-stimming",
       "title": "Happy stimming",
       "keywords": "Happy stimming expression room signals",
-      "category": "Room Signals",
-      "sha256": "3e7054fc4af4b18a1fca0bdce01e5f393bfd2df99e7eb86f9613902fa1cc4ebf"
+      "category": "Neurodiversity",
+      "sha256": "3e7054fc4af4b18a1fca0bdce01e5f393bfd2df99e7eb86f9613902fa1cc4ebf",
+      "description": "I’m expressing joy through stimming."
     },
     {
       "slug": "room-signals-special-interest",
       "title": "Ask me about my interest",
       "keywords": "Ask me about my interest expression room signals",
-      "category": "Room Signals",
-      "sha256": "e381b1b442d6164a348ed966c72ddf5cef5878d1f35a5e12ea914c535fc122b1"
+      "category": "Neurodiversity",
+      "sha256": "e381b1b442d6164a348ed966c72ddf5cef5878d1f35a5e12ea914c535fc122b1",
+      "description": "I’d enjoy talking about a topic I care deeply about."
     },
     {
       "slug": "room-signals-i-need-to-move",
       "title": "I need to move",
       "keywords": "I need to move expression room signals",
-      "category": "Room Signals",
-      "sha256": "600072eec8648acc2f2baa005a3c40ffbac72b86acc4d407ea1894a6d7851d94"
+      "category": "Neurodiversity",
+      "sha256": "600072eec8648acc2f2baa005a3c40ffbac72b86acc4d407ea1894a6d7851d94",
+      "description": "I need a moment to move around."
     },
     {
       "slug": "room-signals-excited",
       "title": "Good kind of excited",
       "keywords": "Good kind of excited expression room signals",
-      "category": "Room Signals",
-      "sha256": "a1760ed62d7fc16ee9e3d222d0875917bdefbd1bd7a74d10426816b956a903a4"
+      "category": "Neurodiversity",
+      "sha256": "a1760ed62d7fc16ee9e3d222d0875917bdefbd1bd7a74d10426816b956a903a4",
+      "description": "I’m feeling excited in a good way."
     },
     {
       "slug": "room-signals-too-much-input",
       "title": "Too much input",
       "keywords": "Too much input expression room signals",
-      "category": "Room Signals",
-      "sha256": "a253164297212cdd1ecfe6059bf7391c52a53bb24259ee6a1767ee215d0f9854"
+      "category": "Neurodiversity",
+      "sha256": "a253164297212cdd1ecfe6059bf7391c52a53bb24259ee6a1767ee215d0f9854",
+      "description": "I’m getting more sensory input than I can comfortably process."
     },
     {
       "slug": "room-signals-low-energy",
       "title": "My battery is low",
       "keywords": "My battery is low expression room signals",
-      "category": "Room Signals",
-      "sha256": "ff71090e32c33394695b83a0c23ccf59fb06d84f3dc928d453e22016e404bf47"
+      "category": "Neurodiversity",
+      "sha256": "ff71090e32c33394695b83a0c23ccf59fb06d84f3dc928d453e22016e404bf47",
+      "description": "I have low energy and may need to slow down."
     },
     {
       "slug": "room-signals-brain-fog",
       "title": "Brain fog",
       "keywords": "Brain fog expression room signals",
-      "category": "Room Signals",
-      "sha256": "444350947d7c936e163a30c0cf80ffa6a5976431c28bdee7653e262dd3825996"
+      "category": "Neurodiversity",
+      "sha256": "444350947d7c936e163a30c0cf80ffa6a5976431c28bdee7653e262dd3825996",
+      "description": "Thinking clearly is harder for me right now."
     },
     {
       "slug": "room-signals-check-in-with-me",
       "title": "Please check in",
       "keywords": "Please check in expression room signals",
-      "category": "Room Signals",
-      "sha256": "8daf7eecf3e614440fec31d7f9768ad0d423d2e5dc58d58580d8b60ab68b8f14"
+      "category": "Neurodiversity",
+      "sha256": "8daf7eecf3e614440fec31d7f9768ad0d423d2e5dc58d58580d8b60ab68b8f14",
+      "description": "I’d appreciate someone checking in with me."
     },
     {
       "slug": "room-signals-it-clicked",
       "title": "It clicked",
       "keywords": "It clicked expression room signals",
-      "category": "Room Signals",
-      "sha256": "6473c69c9f1158ba70ddaf2eac8e082ad6f5562d68bbdcbfbab708f4e72cb4d3"
+      "category": "Neurodiversity",
+      "sha256": "6473c69c9f1158ba70ddaf2eac8e082ad6f5562d68bbdcbfbab708f4e72cb4d3",
+      "description": "I understand it now."
     },
     {
       "slug": "room-signals-small-win",
       "title": "Small win",
       "keywords": "Small win expression room signals",
-      "category": "Room Signals",
-      "sha256": "7a13d28647f44a9b4dd67cb29e7428ba422865976a2e492a1075f05fd1f4e0c7"
+      "category": "Neurodiversity",
+      "sha256": "7a13d28647f44a9b4dd67cb29e7428ba422865976a2e492a1075f05fd1f4e0c7",
+      "description": "I’m celebrating a small success."
     },
     {
       "slug": "room-signals-out-of-words",
       "title": "Words are hard right now",
       "keywords": "Words are hard right now expression room signals",
-      "category": "Room Signals",
-      "sha256": "c9666a99ea35908299c3f26527f348943b695cfd545ab0feca7e3ee5153dd71d"
+      "category": "Neurodiversity",
+      "sha256": "c9666a99ea35908299c3f26527f348943b695cfd545ab0feca7e3ee5153dd71d",
+      "description": "Finding or using words is difficult right now."
     },
     {
       "slug": "room-signals-change-of-plan",
       "title": "Change of plan threw me",
       "keywords": "Change of plan threw me expression room signals",
-      "category": "Room Signals",
-      "sha256": "003af05cc54f45e2daa517d476f88400ecc805186247b4a4dc7309b557c36b31"
+      "category": "Neurodiversity",
+      "sha256": "003af05cc54f45e2daa517d476f88400ecc805186247b4a4dc7309b557c36b31",
+      "description": "The change of plan was difficult for me."
     },
     {
       "slug": "room-signals-ideas-are-flowing",
       "title": "My ideas are flowing",
       "keywords": "My ideas are flowing expression room signals",
-      "category": "Room Signals",
-      "sha256": "bf1cc5111bc3ba67a2d25af8ca1f5394d601346f2d90f6e88b17f42e5f78ccd0"
+      "category": "Neurodiversity",
+      "sha256": "bf1cc5111bc3ba67a2d25af8ca1f5394d601346f2d90f6e88b17f42e5f78ccd0",
+      "description": "I have a lot of ideas right now."
     },
     {
       "slug": "room-signals-up-for-a-chat",
-      "title": "I\u2019m up for a chat",
-      "keywords": "I\u2019m up for a chat expression room signals",
-      "category": "Room Signals",
-      "sha256": "11239d01178c33de03cfaf37d717a18c2dcea5c558c14331d0a629743a3a6910"
+      "title": "I’m up for a chat",
+      "keywords": "I’m up for a chat expression room signals",
+      "category": "Neurodiversity",
+      "sha256": "11239d01178c33de03cfaf37d717a18c2dcea5c558c14331d0a629743a3a6910",
+      "description": "I’d like some conversation."
     }
   ]
 }

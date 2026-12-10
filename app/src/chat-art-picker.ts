@@ -3,20 +3,22 @@ import { EMOJI_CATALOG } from '../../src/emoji-catalog.js'
 import { CULT_EMOJIS } from '../../src/custom-emoji.js'
 import { ORIGINAL_EMOJIS } from '../../src/original-art.js'
 import { FAMILIAR_ART, familiarArtwork, familiarLabel, withSkinTone } from '../../src/familiar-emoji.js'
-import { emojiGlyph } from './custom-emoji.js'
+import { emojiGlyph, emojiTooltip } from './custom-emoji.js'
 import { preferredSkinTone, setPreferredSkinTone } from './emoji-preferences.js'
 import { searchMediaCatalogue, type CatalogueImage } from './media-catalogue.js'
 import { setLocalImage } from './local-image.js'
 import { ROOM_ART } from '../../src/room-art-data.js'
+import { LIBRARY_EMOJI } from '../../src/emoji-library-data.js'
 
 type Mode = 'emoji' | 'stickers' | 'gifs'
-type Collection = 'familiar' | 'recents' | 'forgesworn' | 'characters' | 'Rabbit hole' | 'Room Signals' | 'more'
+type Collection = 'familiar' | 'recents' | 'forgesworn' | 'characters' | 'Rabbit hole' | 'Pride' | 'Neurodiversity' | 'Availability' | 'more'
 type Choice = { emoji: string; name: string; words: string; category: string }
 type Packs = { available: () => boolean; unlock: () => Promise<boolean> }
 const recentKey = 'kithmoot:emoji:recents'
 const normalise = (emoji: string) => emoji.replaceAll('\uFE0F', '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '')
 const noFlag = (emoji: string, name: string) => !/flag/i.test(name) && !/[\u{1F1E6}-\u{1F1FF}\u{1F3F3}\u{1F3F4}]/u.test(emoji)
-const definitions = new Map([...FAMILIAR_ART, ...ROOM_ART].map(item => [normalise(item.emoji), item]))
+const packsArt = [...ROOM_ART, ...LIBRARY_EMOJI]
+const definitions = new Map([...FAMILIAR_ART, ...packsArt].map(item => [normalise(item.emoji), item]))
 const characterNames = new Map<string, string>(ORIGINAL_EMOJIS)
 const cultNames = new Map<string, string>(CULT_EMOJIS)
 const unicodeNames = new Map<string, string>(EMOJI_CATALOG.filter(([emoji, name]) => noFlag(emoji, name)))
@@ -103,14 +105,14 @@ export class ChatArtPicker {
     this.#query.type = 'search'; this.#query.className = 'chatArtPickerSearch'; this.#query.maxLength = 80
     this.#query.addEventListener('input', () => { if (this.#query.value) this.#category.value = ''; this.#render(); this.#position() })
     this.#collections.className = 'chatArtPickerCollections'; this.#collections.setAttribute('aria-label', 'Emoji collections')
-    for (const [collection, label] of [['familiar', 'Familiar'], ['recents', 'Recents'], ['forgesworn', 'ForgeSworn'], ['characters', 'Characters'], ['Rabbit hole', 'Rabbit hole'], ['Room Signals', 'Room Signals'], ['more', 'More emoji']] as const) {
+    for (const [collection, label] of [['familiar', 'Familiar'], ['recents', 'Recents'], ['forgesworn', 'ForgeSworn'], ['characters', 'Characters'], ['Rabbit hole', 'Rabbit hole'], ['Pride', 'Pride'], ['Neurodiversity', 'Neurodiversity'], ['Availability', 'Availability'], ['more', 'More emoji']] as const) {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = label
       button.onclick = () => { this.#collection = collection; this.#compactCollectionsExpanded = false; this.#query.value = ''; this.#populateCategories(); this.#render(); this.#position() }
       this.#collectionButtons.set(collection, button); this.#collections.append(button)
     }
     const filters = document.createElement('div'); filters.className = 'chatArtPickerFilters'
     this.#category.setAttribute('aria-label', 'Emoji category'); this.#category.onchange = () => this.#render()
-    this.#toneLabel.textContent = 'Hand colour '; this.#tone.setAttribute('aria-label', 'Hand colour')
+    this.#toneLabel.textContent = 'Skin tone '; this.#tone.setAttribute('aria-label', 'Skin tone')
     for (const [index, name] of ['Yellow', 'Light', 'Medium-light', 'Medium', 'Medium-dark', 'Dark'].entries()) {
       const option = document.createElement('option'); option.value = String(index); option.textContent = name; this.#tone.append(option)
     }
@@ -220,12 +222,15 @@ export class ChatArtPicker {
   }
   #emojiChoices(): Choice[] {
     const tone = Number(this.#tone.value)
-    const own = FAMILIAR_ART.map(item => ({ emoji: withSkinTone(item.emoji, tone), name: item.title, words: item.keywords, category: String(item.category) }))
+    const own = FAMILIAR_ART.map(item => {
+      const emoji = withSkinTone(item.emoji, tone)
+      return { emoji, name: familiarLabel(emoji) ?? item.title, words: item.keywords, category: String(item.category) }
+    })
     const familiar = own.filter(item => item.category !== 'forgesworn'), brands = own.filter(item => item.category === 'forgesworn')
     const characters = [...ORIGINAL_EMOJIS, ...(this.packs?.available() ? CULT_EMOJIS : [])].map(([emoji, words]) => ({ emoji, name: words, words, category: 'Characters' }))
     const more = [...unicodeNames].filter(([emoji]) => !familiarArtwork(emoji)).map(([emoji, name]) => ({ emoji, name, words: emoji === '🤦' ? `facepalm head against wall frustrated ${name}` : name, category: unicodeCategory(emoji, name) }))
     const query = this.#query.value.trim().toLocaleLowerCase()
-    const roomArt = ROOM_ART.map(item => ({ emoji: item.emoji, name: item.title, words: item.keywords, category: item.category }))
+    const roomArt = packsArt.filter(item => item.category !== 'Faces').map(item => ({ emoji: item.emoji, name: item.title, words: item.keywords, category: item.category }))
     const collections = roomArt.filter(item => item.category === this.#collection)
     const entries = query ? [...own, ...roomArt, ...characters, ...more] : this.#collection === 'recents' ? this.#recents() : this.#collection === 'forgesworn' ? brands : this.#collection === 'characters' ? characters : this.#collection === 'more' ? more : this.#collection === 'familiar' ? familiar : collections
     const seen = new Set<string>()
@@ -237,6 +242,7 @@ export class ChatArtPicker {
   #render(): void {
     this.#renderRequest?.abort(); this.#grid.replaceChildren(); this.#scroll.scrollTop = 0; this.#more.hidden = true; this.#hidePreview()
     const emoji = this.#mode === 'emoji'; this.#grid.className = emoji ? 'emojiGrid' : 'mediaGrid'
+    this.#grid.classList.toggle('emojiGridNamed', emoji && (this.#collection !== 'more' || Boolean(this.#query.value)))
     this.#category.hidden = !emoji || !['familiar', 'more'].includes(this.#collection)
     this.#toneLabel.hidden = !emoji || !['familiar', 'more', 'recents'].includes(this.#collection)
     this.#unlock.hidden = !emoji || this.#collection !== 'characters' || !this.packs || Boolean(this.packs.available())
@@ -256,8 +262,17 @@ export class ChatArtPicker {
   #appendEmoji(): void {
     const end = Math.min(this.#shown + 240, this.#choices.length)
     for (const item of this.#choices.slice(this.#shown, end)) {
-      const button = document.createElement('button'); button.type = 'button'; button.title = item.name; button.setAttribute('aria-label', `${item.emoji} ${familiarLabel(item.emoji) ?? item.name}`)
-      button.append(emojiGlyph(item.emoji, 'picker')); button.onclick = () => {
+      const button = document.createElement('button'); button.type = 'button'; button.title = emojiTooltip(item.emoji, item.name) ?? item.name
+      button.setAttribute('aria-label', `${item.emoji} ${item.name}`)
+      button.append(emojiGlyph(item.emoji, 'picker'))
+      if (familiarArtwork(item.emoji) || characterNames.has(item.emoji) || cultNames.has(item.emoji)) {
+        const name = document.createElement('span')
+        name.className = 'emojiPickerName'
+        // The swatch carries the tone visually and the accessible name includes it.
+        name.textContent = item.name.replace(/ \([^()]+ skin tone\)$/, '')
+        button.append(name)
+      }
+      button.onclick = () => {
         this.#remember(item.emoji); this.#onEmoji?.(item.emoji)
         if (this.#reaction) this.close()
         else { this.#status.textContent = `${item.name} added to your draft.`; if (matchMedia('(hover: none), (pointer: coarse)').matches) button.focus({ preventScroll: true }) }

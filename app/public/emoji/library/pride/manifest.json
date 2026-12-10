@@ -1,0 +1,336 @@
+{
+  "id": "pride",
+  "label": "LGBTQ+ Pride",
+  "version": 1,
+  "license": "MIT",
+  "icons": [
+    {
+      "slug": "rainbow-flag",
+      "label": "Rainbow Pride flag",
+      "keywords": "gay queer LGBTQIA+ Gilbert Baker six colour",
+      "description": "Celebrates LGBTQ+ pride and solidarity.",
+      "file": "rainbow-flag.svg",
+      "unicode": "🏳️‍🌈",
+      "credit": "Rainbow flag design by Gilbert Baker",
+      "bytes": 4518,
+      "sha256": "c4eaff589a0e305723b73a4671a35a05a627058b6739b10c0eb98d6653cc4e7d"
+    },
+    {
+      "slug": "progress-flag",
+      "label": "Progress Pride flag",
+      "keywords": "Daniel Quasar rainbow chevron inclusive QPOC",
+      "description": "The rainbow and chevron highlight trans people, LGBTQ+ people of colour and people affected by HIV/AIDS.",
+      "file": "progress-flag.svg",
+      "shortcode": ":fs_pride_progress_flag:",
+      "credit": "Progress Pride flag design by Daniel Quasar (CC0)",
+      "bytes": 5359,
+      "sha256": "e7cfbe2c6c160fa0ce5a235f1709e02017d8cb607ff137187d2df546933ca92e"
+    },
+    {
+      "slug": "intersex-inclusive-flag",
+      "label": "Intersex-Inclusive Pride flag",
+      "keywords": "Valentino Vecchietti Progress rainbow chevron inclusive",
+      "description": "The purple circle on yellow adds intersex visibility to the Progress Pride flag.",
+      "file": "intersex-inclusive-flag.svg",
+      "shortcode": ":fs_pride_intersex_inclusive_flag:",
+      "credit": "Intersex-Inclusive Pride flag design by Valentino Vecchietti, building on the Progress Pride and Intersex Pride flags",
+      "bytes": 6146,
+      "sha256": "9022341bf14b10761017ab4922c80b4378dfd4e110fb7ef87a477a49126f5519"
+    },
+    {
+      "slug": "lesbian-flag",
+      "label": "Lesbian Pride flag",
+      "keywords": "sapphic sunset five stripe orange pink",
+      "description": "Celebrates lesbian pride and community.",
+      "file": "lesbian-flag.svg",
+      "shortcode": ":fs_pride_lesbian_flag:",
+      "credit": "Five-stripe sunset design derived from Emily Gwen’s Lesbian Pride flag",
+      "bytes": 4222,
+      "sha256": "813818c7a923105e07abded8911d911422ae11bcf29335c582e53e95113e44d7"
+    },
+    {
+      "slug": "gay-men-flag",
+      "label": "Gay Men’s Pride flag",
+      "keywords": "MLM gay man vincian teal blue",
+      "description": "Celebrates pride and community among gay men.",
+      "file": "gay-men-flag.svg",
+      "shortcode": ":fs_pride_gay_men_flag:",
+      "credit": "Seven-stripe design by gayflagblog, developed from Mod Hermy’s proposal",
+      "bytes": 4888,
+      "sha256": "5cbd0a2313c4823310c98c873a96ef057673d7e23ca07b53847a1d71f04bb9c5"
+    },
+    {
+      "slug": "bisexual-flag",
+      "label": "Bisexual Pride flag",
+      "keywords": "bi m-spec pink purple blue",
+      "description": "Celebrates bisexual people, who can be attracted to more than one gender.",
+      "file": "bisexual-flag.svg",
+      "shortcode": ":fs_pride_bisexual_flag:",
+      "credit": "Bisexual Pride flag design by Michael Page",
+      "bytes": 3689,
+      "sha256": "2079c8cfb34268716771daf62bf890d05210c89cf960081579305b0d73197a5b"
+    },
+    {
+      "slug": "transgender-flag",
+      "label": "Transgender Pride flag",
+      "keywords": "trans Monica Helms blue pink white",
+      "description": "Celebrates trans people and communities.",
+      "file": "transgender-flag.svg",
+      "unicode": "🏳️‍⚧️",
+      "credit": "Transgender Pride flag design by Monica Helms",
+      "bytes": 4236,
+      "sha256": "91e2e8f0b0448333fafda734524d31bd20c43edefd6a79c7a6290c2d6978c4a4"
+    },
+    {
+      "slug": "intersex-flag",
+      "label": "Intersex Pride flag",
+      "keywords": "intersex yellow purple circle",
+      "description": "Celebrates people born with variations in sex characteristics.",
+      "file": "intersex-flag.svg",
+      "shortcode": ":fs_pride_intersex_flag:",
+      "credit": "Original Intersex Pride flag design credited in CREDITS.md",
+      "bytes": 3685,
+      "sha256": "b98bcbcbf80df00c2ffd3f7a92a29f6947bb60dd0ae717c901d086fd9a88ba2d"
+    },
+    {
+      "slug": "nonbinary-flag",
+      "label": "Nonbinary Pride flag",
+      "keywords": "non-binary enby yellow purple",
+      "description": "Celebrates people whose gender is outside or goes beyond exclusively man or woman.",
+      "file": "nonbinary-flag.svg",
+      "shortcode": ":fs_pride_nonbinary_flag:",
+      "bytes": 3932,
+      "sha256": "4d64abf3eb6cd23b0b7e0efb9f3c47e4bf5cae93e615e34cd6a0a42bf73ad2ce"
+    },
+    {
+      "slug": "pansexual-flag",
+      "label": "Pansexual Pride flag",
+      "keywords": "pan m-spec magenta yellow cyan",
+      "description": "Celebrates people who can be attracted to someone regardless of gender.",
+      "file": "pansexual-flag.svg",
+      "shortcode": ":fs_pride_pansexual_flag:",
+      "bytes": 3689,
+      "sha256": "6690ddeadb7d946d3d9f461b4926af9e24e7ae29fe91d7400cb4b7b344e27594"
+    },
+    {
+      "slug": "polysexual-flag",
+      "label": "Polysexual Pride flag",
+      "keywords": "ply m-spec pink green blue",
+      "description": "Celebrates people who can be attracted to several genders.",
+      "file": "polysexual-flag.svg",
+      "shortcode": ":fs_pride_polysexual_flag:",
+      "bytes": 3686,
+      "sha256": "803f138fee434c351a956e9ecc3aaee9f9385864a575b04abfb46239b71091bb"
+    },
+    {
+      "slug": "omnisexual-flag",
+      "label": "Omnisexual Pride flag",
+      "keywords": "omni m-spec pink violet",
+      "description": "Celebrates people who can be attracted to people of all genders, with gender sometimes shaping that attraction.",
+      "file": "omnisexual-flag.svg",
+      "shortcode": ":fs_pride_omnisexual_flag:",
+      "bytes": 4251,
+      "sha256": "dca98363b604e3b6c3b1743f544147c4385a2cf7c16cf97ddb0dcc3cc6563dc8"
+    },
+    {
+      "slug": "asexual-flag",
+      "label": "Asexual Pride flag",
+      "keywords": "ace a-spec black grey white purple",
+      "description": "Celebrates asexual people, who experience little or no sexual attraction.",
+      "file": "asexual-flag.svg",
+      "shortcode": ":fs_pride_asexual_flag:",
+      "bytes": 3903,
+      "sha256": "600e8d3384edc3002bcf3e35ba71c7c7fcda769bd5befe75c6927d09c2462d69"
+    },
+    {
+      "slug": "aromantic-flag",
+      "label": "Aromantic Pride flag",
+      "keywords": "aro a-spec green white grey black",
+      "description": "Celebrates aromantic people, who experience little or no romantic attraction.",
+      "file": "aromantic-flag.svg",
+      "shortcode": ":fs_pride_aromantic_flag:",
+      "bytes": 4207,
+      "sha256": "428664368f2ebd68415ac75f14f9f60bbbcaf0e36a28e028f4c68ff2bfcc39e1"
+    },
+    {
+      "slug": "aroace-flag",
+      "label": "Aroace Pride flag",
+      "keywords": "aromantic asexual sunset a-spec orange blue",
+      "description": "Celebrates people who are both aromantic and asexual.",
+      "file": "aroace-flag.svg",
+      "shortcode": ":fs_pride_aroace_flag:",
+      "bytes": 4153,
+      "sha256": "9a185850300c3855718c167c34146e1c048420d98fc2b1b8c018cb306f31f82b"
+    },
+    {
+      "slug": "demisexual-flag",
+      "label": "Demisexual Pride flag",
+      "keywords": "demi ace a-spec black triangle purple",
+      "description": "Celebrates people who may feel sexual attraction after forming a close emotional bond.",
+      "file": "demisexual-flag.svg",
+      "shortcode": ":fs_pride_demisexual_flag:",
+      "bytes": 3852,
+      "sha256": "f5580869dc528cdffff69f337e0eb9bb3d2611f9cbac3477336caf92c6ea4d28"
+    },
+    {
+      "slug": "demiromantic-flag",
+      "label": "Demiromantic Pride flag",
+      "keywords": "demi aro a-spec black triangle green",
+      "description": "Celebrates people who may feel romantic attraction after forming a close emotional bond.",
+      "file": "demiromantic-flag.svg",
+      "shortcode": ":fs_pride_demiromantic_flag:",
+      "bytes": 3874,
+      "sha256": "d70cd6970480be93bd702612f573ca539ac9a4d61b7284f854cf11316f74a4ff"
+    },
+    {
+      "slug": "genderfluid-flag",
+      "label": "Genderfluid Pride flag",
+      "keywords": "fluid pink white purple black blue",
+      "description": "Celebrates people whose gender can change over time.",
+      "file": "genderfluid-flag.svg",
+      "shortcode": ":fs_pride_genderfluid_flag:",
+      "bytes": 4202,
+      "sha256": "8c93aa8acaf0e10b6130d8fa878b42e313543d92197206cc0f8270497ec6f906"
+    },
+    {
+      "slug": "genderqueer-flag",
+      "label": "Genderqueer Pride flag",
+      "keywords": "queer gender lavender white green",
+      "description": "Celebrates people whose gender falls outside conventional categories or expectations.",
+      "file": "genderqueer-flag.svg",
+      "shortcode": ":fs_pride_genderqueer_flag:",
+      "bytes": 3723,
+      "sha256": "d2251ed0609207ee56f5414c7e7ec0b02a5608cd115c5ecbca3caad03945d5d3"
+    },
+    {
+      "slug": "agender-flag",
+      "label": "Agender Pride flag",
+      "keywords": "genderless neutral black white green",
+      "description": "Celebrates people who experience little or no gender.",
+      "file": "agender-flag.svg",
+      "shortcode": ":fs_pride_agender_flag:",
+      "bytes": 4814,
+      "sha256": "421ead18fbf5c0b9d9fb00d7509c1eb79a07e8d4f1e2180dda892bff4f70cde6"
+    },
+    {
+      "slug": "demigirl-flag",
+      "label": "Demigirl Pride flag",
+      "keywords": "demiwoman demigender grey pink",
+      "description": "Celebrates people who identify partly as a girl or woman.",
+      "file": "demigirl-flag.svg",
+      "shortcode": ":fs_pride_demigirl_flag:",
+      "bytes": 4828,
+      "sha256": "36f316522bf342b876d863ebd45790aab398c157330d5928fb2755016ad819c5"
+    },
+    {
+      "slug": "demiboy-flag",
+      "label": "Demiboy Pride flag",
+      "keywords": "demiman demigender grey blue",
+      "description": "Celebrates people who identify partly as a boy or man.",
+      "file": "demiboy-flag.svg",
+      "shortcode": ":fs_pride_demiboy_flag:",
+      "bytes": 4815,
+      "sha256": "7c7db768d34d83292660a2ee3868357568993a4ed8cd4d2e8eb63f36f4d4b941"
+    },
+    {
+      "slug": "abrosexual-flag",
+      "label": "Abrosexual Pride flag",
+      "keywords": "abro fluid orientation watermelon green pink",
+      "description": "Celebrates people whose sexual attraction or orientation can shift over time.",
+      "file": "abrosexual-flag.svg",
+      "shortcode": ":fs_pride_abrosexual_flag:",
+      "bytes": 4217,
+      "sha256": "0ceffb0c8ee2d99257285d4ac4c25da18d8b439db4bba670b8fb0dabf6819ff3"
+    },
+    {
+      "slug": "rainbow-heart",
+      "label": "Rainbow Pride heart",
+      "keywords": "love solidarity support rainbow queer",
+      "description": "Sends love and support to LGBTQ+ people.",
+      "file": "rainbow-heart.svg",
+      "shortcode": ":fs_pride_rainbow_heart:",
+      "bytes": 2014,
+      "sha256": "304a63a014597d89e401f072df33a13bbb4589ed4bbdb3ddf94953714c0113cf"
+    },
+    {
+      "slug": "trans-heart",
+      "label": "Trans Pride heart",
+      "keywords": "love support transgender pink blue white",
+      "description": "Sends love and support to trans people.",
+      "file": "trans-heart.svg",
+      "shortcode": ":fs_pride_trans_heart:",
+      "bytes": 1930,
+      "sha256": "55c8e1456a786a40d45e0d830cf0997c94693186d1fab67eadb38c7a65ceaa88"
+    },
+    {
+      "slug": "bi-heart",
+      "label": "Bi Pride heart",
+      "keywords": "love support bisexual pink purple blue",
+      "description": "Sends love and support to bisexual people.",
+      "file": "bi-heart.svg",
+      "shortcode": ":fs_pride_bi_heart:",
+      "bytes": 1787,
+      "sha256": "85a526d6225bd609a94edede2f7a024de8a0e12be398296fdf19065ff205fd05"
+    },
+    {
+      "slug": "lesbian-heart",
+      "label": "Lesbian Pride heart",
+      "keywords": "love support lesbian sapphic sunset",
+      "description": "Sends love and support to lesbians.",
+      "file": "lesbian-heart.svg",
+      "shortcode": ":fs_pride_lesbian_heart:",
+      "bytes": 1938,
+      "sha256": "f873697e21f5a654cb5d259b0e98597ec9762d29fcb9eedba6f943aa4a477245"
+    },
+    {
+      "slug": "nonbinary-heart",
+      "label": "Nonbinary Pride heart",
+      "keywords": "love support non-binary enby",
+      "description": "Sends love and support to nonbinary people.",
+      "file": "nonbinary-heart.svg",
+      "shortcode": ":fs_pride_nonbinary_heart:",
+      "bytes": 1898,
+      "sha256": "93c59d21c344dcc10e1c419b9aaffc1ca3e6f5a7d756edc6ffcae98a0a03f283"
+    },
+    {
+      "slug": "ace-heart",
+      "label": "Ace Pride heart",
+      "keywords": "love support asexual purple",
+      "description": "Sends love and support to asexual people.",
+      "file": "ace-heart.svg",
+      "shortcode": ":fs_pride_ace_heart:",
+      "bytes": 1860,
+      "sha256": "e46af5709f72036c5ebcc2b6865dcf517b465d15c841122acfbed1b4452a3149"
+    },
+    {
+      "slug": "love-is-love",
+      "label": "Love is love",
+      "keywords": "two hearts support solidarity celebration",
+      "description": "Celebrates love and solidarity across the LGBTQ+ community.",
+      "file": "love-is-love.svg",
+      "shortcode": ":fs_pride_love_is_love:",
+      "bytes": 1592,
+      "sha256": "e0de6acc9bab19abddb96c962fff5cfabadf8847a2aa27adc4104fca71c9f862"
+    },
+    {
+      "slug": "rainbow",
+      "label": "Pride rainbow",
+      "keywords": "arc clouds celebration colourful solidarity",
+      "description": "A rainbow for LGBTQ+ pride and celebration.",
+      "file": "rainbow.svg",
+      "shortcode": ":fs_pride_rainbow:",
+      "bytes": 1950,
+      "sha256": "7e62a5bd87d74cc1ea935182ff0e5add9a5b1905c93a139d0050f76f3fe6ddc4"
+    },
+    {
+      "slug": "trans-symbol",
+      "label": "Transgender symbol",
+      "keywords": "trans gender equality",
+      "description": "A symbol of transgender identity and solidarity.",
+      "file": "trans-symbol.svg",
+      "unicode": "⚧️",
+      "bytes": 1098,
+      "sha256": "6407b1719c54c9bb81e6ba0e99794c1943a7d5c311c6640d1cae8502e317bee3"
+    }
+  ]
+}
