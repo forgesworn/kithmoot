@@ -1313,18 +1313,20 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
   }
   try {
     const { owner } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Moderated meeting', undefined,
-      page => page.addInitScript(() => {
-        const known: Record<string, unknown> = {
-          updateState: async () => ({ phase: 'disabled' }),
-          setRoomMenuState: (state: { polls: boolean }) => { document.documentElement.dataset.testDesktopPolls = String(state.polls) },
-          onMenuCommand: (receive: (command: string) => void) => window.addEventListener('test-desktop-polls', () => receive('polls')),
-        }
-        Object.assign(window, { kithmootDesktop: new Proxy(known, {
-          get: (target, key) => key in target ? target[key as string]
-            : String(key).startsWith('supports') || key === 'shareAreaMode' ? undefined
-              : String(key).startsWith('on') ? () => () => {} : () => undefined,
-        }) })
-      }))
+      async page => {
+        await page.addInitScript(() => {
+          const known: Record<string, unknown> = {
+            updateState: async () => ({ phase: 'disabled' }),
+            setRoomMenuState: (state: { polls: boolean }) => { document.documentElement.dataset.testDesktopPolls = String(state.polls) },
+            onMenuCommand: (receive: (command: string) => void) => window.addEventListener('test-desktop-polls', () => receive('polls')),
+          }
+          Object.assign(window, { kithmootDesktop: new Proxy(known, {
+            get: (target, key) => key in target ? target[key as string]
+              : String(key).startsWith('supports') || key === 'shareAreaMode' ? undefined
+                : String(key).startsWith('on') ? () => () => {} : () => undefined,
+          }) })
+        })
+      })
     await openCallSettings(owner, 'Your KithMoot node')
     await owner.locator('#nodeGroups summary').click()
     await owner.locator('#nodeGroupName').fill('Speaker panel')
