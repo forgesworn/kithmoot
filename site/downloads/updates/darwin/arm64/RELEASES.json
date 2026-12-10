@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.245",
+  "currentRelease": "0.1.247",
   "releases": [
     {
-      "version": "0.1.245",
+      "version": "0.1.247",
       "updateTo": {
-        "version": "0.1.245",
-        "name": "0.1.245",
-        "pub_date": "2026-12-10T17:51:42Z",
-        "notes": "Callers see when you decline a call. Video tiles show names and waveforms inside the picture. Participants who switch apps appear as Away and can still be heard. Desktop can share several windows at once.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.245/KithMoot-0.1.245-mac-arm64.zip",
-        "sha256": "eaac8dd9bde8cb73c7c4f68f8fd537064bbd0ed98731bb87eca19efb6e8a71d8",
-        "size": 212362711
+        "version": "0.1.247",
+        "name": "0.1.247",
+        "pub_date": "2026-12-10T18:49:38Z",
+        "notes": "Node room keepers can open Veil polls from the desktop Room menu.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.247/KithMoot-0.1.247-mac-arm64.zip",
+        "sha256": "0171a3b2f4cbc3448fff82d12febc44f31fa956f162cac9264f37af5d43149c3",
+        "size": 212580925
       }
     }
   ]
