@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
+import { TEST_RELAY_HTTP, TEST_RELAY_WS, testRelays } from './relays.js'
 import { RoomAgent } from '../src/agent.js'
 import { KINDS } from '../src/kinds.js'
 
@@ -20,6 +21,8 @@ const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
+const requestedRelays = testRelays()
+const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST_RELAY_WS
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
@@ -56,6 +59,7 @@ async function selectPresentationCodec(page: Page, codec: string): Promise<numbe
 }
 
 type InvitationRead = {
+  source: 'loopback' | 'other' | 'unknown'
   envelopes: number
   retirements: number
   firstEnvelopeMs: number | null
@@ -68,6 +72,11 @@ type InvitationRead = {
 function invitationReadMonitor() {
   const reads: InvitationRead[] = []
   const pending = new Map<string, { sentAt: number; read: InvitationRead }>()
+  const sources = new Map<string, InvitationRead['source']>()
+  function socketOpened(id: string, url: string): void {
+    const { hostname } = new URL(url)
+    sources.set(id, ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? 'loopback' : 'other')
+  }
   function decode(payload: string): unknown[] {
     try { return JSON.parse(payload) as unknown[] }
     catch { return [] }
@@ -84,7 +93,10 @@ function invitationReadMonitor() {
       const filters = decode(payload).slice(2) as Array<{ kinds?: number[] } | null>
       if (!filters.some(filter => Array.isArray(filter?.kinds) &&
         filter.kinds.includes(KINDS.GROUP_INVITATION) && filter.kinds.includes(KINDS.INVITATION_RETIREMENT))) return
-      const read = { envelopes: 0, retirements: 0, firstEnvelopeMs: null, eoseMs: null, closeMs: null }
+      const read: InvitationRead = {
+        source: sources.get(socket) ?? 'unknown',
+        envelopes: 0, retirements: 0, firstEnvelopeMs: null, eoseMs: null, closeMs: null,
+      }
       reads.push(read)
       pending.set(key, { sentAt: timestamp, read })
       return
@@ -106,7 +118,20 @@ function invitationReadMonitor() {
       pending.delete(key)
     }
   }
-  return { frame, reads }
+  return { frame, reads, socketOpened, socketClosed: (id: string) => sources.delete(id) }
+}
+
+async function countFixtureInvitations(): Promise<number | null> {
+  try {
+    const url = new URL('/__stored', TEST_RELAY_HTTP)
+    url.searchParams.set('kind', String(KINDS.GROUP_INVITATION))
+    const response = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+    if (!response.ok) return null
+    const { count } = await response.json() as { count?: unknown }
+    return typeof count === 'number' && Number.isSafeInteger(count) ? count : null
+  } catch {
+    return null
+  }
 }
 
 /** Count transport work without retaining request URLs, frame bodies or identities. */
@@ -145,10 +170,14 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   session.on('Network.loadingFailed', () => { network.httpFailed++ })
   session.on('Network.loadingFinished', event => { network.httpEncodedBytes += event.encodedDataLength })
   session.on('Network.webSocketCreated', () => { network.socketsOpened++ })
-  session.on('Network.webSocketClosed', () => { network.socketsClosed++ })
+  const invitationReads = traceInvitations ? invitationReadMonitor() : undefined
+  session.on('Network.webSocketCreated', event => invitationReads?.socketOpened(event.requestId, event.url))
+  session.on('Network.webSocketClosed', event => {
+    network.socketsClosed++
+    invitationReads?.socketClosed(event.requestId)
+  })
   const frameBytes = (frame: { opcode: number; payloadData: string }) => frame.opcode === 2
     ? Buffer.byteLength(frame.payloadData, 'base64') : Buffer.byteLength(frame.payloadData, 'utf8')
-  const invitationReads = traceInvitations ? invitationReadMonitor() : undefined
   session.on('Network.webSocketFrameSent', event => {
     network.framesSent++; network.frameBytesSent += frameBytes(event.response)
     if (event.response.opcode === 1) invitationReads?.frame(event.requestId, event.timestamp, event.response.payloadData, true)
@@ -205,6 +234,9 @@ for (const workload of workloads) {
     const contexts: BrowserContext[] = []
     const pages: Page[] = []
     const browsers: Browser[] = [browser]
+    const proxyRelay = new URL('/__test-relay', baseURL)
+    proxyRelay.protocol = proxyRelay.protocol === 'https:' ? 'wss:' : 'ws:'
+    const fixtureRelays = new Set([new URL(TEST_RELAY_WS).href, proxyRelay.href])
     const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
@@ -233,7 +265,8 @@ for (const workload of workloads) {
       requestedAudienceDevices: moderated ? devices - speakers : 0,
       cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0, audienceDevices: 0,
       popouts: 0, chatMessagesDelivered: 0, chatDeliveryMs: [] as number[],
-      routeRequested: 'mesh preferred; loopback signalling', battery: null, thermal: null,
+      routeRequested: fixtureOnly ? 'mesh preferred; loopback signalling only' : 'mesh preferred; configured signalling',
+      battery: null, thermal: null,
       startedAt: new Date().toISOString(), measurementStartedAt: null as string | null, joinedMs: [] as number[],
       joins: [] as Array<{
         device: number; role: 'speaker' | 'audience' | 'room'; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
@@ -246,6 +279,7 @@ for (const workload of workloads) {
       mediaFailure: null as Awaited<ReturnType<typeof mediaFailureSnapshot>> | null,
       lateJoinReadyMs: null as number | null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
+      fixtureInvitationCountOnFailure: null as number | null,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -266,6 +300,7 @@ for (const workload of workloads) {
         const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
         const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
+        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
         result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
         result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
@@ -496,14 +531,18 @@ for (const workload of workloads) {
       // Avoid publishing Playwright errors containing room URLs or identities.
       result.failure = error instanceof Error ? error.name : 'UnknownError'
       if (joinPage) {
-        if (hasCall) result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, result.joins.length))
-        result.arrivalOutcome = await joinPage.evaluate(() => {
+        const countOnFailure = traceInvitations && fixtureOnly && result.joins.at(-1)?.stage === 'open-invite'
+          ? countFixtureInvitations() : null
+        const arrivalOutcome = joinPage.evaluate(() => {
           const retry = document.getElementById('retryArrival')
           if (!retry?.getClientRects().length) return null
           return document.getElementById('arrivalTitle')?.textContent === 'The invite link could not be loaded'
             ? 'invite-unavailable' as const
             : 'retry-available' as const
         }).catch(() => null)
+        if (hasCall) result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, result.joins.length))
+        result.arrivalOutcome = await arrivalOutcome
+        result.fixtureInvitationCountOnFailure = await countOnFailure
       }
       throw error
     } finally {

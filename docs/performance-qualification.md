@@ -88,8 +88,11 @@ remains explicit. Candidate addresses and SDP contents are omitted.
 Set `PERF_TRACE_INVITATIONS=1` when investigating a stalled invite. The
 report records whether the browser sent each invitation lookup, how long
 the relay took to deliver the first invitation and end its stored results,
-and how many invitation and retirement events arrived. It omits event
-bodies, subscription IDs and relay URLs.
+and how many invitation and retirement events arrived. It identifies
+loopback connections and counts the envelopes still stored on the test
+relay after a failed invite. It omits event bodies, subscription IDs and
+relay URLs. When using the default fixture, the browsers allow WebSockets
+to the fixture only.
 
 The default remains a video call. Run the complete synthetic workload matrix
 with `PERF_WORKLOADS=idle,chat,audio,video,share`. Chat sends one message per
