@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Tics happen">
+  <title>Tics happen</title>
+  <desc>I may make movements or sounds involuntarily. You can carry on as usual.</desc>
+  <defs><linearGradient id="km-neurodiversity-tics-happen-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eab7f2"/><stop offset="1" stop-color="#aa83d1"/></linearGradient></defs>
+  <path d="M11 21L7 17M8 31H4M49 12L51 7M56 18L61 15" fill="none" stroke="#8554a2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 13C27 8 36 10 43 14C48 17 46 23 52 27Q58 31 51 35L47 37L49 43C50 51 42 56 32 56C19 56 12 49 12 36C12 25 17 22 21 13Z" fill="url(#km-neurodiversity-tics-happen-face)" stroke="#513967" stroke-width="2.5" stroke-linejoin="round"/><path d="M20 28Q22 19 28 17" fill="none" stroke="#f9ddfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 32Q26 28 29 32M37 28Q40 24 43 29" fill="none" stroke="#51345e" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M26 44Q29 39 33 43Q36 46 40 41" fill="none" stroke="#69406e" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M55 41L61 43M53 47L57 52" fill="none" stroke="#8554a2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

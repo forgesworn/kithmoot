@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Read it aloud, please">
+  <title>Read it aloud, please</title>
+  <desc>Hearing the words would help me take them in.</desc>
+  <defs><linearGradient id="km-neurodiversity-read-aloud-paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8d9"/><stop offset="1" stop-color="#f5c98f"/></linearGradient></defs>
+  <path d="M7 25Q18 20 29 29Q39 22 51 25L57 51Q44 47 30 55Q18 49 5 52Z" fill="#4b8eaf" stroke="#2c3956" stroke-width="2.5" stroke-linejoin="round"/><path d="M11 22Q20 18 29 25Q36 20 43 21L51 46Q41 43 30 51Q19 44 9 47Z" fill="url(#km-neurodiversity-read-aloud-paper)" stroke="#5b4449" stroke-width="2.5" stroke-linejoin="round"/><path d="M29 25L30 50M14 31Q20 30 25 34M14 37Q20 36 25 40M35 32Q39 29 43 30M36 39Q39 37 43 37" fill="none" stroke="#95614e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 13Q43 13 46 19M40 6Q51 7 54 18M48 4Q57 7 60 15" fill="none" stroke="#276d82" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 12Q43 12 46 18M40 5Q51 6 54 17M48 3Q57 6 60 14" fill="none" stroke="#71ddd4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

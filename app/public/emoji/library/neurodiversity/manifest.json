@@ -1,0 +1,218 @@
+{
+  "id": "neurodiversity",
+  "label": "Neurodiversity",
+  "version": 1,
+  "license": "MIT",
+  "icons": [
+    {
+      "slug": "neurodiversity-infinity",
+      "label": "Neurodiversity infinity",
+      "keywords": "neurodivergent rainbow infinity neurodiversity pride",
+      "description": "Celebrates the diversity of how people think and experience the world.",
+      "file": "neurodiversity-infinity.svg",
+      "shortcode": ":fs_neurodiversity_neurodiversity_infinity:",
+      "bytes": 2196,
+      "sha256": "b36dcad476e8fd2b95982ff16502b6580f6cd6fa1dbcb191e5a380f6d3de5786"
+    },
+    {
+      "slug": "autistic-infinity",
+      "label": "Autistic gold infinity",
+      "keywords": "autistic autism acceptance Au infinity",
+      "description": "Gold infinity symbol for autistic acceptance and pride.",
+      "file": "autistic-infinity.svg",
+      "shortcode": ":fs_neurodiversity_autistic_infinity:",
+      "bytes": 1757,
+      "sha256": "5e9485c3ef1fcf9a13f3f7392b3425b60a019ec30ebe6357282dec18f4ae1080"
+    },
+    {
+      "slug": "adhd-butterfly",
+      "label": "ADHD butterfly",
+      "keywords": "ADHD attention deficit hyperactivity butterfly community",
+      "description": "A butterfly motif used by some people to express ADHD pride.",
+      "file": "adhd-butterfly.svg",
+      "shortcode": ":fs_neurodiversity_adhd_butterfly:",
+      "bytes": 2601,
+      "sha256": "e6fdb4e75ffdc5b2a99fc0dc1dfe461563b2377e08eeaf0e0fd0a3280087fbb2"
+    },
+    {
+      "slug": "text-please",
+      "label": "Text please",
+      "keywords": "writing written instructions access preference communication",
+      "description": "Writing is easier for me right now.",
+      "file": "text-please.svg",
+      "shortcode": ":fs_neurodiversity_text_please:",
+      "bytes": 919,
+      "sha256": "31aaef19421c37f5c9b51561b21567e047adce5668a42394ca8aed4d733d8eb4"
+    },
+    {
+      "slug": "low-sensory",
+      "label": "Low-sensory support",
+      "keywords": "headphones sensory access quieter space accommodation",
+      "description": "A quieter, lower-stimulation space would help.",
+      "file": "low-sensory.svg",
+      "shortcode": ":fs_neurodiversity_low_sensory:",
+      "bytes": 1659,
+      "sha256": "16925f62504db456c7612e367a395dda78bd3a048107e94d20efdd990491a6fb"
+    },
+    {
+      "slug": "dim-the-lights",
+      "label": "Dim the lights, please",
+      "keywords": "sensory lighting glare brightness low light lamp",
+      "description": "Bright light is hard for me right now. Please lower it if you can.",
+      "file": "dim-the-lights.svg",
+      "shortcode": ":fs_neurodiversity_dim_the_lights:",
+      "bytes": 1596,
+      "sha256": "6bacccb2b8525d2b0c7131715ecc90677b6b093b820b780f3f3cba2096b26269"
+    },
+    {
+      "slug": "no-flashing",
+      "label": "No flashing, please",
+      "keywords": "sensory flashing flicker strobe animation visual",
+      "description": "Please keep flashing or flickering visuals off.",
+      "file": "no-flashing.svg",
+      "shortcode": ":fs_neurodiversity_no_flashing:",
+      "bytes": 1298,
+      "sha256": "82e101468f7df68a3c3632946595a430a7d9ce3c15f3b50018780fb062ebaa99"
+    },
+    {
+      "slug": "one-speaker",
+      "label": "One speaker, please",
+      "keywords": "voices crosstalk conversation turn-taking listening auditory processing",
+      "description": "I can follow more easily if one person speaks at a time.",
+      "file": "one-speaker.svg",
+      "shortcode": ":fs_neurodiversity_one_speaker:",
+      "bytes": 1410,
+      "sha256": "5302459ce398297b49b8b43c4616b1c28361cd9823b2a9dafc2e614fd3d0aabf"
+    },
+    {
+      "slug": "use-aac",
+      "label": "I use AAC",
+      "keywords": "augmentative alternative communication speech device talker board symbols nonspeaking",
+      "description": "I use augmentative and alternative communication, such as a device, symbols or a board.",
+      "file": "use-aac.svg",
+      "shortcode": ":fs_neurodiversity_use_aac:",
+      "bytes": 1489,
+      "sha256": "349ea571a48883d31fef79567194e3341c02c213d8b08262e657aa8daadab3e5"
+    },
+    {
+      "slug": "read-aloud",
+      "label": "Read it aloud, please",
+      "keywords": "reading dyslexia audio audiobook text to speech spoken words",
+      "description": "Hearing the words would help me take them in.",
+      "file": "read-aloud.svg",
+      "shortcode": ":fs_neurodiversity_read_aloud:",
+      "bytes": 1241,
+      "sha256": "3abe4d7dab3d8e7bbc609f3dd7dd3557eae7113208a1a5591a68bee89eff298a"
+    },
+    {
+      "slug": "rephrase-please",
+      "label": "Rephrase that, please",
+      "keywords": "understanding language different words explain clarify",
+      "description": "I might understand better if you say it a different way.",
+      "file": "rephrase-please.svg",
+      "shortcode": ":fs_neurodiversity_rephrase_please:",
+      "bytes": 1543,
+      "sha256": "f30e45692327df5642dce44dcc39ed03ce2a81d6945781a686af0fa35470a45e"
+    },
+    {
+      "slug": "show-me-an-example",
+      "label": "Show me an example",
+      "keywords": "visual instructions model demonstrate sample learning",
+      "description": "An example or demonstration would help me understand.",
+      "file": "show-me-an-example.svg",
+      "shortcode": ":fs_neurodiversity_show_me_an_example:",
+      "bytes": 1365,
+      "sha256": "95fc373ce5ed376be0be19a2ec7f650542c72a3340b16342573d1e06815132c0"
+    },
+    {
+      "slug": "no-rush-to-reply",
+      "label": "No rush to reply",
+      "keywords": "asynchronous low pressure response time message",
+      "description": "Take your time. You can reply when you’re ready.",
+      "file": "no-rush-to-reply.svg",
+      "shortcode": ":fs_neurodiversity_no_rush_to_reply:",
+      "bytes": 1384,
+      "sha256": "9025881efd7bd5c33b49c2a4430336ec22f8794ac05db6ca8681f2026e8463c1"
+    },
+    {
+      "slug": "quiet-company",
+      "label": "Quiet company",
+      "keywords": "companionship silent together social parallel play presence",
+      "description": "I’d like someone nearby without needing to talk or do anything together.",
+      "file": "quiet-company.svg",
+      "shortcode": ":fs_neurodiversity_quiet_company:",
+      "bytes": 1633,
+      "sha256": "7a26c58a53b1f13888ec7d1537540fd3420bafac139676388cb4c833e772f8a9"
+    },
+    {
+      "slug": "help-me-start",
+      "label": "Help me get started",
+      "keywords": "first step initiation executive function stuck momentum",
+      "description": "Please help me find the first step.",
+      "file": "help-me-start.svg",
+      "shortcode": ":fs_neurodiversity_help_me_start:",
+      "bytes": 1152,
+      "sha256": "52d3133133a990b66d6fc9bb7ca6a2e93f8db2a8572390eb9755110898111e7c"
+    },
+    {
+      "slug": "time-got-away",
+      "label": "Time got away from me",
+      "keywords": "time blindness time perception clock late tracking ADHD",
+      "description": "I lost track of how much time had passed.",
+      "file": "time-got-away.svg",
+      "shortcode": ":fs_neurodiversity_time_got_away:",
+      "bytes": 1543,
+      "sha256": "8aaebd7c5022b425f3f624f9f110a62adb266bffd754947e91ddb2dc283594c4"
+    },
+    {
+      "slug": "heads-up-please",
+      "label": "Give me a heads-up",
+      "keywords": "advance notice routine change warning transition schedule",
+      "description": "Please tell me in advance when a plan is likely to change.",
+      "file": "heads-up-please.svg",
+      "shortcode": ":fs_neurodiversity_heads_up_please:",
+      "bytes": 1635,
+      "sha256": "8ae37bb608108430454eef293237dba7f0868ec11ee8bedd144c6a632a062736"
+    },
+    {
+      "slug": "task-switching",
+      "label": "Task switching is hard",
+      "keywords": "transition context switching change topic activity",
+      "description": "I need a little time to move from one task or topic to another.",
+      "file": "task-switching.svg",
+      "shortcode": ":fs_neurodiversity_task_switching:",
+      "bytes": 1670,
+      "sha256": "51f3e35824e32056a1fbfa33ae73ba18c0751cb0d9a37dce531c85ad85599dbe"
+    },
+    {
+      "slug": "tics-happen",
+      "label": "Tics happen",
+      "keywords": "tic Tourette involuntary movement vocal sounds",
+      "description": "I may make movements or sounds involuntarily. You can carry on as usual.",
+      "file": "tics-happen.svg",
+      "shortcode": ":fs_neurodiversity_tics_happen:",
+      "bytes": 1343,
+      "sha256": "ca842863fb7acb3ef328a17a02de75da7d59d426a06ef2e653eef3d84c9ca497"
+    },
+    {
+      "slug": "written-steps",
+      "label": "Write the steps, please",
+      "keywords": "written instructions sequence checklist memory order",
+      "description": "Written steps would help me follow the instructions in order.",
+      "file": "written-steps.svg",
+      "shortcode": ":fs_neurodiversity_written_steps:",
+      "bytes": 1297,
+      "sha256": "05c8cd00fc8dd2a20fe66c96a148ac6777de08c90b6ebc00bd783f05f92b3450"
+    },
+    {
+      "slug": "narrow-the-options",
+      "label": "Help me narrow the options",
+      "keywords": "choice overload decisions overwhelm shortlist",
+      "description": "Fewer choices would make it easier for me to decide.",
+      "file": "narrow-the-options.svg",
+      "shortcode": ":fs_neurodiversity_narrow_the_options:",
+      "bytes": 1057,
+      "sha256": "8421edd3cfe4a287592d115ab259cd13b10d8191554473b1949491625edc30b2"
+    }
+  ]
+}

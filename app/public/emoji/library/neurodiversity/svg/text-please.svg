@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Text please">
+  <title>Text please</title>
+  <desc>Writing is easier for me right now.</desc>
+  <defs><linearGradient id="km-neurodiversity-text-please-bubble" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c6faf3"/><stop offset=".53" stop-color="#89dad7"/><stop offset="1" stop-color="#459cae"/></linearGradient></defs>
+  <path d="M15 9h34c7 0 11 5 11 11v18c0 7-4 11-11 11H30L16 56v-7h-1C8 49 4 45 4 38V20C4 14 8 9 15 9Z" fill="url(#km-neurodiversity-text-please-bubble)" stroke="#2f5969" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 20c0-3.6 2.8-6.2 6.5-6.2H40" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/><path d="M15 23h33M15 30h33M15 37h22" fill="none" stroke="#28576a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
