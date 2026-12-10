@@ -182,6 +182,13 @@ export function localTurnUrls(local: { host: string; port: number }): string[] {
   return [`turn:${local.host}:${local.port}?transport=udp`, `turn:${local.host}:${local.port}?transport=tcp`]
 }
 
+/** An HTTPS node can choose its listener ports and front TLS with turn.<host>:443. */
+function isHttpsNodeTurnUrl(url: string, host: string): boolean {
+  if (url === `turns:turn.${host}:443?transport=tcp`) return true
+  const match = /^(turns?):([a-z0-9.-]+):([1-9][0-9]{0,4})\?transport=(udp|tcp)$/.exec(url)
+  return !!match && match[2] === host && Number(match[3]) <= 65535 && (match[1] === 'turn' || match[4] === 'tcp')
+}
+
 export async function spryCredentials(offer: SpryOffer, secretKey: string, fetcher: typeof fetch = fetch, own?: SpryPairing,
   options: SpryCredentialOptions = {}): Promise<SpryCredential> {
   const control = offer.endpoint.startsWith('spry:')
@@ -205,10 +212,9 @@ export async function spryCredentials(offer: SpryOffer, secretKey: string, fetch
   const node = peer ?? standard
   if (control && (!node || node.pubkey !== parseSpryControl(offer.endpoint).publicKey || shared && !standard)) throw new Error('Invalid Spry node answer.')
   const host = new URL(offer.endpoint).hostname
-  const allowed = new Set([`turn:${host}:3478?transport=udp`, `turn:${host}:3478?transport=tcp`, `turns:${host}:5349?transport=tcp`])
-  if (!Array.isArray(value.urls) || !value.urls.length || value.urls.length > 3 ||
+  if (!Array.isArray(value.urls) || !value.urls.length || value.urls.length > (control ? 3 : 4) ||
     (control && standard ? !isSpryStandardTurnUrls(value.urls, options.loopbackTurn === true) :
-      !value.urls.every(url => typeof url === 'string' && (control ? /^turns?:[A-Za-z0-9.-]{1,253}:[0-9]{2,5}\?transport=(udp|tcp)$/.test(url) && !/[\s@/]/.test(url) : allowed.has(url)))) ||
+      !value.urls.every(url => typeof url === 'string' && (control ? /^turns?:[A-Za-z0-9.-]{1,253}:[0-9]{2,5}\?transport=(udp|tcp)$/.test(url) && !/[\s@/]/.test(url) : isHttpsNodeTurnUrl(url, host)))) ||
     typeof value.username !== 'string' || !/^[0-9]{1,12}:[a-f0-9]{24}$/.test(value.username) ||
     typeof value.credential !== 'string' || !/^[A-Za-z0-9+/]{27}=$/.test(value.credential) ||
     !Number.isSafeInteger(value.expiresAt) || Number(value.expiresAt) <= Date.now() / 1000 || Number(value.expiresAt) > Date.now() / 1000 + 360 ||
