@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.243",
+  "currentRelease": "0.1.244",
   "releases": [
     {
-      "version": "0.1.243",
+      "version": "0.1.244",
       "updateTo": {
-        "version": "0.1.243",
-        "name": "0.1.243",
-        "pub_date": "2026-12-10T06:20:05Z",
-        "notes": "Calls accept the ports advertised by your paired Spry node, including TLS on port 443.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.243/KithMoot-0.1.243-mac-arm64.zip",
-        "sha256": "a008ffaeb48105b2d8bbb4613471edda352dced140a8715601d0f528bc14c497",
-        "size": 212347401
+        "version": "0.1.244",
+        "name": "0.1.244",
+        "pub_date": "2026-12-10T12:38:27Z",
+        "notes": "Keep the last camera or screen-share picture visible while a replacement video stream starts.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.244/KithMoot-0.1.244-mac-arm64.zip",
+        "sha256": "13f859c9410353b77363e30157c9d610a6fcba6502b549d95f1a52ff5a9109e6",
+        "size": 212361492
       }
     }
   ]

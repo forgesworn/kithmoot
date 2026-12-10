@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.226",
-  "versionCode": 249,
+  "versionName": "0.6.227",
+  "versionCode": 250,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 80728806,
-  "apkSha256": "5b347926062db9093688a5d92f27dbd61db9d1b0f61943ee56f9855a09f65263",
+  "apkSha256": "1a43948b139603360aa0ddbad161e6deeb10dfa6e7b37817c36b147a6c7fab90",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.226-production.apk",
+  "downloadFilename": "kithmoot-0.6.227-production.apk",
   "releaseNotes": [
-    "Android can obtain relay credentials from a paired Spry node and connect to calls through it.",
-    "Relay-only calls keep using the node's advertised TURN ports, including TLS on port 443."
+    "Android can try another relay address advertised by your node if a call connection stalls.",
+    "An address carrying another peer’s media stays in use."
   ]
 }
