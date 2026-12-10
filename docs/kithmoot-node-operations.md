@@ -204,6 +204,66 @@ sponsor discards their pending introductions. Forgetting the room removes
 the local introduction settings. The sponsor list takes KithMoot account
 keys, so a Veil enrolment group cannot grant sponsorship by itself.
 
+### Sponsor groups and message introductions
+
+In **Room details → Room introductions**, keep individual sponsors or choose
+a group from **Manage sponsor groups on this device**. Groups may include
+other sponsor groups. **Save sponsors** grants the reviewed account keys
+sponsorship in this room. An account removed from the group loses that route
+to sponsorship. Newly added accounts require a fresh review. Individual
+sponsorship and group sponsorship can overlap. This list lives on the keeper
+device and uses KithMoot account keys. The Veil enrolment roster is separate.
+
+In **People → Add a contact → Private message introductions**, a sponsor can
+sign a referral for a sender and seal it to a single recipient. Share the
+sealed text privately. The recipient must already hold the sponsor’s contact
+card or a Signet contact grant. An accepted introduction adds the sponsor’s
+name to a matching message request for this browser session, for up to one
+day. Replying, clearing introductions, switching accounts, or blocking the
+sponsor removes the label. The signed referral stays off relays. Signers can
+read the introduction they sign or decrypt.
+
+### Sponsored bots
+
+For a hosted meeting that ends within 24 hours, a sponsor can choose
+**Sponsor this account as a bot until the meeting ends** when creating an
+introduction. The sponsor supplies the bot’s KithMoot account key. The
+keeper’s pending join request shows the sponsor and end time. A keeper
+still lets the bot in explicitly on its first join. The node grant is bound
+to the bot’s device and ends at the meeting’s signed deadline. Use the
+room’s **Remove** action to revoke the bot’s access before then. Chat uses
+the hosted room’s private node, including when the bot restarts and asks
+again with the same CLI identity file.
+
+Run the headless bot with \`kithmoot-agent join <meeting-link> --identity
+<bot-key-file>\`. Hosted bots support chat. If the meeting requires Veil
+enrolment, give the bot the organiser’s private roster and its own enrolment
+key via \`--veil-roster <file> --veil-key <file>\`. Use a timed meeting and
+share its link and credentials only with intended participants.
+
+### Moderator endorsements
+
+Open **Room details → Moderator endorsements** in a moderated hosted call.
+The keeper can approve two to sixteen fresh public endorsement keys. Each
+approver uses **Endorse a moderator** to download a dedicated private key
+file and sends only the displayed public key to the keeper. Saving the keys
+requires two distinct endorsements before this keeper device signs a new
+moderator assignment. Keepers using more than one device manage this policy
+on each device.
+
+Choose the candidate and seal a request for each approver. Approvers check
+the signed candidate against the room and return the sealed endorsement
+privately. The request binds the candidate, room, call and role revision, and
+expires within 15 minutes. A key counts once per request. When the threshold
+is met, the keeper can assign the role. The room receives its usual signed
+role update. It receives neither the endorsement roster nor the proofs.
+
+An approver who opens a request sees its eligible ring. Veil hides which key
+signed each endorsement within that set. With two eligible keys, a threshold
+of two reveals that both agreed. Use fresh keys per room and avoid sending
+replies through a channel that reveals who sent each one if the keeper must
+not infer that from delivery.
+
 ### Veil polls
 
 In a hosted room, the keeper can open **Veil polls** from the room menu.

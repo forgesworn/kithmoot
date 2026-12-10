@@ -5429,3 +5429,8 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
   cursor: pointer;
 }
 #chatGroupImage::file-selector-button:hover { background: var(--selected); }
+
+.trustDialog :is(input:not([type="checkbox"]), textarea, select, fieldset) { max-inline-size: 100%; min-inline-size: 0; }
+.trustDialog :is(input:not([type="checkbox"]), textarea, select) { inline-size: 100%; }
+.trustDialog { overflow-wrap: anywhere; }
+.trustKeyList { max-block-size: 12rem; overflow: auto; overflow-wrap: anywhere; }

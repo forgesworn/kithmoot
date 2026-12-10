@@ -5,12 +5,14 @@ import { join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
-import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, roomMenuItem, TEST_RELAY_WS } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, openCall, openCallMeeting, chooseCallMore, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, roomMenuItem, TEST_RELAY_WS } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { openRoomUrl } from './relays.js'
 import { readNodeRoom, signNodeRoom, parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink } from '@forgesworn/fold-kit/node-room'
 import { create as qrSymbol } from 'qrcode'
+import { RoomAgent } from '../src/agent.js'
+import { WebSocket as NativeSocket } from 'ws'
 import { localIdentity } from '../src/identity.js'
 import { buildGrant } from '../src/group-grants.js'
 import { claimKithmootNode, enrolNodeRoom, nodeCallFactory, parseKithmootNodePairingLink, postNodeGrant, queryNodeAccess } from '../src/kithmoot-node.js'
@@ -1785,7 +1787,7 @@ async function nodeGuest(browser: Browser, baseURL: string, fixture: Awaited<Ret
 }
 
 async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>,
-  contexts: BrowserContext[], log: string[], name: string, key = generateSecretKey(), observe?: (page: Page) => void): Promise<{ owner: Page; link: string }> {
+  contexts: BrowserContext[], log: string[], name: string, key = generateSecretKey(), observe?: (page: Page) => void, finite = false): Promise<{ owner: Page; link: string }> {
   const owner = await ownerSyncDevice(browser, baseURL, fixture, key, contexts, 'owner', log, observe)
   await openCallSettings(owner, 'Your KithMoot node')
   await owner.locator('#nodePairingInput').fill(fixture.pairing())
@@ -1796,6 +1798,7 @@ async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awa
   await owner.locator('#roomName').fill(name)
   await expect(owner.locator('#roomOnNode')).toBeChecked()
   if (await owner.locator('#newRoomYourName').isVisible()) await owner.locator('#newRoomYourName').fill('Owner')
+  if (finite) await owner.locator('#roomEnds').selectOption('1')
   await owner.locator('#create').click()
   await expect(owner.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
   await expect.poll(() => owner.locator('#shareUrl').inputValue()).not.toBe('')
@@ -1893,6 +1896,180 @@ test('a private introduction advises the keeper without admitting the guest', as
     await maya.locator('#chatInput').press('Enter')
     await expect(owner.locator('#chatLog')).toContainText('Ready for the meeting')
     expect(introductionTraffic).toEqual([])
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
+
+test('a sponsored headless bot uses a nested sponsor group, waits for the keeper and loses access on removal', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY || browserName !== 'chromium', 'requires Chromium and the checked private native relay')
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
+  const contexts: BrowserContext[] = [], log: string[] = []
+  const bot = localIdentity(generateSecretKey()), keeperKey = generateSecretKey(), deviceSk = generateSecretKey()
+  const abort = new AbortController()
+  let joining: Promise<RoomAgent> | undefined, agent: RoomAgent | undefined
+  class LocalSocket extends NativeSocket {
+    constructor(url: string) {
+      if (new URL(url).origin !== 'wss://node.example') throw Error('Unexpected bot route')
+      super(fixture.websocket, { ca: fixture.native.certificate })
+    }
+  }
+  const fetcher: typeof fetch = (request, init) => {
+    const url = new URL(String(request))
+    if (url.origin !== fixture.native.origin) throw Error('Unexpected bot endpoint')
+    const headers = new Headers(init?.headers)
+    headers.set('x-forwarded-for', '192.0.2.9')
+    return fetch(fixture.desk + url.pathname, { ...init, headers })
+  }
+  try {
+    const { owner, link } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Finite bot meeting', keeperKey, undefined, true)
+    const hosted = parseNodeRoomLink(link, Math.floor(Date.now() / 1000))!
+    await owner.setViewportSize({ width: 320, height: 750 })
+    await openRoomDetails(owner)
+    await owner.getByRole('button', { name: 'Room introductions', exact: true }).click()
+    const dialog = owner.getByRole('dialog', { name: 'Room introductions' })
+    await dialog.getByText('Manage sponsor groups on this device', { exact: true }).click()
+    await dialog.getByLabel('Group name').fill('Crew')
+    await dialog.getByLabel('Account keys, one per line').fill(npubEncode(getPublicKey(keeperKey)))
+    await dialog.getByRole('button', { name: 'Save group', exact: true }).click()
+    await dialog.getByLabel('Group to edit').selectOption({ label: 'New group' })
+    await dialog.getByLabel('Group name').fill('Monthly meeting')
+    await dialog.getByRole('checkbox', { name: 'Crew', exact: true }).check()
+    await dialog.getByRole('button', { name: 'Save group', exact: true }).click()
+    await dialog.getByLabel('Sponsor group', { exact: true }).selectOption({ label: 'Monthly meeting' })
+    await expect(dialog.getByRole('list', { name: 'Reviewed sponsor accounts' })).toContainText(npubEncode(getPublicKey(keeperKey)))
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.getByRole('button', { name: 'Save sponsors', exact: true }).click()
+    await dialog.getByLabel('Guest’s KithMoot account key').fill(npubEncode(bot.pubkey))
+    await dialog.getByRole('checkbox', { name: 'Sponsor this account as a bot until the meeting ends' }).check()
+    await dialog.getByRole('button', { name: 'Create introduction', exact: true }).click()
+    await expect(dialog.getByLabel('Sealed introduction')).toBeVisible()
+    await dialog.getByLabel('Introduction from a sponsor').fill(await dialog.getByLabel('Sealed introduction').inputValue())
+    await dialog.getByRole('button', { name: 'Check and save introduction' }).click()
+    await expect(dialog.getByRole('status')).toContainText('ready to match')
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+    await owner.locator('#roomSheetClose').click()
+    await owner.setViewportSize({ width: 1100, height: 860 })
+
+    const joinBot = () => RoomAgent.join({ link, name: 'Note-taking bot', identity: bot, deviceSk,
+      nodeOptions: { fetcher, websocketImplementation: LocalSocket as unknown as typeof WebSocket, signal: abort.signal } })
+    joining = joinBot()
+    void joining.catch(() => {})
+    const knock = owner.locator('.approvalCard.knock')
+    await expect(knock).toContainText('Bot sponsored by')
+    expect(fixture.ledger.active()).toHaveLength(1)
+    await knock.getByRole('button', { name: 'Let in', exact: true }).click()
+    agent = await joining
+    expect(agent.roomId).toBe(hosted.room)
+    expect(agent.relays).toEqual([hosted.relay])
+    await agent.chat.send('Notes are ready.')
+    await expect(owner.locator('#chatLog')).toContainText('Notes are ready.')
+    const ending = fixture.ledger.active().find(grant => grant.device === agent!.device)
+    expect(ending?.expiration).toBe(hosted.endsAt)
+    await agent.leave()
+    joining = joinBot()
+    agent = await joining
+    expect(agent.device).toBe(ending?.device)
+    expect(fixture.ledger.active()).toHaveLength(2)
+    let withdrawn = false
+    agent.onRemoved(() => { withdrawn = true })
+    await openRoomDetails(owner)
+    await owner.locator('#hostPanel summary').click()
+    const row = owner.locator('#hostList .hostRow').filter({ hasText: 'Note-taking bot' })
+    await row.getByRole('button', { name: 'Remove', exact: true }).click()
+    await owner.locator('#actionConfirm').click()
+    await expect.poll(() => fixture.ledger.active().length).toBe(1)
+    await expect.poll(() => withdrawn).toBe(true)
+    await expect(agent.chat.send('This must not reach the room.')).rejects.toThrow()
+  } finally {
+    abort.abort()
+    await joining?.catch(() => {})
+    await agent?.leave().catch(() => {})
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
+
+test('a hosted moderator assignment requires two distinct sealed Veil endorsements', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY || !process.env.E2E_NODE_SPRY_BINARY || browserName !== 'chromium', 'requires Chromium and private relay and TURN')
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { turnPorts: { udpTcp: 34806, tls: 53513 } })
+  const contexts: BrowserContext[] = [], log: string[] = [], leaked: string[] = []
+  const candidateKey = generateSecretKey()
+  const endorsers = Array.from({ length: 3 }, generateSecretKey)
+  const inspect = (page: Page) => {
+    const scan = (text: string) => { if (/kithmoot-endorse(?:ment1|\-request1):|kithmoot-moderator-endorsement-v1/.test(text)) leaked.push(text) }
+    page.on('websocket', socket => socket.on('framesent', frame => scan(String(frame.payload))))
+    page.on('request', request => scan(request.url() + (request.postData() ?? '')))
+  }
+  const open = async (page: Page) => {
+    await openRoomDetails(page)
+    await page.getByRole('button', { name: 'Moderator endorsements', exact: true }).click()
+    return page.getByRole('dialog', { name: 'Moderator endorsements' })
+  }
+  try {
+    const { owner, link } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Moderated Veil meeting', generateSecretKey(), inspect)
+    const guest = await nodeGuest(browser, baseURL!, fixture, contexts, log, candidateKey)
+    inspect(guest)
+    await openRoomUrl(guest, link)
+    await guest.getByRole('button', { name: 'Sign in with Nostr', exact: true }).click()
+    await guest.getByRole('button', { name: /Browser extension/ }).click()
+    await guest.getByRole('button', { name: 'Ask to join', exact: true }).click()
+    await owner.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(guest.locator('#chatInput')).toBeVisible()
+    await openCall(owner)
+    await openCall(guest)
+    await openCallMeeting(owner)
+    await owner.locator('#meetingModeToggle').click()
+    await expect(guest.locator('#meetingNotice')).toBeVisible()
+    await owner.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    let keeper = await open(owner)
+    await keeper.getByLabel('Approved public endorsement keys').fill(endorsers.map(key => npubEncode(getPublicKey(key))).join('\n'))
+    await keeper.getByRole('button', { name: 'Save endorsement keys' }).click()
+    await keeper.getByRole('button', { name: 'Done', exact: true }).click()
+    await owner.locator('#roomSheetClose').click()
+    await chooseCallMore(owner, 'Room mixer…')
+    await owner.locator('#studioMember').selectOption(getPublicKey(candidateKey))
+    await owner.locator('#studioRole').selectOption('moderator')
+    await owner.getByRole('button', { name: 'Apply role' }).click()
+    await expect(owner.getByRole('dialog', { name: 'Room mixer' })).toContainText('collect two endorsements')
+    await owner.getByRole('dialog', { name: 'Room mixer' }).getByRole('button', { name: 'Done' }).click()
+
+    keeper = await open(owner)
+    await keeper.getByLabel('Moderator candidate').selectOption(getPublicKey(candidateKey))
+    await keeper.getByRole('button', { name: 'Start a new request' }).click()
+    const approver = await open(guest)
+    await approver.getByText('Endorse a moderator', { exact: true }).click()
+    let first = ''
+    for (const [index, key] of endorsers.slice(0, 2).entries()) {
+      await keeper.getByLabel('Recipient’s endorsement key').selectOption(getPublicKey(key))
+      await keeper.getByRole('button', { name: 'Seal request for this key' }).click()
+      await approver.getByLabel('Sealed request from the keeper').fill(await keeper.getByLabel('Sealed request to share privately').inputValue())
+      await approver.getByLabel('Your private endorsement key file').setInputFiles({
+        name: 'endorsement.key', mimeType: 'text/plain', buffer: Buffer.from(Buffer.from(key).toString('hex')),
+      })
+      await approver.getByRole('button', { name: 'Check request', exact: true }).click()
+      await expect(approver.locator('#moderatorReviewDetails')).toContainText(npubEncode(getPublicKey(candidateKey)))
+      await approver.getByRole('button', { name: 'Endorse this candidate', exact: true }).click()
+      const sealed = await approver.getByLabel('Sealed endorsement to share privately').inputValue()
+      await keeper.getByLabel('Sealed endorsement', { exact: true }).fill(sealed)
+      await keeper.getByRole('button', { name: 'Check endorsement' }).click()
+      await expect(keeper.locator('#moderatorProgress')).toContainText(`${index + 1} of 2 endorsements`)
+      if (index === 0) {
+        first = sealed
+        await expect(keeper.getByRole('button', { name: 'Assign moderator' })).toBeDisabled()
+      }
+    }
+    await keeper.getByLabel('Sealed endorsement', { exact: true }).fill(first)
+    await keeper.getByRole('button', { name: 'Check endorsement' }).click()
+    await expect(keeper.locator('#moderatorEndorsementStatus')).toHaveText('This endorsement was already counted.')
+    await keeper.getByRole('button', { name: 'Assign moderator' }).click()
+    await expect(keeper.locator('#moderatorEndorsementStatus')).toHaveText('Moderator role assigned.')
+    await approver.getByRole('button', { name: 'Done', exact: true }).click()
+    await guest.locator('#roomSheetClose').click()
+    await chooseCallMore(guest, 'Room mixer…')
+    await expect(guest.locator('#studioAccess')).toContainText('moderator')
+    expect(leaked).toEqual([])
   } finally {
     await Promise.all(contexts.map(context => context.close()))
     await fixture.close()

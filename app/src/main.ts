@@ -8,6 +8,9 @@ import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
 import { nodeVeilRoster } from './node-veil-admission.js'
 import { findNodeIntroduction } from './node-introductions.js'
+import { installMessageIntroductions } from './message-introductions-ui.js'
+import { requireModeratorEndorsements } from './room-endorsements.js'
+import { bindRoomEndorsements } from './room-endorsements-ui.js'
 import { bindNodeIntroductions } from './node-introductions-ui.js'
 import { NodeMigrationFrameReceiver, encodeNodeMigrationFrames } from '@forgesworn/fold-kit/node-migration'
 import { requestOwnerApprovedRoomAdmission } from '@forgesworn/fold-kit'
@@ -1556,6 +1559,20 @@ function disconnectedAccountRooms(): KnownRoom[] {
 // `device-store.ts` for why a relay must never see one device key across
 // two rooms. The single shared key this replaces is forgotten on load.
 const deviceStore = browserDeviceStore(localStorage)
+const messageIntroductions = installMessageIntroductions({
+  account: () => {
+    const account = nostrSession, crypt = account?.signer.nip44
+    if (!account || !crypt || !account.signer.capabilities.canSignEvents) return undefined
+    return { pubkey: account.pubkey, signEvent: event => account.signer.signEvent(event),
+      decrypt: (sender, ciphertext) => crypt.decrypt(sender, ciphertext) }
+  },
+  approved: key => !contactIsBlocked(key) && (contactFor(deviceStore, key) !== undefined
+    || !!grantedContactView && (grantedContactView.status === 'ready' || grantedContactView.status === 'stale')
+    && grantedContactView.contacts.some(contact => contact.pubkey === key)),
+  now: () => nowSeconds(),
+  changed: renderPeople,
+})
+
 /** Known members' devices get into this account's node rooms whenever this
  *  app is running, not only while the room is open here, and a newcomer's
  *  knock reaches the owner wherever the app is showing. */
@@ -8129,7 +8146,9 @@ function renderRoomInfo(): void {
   $('infoNodeHosted').hidden = !nodeRoom
   $('infoNodeHost').textContent = nodeRoom ? new URL(nodeRoom.node.origin).hostname : ''
   $('showNodeVeilRoster').hidden = !nodeRoom?.veil || nodeRoom.phase !== 'active'
-  $('openNodeIntroductions').hidden = nodeRoom?.phase !== 'active' || (nodeRoom.node.endsAt ?? Infinity) <= nowSeconds()
+  const hosted = nodeRoom?.phase === 'active' && (nodeRoom.node.endsAt ?? Infinity) > nowSeconds()
+  $('openNodeIntroductions').hidden = !hosted
+  $('openRoomEndorsements').hidden = !hosted
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomFilesLine()
@@ -12140,6 +12159,10 @@ async function publishStudioRole(held: StudioBinding, participant?: string, role
   const roles = new Map(held.state.roles)
   if (participant) {
     if (participant === s.participant || !s.participants().some(person => person.participant === participant)) throw new Error('Choose another room member.')
+    if (role === 'moderator' && roles.get(participant) !== role && nodeRoom?.authoritySk && nodeRoom.node.room === s.roomId) {
+      requireModeratorEndorsements(deviceStore, { node: nodeRoom.node, participant: nodeRoom.participant, authoritySk },
+        { ...held.state.scope, revision: held.state.revision }, participant, nowSeconds())
+    }
     if (role) roles.set(participant, role)
     else roles.delete(participant)
   }
@@ -13678,7 +13701,9 @@ function renderApprovals(): void {
     const advice = card.querySelector<HTMLElement>('.knockIntroduction')!
     const sponsor = introduction && shownAs(introduction.sponsor).name
     const sponsorKey = introduction && shortKey(introduction.sponsor)
-    const introductionText = introduction ? 'Private introduction from ' + (sponsor ? sponsor + ' (' + sponsorKey + ')' : sponsorKey) + '.' : ''
+    const introductionText = introduction ? introduction.bot
+      ? 'Bot sponsored by ' + (sponsor ?? sponsorKey) + ' until ' + new Date(introduction.expiresAt * 1000).toLocaleString() + '.'
+      : 'Private introduction from ' + (sponsor ? sponsor + ' (' + sponsorKey + ')' : sponsorKey) + '.' : ''
     if (advice.textContent !== introductionText) advice.textContent = introductionText
     if (introduction && (soonest === undefined || introduction.expiresAt < soonest)) soonest = introduction.expiresAt
     const status = card.querySelector<HTMLElement>('.knockStatus')!
@@ -22310,7 +22335,11 @@ function peopleModel(): PeopleModel {
       const last = thread.messages.reduce<typeof thread.messages[number] | undefined>((newest, message) => !newest || message.sentAt >= newest.sentAt ? message : newest, undefined)
       if (last) { person.last = { at: last.sentAt, text: last.text, mine: last.author === self }; person.rank = rank }
       // A request is named by its short key, with no picture, until this account has replied (P6).
-      if (isMessageRequest(thread)) { person.request = true; delete person.name; delete person.picture }
+      if (isMessageRequest(thread)) {
+        person.request = true; delete person.name; delete person.picture
+        const sponsor = messageIntroductions.sponsor(thread.peer)
+        if (sponsor) person.introducedBy = shownAs(sponsor).name ?? shortKey(sponsor)
+      }
     }
   }
   const all = [...byKey.values()]
@@ -22713,6 +22742,8 @@ function linkSignetContacts(opener: HTMLElement): void {
     pasteCard: pasteContactCard,
     linkSignet: linkSignetContacts,
     showMyCard: showMyCardSheet,
+    messageIntroductions: () => nostrSession?.signer.nip44 && nostrSession.signer.capabilities.canSignEvents
+      ? messageIntroductions.open : undefined,
     openDetail: openDetail,
     closeDetail: closeDetail,
   })
@@ -23729,6 +23760,7 @@ function peopleNostrEnabled(account = nostrSession): boolean {
 }
 
 function renderPeopleNostr(): void {
+  messageIntroductions.reconcile()
   const threads = peopleNostrInbox?.threads() ?? []
   const unread = threads.reduce((sum, thread) => sum + thread.unread, 0)
   setCounts({ people: unread })
@@ -24953,6 +24985,18 @@ const newRoomDialog = $('newRoomDialog') as HTMLDialogElement
 const nodeRoomGroups = new NodeRoomGroupPicker(deviceStore, () => {
   const owner = nostrSession?.pubkey
   return owner ? loadPairedNode(deviceStore, owner) : undefined
+})
+bindRoomEndorsements({
+  store: deviceStore, room: () => nodeRoom?.participant === currentParticipant() ? nodeRoom : undefined, now: nowSeconds,
+  call: () => {
+    const state = mixState(session)
+    return session && state && studioMode(session) === 'moderated' && nodeRoom?.node.room === session.roomId
+      ? { ...state.scope, revision: state.revision } : undefined
+  },
+  candidates: () => session?.participants().filter(person => person.participant !== session?.participant
+    && person.call?.id === session?.call?.id && studioBinding?.state.role(person.participant) !== 'moderator')
+    .map(person => ({ key: person.participant, label: personLabel(person.participant) + ' · ' + shortKey(person.participant) })) ?? [],
+  assign: candidate => assignStudioRole(candidate, 'moderator'),
 })
 bindNodeIntroductions({
   store: deviceStore, room: () => nodeRoom?.participant === currentParticipant() ? nodeRoom : undefined,
