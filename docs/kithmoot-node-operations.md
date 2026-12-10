@@ -235,11 +235,17 @@ room’s **Remove** action to revoke the bot’s access before then. Chat uses
 the hosted room’s private node, including when the bot restarts and asks
 again with the same CLI identity file.
 
-Run the headless bot with \`kithmoot-agent join <meeting-link> --identity
-<bot-key-file>\`. Hosted bots support chat. If the meeting requires Veil
-enrolment, give the bot the organiser’s private roster and its own enrolment
-key via \`--veil-roster <file> --veil-key <file>\`. Use a timed meeting and
-share its link and credentials only with intended participants.
+From a KithMoot checkout with dependencies installed, set MEETING_LINK to
+the meeting’s invite link and run the bot with its own account key file.
+
+```sh
+npm run agent -- join "$MEETING_LINK" --name 'Meeting bot' --identity ./meeting-bot.key
+```
+
+Hosted bots support chat. If the meeting requires Veil enrolment, give the
+bot the organiser’s private roster and its own enrolment key via
+`--veil-roster <file> --veil-key <file>`. Share the link and credentials
+only with intended participants.
 
 ### Moderator endorsements
 
