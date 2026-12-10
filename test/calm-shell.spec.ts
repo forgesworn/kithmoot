@@ -1186,7 +1186,7 @@ async function startCall(page: Page, index = 0) {
 }
 
 for (const [label, size, touch, words] of [
-  ['1440 by 900', { width: 1440, height: 900 }, false, ['Turn mic on', 'Camera', 'Share', 'Chat', 'More', 'Leave', 'Full screen']],
+  ['1440 by 900', { width: 1440, height: 900 }, false, ['Turn mic on', 'Mic setup', 'Camera', 'Share', 'Chat', 'More', 'Leave', 'Full screen']],
   ['390 by 844', { width: 390, height: 844 }, true, ['Turn on', 'Camera', 'Chat', 'More', 'Leave']],
 ] as const) {
   test(`at ${label} the call bar is a toolbar of buttons with a word under each, and one red Leave`, async ({ browser, baseURL }) => {

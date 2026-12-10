@@ -437,32 +437,38 @@ test('a short call window keeps its pictures above one row of controls', async (
     } finally {
       await page.mouse.up()
     }
+    // The desktop app draws each camera caller's trace inside their picture,
+    // leaving the strip empty here; elsewhere both meters fit the strip.
+    const desktop = test.info().project.name === 'chromium-desktop'
     const traces = page.locator('#callAudioActivity')
     const cards = traces.locator('.audioSignal')
-    await expect(cards).toHaveCount(2)
-    await shot(page, 'narrow-call-audio-strip')
-    await expect.poll(() => traces.evaluate(strip => {
-      const viewport = strip.getBoundingClientRect()
-      return [...strip.querySelectorAll('.audioSignal')].map(card => {
-        const { left, right, width } = card.getBoundingClientRect()
-        return {
-          width: Math.round(width),
-          clippedLeft: Math.round(Math.max(0, viewport.left - left)),
-          clippedRight: Math.round(Math.max(0, right - viewport.right)),
-        }
-      })
-    }), { message: 'both participant microphone meters fit at the minimum call width', timeout: 5_000 }).toEqual([
-      { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
-      { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
-    ])
-    for (const card of await cards.all()) expect((await card.boundingBox())!.width).toBeGreaterThanOrEqual(100)
-    for (const label of await cards.locator('.audioSignalLabel').all()) {
-      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `the meter shows ${await label.textContent()} in full`).toBe(true)
+    if (desktop) await expect(page.locator('#room > .participant > .audioSignalInTile')).toHaveCount(2)
+    else {
+      await expect(cards).toHaveCount(2)
+      await shot(page, 'narrow-call-audio-strip')
+      await expect.poll(() => traces.evaluate(strip => {
+        const viewport = strip.getBoundingClientRect()
+        return [...strip.querySelectorAll('.audioSignal')].map(card => {
+          const { left, right, width } = card.getBoundingClientRect()
+          return {
+            width: Math.round(width),
+            clippedLeft: Math.round(Math.max(0, viewport.left - left)),
+            clippedRight: Math.round(Math.max(0, right - viewport.right)),
+          }
+        })
+      }), { message: 'both participant microphone meters fit at the minimum call width', timeout: 5_000 }).toEqual([
+        { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
+        { width: expect.any(Number), clippedLeft: 0, clippedRight: 0 },
+      ])
+      for (const card of await cards.all()) expect((await card.boundingBox())!.width).toBeGreaterThanOrEqual(100)
+      for (const label of await cards.locator('.audioSignalLabel').all()) {
+        expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `the meter shows ${await label.textContent()} in full`).toBe(true)
+      }
     }
     await expect(page.locator('#openCallStudio')).toBeHidden()
     await expect(page.locator('#openCallModeration')).toBeHidden()
 
-    const ownMic = traces.getByRole('button', { name: 'Microphone settings for this call' })
+    const ownMic = desktop ? previewMic : traces.getByRole('button', { name: 'Microphone settings for this call' })
     const micSettings = page.getByRole('dialog', { name: 'Microphone & background noise' })
     await ownMic.press('Enter')
     await expect(micSettings).toBeVisible()
