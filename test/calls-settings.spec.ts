@@ -38,7 +38,7 @@ test('the list has Calls after Messages and a fresh device explains automatic re
     await expect(page.locator('#callsSubSpry')).toHaveText('Not paired')
     await expect(page.locator('#callsSubServer')).toHaveText('Not set up')
     await expect(page.locator('#callsSubPublic')).toHaveText('Off')
-    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: Cloudflare')
+    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: None set')
     await expect(page.locator('#callsHead')).toHaveAttribute('aria-live', 'polite')
     // No bordered boxes from the old page: the only fieldsets are Display's and Where files go.
     const fieldsets = await page.evaluate(() => ({
@@ -288,7 +288,7 @@ test('Advanced reports which STUN server is used, and the Calls row follows', as
   const { page, close } = await visit(browser, baseURL!)
   try {
     await openCallSettings(page, 'Advanced')
-    await expect(page.locator('#callStunStatus')).toHaveText("Using Cloudflare's public STUN server.")
+    await expect(page.locator('#callStunStatus')).toHaveText("No separate STUN server set.")
     const field = page.getByLabel('Your STUN server')
     await field.fill('stun:stun.example.org:3478')
     await field.press('Enter')

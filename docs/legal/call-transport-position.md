@@ -20,6 +20,14 @@ written against this branch, the operator's relay position note as corrected
 on 2 November 2026, and the decision record of that date; where it and any
 older section disagree, the latest dated update governs.
 
+## 10 December 2026: public STUN defaults removed from the client code
+
+KithMoot's web, desktop, agent and Android code no longer chooses a public
+STUN server for a default call. A chosen device or room server and a relay's
+STUN listener remain usable. Without a configured server, calls try direct
+candidates. Installed builds continue to use the defaults they shipped
+with until updated. This change introduces no new service or network contact.
+
 ## 8 November 2026: public call relay closed
 
 The public coturn STUN/TURN service and anonymous `/turn` credential issuer

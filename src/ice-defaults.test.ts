@@ -46,9 +46,9 @@ describe('browserDefaultTurnUrls', () => {
 })
 
 describe('originStunGuess', () => {
-  it("names only Cloudflare's public STUN server for a non-loopback https origin", () => {
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual(['stun:stun.cloudflare.com:3478'])
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.forgesworn.dev' })).toEqual(['stun:stun.cloudflare.com:3478'])
+  it("names no automatic STUN server for either a third-party or ForgeSworn origin", () => {
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual([])
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.forgesworn.dev' })).toEqual([])
   })
 
   it('names no ForgeSworn host', () => {
@@ -58,7 +58,7 @@ describe('originStunGuess', () => {
   it('returns a fresh list each time, so a caller cannot change the default', () => {
     const first = originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })
     first.push('stun:changed.example:3478')
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual(['stun:stun.cloudflare.com:3478'])
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual([])
     expect(Object.isFrozen(DEFAULT_STUN_URLS)).toBe(true)
   })
 
