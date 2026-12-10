@@ -38,6 +38,14 @@ async function startServer(configOverrides = {}) {
 }
 
 describe('loadConfigFromEnv', () => {
+  it('refuses an empty access list or reuse of the TURN secret', () => {
+    const token = 'a'.repeat(43)
+    const env = { TURN_SECRET: token, TURN_URLS: 'turn:test.example:3478' }
+    for (const access of ['', token, 'short,']) {
+      expect(() => loadConfigFromEnv({ ...env, TURN_ACCESS_TOKENS: access })).toThrow(/TURN_ACCESS_TOKENS/)
+    }
+  })
+
   it('keeps separate browser URLs out of the legacy URL list', () => {
     const config = loadConfigFromEnv({ TURN_SECRET: 'shh', TURN_URLS: 'turn:old.example:3478',
       TURN_WEB_URLS: 'turn:old.example:3478, turns:new.example:443' })
@@ -82,6 +90,30 @@ describe('the process, run directly', () => {
 })
 
 describe('GET /turn', () => {
+  it('issues a separate coturn login for each authorised device and refuses other requests', async () => {
+    const first = 'a'.repeat(43)
+    const second = 'b'.repeat(43)
+    const { accessTokenDigests } = loadConfigFromEnv({
+      TURN_SECRET: 'test-secret', TURN_URLS: 'turn:turn.example:3478', TURN_ACCESS_TOKENS: `${first},${second}`,
+    })
+    const { baseUrl } = await startServer({ accessTokenDigests })
+    for (const supplied of [undefined, `Bearer ${'c'.repeat(43)}`, `Basic ${first}`]) {
+      const response = await fetch(`${baseUrl}/turn`, { headers: supplied ? { Authorization: supplied } : {} })
+      expect(response.status).toBe(401)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.json()).toEqual({ error: 'issuer access required' })
+    }
+    expect((await fetch(`${baseUrl}/turn`, { method: 'HEAD' })).status).toBe(401)
+    const logins = await Promise.all([first, second].map(async token => {
+      const response = await fetch(`${baseUrl}/turn`, { headers: { Authorization: `Bearer ${token}` } })
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.credential).toBe(createHmac('sha1', 'test-secret').update(body.username).digest('base64'))
+      return body.username
+    }))
+    expect(logins[0]).not.toBe(logins[1])
+  })
+
   it('keeps pinned native clients on legacy URLs while an updated browser opts into web URLs', async () => {
     const urls = ['turn:kithmoot.forgesworn.dev:3478', 'turns:kithmoot.forgesworn.dev:5349']
     const webUrls = [...urls, 'turns:call-relay.kithmoot.forgesworn.dev:443']
@@ -179,11 +211,11 @@ describe('CORS', () => {
   it('allows the browser capability header only for an already allowed origin', async () => {
     const { baseUrl } = await startServer()
     const response = await fetch(`${baseUrl}/turn`, { method: 'OPTIONS', headers: {
-      Origin: 'https://kithmoot.example', 'Access-Control-Request-Headers': 'X-KithMoot-Turn-Urls',
+      Origin: 'https://kithmoot.example', 'Access-Control-Request-Headers': 'Authorization, X-KithMoot-Turn-Urls',
     } })
     expect(response.status).toBe(204)
     expect(response.headers.get('access-control-allow-origin')).toBe('https://kithmoot.example')
-    expect(response.headers.get('access-control-allow-headers')).toBe('X-KithMoot-Turn-Urls')
+    expect(response.headers.get('access-control-allow-headers')).toBe('Authorization, X-KithMoot-Turn-Urls')
     const denied = await fetch(`${baseUrl}/turn`, { method: 'OPTIONS', headers: { Origin: 'https://other.example' } })
     expect(denied.status).toBe(403)
   })

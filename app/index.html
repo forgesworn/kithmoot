@@ -471,6 +471,16 @@
           <p class="note" id="callRelayCheckNote">Testing sends data through each saved relay. Each sees your IP address and its own login. No camera or microphone is used.</p>
           <p class="note">Saved on this device. Room links exclude relay passwords. A relay sees your IP address and when and how much you call. WebRTC encrypts what you say.</p>
           <p class="note" id="callRelayReopen" hidden>After a change, leave and reopen a room to use it.</p>
+          <details id="callTurnIssuer">
+            <summary>Temporary relay logins</summary>
+            <p class="note">Use the HTTPS address and access code from your call relay operator. KithMoot asks for a temporary login when you call. A saved TURN username and password takes precedence.</p>
+            <label for="callTurnIssuerUrl">Login service address</label>
+            <input id="callTurnIssuerUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <label for="callTurnIssuerCode">Access code</label>
+            <input id="callTurnIssuerCode" type="password" autocomplete="off" />
+            <div class="relayActions"><button id="callTurnIssuerSave" type="button">Save login service</button></div>
+            <p class="note" id="callTurnIssuerStatus" role="status">Clear both fields and save to remove it.</p>
+          </details>
         </section>
         <section class="settingsPage callsPage" data-settings-page="callPublic" data-settings-title="Public call relays" hidden>
           <label class="checkboxRow"><input id="publicRelaysOn" type="checkbox" aria-describedby="publicRelaysNote publicRelaysLooking" /> <span>Find public call relays on my Nostr relays</span></label>

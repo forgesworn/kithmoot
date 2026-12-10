@@ -443,12 +443,11 @@ coturn only checks credentials. Something has to hand a browser a fresh
 `turnserver.conf`, which `app/src/main.ts` fetches at join time whenever
 a room is using this default TURN server rather than one of its own.
 
-**The app asks for it only if you build it to.** There is no default
-endpoint. Build with `VITE_TURN_CREDENTIAL_ENDPOINT=/turn npm run build`
-(or a full URL) to have your build ask your service. A build without it,
-which is how ForgeSworn publishes the app, asks no credential service and
-uses STUN only. `kithmoot-agent` follows the same rule with
-`KITHMOOT_TURN_ENDPOINT`.
+The web app defaults to its own origin's `/turn`. Set
+`VITE_TURN_CREDENTIAL_ENDPOINT` to use another issuer. A device can also use
+an independent issuer requiring an access code. See
+[sharing a relay with KithMoot and Kinclude](turn-credentials.md#sharing-a-relay-with-kithmoot-and-kinclude).
+`kithmoot-agent` can be configured with `KITHMOOT_TURN_ENDPOINT`.
 
 It binds `127.0.0.1:8089` and is never exposed directly.
 `deploy/Caddyfile.kithmoot` reverse-proxies `/turn` to it on the app's own
@@ -475,7 +474,7 @@ bundle is the thing this whole scheme exists to avoid.
 
 ### The honest cost of an unauthenticated endpoint
 
-As shipped, `GET /turn` mints a credential for anyone who asks - there is
+Without `TURN_ACCESS_TOKENS`, `GET /turn` mints a credential for anyone who asks. There is
 no login, no per-room token, nothing that ties a request to a real
 participant in a real room. That means **anyone who finds this URL can
 relay their own traffic through this coturn server, at this operator's
@@ -494,11 +493,10 @@ There is no free fix here; pick honestly among:
   `evaluateAccess` / `KindredProof` in `src/access.ts`) before minting -
   real work, but it means the credential is scoped to people who could
   already get into the room, not the general internet.
-- **Put a shared token in front of it.** Require a header or query
-  parameter the operator controls (and rotates) before `/turn` will mint
-  anything. Cheaper to build than kindred-gating, but the token itself
-  becomes one more secret to distribute and leak, and doesn't scope
-  access per-room the way kindred does.
+- **Issue a device access code.** Set `TURN_ACCESS_TOKENS` to make the issuer
+  require a bearer code in the Authorization header. Give each device its own
+  code and rotate or remove it as needed. The code grants relay access to the
+  device across calls.
 - **Charge for it.** Put L402 in front of the endpoint, so a credential
   costs a satoshi or two. A rate limiter is a speed bump because requests
   are free; a price turns bandwidth theft into a purchase, and the
@@ -506,11 +504,9 @@ There is no free fix here; pick honestly among:
   proxies this same service without modifying it, and it stands up a
   *separate* host rather than putting a paywall on the app's own `/turn`.
 
-The first three do not ship in this kit - `server/turn-credentials.mjs`
-mints on request to anyone who can reach it, by design, so the choice above
-is made deliberately rather than defaulted into. The fourth ships as
-`deploy/l402/`, and is off unless you deploy it: the free endpoint this
-page describes is unchanged by its existence.
+The environment setting enables device codes in `server/turn-credentials.mjs`.
+Kindred admission would require an additional check. The separate payment
+option ships as `deploy/l402/`.
 
 ## Running a forwarder
 

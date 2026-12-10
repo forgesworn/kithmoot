@@ -16,8 +16,8 @@
 // nothing but `node server/turn-credentials.mjs` (after `npm run build:lib`,
 // see below, and with TURN_SECRET set).
 //
-// SECURITY NOTE, read before deploying this: GET /turn is, as shipped,
-// unauthenticated - anyone who can reach this URL can mint a working TURN
+// SECURITY NOTE: without TURN_ACCESS_TOKENS, GET /turn is unauthenticated.
+// Anyone who can reach that URL can mint a working TURN
 // credential and relay real media traffic through the coturn server at this
 // operator's bandwidth cost. CORS (below) stops a browser script running on
 // another site from reading the response, and the rate limiter (below)
@@ -25,7 +25,7 @@
 // actually gating access. See deploy/README.md for the honest options.
 
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 // Imported from the built library, not src/turn.ts directly - this file has
 // no TypeScript build step of its own, and re-deriving the HMAC here would
@@ -41,6 +41,11 @@ const DEFAULT_HOST = '127.0.0.1' // sits behind Caddy on the same box - see depl
 const DEFAULT_TTL_SECONDS = 3600
 const DEFAULT_RATE_LIMIT_BURST = 10
 const DEFAULT_RATE_LIMIT_REFILL_MS = 3000 // one token every 3s once the burst is spent -> ~20/min sustained
+const ACCESS_TOKEN = /^[A-Za-z0-9_-]{43,128}$/
+
+function tokenDigest(token) {
+  return createHash('sha256').update(token).digest()
+}
 
 /**
  * Reads and validates configuration from the environment. Throws with a
@@ -91,13 +96,18 @@ export function loadConfigFromEnv(env = process.env) {
 
   const host = env.HOST || DEFAULT_HOST
   const allowedOrigins = splitCsv(env.ALLOWED_ORIGINS)
+  const accessTokens = env.TURN_ACCESS_TOKENS === undefined ? undefined : env.TURN_ACCESS_TOKENS.split(',').map(token => token.trim())
+  if (accessTokens && (accessTokens.length > 64 || accessTokens.some(token => !ACCESS_TOKEN.test(token) || token === secret))) {
+    throw new Error('TURN_ACCESS_TOKENS must contain one to 64 separate access tokens (43–128 base64url characters each). Use a different secret for coturn.')
+  }
 
   const rateLimitBurst = env.RATE_LIMIT_BURST ? Number(env.RATE_LIMIT_BURST) : DEFAULT_RATE_LIMIT_BURST
   const rateLimitRefillMs = env.RATE_LIMIT_REFILL_MS
     ? Number(env.RATE_LIMIT_REFILL_MS)
     : DEFAULT_RATE_LIMIT_REFILL_MS
 
-  return { secret, urls, ...(webUrls.length ? { webUrls } : {}), ttlSeconds, port, host, allowedOrigins, rateLimitBurst, rateLimitRefillMs }
+  return { secret, urls, ...(webUrls.length ? { webUrls } : {}), ttlSeconds, port, host, allowedOrigins, rateLimitBurst, rateLimitRefillMs,
+    accessTokenDigests: accessTokens?.map(tokenDigest) }
 }
 
 function splitCsv(raw) {
@@ -217,6 +227,19 @@ function applyCors(req, res, allowedOrigins) {
   return true
 }
 
+function hasIssuerAccess(authorization, digests) {
+  if (!digests) return true
+  const match = /^Bearer ([A-Za-z0-9_-]{43,128})$/i.exec(authorization ?? '')
+  if (!match) return false
+  const digest = tokenDigest(match[1])
+  let allowed = false
+  for (const expected of digests) {
+    const matches = timingSafeEqual(digest, expected)
+    allowed ||= matches
+  }
+  return allowed
+}
+
 function handleRequest(req, res, config, rateLimiter) {
   const url = new URL(req.url, 'http://internal')
 
@@ -231,6 +254,7 @@ function handleRequest(req, res, config, rateLimiter) {
     return
   }
 
+  res.setHeader('Cache-Control', 'no-store')
   if (!applyCors(req, res, config.allowedOrigins)) {
     sendJson(res, 403, { error: 'origin not allowed' })
     return
@@ -238,13 +262,18 @@ function handleRequest(req, res, config, rateLimiter) {
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, { 'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-      'access-control-allow-headers': 'X-KithMoot-Turn-Urls' })
+      'access-control-allow-headers': 'Authorization, X-KithMoot-Turn-Urls' })
     res.end()
     return
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendJson(res, 405, { error: 'method not allowed' }, { allow: 'GET, HEAD, OPTIONS' })
+    return
+  }
+
+  if (!hasIssuerAccess(req.headers.authorization, config.accessTokenDigests)) {
+    sendJson(res, 401, { error: 'issuer access required' }, { 'www-authenticate': 'Bearer realm="turn"' })
     return
   }
 
@@ -260,12 +289,11 @@ function handleRequest(req, res, config, rateLimiter) {
   res.setHeader('Vary', [res.getHeader('Vary'), 'X-KithMoot-Turn-Urls'].filter(Boolean).join(', '))
 
   if (req.method === 'HEAD') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+    res.writeHead(200, { 'content-type': 'application/json' })
     res.end()
     return
   }
-  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-  res.end(JSON.stringify(body))
+  sendJson(res, 200, body)
 }
 
 /**

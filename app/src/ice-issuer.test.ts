@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchTurnCredential, hasRelay, liveIceServers, resolveIceServers } from './ice-resolve.js'
 import { relayOnlyIceConfiguration } from './relay-only.js'
 import { withDeviceStun } from './call-stun.js'
+import { parseTurnIssuer } from './turn-issuer.js'
 
 const profile = { urls: ['turns:relay.example:443?transport=tcp'], username: 'temporary-device', credential: 'temporary-password', ttl: 3600 }
 const response = (body: unknown = profile) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json; charset=utf-8' } })
@@ -30,7 +31,22 @@ describe('independent issuer boundary', () => {
     const send = vi.fn(async () => response())
     expect(await fetchTurnCredential('/turn', { fetch: send, extendedUrls: true })).toBeDefined()
     const init = (send.mock.calls[0] as unknown as [string, RequestInit])[1]
-    expect(init.headers).toEqual({ 'X-KithMoot-Turn-Urls': 'extended-v1' })
+    expect(new Headers(init.headers).get('X-KithMoot-Turn-Urls')).toBe('extended-v1')
+  })
+  it('sends a device access code only to its HTTPS issuer and does not try a different issuer after refusal', async () => {
+    const accessCode = 'a'.repeat(43)
+    const issuer = parseTurnIssuer('https://family.example/turn', accessCode)!
+    const send = vi.fn(async (_input: string, _init?: RequestInit) => new Response('', { status: 401 }))
+    expect(await resolveIceServers(['turns:room.example:443'], {
+      location: { protocol: 'https:', hostname: 'caller.example' }, endpoint: '/turn', issuer, fetch: send,
+    })).toEqual([])
+    expect(send).toHaveBeenCalledTimes(1)
+    const [endpoint, init] = send.mock.calls[0]!
+    expect(endpoint).toBe(issuer.endpoint)
+    expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${accessCode}`)
+    expect(init).toMatchObject({ credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })
+    expect(await fetchTurnCredential('/turn', { accessCode, fetch: send })).toBeUndefined()
+    expect(send).toHaveBeenCalledTimes(1)
   })
   it('refuses a standby route supplied by an issuer instead of the device', async () => {
     const standby = { urls: ['turns:standby.example:443?transport=tcp'], username: 'standby-device', credential: 'standby-password' }

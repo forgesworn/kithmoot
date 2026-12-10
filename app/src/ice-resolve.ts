@@ -1,6 +1,7 @@
 import { browserDefaultTurnUrls, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { CALL_RELAY_PROFILE_LIMIT, callRelayServers, type CallRelay } from './call-relay.js'
 import { parseCallRelayProfile } from './call-relay-profile.js'
+import { parseTurnIssuer, type TurnIssuer } from './turn-issuer.js'
 
 /** Said in the call when no relay is configured or the credential mint fails.
  *  It names a call relay and where to add one: "relay" alone reads as the
@@ -27,6 +28,8 @@ export interface IceResolveOptions {
   relay?: CallRelay
   /** The credential mint, or undefined when there is none. */
   endpoint: string | undefined
+  /** An issuer explicitly configured on this device. */
+  issuer?: TurnIssuer
   location: Pick<Location, 'protocol' | 'hostname'>
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
   timeoutMs?: number
@@ -40,7 +43,7 @@ const toUrlList = (urls: string | string[]): string[] => typeof urls === 'string
  *  a network error, malformed JSON, or no answer inside the bound. Never
  *  throws, and never waits longer than `timeoutMs` even if the fetch ignores
  *  its abort signal. */
-export async function fetchTurnCredential(endpoint: string, options: Pick<IceResolveOptions, 'fetch' | 'timeoutMs' | 'extendedUrls'> = {}): Promise<RTCIceServer | undefined> {
+export async function fetchTurnCredential(endpoint: string, options: Pick<IceResolveOptions, 'fetch' | 'timeoutMs' | 'extendedUrls'> & { accessCode?: string } = {}): Promise<RTCIceServer | undefined> {
   // This is deployment configuration, never a room link or account API key.
   // Relative paths are same-origin; absolute endpoints must use HTTPS.
   try {
@@ -48,6 +51,7 @@ export async function fetchTurnCredential(endpoint: string, options: Pick<IceRes
         (!endpoint.startsWith('/') && !endpoint.startsWith('https://')) || endpoint.startsWith('//')) return undefined
     const url = new URL(endpoint, 'https://issuer-validation.invalid')
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return undefined
+    if (options.accessCode !== undefined && !parseTurnIssuer(endpoint, options.accessCode)) return undefined
   } catch { return undefined }
   const send = options.fetch ?? globalThis.fetch.bind(globalThis)
   const controller = new AbortController()
@@ -59,9 +63,12 @@ export async function fetchTurnCredential(endpoint: string, options: Pick<IceRes
   })
   const attempt = (async (): Promise<RTCIceServer | undefined> => {
     try {
+      const headers = new Headers()
+      if (options.accessCode !== undefined) headers.set('Authorization', `Bearer ${options.accessCode}`)
+      if (options.extendedUrls) headers.set('X-KithMoot-Turn-Urls', 'extended-v1')
       const res = await send(endpoint, { signal: controller.signal, credentials: 'omit',
         redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors',
-        ...(options.extendedUrls ? { headers: { 'X-KithMoot-Turn-Urls': 'extended-v1' } } : {}) })
+        ...(options.accessCode !== undefined || options.extendedUrls ? { headers } : {}) })
       if (controller.signal.aborted || !res.ok || res.redirected ||
           !/^application\/json(?:\s*;|$)/i.test(res.headers.get('content-type') ?? '') || !res.body) return undefined
       const declared = res.headers.get('content-length')
@@ -109,14 +116,20 @@ export async function fetchTurnCredential(endpoint: string, options: Pick<IceRes
 export async function resolveIceServers(urls: string[], options: IceResolveOptions): Promise<RTCIceServer[]> {
   if (options.relay) return callRelayServers(options.relay)
   const stun = (): RTCIceServer[] => originStunGuess(options.location).map(iceUrl => ({ urls: iceUrl }))
-  if (!isDefaultIceUrls(urls)) return urls.map(iceUrl => ({ urls: iceUrl }))
-  if (!options.endpoint) return stun()
-  const fetched = await fetchTurnCredential(options.endpoint, options)
-  if (!fetched) return stun()
+  const fallback = (): RTCIceServer[] => isDefaultIceUrls(urls) ? stun()
+    : urls.filter(url => !options.issuer || /^stun:/i.test(url)).map(iceUrl => ({ urls: iceUrl }))
+  if (!options.issuer && !isDefaultIceUrls(urls)) return fallback()
+  const endpoint = options.issuer?.endpoint ?? options.endpoint
+  if (!endpoint) return fallback()
+  const fetched = await fetchTurnCredential(endpoint, options.issuer
+    ? { fetch: options.fetch, timeoutMs: options.timeoutMs, accessCode: options.issuer.accessCode }
+    : options)
+  if (!fetched) return fallback()
   const compatible = browserDefaultTurnUrls(toUrlList(fetched.urls))
-  if (compatible.length === 0) return stun()
+  if (compatible.length === 0) return fallback()
   const turnServer: RTCIceServer = { ...fetched, urls: compatible }
   deadlines.set(turnServer, deadlines.get(fetched)!)
+  if (options.issuer && !isDefaultIceUrls(urls)) return [...fallback(), turnServer]
   const stunUrls = [...new Set(toUrlList(turnServer.urls).map(stunFromTurnUrl).filter((u): u is string => u !== undefined))]
   return [...stunUrls.map(iceUrl => ({ urls: iceUrl })), turnServer]
 }
