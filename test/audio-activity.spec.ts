@@ -288,8 +288,8 @@ test('the other caller sees Away while the backgrounded participant is still aud
     await open(bob, url, 'Bob')
     await join(bob)
     await openCall(bob)
-    const meter = bob.locator('#callAudioActivity .audioSignal', {
-      has: bob.getByText('Ada', { exact: true }),
+    const meter = bob.locator('#callSurface .audioSignal:visible', {
+      has: bob.locator('.audioSignalLabel').filter({ hasText: /^Ada$/ }),
     })
     const status = meter.locator('.audioSignalState')
     const setHidden = (hidden: boolean) => ada.evaluate(value => {
