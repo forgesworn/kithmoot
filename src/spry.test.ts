@@ -52,6 +52,36 @@ describe('Spry operator access', () => {
     await expect(spryCredentials({ ...offer, expiresAt: now - 1 }, newSpryKey(), fetch, own)).rejects.toThrow(/expired/)
     await expect(spryCredentials({ ...offer, expiresAt: now - 1 }, newSpryKey())).rejects.toThrow(SHARED_RELAY_UNAVAILABLE)
   })
+  it('accepts configured TURN ports and the paired node’s TLS front door', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const offer = { v: 1 as const, endpoint, token: code, expiresAt: now + 300 }
+    const key = newSpryKey()
+    const credentials = (urls: string[]) => spryCredentials(offer, key, async () => Response.json({
+      urls, username: `${now + 200}:${'a'.repeat(24)}`, credential: 'a'.repeat(27) + '=',
+      expiresAt: now + 200, accessExpiresAt: now + 300,
+    }))
+    const sharedNode = [
+      'turn:relay.example:3479?transport=udp',
+      'turn:relay.example:3479?transport=tcp',
+      'turns:turn.relay.example:443?transport=tcp',
+    ]
+    const standalone = [
+      'turn:relay.example:3478?transport=udp',
+      'turn:relay.example:3478?transport=tcp',
+      'turns:relay.example:5349?transport=tcp',
+      sharedNode[2]!,
+    ]
+    await expect(credentials(sharedNode)).resolves.toMatchObject({ urls: sharedNode })
+    await expect(credentials(standalone)).resolves.toMatchObject({ urls: standalone })
+    await expect(credentials([...standalone, standalone[0]!])).rejects.toThrow('Invalid Spry relay answer.')
+    for (const url of [
+      'turns:turn.stranger.example:443?transport=tcp',
+      'turns:turn.relay.example:444?transport=tcp',
+      'turn:turn.relay.example:443?transport=tcp',
+      'turns:relay.example:5350?transport=udp',
+      'turn:relay.example:65536?transport=tcp',
+    ]) await expect(credentials([url])).rejects.toThrow('Invalid Spry relay answer.')
+  })
   it('bounds hostile response bodies and sanitises failure text', async () => {
     await expect(spryRequest(endpoint, '/v1/credentials', {}, newSpryKey(), async () => new Response('a'.repeat(8193)))).rejects.toThrow(/couldn't connect/)
     await expect(spryRequest(endpoint, '/v1/credentials', {}, newSpryKey(), async () => { throw new Error('private-token-and-address') })).rejects.not.toThrow(/private-token/)
