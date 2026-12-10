@@ -22078,6 +22078,7 @@ interface RoomMenuModel {
   peer?: string
   invite: boolean
   agent: boolean
+  polls: boolean
   task: boolean
   project: boolean
   end: boolean
@@ -22097,6 +22098,7 @@ function roomMenuModel(): RoomMenuModel {
     room, peer,
     invite: !peer && !roomPolicy?.members?.length,
     agent: Boolean(session) && !peer && !nodeRoom,
+    polls: Boolean(veilPollRoom()),
     task: Boolean(session),
     project: Boolean(room) && !peer,
     end: canEndRoom(),
@@ -22104,6 +22106,19 @@ function roomMenuModel(): RoomMenuModel {
     notify: roomId ? notificationMode(deviceStore, nostrSession?.pubkey, { kind: 'room', id: roomId }) : undefined,
     muted: typeof (roomId ? roomMuteOf(roomId) : undefined) === 'object',
   }
+}
+
+function veilPollRoom(): BrowserNodeRoom | undefined {
+  const held = nodeRoom
+  if (held?.authoritySk && held.phase === 'active' && session?.roomId === held.node.room && !$('roomArea').hidden) return held
+}
+
+function openRoomVeilPolls(): void {
+  const held = veilPollRoom(), active = session
+  if (!held) return
+  const current = () => veilPollRoom() === held && session === active
+  void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
+    .catch(error => { if (current()) setStatus(describeError(error)) })
 }
 
 /** Invite an agent: the room's details, open on the place that does it. */
@@ -22140,14 +22155,7 @@ function renderRoomMenu(): void {
       }
       if (model.invite) menuItem(menu, 'Invite people…', () => openInviteDialog(false), { icon: 'personAdd', action: 'invite' })
       if (model.agent) menuItem(menu, 'Add an agent…', addAnAgent, { icon: 'agent', action: 'agent' })
-      const held = nodeRoom, active = session
-      if (held?.authoritySk && held.phase === 'active' && active && active.roomId === held.node.room) {
-        menuItem(menu, 'Veil polls…', () => {
-          const current = () => nodeRoom === held && session === active
-          void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
-            .catch(error => setStatus(describeError(error)))
-        }, { action: 'polls' })
-      }
+      if (model.open && model.polls) menuItem(menu, 'Veil polls…', openRoomVeilPolls, { action: 'polls' })
     },
     menu => {
       if (roomId) notificationsSubmenu(menu, roomId)
@@ -25138,6 +25146,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
         people: Boolean(nostrSession),
         call: $('callToggle').getAttribute('aria-label') ?? 'Start call',
         search: model.open, invite: model.open && model.invite, agent: model.open && model.agent,
+        polls: model.open && model.polls,
         pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(),
         leaveLabel: model.peer ? 'Leave private chat…' : 'Leave room…',
       }
@@ -25169,6 +25178,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       search: inRoom(() => conversationSearch.open($('chatSearch'))),
       invite: inRoom(() => { if (roomMenuModel().invite) openInviteDialog(false) }),
       agent: inRoom(() => { if (roomMenuModel().agent) addAnAgent() }),
+      polls: openRoomVeilPolls,
       'notify-all': notify('all'), 'notify-mentions': notify('mentions'), 'notify-off': notify('off'), 'notify-inherit': notify('inherit'),
       'mute-1h': muteFor('1h'), 'mute-8h': muteFor('8h'), 'mute-1d': muteFor('1d'), 'mute-1w': muteFor('1w'),
       unmute: inRoom(() => { const roomId = currentRoomId(); if (roomId) unmuteRoomNow(roomId) }),

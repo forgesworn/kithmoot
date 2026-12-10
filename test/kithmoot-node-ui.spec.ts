@@ -1069,7 +1069,7 @@ test('with two of the owner\'s devices keeping a moved room at once, a straggler
  *  account's room bookmarks sync between its devices, its node traffic sent
  *  to `fixture`, and every node HTTP status written to `log`. */
 async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>, key: Uint8Array,
-  contexts: BrowserContext[], label: string, log: string[], observe?: (page: Page) => void): Promise<Page> {
+  contexts: BrowserContext[], label: string, log: string[], observe?: (page: Page) => void | Promise<void>): Promise<Page> {
   const context = await newDeviceContext(browser, baseURL, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1100, height: 860 } })
   contexts.push(context)
   await context.exposeFunction('ownerPublicKey', () => getPublicKey(key))
@@ -1099,7 +1099,7 @@ async function ownerSyncDevice(browser: Browser, baseURL: string, fixture: Await
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   const page = await context.newPage()
   page.on('pageerror', error => console.error(`${label} page:`, error.message))
-  observe?.(page)
+  await observe?.(page)
   await signInAccount(page, baseURL)
   return page
 }
@@ -1312,7 +1312,19 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     await page.getByRole('button', { name: 'Cast vote' }).click()
   }
   try {
-    const { owner } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Moderated meeting')
+    const { owner } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Moderated meeting', undefined,
+      page => page.addInitScript(() => {
+        const known: Record<string, unknown> = {
+          updateState: async () => ({ phase: 'disabled' }),
+          setRoomMenuState: (state: { polls: boolean }) => { document.documentElement.dataset.testDesktopPolls = String(state.polls) },
+          onMenuCommand: (receive: (command: string) => void) => window.addEventListener('test-desktop-polls', () => receive('polls')),
+        }
+        Object.assign(window, { kithmootDesktop: new Proxy(known, {
+          get: (target, key) => key in target ? target[key as string]
+            : String(key).startsWith('supports') || key === 'shareAreaMode' ? undefined
+              : String(key).startsWith('on') ? () => () => {} : () => undefined,
+        }) })
+      }))
     await openCallSettings(owner, 'Your KithMoot node')
     await owner.locator('#nodeGroups summary').click()
     await owner.locator('#nodeGroupName').fill('Speaker panel')
@@ -1322,6 +1334,12 @@ test('a host opens an eight-key Veil poll and viewers see the result without the
     await closeSettings(owner)
     await roomMenuItem(owner, 'Veil polls…')
     const host = owner.getByRole('dialog', { name: 'Veil polls' })
+    await expect(host).toBeVisible()
+    await owner.keyboard.press('Escape')
+    await expect(host).toBeHidden()
+    await expect(owner.locator('html')).toHaveAttribute('data-test-desktop-polls', 'true')
+    await owner.evaluate(() => window.dispatchEvent(new Event('test-desktop-polls')))
+    await expect(host).toBeVisible()
     await host.getByLabel('Question').fill('Approve the agenda?')
     await host.getByLabel('Eligible group').selectOption({ label: 'Speaker panel (8)' })
     await host.getByLabel('Voting time').selectOption('60')
@@ -1787,7 +1805,7 @@ async function nodeGuest(browser: Browser, baseURL: string, fixture: Awaited<Ret
 }
 
 async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>,
-  contexts: BrowserContext[], log: string[], name: string, key = generateSecretKey(), observe?: (page: Page) => void, finite = false): Promise<{ owner: Page; link: string }> {
+  contexts: BrowserContext[], log: string[], name: string, key = generateSecretKey(), observe?: (page: Page) => void | Promise<void>, finite = false): Promise<{ owner: Page; link: string }> {
   const owner = await ownerSyncDevice(browser, baseURL, fixture, key, contexts, 'owner', log, observe)
   await openCallSettings(owner, 'Your KithMoot node')
   await owner.locator('#nodePairingInput').fill(fixture.pairing())
