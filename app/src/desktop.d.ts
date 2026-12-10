@@ -1,3 +1,4 @@
+import type { LinuxAppAudioBridge } from './linux-app-audio.js'
 import type { AreaCheck, AreaRect } from './share-area.js'
 import type { RedactionState } from './redaction-geometry.js'
 
@@ -22,6 +23,7 @@ declare global {
       screenAccess?(): Promise<string>
       openDeviceSettings?(kind: 'camera' | 'microphone' | 'sound'): Promise<boolean>
       platform?: string
+      linuxAppAudio?: LinuxAppAudioBridge
       /** The capture id (`window:<id>:0`) of every window of this app. */
       ownCaptureIds?(): Promise<string[]>
       shareAreaAction(action: string, value?: unknown): void
