@@ -9,7 +9,8 @@
  *
  * When set, it replaces every STUN address a call would otherwise use: the
  * default, a room link's hints and STUN derived from a relay. A relay (TURN)
- * entry and its login are left exactly as they were.
+ * entry and its login are left exactly as they were. An empty list turns
+ * STUN off. An absent setting uses the automatic choice.
  */
 
 export const CALL_STUN_KEY = 'kithmoot.call-stun.v1'
@@ -49,14 +50,14 @@ export function loadCallStun(store: Pick<Storage, 'getItem'>): string[] | undefi
     if (text === null || text.length > 2048) return undefined
     const value: unknown = JSON.parse(text)
     if (!Array.isArray(value) || value.some(url => typeof url !== 'string')) return undefined
-    return parseCallStun(value.join(','))
+    return value.length === 0 ? [] : parseCallStun(value.join(','))
   } catch {
     return undefined
   }
 }
 
 export function saveCallStun(store: Pick<Storage, 'setItem' | 'removeItem'>, urls: string[] | undefined): void {
-  if (urls?.length) store.setItem(CALL_STUN_KEY, JSON.stringify(urls))
+  if (urls !== undefined) store.setItem(CALL_STUN_KEY, JSON.stringify(urls))
   else store.removeItem(CALL_STUN_KEY)
 }
 
@@ -68,7 +69,7 @@ const isStun = (url: string): boolean => /^stuns?:/i.test(url.trim())
  * device choice the list is returned unchanged.
  */
 export function withDeviceStun(servers: RTCIceServer[], stun: string[] | undefined): RTCIceServer[] {
-  if (!stun?.length) return servers
+  if (stun === undefined) return servers
   const rest = servers
     .map(server => {
       const original = [server.urls].flat()
@@ -78,5 +79,5 @@ export function withDeviceStun(servers: RTCIceServer[], stun: string[] | undefin
       return urls.length === original.length ? server : { ...server, urls }
     })
     .filter(server => [server.urls].flat().length > 0)
-  return [{ urls: [...stun] }, ...rest]
+  return stun.length ? [{ urls: [...stun] }, ...rest] : rest
 }

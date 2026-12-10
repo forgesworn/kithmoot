@@ -34,11 +34,11 @@ test('the list has Calls after Messages and a fresh device explains automatic re
     await expect(page.locator('#callsBody')).toHaveText(FRESH_BODY)
     // A browser has no built-in relay.
     const rows = page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')
-    await expect(rows).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(rows).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'STUN settings'])
     await expect(page.locator('#callsSubSpry')).toHaveText('Not paired')
     await expect(page.locator('#callsSubServer')).toHaveText('Not set up')
     await expect(page.locator('#callsSubPublic')).toHaveText('Off')
-    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: Cloudflare')
+    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: Cloudflare (default fallback)')
     await expect(page.locator('#callsHead')).toHaveAttribute('aria-live', 'polite')
     // No bordered boxes from the old page: the only fieldsets are Display's and Where files go.
     const fieldsets = await page.evaluate(() => ({
@@ -53,7 +53,7 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
   try {
     await openSettings(page, 'Calls')
-    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'STUN settings'])
     await expect(page.locator('#settingsRowCallRelay')).toBeHidden()
   } finally { await close() }
 })
@@ -269,7 +269,7 @@ test('only the Public call relays page asks Nostr relays for adverts', async ({ 
 test('Back from each page under Calls lands on Calls with focus on the row, and Back from Calls on the list', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!)
   try {
-    for (const [row, title] of [['callsRowSpry', 'Your Spry node'], ['callsRowServer', 'Relay server'], ['callsRowPublic', 'Public call relays'], ['callsRowAdvanced', 'Advanced']] as const) {
+    for (const [row, title] of [['callsRowSpry', 'Your Spry node'], ['callsRowServer', 'Relay server'], ['callsRowPublic', 'Public call relays'], ['callsRowAdvanced', 'STUN settings']] as const) {
       await openSettings(page, 'Calls')
       await page.locator(`#${row}`).click()
       await expect(page.locator('#settingsTitle')).toHaveText(title)
@@ -284,17 +284,25 @@ test('Back from each page under Calls lands on Calls with focus on the row, and 
   } finally { await close() }
 })
 
-test('Advanced reports which STUN server is used, and the Calls row follows', async ({ browser, baseURL }) => {
+test('STUN settings show the default, custom server and saved off choice', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!)
   try {
-    await openCallSettings(page, 'Advanced')
-    await expect(page.locator('#callStunStatus')).toHaveText("Using Cloudflare's public STUN server.")
+    await openCallSettings(page, 'STUN settings')
+    await expect(page.locator('#callStunStatus')).toHaveText("Default STUN fallback is Cloudflare.")
     const field = page.getByLabel('Your STUN server')
     await field.fill('stun:stun.example.org:3478')
     await field.press('Enter')
     await expect(page.locator('#callStunStatus')).toHaveText('Using your STUN server: stun.example.org.')
     await page.locator('#settingsBack').click()
     await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: stun.example.org')
+    await page.locator('#callsRowAdvanced').click()
+    await page.getByRole('button', { name: 'Turn off STUN' }).click()
+    await expect(page.locator('#callStunStatus')).toHaveText('STUN is off on this device.')
+    await page.reload()
+    await openCallSettings(page, 'STUN settings')
+    await expect(page.locator('#callStunStatus')).toHaveText('STUN is off on this device.')
+    await page.getByRole('button', { name: 'Use default STUN' }).click()
+    await expect(page.locator('#callStunStatus')).toHaveText('Default STUN fallback is Cloudflare.')
   } finally { await close() }
 })
 

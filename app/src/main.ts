@@ -24354,12 +24354,12 @@ function callPathInput(): CallPathInput {
     const relay = loadCallRelay(localStorage)
     if (relay) server = { state: 'saved', host: addressHost(relay.urls[0]) }
   } catch { server = { state: 'unreadable' } }
-  let stun: string | undefined
-  try { stun = loadCallStun(localStorage)?.[0] } catch { stun = undefined }
+  let stun: string[] | undefined
+  try { stun = loadCallStun(localStorage) } catch { stun = undefined }
   const built = relayPage?.view
   return {
     ...(built ? { builtIn: { running: built.running, rowSub: built.rowSub } } : {}),
-    spry, server, ...(stun ? { stun } : {}),
+    spry, server, stun: stun?.[0], stunOff: stun?.length === 0,
     publicRelays: { enabled: publicCallRelays.enabled, chosen: !!(publicCallRelays.selected ?? publicCallRelays.lastGood?.key) },
     hideIp: hideIpDefault(),
     defaultRelay: !!TURN_CREDENTIAL_ENDPOINT,
@@ -24761,12 +24761,26 @@ function renderCallStun(): void {
   try { urls = loadCallStun(localStorage) } catch { urls = undefined }
   ;($('callStun') as HTMLInputElement).value = urls?.join(', ') ?? ''
   $('callStun').removeAttribute('aria-invalid')
-  $('callStunStatus').textContent = stunUsing(urls)
+  $('callStunOff').hidden = urls?.length === 0
+  $('callStunDefault').hidden = urls === undefined
+  $('callStunStatus').textContent = urls === undefined ? "Default STUN fallback is Cloudflare."
+    : urls.length === 0 ? 'STUN is off on this device.'
+    : `Using your STUN server: ${urls.map(addressHost).join(', ')}.`
   renderCalls()
 }
-function stunUsing(urls: string[] | undefined): string {
-  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "Using Cloudflare's public STUN server."
+
+function setCallStun(urls: string[] | undefined): void {
+  try {
+    saveCallStun(localStorage, urls)
+  } catch {
+    $('callStunStatus').textContent = 'This browser would not save it. Check its storage settings and try again.'
+    return
+  }
+  renderCallStun()
 }
+
+$('callStunOff').addEventListener('click', () => setCallStun([]))
+$('callStunDefault').addEventListener('click', () => setCallStun(undefined))
 
 $('callStun').addEventListener('change', () => {
   const input = $('callStun') as HTMLInputElement
@@ -24779,16 +24793,7 @@ $('callStun').addEventListener('change', () => {
     status.textContent = error instanceof Error ? error.message : 'That is not a STUN address.'
     return
   }
-  input.removeAttribute('aria-invalid')
-  try {
-    saveCallStun(localStorage, urls)
-  } catch {
-    status.textContent = 'This browser would not save it. Check its storage settings and try again.'
-    return
-  }
-  input.value = urls?.join(', ') ?? ''
-  status.textContent = stunUsing(urls)
-  renderCalls()
+  setCallStun(urls)
 })
 
 function enterSettings(): void {
