@@ -1,0 +1,23 @@
+{
+  "name": "kithmoot-meeting-audience-prototype",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "esbuild browser.mjs --bundle --format=esm --outfile=dist/audience.js",
+    "start": "npm run build && node demo.mjs",
+    "test": "node --test meeting.test.mjs",
+    "test:browser": "npm run build && node --test browser.test.mjs",
+    "rehearse": "node rehearsal.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/blindrsa-ts": "0.4.6",
+    "nostr-tools": "2.25.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1"
+  }
+}

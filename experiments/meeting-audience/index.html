@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KithMoot meeting audience</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/audience.js"></script>
+</head>
+<body>
+  <header><h1>KithMoot meeting audience</h1></header>
+  <main>
+    <section aria-labelledby="poll-heading">
+      <h2 id="poll-heading">Poll</h2>
+      <p id="poll-status" role="status">Loading the poll…</p>
+      <form id="ballot" hidden>
+        <fieldset aria-labelledby="poll-heading">
+          <div id="answers"></div>
+        </fieldset>
+        <label id="voting-pass-label" for="voting-pass">Voting pass</label>
+        <input id="voting-pass" type="password" autocomplete="off">
+        <button id="cast" type="submit">Cast vote</button>
+      </form>
+      <button id="results" type="button" hidden>Show results</button>
+      <p id="receipt" hidden></p>
+      <ol id="counts" aria-label="Poll results" hidden></ol>
+    </section>
+    <section aria-labelledby="chat-heading">
+      <h2 id="chat-heading">Audience chat</h2>
+      <p id="chat-status" role="status">Connecting…</p>
+      <ol id="chat" role="log" aria-label="Messages"></ol>
+      <details id="posting">
+        <summary>Post a message</summary>
+        <form id="chat-form">
+          <label for="chat-pass">Chat pass</label>
+          <input id="chat-pass" type="password" autocomplete="off" required>
+          <label for="message">Message</label>
+          <textarea id="message" maxlength="320" required rows="3"></textarea>
+          <button type="submit">Send</button>
+        </form>
+      </details>
+      <p id="post-status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>
