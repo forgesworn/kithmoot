@@ -1,10 +1,12 @@
 {
-  "id": "2026-12-10-desktop-background-calls",
+  "id": "2026-12-10-neurodiversity-emoji",
   "date": "10 December 2026",
-  "title": "Keep listening for calls on Desktop",
+  "title": "More Neurodiversity emoji",
   "changes": [
+    "Find 51 emoji in Neurodiversity, including I use AAC, Quiet company and Help me get started.",
+    "See each emoji’s name and what it means. Send one on its own to see it larger.",
     "Choose File → Keep listening for calls to hide the window while saved rooms can still ring.",
     "Use the KithMoot tray icon to reopen or quit the app."
   ],
-  "desktopVersion": "0.1.248"
+  "desktopVersion": "0.1.249"
 }
