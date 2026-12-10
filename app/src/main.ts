@@ -16936,6 +16936,7 @@ function releaseVideoSink(el: HTMLVideoElement): void {
   el.remove()
   el.pause()
   el.srcObject = null
+  el.removeAttribute('poster')
 }
 
 function releasePreviousPicture(entry: RemoteVideo): void {
@@ -16986,7 +16987,7 @@ function awaitRemotePicture(entry: RemoteVideo): void {
     if (el.isConnected && onScreen(entry) && revealRemotePicture(entry)) repaint()
   }
   if (entry.previous && typeof el.requestVideoFrameCallback === 'function') {
-    // Keep drawing the outgoing sink until its replacement has submitted a
+    // Keep the outgoing picture until its replacement has submitted a
     // frame for composition. A decoded frame alone is not ready to show.
     entry.presentationDeadline = Infinity
     const handle = el.requestVideoFrameCallback(() => {
@@ -17012,12 +17013,35 @@ function removeRemoteVideo(entry: RemoteVideo): void {
   releaseVideoSink(entry.el)
 }
 
+function holdVideoFrame(el: HTMLVideoElement): void {
+  const width = el.videoWidth
+  const height = el.videoHeight
+  const scale = Math.min(1, 1_440 / Math.max(width, height))
+  const frame = document.createElement('canvas')
+  frame.width = Math.max(1, Math.round(width * scale))
+  frame.height = Math.max(1, Math.round(height * scale))
+  const context = frame.getContext('2d')
+  if (!context) return
+  try {
+    context.drawImage(el, 0, 0, frame.width, frame.height)
+    el.poster = frame.toDataURL('image/jpeg', 0.9)
+  } catch {
+    return
+  }
+  // A MediaStream sink can paint black when its outgoing track ends.
+  // Keep the last frame in this tile until the next sink can paint.
+  el.dataset.handoffAspect = String(width / height)
+  el.pause()
+  el.srcObject = null
+}
+
 function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void {
   const old = entry.el
   if (onScreen(entry) && old.isConnected && !old.hasAttribute('data-gallery-off-page') &&
       !old.classList.contains('awaitingFrame') && hasVideoFrame(old)) {
     const next = old.cloneNode(false) as HTMLVideoElement
     next.muted = old.muted
+    holdVideoFrame(old)
     old.after(next)
     entry.previous = { el: old, graceUntil: performance.now() + UNCONFIRMED_PICTURE_GRACE_MS }
     entry.el = next

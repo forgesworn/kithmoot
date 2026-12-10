@@ -48,6 +48,11 @@ const LAYOUT_ATTR = 'data-call-layout'
 const NARROW_LABEL_EM = 10
 const FEATURED_NAME_CLEARANCE_EM = 2.5
 
+function pictureAspect(video: HTMLVideoElement): number | undefined {
+  if (video.dataset.handoffAspect) return Number(video.dataset.handoffAspect)
+  if (video.videoWidth > 0 && video.videoHeight > 0) return video.videoWidth / video.videoHeight
+}
+
 export interface CallStage {
   /** Navigation retains the same owner; a different call starts fresh. */
   setScope(scope: string): void
@@ -181,7 +186,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const shares: (ShareInput & { video: HTMLVideoElement; owner: Person })[] = []
     for (const person of everyone) {
       for (const [i, video] of person.shares.entries()) {
-        const aspect = video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : undefined
+        const aspect = pictureAspect(video)
         shares.push({ id: `${person.id}#${video.dataset.shareDevice ?? i}`, aspect, video, owner: person })
       }
     }
@@ -218,7 +223,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     // is ready when the view returns to Gallery. Every person in the gallery
     // votes, on every page, so turning a page never reshapes anything.
     const decodedCameras = new Map(everyone.map(person => [person.id,
-      person.cameras.filter(video => video.videoWidth > 0 && video.videoHeight > 0).map(video => video.videoWidth / video.videoHeight),
+      person.cameras.map(pictureAspect).filter(aspect => aspect !== undefined),
     ]))
     const cameraAspects = new Map<string, number>()
     const cameraOff = new Set<string>()
@@ -343,7 +348,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       ensurePin(person, out)
       let offset = 0
       for (const [index, video] of person.cameras.entries()) {
-        const sourceAspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 0
+        const sourceAspect = pictureAspect(video) ?? 0
         const portrait = sourceAspect > 0 && sourceAspect < 1
         // Keep a newly arriving portrait feed whole if the temporary equal
         // split would crop too much before every camera's aspect is known.

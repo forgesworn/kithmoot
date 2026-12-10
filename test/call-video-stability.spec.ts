@@ -1,7 +1,25 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
+
+async function paintedBrightness(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<number> {
+  const screenshot = await page.screenshot({ clip })
+  return page.evaluate(async png => {
+    const picture = new Image()
+    picture.src = `data:image/png;base64,${png}`
+    await picture.decode()
+    const surface = document.createElement('canvas')
+    surface.width = picture.width
+    surface.height = picture.height
+    const context = surface.getContext('2d')!
+    context.drawImage(picture, 0, 0)
+    const { data } = context.getImageData(0, 0, surface.width, surface.height)
+    let total = 0
+    for (let i = 0; i < data.length; i += 4) total += data[i] + data[i + 1] + data[i + 2]
+    return total / (3 * surface.width * surface.height)
+  }, screenshot.toString('base64'))
+}
 
 test('an undecoded receiver does not halve an existing camera', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
@@ -74,7 +92,9 @@ for (const { role, path } of [
   const interrupted = path !== 'settled'
   const title = path === 'expired'
     ? 'an interrupted screen share clears after its recovery window'
-    : `${path} video negotiation keeps the ${role} visible until its replacement paints`
+    : path === 'interrupted'
+      ? `interrupted video negotiation keeps the ${role} visible until its replacement paints`
+      : `the ${role} stays painted after its outgoing track ends, until its replacement paints`
   test(title, async ({ browser, baseURL }) => {
     const sender = await newDeviceContext(browser, baseURL!), receiver = await newDeviceContext(browser, baseURL!)
     try {
@@ -149,6 +169,10 @@ for (const { role, path } of [
           connectReplacement?.()
         }
         window.addEventListener('test-resume-negotiated-video', resume, { once: true })
+        window.addEventListener('test-stop-outgoing-video', () => {
+          track.stop()
+          track.dispatchEvent(new Event('ended'))
+        }, { once: true })
         if (interrupted) {
           window.addEventListener('test-interrupt-negotiated-video', () => {
             Object.defineProperty(incoming, 'currentDirection', { value: 'inactive' })
@@ -173,7 +197,7 @@ for (const { role, path } of [
       await expect(picture).not.toHaveAttribute('data-track', result!.trackId)
       if (interrupted) {
         const continuity = await picture.evaluate(async (original: HTMLVideoElement) => {
-          const visible = () => original.isConnected && original.checkVisibility({ opacityProperty: true }) && original.videoWidth > 0
+          const visible = () => original.isConnected && original.checkVisibility({ opacityProperty: true })
           window.dispatchEvent(new Event('test-interrupt-negotiated-video'))
           if (!visible()) return 'lost on end'
           // Keep the old frame through both periodic media checks while the
@@ -212,6 +236,23 @@ for (const { role, path } of [
           })
           observer.observe(parent, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
         }, result!.trackId)
+      }
+      if (!interrupted) {
+        // A visible video element can still paint black. Sample its centre
+        // while the old stream has ended and the replacement is held back.
+        const area = (await picture.boundingBox())!
+        const clip = {
+          x: Math.round(area.x + area.width * 0.25),
+          y: Math.round(area.y + area.height * 0.25),
+          width: Math.round(area.width * 0.5),
+          height: Math.round(area.height * 0.5),
+        }
+        const before = await paintedBrightness(bob, clip)
+        expect(before).toBeGreaterThan(15)
+        await bob.evaluate(() => window.dispatchEvent(new Event('test-stop-outgoing-video')))
+        for (let sample = 0; sample < 4; sample++) {
+          expect(await paintedBrightness(bob, clip)).toBeGreaterThan(before * 0.35)
+        }
       }
       await bob.evaluate(() => window.dispatchEvent(new Event('test-resume-negotiated-video')))
       if (!interrupted) {
@@ -373,6 +414,8 @@ test('slow decoder recovery keeps camera and share pictures until they recover o
     const originals = await Promise.all([camera.elementHandle(), share.elementHandle()])
     await gallery.evaluate(tile => {
       const originals = [...tile.querySelectorAll<HTMLVideoElement>('video:not(.awaitingFrame)')]
+      const camera = originals.find(picture => !picture.classList.contains('screenPreview'))!
+      const [cameraTrack] = (camera.srcObject as MediaStream).getVideoTracks()
       const delayed = new Map<MediaStreamTrack, () => void>()
       const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
       for (const picture of originals) {
@@ -401,8 +444,7 @@ test('slow decoder recovery keeps camera and share pictures until they recover o
       })
       window.addEventListener('resume-test-camera', () => {
         Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', descriptor)
-        const camera = originals.find(picture => !picture.classList.contains('screenPreview'))!
-        delayed.get((camera.srcObject as MediaStream).getVideoTracks()[0]!)?.()
+        delayed.get(cameraTrack!)?.()
       }, { once: true })
     })
     const body = bob.locator('body')
