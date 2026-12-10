@@ -145,3 +145,24 @@ test('protected sharing refuses a Wayland portal result that identifies itself a
   await answerDisplayRequest(request, callback, deps)
   assert.deepEqual(calls, [[]])
 })
+
+test('each add-window pick offers other app windows without system audio', async () => {
+  const own = { id: 'window:88:0', name: 'KithMoot' }
+  const second = { id: 'window:99:0', name: 'Calendar' }
+  const request = { audioRequested: true }
+  const { calls, callback } = recorder()
+  for (const selected of [windows[0], second]) {
+    const deps = displayChoice({
+      request, platform: 'darwin', areaMode: 'frame', windowOnly: true,
+      allowWindow: source => source.id !== own.id,
+      screenAccessGranted: async () => true, listSources: async () => [...screens, own, ...windows, second],
+      showMenu: items => {
+        assert.equal(items[0].label, 'Choose a window to share')
+        assert.deepEqual(items.flatMap(item => item.source ? [item.source] : []), [...windows, second])
+        items.find(item => item.source === selected).click()
+      },
+    })
+    await answerDisplayRequest(request, callback, deps)
+  }
+  assert.deepEqual(calls, [[{ video: windows[0] }], [{ video: second }]])
+})

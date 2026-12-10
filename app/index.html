@@ -546,7 +546,7 @@
       <!-- Somebody has started a call in the room on screen and this device is
            not on it. Pinned to the top of the window over everything, in the
            top layer. Answer joins with the microphone on and the camera off;
-           Decline and Escape only stop the ringing: nothing is sent. Filled
+           Decline tells the caller; Escape dismisses the banner locally. Filled
            and shown by `showRingBanner` in app/src/main.ts. -->
       <div id="ringBanner" class="ringBanner" popover="manual" role="alertdialog" aria-labelledby="ringBannerTitle" aria-describedby="ringBannerKind">
         <div class="ringBannerText">
@@ -583,6 +583,7 @@
             <button id="callDockLeave" type="button" class="danger" aria-label="Leave call">Leave</button>
           </span>
         </div>
+        <p class="callDeclineNotice" data-call-decline role="status" hidden></p>
         <div id="callAudio" hidden>
           <div id="callAudioActivity" data-audio-activity hidden></div>
           <div id="callAudioControls">
@@ -964,6 +965,7 @@
             <span id="callChatBarRoom" class="callDockText">On the call</span>
             <span id="callChatBarElapsed" class="callDockElapsed" aria-live="off"></span>
           </span>
+          <p class="callDeclineNotice" data-call-decline role="status" hidden></p>
           <div class="callBroadcastStatus callShareStatus" data-broadcast-notice hidden></div>
           <span class="callDockActions">
             <button id="callChatBarMic" type="button" aria-pressed="false" data-on="false" aria-label="Microphone"><span class="callLabel callLabelOn">Mute</span><span class="callLabel callLabelOff">Turn mic on</span></button>

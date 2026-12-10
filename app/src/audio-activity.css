@@ -110,3 +110,39 @@ button.audioSignalAvatar {
   border-color: transparent;
 }
 button.audioSignalAvatar:is(:hover, :focus-visible) { border-color: currentColor; }
+
+#callAudioActivity:empty { display: none; }
+#callAudio:not(:has(#callAudioActivity > *, #callAudioControls > :not([hidden]))) { display: none; }
+
+#room[data-layout] > .participant:has(> .audioSignalInTile) > h3 {
+  top: calc(var(--pic-y, 0px) + 4px);
+  bottom: auto;
+  max-width: calc(var(--portrait-width, 100%) - 2 * var(--label-inset, 8px));
+}
+#room[data-layout] > .participant:has(> .audioSignalInTile) > .tilePin {
+  top: calc(var(--pic-y, 0px) + 4px);
+  left: auto;
+  right: calc(100% - var(--portrait-inset, 0px) - var(--portrait-width, 100%) + 4px);
+}
+#room[data-layout] > .participant[data-floating]:has(> .audioSignalInTile) > h3 .name {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+#room[data-layout] > .participant > .audioSignalInTile {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: calc(var(--portrait-inset, 0px) + 4px);
+  width: calc(var(--portrait-width, 100%) - 8px);
+  bottom: calc(100% - var(--pic-y, 0px) - var(--pic-h, 100%) + 4px);
+  box-sizing: border-box;
+  grid-template: auto / minmax(0, 1fr) auto;
+  color: var(--tile-label-fg);
+  background: var(--tile-label-bg);
+  padding: .15rem .25rem;
+  pointer-events: none;
+}
+#room[data-layout] .audioSignalInTile :is(.audioSignalAvatar, .audioSignalLabel) { display: none; }
+#room[data-layout] .audioSignalInTile .audioSignalState { grid-area: 1 / 2; color: inherit; }
+#room[data-layout] .audioSignalInTile :is(.audioTrace, .audioLevel) { grid-area: 1 / 1; }

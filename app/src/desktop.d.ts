@@ -18,6 +18,7 @@ declare global {
       shareAreaCheck?(): Promise<AreaCheck | null>
       onShareAreaCheck?(listener: (check: AreaCheck | null) => void): () => void
       /** macOS's Screen Recording status for the app; 'granted' elsewhere. */
+      windowOnlyCapture?(excluded: readonly string[] | null): Promise<true | string | null>
       screenAccess?(): Promise<string>
       openDeviceSettings?(kind: 'camera' | 'microphone' | 'sound'): Promise<boolean>
       platform?: string

@@ -69,6 +69,23 @@ describe('roster events', () => {
     }
   })
 
+  it('carries away and an explicit decline independently of the current call', async () => {
+    const { roomId, roomKey, deviceSk, entry } = await fixture()
+    const current = { id: '2'.repeat(32), since: NOW - 20 }
+    const declined = '3'.repeat(32)
+    const read = (fields: Partial<RosterEntry>) => decodeRosterEvent(
+      encodeRosterEvent({ ...entry, ...fields }, { roomId, roomKey, deviceSk }),
+      { roomId, roomKey, now: NOW },
+    )
+    expect(read({ call: current, callAway: true, callDeclined: declined }))
+      .toMatchObject({ call: current, callAway: true, callDeclined: declined })
+    expect(read({ callAway: true })?.callAway).toBeUndefined()
+    const farewell = read({ call: current, callAway: true, callDeclined: declined, left: true })
+    expect(farewell?.callAway).toBeUndefined()
+    expect(farewell?.callDeclined).toBeUndefined()
+    expect(read({ callDeclined: 'bad' })?.callDeclined).toBeUndefined()
+  })
+
   it('round-trips an entry through encryption', async () => {
     const { roomId, roomKey, deviceSk, entry } = await fixture()
     const event = encodeRosterEvent(entry, { roomId, roomKey, deviceSk })

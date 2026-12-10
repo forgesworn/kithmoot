@@ -300,6 +300,10 @@ export interface RosterEntry {
   call?: CallMembership
   /** Fresh for each attendance on a call, for permissions bound to that endpoint. */
   callJoin?: string
+  /** This device's app is in the background while it remains on the call. */
+  callAway?: true
+  /** Id of a recently declined ring. This does not change call membership. */
+  callDeclined?: string
 }
 
 /** See `RosterEntry.call`. */

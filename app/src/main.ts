@@ -1,3 +1,4 @@
+import { WindowShares } from './window-shares.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
@@ -7316,14 +7317,15 @@ function resetIncomingCall(): void {
 // The ring banner (design-calm-shell 6.5): a call has started in the room on
 // screen and this device is not on it. Pinned to the top of the window, in
 // the top layer, with focus on Answer. Answer is the join path with the
-// microphone on and the camera off, whatever kind of call it is. Decline and
-// Escape stop the ringing and put the banner away: nothing is sent and
-// nobody is told. Saved rooms that are not open ring from the list instead,
+// microphone on and the camera off, whatever kind of call it is. Decline
+// acknowledges the ring to the caller. Escape just puts the banner away. Saved rooms that are not open ring from the list instead,
 // sound and system alert with no banner (`savedRoomRing` below). Out of
 // scope here: ringing a contact with no private chat, notification actions,
 // and an outgoing "Ringing Priya…".
 // ---------------------------------------------------------------------------
 
+let displayedRing: { room: RoomSession; call: string } | undefined
+const shownDeclines = new WeakMap<RoomSession, { call: string; people: Set<string>; notice: string }>()
 let ringTimer: ReturnType<typeof setTimeout> | undefined
 /** The system notification of the call ringing now, so the ring stopping
  *  takes it away too: a "Priya is calling" left in the tray after the call
@@ -7363,13 +7365,20 @@ function showRingBanner(caller: string): void {
 }
 
 function hideRingBanner(): void {
+  displayedRing = undefined
   clearTimeout(ringTimer)
   ringTimer = undefined
   const banner = $('ringBanner')
   if (banner.matches(':popover-open')) banner.hidePopover()
 }
 
-$('ringDecline').addEventListener('click', () => { stopCallRing(); hideRingBanner() })
+$('ringDecline').addEventListener('click', () => {
+  const pending = displayedRing
+  stopCallRing()
+  hideRingBanner()
+  closeIncomingCallAlert()
+  if (pending) void pending.room.declineCall(pending.call).catch(() => setStatus('Could not send the call decline.'))
+})
 $('ringBanner').addEventListener('keydown', event => {
   if (event.key !== 'Escape') return
   event.preventDefault()
@@ -7650,6 +7659,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   const pending = { session: s }
   pendingCallJoin = pending
   try {
+    await s.setCallAway(document.hidden)
     await s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
   } catch (error) {
     if (mediaSession() !== s || generation !== callGeneration) return
@@ -7718,6 +7728,7 @@ function stopLocalMedia(): void {
   nodeCallJoinedAt = undefined; nodeCallReached.clear(); clearTimeout(nodeCallsFullTimer)
   $('nodeCallsFullNote').hidden = true
   micTrack = cameraTrack = screenTrack = screenAudioTrack = undefined
+  windowShares = undefined
   shareMayShowItself = false
   clearShareError()
   micClaimedAt = monitorClaimedAt = undefined
@@ -8000,6 +8011,7 @@ function renderCallState(views: ParticipantView[]): void {
     // after the call began.
     if (ringFor > 0) giveUpRingingAfter(ringFor)
     if (roomId && ringFor > 0 && !$('roomArea').hidden && !docked() && !onCall()) {
+      if (session) displayedRing = { room: session, call: callChange.call.id }
       showRingBanner(shownAs(callChange.call.caller, starter?.name).name ?? 'Somebody')
     }
     // A room that is muted, for a while or set to Nothing, keeps its ring
@@ -8707,7 +8719,10 @@ async function recoverCallMedia(): Promise<void> {
   $('mediaRecoveryNote').hidden = !failed
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void recoverCallMedia() })
+document.addEventListener('visibilitychange', () => {
+  void mediaSession()?.setCallAway(document.hidden).catch(() => {})
+  if (!document.hidden) void recoverCallMedia()
+})
 window.addEventListener('pageshow', () => { void recoverCallMedia() })
 window.addEventListener('focus', () => { void recoverCallMedia() })
 window.addEventListener('online', () => {
@@ -9257,7 +9272,49 @@ interface ScreenCaptureOptions extends DisplayMediaStreamOptions {
 }
 
 let screenStarting = false
-async function toggleScreen(area = false, protectedShare = false): Promise<void> {
+let windowShares: WindowShares | undefined
+
+async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
+  const desktop = window.kithmootDesktop
+  if (!desktop?.windowOnlyCapture || await desktop.windowOnlyCapture(excluded) !== true) return
+  let track: MediaStreamTrack | undefined
+  let selected: true | string | null
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'window' }, audio: false })
+    track = stream.getVideoTracks()[0]
+  } finally {
+    selected = await desktop.windowOnlyCapture(null).catch(() => null)
+  }
+  if (track && typeof selected === 'string' && !excluded.includes(selected)) return { id: selected, track }
+  track?.stop()
+}
+
+async function addSharedWindow(): Promise<void> {
+  const shares = windowShares
+  if (!shares) return toggleScreen(false, false, true)
+  if (shares.track !== screenTrack || !shares.canAdd || screenStarting) return
+  screenStarting = true
+  updateShareWindowsControl()
+  try {
+    const choice = await selectShareWindow(shares.ids)
+    if (choice && (windowShares !== shares || shares.track !== screenTrack || !shares.add(choice))) choice.track.stop()
+  } finally {
+    screenStarting = false
+    updateShareWindowsControl()
+  }
+}
+
+function updateShareWindowsControl(): void {
+  const add = document.getElementById('shareWindows') as HTMLButtonElement | null
+  if (!add) return
+  const shares = windowShares?.track === screenTrack ? windowShares : undefined
+  add.disabled = screenStarting || (shares ? !shares.canAdd : !!screenTrack || desktopRedaction.anyOn())
+  add.textContent = shares ? 'Share another window' : 'Share windows'
+  const remove = document.getElementById('removeSharedWindow')!
+  remove.hidden = !shares || shares.size < 2
+}
+
+async function toggleScreen(area = false, protectedShare = false, windows = false): Promise<void> {
   if (mediaUsesBothy()) throw new Error('Screen sharing is unavailable on this text-only Bothy route.')
   const generation = callGeneration
   if (switchingRoom || leavingCall || screenStarting) return
@@ -9266,6 +9323,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     shareMarksOverlay.close()
     screenTrack.stop()
     screenTrack = undefined
+    windowShares = undefined
     shareMayShowItself = false
     desktopRedaction.setHidden(false)
     screenAudioTrack?.stop()
@@ -9308,6 +9366,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     const chatButton = $('shareScreenFromChat')
     chatButton.setAttribute('aria-disabled', 'true')
     let stream: MediaStream | undefined
+    let selectedWindows: WindowShares | undefined
     let adopted = false
     let surface: string | undefined
     let capture: CaptureIdentity = {}
@@ -9318,9 +9377,24 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
       // canvas, boxes or not, so the raw capture itself is never published.
       // Awaited only in the desktop app: a browser's own chooser keeps the
       // click's activation without a round trip in front of it.
-      if (desktopRedaction.supported && !protectedShare) await desktopRedaction.begin()
+      if (desktopRedaction.supported && !protectedShare && !windows) await desktopRedaction.begin()
       if (!captureIsCurrent()) return
-      stream = protectedShare ? await browserShare.start(area) : area ? await desktopShareArea.start() : await navigator.mediaDevices.getDisplayMedia(options)
+      if (windows) {
+        const first = await selectShareWindow()
+        if (!first) return
+        try {
+          selectedWindows = new WindowShares(
+            () => desktopRedaction.hidden || desktopRedaction.anyOn(), updateShareWindowsControl,
+          )
+          stream = new MediaStream([selectedWindows.track])
+          if (!selectedWindows.add(first)) { first.track.stop(); return }
+        } catch (error) {
+          first.track.stop()
+          throw error
+        }
+      } else {
+        stream = protectedShare ? await browserShare.start(area) : area ? await desktopShareArea.start() : await navigator.mediaDevices.getDisplayMedia(options)
+      }
       if (!captureIsCurrent()) return
       pendingScreenStream = stream
       surface = stream.getVideoTracks()[0]?.getSettings().displaySurface
@@ -9329,11 +9403,11 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
         deviceId: stream.getVideoTracks()[0]?.getSettings().deviceId,
         ownIds: await window.kithmootDesktop?.ownCaptureIds?.().catch(() => undefined),
       }
-      if (desktopRedaction.supported && !protectedShare) {
+      if (desktopRedaction.supported && !protectedShare && !windows) {
         const state = await desktopRedaction.refresh()
         if (state.source?.kind === 'window') capture.chosenId = state.source.captureId
       }
-      if (!protectedShare && !area && desktopRedaction.supported) {
+      if (!protectedShare && !area && !windows && desktopRedaction.supported) {
         stream = await desktopRedaction.redact(stream, renderRedactionNote)
         if (!captureIsCurrent()) return
         pendingScreenStream = stream
@@ -9353,6 +9427,7 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
       }
       if (!captureIsCurrent() || !owner.call || leftCall || !meetingLetsMeSend() || picture.readyState !== 'live') return
       screenTrack = picture
+      windowShares = selectedWindows
       screenAudioTrack = stream.getAudioTracks().find(track => track.readyState === 'live')
       adopted = true
     } catch (error) {
@@ -9378,13 +9453,14 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     // plain share carries the standard hint on the captured track, read
     // before any redaction canvas stood in for it, and needs checking only
     // the once, here.
-    if (!area) shareMayShowItself = !(protectedShare && window.kithmootDesktop) && mayShowItself(surface, capture)
+    if (!area && !windows) shareMayShowItself = !(protectedShare && window.kithmootDesktop) && mayShowItself(surface, capture)
     // Fires when the user stops sharing through the browser's own UI.
     shared.addEventListener('ended', () => {
       if (generation !== callGeneration || screenTrack !== shared) return
       desktopShareArea.stop(); browserShare.stop()
       shareMarksOverlay.close()
       screenTrack = undefined
+      windowShares = undefined
       shareMayShowItself = false
       desktopRedaction.setHidden(false)
       screenAudioTrack?.stop()
@@ -9413,10 +9489,10 @@ async function toggleScreen(area = false, protectedShare = false): Promise<void>
     // Native drawings follow the selected window or display. The
     // main process's record of what was captured has to agree with the
     // track's own idea of it, as it does for redaction.
-    if (!area && !protectedShare && window.kithmootDesktop?.supportsCompositorMarks) {
+    if (!area && !protectedShare && !windows && window.kithmootDesktop?.supportsCompositorMarks) {
       void shareMarksOverlay.openCompositor(surface === 'window' ? 'window' : 'screen', () => screenTrack === shared ? screenSource(meParticipant, myDeviceId)?.id ?? shared.id : undefined)
     }
-    if (!area && !protectedShare && shareMarksOverlay.supported) {
+    if (!area && !protectedShare && !windows && shareMarksOverlay.supported) {
       void desktopRedaction.refresh().then(state => {
         if (screenTrack !== shared || !effectiveSource(state.source, surface)) return
         shareMarksOverlay.open(() => screenSource(meParticipant, myDeviceId)?.id ?? shared.id)
@@ -9503,11 +9579,27 @@ function applySelfMirrorGuard(): void {
       preview.classList.add('selfMirrorGuard')
     } else {
       preview.classList.remove('selfMirrorGuard')
-      if (!preview.srcObject && screenTrack) { preview.srcObject = new MediaStream([screenTrack]); void preview.play().catch(() => {}) }
+      if (!preview.srcObject && screenTrack) preview.srcObject = new MediaStream([screenTrack])
+      syncPresenterPreview()
     }
   }
   floatingSharePreview.sync()
 }
+
+// When the presenter works in another app, the shared window already shows
+// the real pointer. Hold the local stage preview so its copy cannot follow
+// every move alongside it. The outgoing capture and marks stay live.
+function syncPresenterPreview(): void {
+  const preview = localPreviewEls.get('screen')
+  if (!preview?.srcObject) return
+  const paused = Boolean(window.kithmootDesktop && !document.hasFocus())
+  preview.autoplay = !paused
+  if (paused) preview.pause()
+  else if (preview.paused) void preview.play().catch(() => {})
+}
+
+window.addEventListener('focus', syncPresenterPreview)
+window.addEventListener('blur', syncPresenterPreview)
 
 /** Which of our own preview elements a track advert corresponds to, if any.
  *  Audio has no picture, so a mic is always a chip and never a preview. */
@@ -9780,7 +9872,8 @@ function setToggle(id: string, on: boolean): void {
  *  moment the share ends, so it never outlives the share it is about. */
 function updateScreenAudioNote(): void {
   $('screenAudioNote').hidden = !screenTrack || !!screenAudioTrack
-  $('screenAudioNote').textContent = window.kithmootDesktop
+  $('screenAudioNote').textContent = windowShares?.track === screenTrack && screenTrack
+    ? 'Your selected windows are shared without sound.' : window.kithmootDesktop
     ? 'No sound was captured. Check screen and system audio recording permissions, then restart sharing.'
     : 'No sound is shared. To share sound, share a browser tab and tick Share tab audio.'
 }
@@ -9806,6 +9899,7 @@ function setShareHidden(hidden: boolean): void {
 
 function updateRedactionControls(): void {
   const usingPreview = !!screenTrack && browserShare.open
+  const sharingWindows = !!screenTrack && windowShares?.track === screenTrack
   const hide = document.getElementById('hideShare')
   if (hide) {
     const hidden = desktopRedaction.hidden
@@ -9823,10 +9917,10 @@ function updateRedactionControls(): void {
   // Each press adds a box, and the button says so once there is one.
   const add = document.getElementById('addRedaction')
   if (add) {
-    add.hidden = usingPreview
+    add.hidden = usingPreview || sharingWindows
     add.textContent = desktopRedaction.count === 0 ? 'Hide part of the screen' : 'Hide another part'
   }
-  all.hidden = usingPreview || desktopRedaction.count === 0
+  all.hidden = usingPreview || sharingWindows || desktopRedaction.count === 0
   setToggle('toggleRedaction', desktopRedaction.anyOn())
   all.textContent = desktopRedaction.anyOn() ? 'Redaction on' : 'Redaction off'
   all.title = desktopRedaction.anyOn() ? 'Show every boxed part of the screen in the share' : 'Black out every boxed part of the screen again'
@@ -9851,6 +9945,7 @@ function updateUi(): void {
   setToggle('toggleScreen', !!screenTrack)
 
   updateRedactionControls()
+  updateShareWindowsControl()
   const areaButton = document.getElementById('shareArea') as HTMLButtonElement | null
   if (areaButton) areaButton.disabled = !!screenTrack
   const protectedButton = document.getElementById('shareProtected') as HTMLButtonElement | null
@@ -9983,6 +10078,32 @@ function render(views: ParticipantView[], me: string): void {
 const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
+  const ownCall = owner?.call
+  let declineNotice = ''
+  if (owner && ownCall) {
+    let shown = shownDeclines.get(owner)
+    if (shown?.call !== ownCall.id) {
+      shown = { call: ownCall.id, people: new Set(), notice: '' }
+      shownDeclines.set(owner, shown)
+    }
+    if (ringBannerSeconds(ownCall.since, nowSeconds()) > 0) {
+      const declines = new Set(owner.callDeclines())
+      for (const view of views) {
+        if (view.declinedCalls?.includes(ownCall.id)) declines.add(view.participant)
+      }
+      for (const participant of declines) {
+        const view = views.find(view => view.participant === participant)
+        if (participant === me || view?.call?.id === ownCall.id || contactIsBlocked(participant) || shown.people.has(participant)) continue
+        shown.people.add(participant)
+        shown.notice = `${shownAs(participant, view?.name).name ?? 'Somebody'} declined the call.`
+      }
+    }
+    declineNotice = shown.notice
+  }
+  for (const notice of document.querySelectorAll<HTMLElement>('[data-call-decline]')) {
+    if (notice.textContent !== declineNotice) notice.textContent = declineNotice
+    notice.hidden = !declineNotice
+  }
   bindCallStudio(owner)
   bindBroadcast()
   const preferred = owner?.calls()[0]
@@ -10150,7 +10271,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     const heading = box.querySelector<HTMLHeadingElement>(':scope > h3') ?? document.createElement('h3')
     for (const child of [...box.children]) {
       // Keep the heading and the call stage's own controls attached.
-      if (child === heading || child.hasAttribute('data-call-layout')) continue
+      if (child === heading || child.hasAttribute('data-call-layout') || child.classList.contains('audioSignalInTile')) continue
       if (child instanceof HTMLButtonElement && child.classList.contains('shareExpand') && sharedDevices.has(child.dataset.shareDevice ?? '')) continue
       if (!child.classList.contains('media') || child.childElementCount === 0) child.remove()
     }
@@ -12027,6 +12148,7 @@ function stopSending(): string[] {
     shareMarksOverlay.close()
     screenTrack.stop()
     screenTrack = undefined
+    windowShares = undefined
     shareMayShowItself = false
     desktopRedaction.setHidden(false)
     screenAudioTrack?.stop()
@@ -16528,6 +16650,12 @@ const audioActivity = new AudioActivity(
   document.querySelectorAll<HTMLElement>('[data-audio-activity]'),
   source => speakingMonitor.waveform(source),
   opener => microphoneSettings.open(opener),
+  import.meta.env.VITE_DESKTOP === 'true' ? id => {
+    const tile = tileBoxes.get(id)
+    const surface = $('callSurface')
+    return tile?.matches('#room[data-layout] > .participant[data-camera="on"]:not([data-layout-hidden])') &&
+      !surface.hidden && !surface.hasAttribute('data-gallery-collapsed') ? tile : undefined
+  } : undefined,
 )
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
 let audioActivityScope = ''
@@ -16589,6 +16717,7 @@ function paintAudioActivity(force = false): void {
             ? `${shown.name} · ${shown.short}` : shown.name ?? 'Somebody',
           source: device && tileKey(device, 'mic'),
           status: statusFor(view.participant, view, device),
+          away: view.callAway,
         })
       })
     }
@@ -25802,6 +25931,20 @@ if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
   protect.textContent = window.kithmootDesktop ? 'Share a window with redaction' : 'Share with redaction'
   protect.onclick = () => { toggleScreen(false, true).catch(showShareError) }
   $('shareExtras').append(protect)
+  if (window.kithmootDesktop?.shareAreaMode === 'frame' && window.kithmootDesktop.windowOnlyCapture) {
+    const addWindow = document.createElement('button')
+    addWindow.id = 'shareWindows'
+    addWindow.className = 'toggle'
+    addWindow.textContent = 'Share windows'
+    addWindow.onclick = () => void addSharedWindow().catch(showShareError)
+    const removeWindow = document.createElement('button')
+    removeWindow.id = 'removeSharedWindow'
+    removeWindow.className = 'toggle'
+    removeWindow.textContent = 'Stop sharing last window'
+    removeWindow.hidden = true
+    removeWindow.onclick = () => windowShares?.removeLast()
+    $('shareExtras').append(addWindow, removeWindow)
+  }
   $('shareExtras').hidden = false
 }
 // Boxes live on the real screen, so Wayland (which forbids placing a window)
