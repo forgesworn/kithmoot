@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Help me get started">
+  <title>Help me get started</title>
+  <desc>Please help me find the first step.</desc>
+  <defs><linearGradient id="km-neurodiversity-help-me-start-steps" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ae2ba"/><stop offset="1" stop-color="#449897"/></linearGradient><linearGradient id="km-neurodiversity-help-me-start-arrow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8b8"/><stop offset="1" stop-color="#f9bd59"/></linearGradient></defs>
+  <path d="M6 57V45H23V35H40V25H57V57Z" fill="url(#km-neurodiversity-help-me-start-steps)" stroke="#28546a" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 48H24M25 38H41M42 28H55" fill="none" stroke="#dcf8dc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 46V55M40 36V55" fill="none" stroke="#307a7b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 33L26 19L21 14L42 8L36 29L31 24L17 38Z" fill="url(#km-neurodiversity-help-me-start-arrow)" stroke="#785042" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

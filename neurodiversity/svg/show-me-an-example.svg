@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Show me an example">
+  <title>Show me an example</title>
+  <desc>An example or demonstration would help me understand.</desc>
+  <defs><linearGradient id="km-neurodiversity-show-me-an-example-frame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe0a6"/><stop offset="1" stop-color="#f9ad61"/></linearGradient><linearGradient id="km-neurodiversity-show-me-an-example-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#acf3da"/><stop offset="1" stop-color="#6fc7cf"/></linearGradient></defs>
+  <path d="M11 9L48 6L52 43L15 47Z" fill="#a19bd9" stroke="#423a69" stroke-width="2.5" stroke-linejoin="round"/><path d="M17 14L39 12" fill="none" stroke="#e0dafc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="7" y="19" width="49" height="36" fill="url(#km-neurodiversity-show-me-an-example-frame)" rx="5" stroke="#674054" stroke-width="2.5"/><rect x="12" y="24" width="39" height="24" fill="url(#km-neurodiversity-show-me-an-example-sky)" rx="2"/><circle cx="41" cy="31" r="4" fill="#fff2b2"/><path d="M12 44L23 31L34 42L40 37L51 46V48H12Z" fill="#257878"/><path d="M18 37L23 31L29 37L24 36L22 39Z" fill="#f7fbec"/><path d="M15 51H36" fill="none" stroke="#ffeac1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

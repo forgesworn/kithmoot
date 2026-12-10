@@ -5,7 +5,7 @@ Four standalone collections of transparent SVG artwork. Open [the offline galler
 | Collection | Artwork |
 | --- | --- |
 | [LGBTQ+ Pride](pride/manifest.json) | 23 flags, a matching enamel heart for each flag, Pride rainbow, transgender symbol and Love is love |
-| [Neurodiversity](neurodiversity/manifest.json) | 35 icons, including the infinity symbols, ADHD butterfly and 30 Room Signals for everyday expression, access requests and identity |
+| [Neurodiversity](neurodiversity/manifest.json) | 51 icons for identity, everyday expression and access requests, including the infinity symbols, ADHD butterfly, 30 Room Signals and 16 signals for sensory needs, communication and task support |
 | [Availability](availability/manifest.json) | On Hold and Busy |
 | [Face skin tones](face-tones/manifest.json) | Five skin tones for each of 46 ForgeMoji faces. The original yellow forms remain in ForgeMoji. Cold and nauseated retain their expression colours. |
 

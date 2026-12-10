@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as xml
 
+from access_artwork import DRAWINGS as ACCESS_DRAWINGS
 from artwork import Art, draw
 from designs import HEART_FLAGS, PACKS
 from face_tones import generate_faces
@@ -69,9 +70,9 @@ MEANINGS = {
 def new_pack(key, items):
     for icon in items:
         art = Art(f'km-{key}-{icon.slug}')
-        drawn = draw(art, icon)
+        drawn = ACCESS_DRAWINGS[icon.slug](art) if icon.design == 'access-signal' else draw(art, icon)
         title = escape(icon.label)
-        meaning = MEANINGS.get(icon.slug, icon.label)
+        meaning = icon.description or MEANINGS.get(icon.slug, icon.label)
         flag = HEART_FLAGS.get(icon.slug)
         if flag:
             meaning = f'Sends love and solidarity in the colours of the {flag.label}.'

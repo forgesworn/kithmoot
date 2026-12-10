@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Help me narrow the options">
+  <title>Help me narrow the options</title>
+  <desc>Fewer choices would make it easier for me to decide.</desc>
+  <defs><linearGradient id="km-neurodiversity-narrow-the-options-funnel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#aeb5f8"/><stop offset="1" stop-color="#7377cc"/></linearGradient></defs>
+  <circle cx="15" cy="12" r="4.6" fill="#f3ad9e" stroke="#864966" stroke-width="2"/><rect x="28" y="5" width="9" height="9" fill="#a8edc8" rx="1.8" stroke="#397779" stroke-width="2"/><path d="M48 7L54 15H42Z" fill="#f7cf7f" stroke="#875544" stroke-width="2" stroke-linejoin="round"/><path d="M7 21H57V27L39 44V52L26 57V44L7 27Z" fill="url(#km-neurodiversity-narrow-the-options-funnel)" stroke="#443e76" stroke-width="2.5" stroke-linejoin="round"/><path d="M12 25H52M14 29L28 42" fill="none" stroke="#eae7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="33" cy="60" r="2.7" fill="#44427b"/>
+</svg>

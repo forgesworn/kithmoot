@@ -10,6 +10,7 @@ class Icon:
     palette: str = ''
     unicode: str = ''
     motif: str = ''
+    description: str = ''
 
 
 # Palettes run from the hoist's top to bottom. An optional weight gives the
@@ -84,6 +85,44 @@ PRIDE_HEARTS = tuple(
     for slug, flag in HEART_FLAGS.items()
 )
 
+ACCESS_SIGNALS = tuple(
+    Icon(slug, label, keywords, 'access-signal', description=description)
+    for slug, label, keywords, description in (
+        ('dim-the-lights', 'Dim the lights, please', 'sensory lighting glare brightness low light lamp',
+         'Bright light is hard for me right now. Please lower it if you can.'),
+        ('no-flashing', 'No flashing, please', 'sensory flashing flicker strobe animation visual',
+         'Please keep flashing or flickering visuals off.'),
+        ('one-speaker', 'One speaker, please', 'voices crosstalk conversation turn-taking listening auditory processing',
+         'I can follow more easily if one person speaks at a time.'),
+        ('use-aac', 'I use AAC', 'augmentative alternative communication speech device talker board symbols nonspeaking',
+         'I use augmentative and alternative communication, such as a device, symbols or a board.'),
+        ('read-aloud', 'Read it aloud, please', 'reading dyslexia audio audiobook text to speech spoken words',
+         'Hearing the words would help me take them in.'),
+        ('rephrase-please', 'Rephrase that, please', 'understanding language different words explain clarify',
+         'I might understand better if you say it a different way.'),
+        ('show-me-an-example', 'Show me an example', 'visual instructions model demonstrate sample learning',
+         'An example or demonstration would help me understand.'),
+        ('no-rush-to-reply', 'No rush to reply', 'asynchronous low pressure response time message',
+         'Take your time. You can reply when you’re ready.'),
+        ('quiet-company', 'Quiet company', 'companionship silent together social parallel play presence',
+         'I’d like someone nearby without needing to talk or do anything together.'),
+        ('help-me-start', 'Help me get started', 'first step initiation executive function stuck momentum',
+         'Please help me find the first step.'),
+        ('time-got-away', 'Time got away from me', 'time blindness time perception clock late tracking ADHD',
+         'I lost track of how much time had passed.'),
+        ('heads-up-please', 'Give me a heads-up', 'advance notice routine change warning transition schedule',
+         'Please tell me in advance when a plan is likely to change.'),
+        ('task-switching', 'Task switching is hard', 'transition context switching change topic activity',
+         'I need a little time to move from one task or topic to another.'),
+        ('tics-happen', 'Tics happen', 'tic Tourette involuntary movement vocal sounds',
+         'I may make movements or sounds involuntarily. You can carry on as usual.'),
+        ('written-steps', 'Write the steps, please', 'written instructions sequence checklist memory order',
+         'Written steps would help me follow the instructions in order.'),
+        ('narrow-the-options', 'Help me narrow the options', 'choice overload decisions overwhelm shortlist',
+         'Fewer choices would make it easier for me to decide.'),
+    )
+)
+
 PACKS = {
     'pride': ('LGBTQ+ Pride', (
         *PRIDE_FLAGS,
@@ -99,6 +138,7 @@ PACKS = {
         Icon('adhd-butterfly', 'ADHD butterfly', 'ADHD attention deficit hyperactivity butterfly community', 'butterfly'),
         Icon('text-please', 'Text please', 'writing written instructions access preference communication', 'text'),
         Icon('low-sensory', 'Low-sensory support', 'headphones sensory access quieter space accommodation', 'headphones'),
+        *ACCESS_SIGNALS,
     )),
     'availability': ('Availability', (
         Icon('on-hold', 'On Hold', 'pause call waiting', 'hold'),
