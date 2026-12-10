@@ -1,11 +1,11 @@
 # KithMoot Emoji Library
 
-Four standalone collections of transparent SVG artwork. Open [the offline gallery](index.html) to browse by name and compare 24–96 px previews on light and dark backgrounds.
+Four standalone collections of transparent SVG artwork. Open [the offline gallery](index.html) to search by name or meaning and compare 24–256 px previews on light and dark backgrounds.
 
 | Collection | Artwork |
 | --- | --- |
-| [LGBTQ+ Pride](pride/manifest.json) | 23 flags, six enamel hearts, Pride rainbow, transgender symbol and Love is love |
-| [Neurodiversity](neurodiversity/manifest.json) | Neurodiversity and autistic infinity symbols, ADHD butterfly and two access preference icons |
+| [LGBTQ+ Pride](pride/manifest.json) | 23 flags, a matching enamel heart for each flag, Pride rainbow, transgender symbol and Love is love |
+| [Neurodiversity](neurodiversity/manifest.json) | 35 icons, including the infinity symbols, ADHD butterfly and 30 Room Signals for everyday expression, access requests and identity |
 | [Availability](availability/manifest.json) | On Hold and Busy |
 | [Face skin tones](face-tones/manifest.json) | Five skin tones for each of 46 ForgeMoji faces. The original yellow forms remain in ForgeMoji. Cold and nauseated retain their expression colours. |
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>ADHD</title>
+  <defs>
+    <linearGradient id="enamel" x1=".14" y1=".12" x2=".68" y2="1">
+      <stop stop-color="#b4d8c8"/><stop offset=".4" stop-color="#83baa6"/><stop offset=".74" stop-color="#518b80"/><stop offset="1" stop-color="#397075"/>
+    </linearGradient>
+    <linearGradient id="letters" x2=".15" y2="1">
+      <stop stop-color="#fff8e5"/><stop offset=".6" stop-color="#fff1cc"/><stop offset="1" stop-color="#d4bb96"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="54" width="176" height="84" rx="21" fill="#264b54"/>
+  <rect x="10" y="56" width="172" height="80" rx="19" fill="url(#enamel)" stroke="#335b61" stroke-width="1.8"/>
+  <rect x="16" y="64" width="160" height="63" rx="13" fill="#284854"/>
+  <path fill="none" stroke="#e9efcf" stroke-linecap="round" opacity=".82" stroke-width="1.8" d="M16 78c0-8 5-16 14-16h121"/>
+  <path fill="none" stroke="#95b8a9" stroke-linecap="round" opacity=".75" stroke-width="1.5" d="M32 130h129"/>
+  <path fill="url(#letters)" fill-rule="evenodd" d="M20 114l14-38h9l14 38h-9l-3-9H32l-3 9Zm15-17h7l-3.5-10Zm25-21h13c12 0 19 7 19 19s-7 19-19 19H60Zm9 8v22h4c7 0 10-4 10-11s-3-11-10-11Zm30-8h9v14h14V76h9v38h-9V98h-14v16h-9Zm40 0h13c12 0 20 7 20 19s-8 19-20 19h-13Zm9 8v22h4c7 0 11-4 11-11s-4-11-11-11Z"/>
+</svg>

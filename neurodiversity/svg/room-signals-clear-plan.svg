@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>I need a clear plan</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#e7eebd"/><stop offset=".46" stop-color="#b6cd90"/><stop offset="1" stop-color="#7a9e78"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#688168"/><stop offset="1" stop-color="#405f57"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#surface)" stroke="#688168" stroke-width="3" d="M34 32h124c10 0 16 6 16 16v106c0 10-6 16-16 16H34c-10 0-16-6-16-16V48c0-10 6-16 16-16Z"/>
+    <path fill="url(#cream)" stroke="#8f8c66" stroke-width="1.8" d="M34 45h124c5 0 8 3 8 8v99c0 5-3 8-8 8H34c-5 0-8-3-8-8V53c0-5 3-8 8-8Z"/>
+    <path fill="url(#recess)" stroke="#546857" stroke-width="2.2" d="M70 33h12c1-9 6-15 14-15s13 6 14 15h12c5 0 9 4 9 9v8H61v-8c0-5 4-9 9-9Z"/>
+    <path fill="none" stroke="#cfdfaa" stroke-width="1.7" d="M65 42c2-4 4-5 8-5h13c0-9 4-14 10-14"/>
+    <path fill="none" stroke="#b5a687" stroke-width="3.5" d="M56 72v62"/>
+    <circle cx="56" cy="73" r="9" fill="#597e70"/><circle cx="56" cy="103" r="9" fill="#8daa7c"/><circle cx="56" cy="134" r="9" fill="#d1ba72"/>
+    <path fill="none" stroke="#51666a" stroke-width="6.6" d="M76 73h68m-68 30h57m-57 31h63"/>
+  </g>
+</svg>

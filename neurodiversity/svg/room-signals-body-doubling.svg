@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Work alongside me</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#fff0bd"/><stop offset=".46" stop-color="#ecc785"/><stop offset="1" stop-color="#c88450"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#926544"/><stop offset="1" stop-color="#5e4545"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#f5deb0" fill-opacity=".57" d="m68 54 29 83H19l18-72Zm56 0-29 83h78l-18-72Z"/>
+    <path fill="#fff0c2" fill-opacity=".65" d="m57 68 15 61H40l9-59Zm78 0-15 61h32l-9-59Z"/>
+    <path fill="none" stroke="#625e69" stroke-width="8" d="M31 143V91l17-42m113 94V91l-17-42"/>
+    <path fill="none" stroke="#a3a1a1" stroke-width="2.1" d="M29 141V91l17-42m113 92V91l-17-42"/>
+    <path fill="url(#surface)" stroke="#926544" stroke-width="2.6" d="M26 67c-1-14 7-26 19-30 11-5 24 1 31 12l9 17-54 15Zm140 0c1-14-7-26-19-30-11-5-24 1-31 12l-9 17 54 15Z"/>
+    <ellipse cx="57" cy="74" rx="28" ry="6.5" fill="#fbefd2" stroke="#986b56" stroke-width="2" transform="rotate(-16 57 74)"/>
+    <ellipse cx="135" cy="74" rx="28" ry="6.5" fill="#fbefd2" stroke="#986b56" stroke-width="2" transform="rotate(16 135 74)"/>
+    <path fill="none" stroke="#fff0c7" stroke-width="2.2" d="M31 64c2-11 8-18 17-21m112 21c-2-11-8-18-17-21"/>
+    <path fill="url(#recess)" stroke="#72585b" stroke-width="2" d="M20 143h23c6 0 11 4 11 10H9c0-6 4-10 11-10Zm129 0h23c7 0 11 4 11 10h-45c0-6 5-10 11-10Z"/>
+    <path fill="#7e5954" stroke="#664e4a" stroke-width="2.5" d="M13 154h166v10H13Z"/>
+    <path fill="none" stroke="#e8bf8d" stroke-width="1.55" d="M16 156h159"/>
+  </g>
+</svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>I’m taking a break</title>
+  <defs>
+    <radialGradient id="surface" cx=".28" cy=".23" r=".91">
+      <stop stop-color="#e7eebd"/><stop offset=".46" stop-color="#b6cd90"/><stop offset="1" stop-color="#7a9e78"/>
+    </radialGradient>
+    <linearGradient id="recess" x1=".17" y1=".12" x2=".83" y2=".96">
+      <stop stop-color="#688168"/><stop offset="1" stop-color="#405f57"/>
+    </linearGradient>
+    <linearGradient id="cream" x2=".16" y2="1">
+      <stop stop-color="#fff9e6"/><stop offset=".63" stop-color="#f4e2c2"/><stop offset="1" stop-color="#d7b899"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="88" cy="158" rx="69" ry="14" fill="#8b9673" stroke="#5f765d" stroke-width="2.7"/>
+    <ellipse cx="88" cy="154" rx="61" ry="10.5" fill="url(#surface)"/>
+    <path fill="url(#surface)" stroke="#688168" stroke-width="3" fill-rule="evenodd" d="M124 86c14-8 26-10 37-2 11 8 13 23 4 34-8 10-24 14-41 10l1-12c12 4 25 0 30-6 5-6 4-12-2-16-5-3-16-1-23 4Z"/>
+    <path fill="url(#surface)" stroke="#5e775d" stroke-width="2.8" d="M28 82h112l-6 47c-2 16-16 27-48 27-32 0-47-10-50-27Z"/>
+    <ellipse cx="84" cy="83" rx="56" ry="11" fill="url(#cream)" stroke="#718861" stroke-width="2.7"/>
+    <ellipse cx="84" cy="85" rx="46" ry="6" fill="#84605c"/>
+    <path fill="none" stroke="#f1f1c7" stroke-width="2.4" opacity=".78" d="M35 94l6 33c2 7 5 11 10 14"/>
+    <path fill="url(#cream)" stroke="#749273" stroke-width="1.1" d="M70 105h10v28H70Zm19 0h10v28H89Z"/>
+    <path fill="none" stroke="#a6ad9e" stroke-width="5.2" d="M65 66c-13-12 10-21 0-35m30 35c-13-13 10-22 0-36"/>
+    <path fill="none" stroke="#e2e7d6" stroke-width="1.3" d="M64 61c-5-11 7-17 4-26m27 26c-5-11 7-17 4-26"/>
+  </g>
+</svg>

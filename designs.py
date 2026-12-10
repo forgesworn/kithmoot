@@ -9,6 +9,7 @@ class Icon:
     design: str
     palette: str = ''
     unicode: str = ''
+    motif: str = ''
 
 
 # Palettes run from the hoist's top to bottom. An optional weight gives the
@@ -37,37 +38,57 @@ PALETTES = {
     'abrosexual': '46d294 a3e9b5 ffffff efb2d1 e35c8f',
 }
 
+PRIDE_FLAGS = (
+    Icon('rainbow-flag', 'Rainbow Pride flag', 'gay queer LGBTQIA+ Gilbert Baker six colour', 'flag', 'rainbow', '🏳️‍🌈'),
+    Icon('progress-flag', 'Progress Pride flag', 'Daniel Quasar rainbow chevron inclusive QPOC', 'progress', 'rainbow'),
+    Icon('intersex-inclusive-flag', 'Intersex-Inclusive Pride flag', 'Valentino Vecchietti Progress rainbow chevron inclusive', 'inclusive', 'rainbow'),
+    Icon('lesbian-flag', 'Lesbian Pride flag', 'sapphic sunset five stripe orange pink', 'flag', 'lesbian'),
+    Icon('gay-men-flag', 'Gay Men’s Pride flag', 'MLM gay man vincian teal blue', 'flag', 'gay-men'),
+    Icon('bisexual-flag', 'Bisexual Pride flag', 'bi m-spec pink purple blue', 'flag', 'bi'),
+    Icon('transgender-flag', 'Transgender Pride flag', 'trans Monica Helms blue pink white', 'flag', 'trans', '🏳️‍⚧️'),
+    Icon('intersex-flag', 'Intersex Pride flag', 'intersex yellow purple circle', 'intersex', 'intersex'),
+    Icon('nonbinary-flag', 'Nonbinary Pride flag', 'non-binary enby yellow purple', 'flag', 'nonbinary'),
+    Icon('pansexual-flag', 'Pansexual Pride flag', 'pan m-spec magenta yellow cyan', 'flag', 'pan'),
+    Icon('polysexual-flag', 'Polysexual Pride flag', 'ply m-spec pink green blue', 'flag', 'polysexual'),
+    Icon('omnisexual-flag', 'Omnisexual Pride flag', 'omni m-spec pink violet', 'flag', 'omni'),
+    Icon('asexual-flag', 'Asexual Pride flag', 'ace a-spec black grey white purple', 'flag', 'ace'),
+    Icon('aromantic-flag', 'Aromantic Pride flag', 'aro a-spec green white grey black', 'flag', 'aro'),
+    Icon('aroace-flag', 'Aroace Pride flag', 'aromantic asexual sunset a-spec orange blue', 'flag', 'aroace'),
+    Icon('demisexual-flag', 'Demisexual Pride flag', 'demi ace a-spec black triangle purple', 'demi', 'demisexual'),
+    Icon('demiromantic-flag', 'Demiromantic Pride flag', 'demi aro a-spec black triangle green', 'demi', 'demiromantic'),
+    Icon('genderfluid-flag', 'Genderfluid Pride flag', 'fluid pink white purple black blue', 'flag', 'genderfluid'),
+    Icon('genderqueer-flag', 'Genderqueer Pride flag', 'queer gender lavender white green', 'flag', 'genderqueer'),
+    Icon('agender-flag', 'Agender Pride flag', 'genderless neutral black white green', 'flag', 'agender'),
+    Icon('demigirl-flag', 'Demigirl Pride flag', 'demiwoman demigender grey pink', 'flag', 'demigirl'),
+    Icon('demiboy-flag', 'Demiboy Pride flag', 'demiman demigender grey blue', 'flag', 'demiboy'),
+    Icon('abrosexual-flag', 'Abrosexual Pride flag', 'abro fluid orientation watermelon green pink', 'flag', 'abrosexual'),
+)
+
+EXISTING_HEARTS = (
+    Icon('rainbow-heart', 'Rainbow Pride heart', 'love solidarity support rainbow queer', 'heart', 'rainbow'),
+    Icon('trans-heart', 'Trans Pride heart', 'love support transgender pink blue white', 'heart', 'trans'),
+    Icon('bi-heart', 'Bi Pride heart', 'love support bisexual pink purple blue', 'heart', 'bi'),
+    Icon('lesbian-heart', 'Lesbian Pride heart', 'love support lesbian sapphic sunset', 'heart', 'lesbian'),
+    Icon('nonbinary-heart', 'Nonbinary Pride heart', 'love support non-binary enby', 'heart', 'nonbinary'),
+    Icon('ace-heart', 'Ace Pride heart', 'love support asexual purple', 'heart', 'ace'),
+)
+
+EXISTING_HEART_PALETTES = {icon.palette for icon in EXISTING_HEARTS}
+HEART_FLAGS = {
+    flag.slug.removesuffix('-flag') + '-heart': flag for flag in PRIDE_FLAGS
+    if flag.design != 'flag' or flag.palette not in EXISTING_HEART_PALETTES
+}
+PRIDE_HEARTS = tuple(
+    Icon(slug, flag.label.removesuffix('flag') + 'heart',
+         f'love support solidarity {flag.keywords}', 'heart', flag.palette, motif=flag.design)
+    for slug, flag in HEART_FLAGS.items()
+)
+
 PACKS = {
     'pride': ('LGBTQ+ Pride', (
-        Icon('rainbow-flag', 'Rainbow Pride flag', 'gay queer LGBTQIA+ Gilbert Baker six colour', 'flag', 'rainbow', '🏳️‍🌈'),
-        Icon('progress-flag', 'Progress Pride flag', 'Daniel Quasar rainbow chevron inclusive QPOC', 'progress', 'rainbow'),
-        Icon('intersex-inclusive-flag', 'Intersex-Inclusive Pride flag', 'Valentino Vecchietti Progress rainbow chevron inclusive', 'inclusive', 'rainbow'),
-        Icon('lesbian-flag', 'Lesbian Pride flag', 'sapphic sunset five stripe orange pink', 'flag', 'lesbian'),
-        Icon('gay-men-flag', 'Gay Men’s Pride flag', 'MLM gay man vincian teal blue', 'flag', 'gay-men'),
-        Icon('bisexual-flag', 'Bisexual Pride flag', 'bi m-spec pink purple blue', 'flag', 'bi'),
-        Icon('transgender-flag', 'Transgender Pride flag', 'trans Monica Helms blue pink white', 'flag', 'trans', '🏳️‍⚧️'),
-        Icon('intersex-flag', 'Intersex Pride flag', 'intersex yellow purple circle', 'intersex', 'intersex'),
-        Icon('nonbinary-flag', 'Nonbinary Pride flag', 'non-binary enby yellow purple', 'flag', 'nonbinary'),
-        Icon('pansexual-flag', 'Pansexual Pride flag', 'pan m-spec magenta yellow cyan', 'flag', 'pan'),
-        Icon('polysexual-flag', 'Polysexual Pride flag', 'ply m-spec pink green blue', 'flag', 'polysexual'),
-        Icon('omnisexual-flag', 'Omnisexual Pride flag', 'omni m-spec pink violet', 'flag', 'omni'),
-        Icon('asexual-flag', 'Asexual Pride flag', 'ace a-spec black grey white purple', 'flag', 'ace'),
-        Icon('aromantic-flag', 'Aromantic Pride flag', 'aro a-spec green white grey black', 'flag', 'aro'),
-        Icon('aroace-flag', 'Aroace Pride flag', 'aromantic asexual sunset a-spec orange blue', 'flag', 'aroace'),
-        Icon('demisexual-flag', 'Demisexual Pride flag', 'demi ace a-spec black triangle purple', 'demi', 'demisexual'),
-        Icon('demiromantic-flag', 'Demiromantic Pride flag', 'demi aro a-spec black triangle green', 'demi', 'demiromantic'),
-        Icon('genderfluid-flag', 'Genderfluid Pride flag', 'fluid pink white purple black blue', 'flag', 'genderfluid'),
-        Icon('genderqueer-flag', 'Genderqueer Pride flag', 'queer gender lavender white green', 'flag', 'genderqueer'),
-        Icon('agender-flag', 'Agender Pride flag', 'genderless neutral black white green', 'flag', 'agender'),
-        Icon('demigirl-flag', 'Demigirl Pride flag', 'demiwoman demigender grey pink', 'flag', 'demigirl'),
-        Icon('demiboy-flag', 'Demiboy Pride flag', 'demiman demigender grey blue', 'flag', 'demiboy'),
-        Icon('abrosexual-flag', 'Abrosexual Pride flag', 'abro fluid orientation watermelon green pink', 'flag', 'abrosexual'),
-        Icon('rainbow-heart', 'Rainbow Pride heart', 'love solidarity support rainbow queer', 'heart', 'rainbow'),
-        Icon('trans-heart', 'Trans Pride heart', 'love support transgender pink blue white', 'heart', 'trans'),
-        Icon('bi-heart', 'Bi Pride heart', 'love support bisexual pink purple blue', 'heart', 'bi'),
-        Icon('lesbian-heart', 'Lesbian Pride heart', 'love support lesbian sapphic sunset', 'heart', 'lesbian'),
-        Icon('nonbinary-heart', 'Nonbinary Pride heart', 'love support non-binary enby', 'heart', 'nonbinary'),
-        Icon('ace-heart', 'Ace Pride heart', 'love support asexual purple', 'heart', 'ace'),
+        *PRIDE_FLAGS,
+        *EXISTING_HEARTS,
+        *PRIDE_HEARTS,
         Icon('love-is-love', 'Love is love', 'two hearts support solidarity celebration', 'double-heart'),
         Icon('rainbow', 'Pride rainbow', 'arc clouds celebration colourful solidarity', 'rainbow', 'rainbow'),
         Icon('trans-symbol', 'Transgender symbol', 'trans gender equality', 'trans-symbol', unicode='⚧️'),

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Give me a moment</title>
+  <defs>
+    <radialGradient id="bubble" cx=".32" cy=".25" r=".87">
+      <stop stop-color="#f4e9fe"/><stop offset=".39" stop-color="#d8c8f1"/><stop offset=".73" stop-color="#af9bd8"/><stop offset="1" stop-color="#8570b3"/>
+    </radialGradient>
+    <linearGradient id="frame" x2=".9" y2=".15">
+      <stop stop-color="#654779"/><stop offset=".34" stop-color="#aa80a8"/><stop offset=".55" stop-color="#c8a0b8"/><stop offset=".79" stop-color="#845a88"/><stop offset="1" stop-color="#53416e"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".08">
+      <stop stop-color="#baaadc"/><stop offset=".29" stop-color="#fff9ee"/><stop offset=".51" stop-color="#eee6f1"/><stop offset=".78" stop-color="#dcd4eb"/><stop offset="1" stop-color="#998cb9"/>
+    </linearGradient>
+    <linearGradient id="sand" x2=".62" y2="1">
+      <stop stop-color="#fff0b6"/><stop offset=".55" stop-color="#e6ab71"/><stop offset="1" stop-color="#be775b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bubble)" stroke="#5d4d80" stroke-width="3" stroke-linejoin="round" d="M95 15c45 0 78 26 78 63 0 36-33 63-77 63-9 0-19-1-27-4-14 14-33 28-53 35l12-46c-10-10-17-27-17-46 0-38 36-65 84-65Z"/>
+  <path fill="none" stroke="#fcf1ff" stroke-width="2.5" stroke-linecap="round" opacity=".72" d="M20 80c0-24 19-43 43-52m7-2 10-2"/>
+  <path fill="none" stroke="#765ea3" stroke-width="2.2" stroke-linecap="round" opacity=".5" d="M36 132l-10 24c16-8 28-17 40-28 32 13 72 2 89-18"/>
+  <path fill="url(#glass)" stroke="#756087" stroke-width="2.1" d="M68 46h58c2 12-4 22-16 30-5 3-5 6 0 9 11 8 18 17 16 29H68c-2-12 4-21 16-29 5-3 5-6 0-9-12-8-18-18-16-30Z"/>
+  <path fill="url(#sand)" d="M74 57c15-4 31 3 46 1-2 6-8 11-14 15-5 3-7 7-9 8-1 0-3-4-7-7-8-5-13-10-16-17Zm-1 55c5-6 10-8 15-12 4-3 7-5 9-5 3 0 5 4 10 7 5 4 10 6 14 10Z"/>
+  <path fill="#cd916a" d="M96 81h2v11h-2Z"/>
+  <path fill="none" stroke="#fff7e7" stroke-width="1.8" stroke-linecap="round" opacity=".82" d="M74 49c0 7 4 12 10 17m-9 40c2-7 7-12 14-16m26-34 3-7"/>
+  <rect x="61" y="39" width="72" height="12" rx="5" fill="url(#frame)" stroke="#594465" stroke-width="2"/>
+  <rect x="61" y="111" width="72" height="12" rx="5" fill="url(#frame)" stroke="#594465" stroke-width="2"/>
+  <path fill="none" stroke="#edd0e0" stroke-width="1.5" stroke-linecap="round" opacity=".82" d="M66 43h47m-47 73h47"/>
+</svg>

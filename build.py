@@ -2,12 +2,13 @@
 import argparse
 from hashlib import sha256
 from html import escape
+from itertools import chain
 import json
 from pathlib import Path
 from xml.etree import ElementTree as xml
 
 from artwork import Art, draw
-from designs import PACKS
+from designs import HEART_FLAGS, PACKS
 from face_tones import generate_faces
 
 
@@ -71,7 +72,10 @@ def new_pack(key, items):
         drawn = draw(art, icon)
         title = escape(icon.label)
         meaning = MEANINGS.get(icon.slug, icon.label)
-        credit = CREDITS.get(icon.slug)
+        flag = HEART_FLAGS.get(icon.slug)
+        if flag:
+            meaning = f'Sends love and solidarity in the colours of the {flag.label}.'
+        credit = CREDITS.get(flag.slug if flag else icon.slug)
         token = icon.unicode or f':fs_{key}_{icon.slug.replace("-", "_")}:'
         entry = {
             'slug': icon.slug, 'label': icon.label, 'keywords': icon.keywords,
@@ -95,6 +99,23 @@ def new_pack(key, items):
         yield entry, svg.encode()
 
 
+def room_signals():
+    folder = ROOT / 'neurodiversity'
+    manifest = json.loads((folder / 'room-signals.json').read_text())
+    for icon in manifest['icons']:
+        slug = icon['slug']
+        file = f'{slug}.svg'
+        data = (folder / 'svg' / file).read_bytes()
+        if sha256(data).hexdigest() != icon['sha256']:
+            raise ValueError(f'Room Signals source digest changed for {file}')
+        yield {
+            'slug': slug, 'label': icon['title'], 'keywords': icon['keywords'],
+            'description': icon['description'], 'file': file,
+            'shortcode': f':fs_{slug.replace("-", "_")}:',
+            'source': manifest['roomSignalsSource'],
+        }, data
+
+
 def encode_json(data):
     return (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode()
 
@@ -110,7 +131,7 @@ def gallery_groups(packs):
             meaning = escape(item.get('description', item['label']), quote=True)
             token = escape(item.get('shortcode') or item.get('unicode') or item['status'])
             yield (
-                f'<li data-search="{terms}" data-tone="{item.get("tone", "")}">'
+                f'<li data-search="{terms} {meaning}" data-tone="{item.get("tone", "")}">'
                 f'<a href="{path}" title="{meaning}"><div class="sample"><img src="{path}" alt="" loading="lazy" width="64" height="64"></div>'
                 f'<span class="name">{name}</span></a><code>{token}</code></li>'
             )
@@ -124,6 +145,8 @@ def build(source):
         *((key, label, new_pack(key, icons)) for key, (label, icons) in PACKS.items()),
         ('face-tones', 'Face skin tones', generate_faces(source)),
     ):
+        if key == 'neurodiversity':
+            icons = chain(icons, room_signals())
         entries = []
         for item, data in icons:
             name = item['file']

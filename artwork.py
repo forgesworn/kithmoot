@@ -149,12 +149,29 @@ def flag(art, palette, kind):
 HEART = 'M32 55C27.5 52 5 38.5 5 23.7C5 14.6 11.1 8.8 19.3 8.8C24.7 8.8 29.2 11.4 32 15.4C34.8 11.4 39.3 8.8 44.7 8.8C52.9 8.8 59 14.6 59 23.7C59 38.5 36.5 52 32 55Z'
 
 
-def heart(art, palette):
+def heart_motif(kind):
+    if kind in ('progress', 'inclusive'):
+        layers = ''.join(
+            path(f'M0 -7L{41 - i * 4.5:g} 31L0 69Z', colour)
+            for i, colour in enumerate(('#17141b', '#744331', '#5bcffa', '#f5abb9', '#fff'))
+        )
+        if kind == 'inclusive':
+            layers += path('M0 -7L19 31L0 69Z', '#ffd800')
+            layers += circle(12.2, 31, 2.55, 'none', 'stroke="#7902aa" stroke-width="1.65"')
+        return layers
+    if kind == 'intersex':
+        return circle(32, 30, 10.75, 'none', 'stroke="#7902aa" stroke-width="3.5"')
+    if kind == 'demi':
+        return path('M4 8.7L30.5 31.85L4 55Z', '#17141b')
+    return ''
+
+
+def heart(art, palette, motif=''):
     clip = art.define('clipPath', 'heart', '', path(HEART, '#fff'))
     shine = art.gradient('enamel', [('0', '#fff', '.46'), ('.36', '#fff', '0'),
                                     ('.58', '#39254b', '0'), ('1', '#281639', '.42')])
     stripes = ''.join(rect(4, n(y), 56, n(56 - y), colour) for colour, y in bands(palette, 8.7, 55))
-    return (f'<g clip-path="{clip}">' + stripes + path(HEART, shine) + '</g>'
+    return (f'<g clip-path="{clip}">' + stripes + heart_motif(motif) + path(HEART, shine) + '</g>'
             + stroke(HEART, '#352344', '1.4', 'opacity=".58"')
             + stroke('M10.5 22.5C11 16.7 15 13.3 20 13.2', '#fff', '2.1', 'opacity=".43"')
             + stroke('M24 14C25 14.3 26 14.9 26.7 15.5', '#fff', '1.8', 'opacity=".26"'))
@@ -267,7 +284,7 @@ def draw(art, icon):
         case 'flag' | 'progress' | 'inclusive' | 'intersex' | 'demi':
             return flag(art, icon.palette, icon.design)
         case 'heart':
-            return heart(art, icon.palette)
+            return heart(art, icon.palette, icon.motif)
         case 'double-heart':
             return double_heart(art)
         case 'rainbow':

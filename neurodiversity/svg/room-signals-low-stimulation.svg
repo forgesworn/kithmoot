@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>Low stimulation</title>
+  <defs>
+    <linearGradient id="band" x1=".15" y1=".2" x2=".83" y2=".87">
+      <stop stop-color="#b6e9d5"/><stop offset=".28" stop-color="#74bdae"/><stop offset=".62" stop-color="#408781"/><stop offset="1" stop-color="#2a5261"/>
+    </linearGradient>
+    <linearGradient id="lining" x2=".15" y2="1">
+      <stop stop-color="#52596a"/><stop offset=".55" stop-color="#2e394e"/><stop offset="1" stop-color="#222d43"/>
+    </linearGradient>
+    <radialGradient id="shell" cx=".33" cy=".24" r=".82">
+      <stop stop-color="#c9f0d9"/><stop offset=".28" stop-color="#84c8b1"/><stop offset=".62" stop-color="#579c94"/><stop offset=".86" stop-color="#39747c"/><stop offset="1" stop-color="#2e5265"/>
+    </radialGradient>
+    <linearGradient id="trim" x2=".8" y2="1">
+      <stop stop-color="#c7c7bd"/><stop offset=".36" stop-color="#868d89"/><stop offset=".7" stop-color="#4c5d65"/><stop offset="1" stop-color="#8a9da4"/>
+    </linearGradient>
+    <radialGradient id="pad" cx=".38" cy=".18" r=".91">
+      <stop stop-color="#666e7c"/><stop offset=".44" stop-color="#434656"/><stop offset=".74" stop-color="#303344"/><stop offset="1" stop-color="#232638"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#band)" stroke="#2d5363" stroke-width="2.9" d="M22 109v-19c0-44 30-73 74-73 44 0 74 29 74 73v19h-17V90c0-35-22-56-57-56s-57 21-57 56v19Z"/>
+  <path fill="url(#lining)" stroke="#314554" stroke-width="1.5" d="M29 95v-5c0-36 27-63 67-63s67 27 67 63v5h-10v-5c0-31-22-52-57-52-34 0-57 21-57 52v5Z"/>
+  <path fill="none" stroke="#daf6e1" stroke-opacity=".82" stroke-linecap="round" stroke-width="1.8" d="M27 79c4-32 29-56 65-57m10 0c18 1 33 9 44 18"/>
+  <path fill="url(#trim)" stroke="#405263" stroke-width="2.3" d="M28 94h13v25H28Zm123 0h13v25h-13Z"/>
+  <path fill="url(#pad)" stroke="#282f42" stroke-width="2.5" d="M49 108c8-4 20-5 24 2 8 15 8 42 3 56-4 11-21 12-29 4-9-8-12-52 2-62Zm94 0c-8-4-20-5-24 2-8 15-8 42-3 56 4 11 21 12 29 4 9-8 12-52-2-62Z"/>
+  <path fill="none" stroke="#88898e" stroke-linecap="round" stroke-width="1.8" opacity=".66" d="M68 115c6 10 8 31 4 45m52-45c-6 10-8 31-4 45"/>
+  <path fill="url(#shell)" stroke="#315564" stroke-width="2.6" d="M23 105c6-5 19-6 25-2 7 5 9 19 9 33 1 17-1 29-7 34-7 5-21 2-29-3-8-6-10-18-10-31-1-15 4-26 12-31Zm146 0c-6-5-19-6-25-2-7 5-9 19-9 33-1 17 1 29 7 34 7 5 21 2 29-3 8-6 10-18 10-31 1-15-4-26-12-31Z"/>
+  <path fill="none" stroke="#c4ecd7" stroke-linecap="round" stroke-width="2" opacity=".74" d="M18 132c1-10 4-17 9-20 4-3 9-4 13-3m102 21c1-10 4-16 8-19 4-2 9-2 13 0"/>
+  <path fill="none" stroke="#31676f" stroke-linecap="round" stroke-width="1.6" opacity=".7" d="M24 160c7 5 17 6 22 3m100 0c6 3 15 2 22-3"/>
+  <path fill="#e5f3da" opacity=".92" d="M32 137h8a2 2 0 0 1 0 4h-8a2 2 0 0 1 0-4m120 0h8a2 2 0 0 1 0 4h-8a2 2 0 0 1 0-4"/>
+</svg>
