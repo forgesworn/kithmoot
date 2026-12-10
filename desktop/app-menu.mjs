@@ -75,10 +75,11 @@ export function sanitiseRoomMenuState(value) {
  *   reportAbuse: () => void,
  *   hostingState?: { available: boolean, status: string, wanted?: boolean },
  *   hostingStop?: () => void,
+ *   backgroundCalls?: { enabled: boolean, hide: () => void },
  * }} options
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
-export function buildAppMenuTemplate({ platform, appName, state, run, about, reportAbuse, hostingState, hostingStop }) {
+export function buildAppMenuTemplate({ platform, appName, state, run, about, reportAbuse, hostingState, hostingStop, backgroundCalls }) {
   const mac = platform === 'darwin'
   // Access keys are a Windows habit; elsewhere an ampersand would show.
   const name = (text, key) => platform === 'win32' ? text.replace(key, `&${key}`) : text
@@ -117,6 +118,9 @@ export function buildAppMenuTemplate({ platform, appName, state, run, about, rep
         ...(hostingState?.available === true && hostingStop ? [{ label: 'Stop call relay', enabled: hostingState.wanted === true || ['starting', 'running'].includes(hostingState.status), click: hostingStop }] : []),
         ...(mac ? [] : [{ type: 'separator' }, settings('Ctrl+,')]),
         { type: 'separator' },
+        ...(backgroundCalls ? [{
+          label: 'Keep listening for calls', enabled: backgroundCalls.enabled, click: backgroundCalls.hide,
+        }] : []),
         { role: 'close', label: 'Close window' },
       ],
     },

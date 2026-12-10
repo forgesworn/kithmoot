@@ -37,6 +37,7 @@ Requires a current 64-bit Windows 10 or Windows 11 system.
 Camera, microphone and screen capture use Windows and Chromium permission controls.
 Share an area is available; screen audio uses Windows loopback capture where supported.
 The Chromium sandbox remains enabled.
+To hide the window and keep receiving calls, choose File → Keep listening for calls. Reopen from the tray.
 Your encrypted local profile lives separately under the current Windows account and survives replacing this folder.
 KithMoot updates itself: it checks for a new version, verifies the download against a signed manifest, and asks before restarting. Keep this folder somewhere you can write to, or updates are switched off.
 To remove the application, close it and delete the extracted folder. Remove its profile separately only if you also want to erase this device's local KithMoot state.

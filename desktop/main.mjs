@@ -17,7 +17,7 @@ import { keepSpellingLocal, usesSystemSpellchecker } from './spellcheck.mjs'
 import { AttachmentWindows, attachmentViewerAsset, registerAttachmentScheme } from './attachment-window.mjs'
 import { applyLocalAddressPolicy } from './local-address-policy.mjs'
 import { spawn } from 'node:child_process'
-import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeTheme, protocol, safeStorage, webContents } from 'electron'
+import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeImage, nativeTheme, protocol, safeStorage, Tray, webContents } from 'electron'
 import { access, readFile } from 'node:fs/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { restoreBounds, readWindowState } from './window-state.mjs'
@@ -55,9 +55,10 @@ const notices = new DesktopNotices({
   supported: () => Notification.isSupported(),
   shown: applyUnreadBadge,
   create: options => new Notification({ ...options, icon: join(here, 'web/pwa-512x512.png') }),
-  open: roomId => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.send('desktop:open-room', roomId) } },
+  open: roomId => { revealMainWindow()?.webContents.send('desktop:open-room', roomId) },
 })
 let win
+let backgroundTray
 let suspended = false
 // The built-in call relay (docs/design/2026-10-28-built-in-relay.md). It is
 // reached from the page's own settings (the page asks first) and is released
@@ -184,9 +185,7 @@ let invitationRevert
 async function openInvitation(link) {
   const target = invitationTarget(link)
   if (!target) return
-  if (!win || win.isDestroyed()) { pendingInvitation = target; return }
-  if (win.isMinimized()) win.restore()
-  win.show(); win.focus()
+  if (!revealMainWindow()) { pendingInvitation = target; return }
   const pairingHash = new URL(target).hash
   if (pairingHash.startsWith('#spry=') && pairingHash.length <= 4096 && /^#spry=[A-Za-z0-9_-]+$/.test(pairingHash)) {
     // Pairing is an approval in the current app, not a room navigation.
@@ -240,10 +239,44 @@ let roomMenuState = { ...EMPTY_STATE }
 let roomMenuKey = ''
 /** A menu item was chosen: tell the page which one, by name from a fixed list. */
 function runMenuCommand(command) {
-  if (!MENU_COMMANDS.includes(command) || !win || win.isDestroyed()) return
+  if (MENU_COMMANDS.includes(command)) revealMainWindow()?.webContents.send('desktop:menu-command', command)
+}
+function revealMainWindow() {
+  if (!win || win.isDestroyed()) return
   if (win.isMinimized()) win.restore()
-  win.show(); win.focus()
-  win.webContents.send('desktop:menu-command', command)
+  win.show()
+  win.focus()
+  return win
+}
+function clearBackgroundTray() {
+  backgroundTray?.destroy()
+  backgroundTray = undefined
+}
+function canKeepListening(relayState) {
+  return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.webContents.isCrashed()
+    && !callActive && !suspended && !hostingQuit.quitting && !relayState.wanted
+    && !['starting', 'running', 'stopping'].includes(relayState.status))
+}
+function keepListening() {
+  if (backgroundTray || !canKeepListening(hosting.state())) return
+  try {
+    const icon = nativeImage.createFromPath(join(here, 'web/pwa-512x512.png')).resize({ width: 18, height: 18 })
+    if (icon.isEmpty()) throw new Error('Missing tray icon')
+    backgroundTray = new Tray(icon)
+    backgroundTray.setToolTip('KithMoot is listening for calls')
+    backgroundTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open KithMoot', click: revealMainWindow },
+      { label: 'Quit KithMoot', click: () => app.quit() },
+    ]))
+  } catch (error) {
+    clearBackgroundTray()
+    console.warn('Background call tray unavailable:', error.message)
+    dialog.showErrorBox('Could not keep listening in the background', 'Keep KithMoot open or minimise it to receive calls.')
+    return
+  }
+  // The existing room watchers stay in this window, with background throttling off.
+  win.hide()
+  applyAppMenu()
 }
 function showAbout() {
   void dialog.showMessageBox(win, {
@@ -251,10 +284,12 @@ function showAbout() {
   })
 }
 function applyAppMenu() {
+  const relayState = hosting.state()
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenuTemplate({
     platform: process.platform, appName: app.name, state: roomMenuState, run: runMenuCommand,
-    ...(hosting.state().available ? {
-      hostingState: hosting.state(),
+    backgroundCalls: { enabled: canKeepListening(relayState), hide: keepListening },
+    ...(relayState.available ? {
+      hostingState: relayState,
       hostingStop: () => { void hosting.stop().then(stopped => { if (!stopped) void hostingStopFailure() }) },
     } : {}),
     about: showAbout, reportAbuse: () => void external('https://kithmoot.forgesworn.dev/report/'),
@@ -556,9 +591,24 @@ async function createWindow() {
     try { writeFileSync(windowStateFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })) } catch { /* the next launch opens at the default size */ }
   })
   win.on('focus', applyUnreadBadge)
-  win.on('show', applyUnreadBadge)
-  win.on('closed', () => { protectedShareWindow?.destroy(); releaseCall(); notices.clear(); unreadCount = 0; applyUnreadBadge(); win = undefined })
-  win.webContents.on('render-process-gone', () => { releaseCall(); void hosting.stop() })
+  win.on('show', () => { clearBackgroundTray(); applyUnreadBadge(); applyAppMenu() })
+  win.on('closed', () => {
+    clearBackgroundTray()
+    protectedShareWindow?.destroy()
+    releaseCall()
+    notices.clear()
+    unreadCount = 0
+    applyUnreadBadge()
+    win = undefined
+    applyAppMenu()
+  })
+  win.webContents.on('render-process-gone', () => {
+    releaseCall()
+    if (backgroundTray) revealMainWindow()
+    applyAppMenu()
+    void hosting.stop()
+  })
+  applyAppMenu()
   const start = pendingInvitation ?? HOME
   pendingInvitation = undefined
   await win.loadURL(start)
@@ -570,7 +620,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
   app.on('second-instance', (_event, argv) => {
     const invitation = invitationIn(argv)
     if (invitation) void openInvitation(invitation)
-    else if (win) { win.restore(); win.show(); win.focus() }
+    else revealMainWindow()
   })
   // macOS hands a clicked link over by event, possibly before the app is ready.
   app.on('open-url', (event, url) => { event.preventDefault(); void openInvitation(url) })
@@ -731,10 +781,12 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     })
     ipcMain.on('desktop:call-state', (event, active) => {
       if (!trusted(event.sender) || event.senderFrame !== win.webContents.mainFrame || typeof active !== 'boolean') return
+      const changed = active !== callActive
       if (active && !callActive) callGeneration++
       callActive = active
       if (active && powerBlock === undefined) powerBlock = powerSaveBlocker.start('prevent-app-suspension')
       if (!active) releaseCall()
+      if (changed) applyAppMenu()
     })
     // What the room on screen allows, as the page last said (see app-menu.mjs).
     // The Room menu's items are disabled with no room open and follow the same
@@ -755,9 +807,9 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       ipcMain, hosting, view: relayView,
       allowed: event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame,
     })
-    powerMonitor.on('suspend', () => { suspended = true; void hosting.stop({ block: true }) })
+    powerMonitor.on('suspend', () => { suspended = true; applyAppMenu(); void hosting.stop({ block: true }) })
     // Waking brings back a relay the person had on, once there is a network.
-    powerMonitor.on('resume', () => { suspended = false; if (!hostingQuit.quitting) void hosting.resume({ restart: true }) })
+    powerMonitor.on('resume', () => { suspended = false; applyAppMenu(); if (!hostingQuit.quitting) void hosting.resume({ restart: true }) })
     applyAppMenu()
     // The share pop-out is a window of ours the app writes into, so it never
     // navigates anywhere. Attachment viewers keep their own stricter rules.
@@ -786,7 +838,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // On a Mac the app outlives its window, and closing the window stopped the
     // relay: a relay the person had on starts again when the window is back.
     app.on('activate', () => {
-      if (win) return
+      if (revealMainWindow()) return
       void createWindow().then(() => { if (!suspended && !hostingQuit.quitting) hosting.reopen() }).catch(desktopStartupFailed)
     })
   }).catch(desktopStartupFailed)
