@@ -106,6 +106,10 @@ for (const phone of [false, true]) {
     const popups: Page[] = []
     let ada: Page | undefined, bo: Page | undefined, cy: Page | undefined
     let pager: Locator
+    // The pager keeps a tile from the chosen page in view through a resize
+    // (gallery-pages.ts). A docked phone stage holds fewer tiles a page, so
+    // there that tile is on a later page; it is never back on page 1.
+    const keptPage = phone ? /^[2-9]$/ : '2'
     let continuous: () => Promise<void>
     let dockedIn: string
 
@@ -144,8 +148,8 @@ for (const phone of [false, true]) {
       }
       // Layout-only camera-off cards keep this a three-client media test.
       // They survive redraws because they are not owned by render's tile map.
-      // This exercises a second desktop page without seven extra media peers.
-      if (!phone) await ada!.evaluate(() => {
+      // This exercises a second gallery page without seven extra media peers.
+      await ada!.evaluate(() => {
         for (let i = 0; i < 7; i++) {
           const card = document.createElement('div')
           card.className = 'participant onCall'
@@ -157,14 +161,14 @@ for (const phone of [false, true]) {
         }
       })
       for (const name of ['Bo', 'Cy']) {
-        if (phone && name === 'Cy') await ada!.locator('#galleryPager').getByRole('button', { name: 'Next gallery page' }).click()
         await ada!.getByRole('button', { name: `Expand screen share from ${name}`, exact: true }).click()
         const ready = ada!.waitForEvent('popup')
         await ada!.locator('dialog.shareViewer').getByRole('button', { name: 'Pop out', exact: true }).click()
         const popup = await ready; popups.push(popup)
         await expect.poll(() => popup.locator('.shareStage > video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0)
       }
-      if (phone) { await ada!.locator('#galleryPager').focus(); await ada!.locator('#galleryPager').press('Home') }
+      // A phone fits both shares on the Screen view, so it pages only in Gallery.
+      if (phone) await chooseView(ada!, 'Gallery')
       if (!phone) {
         const roomId = await ada!.evaluate(ids => Object.keys(localStorage).find(key => key.startsWith('kithmoot.room.') && !ids.includes(key.slice('kithmoot.room.'.length)))!.slice('kithmoot.room.'.length), sides.map(room => room.roomId))
         await ada!.evaluate(id => localStorage.setItem('kithmoot.project.v1.visitor.' + id, 'Local group 1'), roomId)
@@ -182,7 +186,10 @@ for (const phone of [false, true]) {
         const win = window as unknown as { __callSurface: { stage: Element; room: Element; videos: Array<{ element: HTMLVideoElement; track: MediaStreamTrack }> } }
         win.__callSurface = { stage: document.getElementById('callStage')!, room: document.getElementById('room')!, videos: Array.from(document.querySelectorAll<HTMLVideoElement>('#room video')).map(element => ({ element, track: (element.srcObject as MediaStream).getVideoTracks()[0]! })) }
       })
-      const audioCount = await ada!.locator('#room audio').count()
+      // One sound for each other caller, Bo and Cy. Counting whatever had
+      // arrived by now raced the second voice on the phone.
+      const audioCount = 2
+      await expect(ada!.locator('#room audio')).toHaveCount(audioCount)
       const ownerLabel = await ada!.locator('#callSurfaceOrigin').textContent()
       continuous = async (): Promise<void> => {
         const energy = (await ada!.evaluate(inbound)).audioEnergy
@@ -209,7 +216,7 @@ for (const phone of [false, true]) {
         await expect(ada!.locator('#roomTitle')).toHaveText(room.name)
         await expect(ada!.locator('#callSurface')).toBeVisible()
         await expect(ada!.locator('#callStage')).toBeVisible()
-        await expect(pager).toHaveAttribute('data-page', '2')
+        await expect(pager).toHaveAttribute('data-page', keptPage)
         await expect(ada!.locator('#callSurfaceOrigin')).toHaveText(ownerLabel!)
         await ada!.locator('#chatInput').fill(`Hello ${room.name}`); await ada!.locator('#chatInput').press('Enter')
         await expect(ada!.locator('#chatLog')).toContainText(`Hello ${room.name}`)
@@ -235,7 +242,7 @@ for (const phone of [false, true]) {
       await continuous()
       await ada!.locator('#callGalleryCollapse').click()
       await expect(ada!.locator('#callStage')).toBeVisible()
-      await expect(pager).toHaveAttribute('data-page', '2')
+      await expect(pager).toHaveAttribute('data-page', keptPage)
       // Screen capture initiated while C is read still belongs to A's call.
       await pressDocked(ada!, '#toggleScreen')
       await expect(bo!.getByRole('button', { name: 'Expand screen share from Ada', exact: true })).toBeVisible()
@@ -295,7 +302,7 @@ for (const phone of [false, true]) {
       await ada!.locator('#callDockBack').click()
       await expect(ada!.locator('#callDock')).toBeHidden()
       await expect(ada!.locator('#callStage')).toBeVisible()
-      await expect(pager).toHaveAttribute('data-page', '2')
+      await expect(pager).toHaveAttribute('data-page', keptPage)
       await expect(ada!.locator('#recordingShare')).toBeVisible()
       await continuous()
       if (!phone) {
