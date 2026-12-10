@@ -1799,6 +1799,103 @@ async function ownerWithNodeRoom(browser: Browser, baseURL: string, fixture: Awa
   return { owner, link: await owner.locator('#shareUrl').inputValue() }
 }
 
+test('a private introduction advises the keeper without admitting the guest', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
+  test.skip(browserName !== 'chromium', 'one real browser is enough for the hosted room contract')
+  test.setTimeout(90_000)
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true })
+  const contexts: BrowserContext[] = [], log: string[] = [], introductionTraffic: string[] = []
+  const sponsorKey = generateSecretKey(), mayaKey = generateSecretKey()
+  const scan = (value: string) => {
+    if (value.includes('kithmoot-intro1:') || /"kind"\s*:\s*20479/.test(value)) introductionTraffic.push(value)
+  }
+  const monitor = (page: Page) => {
+    page.on('request', request => scan(request.url() + (request.postData() ?? '')))
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => scan(String(payload))))
+  }
+  const ask = async (page: Page, link: string) => {
+    await openRoomUrl(page, link)
+    await page.getByRole('button', { name: 'Sign in with Nostr', exact: true }).click()
+    await page.getByRole('button', { name: /Browser extension/ }).click()
+    await page.getByRole('button', { name: 'Ask to join', exact: true }).click()
+    await expect(page.locator('#nodeWaiting')).toBeVisible()
+  }
+  const openIntroductions = async (page: Page) => {
+    await openRoomDetails(page)
+    await page.getByRole('button', { name: 'Room introductions', exact: true }).click()
+    return page.getByRole('dialog', { name: 'Room introductions' })
+  }
+  try {
+    const { owner, link } = await ownerWithNodeRoom(browser, baseURL!, fixture, contexts, log, 'Derby organisers', generateSecretKey(), monitor)
+    const sponsor = await nodeGuest(browser, baseURL!, fixture, contexts, log, sponsorKey)
+    monitor(sponsor)
+    await ask(sponsor, link)
+    await owner.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(sponsor.locator('#chatInput')).toBeVisible()
+    const create = await openIntroductions(sponsor)
+    await expect(create.getByLabel('Guest’s KithMoot account key')).toBeFocused()
+    await expect(create.getByLabel('Sponsor account keys')).toBeHidden()
+    await create.getByLabel('Guest’s KithMoot account key').fill(npubEncode(getPublicKey(mayaKey)))
+    await create.getByRole('button', { name: 'Create introduction', exact: true }).click()
+    const sealed = create.getByLabel('Sealed introduction')
+    await expect(sealed).toBeVisible()
+    const envelope = await sealed.inputValue()
+    expect(envelope.startsWith('kithmoot-intro1:')).toBe(true)
+    expect(envelope).not.toContain(getPublicKey(mayaKey))
+    await sponsor.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true, value: async () => { throw new DOMException('Denied', 'NotAllowedError') },
+    }))
+    await create.getByRole('button', { name: 'Copy introduction' }).click()
+    await expect(sealed).toBeFocused()
+    await expect(create.getByRole('status')).toContainText('Copy it manually')
+    await create.getByRole('button', { name: 'Done', exact: true }).click()
+
+    await owner.setViewportSize({ width: 320, height: 720 })
+    const settings = await openIntroductions(owner)
+    expect(await settings.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true)
+    const sponsors = settings.getByLabel('Sponsor account keys')
+    const incoming = settings.getByLabel('Introduction from a sponsor')
+    await incoming.fill(envelope)
+    await settings.getByRole('button', { name: 'Check and save introduction' }).click()
+    await expect(settings.getByRole('status')).toContainText('not an approved sponsor')
+    await sponsors.fill(npubEncode(getPublicKey(sponsorKey)))
+    await settings.getByRole('button', { name: 'Save sponsors', exact: true }).click()
+    await settings.getByRole('button', { name: 'Check and save introduction' }).click()
+    await expect(settings.getByRole('status')).toContainText('ready to match')
+    await settings.getByRole('button', { name: 'Done', exact: true }).click()
+    await owner.setViewportSize({ width: 1100, height: 860 })
+    await owner.locator('#roomSheetClose').click()
+
+    const maya = await nodeGuest(browser, baseURL!, fixture, contexts, log, mayaKey)
+    monitor(maya)
+    await ask(maya, link)
+    const knock = owner.locator('.approvalCard.knock')
+    await expect(knock).toContainText('Private introduction from')
+    await expect(maya.locator('#chatInput')).toBeHidden()
+    expect(fixture.ledger.active()).toHaveLength(2)
+    await expect(sponsor.locator('.approvalCard.knock')).toHaveCount(0)
+
+    const review = await openIntroductions(owner)
+    await review.getByLabel('Sponsor account keys').fill('')
+    await review.getByRole('button', { name: 'Save sponsors', exact: true }).click()
+    await expect(review.getByRole('status')).toContainText('Sponsors saved')
+    await review.getByRole('button', { name: 'Done', exact: true }).click()
+    await owner.locator('#roomSheetClose').click()
+    await expect(knock).not.toContainText('Private introduction from')
+    await expect(maya.locator('#chatInput')).toBeHidden()
+
+    await knock.getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect(maya.locator('#chatInput')).toBeVisible()
+    await maya.locator('#chatInput').fill('Ready for the meeting')
+    await maya.locator('#chatInput').press('Enter')
+    await expect(owner.locator('#chatLog')).toContainText('Ready for the meeting')
+    expect(introductionTraffic).toEqual([])
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
+})
+
 test('a private node room shares profiles and guest name changes without kind-0 or image lookups', async ({ browser, baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
