@@ -11,7 +11,7 @@ import { findNodeIntroduction } from './node-introductions.js'
 import { installMessageIntroductions } from './message-introductions-ui.js'
 import { requireModeratorEndorsements } from './room-endorsements.js'
 import { bindRoomEndorsements } from './room-endorsements-ui.js'
-import { bindNodeIntroductions } from './node-introductions-ui.js'
+import { bindNodeIntroductions, introductionDeadline } from './node-introductions-ui.js'
 import { NodeMigrationFrameReceiver, encodeNodeMigrationFrames } from '@forgesworn/fold-kit/node-migration'
 import { requestOwnerApprovedRoomAdmission } from '@forgesworn/fold-kit'
 import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/node-migration-history.js'
@@ -1560,6 +1560,7 @@ function disconnectedAccountRooms(): KnownRoom[] {
 // two rooms. The single shared key this replaces is forgotten on load.
 const deviceStore = browserDeviceStore(localStorage)
 const messageIntroductions = installMessageIntroductions({
+  contacts: trustContacts,
   account: () => {
     const account = nostrSession, crypt = account?.signer.nip44
     if (!account || !crypt || !account.signer.capabilities.canSignEvents) return undefined
@@ -8148,6 +8149,8 @@ function renderRoomInfo(): void {
   $('showNodeVeilRoster').hidden = !nodeRoom?.veil || nodeRoom.phase !== 'active'
   const hosted = nodeRoom?.phase === 'active' && (nodeRoom.node.endsAt ?? Infinity) > nowSeconds()
   $('openNodeIntroductions').hidden = !hosted
+  $('openNodeSponsors').hidden = !hosted || !nodeRoom?.authoritySk
+  $('openNodeBotSponsorship').hidden = !hosted
   $('openRoomEndorsements').hidden = !hosted
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
@@ -11706,6 +11709,24 @@ function nameInRoom(pubkey: string): string | undefined {
   return undefined
 }
 
+function savedTrustContactName(key: string): string | undefined {
+  const view = grantedContactView
+  const granted = view?.status === 'ready' || view?.status === 'stale'
+    ? view.contacts.find(contact => contact.pubkey === key)?.name : undefined
+  return sanitiseDisplayName(granted) ?? sanitiseDisplayName(contactFor(deviceStore, key)?.name)
+}
+
+function trustContacts(): Array<{ key: string; name: string }> {
+  const names = new Map<string, string>()
+  for (const card of contacts(deviceStore)) if (card.name) names.set(card.p, contactLabel(card))
+  const view = grantedContactView
+  if (view?.status === 'ready' || view?.status === 'stale') {
+    for (const contact of view.contacts) if (contact.name) names.set(contact.pubkey, contact.name)
+  }
+  return [...names].filter(([key]) => key !== currentParticipant() && !contactIsBlocked(key))
+    .map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
 /** A name for a status line, with a short key when the name is ambiguous. */
 function personLabel(pubkey: string): string {
   const shown = shownAs(pubkey, nameInRoom(pubkey))
@@ -13699,10 +13720,10 @@ function renderApprovals(): void {
     } else who.append(' wants to join.')
     const introduction = introductionForKnock(knock, now)
     const advice = card.querySelector<HTMLElement>('.knockIntroduction')!
-    const sponsor = introduction && shownAs(introduction.sponsor).name
+    const sponsor = introduction && (savedTrustContactName(introduction.sponsor) ?? shownAs(introduction.sponsor, nameInRoom(introduction.sponsor)).name)
     const sponsorKey = introduction && shortKey(introduction.sponsor)
     const introductionText = introduction ? introduction.bot
-      ? 'Bot sponsored by ' + (sponsor ?? sponsorKey) + ' until ' + new Date(introduction.expiresAt * 1000).toLocaleString() + '.'
+      ? 'Bot sponsored by ' + (sponsor ?? sponsorKey) + ' until ' + introductionDeadline(introduction.expiresAt) + '.'
       : 'Private introduction from ' + (sponsor ? sponsor + ' (' + sponsorKey + ')' : sponsorKey) + '.' : ''
     if (advice.textContent !== introductionText) advice.textContent = introductionText
     if (introduction && (soonest === undefined || introduction.expiresAt < soonest)) soonest = introduction.expiresAt
@@ -24997,11 +25018,13 @@ bindRoomEndorsements({
     && person.call?.id === session?.call?.id && studioBinding?.state.role(person.participant) !== 'moderator')
     .map(person => ({ key: person.participant, label: personLabel(person.participant) + ' · ' + shortKey(person.participant) })) ?? [],
   assign: candidate => assignStudioRole(candidate, 'moderator'),
+  name: candidate => shownAs(candidate, nameInRoom(candidate)).name,
 })
 bindNodeIntroductions({
   store: deviceStore, room: () => nodeRoom?.participant === currentParticipant() ? nodeRoom : undefined,
-  identity: currentIdentity, now: nowSeconds,
-  label: key => shownAs(key).name ?? shortKey(key), onChange: renderApprovals,
+  identity: currentIdentity, now: nowSeconds, contacts: trustContacts,
+  label: key => savedTrustContactName(key) ?? shownAs(key, nameInRoom(key)).name ?? shortKey(key),
+  onChange: renderApprovals,
 })
 $('showNodeVeilRoster').addEventListener('click', () => {
   if (nodeRoom?.veil && nodeRoom.phase === 'active') showPrivateVeilRoster(nodeVeilRoster(nodeRoom.node, nodeRoom.veil))

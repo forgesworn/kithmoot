@@ -645,7 +645,14 @@ export class PeopleView {
     frame.dataset.info = this.#info ? 'open' : 'closed'
     const main = document.createElement('div')
     main.className = 'peopleMain'
-    main.append(this.#header(person, subject), this.#thread.element)
+    main.append(this.#header(person, subject))
+    if (person.request && person.introducedBy) {
+      const attribution = document.createElement('p')
+      attribution.className = 'peopleIntroduction'
+      attribution.textContent = 'Introduced by ' + person.introducedBy
+      main.append(attribution)
+    }
+    main.append(this.#thread.element)
     frame.append(main)
     if (this.#info) frame.append(this.#infoPanel(person, subject, shared, sent, check))
     const focusInside = this.#pane.contains(document.activeElement) ? document.activeElement : undefined
@@ -680,7 +687,7 @@ export class PeopleView {
     name.append(nameButton)
     const sub = document.createElement('p')
     sub.className = 'peopleHeaderSub'
-    sub.textContent = person.request ? requestLabel(person) : 'Nostr messages'
+    sub.textContent = person.request ? 'Message request' : 'Nostr messages'
     const words = document.createElement('div')
     words.className = 'peopleHeaderWords'
     words.append(name, sub)

@@ -1559,148 +1559,219 @@
       </form>
     </dialog>
     <dialog id="messageIntroductions" class="profileSettings trustDialog" aria-labelledby="messageIntroTitle">
-      <h2 id="messageIntroTitle">Private message introductions</h2>
+      <form class="trustHeader" method="dialog">
+        <h2 id="messageIntroTitle">Private message introductions</h2>
+        <button type="submit">Done</button>
+      </form>
+      <nav class="trustChoices" aria-label="Message introduction actions">
+        <button id="messageIntroMakeMode" type="button" aria-pressed="true">Introduce someone</button>
+        <button id="messageIntroCheckMode" type="button" aria-pressed="false">Use an introduction</button>
+      </nav>
+      <p id="messageIntroStatus" class="note trustStatus" role="status"></p>
       <form id="messageIntroCreate">
-        <h3>Introduce someone</h3>
+        <div class="trustContactPicker" hidden>
+          <label for="messageIntroSenderContact">Person you’re introducing</label>
+          <select id="messageIntroSenderContact"></select>
+        </div>
+        <label for="messageIntroSender">Account key of the person you’re introducing</label>
+        <input id="messageIntroSender" maxlength="64" required autocomplete="off" spellcheck="false" />
+        <div class="trustContactPicker" hidden>
+          <label for="messageIntroRecipientContact">Who should receive the introduction?</label>
+          <select id="messageIntroRecipientContact"></select>
+        </div>
         <label for="messageIntroRecipient">Recipient’s account key</label>
         <input id="messageIntroRecipient" maxlength="64" required autocomplete="off" spellcheck="false" />
-        <label for="messageIntroSender">Sender’s account key</label>
-        <input id="messageIntroSender" maxlength="64" required autocomplete="off" spellcheck="false" />
-        <p class="note">Sign an introduction and give the sealed text to the recipient privately. It expires after one day.</p>
-        <button type="submit" data-intro-task>Create sealed introduction</button>
+        <p class="note">Share the sealed introduction privately with the recipient. It expires after one day.</p>
+        <button type="submit" class="primary" data-intro-task>Create introduction</button>
         <div id="messageIntroShare" hidden>
           <label for="messageIntroOutput">Sealed introduction</label>
           <textarea id="messageIntroOutput" rows="3" readonly spellcheck="false"></textarea>
           <button type="button" id="messageIntroCopy">Copy introduction</button>
         </div>
       </form>
-      <form id="messageIntroReceive">
-        <h3>Check an introduction</h3>
-        <label for="messageIntroIncoming">Sealed introduction from a contact</label>
+      <form id="messageIntroReceive" hidden>
+        <label for="messageIntroIncoming">Paste an introduction from a contact</label>
         <textarea id="messageIntroIncoming" rows="3" maxlength="4096" required autocomplete="off" spellcheck="false"></textarea>
-        <p class="note">Introductions are kept until you reload or switch accounts. The sender still appears as a message request.</p>
-        <button type="submit" data-intro-task>Check introduction</button>
-        <button type="button" id="messageIntroClear" disabled>Clear saved introductions</button>
+        <p class="note">You’ll see who vouched for the sender on their message request until you reload or switch accounts.</p>
+        <button type="submit" class="primary" data-intro-task>Check introduction</button>
+        <button type="button" id="messageIntroClear" hidden>Clear saved introductions</button>
       </form>
-      <p id="messageIntroStatus" class="note" role="status"></p>
-      <form method="dialog"><button type="submit">Done</button></form>
     </dialog>
 
     <dialog id="roomEndorsements" class="profileSettings trustDialog" aria-labelledby="roomEndorsementTitle">
-      <h2 id="roomEndorsementTitle">Moderator endorsements</h2>
+      <form class="trustHeader" method="dialog">
+        <h2 id="roomEndorsementTitle">Moderator endorsements</h2>
+        <button type="submit">Done</button>
+      </form>
+      <p id="moderatorEndorsementStatus" class="note trustStatus" role="status"></p>
       <section id="moderatorKeeper" hidden>
-        <form id="moderatorPolicyForm">
-          <label for="moderatorEndorserKeys">Approved public endorsement keys</label>
+        <form id="moderatorPolicyForm" hidden>
+          <label for="moderatorEndorserKeys">Approvers’ public endorsement keys</label>
           <textarea id="moderatorEndorserKeys" rows="3" maxlength="1088" spellcheck="false" autocomplete="off"></textarea>
-          <p class="note">Use two to sixteen keys made for this room. New moderator assignments from this keeper device require two distinct endorsements. Clear the keys to switch the requirement off.</p>
-          <button type="submit">Save endorsement keys</button>
+          <p class="note">Ask 2 to 16 approvers for their public keys for this room. Saving the list requires two approvals for new moderator assignments on this device. Clear the list to switch it off.</p>
+          <button class="primary" type="submit">Save approvers</button>
+          <button id="moderatorKeysBack" type="button" hidden>Back to requests</button>
         </form>
-        <p id="moderatorNoCall" class="note" hidden>Start or return to a moderated call to request endorsements.</p>
-        <form id="moderatorRequestForm" hidden>
-          <label for="moderatorCandidate">Moderator candidate</label>
-          <select id="moderatorCandidate" required></select>
-          <button type="submit">Start a new request</button>
-          <p class="note">A room has one pending request on this device. A new request replaces the previous one.</p>
-        </form>
-        <section id="moderatorPending" hidden>
-          <p id="moderatorProgress" role="status"></p>
-          <label for="moderatorRequestMember">Recipient’s endorsement key</label>
-          <select id="moderatorRequestMember"></select>
-          <button id="moderatorSealRequest" type="button">Seal request for this key</button>
-          <div id="moderatorRequestOutput" hidden>
-            <label for="moderatorSealedRequest">Sealed request to share privately</label>
-            <textarea id="moderatorSealedRequest" rows="3" readonly spellcheck="false"></textarea>
-            <button id="moderatorCopyRequest" type="button">Copy request</button>
-          </div>
-          <form id="moderatorImportForm">
-            <label for="moderatorEndorsementIncoming">Sealed endorsement</label>
-            <textarea id="moderatorEndorsementIncoming" rows="3" maxlength="16384" required spellcheck="false"></textarea>
-            <button type="submit">Check endorsement</button>
+        <section id="moderatorRequests" hidden>
+          <p id="moderatorNoCall" class="note" hidden>Start or return to a moderated call to request endorsements.</p>
+          <form id="moderatorRequestForm" hidden>
+            <label for="moderatorCandidate">Who should moderate this call?</label>
+            <select id="moderatorCandidate" required></select>
+            <button class="primary" type="submit">Request endorsements</button>
+            <button id="moderatorKeepRequest" type="button" hidden>Keep the current request</button>
+            <p id="moderatorReplaceNote" class="note" hidden>Starting a new request discards any responses to the current one.</p>
           </form>
-          <button id="moderatorAssign" type="button" disabled>Assign moderator</button>
+          <section id="moderatorPending" hidden>
+            <p id="moderatorProgress" role="status"></p>
+            <button id="moderatorAssign" type="button" class="primary" hidden disabled>Assign moderator</button>
+            <nav class="trustChoices" aria-label="Current request actions">
+              <button id="moderatorShowShare" type="button" aria-pressed="true">Share requests</button>
+              <button id="moderatorShowCollect" type="button" aria-pressed="false">Check replies</button>
+            </nav>
+            <section id="moderatorShare">
+              <label for="moderatorRequestMember">Which approver should receive this request?</label>
+              <select id="moderatorRequestMember"></select>
+              <button id="moderatorSealRequest" type="button">Prepare private request</button>
+              <div id="moderatorRequestOutput" hidden>
+                <label for="moderatorSealedRequest">Share this request privately with the chosen approver</label>
+                <textarea id="moderatorSealedRequest" rows="3" readonly spellcheck="false"></textarea>
+                <button id="moderatorCopyRequest" type="button">Copy request</button>
+              </div>
+            </section>
+            <form id="moderatorImportForm" hidden>
+              <label for="moderatorEndorsementIncoming">Paste a sealed reply</label>
+              <textarea id="moderatorEndorsementIncoming" rows="3" maxlength="16384" required spellcheck="false"></textarea>
+              <button class="primary" type="submit">Check endorsement</button>
+            </form>
+            <button id="moderatorReplaceRequest" type="button">Choose a different candidate</button>
+          </section>
+          <button id="moderatorShowKeys" type="button">Manage approvers</button>
         </section>
+        <button id="moderatorShowEndorser" type="button">Endorse a moderator</button>
       </section>
-      <details>
-        <summary>Endorse a moderator</summary>
-        <p class="note">Use a fresh key for this room. Anyone who opens a request can see its eligible keys. Endorsements hide which key signed. With only two eligible keys, two approvals reveal that both agreed.</p>
-        <button id="moderatorNewKey" type="button">Download a new private endorsement key</button>
-        <div id="moderatorFreshKeyOutput" hidden>
-          <label for="moderatorFreshKey">Public key for the room keeper</label>
-          <textarea id="moderatorFreshKey" rows="2" readonly spellcheck="false"></textarea>
-          <button id="moderatorCopyKey" type="button">Copy public key</button>
-        </div>
+      <section id="moderatorEndorser" hidden>
         <form id="moderatorEndorseForm">
-          <label for="moderatorPrivateRequest">Sealed request from the keeper</label>
+          <label for="moderatorPrivateRequest">Paste the keeper’s private request</label>
           <textarea id="moderatorPrivateRequest" rows="3" maxlength="16384" required spellcheck="false"></textarea>
-          <label for="moderatorKeyFile">Your private endorsement key file</label>
+          <label for="moderatorKeyFile">Choose your private endorsement key file</label>
           <input id="moderatorKeyFile" type="file" accept=".key,text/plain" required />
-          <button id="moderatorReview" type="submit">Check request</button>
-          <p id="moderatorReviewDetails" role="status"></p>
-          <button id="moderatorEndorse" type="button" disabled>Endorse this candidate</button>
+          <button id="moderatorReview" type="submit" class="primary">Review candidate</button>
         </form>
-        <div id="moderatorReplyOutput" hidden>
+        <section id="moderatorCandidateReview" hidden>
+          <p id="moderatorReviewDetails" role="status"></p>
+          <details id="moderatorCandidateIdentity">
+            <summary>Check the candidate’s account key</summary>
+            <p id="moderatorCandidateKey" class="note"></p>
+          </details>
+          <button id="moderatorEndorse" type="button" class="primary" disabled>Endorse this candidate</button>
+          <button id="moderatorEditRequest" type="button">Use a different request or key</button>
+        </section>
+        <section id="moderatorReplyOutput" hidden>
           <label for="moderatorPrivateReply">Sealed endorsement to share privately</label>
           <textarea id="moderatorPrivateReply" rows="3" readonly spellcheck="false"></textarea>
-          <button id="moderatorCopyReply" type="button">Copy endorsement</button>
-        </div>
-      </details>
-      <p id="moderatorEndorsementStatus" class="note" role="status"></p>
-      <form method="dialog"><button type="submit">Done</button></form>
+          <button id="moderatorCopyReply" type="button" class="primary">Copy endorsement</button>
+          <button id="moderatorRestart" type="button">Open another request</button>
+        </section>
+        <details id="moderatorKeyHelp">
+          <summary>Need an endorsement key?</summary>
+          <p class="note">Create a fresh key for this room. Keep the downloaded file and give only the public key to the keeper.</p>
+          <button id="moderatorNewKey" type="button">Download private key</button>
+          <div id="moderatorFreshKeyOutput" hidden>
+            <label for="moderatorFreshKey">Public key to share with the keeper</label>
+            <textarea id="moderatorFreshKey" rows="2" readonly spellcheck="false"></textarea>
+            <button id="moderatorCopyKey" type="button">Copy public key</button>
+          </div>
+        </details>
+        <details>
+          <summary>Who can see my endorsement?</summary>
+          <p class="note">Approvers can see which keys are eligible. The proof hides which key signed. If only two keys are eligible, two approvals reveal both agreed. How you share the reply can also reveal who sent it.</p>
+        </details>
+        <button id="moderatorBackToKeeper" type="button" hidden>Back to managing endorsements</button>
+      </section>
     </dialog>
 
     <dialog id="nodeIntroductions" class="profileSettings trustDialog" aria-labelledby="nodeIntroductionTitle">
-      <h2 id="nodeIntroductionTitle">Room introductions</h2>
-      <form id="nodeIntroductionCreate">
-        <label for="nodeIntroductionGuest">Guest’s KithMoot account key</label>
-        <input id="nodeIntroductionGuest" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" required />
-        <p class="note">A signed introduction is sealed for the keeper. Share it with them privately. The guest still asks to join.</p>
-        <label id="nodeIntroductionBotRow" class="checkboxRow" hidden><input id="nodeIntroductionBot" type="checkbox" /> Sponsor this account as a bot until the meeting ends</label>
-        <button id="nodeIntroductionMake" type="submit" class="primary">Create introduction</button>
-        <div id="nodeIntroductionOutput" hidden>
-          <label for="nodeIntroductionEnvelope">Sealed introduction</label>
-          <textarea id="nodeIntroductionEnvelope" rows="3" readonly spellcheck="false"></textarea>
-          <button id="nodeIntroductionCopy" type="button">Copy introduction</button>
-        </div>
+      <form class="trustHeader" method="dialog">
+        <h2 id="nodeIntroductionTitle">Room introductions</h2>
+        <button type="submit">Done</button>
       </form>
+      <p id="nodeIntroductionStatus" class="note trustStatus" role="status"></p>
+      <section id="nodeIntroductionComposer">
+        <p id="nodeBotUnavailable" class="note" hidden>To sponsor a bot, use a hosted meeting with an end time in the next 24 hours.</p>
+        <form id="nodeIntroductionCreate">
+          <label id="nodeIntroductionGuestLabel" for="nodeIntroductionGuest">Guest’s KithMoot account key</label>
+          <input id="nodeIntroductionGuest" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+          <p class="note" id="nodeIntroductionExplain">Send the sealed introduction to the keeper privately. The guest still asks to join.</p>
+          <button id="nodeIntroductionMake" type="submit" class="primary">Create introduction</button>
+          <div id="nodeIntroductionOutput" hidden>
+            <label for="nodeIntroductionEnvelope">Sealed introduction</label>
+            <textarea id="nodeIntroductionEnvelope" rows="3" readonly spellcheck="false"></textarea>
+            <button id="nodeIntroductionCopy" type="button">Copy introduction</button>
+          </div>
+        </form>
+        <button id="nodeIntroductionReview" type="button" hidden>Review introductions</button>
+      </section>
       <section id="nodeIntroductionManage" hidden>
-        <h3>Sponsors for this room</h3>
         <form id="nodeSponsorForm">
-          <label for="nodeSponsorKeys">Sponsor account keys</label>
-          <textarea id="nodeSponsorKeys" rows="3" maxlength="4352" autocomplete="off" spellcheck="false" aria-describedby="nodeSponsorHelp"></textarea>
-          <p id="nodeSponsorHelp" class="note">Enter one account key per line. These choices are kept on this device. Removing a sponsor discards their saved introductions.</p>
           <label for="nodeSponsorGroup">Sponsor group</label>
           <select id="nodeSponsorGroup" aria-describedby="nodeSponsorGroupCount"></select>
           <p class="note" id="nodeSponsorGroupCount" aria-live="polite"></p>
-          <ul class="trustKeyList" id="nodeSponsorGroupPreview" aria-label="Reviewed sponsor accounts"></ul>
-          <button type="submit">Save sponsors</button>
+          <ul class="trustKeyList" id="nodeSponsorGroupPreview" aria-label="Sponsor group members" hidden></ul>
+          <details id="nodeSponsorGroupIdentity" hidden>
+            <summary>Inspect group members’ public keys</summary>
+            <ul class="trustKeyList" id="nodeSponsorGroupPublicKeys"></ul>
+          </details>
+          <h3>Individual sponsors</h3>
+          <ul class="trustAccountList" id="nodeSponsorPeople" aria-label="Individual sponsors" hidden></ul>
+          <div class="trustContactPicker" hidden>
+            <label for="nodeSponsorContact">Add a saved contact</label>
+            <select id="nodeSponsorContact"></select>
+          </div>
+          <details id="nodeSponsorKeyDetails">
+            <summary>Add or edit public keys</summary>
+            <label for="nodeSponsorKeys">Sponsor account keys</label>
+            <textarea id="nodeSponsorKeys" rows="3" maxlength="4352" autocomplete="off" spellcheck="false" aria-describedby="nodeSponsorHelp"></textarea>
+            <p id="nodeSponsorHelp" class="note">Enter one KithMoot account key per line.</p>
+          </details>
+          <p class="note">Choices stay on this device. Newly added group members need a review before they can sponsor guests.</p>
+          <button class="primary" type="submit">Save sponsors</button>
+          <button id="nodeSponsorEditGroups" type="button">Edit sponsor groups</button>
         </form>
-        <details id="nodeSponsorEditor">
-          <summary>Manage sponsor groups on this device</summary>
-          <form id="nodeSponsorGroupForm">
-            <p class="note">Use KithMoot account keys. Adding a key to a group requires a new review in each room. Removing one takes away its sponsorship through that group.</p>
-            <label for="nodeSponsorGroupEdit">Group to edit</label>
-            <select id="nodeSponsorGroupEdit"></select>
-            <label for="nodeSponsorGroupName">Group name</label>
-            <input id="nodeSponsorGroupName" maxlength="80" autocomplete="off" required />
+      </section>
+      <section id="nodeSponsorEditor" hidden>
+        <form id="nodeSponsorGroupForm">
+          <label for="nodeSponsorGroupEdit">Group to edit</label>
+          <select id="nodeSponsorGroupEdit"></select>
+          <label for="nodeSponsorGroupName">Group name</label>
+          <input id="nodeSponsorGroupName" maxlength="80" autocomplete="off" required />
+          <ul class="trustAccountList" id="nodeSponsorGroupPeople" aria-label="Direct group members" hidden></ul>
+          <div class="trustContactPicker" hidden>
+            <label for="nodeSponsorGroupContact">Add a saved contact</label>
+            <select id="nodeSponsorGroupContact"></select>
+          </div>
+          <details id="nodeSponsorGroupKeyDetails">
+            <summary>Add or edit public keys</summary>
             <label for="nodeSponsorGroupKeys">Account keys, one per line</label>
             <textarea id="nodeSponsorGroupKeys" rows="3" maxlength="4352" autocomplete="off" spellcheck="false"></textarea>
-            <fieldset id="nodeSponsorGroupIncludes" hidden>
-              <legend>Include other sponsor groups</legend>
-              <div id="nodeSponsorGroupChildren"></div>
-            </fieldset>
-            <button type="submit">Save group</button>
-            <button id="nodeSponsorGroupDelete" type="button" hidden>Delete group</button>
-          </form>
-        </details>
+          </details>
+          <fieldset id="nodeSponsorGroupIncludes" hidden>
+            <legend>Include other sponsor groups</legend>
+            <div id="nodeSponsorGroupChildren"></div>
+          </fieldset>
+          <button type="submit" class="primary">Save group</button>
+          <button id="nodeSponsorGroupDelete" type="button" hidden>Delete group</button>
+        </form>
+        <button id="nodeSponsorBack" type="button">Back to room sponsors</button>
+      </section>
+      <section id="nodeIntroductionReviewPanel" hidden>
         <form id="nodeIntroductionImport">
-          <label for="nodeIntroductionIncoming">Introduction from a sponsor</label>
+          <label for="nodeIntroductionIncoming">Paste an introduction from a sponsor</label>
           <textarea id="nodeIntroductionIncoming" rows="3" maxlength="4096" autocomplete="off" spellcheck="false" required></textarea>
-          <button type="submit">Check and save introduction</button>
+          <button class="primary" type="submit">Check and save introduction</button>
         </form>
         <ul id="nodeIntroductionPending"></ul>
+        <button id="nodeIntroductionBack" type="button">Back to introductions</button>
       </section>
-      <p id="nodeIntroductionStatus" class="note" role="status"></p>
-      <form method="dialog"><button type="submit">Done</button></form>
     </dialog>
 
     <dialog id="nodeVeilShare" class="profileSettings" aria-labelledby="nodeVeilShareTitle">
@@ -2233,6 +2304,8 @@
           </button>
           <div id="infoNodeHosted" class="infoRow" hidden><span class="infoRowText"><span class="infoRowTitle">Hosted on</span><span id="infoNodeHost" class="infoRowSub"></span></span></div>
           <button id="openNodeIntroductions" type="button" class="infoRow" aria-haspopup="dialog" hidden>Room introductions</button>
+          <button id="openNodeSponsors" type="button" class="infoRow" aria-haspopup="dialog" hidden>Manage sponsors</button>
+          <button id="openNodeBotSponsorship" type="button" class="infoRow" aria-haspopup="dialog" hidden>Sponsor a bot</button>
           <button id="openRoomEndorsements" type="button" class="infoRow" aria-haspopup="dialog" hidden>Moderator endorsements</button>
           <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">

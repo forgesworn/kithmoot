@@ -3,6 +3,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { npubEncode } from 'nostr-tools/nip19'
 import type { DeviceStore } from './device-store.js'
 import type { BrowserNodeRoom } from './node-rooms.js'
+import { introductionDeadline } from './node-introductions-ui.js'
 import { readEnrolmentKey } from './node-veil-admission.js'
 import {
   endorseModerator, importModeratorEndorsement, moderatorEndorsers, moderatorProgress, reviewModeratorRequest,
@@ -17,6 +18,7 @@ export function bindRoomEndorsements(options: {
   call: () => RoleCall | undefined
   candidates: () => { key: string; label: string }[]
   assign: (candidate: string) => Promise<void>
+  name: (key: string) => string | undefined
   now: () => number
 }): void {
   const { store, now } = options
@@ -37,6 +39,7 @@ export function bindRoomEndorsements(options: {
   const review = element<HTMLButtonElement>('moderatorReview')
   const status = element('moderatorEndorsementStatus')
   let opened: BrowserNodeRoom | undefined, generation = 0, snapshot = ''
+  let settings = false, replace = false, collecting = false
   let reviewed = '', timer: ReturnType<typeof setTimeout> | undefined
   const current = () => dialog.open && options.room() === opened && opened?.phase === 'active'
     && now() < (opened.node.endsAt ?? Infinity)
@@ -51,6 +54,13 @@ export function bindRoomEndorsements(options: {
     if (!call) throw Error('Start or return to the moderated call first.')
     return call
   }
+  function showReplies(value: boolean): void {
+    collecting = value
+    element('moderatorShare').hidden = collecting
+    importForm.hidden = !collecting
+    element('moderatorShowShare').setAttribute('aria-pressed', String(!collecting))
+    element('moderatorShowCollect').setAttribute('aria-pressed', String(collecting))
+  }
   const sync = () => {
     clearTimeout(timer)
     const held = owner(), call = options.call(), people = options.candidates()
@@ -59,50 +69,123 @@ export function bindRoomEndorsements(options: {
     candidate.value = people.some(person => person.key === key) ? key : ''
     const group = moderatorEndorsers(store, held)
     const progress = call && moderatorProgress(store, held, call, now())
-    requestForm.hidden = !group.length || !call
-    element('moderatorNoCall').hidden = !group.length || !!call
-    element('moderatorPending').hidden = !progress
+    policyForm.hidden = !!group.length && !settings
+    element('moderatorRequests').hidden = !policyForm.hidden
+    element('moderatorKeysBack').hidden = !group.length
+    requestForm.hidden = !call || (!!progress && !replace)
+    element('moderatorReplaceNote').hidden = element('moderatorKeepRequest').hidden = !progress || !replace
+    element('moderatorNoCall').hidden = !!call
+    element('moderatorPending').hidden = !progress || replace
     element('moderatorRequestOutput').hidden = true
     element<HTMLTextAreaElement>('moderatorSealedRequest').value = ''
-    grant.disabled = !progress || progress.count < 2 || !people.some(person => person.key === progress.candidate)
+    grant.disabled = grant.hidden = !progress || progress.count < 2 || !people.some(person => person.key === progress.candidate)
     if (!progress) return
     const person = people.find(item => item.key === progress.candidate)
-    element('moderatorProgress').textContent = (person?.label ?? npubEncode(progress.candidate)) + ' · '
-      + progress.count + ' of 2 endorsements needed. Request expires at ' + new Date(progress.expiry * 1000).toLocaleTimeString() + '.'
+    element('moderatorProgress').textContent = (person?.label ?? options.name(progress.candidate) ?? npubEncode(progress.candidate)) + ' · '
+      + (progress.count <= 2 ? progress.count + ' of 2 endorsements' : progress.count + ' endorsements received')
+      + '. Expires ' + introductionDeadline(progress.expiry) + '.'
     const previous = members.value
-    members.replaceChildren(new Option('Choose a recipient key', ''), ...progress.members.map(key => new Option(npubEncode(key), key)))
+    members.replaceChildren(new Option('Choose an approver’s key', ''), ...progress.members.map(key => {
+      const npub = npubEncode(key)
+      const label = new Option(npub.slice(0, 12) + '…' + npub.slice(-6), key)
+      label.title = npub
+      return label
+    }))
     members.value = progress.members.includes(previous) ? previous : ''
-    timer = setTimeout(() => { if (current()) try { sync() } catch (error) { fail(error) } }, (progress.expiry - now()) * 1000 + 25)
+    element<HTMLButtonElement>('moderatorSealRequest').disabled = !members.value
+    showReplies(collecting)
+    timer = setTimeout(() => {
+      if (current()) try {
+        sync()
+        if (!element('moderatorKeeper').hidden) message('The request has expired. Choose a candidate to start again.')
+      } catch (error) { fail(error) }
+    }, (progress.expiry - now()) * 1000 + 25)
   }
   const resetReview = () => {
     reviewed = ''
     endorse.disabled = true
     reply.value = ''
+    endorseForm.hidden = false
+    element('moderatorCandidateReview').hidden = true
     element('moderatorReplyOutput').hidden = true
     element('moderatorReviewDetails').textContent = ''
+    element('moderatorCandidateKey').textContent = ''
+    element<HTMLDetailsElement>('moderatorCandidateIdentity').open = false
+  }
+  function showEndorser(value: boolean): void {
+    element('moderatorKeeper').hidden = value
+    element('moderatorEndorser').hidden = !value
+    message('')
+    dialog.scrollTop = 0
+    if (value) request.focus()
+    else {
+      sync()
+      ;(policyForm.hidden ? element('moderatorShowKeys') : inputs).focus()
+    }
   }
   trigger.addEventListener('click', () => {
     if (dialog.open) return
     opened = options.room()
     if (!opened || opened.phase !== 'active' || now() >= (opened.node.endsAt ?? Infinity)) return
     generation++
+    settings = replace = collecting = false
     for (const form of [policyForm, requestForm, importForm, endorseForm]) form.reset()
     review.disabled = false
     resetReview()
+    element<HTMLDetailsElement>('moderatorKeyHelp').open = false
     element<HTMLTextAreaElement>('moderatorFreshKey').value = ''
     element('moderatorFreshKeyOutput').hidden = true
+    element('moderatorBackToKeeper').hidden = !opened.authoritySk
     element('moderatorKeeper').hidden = !opened.authoritySk
+    element('moderatorEndorser').hidden = !!opened.authoritySk
     message('')
     dialog.showModal()
-    if (opened.authoritySk) {
-      try {
+    try {
+      if (opened.authoritySk) {
         snapshot = moderatorEndorsers(store, owner()).map(npubEncode).join('\n')
         inputs.value = snapshot
-        sync()
-      } catch (error) { fail(error) }
-      inputs.focus()
-    } else request.focus()
+      }
+      showEndorser(!opened.authoritySk)
+    } catch (error) { fail(error) }
   })
+  element('moderatorShowEndorser').addEventListener('click', () => { if (current()) showEndorser(true) })
+  element('moderatorBackToKeeper').addEventListener('click', () => {
+    if (!current()) return
+    try { showEndorser(false) } catch (error) { fail(error) }
+  })
+  element('moderatorShowKeys').addEventListener('click', () => {
+    try {
+      inputs.value = snapshot = moderatorEndorsers(store, owner()).map(npubEncode).join('\n')
+      settings = true
+      sync()
+      message('')
+      inputs.focus()
+    } catch (error) { fail(error) }
+  })
+  element('moderatorKeysBack').addEventListener('click', () => {
+    try {
+      settings = false
+      sync()
+      message('')
+      element('moderatorShowKeys').focus()
+    } catch (error) { fail(error) }
+  })
+  element('moderatorReplaceRequest').addEventListener('click', () => {
+    try {
+      replace = true
+      sync()
+      candidate.focus()
+    } catch (error) { fail(error) }
+  })
+  element('moderatorKeepRequest').addEventListener('click', () => {
+    try {
+      replace = false
+      sync()
+      element('moderatorReplaceRequest').focus()
+    } catch (error) { fail(error) }
+  })
+  element('moderatorShowShare').addEventListener('click', () => showReplies(false))
+  element('moderatorShowCollect').addEventListener('click', () => showReplies(true))
   dialog.addEventListener('close', () => {
     if (dialog.open) return
     generation++
@@ -128,8 +211,10 @@ export function bindRoomEndorsements(options: {
       }
       setModeratorEndorsers(store, held, inputs.value)
       inputs.value = snapshot = moderatorEndorsers(store, held).map(npubEncode).join('\n')
+      settings = false
       sync()
-      message(snapshot ? 'Two endorsements are required for new moderator assignments from this device.' : 'The endorsement requirement is off on this device.')
+      message(snapshot ? 'Approvers saved. This device requires two endorsements for new moderators.' : 'The endorsement requirement is off on this device.')
+      if (!requestForm.hidden && !element('moderatorRequests').hidden) candidate.focus()
     } catch (error) { fail(error) }
   })
   requestForm.addEventListener('submit', event => {
@@ -137,6 +222,7 @@ export function bindRoomEndorsements(options: {
     try {
       if (!options.candidates().some(person => person.key === candidate.value)) throw Error('Choose a current member in the call.')
       startModeratorRequest(store, owner(), active(), candidate.value, now())
+      replace = collecting = false
       sync()
       members.focus()
       message('Share a sealed request privately with each approver.')
@@ -145,6 +231,7 @@ export function bindRoomEndorsements(options: {
   members.addEventListener('change', () => {
     element('moderatorRequestOutput').hidden = true
     element<HTMLTextAreaElement>('moderatorSealedRequest').value = ''
+    element<HTMLButtonElement>('moderatorSealRequest').disabled = !members.value
   })
   element('moderatorSealRequest').addEventListener('click', () => {
     try {
@@ -160,7 +247,8 @@ export function bindRoomEndorsements(options: {
       const added = importModeratorEndorsement(store, owner(), active(), element<HTMLTextAreaElement>('moderatorEndorsementIncoming').value, now())
       importForm.reset()
       sync()
-      message(added ? 'Anonymous endorsement checked.' : 'This endorsement was already counted.')
+      message(added ? 'Endorsement counted.' : 'This endorsement was already counted.')
+      if (!grant.hidden) grant.focus()
     } catch (error) { fail(error) }
   })
   grant.addEventListener('click', async () => {
@@ -169,10 +257,12 @@ export function bindRoomEndorsements(options: {
       const progress = moderatorProgress(store, owner(), active(), now())
       if (!progress || progress.count < 2 || grant.disabled) return
       grant.disabled = true
+      message('Assigning moderator…')
       await options.assign(progress.candidate)
       if (attempt !== generation || !current()) return
       sync()
       message('Moderator role assigned.')
+      if (grant.hidden) dialog.querySelector<HTMLButtonElement>('.trustHeader button')?.focus()
     } catch (error) {
       if (attempt === generation && current()) {
         try { sync() } catch { /* The original grant error explains the failure. */ }
@@ -198,6 +288,8 @@ export function bindRoomEndorsements(options: {
       message('Keep the downloaded key file private. Give only the public key to the keeper.')
     } finally { secret.fill(0) }
   })
+  element('moderatorEditRequest').addEventListener('click', () => { resetReview(); request.focus() })
+  element('moderatorRestart').addEventListener('click', () => { endorseForm.reset(); resetReview(); request.focus() })
   request.addEventListener('input', resetReview)
   file.addEventListener('change', resetReview)
   async function withRequest(run: (room: BrowserNodeRoom, text: string, key: Uint8Array) => void): Promise<void> {
@@ -208,7 +300,7 @@ export function bindRoomEndorsements(options: {
       if (!keyFile || keyFile.size > 128) throw Error('Choose your private endorsement key file.')
       const key = readEnrolmentKey(await keyFile.text())
       try {
-        if (attempt !== generation || !current() || input !== request.value || keyFile !== file.files?.[0]) return
+        if (attempt !== generation || !current() || element('moderatorEndorser').hidden || input !== request.value || keyFile !== file.files?.[0]) return
         run(room, input, key)
       } finally { key.fill(0) }
     } catch (error) { if (attempt === generation && current()) fail(error) }
@@ -226,8 +318,13 @@ export function bindRoomEndorsements(options: {
     void withRequest((room, text, key) => {
       const details = reviewModeratorRequest(room.node, text, key, now())
       reviewed = details.id
-      element('moderatorReviewDetails').textContent = 'Moderator candidate: ' + npubEncode(details.candidate)
-        + '. Eligible keys: ' + details.members.length + '. Confirm the person and the current meeting before endorsing.'
+      const display = options.name(details.candidate)
+      element('moderatorReviewDetails').textContent = 'Moderation requested for ' + (display ?? npubEncode(details.candidate))
+        + '. Check the account and confirm this is the right person.'
+      element('moderatorCandidateKey').textContent = npubEncode(details.candidate)
+      endorseForm.hidden = true
+      element('moderatorCandidateReview').hidden = false
+      endorse.disabled = false
       endorse.focus()
       message('Request signature checked against this room’s keeper.')
     })
@@ -238,6 +335,7 @@ export function bindRoomEndorsements(options: {
       const details = reviewModeratorRequest(room.node, text, key, now())
       if (details.id !== reviewed) throw Error('Check the request again before endorsing.')
       reply.value = endorseModerator(room.node, text, key, now())
+      element('moderatorCandidateReview').hidden = true
       element('moderatorReplyOutput').hidden = false
       reply.focus(); reply.select()
       message('Share the sealed endorsement privately. Your key is hidden within the eligible group.')
