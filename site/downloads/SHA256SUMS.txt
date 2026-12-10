@@ -1062,4 +1062,4 @@ eaac8dd9bde8cb73c7c4f68f8fd537064bbd0ed98731bb87eca19efb6e8a71d8  KithMoot-0.1.2
 fab362305e164ccb97c212bffbdbcb75853b2404bdd984a4201bd47b417a8fae  kithmoot_0.1.245_amd64.deb
 3643fda33e2a572db84c1fd188a26e041b15b9c2edc62e1fa83d6616ddc1defd  KithMoot-0.1.245-linux-arm64.tar.gz
 c5dd6c0ba21de5411819c3be910e30a7139104ffadeda9341e9ae9ffcd0cfcc1  KithMoot-0.1.245-linux-x64.tar.gz
-f32f57be13fa7ef9b4efda05ae821962558e2f4d6e7a354290184f67c47cd379  kithmoot-0.6.228-production.apk
+dc845e31a880e2e4e164dcdc229f207b2e214d63c8712e87b12e53558994960d  kithmoot-0.6.228-production.apk
