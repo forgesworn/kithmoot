@@ -4680,6 +4680,7 @@ input[type="search"] { font-family: inherit; }
 .roomAccess input { margin: 0; width: 1.1rem; height: 1.1rem; }
 .approvalCard.knock .options button.primary { margin: 0; }
 .approvalCard.knock .note { display: block; margin: .3rem 0; overflow-wrap: anywhere; }
+.approvalCard.knock .knockIntroduction:empty,
 .approvalCard.knock .knockStatus:empty { display: none; }
 .approvalCard.knock:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A knock on a room that is not on screen: over any page, clear of the

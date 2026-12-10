@@ -7,6 +7,8 @@ import { NodeSettings } from './node-settings.js'
 import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
 import { nodeVeilRoster } from './node-veil-admission.js'
+import { findNodeIntroduction } from './node-introductions.js'
+import { bindNodeIntroductions } from './node-introductions-ui.js'
 import { NodeMigrationFrameReceiver, encodeNodeMigrationFrames } from '@forgesworn/fold-kit/node-migration'
 import { requestOwnerApprovedRoomAdmission } from '@forgesworn/fold-kit'
 import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/node-migration-history.js'
@@ -8127,6 +8129,7 @@ function renderRoomInfo(): void {
   $('infoNodeHosted').hidden = !nodeRoom
   $('infoNodeHost').textContent = nodeRoom ? new URL(nodeRoom.node.origin).hostname : ''
   $('showNodeVeilRoster').hidden = !nodeRoom?.veil || nodeRoom.phase !== 'active'
+  $('openNodeIntroductions').hidden = nodeRoom?.phase !== 'active' || (nodeRoom.node.endsAt ?? Infinity) <= nowSeconds()
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomFilesLine()
@@ -13551,6 +13554,26 @@ function verdictSentence(by: string, verdict: string, request: OpenApproval): st
   return `${personLabel(by)} ${said} ${personLabel(request.from)}’s request: ${what}`
 }
 
+function introductionForKnock(knock: Knock, now: number) {
+  const owner = nostrSession?.pubkey
+  if (knock.kind !== 'node' || !knock.keeper || !knock.verifiedParticipant || !owner) return
+  let held: BrowserNodeRoom | undefined
+  try {
+    held = nodeRoom?.node.room === knock.roomId && nodeRoom.participant === owner
+      ? nodeRoom : loadNodeRoom(deviceStore, owner, knock.roomId, now)
+    if (!held || held.phase !== 'active' || !held.authoritySk || (held.node.endsAt ?? Infinity) <= now) return
+    return findNodeIntroduction(deviceStore, { node: held.node, participant: owner, authoritySk: held.authoritySk },
+      knock.verifiedParticipant, now, contactIsBlocked)
+  } catch { /* Failed storage or an invalid introduction leaves the ordinary request. */ }
+  finally {
+    if (held && held !== nodeRoom) {
+      held.authoritySk?.fill(0)
+      held.secret.fill(0)
+      held.deviceSk.fill(0)
+    }
+  }
+}
+
 function renderApprovals(): void {
   const box = $('approvals')
   // A knock for a room that is not on screen waits here, over any page.
@@ -13613,6 +13636,9 @@ function renderApprovals(): void {
       const evidence = document.createElement('span')
       evidence.className = 'note knockEvidence'
       evidence.textContent = `Device ${shortKey(knock.device)} · ${knock.kind === 'member' ? 'Account verified by this room’s device credential.' : knock.verifiedParticipant ? 'Account verified by a signature for this request.' : knock.participant ? 'Account claimed by the guest; not verified for this request.' : 'Name supplied by the guest.'}`
+      const introduction = document.createElement('span')
+      introduction.className = 'note knockIntroduction'
+      introduction.setAttribute('aria-live', 'polite')
       const status = document.createElement('span')
       status.className = 'note knockStatus'
       status.setAttribute('role', 'status')
@@ -13633,7 +13659,7 @@ function renderApprovals(): void {
         open.addEventListener('click', () => openKnockRoom(knock))
         options.append(open)
       }
-      card.append(who, evidence, status, options)
+      card.append(who, evidence, introduction, status, options)
       ;(elsewhere ? away : box).append(card)
     }
     card.setAttribute('role', 'group')
@@ -13648,6 +13674,13 @@ function renderApprovals(): void {
       room.textContent = knockRoomName(knock.roomId)
       who.append(' wants to join ', room, '.')
     } else who.append(' wants to join.')
+    const introduction = introductionForKnock(knock, now)
+    const advice = card.querySelector<HTMLElement>('.knockIntroduction')!
+    const sponsor = introduction && shownAs(introduction.sponsor).name
+    const sponsorKey = introduction && shortKey(introduction.sponsor)
+    const introductionText = introduction ? 'Private introduction from ' + (sponsor ? sponsor + ' (' + sponsorKey + ')' : sponsorKey) + '.' : ''
+    if (advice.textContent !== introductionText) advice.textContent = introductionText
+    if (introduction && (soonest === undefined || introduction.expiresAt < soonest)) soonest = introduction.expiresAt
     const status = card.querySelector<HTMLElement>('.knockStatus')!
     const statusText = knock.state === 'waiting' && knock.closed ? 'Letting them in opens the room.'
       : knock.state === 'sending' ? knock.declining ? 'Sending refusal…' : knock.closed ? 'Opening the room to let them in…' : knock.kind === 'node' ? 'Letting them in…' : 'Sending invitation…'
@@ -24920,6 +24953,11 @@ const newRoomDialog = $('newRoomDialog') as HTMLDialogElement
 const nodeRoomGroups = new NodeRoomGroupPicker(deviceStore, () => {
   const owner = nostrSession?.pubkey
   return owner ? loadPairedNode(deviceStore, owner) : undefined
+})
+bindNodeIntroductions({
+  store: deviceStore, room: () => nodeRoom?.participant === currentParticipant() ? nodeRoom : undefined,
+  identity: currentIdentity, now: nowSeconds,
+  label: key => shownAs(key).name ?? shortKey(key), onChange: renderApprovals,
 })
 $('showNodeVeilRoster').addEventListener('click', () => {
   if (nodeRoom?.veil && nodeRoom.phase === 'active') showPrivateVeilRoster(nodeVeilRoster(nodeRoom.node, nodeRoom.veil))

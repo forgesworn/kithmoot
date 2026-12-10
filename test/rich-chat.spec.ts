@@ -456,6 +456,11 @@ test('chat becomes available offline before the optional artwork pack downloads'
       return urls.filter(url => /\/(chat-art|emoji)\/.*\.webp/.test(url))
     })
     expect(initial).toEqual([])
+    // The pack is every public output in the artwork receipt, so its size
+    // follows the artwork rather than a number that goes stale.
+    const receipt = JSON.parse(await readFile(new URL('../artwork/derivatives-v1.json', import.meta.url), 'utf8')) as { outputs: Array<{ output: { path: string; bytes: number; sha256: string } }> }
+    const packFiles = receipt.outputs.map(entry => entry.output).filter(output => output.path.startsWith('app/public/'))
+    expect(packFiles.length).toBeGreaterThan(4)
     app.allowArtwork(4)
     await openSettings(page, 'Display')
     await page.locator('#saveOfflineArtwork').click()
@@ -470,7 +475,7 @@ test('chat becomes available offline before the optional artwork pack downloads'
     app.setAvailable(true)
     // Only the remaining files can be downloaded. Fetching any saved file a
     // second time would exhaust this allowance before the pack completes.
-    app.allowArtwork(195 - 4)
+    app.allowArtwork(packFiles.length - 4)
     await openSettings(page, 'Display')
     await page.locator('#saveOfflineArtwork').click()
     await expect(page.locator('#offlineArtworkStatus')).toContainText('complete artwork pack is saved', { timeout: 120_000 })
@@ -480,14 +485,12 @@ test('chat becomes available offline before the optional artwork pack downloads'
     await app.close()
     await expect(fetch(app.base)).rejects.toThrow()
     await page.reload()
-    const receipt = JSON.parse(await readFile(new URL('../artwork/derivatives-v1.json', import.meta.url), 'utf8')) as { outputs: Array<{ output: { path: string; bytes: number; sha256: string } }> }
-    const checks = receipt.outputs.map(entry => entry.output).filter(output => output.path.startsWith('app/public/')).map(output => ({
+    const checks = packFiles.map(output => ({
       path: output.path,
       url: new URL(output.path.slice('app/public/'.length), app.base).href,
       bytes: output.bytes,
       sha256: output.sha256,
     }))
-    expect(checks).toHaveLength(195)
     const failures = await page.evaluate(async checks => {
       const failures: string[] = []
       const cache = await caches.open('kithmoot-display-artwork-v1')
@@ -584,9 +587,10 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, {
     await recents.click()
     await expect(picker.locator('.emojiGrid button')).toHaveCount(2)
     await picker.getByRole('tab', { name: 'Stickers', exact: true }).click()
-    await expect(picker.locator('.chatArtPickerMediaCard')).toHaveCount(27)
+    // Stickers offer every original; GIFs only the animated ones.
+    await expect(picker.locator('.chatArtPickerMediaCard')).toHaveCount(ORIGINAL_ART.length)
     await picker.getByRole('tab', { name: 'GIFs', exact: true }).click()
-    await expect(picker.locator('.chatArtPickerMediaCard')).toHaveCount(4)
+    await expect(picker.locator('.chatArtPickerMediaCard')).toHaveCount(ORIGINAL_ART.filter(item => item.animated).length)
     const preview = picker.getByRole('button', { name: 'Preview Coffee.gif', exact: true })
     await preview.click()
     await expect(picker.locator('.chatArtPickerPreview img')).toHaveAttribute('src', /\/chat-art\/coffee\.gif$/)
