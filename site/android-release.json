@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.224",
-  "versionCode": 247,
+  "versionName": "0.6.225",
+  "versionCode": 248,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 80728806,
-  "apkSha256": "d1fcdb8824412c36a1d8f0a5fb62ff863a334c736f6e3bca648427d9f80ea0ca",
+  "apkSha256": "e13fbe70da6a8d2dc580194688f36ffe18465ee8c82e8a059881cc936488eb4c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.224-production.apk",
+  "downloadFilename": "kithmoot-0.6.225-production.apk",
   "releaseNotes": [
-    "Open Mic setup beside the call controls. Stay quiet for automatic calibration, adjust the threshold manually or reset it.",
-    "See a larger self-view in calls of two, better portrait framing and sustained speakers on the first gallery page.",
-    "Choose Moderated call in New room so guests join as listeners and can ask to speak."
+    "Calls accept the ports advertised by your paired Spry node, including TLS on port 443.",
+    "Relay-only calls can use those addresses with Hide my IP enabled."
   ]
 }
