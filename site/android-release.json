@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.228",
-  "versionCode": 251,
+  "versionName": "0.6.227",
+  "versionCode": 250,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 80736998,
-  "apkSha256": "f32f57be13fa7ef9b4efda05ae821962558e2f4d6e7a354290184f67c47cd379",
+  "apkBytes": 80728806,
+  "apkSha256": "1a43948b139603360aa0ddbad161e6deeb10dfa6e7b37817c36b147a6c7fab90",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.228-production.apk",
+  "downloadFilename": "kithmoot-0.6.227-production.apk",
   "releaseNotes": [
-    "Callers see when you decline an incoming call, including while you are already on a call.",
-    "Appear as Away when you switch apps. An enabled microphone can stay live during the call."
+    "Android can try another relay address advertised by your node if a call connection stalls.",
+    "An address carrying another peer’s media stays in use."
   ]
 }
