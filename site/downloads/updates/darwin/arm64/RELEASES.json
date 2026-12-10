@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.244",
+  "currentRelease": "0.1.245",
   "releases": [
     {
-      "version": "0.1.244",
+      "version": "0.1.245",
       "updateTo": {
-        "version": "0.1.244",
-        "name": "0.1.244",
-        "pub_date": "2026-12-10T12:38:27Z",
-        "notes": "Keep the last camera or screen-share picture visible while a replacement video stream starts.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.244/KithMoot-0.1.244-mac-arm64.zip",
-        "sha256": "13f859c9410353b77363e30157c9d610a6fcba6502b549d95f1a52ff5a9109e6",
-        "size": 212361492
+        "version": "0.1.245",
+        "name": "0.1.245",
+        "pub_date": "2026-12-10T17:29:22Z",
+        "notes": "Callers see when you decline a call. Video tiles show names and waveforms inside the picture. Participants who switch apps appear as Away and can still be heard. Desktop can share several windows at once.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.245/KithMoot-0.1.245-mac-arm64.zip",
+        "sha256": "0f9a319a53bc3f4e8ee36143001e8e917855d31ba41bda80aaa3fb6e8184d6bc",
+        "size": 212362151
       }
     }
   ]
