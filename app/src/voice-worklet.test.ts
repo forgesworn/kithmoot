@@ -81,7 +81,22 @@ it.each([undefined, { semitones: NaN, formantRatio: 1 }, { semitones: 2, formant
 it('reports actual rendered progress rather than merely trusting the context clock', () => {
   const processor = new Processor({ processorOptions: { settings: VOICE_PRESETS.deep } })
   for (let i = 0; i < 188; i++) processor.process([[new Float32Array(128)]], [[new Float32Array(128)]])
-  expect(processor.port.postMessage).toHaveBeenCalledWith({ type: 'rendered', frames: 24064 })
+  expect(processor.port.postMessage).toHaveBeenCalledWith({ type: 'rendered', frames: 24064, skips: 0, skippedMs: 0 })
+})
+
+it('reports skips in the input with its progress', () => {
+  const processor = new Processor({ processorOptions: { settings: VOICE_PRESETS.off } })
+  // Five seconds of live input with one 10 ms run of exact zeros at 4 s.
+  const gapStart = 4 * 48000, gapEnd = gapStart + 480
+  for (let block = 0; block < 1875; block++) {
+    const input = new Float32Array(128)
+    for (let i = 0; i < 128; i++) {
+      const n = block * 128 + i
+      input[i] = n >= gapStart && n < gapEnd ? 0 : 0.1 * Math.sin(n / 10)
+    }
+    processor.process([[input]], [[new Float32Array(128)]])
+  }
+  expect(processor.port.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'rendered', skips: 1, skippedMs: 10 }))
 })
 
 it('clears every output channel after stopping', () => {

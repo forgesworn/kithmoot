@@ -233,6 +233,19 @@ describe('selected voice masks fail closed', () => {
     expect(pipeline.state.blocked).toBe(false)
     pipeline.stop()
   })
+  it('counts input skips across a preset change, which keeps the source and its buffer', async () => {
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'off' })
+    await pipeline.start()
+    expect(pipeline.inputSkips).toEqual({ count: 0, silentMs: 0, measuredSeconds: 0 })
+    fake.nodes[0]!.port.onmessage!({ data: { type: 'rendered', frames: 480000, skips: 2, skippedMs: 18 } })
+    pipeline.setPreset('deep')
+    fake.nodes[1]!.port.onmessage!({ data: { type: 'rendered', frames: 96000, skips: 1, skippedMs: 9 } })
+    // A late report from the replaced processor is ignored.
+    fake.nodes[0]!.port.onmessage!({ data: { type: 'rendered', frames: 960000, skips: 5, skippedMs: 45 } })
+    expect(pipeline.inputSkips).toEqual({ count: 3, silentMs: 27, measuredSeconds: 12 })
+    pipeline.stop()
+  })
   it('keeps a rendering mask and the muted output through source recovery', async () => {
     vi.useFakeTimers()
     const fake = setup()

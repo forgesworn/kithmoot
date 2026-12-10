@@ -1,4 +1,5 @@
 import type { AudioFigures } from './call-audio-health.js'
+import type { OutgoingFigures } from './outgoing-audio-health.js'
 
 export const symptoms = {
   rooms: 'I can’t see my rooms',
@@ -27,6 +28,7 @@ const stages = {
   turn: 'Call relay',
   media: 'Call media',
   audio: 'Call audio',
+  outgoing: 'Outgoing audio',
 } as const
 export type Stage = keyof typeof stages
 export type Outcome = 'passed' | 'problem' | 'unknown' | 'ready'
@@ -37,7 +39,7 @@ export type Finding = {
   happened: string
   next?: string
   /** Numbers only, for the support summary. Never names, rooms or addresses. */
-  figures?: AudioFigures
+  figures?: AudioFigures | OutgoingFigures
   action?: { label: string; run: (signal?: AbortSignal) => void | Promise<void>; returnFrom?: () => void | Promise<void>; inPlace?: boolean }
 }
 export type DiagnosticTarget = {
@@ -65,9 +67,14 @@ export function finding(stage: Stage, outcome: Outcome, code: string, happened: 
 }
 
 /** Measured figures as numbers with fixed words; anything else is dropped. */
-function figureWords(figures: AudioFigures | undefined): string {
+function figureWords(figures: AudioFigures | OutgoingFigures | undefined): string {
   if (!figures) return ''
   const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+  if ('skips' in figures) {
+    return number(figures.skips) && number(figures.silentMs)
+      ? ` · since the microphone opened: ${figures.skips} skips, ${figures.silentMs} ms silent`
+      : ''
+  }
   const words = [
     number(figures.filledPercent) ? `filled in ${figures.filledPercent}%` : '',
     number(figures.events) ? `${figures.events} gaps` : '',
