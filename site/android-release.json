@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.225",
-  "versionCode": 248,
+  "versionName": "0.6.226",
+  "versionCode": 249,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 80728806,
-  "apkSha256": "e13fbe70da6a8d2dc580194688f36ffe18465ee8c82e8a059881cc936488eb4c",
+  "apkSha256": "5b347926062db9093688a5d92f27dbd61db9d1b0f61943ee56f9855a09f65263",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.225-production.apk",
+  "downloadFilename": "kithmoot-0.6.226-production.apk",
   "releaseNotes": [
-    "Calls accept the ports advertised by your paired Spry node, including TLS on port 443.",
-    "Relay-only calls can use those addresses with Hide my IP enabled."
+    "Android can obtain relay credentials from a paired Spry node and connect to calls through it.",
+    "Relay-only calls keep using the node's advertised TURN ports, including TLS on port 443."
   ]
 }
