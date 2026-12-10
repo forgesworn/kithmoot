@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  CALL_FIRST_MIN_HEIGHT, CALL_FIRST_MIN_WIDTH, CHAT_DIVIDER_KEY, CHAT_OPEN_MIN_WIDTH, CHAT_PANEL_KEY, UnreadCounter,
+  CALL_FIRST_MIN_HEIGHT, CALL_FIRST_MIN_WIDTH, CALL_FIRST_SHORT_MIN_WIDTH, CHAT_DIVIDER_KEY, CHAT_OPEN_MIN_WIDTH, CHAT_PANEL_KEY, UnreadCounter,
   callFirst, chatPanelOpen, clearChatDividerFraction, loadChatDividerFraction, loadChatPanel,
   saveChatDividerFraction, saveChatPanel, toolbarMove, unreadAnnouncement,
   type CallFirstInput,
@@ -33,11 +33,12 @@ describe('callFirst', () => {
     expect(callFirst({ ...onALaptop, pane: undefined })).toBe(false)
   })
 
-  test('phones and short landscape windows keep their own layout', () => {
+  test('phones and compact landscape windows keep their own layout', () => {
     expect(callFirst({ ...onALaptop, width: CALL_FIRST_MIN_WIDTH - 1 })).toBe(false)
     expect(callFirst({ ...onALaptop, width: 390, height: 844 })).toBe(false)
     expect(callFirst({ ...onALaptop, width: 1000, height: 500 })).toBe(false)
-    expect(callFirst({ ...onALaptop, height: CALL_FIRST_MIN_HEIGHT - 1 })).toBe(false)
+    expect(callFirst({ ...onALaptop, width: CALL_FIRST_SHORT_MIN_WIDTH - 1, height: CALL_FIRST_MIN_HEIGHT - 1 })).toBe(false)
+    expect(callFirst({ ...onALaptop, width: CALL_FIRST_SHORT_MIN_WIDTH, height: CALL_FIRST_MIN_HEIGHT - 1 })).toBe(true)
   })
 })
 

@@ -10,9 +10,8 @@ import { isNoiseGateThreshold } from '../../src/noise-gate.js'
  * against whatever call happens to be running. A background *image* choice
  * is stored as its id only, never the picture itself.
  *
- * No speaker/output choice lives here: nothing in this app picks a speaker
- * yet - there is no `setSinkId` call anywhere - so there is nothing to
- * remember.
+ * Calls use the system audio output. The separate X Spaces output is selected
+ * for each broadcast and never saved as a call preference.
  *
  * Every read and write is wrapped in its own try/catch, like
  * `volume-store.ts`: a browser that refuses storage (private mode, a full

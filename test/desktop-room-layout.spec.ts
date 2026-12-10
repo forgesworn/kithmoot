@@ -166,6 +166,7 @@ test('two people each share a screen: both on the stage, faces one size beside t
     await open(pageB, link, 'Bob')
     await join(pageB)
     await expect(pageB.locator('#roomArea')).toBeVisible()
+    await expect(pageA.locator('#chatDrawer > #presenceNotice')).toHaveText('Bob came in.', { timeout: 5_000 })
     // Join Ada's advertised call before starting capture. Starting media
     // before presence arrives can create an independent call instead.
     await expect(pageB.locator('#callToggle')).toHaveText('Join call')
@@ -534,7 +535,9 @@ test('with nothing beside it the conversation is the main column, not a strip', 
  *  carry some. Silent fake microphones are an environment fault and say so
  *  rather than failing, exactly as `expectToSeeAndHear` does. */
 async function expectToStillHear(page: Page, label: string): Promise<void> {
-  expect(await page.evaluate(remoteAudioCount), `${label}: no remote <audio> element is wired to a stream`).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(remoteAudioCount), {
+    message: `${label}: no remote <audio> element is wired to a stream`,
+  }).toBeGreaterThan(0)
   if (!(await page.evaluate(fakeMicMakesSound))) {
     test.info().annotations.push({ type: 'audio not checked', description: `${label}: this browser's fake microphone is emitting silence` })
     return
@@ -570,7 +573,8 @@ test('a call with no cameras is a strip of names, and a camera brings the pane b
     await expect(bob.locator('#roomArea')).toBeVisible()
 
     // Both on the call, microphones on, nobody on camera.
-    for (const page of [ada, bob]) {
+    for (const [page, action] of [[ada, 'Start call'], [bob, 'Join call']] as const) {
+      await expect(page.locator('#callToggle')).toHaveText(action)
       await page.locator('#callToggle').click()
       await expect(page.locator('#callToggle')).toHaveText('Leave call')
       await page.locator('#toggleMic').click()

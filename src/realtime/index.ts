@@ -4,4 +4,4 @@ export { RealtimeServiceHost, connectRealtimeService, discoverRealtimeServices, 
 export { loadRealtimeRuntime, type TransportRuntime, type QueueFactory, type CiphertextQueue } from './runtime.js'
 export { newPublication, type Publication } from './wire.js'
 export { probeRealtimeCodecs, DEFAULT_REALTIME_CODEC_CONFIG, type RealtimeCodecConfig } from './codec.js'
-export { createRealtimeAudioMixer, type RealtimeAudioMixer } from './playback.js'
+export { createRealtimeAudioMixer, type RealtimeAudioMixer, type RealtimePcmAudioMixer } from './playback.js'

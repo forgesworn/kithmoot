@@ -97,7 +97,7 @@ test('your tile opens the live gate and remembers the threshold without muting',
   await openCall(page)
 
   await page.getByRole('button', { name: 'My microphone settings' }).click()
-  const settings = page.getByRole('dialog', { name: 'My microphone' })
+  const settings = page.getByRole('dialog', { name: 'Microphone & background noise' })
   await expect(settings.getByText('Gate off')).toBeVisible()
   const soundcheck = async () => {
     await settings.getByRole('button', { name: 'Record a soundcheck' }).click()

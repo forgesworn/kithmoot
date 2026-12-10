@@ -1,5 +1,7 @@
 import { REALTIME_PCM_WORKLET_NAME, REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import type { RealtimePcmInput } from './pcm-playout.js'
+import { MAX_LATE_AUDIO_MS, RealtimeAudioTiming } from './audio-timing.js'
 
 /** Only compressed media crosses this boundary. The caller encrypts it. */
 export interface RealtimeEncodedFrame {
@@ -27,6 +29,8 @@ export const REALTIME_CODEC_FAILED = 'Realtime media processing stopped'
 const AUDIO_RATE = 48_000
 const AUDIO_BLOCK_FRAMES = 960
 const MAX_CODEC_QUEUE = 3
+const MAX_PENDING_AUDIO = 3
+const MAX_AUDIO_DECODE_WAIT_MS = 60
 const MAX_PUBLICATIONS = 4
 const MAX_AUDIO_AHEAD_SECONDS = .15
 
@@ -59,19 +63,20 @@ interface Decoder extends Closable {
   decode(chunk: CodecChunk): void
   reset(): void
 }
+interface AudioDecoder extends Decoder { ondequeue: (() => void) | null }
 interface EncoderConstructor {
   new (callbacks: { output(chunk: CodecChunk): void; error(error: unknown): void }): Encoder
   isConfigSupported(config: object): Promise<{ supported?: boolean }>
 }
-interface DecoderConstructor<T> {
-  new (callbacks: { output(frame: T): void; error(error: unknown): void }): Decoder
+interface DecoderConstructor<T, Instance extends Decoder = Decoder> {
+  new (callbacks: { output(frame: T): void; error(error: unknown): void }): Instance
   isConfigSupported(config: object): Promise<{ supported?: boolean }>
 }
 interface CodecRuntime {
   VideoEncoder: EncoderConstructor
   AudioEncoder: EncoderConstructor
   VideoDecoder: DecoderConstructor<VideoPicture>
-  AudioDecoder: DecoderConstructor<AudioBlock>
+  AudioDecoder: DecoderConstructor<AudioBlock, AudioDecoder>
   VideoFrame: new (source: HTMLCanvasElement, init: { timestamp: number; duration: number }) => Closable
   AudioData: new (init: { format: 'f32-planar'; sampleRate: number; numberOfFrames: number; numberOfChannels: number; timestamp: number; data: Float32Array }) => AudioBlock
   EncodedVideoChunk: new (init: { type: 'key' | 'delta'; timestamp: number; duration: number; data: Uint8Array }) => CodecChunk
@@ -84,6 +89,14 @@ export interface RealtimeCodecStats {
   droppedVideo: number
   droppedAudio: number
 }
+export interface RealtimeAudioDecodeDrops {
+  order: number
+  decoderQueue: number
+  late: number
+  decoderError: number
+  outputFormat: number
+  playoutQueue: number
+}
 export interface RealtimeMediaEncoder {
   readonly config: Readonly<RealtimeCodecConfig>
   requestKeyFrame(): void
@@ -94,7 +107,7 @@ export interface RealtimeMediaDecoder {
   readonly stream: MediaStream
   push(frame: RealtimeEncodedFrame): boolean
   discontinuity(kind: 'video' | 'audio'): void
-  stats(): Readonly<RealtimeCodecStats>
+  stats(): Readonly<RealtimeCodecStats & { audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops> }>
   close(): void
 }
 
@@ -257,6 +270,11 @@ export async function createRealtimeEncoder(
 
 export interface RealtimeDecoderOptions {
   config?: RealtimeCodecConfig
+  audio?: boolean
+  video?: boolean
+  /** The call owns this clock. Each decoder still owns its source track. */
+  getAudioContext?(): AudioContext
+  pcmPlayout?: RealtimePcmInput
   onKeyFrameRequired?(): void
   onError?(message: string): void
 }
@@ -265,25 +283,60 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   const config = configuration(options.config)
   if (!(await probeRealtimeCodecs(config)).supported) throw new Error(REALTIME_CODEC_UNAVAILABLE)
   const r = runtime(), stats = freshStats()
-  const canvas = document.createElement('canvas'); canvas.width = config.width; canvas.height = config.height
-  const drawing = canvas.getContext('2d', { alpha: false })
-  if (!drawing || typeof canvas.captureStream !== 'function') throw new Error(REALTIME_CODEC_UNAVAILABLE)
-  drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
-  const videoStream = canvas.captureStream(config.framerate)
-  let context: AudioContext | undefined, videoDecoder: Decoder | undefined, audioDecoder: Decoder | undefined
+  const audioDecodeDrops: RealtimeAudioDecodeDrops = { order: 0, decoderQueue: 0, late: 0, decoderError: 0, outputFormat: 0, playoutQueue: 0 }
+  const dropAudio = (reason: keyof RealtimeAudioDecodeDrops): false => {
+    audioDecodeDrops[reason]++
+    stats.droppedAudio++
+    return false
+  }
+  const canvas = options.video !== false ? document.createElement('canvas') : undefined
+  const drawing = canvas?.getContext('2d', { alpha: false })
+  if (canvas && (!drawing || typeof canvas.captureStream !== 'function')) throw new Error(REALTIME_CODEC_UNAVAILABLE)
+  const outputTracks: MediaStreamTrack[] = []
+  let context: AudioContext | undefined, videoDecoder: Decoder | undefined, audioDecoder: AudioDecoder | undefined
   let closed = false, needsVideoKey = true, nextAudioTime = 0, lastVideoUs = -1, lastAudioUs = -1
   let requestedKey = false
-  const playing = new Set<AudioBufferSourceNode>()
+  const pendingAudio: { chunk: CodecChunk; expiresAt: number }[] = []
+  const audioTiming = new RealtimeAudioTiming()
+  let lastAudioSubmission: number | undefined
+  const pcm = options.audio !== false ? options.pcmPlayout : undefined
+  const playing = new Map<AudioBufferSourceNode, number>()
+  const discardExpiredAudio = (now: number) => {
+    while (pendingAudio.length) {
+      const { chunk, expiresAt } = pendingAudio[0]
+      if (audioTiming.isLate(chunk.timestamp, now)) dropAudio('late')
+      else if (expiresAt <= now) dropAudio('decoderQueue')
+      else break
+      pendingAudio.shift()
+    }
+  }
+  const submitAudio = (decoder: AudioDecoder, chunk: CodecChunk, now: number) => {
+    decoder.decode(chunk)
+    lastAudioSubmission = now
+  }
+  const resetAudioDecoder = (decoder: AudioDecoder) => {
+    decoder.reset(); decoder.configure(audioConfig(config))
+    lastAudioSubmission = undefined
+  }
+  const drainAudio = (decoder: AudioDecoder, now: number) => {
+    discardExpiredAudio(now)
+    while (pendingAudio.length && decoder.decodeQueueSize < MAX_CODEC_QUEUE) {
+      const { chunk } = pendingAudio.shift()!
+      try { submitAudio(decoder, chunk, now) } catch { dropAudio('decoderError') }
+    }
+  }
   const stopAudio = () => {
-    for (const node of playing) { node.onended = null; try { node.stop() } catch {} node.disconnect() }
+    pendingAudio.length = 0
+    for (const node of playing.keys()) { node.onended = null; try { node.stop() } catch {} node.disconnect() }
     playing.clear(); nextAudioTime = 0
   }
-  let stream: MediaStream | undefined
   const close = () => {
     if (closed) return
-    closed = true; closeCodec(videoDecoder); closeCodec(audioDecoder); stopAudio()
-    for (const track of stream?.getTracks() ?? videoStream.getTracks()) track.stop()
-    if (context) void context.close().catch(() => {})
+    closed = true
+    if (audioDecoder) audioDecoder.ondequeue = null
+    closeCodec(videoDecoder); closeCodec(audioDecoder); stopAudio(); pcm?.close()
+    for (const track of outputTracks) track.stop()
+    if (context && !options.getAudioContext) void context.close().catch(() => {})
   }
   const fail = () => { if (!closed) { close(); options.onError?.(REALTIME_CODEC_FAILED) } }
   const requestKey = () => {
@@ -293,69 +346,123 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   const discontinuity = (kind: 'video' | 'audio') => {
     if (closed) return
     if (kind === 'video') {
-      videoDecoder?.reset(); videoDecoder?.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
+      if (!videoDecoder || !drawing) return
+      videoDecoder.reset(); videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
       lastVideoUs = -1; requestKey()
       drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
     } else {
-      audioDecoder?.reset(); audioDecoder?.configure(audioConfig(config)); stopAudio(); lastAudioUs = -1
+      stopAudio(); pcm?.reset(); audioTiming.reset(); lastAudioUs = -1
+      if (audioDecoder) resetAudioDecoder(audioDecoder)
     }
   }
   try {
-    context = createRealtimeProcessingAudioContext()
-    const audioContext = context, destination = context.createMediaStreamDestination()
-    stream = new MediaStream([...videoStream.getVideoTracks(), ...destination.stream.getAudioTracks()])
-    videoDecoder = new r.VideoDecoder({ error: fail, output: frame => {
-      try {
-        if (closed || needsVideoKey) return
-        drawing.drawImage(frame as unknown as CanvasImageSource, 0, 0, config.width, config.height)
-        stats.videoFrames++
-      } catch { fail() } finally { frame.close() }
-    } })
-    audioDecoder = new r.AudioDecoder({ error: fail, output: frame => {
-      try {
-        if (closed) return
-        if (frame.sampleRate !== AUDIO_RATE || frame.numberOfChannels !== 1 || frame.numberOfFrames < 1 ||
-            frame.numberOfFrames > AUDIO_RATE / 5 || playing.size >= 12) { stats.droppedAudio++; return }
-        if (nextAudioTime - audioContext.currentTime > MAX_AUDIO_AHEAD_SECONDS) { stats.droppedAudio++; return }
-        const pcm = new Float32Array(frame.numberOfFrames)
-        frame.copyTo(pcm, { planeIndex: 0, format: 'f32-planar' })
-        const buffer = audioContext.createBuffer(1, frame.numberOfFrames, AUDIO_RATE)
-        buffer.copyToChannel(pcm, 0)
-        const source = audioContext.createBufferSource(); source.buffer = buffer; source.connect(destination)
-        source.onended = () => { playing.delete(source); source.disconnect() }
-        playing.add(source)
-        const start = Math.max(audioContext.currentTime + .01, nextAudioTime)
-        nextAudioTime = start + frame.numberOfFrames / AUDIO_RATE
-        source.start(start); stats.audioFrames++
-      } catch { fail() } finally { frame.close() }
-    } })
-    videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
-    audioDecoder.configure(audioConfig(config))
-    await context.resume()
-    if (context.state !== 'running') throw new Error()
+    if (canvas && drawing) {
+      canvas.width = config.width; canvas.height = config.height
+      drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
+      outputTracks.push(...canvas.captureStream(config.framerate).getVideoTracks())
+      videoDecoder = new r.VideoDecoder({ error: fail, output: frame => {
+        try {
+          if (closed || needsVideoKey) return
+          drawing.drawImage(frame as unknown as CanvasImageSource, 0, 0, config.width, config.height)
+          stats.videoFrames++
+        } catch { fail() } finally { frame.close() }
+      } })
+      videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
+    }
+    if (options.audio !== false) {
+      const audioContext = pcm ? undefined : (context = options.getAudioContext?.() ?? createRealtimeProcessingAudioContext())
+      const destination = audioContext?.createMediaStreamDestination()
+      if (destination) outputTracks.push(...destination.stream.getAudioTracks())
+      audioDecoder = new r.AudioDecoder({ error: fail, output: frame => {
+        try {
+          if (closed) return
+          if (frame.sampleRate !== AUDIO_RATE || frame.numberOfChannels !== 1 || frame.numberOfFrames < 1 ||
+              frame.numberOfFrames > AUDIO_RATE / 5) { dropAudio('outputFormat'); return }
+          if (lastAudioSubmission !== undefined && performance.now() - lastAudioSubmission > MAX_LATE_AUDIO_MS) {
+            dropAudio('late'); return
+          }
+          if (pcm) {
+            const queued = pcm.push(frame.numberOfFrames, samples => frame.copyTo(samples, { planeIndex: 0, format: 'f32-planar' }))
+            if (queued) stats.audioFrames++
+            else dropAudio('playoutQueue')
+            return
+          }
+          if (!audioContext || !destination) return
+          const now = audioContext.currentTime
+          if (nextAudioTime - now > MAX_AUDIO_AHEAD_SECONDS) { dropAudio('playoutQueue'); return }
+          if (playing.size >= 12) {
+            // An ended event can lag behind the render clock under load.
+            for (const [node, end] of playing) {
+              if (end > now) break
+              playing.delete(node); node.onended = null; node.disconnect()
+            }
+            if (playing.size >= 12) { dropAudio('playoutQueue'); return }
+          }
+          const buffer = audioContext.createBuffer(1, frame.numberOfFrames, AUDIO_RATE)
+          frame.copyTo(buffer.getChannelData(0), { planeIndex: 0, format: 'f32-planar' })
+          const source = audioContext.createBufferSource(); source.buffer = buffer; source.connect(destination)
+          source.onended = () => { playing.delete(source); source.disconnect() }
+          const start = Math.max(now + .01, nextAudioTime)
+          nextAudioTime = start + frame.numberOfFrames / AUDIO_RATE
+          playing.set(source, nextAudioTime)
+          source.start(start); stats.audioFrames++
+        } catch { fail() } finally { frame.close() }
+      } })
+      audioDecoder.configure(audioConfig(config))
+      audioDecoder.ondequeue = () => { if (!closed && audioDecoder) drainAudio(audioDecoder, performance.now()) }
+      if (audioContext && audioContext.state !== 'running') await audioContext.resume()
+      if (audioContext && audioContext.state !== 'running') throw new Error()
+    }
+    if (!outputTracks.length && !pcm) throw new Error()
     return {
-      stream,
+      stream: new MediaStream(outputTracks),
       push(frame) {
         if (closed || !frame || typeof frame !== 'object') return false
         if ((frame.kind !== 'video' && frame.kind !== 'audio') || (frame.type !== 'key' && frame.type !== 'delta') ||
             !Number.isSafeInteger(frame.timestampUs) || frame.timestampUs < 0 || !Number.isSafeInteger(frame.durationUs) ||
             frame.durationUs <= 0 || frame.durationUs > 1_000_000 || !(frame.data instanceof Uint8Array) ||
             frame.data.byteLength < 1 || frame.data.byteLength > MAX_REALTIME_FRAME_BYTES) return false
-        const video = frame.kind === 'video', decoder = video ? videoDecoder! : audioDecoder!
-        if (frame.timestampUs <= (video ? lastVideoUs : lastAudioUs)) { if (video) stats.droppedVideo++; else stats.droppedAudio++; return false }
-        if (decoder.decodeQueueSize >= MAX_CODEC_QUEUE) {
-          if (video) { stats.droppedVideo++; discontinuity('video') } else stats.droppedAudio++
+        const chunkOptions = { type: frame.type, timestamp: frame.timestampUs, duration: frame.durationUs, data: frame.data }
+        if (frame.kind === 'audio') {
+          const decoder = audioDecoder
+          if (!decoder) return false
+          if (frame.timestampUs <= lastAudioUs) return dropAudio('order')
+          try {
+            const now = performance.now()
+            lastAudioUs = frame.timestampUs
+            if (!audioTiming.observe(frame.timestampUs, now)) return dropAudio('late')
+            // The decoder has been idle long enough for any in-flight audio to be stale.
+            // Clear it before resuming with current speech.
+            if (lastAudioSubmission !== undefined && now - lastAudioSubmission > MAX_LATE_AUDIO_MS) {
+              discardExpiredAudio(now)
+              resetAudioDecoder(decoder)
+            }
+            const chunk = new r.EncodedAudioChunk(chunkOptions)
+            drainAudio(decoder, now)
+            if (decoder.decodeQueueSize < MAX_CODEC_QUEUE) submitAudio(decoder, chunk, now)
+            else {
+              if (pendingAudio.length >= MAX_PENDING_AUDIO) { pendingAudio.shift(); dropAudio('decoderQueue') }
+              pendingAudio.push({ chunk, expiresAt: now + MAX_AUDIO_DECODE_WAIT_MS })
+            }
+            return true
+          } catch { return dropAudio('decoderError') }
+        }
+        if (!videoDecoder) return false
+        if (frame.timestampUs <= lastVideoUs) { stats.droppedVideo++; return false }
+        if (videoDecoder.decodeQueueSize >= MAX_CODEC_QUEUE) {
+          stats.droppedVideo++; discontinuity('video')
           return false
         }
-        if (video && needsVideoKey && frame.type !== 'key') { stats.droppedVideo++; requestKey(); return false }
+        if (needsVideoKey && frame.type !== 'key') { stats.droppedVideo++; requestKey(); return false }
         try {
-          const Chunk = video ? r.EncodedVideoChunk : r.EncodedAudioChunk
-          const chunk = new Chunk({ type: frame.type, timestamp: frame.timestampUs, duration: frame.durationUs, data: frame.data })
-          if (video) { needsVideoKey = false; requestedKey = false; lastVideoUs = frame.timestampUs } else lastAudioUs = frame.timestampUs
-          decoder.decode(chunk); return true
-        } catch { if (video) { stats.droppedVideo++; discontinuity('video') } else stats.droppedAudio++; return false }
+          const chunk = new r.EncodedVideoChunk(chunkOptions)
+          needsVideoKey = false; requestedKey = false; lastVideoUs = frame.timestampUs
+          videoDecoder.decode(chunk); return true
+        } catch {
+          stats.droppedVideo++; discontinuity('video'); return false
+        }
       },
-      discontinuity, stats: () => ({ ...stats }), close,
+      discontinuity, stats: () => ({ ...stats, ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}) }), close,
     }
   } catch { close(); throw new Error(REALTIME_CODEC_FAILED) }
 }

@@ -129,6 +129,7 @@ export function encodeRosterEvent(entry: RosterEntry, opts: EncodeRosterOptions)
     // dropped by JSON.stringify, so an entry without a page-session id is
     // byte-identical to one written before the field existed.
     sid: sanitiseSid(entry.sid),
+    callJoin: entry.call ? sanitiseCallJoin(entry.callJoin) : undefined,
     callProfile: sanitiseCallProfile(entry.callProfile),
     spryKey: sanitiseSpryKey(entry.spryKey),
     recordingProfile: recordingProfile(entry.recordingProfile),
@@ -282,6 +283,9 @@ export function decodeRosterEvent(event: Event, opts: DecodeRosterOptions): Rost
     const call = sanitiseCallMembership(entry.call)
     if (call === undefined) delete entry.call
     else entry.call = call
+    const callJoin = call && sanitiseCallJoin(entry.callJoin)
+    if (callJoin === undefined) delete entry.callJoin
+    else entry.callJoin = callJoin
     // A farewell removes somebody from the room, so only an honest `true`
     // is one. A looser implementation's `1` or `"yes"` is not a departure;
     // it is an entry like any other, and the timeout deals with it.
@@ -375,6 +379,10 @@ export function sanitiseCallMembership(value: unknown): CallMembership | undefin
   if (typeof id !== 'string' || !/^[0-9a-f]{32}$/i.test(id)) return undefined
   if (typeof since !== 'number' || !Number.isFinite(since) || since < 0) return undefined
   return { id: id.toLowerCase(), since: Math.floor(since) }
+}
+
+function sanitiseCallJoin(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value) ? value : undefined
 }
 
 /** A page-session id is opaque, and it is also a string another

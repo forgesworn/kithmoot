@@ -1174,7 +1174,7 @@ test('an organiser backs up private groups and restores them in a fresh browser'
   }
 })
 
-test('an organiser creates a Veil room from nested groups and a member proves eligibility before asking to join', async ({ browser, baseURL }, info) => {
+test('an organiser creates a moderated Veil room from nested groups and a member proves eligibility before asking to join', async ({ browser, baseURL }, info) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(info.project.name !== 'chromium', 'one browser is enough for the local node walkthrough')
   test.setTimeout(90_000)
@@ -1217,11 +1217,13 @@ test('an organiser creates a Veil room from nested groups and a member proves el
     await keeper.locator('#nodeRoomGroup').selectOption({ label: 'Crew' })
     await expect(keeper.locator('#nodeRoomGroupHint')).toContainText('3 enrolment keys')
     await expect(keeper.locator('#roomEnds')).toHaveValue('1')
+    await keeper.getByRole('radio', { name: 'Moderated call' }).check()
     await keeper.locator('#create').click()
     await expect(keeper.locator('#nodeVeilDialog')).toBeVisible()
     await keeper.locator('#nodeVeilKey').setInputFiles(keyFile(organiserKey))
     await keeper.locator('#nodeVeilCheck').click()
     await expect(keeper.locator('#chatInput')).toBeVisible()
+    await expect(keeper.locator('#meetingModeToggle')).toHaveAttribute('aria-pressed', 'true')
     expect(enrolments).toHaveLength(1)
     const keys = [organiserKey, memberKey, botKey].map(getPublicKey).sort()
     expect(enrolments[0]?.veil?.members).toEqual(keys)
@@ -1256,6 +1258,7 @@ test('an organiser creates a Veil room from nested groups and a member proves el
     expect(log.some(entry => entry.startsWith('guest POST /node/v1/veil/admit 2'))).toBe(true)
     await keeper.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
     await expect(member.locator('#chatInput')).toBeVisible()
+    await expect(member.locator('#meetingNoticeText')).toContainText('only speakers')
     await member.locator('#chatInput').fill('Ready for the shift')
     await member.locator('#chatInput').press('Enter')
     await expect(keeper.locator('#chatLog')).toContainText('Ready for the shift')
@@ -2244,7 +2247,7 @@ test('a knock on a node room while its owner is in another room names its room, 
 
 // 13 November: a node room made from inside another kept the old room's
 // conversation under the new room's title, then turned back into the old room.
-test('a node room started from inside another node room is the room on screen: its guest, its chat and its rename', async ({ baseURL, browserName }) => {
+test('a moderated node room started from inside another node room resumes after interrupted enrolment', async ({ baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY, 'requires the checked private native relay executable')
   test.skip(browserName !== 'chromium', 'one browser is enough for this flow')
   test.setTimeout(300_000)
@@ -2261,13 +2264,27 @@ test('a node room started from inside another node room is the room on screen: i
     await owner.getByRole('menuitem', { name: 'New room' }).click()
     await owner.locator('#roomName').fill('Second on the node')
     await expect(owner.locator('#roomOnNode')).toBeChecked()
+    await owner.getByRole('radio', { name: 'Moderated call' }).check()
+    const enrol = 'https://node.example/node/v1/enrol'
+    await owner.route(enrol, route => route.request().method() === 'POST' ? route.fulfill({
+      status: 403, json: { code: 'refused' }, headers: { 'access-control-allow-origin': new URL(baseURL!).origin },
+    }) : route.fallback())
     await owner.locator('#create').click()
+    await expect(owner.locator('#createError')).toBeVisible()
+    const pending = parseNodeRoomLink(owner.url(), Math.floor(Date.now() / 1000))
+    expect(pending?.room).toBeTruthy()
+    await owner.unroute(enrol)
+    await owner.reload()
+    await owner.getByRole('button', { name: 'Continue as Owner', exact: true }).click()
     await expect(owner.locator('#roomTitle')).toHaveText('Second on the node', { timeout: 60_000 })
+    await expect(owner.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
     await expect(owner.locator('#chatInput')).toBeEditable({ timeout: 60_000 })
+    await expect(owner.locator('#meetingModeToggle')).toHaveAttribute('aria-pressed', 'true')
     await expect(owner.locator('#chatLog')).not.toContainText('said in the first node room')
     const second = await owner.locator('#shareUrl').inputValue()
     expect(second).not.toBe(first)
-    expect(parseNodeRoomLink(second, Math.floor(Date.now() / 1000))?.room).not.toBe(parseNodeRoomLink(first, Math.floor(Date.now() / 1000))?.room)
+    expect(parseNodeRoomLink(second, Math.floor(Date.now() / 1000))?.room).toBe(pending?.room)
+    expect(pending?.room).not.toBe(parseNodeRoomLink(first, Math.floor(Date.now() / 1000))?.room)
 
     const guest = await nodeGuest(browser, baseURL!, fixture, contexts, log)
     await openRoomUrl(guest, second)
@@ -2278,6 +2295,7 @@ test('a node room started from inside another node room is the room on screen: i
     await card.getByRole('button', { name: 'Let in', exact: true }).click()
     await expect(guest.locator('#chatInput')).toBeVisible({ timeout: 90_000 })
     await expect(guest.locator('#roomTitle')).toHaveText('Second on the node', { timeout: 60_000 })
+    await expect(guest.locator('#meetingNoticeText')).toContainText('only speakers')
     await guest.locator('#chatInput').fill('the guest is in the second room'); await guest.locator('#chatInput').press('Enter')
     await expect(owner.locator('#chatLog')).toContainText('the guest is in the second room', { timeout: 60_000 })
     await owner.locator('#chatInput').fill('the owner answers in the second room'); await owner.locator('#chatInput').press('Enter')

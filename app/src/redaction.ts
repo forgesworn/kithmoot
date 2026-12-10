@@ -6,6 +6,9 @@ const BOX_URL = 'about:blank#kithmoot-redaction-box-'
 /** How long a share waits for its first picture before starting without one. */
 export const FIRST_PICTURE_MS = 3000
 export const WAITING_COPY = 'Your share has no picture yet. If none comes, bring what you are sharing to the front.'
+// A new viewer or a decoder recovering from packet loss needs a frame even
+// when the source is paused or the whole share is covered.
+const IDLE_REFRESH_MS = 500
 
 /** A share's watch for a picture that jumps: see `FrameJump`. */
 export interface JumpWatch {
@@ -47,6 +50,15 @@ export function paintPlan(context: CanvasRenderingContext2D, plan: RedactionPlan
   context.fillStyle = coverFill(context)
   if (plan.mode === 'cover') context.fillRect(0, 0, width, height)
   else for (const rect of plan.rects) context.fillRect(rect.x, rect.y, rect.width, rect.height)
+}
+
+function samePicturePlan(previous: RedactionPlan | undefined, next: RedactionPlan): boolean {
+  if (previous?.mode !== next.mode) return false
+  if (previous.mode !== 'boxes' || next.mode !== 'boxes') return true
+  return previous.rects.length === next.rects.length && previous.rects.every((rect, index) => {
+    const other = next.rects[index]!
+    return rect.x === other.x && rect.y === other.y && rect.width === other.width && rect.height === other.height
+  })
 }
 
 /**
@@ -231,31 +243,48 @@ export class DesktopRedaction {
     const context = canvas.getContext('2d')!
     const trail = new RedactionTrail()
     const jumps = watchForJumps()
+    let lastPlan: RedactionPlan | undefined
+    let lastFrame = 0
+    let lastPaintAt = -Infinity
+    let requestFrame: (() => void) | undefined
     let note: string | undefined
     if (!began) { note = WAITING_COPY; report(note) }
     const paint = () => {
       const width = video.videoWidth, height = video.videoHeight
+      const now = performance.now()
       // The trail is kept up even while hidden, so a box that moved in the
       // meantime is still held when the share is shown again.
-      const held = trail.next(this.#state.boxes, performance.now())
+      const held = trail.next(this.#state.boxes, now)
       // A desktop sliding in under a box is caught here, from the frame
       // itself, before any of it is drawn. See `FrameJump`.
-      const moving = held.length > 0 && width > 0 && height > 0 && jumps.check(video, performance.now())
+      const moving = held.length > 0 && width > 0 && height > 0 && jumps.check(video, now)
       if (held.length === 0) jumps.reset()
       // The plan comes first: when it covers everything the raw frame is never drawn.
       const plan: RedactionPlan = this.#hidden ? HIDDEN_PLAN
         : !(width && height) ? { mode: 'cover', reason: 'geometry' }
         : moving ? { mode: 'cover', reason: 'moving' }
         : planRedaction(this.#state, { width, height }, held, surface)
-      if (width && height && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height }
-      if (plan.mode !== 'cover') context.drawImage(video, 0, 0, canvas.width, canvas.height)
-      paintPlan(context, plan, canvas.width, canvas.height)
+      const resized = width > 0 && height > 0 && (canvas.width !== width || canvas.height !== height)
+      const frame = video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0
+      const newPicture = plan.mode !== 'cover' && (!frame || frame !== lastFrame)
+      if (!requestFrame || resized || newPicture || !samePicturePlan(lastPlan, plan) || now - lastPaintAt >= IDLE_REFRESH_MS) {
+        if (resized) { canvas.width = width; canvas.height = height }
+        if (plan.mode !== 'cover') context.drawImage(video, 0, 0, canvas.width, canvas.height)
+        paintPlan(context, plan, canvas.width, canvas.height)
+        // Run the cover checks at the usual cadence, but only send a new
+        // canvas frame once the picture or cover has changed, or on refresh.
+        requestFrame?.()
+        lastFrame = frame
+        lastPlan = plan
+        lastPaintAt = now
+      }
       const next = plan.mode === 'cover' && (video.videoWidth || plan.reason === 'hidden') ? coverCopy(plan.reason) : !began && !video.videoWidth ? WAITING_COPY : undefined
       if (next !== note) { note = next; report(note) }
     }
     paint()
     const unpaint = this.onPaint(paint)
-    const output = canvas.captureStream(30).getVideoTracks()[0]!
+    const output = canvas.captureStream(30).getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+    requestFrame = output.requestFrame?.bind(output)
     const timer = setInterval(paint, 33)
     let stopped = false
     const stopOutput = output.stop.bind(output)

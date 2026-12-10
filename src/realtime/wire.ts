@@ -1,6 +1,7 @@
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js'
 import { hkdf } from '@noble/hashes/hkdf'
 import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 
 export interface CompressedFrame {
   kind: 'video' | 'audio'
@@ -21,12 +22,10 @@ const HEX32 = /^[0-9a-f]{32}$/
 const HEX64 = /^[0-9a-f]{64}$/
 const MAGIC = [75, 82, 70, 49]
 const LIMIT = 0xffff_ffff
-
-function hex(bytes: Uint8Array): string { return Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('') }
-function unhex(text: string): Uint8Array { return Uint8Array.from(text.match(/../g)!, n => parseInt(n, 16)) }
+const REPLAY_WINDOW = 64
 export function newPublication(sender: string): Publication {
   if (!HEX64.test(sender)) throw new Error('Invalid publication sender')
-  return { id: hex(crypto.getRandomValues(new Uint8Array(16))), sender }
+  return { id: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), sender }
 }
 
 export function publicationKey(roomKey: Uint8Array, publication: Publication): Uint8Array {
@@ -39,17 +38,30 @@ export interface DatagramHeader {
   timestampUs: number; durationUs: number; totalBytes: number; index: number; count: number
 }
 
+export function hasFrameMagic(bytes: Uint8Array): boolean {
+  return bytes[0] === MAGIC[0] && bytes[1] === MAGIC[1] && bytes[2] === MAGIC[2] && bytes[3] === MAGIC[3]
+}
+
+function validEnvelope(bytes: Uint8Array): boolean {
+  return bytes.length > HEADER_BYTES && bytes.length <= DATAGRAM_BYTES && hasFrameMagic(bytes)
+}
+
+/** Route to the appropriate opener, which validates and authenticates the frame. */
+export function datagramPublication(bytes: Uint8Array): string | null {
+  return validEnvelope(bytes) ? bytesToHex(bytes.subarray(4, 20)) : null
+}
+
 /** Only bounded public metadata is inspected by a forwarder. */
 export function inspectDatagram(bytes: Uint8Array): DatagramHeader | null {
-  if (bytes.length <= HEADER_BYTES || bytes.length > DATAGRAM_BYTES || MAGIC.some((v, i) => bytes[i] !== v)) return null
+  if (!validEnvelope(bytes)) return null
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const sequence = v.getUint32(28), kind = bytes[32], flag = bytes[33]
   const index = v.getUint16(34), count = v.getUint16(36), timestampUs = v.getFloat64(38)
   const durationUs = v.getUint32(46), totalBytes = v.getUint32(50)
-  if (![1, 2].includes(kind!) || flag! > 1 || !Number.isSafeInteger(timestampUs) || timestampUs < 0
+  if ((kind !== 1 && kind !== 2) || flag! > 1 || !Number.isSafeInteger(timestampUs) || timestampUs < 0
     || totalBytes < 17 || totalBytes > MAX_FRAME_BYTES + 16 || count !== Math.ceil(totalBytes / CHUNK_BYTES)
     || index >= count || bytes.length - HEADER_BYTES !== Math.min(CHUNK_BYTES, totalBytes - index * CHUNK_BYTES)) return null
-  return { publication: hex(bytes.subarray(4, 20)), sequence, kind: kind === 1 ? 'video' : 'audio', key: flag === 1,
+  return { publication: bytesToHex(bytes.subarray(4, 20)), sequence, kind: kind === 1 ? 'video' : 'audio', key: flag === 1,
     timestampUs, durationUs, totalBytes, index, count }
 }
 
@@ -64,7 +76,7 @@ export class FrameSealer {
       || !Number.isSafeInteger(frame.timestampUs) || frame.timestampUs < 0 || !Number.isSafeInteger(frame.durationUs)
       || frame.durationUs < 0 || frame.durationUs > LIMIT || frame.data.length === 0 || frame.data.length > MAX_FRAME_BYTES) throw new Error('Invalid realtime frame')
     const header = new Uint8Array(HEADER_BYTES), view = new DataView(header.buffer)
-    header.set(MAGIC); header.set(unhex(this.publication.id), 4); header.set(this.#salt, 20)
+    header.set(MAGIC); header.set(hexToBytes(this.publication.id), 4); header.set(this.#salt, 20)
     const sequence = this.#sequence++
     view.setUint32(28, sequence); header[32] = frame.kind === 'video' ? 1 : 2; header[33] = frame.type === 'key' ? 1 : 0
     const length = frame.data.length + 16, count = Math.ceil(length / CHUNK_BYTES)
@@ -96,44 +108,68 @@ export class FrameOpener {
   #assemblies = new Map<string, Assembly>()
   #bytes = 0
   #highest = -1
-  #seen = new Set<number>()
+  #seen = new Float64Array(REPLAY_WINDOW).fill(-1)
   #salt: string | null = null
   #closed = false
   constructor(readonly publication: Publication, roomKey: Uint8Array, readonly now = () => performance.now()) {
     this.#key = publicationKey(roomKey, publication)
   }
   tick(): void {
+    if (this.#assemblies.size === 0) return
     const now = this.now()
     for (const [id, a] of this.#assemblies) if (now >= a.expires) this.#forget(id, a)
   }
   #forget(id: string, a: Assembly): void { this.#assemblies.delete(id); this.#bytes -= a.meta.totalBytes }
   push(bytes: Uint8Array): (CompressedFrame & { sequence: number }) | null {
-    this.tick()
     if (this.#closed) return null
+    this.tick()
+    // Keep the validated bytes stable throughout authentication, including
+    // if a caller supplies shared memory that another agent can modify.
+    if (!(bytes.buffer instanceof ArrayBuffer)) {
+      if (!validEnvelope(bytes)) return null
+      bytes = new Uint8Array(bytes)
+    }
     const meta = inspectDatagram(bytes)
-    if (!meta || meta.publication !== this.publication.id || meta.sequence <= this.#highest - 64 || this.#seen.has(meta.sequence)) return null
-    const salt = hex(bytes.subarray(20, 28))
+    if (!meta || meta.publication !== this.publication.id || meta.sequence <= this.#highest - REPLAY_WINDOW
+      || this.#seen[meta.sequence % REPLAY_WINDOW] === meta.sequence) return null
+    const salt = bytesToHex(bytes.subarray(20, 28))
     if (this.#salt !== null && this.#salt !== salt) return null
+    if (meta.count === 1) {
+      // A complete frame already has fragment index zero and needs no
+      // reassembly. Its original header and ciphertext can be read directly.
+      const frame = this.#authenticate(meta, salt, bytes.subarray(0, HEADER_BYTES), bytes.subarray(HEADER_BYTES))
+      if (frame && this.#assemblies.size) {
+        const id = `${salt}/${meta.sequence}`, assembly = this.#assemblies.get(id)
+        if (assembly) this.#forget(id, assembly)
+      }
+      return frame
+    }
     const id = `${salt}/${meta.sequence}`
     let a = this.#assemblies.get(id)
-    const canonical = bytes.slice(0, HEADER_BYTES); canonical[34] = 0; canonical[35] = 0
+    const canonical = new Uint8Array(bytes.subarray(0, HEADER_BYTES)); canonical[34] = 0; canonical[35] = 0
     if (!a) {
       if (this.#assemblies.size >= 8 || this.#bytes + meta.totalBytes > 2 * MAX_FRAME_BYTES) return null
       a = { header: canonical, meta, chunks: new Map(), expires: this.now() + (meta.kind === 'audio' ? 120 : 500) }
       this.#assemblies.set(id, a); this.#bytes += meta.totalBytes
     } else if (canonical.some((v, i) => a!.header[i] !== v)) return null
     if (a.chunks.has(meta.index)) return null
-    a.chunks.set(meta.index, bytes.slice(HEADER_BYTES))
+    a.chunks.set(meta.index, new Uint8Array(bytes.subarray(HEADER_BYTES)))
     if (a.chunks.size !== meta.count) return null
     const ciphertext = new Uint8Array(meta.totalBytes)
     for (let i = 0; i < meta.count; i++) ciphertext.set(a.chunks.get(i)!, i * CHUNK_BYTES)
     this.#forget(id, a)
+    return this.#authenticate(meta, salt, canonical, ciphertext)
+  }
+  #authenticate(meta: DatagramHeader, salt: string, header: Uint8Array, ciphertext: Uint8Array): (CompressedFrame & { sequence: number }) | null {
     let data: Uint8Array
-    try { data = chacha20poly1305(this.#key, canonical.slice(20, 32), canonical).decrypt(ciphertext) } catch { return null }
-    this.#salt = salt; this.#highest = Math.max(this.#highest, meta.sequence); this.#seen.add(meta.sequence)
-    for (const old of this.#seen) if (old <= this.#highest - 64) this.#seen.delete(old)
+    try { data = chacha20poly1305(this.#key, header.subarray(20, 32), header).decrypt(ciphertext) } catch { return null }
+    // Sequences inside the replay window each have a distinct slot, even
+    // when packets arrive out of order or the slot wraps.
+    this.#salt = salt
+    this.#highest = Math.max(this.#highest, meta.sequence)
+    this.#seen[meta.sequence % REPLAY_WINDOW] = meta.sequence
     return { kind: meta.kind, type: meta.key ? 'key' : 'delta', timestampUs: meta.timestampUs, durationUs: meta.durationUs, data, sequence: meta.sequence }
   }
   snapshot(): { assemblies: number; bytes: number } { return { assemblies: this.#assemblies.size, bytes: this.#bytes } }
-  close(): void { this.#closed = true; this.#assemblies.clear(); this.#bytes = 0; this.#seen.clear(); this.#key.fill(0) }
+  close(): void { this.#closed = true; this.#assemblies.clear(); this.#bytes = 0; this.#seen.fill(-1); this.#key.fill(0) }
 }

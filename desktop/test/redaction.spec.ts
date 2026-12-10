@@ -83,6 +83,21 @@ async function standIn(native: ElectronApplication, source: { id: string; displa
   }, { display: DISPLAY, source })
 }
 
+async function desktopPicture(page: Page, surface: 'monitor' | 'window') {
+  await page.evaluate(SYNTHETIC_SCREEN)
+  // The renderer verifies the track's hint against the native picker choice.
+  await page.evaluate(surface => {
+    const synthetic = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getDisplayMedia = async options => {
+      const stream = await synthetic(options)
+      const track = stream.getVideoTracks()[0]!
+      const settings = track.getSettings.bind(track)
+      track.getSettings = () => ({ ...settings(), displaySurface: surface })
+      return stream
+    }
+  }, surface)
+}
+
 // A capture that has sent no picture yet: a window that has gone, or one macOS
 // is not drawing. Its first frame is pushed by hand, some time after it starts.
 const SILENT_SCREEN = () => {
@@ -105,7 +120,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
   test.setTimeout(240_000)
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-redaction-'))
   const native = await electron.launch({
-    executablePath: join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+    executablePath: process.env.ELECTRON_EXECUTABLE ?? join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [desktop, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'],
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile, KITHMOOT_DESKTOP_AREA_MODE: 'frame' },
   })
@@ -125,25 +140,29 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     for (const page of [mac, web]) {
       await page.addInitScript(INSTRUMENT)
       await page.addInitScript(SYNTHETIC_MIC)
-      await page.addInitScript(SYNTHETIC_SCREEN)
       await page.addInitScript(urls => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: urls.map(url => ({ url, read: true, write: true })) })), relays)
     }
     mac.on('console', message => { if (message.type() === 'error') console.log('MAC:', message.text()) })
     await standIn(native, { id: 'screen:4242:0', display_id: '4242' })
-    const url = await createRoom(mac, HOME, relays)
+    const url = await createRoom(mac, HOME, relays, 'Desktop test')
     await joinWithMedia(mac, url, 'Desktop test')
     await joinWithMedia(web, url, 'Browser test')
+    await desktopPicture(mac, 'monitor')
+    const chooseShareOption = async (id: 'addRedaction' | 'toggleRedaction' | 'shareArea') => {
+      await mac.getByRole('button', { name: 'More call controls' }).click()
+      await mac.locator(`#callMoreMenu [data-action="share-${id}"]`).click()
+    }
 
     // A box is added from the share controls, before any share.
-    await expect(mac.locator('#toggleRedaction')).toBeHidden()
+    await expect(mac.locator('#toggleRedaction')).toHaveJSProperty('hidden', true)
     await expect(mac.locator('#addRedaction')).toHaveText('Hide part of the screen')
     const opened = native.waitForEvent('window')
-    await mac.locator('#addRedaction').click()
+    await chooseShareOption('addRedaction')
     const box = await opened
     await expect(box.getByText('Hidden from share')).toBeVisible()
     // Each press adds a box, and the button says so once there is one.
     await expect(mac.locator('#addRedaction')).toHaveText('Hide another part')
-    await expect(mac.locator('#toggleRedaction')).toBeVisible()
+    await expect(mac.locator('#toggleRedaction')).toHaveJSProperty('hidden', false)
     await expect(mac.locator('#toggleRedaction')).toHaveAttribute('aria-pressed', 'true')
     const [placed] = await boxWindow(native)
     expect(placed!.top).toBe(true)
@@ -178,7 +197,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     await expect.poll(async () => (await boxWindow(native))[0]!.bounds.x).toBe(BOX.x + 10)
     await box.getByLabel(/Arrow keys move this box/).press('ArrowLeft')
     await expect.poll(async () => (await boxWindow(native))[0]!.bounds).toEqual(BOX)
-    await box.screenshot({ path: join(desktop, 'artifacts/redaction-box.png') })
+    await box.screenshot({ path: test.info().outputPath('redaction-box.png') })
 
     // Share the whole screen: the boxed part is covered in the published picture.
     await mac.locator('#toggleScreen').click()
@@ -193,7 +212,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       const pixels = await received(web, [[0.5, 0.5].map((f, i) => i ? (BOX.y + f * BOX.height) / 900 : (BOX.x + f * BOX.width) / 1600) as [number, number], outside[0]!])
       return pixels ? [covered(pixels[0]!), covered(pixels[1]!)] : null
     }, { message: 'far end sees the box covered' }).toEqual([true, false])
-    await mac.screenshot({ path: join(desktop, 'artifacts/redaction-preview.png') })
+    await mac.screenshot({ path: test.info().outputPath('redaction-preview.png') })
     // The sharer's own preview shows the same cover.
     console.log('PASS: whole-screen share published and received with the boxed area covered')
 
@@ -247,7 +266,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       return shot ? shot.pixels.filter(covered).length : -1
     }, { message: 'nothing inside the box is covered once it is off' }).toBe(0)
     // All boxes back on from the call controls.
-    await mac.locator('#toggleRedaction').click()
+    await chooseShareOption('toggleRedaction')
     await expect(box.getByText('Hidden from share')).toBeVisible()
     await expect.poll(async () => {
       const shot = await published(mac, inside)
@@ -256,7 +275,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     // A box added mid-share is covered at once, with no track swapped.
     const trackBefore = await mac.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.flatMap(pc => pc.getSenders()).map(sender => sender.track?.id).join())
     const second = native.waitForEvent('window')
-    await mac.locator('#addRedaction').click()
+    await chooseShareOption('addRedaction')
     await second
     const SECOND = { x: 1000, y: 600, width: 300, height: 150 }
     await expect.poll(async () => (await boxWindow(native)).length).toBe(2)
@@ -286,18 +305,43 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       const shot = await published(mac, [...inside, ...outside])
       return shot ? shot.pixels.map((pixel, i) => (i < inside.length ? covered(pixel) : !covered(pixel)) ? '.' : 'x').join('') : 'none'
     }, { message: 'once the picture arrives it is published, the box still covered' }).toBe('.'.repeat(inside.length + outside.length))
+
+    const idleFrames = await mac.evaluate(async () => {
+      const peers = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const share = peers.flatMap(peer => peer.getSenders()).map(sender => sender.track)
+        .find(track => track?.kind === 'video' && track.contentHint === 'detail')
+      if (!share) throw new Error('No published presentation track')
+      const preview = document.createElement('video')
+      preview.muted = true
+      preview.srcObject = new MediaStream([share])
+      try {
+        await preview.play()
+        const start = preview.getVideoPlaybackQuality().totalVideoFrames
+        await new Promise(resolve => setTimeout(resolve, 1350))
+        return preview.getVideoPlaybackQuality().totalVideoFrames - start
+      } finally {
+        preview.srcObject = null
+      }
+    })
+    expect(idleFrames, 'idle share periodically refreshes').toBeGreaterThan(0)
+    expect(idleFrames, 'idle share does not repaint at 30 fps').toBeLessThan(8)
+    await expect.poll(async () => (await received(web, outside))?.every(pixel => !covered(pixel))).toBe(true)
+    await mac.locator('#hideShare').click()
+    await expect.poll(async () => (await received(web, outside))?.every(covered)).toBe(true)
+    await mac.locator('#hideShare').click()
+    await expect.poll(async () => (await received(web, outside))?.every(pixel => !covered(pixel))).toBe(true)
     await mac.locator('#toggleScreen').click()
     await expect(mac.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
-    await mac.evaluate(SYNTHETIC_SCREEN)
     console.log('PASS: a share with no picture yet starts, says so, and publishes the picture when it arrives')
 
     // A single app cannot carry boxes: refused while one is on.
     await standIn(native, { id: 'window:77:0', display_id: '' })
+    await desktopPicture(mac, 'window')
     await mac.locator('#toggleScreen').click()
     await expect(mac.locator('#status')).toContainText('Share a window with redaction')
     await expect(mac.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
     // Started with every box off, then a box turned on: the whole picture is covered.
-    await mac.locator('#toggleRedaction').click()
+    await chooseShareOption('toggleRedaction')
     await expect(mac.locator('#toggleRedaction')).toHaveAttribute('aria-pressed', 'false')
     await mac.locator('#toggleScreen').click()
     await expect(mac.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
@@ -305,7 +349,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       const shot = await published(mac, outside)
       return shot ? shot.pixels.some(covered) : true
     }).toBe(false)
-    await mac.locator('#toggleRedaction').click()
+    await chooseShareOption('toggleRedaction')
     await expect.poll(async () => {
       const shot = await published(mac, [...inside, ...outside])
       return shot ? shot.pixels.every(covered) : false
@@ -319,7 +363,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     await standIn(native, { id: 'screen:4242:0', display_id: '4242' })
     const AREA = { x: 100, y: 100, width: 900, height: 600 }
     const popupReady = native.waitForEvent('window', { predicate: page => page.url().includes('kithmoot-share-area') })
-    await mac.locator('#shareArea').click()
+    await chooseShareOption('shareArea')
     const area = await popupReady
     await area.evaluate(SYNTHETIC_SCREEN)
     // Start is on only while the frame sits wholly on its display, so place it first.
@@ -339,7 +383,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
       if (!shot) return 'no published share'
       return shot.pixels.map((pixel, i) => (i < inCrop.length ? covered(pixel) : !covered(pixel)) ? '.' : 'x').join('')
     }, { message: 'area crop: box covered, the rest not' }).toBe('.'.repeat(inCrop.length + outCrop.length))
-    await mac.locator('#toggleRedaction').click()
+    await chooseShareOption('toggleRedaction')
     await expect.poll(async () => {
       const shot = await published(mac, inCrop)
       return shot ? shot.pixels.filter(covered).length : -1
@@ -356,7 +400,7 @@ test('Redaction boxes and a hidden share: what is boxed, or hidden, is covered i
     await area.getByRole('button', { name: 'Stop sharing', exact: true }).click()
     await expect(mac.locator('#hideShare')).toBeHidden()
     await expect(mac.locator('#redactionNote')).toBeHidden()
-    await mac.evaluate(SYNTHETIC_SCREEN)
+    await desktopPicture(mac, 'monitor')
     await mac.locator('#toggleScreen').click()
     await expect(mac.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
     await expect(mac.locator('#hideShare')).toHaveText('Hide my share')

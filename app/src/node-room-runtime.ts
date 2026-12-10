@@ -23,7 +23,7 @@ type BrowserNodeClientOptions = NodeClientOptions & { authoriseVeil?: AuthoriseB
 
 const now = () => Math.floor(Date.now() / 1000)
 export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKithmootNode, owner: ParticipantIdentity,
-  options: BrowserNodeClientOptions & { endsAt?: number; name?: string; membersPolicy?: RoomPolicy;
+  options: BrowserNodeClientOptions & { endsAt?: number; name?: string; membersPolicy?: RoomPolicy; pendingModerationAt?: number;
     veilMembers?: readonly string[]; prepared?: (state: BrowserNodeRoom) => void } = {}): Promise<BrowserNodeRoom> {
   const at = (options.now ?? now)()
   const veil = options.veilMembers === undefined ? undefined : readNodeVeilPolicy({ startsAt: at, members: options.veilMembers }, options.endsAt)
@@ -33,7 +33,7 @@ export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKith
   const node = readNodeRoom(signNodeRoom({ authoritySk, room, serviceKey: pair.serviceKey, origin: pair.origin, turnPorts: pair.turnPorts, now: at,
     endsAt: options.endsAt, ...(options.membersPolicy ? { existing: { destruct: false, policy: options.membersPolicy } } : {}) }), at)!
   const state: BrowserNodeRoom = { node, participant: owner.pubkey, secret, deviceSk, authoritySk, phase: 'creating', epochHint: 0, startsAt: at, name: options.name,
-    ...(veil ? { veil } : {}) }
+    ...(veil ? { veil } : {}), pendingModerationAt: options.pendingModerationAt }
   // Persist root custody BEFORE anything can enrol the room remotely.
   storeNodeRoom(store, state, at)
   options.prepared?.(state)

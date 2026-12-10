@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
-import { gridRects, pictureRect, slotAspect, slotFloor, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, TILE_GAP, type Rect, type SlotShape } from '../app/src/call-layout.js'
+import { gridRects, MAX_PORTRAIT_GALLERY_CROP, pictureRect, slotAspect, slotFloor, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, TILE_GAP, type Rect, type SlotShape } from '../app/src/call-layout.js'
 import { galleryPaging } from '../app/src/gallery-pages.js'
 import { createRoom, joinWithMedia, newDeviceContext, switchToRoom } from './browser.js'
 import { testRelaysFor } from './relays.js'
@@ -13,9 +13,8 @@ import { testRelaysFor } from './relays.js'
  * publishes an upright 9:16 picture, the installed window a wide one, and
  * some people have their camera off. Captures every mix at the window sizes
  * a laptop call uses, with the conversation open beside the stage and shut,
- * and holds the stage to design-gallery-slot-shape: one box per gallery, a
- * picture inside its tile, and a grid that stays still while cameras come
- * and go.
+ * and checks the common row height, the spacing between visible camera
+ * cards, and the hold before the full grid changes shape.
  *
  * Captures go to GALLERY_SHOTS when it is set. Every measurement line starts
  * with "[gallery" so a run's log can be filtered; every acceptance
@@ -42,39 +41,19 @@ const MIXES: Record<string, Camera[]> = {
 }
 const standIns = (cameras: Camera[]): StandIn[] => cameras.map((camera, index) => ({ name: NAMES[index]!, camera }))
 
-/** Section 5's shape for each mix and window, and the tile sizes the design
- *  table gave beside them. Columns: 1440 open, 1440 shut, 1280 open, 1280
- *  shut, 1024 open, 1024 shut.
- *
- *  Only the shape (U upright, W wide) is asserted. The sizes are macOS pixels
- *  from before the audio activity strip took its height from the stage (it
- *  sits under the gallery, cebc45ac), and no platform's fonts give them any
- *  more, macOS included: the room is 663 px high there at 1440x900, and
- *  three pixels less than the table wanted. What a tile measures, and how
- *  many fit a page, is held to what the app's own layout gives for the room
- *  that was measured (`expectedPage`), so no assertion depends on fonts. */
 const SIZES = [
   { width: 1440, height: 900, chat: 'open' }, { width: 1440, height: 900, chat: 'shut' },
   { width: 1280, height: 800, chat: 'open' }, { width: 1280, height: 800, chat: 'shut' },
   { width: 1024, height: 768, chat: 'open' }, { width: 1024, height: 768, chat: 'shut' },
 ] as const
-const EXPECTED: Record<string, Record<string, string[]>> = {
-  chromium: {
-    'three-upright': ['U 240x320', 'U 314x418', 'U 202x269', 'U 261x348', 'U 101x134', 'U 190x253'],
-    'five-upright-one-off': ['U 202x269', 'U 240x320', 'U 149x198', 'U 202x269', 'U 89x118 5/5', 'U 176x234'],
-    'five-mixed': ['W 309x173', 'W 373x209', 'W 229x128', 'W 314x176', 'W 167x93 3/5', 'W 269x151'],
-    'eight-upright': ['U 157x209', 'U 233x310', 'U 132x176', 'U 193x257', 'U 101x134 4/8', 'U 129x172'],
-    'eight-mixed': ['U 157x209', 'U 233x310', 'U 132x176', 'U 193x257', 'U 101x134 4/8', 'U 129x172'],
-    'two-wide': ['W 373x209', 'W 477x268', 'W 314x176', 'W 397x223', 'W 212x119', 'W 295x165'],
-  },
-  'chromium-desktop': {
-    'three-upright': ['U 240x320', 'U 325x433', 'U 202x269', 'U 272x362', 'U 117x156', 'U 190x253'],
-    'five-upright-one-off': ['U 213x284', 'U 240x320', 'U 160x213', 'U 202x269', 'U 89x118 5/5', 'U 186x248'],
-    'five-mixed': ['W 325x182', 'W 373x209', 'W 245x137', 'W 314x176', 'W 167x93 3/5', 'W 285x160'],
-    'eight-upright': ['U 157x209', 'U 240x320', 'U 132x176', 'U 201x268', 'U 109x145 4/8', 'U 137x182'],
-    'eight-mixed': ['W 276x155', 'W 325x182', 'W 231x129', 'W 272x153', 'W 167x93 3/8', 'W 217x122'],
-    'two-wide': ['W 373x209', 'W 493x277', 'W 314x176', 'W 413x232', 'W 212x119', 'W 295x165'],
-  },
+// The synthetic local camera is upright on the web and landscape on desktop.
+const EXPECTED: Record<string, readonly [web: SlotShape, desktop: SlotShape]> = {
+  'three-upright': ['upright', 'square'],
+  'five-upright-one-off': ['upright', 'upright'],
+  'five-mixed': ['square', 'wide'],
+  'eight-upright': ['upright', 'upright'],
+  'eight-mixed': ['square', 'square'],
+  'two-wide': ['square', 'wide'],
 }
 
 interface CameraMeasure { x: number; y: number; width: number; height: number; vw: number; vh: number; fit: string; position: string; picture: boolean; crop: string | null; split: string | null }
@@ -261,16 +240,18 @@ async function cameraOn(page: Page, name: string): Promise<void> {
   }, name)
 }
 
-/** Samples every tile rect every 250 ms, and the shape attribute every 50 ms, from now until read. */
-async function startSampler(page: Page): Promise<void> {
-  await page.evaluate(() => {
+/** Samples tile geometry every 250 ms and records shape changes until read. */
+async function startSampler(page: Page, reframing: readonly string[] = []): Promise<void> {
+  await page.evaluate(reframing => {
     const room = document.getElementById('room')!
     const snapshot = () => Object.fromEntries([...room.querySelectorAll<HTMLElement>(':scope > .participant:not([data-layout-hidden])')].map(tile => {
       const r = tile.getBoundingClientRect()
-      return [tile.dataset.name ?? 'you', [r.x, r.y, r.width, r.height]]
+      const name = tile.dataset.name ?? 'you'
+      // A camera that rotates can shorten its card while its centre and row stay fixed.
+      return [name, [r.x, r.y + r.height / 2, r.width, reframing.includes(name) ? 0 : r.height]]
     }))
-    const state = { base: snapshot(), largest: 0, shapes: [room.getAttribute('data-slot-shape')], pending: [room.getAttribute('data-slot-shape-pending')], timers: [] as number[] }
-    state.timers.push(window.setInterval(() => {
+    const state = { base: snapshot(), largest: 0, shapes: [room.getAttribute('data-slot-shape')], pending: [room.getAttribute('data-slot-shape-pending')] }
+    const geometry = window.setInterval(() => {
       const now = snapshot()
       for (const [name, rect] of Object.entries(now)) {
         const base = state.base[name]
@@ -278,20 +259,27 @@ async function startSampler(page: Page): Promise<void> {
         for (let i = 0; i < 4; i++) state.largest = Math.max(state.largest, Math.abs(rect[i]! - base[i]!))
       }
       for (const name of Object.keys(state.base)) if (!now[name]) state.largest = Math.max(state.largest, 9999)
-    }, 250))
-    state.timers.push(window.setInterval(() => {
+    }, 250)
+    const attributes = new MutationObserver(() => {
       const shape = room.getAttribute('data-slot-shape'), pending = room.getAttribute('data-slot-shape-pending')
       if (shape !== state.shapes[state.shapes.length - 1]) state.shapes.push(shape)
       if (pending !== state.pending[state.pending.length - 1]) state.pending.push(pending)
-    }, 50));
-    (window as unknown as { __sampler: unknown }).__sampler = state
-  })
+    })
+    attributes.observe(room, { attributes: true, attributeFilter: ['data-slot-shape', 'data-slot-shape-pending'] })
+    const testWindow = window as unknown as { __sampler: unknown }
+    testWindow.__sampler = { state, stop: () => {
+      clearInterval(geometry)
+      attributes.disconnect()
+    } }
+  }, reframing)
 }
 
 async function readSampler(page: Page): Promise<{ largest: number; shapes: (string | null)[]; pending: (string | null)[] }> {
   return page.evaluate(() => {
-    const state = (window as unknown as { __sampler: { largest: number; shapes: (string | null)[]; pending: (string | null)[]; timers: number[] } }).__sampler
-    for (const timer of state.timers) clearInterval(timer)
+    const { state, stop } = (window as unknown as { __sampler: {
+      state: { largest: number; shapes: (string | null)[]; pending: (string | null)[] }; stop: () => void
+    } }).__sampler
+    stop()
     return { largest: state.largest, shapes: state.shapes, pending: state.pending }
   })
 }
@@ -333,6 +321,26 @@ async function setChat(page: Page, chat: 'open' | 'shut'): Promise<void> {
 
 async function startCall(browser: Browser, baseURL: string, options: Parameters<typeof newDeviceContext>[2] = {}, size = { width: 1440, height: 900 }, textSize?: string): Promise<{ context: BrowserContext; ada: Page }> {
   const context = await newDeviceContext(browser, baseURL, { colorScheme: 'dark', ...options })
+  await context.addInitScript(portrait => {
+    localStorage.setItem('kithmoot.call.effectMode', 'off')
+    const devices = navigator.mediaDevices
+    const getUserMedia = devices.getUserMedia.bind(devices)
+    devices.getUserMedia = async constraints => {
+      if (!constraints?.video) return getUserMedia(constraints)
+      const stream = constraints.audio ? await getUserMedia({ audio: constraints.audio }) : new MediaStream()
+      const canvas = document.createElement('canvas')
+      canvas.width = portrait ? 360 : 640
+      canvas.height = portrait ? 640 : 480
+      const { width, height } = canvas
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#264b61'; ctx.fillRect(0, 0, width, height)
+      ctx.fillStyle = '#9bcbd3'
+      ctx.beginPath(); ctx.arc(width / 2, height * .42, Math.min(width, height) * .22, 0, Math.PI * 2); ctx.fill()
+      ctx.fillRect(width * .25, height * .62, width * .5, height * .38)
+      stream.addTrack(canvas.captureStream(12).getVideoTracks()[0]!)
+      return stream
+    }
+  }, test.info().project.name === 'chromium')
   if (textSize) await context.addInitScript(value => localStorage.setItem('kithmoot.textSize', value), textSize)
   const ada = await context.newPage()
   await ada.setViewportSize(size)
@@ -358,48 +366,74 @@ function expectedPage(m: Measure, total: number): { shown: number; tile: Rect } 
   const shape = m.shape as SlotShape
   const aspect = slotAspect(shape)
   const { clientWidth: width, clientHeight: height } = m.room
-  const size = galleryPaging(width, height, total, aspect, { showing: !m.pagerHidden, height: m.pagerHeight ?? 76 })
+  const size = galleryPaging(width, height, total, shape, { showing: !m.pagerHidden, height: m.pagerHeight ?? 76 })
   const shown = Math.min(total, size)
   const area: Rect = { x: TILE_GAP, y: TILE_GAP, width: Math.max(0, width - 2 * TILE_GAP), height: Math.max(0, height - 2 * TILE_GAP) }
-  return { shown, tile: gridRects(area, shown, { aspect, minWidth: slotFloor(shape) })[0]! }
+  return { shown, tile: gridRects(area, shown, { aspect, minWidth: Math.min(slotFloor(shape, total), Math.floor(area.height * aspect)) })[0]! }
+}
+
+function naturalCameraCards(tiles: TileMeasure[]): boolean {
+  return tiles.every(tile => {
+    if (tile.cameras.length !== 1) return false
+    const [camera] = tile.cameras
+    return camera.vw > 0 && camera.vh > 0 && Math.abs(camera.vw / camera.vh * tile.height - tile.width) < 1.1
+      && Math.abs(camera.width - tile.width) < 1.1 && Math.abs(camera.height - tile.height) < 1.1
+  })
 }
 
 /** Checks 7, 8 and 14 for one capture, and 6 when the table has it. */
-function checkCapture(project: string, label: string, m: Measure, expected?: string, total = 0): boolean[] {
+function checkCapture(project: string, label: string, m: Measure, want?: SlotShape, total = 0): boolean[] {
   const results: boolean[] = []
   const tiles = m.tiles
-  const slot = m.shape === 'upright' ? 3 / 4 : 16 / 9
-  if (expected) {
-    const want = expected.startsWith('U') ? 'upright' : 'wide'
-    // The shape is exact on every platform. The size and the page are what
-    // the app's layout gives for the room this capture measured, within a few
-    // pixels, and never below the shape's floor.
+  if (want) {
+    // Page size follows the reference shape. A small mixed page can give
+    // all its cameras their own proportions when their cards fit together.
     const layout = m.shape === want && tiles.length > 0 ? expectedPage(m, total) : undefined
-    const floor = slotFloor(want) - 1
-    const ok = !!layout && tiles.length === layout.shown
-      && tiles.every(t => t.width >= floor && Math.abs(t.width - layout.tile.width) <= 3 && Math.abs(t.height - layout.tile.height) <= 3)
+    const cameras = tiles.filter(tile => tile.cameraOn)
+    const fittedRows = layout !== undefined && m.pagerHidden && total === tiles.length && total >= 3 && total <= 9
+      && cameras.length >= 2 && cameras.some(t => t.cameras[0] && t.cameras[0].vw < t.cameras[0].vh)
+      && naturalCameraCards(cameras)
+      && tiles.filter(tile => !tile.cameraOn).every(tile => Math.abs(tile.width - slotAspect(want) * tile.height) < 1.1)
+      && (want !== 'wide' || tiles.every(tile => tile.height >= layout.tile.height - 1))
+    const regularRows = layout !== undefined && tiles.every(tile => {
+      const [camera] = tile.cameras
+      const aspect = tile.cameras.length === 1 && camera.vh > 0 ? camera.vw / camera.vh : undefined
+      const height = aspect !== undefined && aspect >= 1 ? pictureRect(layout.tile, aspect).height : layout.tile.height
+      return Math.abs(tile.height - height) <= 3
+    })
+    const ok = !!layout && tiles.length === layout.shown && (regularRows || fittedRows)
     results.push(verdict(6, `${project} ${label} wants ${want} ${layout ? `${layout.shown}x ${round(layout.tile.width)}x${round(layout.tile.height)}` : '-'}, has ${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`)[0]} x${tiles.length} in ${round(m.room.clientWidth)}x${round(m.room.clientHeight)}${m.pagerHidden ? '' : ' paged'}`, ok))
   }
-  const same = tiles.every(t => Math.abs(t.width - tiles[0]!.width) <= 1 && Math.abs(t.height - tiles[0]!.height) <= 1)
-  results.push(verdict(7, `${project} ${label} one shape`, same && tiles.every(t => Math.abs(t.width / t.height - slot) < 0.02), `${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`).join(',')}`))
+  const centreY = (tile: TileMeasure) => tile.y + tile.height / 2
+  const rows: TileMeasure[][] = []
+  for (const tile of [...tiles].sort((a, b) => centreY(a) - centreY(b))) {
+    const row = rows.at(-1)
+    if (row && Math.abs(centreY(tile) - centreY(row[0]!)) <= 1) row.push(tile)
+    else rows.push([tile])
+  }
+  const evenlySpaced = rows.every((row, index) => {
+    const previous = rows[index - 1]
+    const enoughHeight = !previous || Math.min(...row.map(t => t.y)) - Math.max(...previous.map(t => t.y + t.height)) >= TILE_GAP - 1
+    return enoughHeight && row.sort((a, b) => a.x - b.x).every((t, i) =>
+      i === 0 || Math.abs(t.x - row[i - 1]!.x - row[i - 1]!.width - TILE_GAP) <= 1)
+  })
+  results.push(verdict(7, `${project} ${label} even rows`, evenlySpaced, `${m.shape} ${tiles.map(t => `${round(t.width)}x${round(t.height)}`).join(',')}`))
   let pictures = true
   const notes: string[] = []
   for (const tile of tiles) {
-    const cell: Rect = { x: 0, y: 0, width: tile.width, height: tile.height }
     for (const cam of tile.cameras) {
       if (cam.vw === 0 || cam.vh === 0) continue
       const rel = { x: cam.x - tile.x, y: cam.y - tile.y, width: cam.width, height: cam.height }
       const inside = rel.x >= -1 && rel.y >= -1 && rel.x + rel.width <= tile.width + 1 && rel.y + rel.height <= tile.height + 1
       const aspect = cam.vw / cam.vh
-      const wantBox = pictureRect({ x: 0, y: 0, width: Math.round(tile.width), height: Math.round(tile.height) }, aspect)
+      const wantBox = pictureRect({ x: 0, y: 0, width: Math.round(tile.width), height: Math.round(tile.height) }, aspect,
+        aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : undefined)
       const matches = Math.abs(rel.x - wantBox.x) <= 1 && Math.abs(rel.y - wantBox.y) <= 1 && Math.abs(rel.width - wantBox.width) <= 1 && Math.abs(rel.height - wantBox.height) <= 1
-      const sameKind = (aspect < 1) === (m.shape === 'upright')
-      const fills = !sameKind || (Math.abs(rel.width - tile.width) <= 1 && Math.abs(rel.height - tile.height) <= 1)
+      const fills = aspect >= 1 || Math.abs(rel.width - tile.width) <= 1
       const boxAspect = rel.width / rel.height
       const cropsVertically = aspect < boxAspect - 0.01
       const position = cam.fit === 'cover' && (!cropsVertically || cam.position === '50% 30%')
       if (!(inside && matches && fills && cam.fit === 'cover' && position && cam.picture)) { pictures = false; notes.push(`${tile.name} cam=${round(rel.x)},${round(rel.y)} ${round(rel.width)}x${round(rel.height)} want ${wantBox.x},${wantBox.y} ${wantBox.width}x${wantBox.height} fit=${cam.fit} pos=${cam.position}`) }
-      void cell
     }
   }
   results.push(verdict(8, `${project} ${label} pictures`, pictures, notes.join('; ')))
@@ -450,14 +484,14 @@ test('the gallery with upright, wide and absent cameras (checks 6 to 9, 14)', as
   try {
     for (const [mix, cameras] of Object.entries(MIXES)) {
       await replaceMix(ada, standIns(cameras))
-      for (const [index, size] of SIZES.entries()) {
+      for (const size of SIZES) {
         await ada.setViewportSize({ width: size.width, height: size.height })
         await setChat(ada, size.chat)
         await settle(ada)
         const m = await measure(ada)
         const label = `${size.width}x${size.height} chat-${size.chat} ${mix}`
         console.log(line(project, label, m))
-        results.push(...checkCapture(project, label, m, EXPECTED[project]?.[mix]?.[index], peopleIn(cameras)))
+        results.push(...checkCapture(project, label, m, EXPECTED[mix]?.[project === 'chromium-desktop' ? 1 : 0], peopleIn(cameras)))
         results.push(checkSelfLabel(`${project} ${label}`, m))
         if (mix === 'five-upright-one-off' && size.width === 1440 && size.chat === 'open' && project === 'chromium') {
           const upright = m.tiles.flatMap(t => t.cameras.filter(c => c.vh > c.vw))
@@ -478,6 +512,64 @@ test('the gallery with upright, wide and absent cameras (checks 6 to 9, 14)', as
     expect(results.every(Boolean), 'some gallery checks failed, see [gallery-check] lines').toBe(true)
   } finally {
     await context.close().catch(() => {})
+  }
+})
+
+test('a mixed three-person gallery gives Ada and the two phone cameras room', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'Ada uses the landscape camera fixture in the desktop build')
+  await mkdir(SHOTS, { recursive: true })
+  const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1300, height: 880 })
+  try {
+    await setChat(ada, 'open')
+    await addStandIns(ada, standIns(['up', 'up']))
+    await settle(ada)
+    const tall = await measure(ada)
+    expect(tall.tiles).toHaveLength(3)
+    const self = tall.tiles.find(t => t.self)!
+    const [first, second] = tall.tiles.filter(t => !t.self).sort((a, b) => a.x - b.x)
+    expect(tall.shape).toBe('square')
+    expect(tall.pagerHidden).toBe(true)
+    expect(naturalCameraCards(tall.tiles)).toBe(true)
+    expect(first.height).toBe(self.height)
+    expect(first.y).toBe(second.y)
+    expect(first.y - self.y - self.height).toBeCloseTo(TILE_GAP)
+    expect(second.x - first.x - first.width).toBeCloseTo(TILE_GAP)
+    console.log(line(info.project.name, '1300x880 chat-open three mixed cameras', tall))
+    await shot(ada, 'three-mixed-chat-open')
+
+    const cameras = await ada.locator('#room > .participant .media > video:not(.screenPreview)').elementHandles()
+    expect(cameras).toHaveLength(3)
+    const streams = await Promise.all(cameras.map(camera => camera.evaluateHandle(video => (video as HTMLVideoElement).srcObject)))
+    await ada.setViewportSize({ width: 1500, height: 660 })
+    await setChat(ada, 'shut')
+    await settle(ada)
+    const wide = await measure(ada)
+    expect(wide.tiles).toHaveLength(3)
+    expect(wide.pagerHidden).toBe(true)
+    expect(naturalCameraCards(wide.tiles)).toBe(true)
+    expect(new Set(wide.tiles.map(t => t.y)).size).toBe(1)
+    for (const [index, camera] of cameras.entries()) {
+      expect(await camera.evaluate((video, stream) => video.isConnected && (video as HTMLVideoElement).srcObject === stream, streams[index])).toBe(true)
+    }
+    console.log(line(info.project.name, '1500x660 chat-shut three mixed cameras', wide))
+    await shot(ada, 'three-mixed-wide')
+
+    await ada.setViewportSize({ width: 1300, height: 880 })
+    await setChat(ada, 'open')
+    await addStandIns(ada, [{ name: 'Dee', camera: 'off' }], 2)
+    await settle(ada)
+    const withCameraOff = await measure(ada)
+    console.log(line(info.project.name, '1300x880 chat-open with a camera off', withCameraOff))
+    await shot(ada, 'three-mixed-one-camera-off')
+    expect(withCameraOff.tiles).toHaveLength(4)
+    expect(withCameraOff.pagerHidden).toBe(true)
+    expect(withCameraOff.tiles.find(t => t.name === 'Dee')?.cameras).toHaveLength(0)
+    expect(naturalCameraCards(withCameraOff.tiles.filter(t => t.cameraOn))).toBe(true)
+    for (const [index, camera] of cameras.entries()) {
+      expect(await camera.evaluate((video, stream) => video.isConnected && (video as HTMLVideoElement).srcObject === stream, streams[index])).toBe(true)
+    }
+  } finally {
+    await context.close()
   }
 })
 
@@ -520,39 +612,38 @@ test('light, and Large and Huge text (checks 14 and 19)', async ({ browser, base
 
 // --- Behaviour ---------------------------------------------------------------
 
-test('a camera blip across the majority moves nobody (check 11)', async ({ browser, baseURL }) => {
+test('a brief change in the camera mix moves nobody (check 11)', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Ada is upright only in the browser build')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
   const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
   try {
     await setChat(ada, 'open')
-    await addStandIns(ada, standIns(MIXES['five-mixed']!))
+    await addStandIns(ada, standIns(['wide', 'up', 'off', 'up']))
     await settle(ada)
     await ada.waitForTimeout(3500)
-    const before = await measure(ada)
-    expect(before.shape, 'a tie settles wide').toBe('wide')
+    expect((await measure(ada)).shape).toBe('upright')
     await startSampler(ada)
-    await cameraOff(ada, 'Bea')
+    await cameraOff(ada, 'Cy')
     const first = Date.now()
-    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1000, intervals: [50] }).toBe('upright')
+    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1000, intervals: [50] }).toBe('square')
     await ada.waitForTimeout(Math.max(0, 2000 - (Date.now() - first)))
-    await cameraOn(ada, 'Bea')
+    await cameraOn(ada, 'Cy')
     await ada.waitForTimeout(Math.max(0, 12_000 - (Date.now() - first)))
     const sampled = await readSampler(ada)
     const after = await measure(ada)
-    console.log(`[gallery] a camera blip across the majority moves nobody: largest tile change ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}, pending ${JSON.stringify(sampled.pending)}, pending after ${after.pending}`)
+    console.log(`[gallery] a brief change in the camera mix moves nobody: largest tile change ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}, pending ${JSON.stringify(sampled.pending)}, pending after ${after.pending}`)
     await shot(ada, 'blip-after')
     expect(sampled.largest).toBe(0)
-    expect(sampled.shapes).toEqual(['wide'])
-    expect(sampled.pending).toContain('upright')
+    expect(sampled.shapes).toEqual(['upright'])
+    expect(sampled.pending).toContain('square')
     expect(after.pending).toBeNull()
   } finally {
     await context.close().catch(() => {})
   }
 })
 
-test('a new majority waits, then moves once, and a tie holds (check 12)', async ({ browser, baseURL }) => {
+test('a new camera mix waits and then reflows only once (check 12)', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Ada is upright only in the browser build')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
@@ -565,7 +656,7 @@ test('a new majority waits, then moves once, and a tie holds (check 12)', async 
     await ada.waitForTimeout(3500)
     expect((await measure(ada)).shape).toBe('upright')
     await shot(ada, 'sequence-1-before')
-    await startSampler(ada)
+    await startSampler(ada, ['Bea', 'Cy', 'Ed'])
     const log = (what: string, at: number) => console.log(`[gallery] check 12 +${((Date.now() - at) / 1000).toFixed(1)}s ${what}`)
     const start = Date.now()
     await rotateStandIn(ada, 'Bea', 'wide'); log('Bea wide (3 upright, 1 wide)', start)
@@ -587,18 +678,17 @@ test('a new majority waits, then moves once, and a tie holds (check 12)', async 
     await shot(ada, 'sequence-3-after')
     const late = await readSampler(ada)
     log(`after: shapes ${JSON.stringify(late.shapes)}`, third)
-    expect(early.largest, 'nothing moved for the first 7.5 s').toBe(0)
+    expect(early.largest, 'the gallery keeps its row positions during the hold').toBe(0)
     expect(early.shapes).toEqual(['upright'])
     expect(late.shapes, 'the shape changes exactly once').toEqual(['upright', 'wide'])
     await settle(ada)
-    // One upright, three wide; Ed turning upright again is a tie.
+    // A second rotation leaves an even mix. It gets its own hold.
     await startSampler(ada)
     await rotateStandIn(ada, 'Ed', 'up')
-    await ada.waitForTimeout(10_000)
-    const tie = await readSampler(ada)
-    log(`tie: largest ${tie.largest}, shapes ${JSON.stringify(tie.shapes)}`, third)
-    expect(tie.largest).toBe(0)
-    expect(tie.shapes).toEqual(['wide'])
+    await expect.poll(async () => (await measure(ada)).pending, { timeout: 1500 }).toBe('square')
+    await expect.poll(async () => (await measure(ada)).shape, { timeout: 9500 }).toBe('square')
+    const mixed = await readSampler(ada)
+    expect(mixed.shapes).toEqual(['wide', 'square'])
   } finally {
     await context.close().catch(() => {})
   }
@@ -617,81 +707,58 @@ test('a join decides the shape with its own reflow (check 13)', async ({ browser
     await addStandIns(ada, standIns(['wide', 'wide', 'wide', 'wide', 'wide']).map((p, i) => ({ ...p, name: NAMES[i + 2]! })), 2)
     await expect.poll(() => laidOut(ada).count(), { timeout: 10_000 }).toBe(8)
     const appeared = Date.now()
-    await expect.poll(async () => (await measure(ada)).shape, { timeout: 3500, intervals: [50], message: 'wide within 3.5 s of the tiles appearing' }).toBe('wide')
-    const wideAfter = Date.now() - appeared
+    await expect.poll(async () => (await measure(ada)).shape, { timeout: 3500, intervals: [50], message: 'square within 3.5 s of the tiles appearing' }).toBe('square')
+    const shapedAfter = Date.now() - appeared
     await ada.waitForTimeout(Math.max(0, 3500 - (Date.now() - appeared)))
     await startSampler(ada)
     await ada.waitForTimeout(8500)
     const sampled = await readSampler(ada)
-    console.log(`[gallery] check 13: wide ${wideAfter} ms after the tiles appeared; largest change from 3.5 s to 12 s ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}`)
+    console.log(`[gallery] check 13: square ${shapedAfter} ms after the tiles appeared; largest change from 3.5 s to 12 s ${sampled.largest} px, shapes ${JSON.stringify(sampled.shapes)}`)
     expect(sampled.largest).toBe(0)
-    expect(sampled.shapes).toEqual(['wide'])
+    expect(sampled.shapes).toEqual(['square'])
   } finally {
     await context.close().catch(() => {})
   }
 })
-
-/**
- * Check 10's window: 1024 wide with the conversation open, and tall enough
- * that five upright tiles fit one page while eight do not, on any platform.
- * The call column there is 232 px wide, so a page is two tiles across
- * (`galleryPageSize`: floor((232 - 10) / (88 + 10)) = 2) and each row takes
- * 127 px with its gap: three rows, six tiles, from a stage 391 px tall, four
- * rows, eight tiles, from 518. Five fit one page from 391 px up, and eight
- * need the pager while the stage is under 518 px (`galleryPaging` decides on
- * the height with the pager added back). The stage is 389 px at 768 high and
- * follows the window's height, so 830 puts it near the middle of that range,
- * about 60 px from either end where the platforms' fonts differ by about ten.
- * The test asserts that margin from the stage it measures. (At 768 the stage
- * is under 391, since the audio activity strip under the gallery takes its
- * height, so a page held four tiles and the check could not tell the pager
- * leaving from the room being too small.)
- */
-const CHECK_10_WINDOW = { width: 1024, height: 830 }
 
 test('the pager leaves when everyone fits (check 10)', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved')
   test.setTimeout(300_000)
   await mkdir(SHOTS, { recursive: true })
   const project = test.info().project.name
-  const { context, ada } = await startCall(browser, baseURL!, {}, CHECK_10_WINDOW)
+  const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
   try {
     await setChat(ada, 'open')
     await addStandIns(ada, standIns(MIXES['five-upright-one-off']!))
     await settle(ada)
     const five = await measure(ada)
-    console.log(line(project, '1024x830 chat-open five-upright-one-off (check 10)', five))
+    console.log(line(project, 'chat-open five-upright-one-off (check 10)', five))
     expect(five.tiles).toHaveLength(5)
     expect(five.pagerHidden).toBe(true)
-    // The window sits well inside the range where five fit one page and eight
-    // do not: still so with the stage 25 px shorter or taller than measured.
-    for (const slack of [-25, 25]) {
-      const { clientWidth, clientHeight } = five.room
-      const aspect = slotAspect('upright')
-      expect(galleryPaging(clientWidth, clientHeight + slack, 5, aspect, { showing: false, height: 76 }), `five fit one page with the stage ${slack} px off`).toBeGreaterThanOrEqual(5)
-      expect(galleryPaging(clientWidth, clientHeight + slack, 8, aspect, { showing: false, height: 76 }), `eight page with the stage ${slack} px off`).toBeLessThan(8)
-    }
-    for (const tile of five.tiles) { expect(tile.width).toBeGreaterThanOrEqual(88 - 1); expect(tile.height).toBeGreaterThanOrEqual(117 - 1) }
-    await shot(ada, '1024x830-chat-open-five-upright-one-off-check10')
-    await replaceMix(ada, standIns(MIXES['eight-upright']!))
+    for (const tile of five.tiles) expect(tile.width).toBeGreaterThanOrEqual(slotFloor('upright'))
+    await shot(ada, 'chat-open-five-upright-one-off-check10')
+    await replaceMix(ada, [
+      ...standIns(MIXES['eight-upright']!),
+      { name: 'Ivo', camera: 'up' },
+      { name: 'Jules', camera: 'up' },
+    ])
     await settle(ada)
-    const eight = await measure(ada)
-    console.log(line(project, '1024x830 chat-open eight-upright (check 10)', eight))
-    expect(eight.pagerHidden).toBe(false)
-    // A page of what the app's layout holds in this room, and fewer than eight.
-    expect(eight.tiles).toHaveLength(expectedPage(eight, 8).shown)
-    expect(eight.tiles.length).toBeLessThan(8)
-    await removeStandIns(ada, ['Flo', 'Gus', 'Hal'])
+    const crowded = await measure(ada)
+    console.log(line(project, 'chat-open ten-upright (check 10)', crowded))
+    expect(crowded.pagerHidden).toBe(false)
+    expect(crowded.tiles).toHaveLength(expectedPage(crowded, 10).shown)
+    expect(crowded.tiles.length).toBeLessThan(10)
+    await removeStandIns(ada, ['Flo', 'Gus', 'Hal', 'Ivo', 'Jules'])
     const left = Date.now()
     await expect.poll(async () => { const m = await measure(ada); return m.pagerHidden && m.tiles.length === 5 }, { timeout: SHAPE_SETTLE_MS + 500, intervals: [50], message: 'the pager hides and all five show within one settle' }).toBe(true)
     await settle(ada)
     const after = await measure(ada)
     console.log(`[gallery] check 10: pager gone ${Date.now() - left} ms after three left`)
-    console.log(line(project, '1024x830 chat-open after three left (check 10)', after))
+    console.log(line(project, 'chat-open after five left (check 10)', after))
     expect(after.tiles).toHaveLength(5)
     expect(expectedPage(after, 5).shown).toBe(5)
-    for (const tile of after.tiles) { expect(tile.width).toBeGreaterThanOrEqual(88 - 1); expect(tile.height).toBeGreaterThanOrEqual(117 - 1) }
-    await shot(ada, '1024x830-chat-open-after-three-left-check10')
+    for (const tile of after.tiles) expect(tile.width).toBeGreaterThanOrEqual(slotFloor('upright'))
+    await shot(ada, 'chat-open-after-five-left-check10')
   } finally {
     await context.close().catch(() => {})
   }
@@ -747,7 +814,7 @@ test('long names, the one person chip and the Agent badge (check 14 and the agen
   }
 })
 
-test('a call of two keeps the floating (you) label (check 14)', async ({ browser, baseURL }) => {
+test('a call of two has a larger self-view in its camera shape and keeps (you) visible', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved')
   test.setTimeout(300_000)
   const { context, ada } = await startCall(browser, baseURL!, {}, { width: 1440, height: 900 })
@@ -758,10 +825,16 @@ test('a call of two keeps the floating (you) label (check 14)', async ({ browser
     const m = await measure(ada)
     console.log(line(test.info().project.name, 'solo', m))
     expect(m.shape, 'no gallery shape outside the gallery').toBeNull()
+    const self = m.tiles.find(tile => tile.self)!
+    const camera = self.cameras[0]!
+    expect(self.width).toBeGreaterThan(145)
+    expect(Math.abs(self.width / self.height - camera.vw / camera.vh)).toBeLessThan(.02)
     expect(verdict(14, 'solo floating label keeps (you)', (m.self?.you?.width ?? 0) > 20, `you ${round(m.self?.you?.width ?? 0)}`)).toBe(true)
     const name = ada.locator('#room > .participant[data-floating] > h3 .name')
     expect((await name.boundingBox())?.width).toBe(1)
     await expect(ada.locator('#room > .participant[data-floating]').getByRole('button', { name: 'My microphone settings' })).toBeVisible()
+    await mkdir(SHOTS, { recursive: true })
+    await shot(ada, 'two-person-larger-self-view')
   } finally {
     await context.close().catch(() => {})
   }
@@ -816,10 +889,9 @@ test('the docked strip follows the same rule (checks 16)', async ({ browser, bas
         const m = await measure(ada)
         const label = `${size.width}x${size.height} docked ${mix}`
         console.log(line(project, label, m))
-        const want = mix === 'five-mixed' ? 'wide' : 'upright'
+        const want = EXPECTED[mix]![project === 'chromium-desktop' ? 1 : 0]
         const bottom = Math.max(...m.tiles.map(t => t.y + t.height))
-        const same = m.tiles.every(t => Math.abs(t.width - m.tiles[0]!.width) <= 1 && Math.abs(t.height - m.tiles[0]!.height) <= 1)
-        results.push(verdict(16, `${project} ${label}`, m.shape === want && same && m.tiles.length === 5 && bottom <= m.room.top + m.room.height + 1 && m.room.scrollHeight <= m.room.clientHeight + 1,
+        results.push(verdict(16, `${project} ${label}`, m.shape === want && m.tiles.length === 5 && bottom <= m.room.top + m.room.height + 1 && m.room.scrollHeight <= m.room.clientHeight + 1,
           `shape ${m.shape} (want ${want}) tiles ${m.tiles.length} ${round(m.tiles[0]?.width ?? 0)}x${round(m.tiles[0]?.height ?? 0)} bottom ${round(bottom)} room bottom ${round(m.room.top + m.room.height)} scroll ${m.room.scrollHeight}/${m.room.clientHeight}`))
         results.push(...checkCapture(project, label, m))
         await shot(ada, `${size.width}x${size.height}-docked-${mix}`)

@@ -64,6 +64,217 @@ test('a remote camera becomes visible when its first frame is ready', async ({ b
   } finally { await a.close(); await b.close() }
 })
 
+for (const { role, path } of [
+  { role: 'camera', path: 'settled' },
+  { role: 'screen share', path: 'settled' },
+  { role: 'camera', path: 'interrupted' },
+  { role: 'screen share', path: 'interrupted' },
+  { role: 'screen share', path: 'expired' },
+] as const) {
+  const interrupted = path !== 'settled'
+  const title = path === 'expired'
+    ? 'an interrupted screen share clears after its recovery window'
+    : `${path} video negotiation keeps the ${role} visible until its replacement paints`
+  test(title, async ({ browser, baseURL }) => {
+    const sender = await newDeviceContext(browser, baseURL!), receiver = await newDeviceContext(browser, baseURL!)
+    try {
+      const ada = await sender.newPage(), bob = await receiver.newPage()
+      if (role === 'screen share') await bob.setViewportSize({ width: 1440, height: 900 })
+      const url = await createRoom(ada, baseURL!)
+      await joinWithMedia(ada, url, 'Ada')
+      await joinWithMedia(bob, url, 'Bob')
+      if (role === 'screen share') {
+        await ada.locator('#toggleScreen').click()
+        await expect(ada.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+      }
+      const selector = role === 'camera' ? 'video:not(.screenPreview)' : 'video.screenPreview'
+      const picture = bob.locator('#room .participant[data-self="false"]').locator(`${selector}:not(.awaitingFrame)`).first()
+      await expect(picture).toBeVisible()
+      const replaceReceiver = () => picture.evaluate((original: HTMLVideoElement, interrupted) => {
+        const track = (original.srcObject as MediaStream).getVideoTracks()[0]!
+        const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+        const pc = __pcs.find(pc => pc.getTransceivers().some(transceiver => transceiver.receiver.track === track))!
+        if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected') return
+        const getTransceivers = pc.getTransceivers.bind(pc)
+        const transceivers = getTransceivers()
+        const old = transceivers.find(transceiver => transceiver.receiver.track === track)!
+        const replacement = track.clone()
+        const parent = original.parentElement!
+        if (!interrupted) {
+          // Let media events run while the application is waiting to hear
+          // that the replacement has a frame ready for composition.
+          const request = HTMLVideoElement.prototype.requestVideoFrameCallback
+          HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+            if (this.dataset.track !== replacement.id) return request.call(this, callback)
+            return request.call(this, (now, metadata) => {
+              parent.dataset.handoffAwaitingPresentation = 'true'
+              window.addEventListener('test-present-negotiated-video', () => {
+                HTMLVideoElement.prototype.requestVideoFrameCallback = request
+                callback(now, metadata)
+              }, { once: true })
+            })
+          }
+        }
+        const streamSource = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
+        let connectReplacement: (() => void) | undefined
+        Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+          ...streamSource,
+          set(this: HTMLMediaElement, source: MediaProvider | null) {
+            if (source instanceof MediaStream && source.getVideoTracks()[0] === replacement) {
+              connectReplacement = () => streamSource.set!.call(this, source)
+              return
+            }
+            streamSource.set!.call(this, source)
+          },
+        })
+        // Model renegotiation finishing with a replacement receiver, before
+        // its first frame and without a browser track event.
+        Object.defineProperty(old, 'currentDirection', { configurable: true, value: 'sendonly' })
+        const incoming = {
+          currentDirection: 'sendrecv', receiver: { track: replacement },
+        } as RTCRtpTransceiver
+        pc.getTransceivers = () => [...transceivers, incoming]
+        const surviving = transceivers.filter(transceiver => transceiver !== old)
+        const resume = () => {
+          Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', streamSource)
+          if (interrupted) {
+            const retry = track.clone()
+            pc.getTransceivers = () => [...surviving, incoming, {
+              currentDirection: 'sendrecv', receiver: { track: retry },
+            } as RTCRtpTransceiver]
+            parent.dataset.handoffRetry = retry.id
+            pc.dispatchEvent(new Event('signalingstatechange'))
+            return
+          }
+          connectReplacement?.()
+        }
+        window.addEventListener('test-resume-negotiated-video', resume, { once: true })
+        if (interrupted) {
+          window.addEventListener('test-interrupt-negotiated-video', () => {
+            Object.defineProperty(incoming, 'currentDirection', { value: 'inactive' })
+            pc.getTransceivers = () => [...surviving, incoming]
+            replacement.stop()
+            replacement.dispatchEvent(new Event('ended'))
+            pc.dispatchEvent(new Event('signalingstatechange'))
+          }, { once: true })
+        }
+        pc.dispatchEvent(new Event('signalingstatechange'))
+        return {
+          oldVisible: original.isConnected && original.checkVisibility({ opacityProperty: true }),
+          replacementWaiting: [...parent.querySelectorAll('video')].some(video =>
+            video.classList.contains('awaitingFrame') && video.dataset.track === replacement.id),
+          outgoingId: track.id,
+          trackId: replacement.id,
+        }
+      }, interrupted)
+      let result: Awaited<ReturnType<typeof replaceReceiver>>
+      await expect.poll(async () => (result = await replaceReceiver()) !== undefined).toBe(true)
+      expect(result!).toMatchObject({ oldVisible: true, replacementWaiting: true })
+      await expect(picture).not.toHaveAttribute('data-track', result!.trackId)
+      if (interrupted) {
+        const continuity = await picture.evaluate(async (original: HTMLVideoElement) => {
+          const visible = () => original.isConnected && original.checkVisibility({ opacityProperty: true }) && original.videoWidth > 0
+          window.dispatchEvent(new Event('test-interrupt-negotiated-video'))
+          if (!visible()) return 'lost on end'
+          // Keep the old frame through both periodic media checks while the
+          // peer has no replacement to offer.
+          const until = performance.now() + 2_100
+          while (performance.now() < until) {
+            await new Promise(requestAnimationFrame)
+            if (!visible()) return 'lost during recovery'
+          }
+          return 'visible'
+        })
+        expect(continuity).toBe('visible')
+        if (path === 'expired') {
+          await expect(picture).toBeHidden({ timeout: 3_500 })
+          return
+        }
+      } else if (role === 'screen share') {
+        // The incoming video was cloned before the window changed size. On
+        // the frame that replaces the old picture it needs the latest slot.
+        const before = (await picture.boundingBox())!
+        await bob.setViewportSize({ width: 900, height: 650 })
+        await expect.poll(async () => {
+          const resized = (await picture.boundingBox())!
+          return Math.max(Math.abs(resized.width - before.width), Math.abs(resized.height - before.height))
+        }).toBeGreaterThan(20)
+        await picture.evaluate((outgoing: HTMLVideoElement, trackId) => {
+          const parent = outgoing.parentElement!
+          const incoming = [...parent.querySelectorAll<HTMLVideoElement>('video')].find(video => video.dataset.track === trackId)!
+          const rect = outgoing.getBoundingClientRect()
+          const observer = new MutationObserver(() => {
+            if (outgoing.isConnected || incoming.classList.contains('awaitingFrame')) return
+            const next = incoming.getBoundingClientRect()
+            const change = Math.max(...(['x', 'y', 'width', 'height'] as const).map(key => Math.abs(rect[key] - next[key])))
+            parent.dataset.handoffShift = String(change)
+            observer.disconnect()
+          })
+          observer.observe(parent, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+        }, result!.trackId)
+      }
+      await bob.evaluate(() => window.dispatchEvent(new Event('test-resume-negotiated-video')))
+      if (!interrupted) {
+        const tile = bob.locator('#room .participant[data-self="false"]')
+        const incoming = tile.locator(`${selector}[data-track="${result!.trackId}"]`)
+        const outgoing = tile.locator(`${selector}[data-track="${result!.outgoingId}"]`)
+        await expect.poll(() => incoming.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0)
+        await expect(outgoing).toBeVisible({ timeout: 500 })
+        await expect(incoming).toHaveClass(/\bawaitingFrame\b/, { timeout: 500 })
+        await expect(incoming.locator('..')).toHaveAttribute('data-handoff-awaiting-presentation', 'true', { timeout: 500 })
+        await bob.evaluate(() => window.dispatchEvent(new Event('test-present-negotiated-video')))
+      }
+      const trackId = interrupted
+        ? await picture.locator('..').getAttribute('data-handoff-retry')
+        : result!.trackId
+      expect(trackId).toBeTruthy()
+      await expect(picture).toHaveAttribute('data-track', trackId!)
+      if (role === 'screen share' && !interrupted) {
+        const shift = await picture.locator('..').getAttribute('data-handoff-shift')
+        expect(shift).not.toBeNull()
+        expect(Number(shift), 'the replacement should appear in the resized screen slot immediately').toBeLessThan(3)
+      }
+      await expect.poll(() => picture.evaluate(video => (video as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(5)
+    } finally { await sender.close(); await receiver.close() }
+  })
+}
+
+test('a stopped fixed-slot share leaves the stage and can restart on the same receiver', async ({ browser, baseURL }) => {
+  const sender = await newDeviceContext(browser, baseURL!)
+  const receiver = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [sender, receiver]) {
+      await context.addInitScript(() => sessionStorage.setItem('kithmoot.callProfile', '2'))
+    }
+    const ada = await sender.newPage(), bob = await receiver.newPage()
+    const room = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, room, 'Ada')
+    await joinWithMedia(bob, room, 'Bob')
+    const share = ada.locator('#toggleScreen')
+    const picture = bob.locator('#room .participant[data-self="false"] video.screenPreview:not(.awaitingFrame)').first()
+    const waitForPicture = async () => {
+      await expect(picture).toBeVisible()
+      await expect.poll(() => picture.evaluate((video: HTMLVideoElement) => video.videoWidth)).toBeGreaterThan(0)
+      return picture.getAttribute('data-track')
+    }
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'true')
+    const firstReceiver = await waitForPicture()
+    expect(firstReceiver).toBeTruthy()
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'false')
+    await expect(picture).toBeHidden({ timeout: 12_000 })
+
+    await share.click()
+    await expect(share).toHaveAttribute('data-on', 'true')
+    expect(await waitForPicture()).toBe(firstReceiver)
+  } finally {
+    await Promise.all([sender.close(), receiver.close()])
+  }
+})
+
 test('recovery leaves a paused parked picture alone until media resumes', async ({ browser, baseURL }) => {
   test.setTimeout(150_000)
   const a = await newDeviceContext(browser, baseURL!)
@@ -143,54 +354,80 @@ test('decoded video is not rebound after a stalled playback clock crosses the re
   } finally { await a.close(); await b.close() }
 })
 
-test('decoder recovery keeps the last picture on screen until a replacement has a frame', async ({ browser, baseURL }) => {
-  test.setTimeout(90_000)
-  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+test('slow decoder recovery keeps camera and share pictures until they recover or stop', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const sender = await newDeviceContext(browser, baseURL!), receiver = await newDeviceContext(browser, baseURL!)
   try {
-    const ada = await a.newPage(), bob = await b.newPage()
+    const ada = await sender.newPage(), bob = await receiver.newPage()
     const url = await createRoom(ada, baseURL!)
     await joinWithMedia(ada, url, 'Ada')
     await joinWithMedia(bob, url, 'Bob')
-    const video = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview):not(.awaitingFrame)').first()
-    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2)
-    await video.evaluate(el => {
-      const picture = el as HTMLVideoElement
-      const track = (picture.srcObject as MediaStream).getVideoTracks()[0]
+    await ada.locator('#toggleScreen').click()
+    await expect(ada.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+    const gallery = bob.locator('#room .participant[data-self="false"]')
+    const camera = gallery.locator('video:not(.screenPreview, .awaitingFrame)')
+    const share = gallery.locator('video.screenPreview:not(.awaitingFrame)')
+    await expect(camera).toBeVisible()
+    await expect(share).toBeVisible()
+    await expect.poll(() => bob.evaluate(inbound).then(stats => stats.framesDecoded)).toBeGreaterThan(30)
+    const originals = await Promise.all([camera.elementHandle(), share.elementHandle()])
+    await gallery.evaluate(tile => {
+      const originals = [...tile.querySelectorAll<HTMLVideoElement>('video:not(.awaitingFrame)')]
+      const delayed = new Map<MediaStreamTrack, () => void>()
       const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
-      const clock = picture.currentTime
-      const quality = picture.getVideoPlaybackQuality()
-      Object.defineProperty(picture, 'currentTime', { configurable: true, get: () => clock })
-      picture.getVideoPlaybackQuality = () => quality
+      for (const picture of originals) {
+        const [track] = (picture.srcObject as MediaStream).getVideoTracks()
+        const clock = picture.currentTime
+        const quality = picture.getVideoPlaybackQuality()
+        // Trigger the normal watchdog via its playback readings. Real packets
+        // and pixels are still arriving at both of the original sinks.
+        Object.defineProperty(picture, 'currentTime', { configurable: true, get: () => clock })
+        picture.getVideoPlaybackQuality = () => quality
+        delayed.set(track!, () => {})
+      }
       Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
         ...descriptor,
         set(this: HTMLMediaElement, source: MediaProvider | null) {
-          if (!(this instanceof HTMLVideoElement) || !(source instanceof MediaStream) || !source.getVideoTracks().includes(track!)) {
+          const track = source instanceof MediaStream ? source.getVideoTracks()[0] : undefined
+          if (!(this instanceof HTMLVideoElement) || !track || !delayed.has(track)) {
             descriptor.set!.call(this, source)
             return
           }
-          // Control the first frame of the reset sink while RTP continues.
           descriptor.set!.call(this, null)
-          Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', descriptor)
-          window.addEventListener('resume-test-picture', () => descriptor.set!.call(this, source), { once: true })
-          document.body.dataset.recoveryStarted = 'true'
+          delayed.set(track, () => descriptor.set!.call(this, source))
+          const role = this.classList.contains('screenPreview') ? 'share' : 'camera'
+          document.body.setAttribute(`data-recovering-${role}`, '')
         },
       })
-      ;(window as unknown as { testOriginalPicture: HTMLVideoElement }).testOriginalPicture = picture
+      window.addEventListener('resume-test-camera', () => {
+        Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', descriptor)
+        const camera = originals.find(picture => !picture.classList.contains('screenPreview'))!
+        delayed.get((camera.srcObject as MediaStream).getVideoTracks()[0]!)?.()
+      }, { once: true })
     })
-    await expect(bob.locator('body')).toHaveAttribute('data-recovery-started', 'true', { timeout: 30_000 })
-    try {
-      const lastFrameIsVisible = await bob.evaluate(() => {
-        const picture = (window as unknown as { testOriginalPicture: HTMLVideoElement }).testOriginalPicture
-        return picture.videoWidth > 0 && picture.checkVisibility({ opacityProperty: true })
-      })
-      expect(lastFrameIsVisible).toBe(true)
-    } finally {
-      await bob.evaluate(() => window.dispatchEvent(new Event('resume-test-picture')))
-    }
-    await expect.poll(() => bob.evaluate(() => (window as unknown as { testOriginalPicture: HTMLVideoElement }).testOriginalPicture.isConnected)).toBe(false)
-    await expect(video).toBeVisible()
-    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(10)
-  } finally { await a.close(); await b.close() }
+    const body = bob.locator('body')
+    await expect(body).toHaveAttribute('data-recovering-camera', '', { timeout: 30_000 })
+    await expect(body).toHaveAttribute('data-recovering-share', '', { timeout: 30_000 })
+    const decoded = (await bob.evaluate(inbound)).framesDecoded
+    // Let the old three-second handoff timeout and its next poll pass.
+    await bob.waitForTimeout(4_250)
+    expect((await bob.evaluate(inbound)).framesDecoded).toBeGreaterThan(decoded)
+    const stillVisible = await Promise.all(originals.map(picture =>
+      picture!.evaluate(video => video.isConnected && video.checkVisibility({ opacityProperty: true })),
+    ))
+    expect(stillVisible, 'the camera and the presentation should still be visible').toEqual([true, true])
+
+    await bob.evaluate(() => window.dispatchEvent(new Event('resume-test-camera')))
+    await expect.poll(() => originals[0]!.evaluate(video => video.isConnected)).toBe(false)
+    await expect(camera).toBeVisible()
+    await expect.poll(() => camera.evaluate(video => (video as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(10)
+    await expect(share).toBeVisible()
+
+    // Withdrawal wins even if the replacement share is still undecoded.
+    await ada.locator('#toggleScreen').click()
+    await expect(share).toHaveCount(0)
+    await expect(camera).toBeVisible()
+  } finally { await sender.close(); await receiver.close() }
 })
 
 test('call connection details distinguish a joined caller waiting for media from live playback', async ({ browser, baseURL }, testInfo) => {

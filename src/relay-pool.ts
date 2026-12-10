@@ -245,6 +245,8 @@ export class NostrRelayPool implements RelayTransport {
   #closed = false
   #paused = false
   #attempted = new Map<string, number>()
+  /** Write progress and recoveries on each pooled relay. */
+  readonly #writeProgress = new Map<string, { acknowledged: number; recoveries: number }>()
   #recovery?: ReturnType<typeof setInterval>
   #retryAbort = new AbortController()
   readonly #backgroundJobs = new Set<Promise<void>>()
@@ -275,10 +277,10 @@ export class NostrRelayPool implements RelayTransport {
   #whenIdle: (() => void)[] = []
   readonly #authTimeout: number
   readonly #verifyEvent = boundedEventVerifier()
-  /** When each relay last said anything on this pool's socket: an event, its
-   *  own EOSE or CLOSED, an OK or a NOTICE. A socket heard from lately needs
-   *  no liveness probe. */
+  /** When each socket first opened or its relay last answered with an event,
+   *  EOSE, CLOSED, OK or NOTICE. Both start a quiet period before probing. */
   readonly #heardAt = new Map<string, number>()
+  readonly #probes = new Map<string, Promise<void>>()
   /** Redials waiting out their jitter, by relay. */
   readonly #reconnects = new Map<string, ReturnType<typeof setTimeout>>()
   readonly #random: () => number
@@ -370,6 +372,9 @@ export class NostrRelayPool implements RelayTransport {
         const forget = () => { if (receipt && ownedDials.get(key) === receipt) ownedDials.delete(key) }
         try {
           const result = await connect(abort)
+          // Only a newly opened socket starts a quiet period. Reusing an
+          // open socket to send a request says nothing about its liveness.
+          if (receipt && ownedDials.get(key) === receipt && current(key)) this.#heard(key)
           forget(); if (receipt) this.#dials.release(receipt)
           return result
         } catch (error) {
@@ -456,7 +461,6 @@ export class NostrRelayPool implements RelayTransport {
       // This URL-only callback may be duplicated or arrive after another dial.
       if (generation === this.#generation) {
         this.#mark(url, { state: 'connected', lastConnectedAt: Date.now(), lastError: undefined })
-        this.#heard(normalizeURL(url))
       }
     }
     pool.onRelayConnectionFailure = url => {
@@ -593,6 +597,7 @@ export class NostrRelayPool implements RelayTransport {
     // and a pool rebuilt every few seconds would otherwise redial at will.
     this.#readBack.clear(); this.#kept.clear(); this.#acknowledged.clear(); this.#askedBack.clear(); this.#inflight.clear()
     this.#heardAt.clear()
+    this.#writeProgress.clear()
     this.#abort = new AbortController()
     this.#pool = this.#createPool()
     for (const sub of this.#subscriptions) this.#start(sub)
@@ -775,20 +780,23 @@ export class NostrRelayPool implements RelayTransport {
     }
   }
 
-  /** Publish to one relay, retrying a bare timeout (no OK either way) by
-   *  treating the connection as suspect: close and reopen just this relay,
-   *  resubscribe what it was carrying, and try again. An explicit rejection
-   *  (OK false, auth-required, blocked) is a relay that answered, so it is
-   *  never retried here. */
+  /** Publish to one relay and retry if it never acknowledges the write.
+   *  Write acknowledgements seen during the attempt let the retry reuse the
+   *  connection. A silent connection is reopened with its subscriptions.
+   *  An explicit rejection ends the attempt. */
   async #publishToRelay(url: string, event: Event, generation: number, start: number): Promise<void> {
+    const progress = this.#writeProgress.get(url) ?? { acknowledged: 0, recoveries: 0 }
+    this.#writeProgress.set(url, progress)
     for (let attempt = 0; ; attempt++) {
       const attemptStartedAt = Date.now()
+      const { acknowledged, recoveries } = progress
       try {
         if (this.#dials.writeHeld(url)) throw new Error(WRITE_HELD)
         await this.#pool.publish([url], event, { abort: this.#abort.signal })[0]
         if (generation === this.#generation) {
           this.#heard(url)
           this.#answered(url)
+          progress.acknowledged++
           this.#mark(url, { state: 'connected', lastPublishedAt: Date.now(), publishLatencyMs: Date.now() - start, lastError: undefined })
           // Writing an event again asks for it back again, whatever this
           // relay was seen to do before: that is what a Retry is for.
@@ -809,23 +817,26 @@ export class NostrRelayPool implements RelayTransport {
         // its backoff keeps whatever it last earned.
         const unreachable = typeof error === 'string' && error.startsWith('connection failure:')
         const heldBack = error === DIAL_SKIPPED && timedOut
-        if (generation === this.#generation && !heldBack && !this.#closed && !this.#paused) {
+        const liveAfterTimeout = error instanceof Error && error.message === 'publish timed out'
+          && progress.acknowledged !== acknowledged
+          && this.#pool.listConnectionStatus().get(url) === true
+        const recovering = timedOut && progress.recoveries !== recoveries
+        if (generation === this.#generation && !heldBack && !recovering && !this.#closed && !this.#paused) {
           // A connection failure has already counted against the relay; a
           // socket that opened and then said nothing counts here.
           if (!timedOut) this.#answered(url)
-          else if (!unreachable) this.#dialFailed(url)
+          else if (!unreachable && !liveAfterTimeout) this.#dialFailed(url)
           this.#mark(url, { lastError: this.#authError(url) ?? (unreachable ? 'Connection failed' : timedOut ? 'Publish timed out'
             : error instanceof Error ? writeRefusal(error.message) : 'Last publish failed or was rejected') })
         }
         if (!timedOut || Date.now() - start >= PUBLISH_RETRY_BUDGET_MS || generation !== this.#generation || this.#closed || this.#paused) throw error
-        // A socket that swallowed the send without ever answering is worth
-        // more suspicion than a slow one: reopen it rather than hammer the
-        // same half-open connection again. One held back by the dial gate
-        // had no socket of its own to blame, and closing the relay then
-        // would kill the dial this pool's subscriptions may have under way,
-        // which is the one dial the gate lets through.
-        if (!heldBack) {
-          if (generation === this.#generation) this.#mark(url, { state: 'disconnected' })
+        // A timeout on a responsive socket belongs to this write. Closing
+        // it would interrupt subscriptions and other in-flight writes.
+        // Other writes from the same outage must let the first reopen finish.
+        // A dial held by the gate may already be opening for subscriptions.
+        if (!heldBack && !liveAfterTimeout && !recovering) {
+          progress.recoveries++
+          this.#mark(url, { state: 'disconnected' })
           this.#condemn(url, attemptStartedAt)
           this.#pool.close([url])
           this.#attempted.set(url, Date.now())
@@ -987,9 +998,9 @@ export class NostrRelayPool implements RelayTransport {
 
   /** A cheap round trip per connected relay: a filter that can match
    *  nothing, so the only thing being timed is whether the socket still
-   *  answers at all. A relay that does not EOSE within `timeoutMs` is
-   *  treated as dead - closed and reopened, with its subscriptions rebound -
-   *  which is the only way to notice a half-open socket that `send()`
+   *  answers at all. If neither the probe nor other traffic on this pool
+   *  shows the connection is alive, reopen it and rebind its subscriptions.
+   *  This also recovers a half-open socket that `send()`
    *  still accepts into the void. `enablePing` stays off (see module intro
    *  in relay-auth.ts / CLAUDE.md); this is the without-ping substitute. */
   probe(timeoutMs = 3_000): Promise<void> {
@@ -1005,7 +1016,15 @@ export class NostrRelayPool implements RelayTransport {
     // and every probe is a `REQ` a relay counts against this address.
     const connected = [...this.#pool.listConnectionStatus().entries()].filter(([url, ok]) => ok &&
       now - this.#lastHeard(url) >= this.#probeQuietMs && !this.#dials.readHeld(url)).map(([url]) => url)
-    await Promise.all(connected.map(url => this.#probeRelay(url, timeoutMs, generation)))
+    await Promise.all(connected.map(url => {
+      const pending = this.#probes.get(url)
+      if (pending) return pending
+      const probe = this.#probeRelay(url, timeoutMs, generation).finally(() => {
+        if (this.#probes.get(url) === probe) this.#probes.delete(url)
+      })
+      this.#probes.set(url, probe)
+      return probe
+    }))
   }
 
   async #probeRelay(url: string, timeoutMs: number, generation: number): Promise<void> {
@@ -1046,6 +1065,10 @@ export class NostrRelayPool implements RelayTransport {
     })
     if (generation !== this.#generation || this.#closed || this.#paused) return
     if (alive === 'alive') { this.#heard(url); return }
+    // This pool can stay live even if the relay misses its probe. Activity
+    // on another physical socket to the same URL does not count here.
+    if (alive === 'silent' && (this.#heardAt.get(url) ?? 0) > askedAt
+      && this.#pool.listConnectionStatus().get(url) === true) return
     // A socket that said nothing in time is a failed connection as far as
     // the dial backoff is concerned, or every pool that woke from sleep
     // together would redial a relay at once.
@@ -1450,6 +1473,7 @@ export class NostrRelayPool implements RelayTransport {
     this.#reconnects.clear()
     for (const stop of [...this.#backgroundStops]) stop()
     this.#backgroundStops.clear()
+    this.#probes.clear()
   }
 
   /** Latch before cancelling long resources. Existing connected publications
@@ -1474,6 +1498,7 @@ export class NostrRelayPool implements RelayTransport {
     this.#generation++; this.#abort.abort(); this.#pool.destroy()
     this.#abort = new AbortController(); this.#retryAbort = new AbortController()
     this.#authFailures.clear(); this.#attempted.clear(); this.#readBack.clear(); this.#kept.clear(); this.#askedBack.clear(); this.#heardAt.clear()
+    this.#writeProgress.clear()
     this.#paused = false; this.#pool = this.#createPool()
     for (const sub of this.#subscriptions) this.#start(sub, true)
     this.#startRecovery()

@@ -19,19 +19,42 @@ const output = resolve(process.env.REALTIME_RESULTS_DIR ?? join(root, 'test-resu
 const prepared = process.env.REALTIME_PREBUILT ? resolve(process.env.REALTIME_PREPARED_DIR ?? join(root, 'test-results/realtime')) : output;
 const profiles = process.env.REALTIME_PROFILES_DIR;
 const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
+const media = process.env.REALTIME_MEDIA ?? 'audio-video';
+assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
+const audioPlayout = process.env.REALTIME_AUDIO_PLAYOUT ?? 'tracks';
+assert(['pcm', 'tracks'].includes(audioPlayout), 'Unknown audio playback graph');
+const oneListener = media === 'audio-listener';
+assert(!oneListener || !meshBaseline, 'The single-listener profile requires forwarding');
+const audioSubscriptions = process.env.REALTIME_AUDIO_SUBSCRIPTIONS ?? 'all';
+assert(audioSubscriptions === 'all' || (oneListener && audioSubscriptions === 'listener'),
+  'Listener-only subscriptions require the single-listener profile');
+const listenerSubscriptions = audioSubscriptions === 'listener';
+const receiveAudioBatches = !meshBaseline && process.env.REALTIME_AUDIO_BATCHING !== '0';
+const lightPeersPerPage = 4;
+const audioOnly = media !== 'audio-video';
+const diagnoseForwardedAudio = audioOnly && !meshBaseline;
+const diagnosticOperator = join(output, 'audio-operator.mjs');
+const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
+const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
+assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
+const audioBurstSize = Number(process.env.REALTIME_AUDIO_BURST ?? 0);
+assert(audioBurstSize === 0 || audioBurstSize === 6 && media === 'audio' && !meshBaseline && counts.length === 1 && counts[0] === 2,
+  'The six-packet audio burst requires the two-participant forwarded playback profile');
+const audioDelayMs = Number(process.env.REALTIME_AUDIO_DELAY_MS ?? 0);
+assert(audioDelayMs === 0 || audioDelayMs === 650 && media === 'audio' && !meshBaseline
+  && counts.length === 1 && counts[0] === 2 && audioBurstSize === 0,
+  'The delayed-audio test requires two participants and ordinary forwarded audio');
 // Native close is capped at 500 ms per ICE agent. Eight serial blackholed
 // closes measured 4.254 s; allow that finite cleanup plus process overhead.
-const shutdownGraceMs = 6000;
+const shutdownGraceMs = Math.max(6000, Math.max(...counts) * 500 + 2000);
 assert(!profiles || !meshBaseline, 'The mesh baseline uses explicit direct loopback ICE');
-const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
-assert(counts.every(n => [2, 4, 8].includes(n)));
 if (profiles) assert(((await stat(profiles)).mode & 0o077) === 0, 'Private profiles directory required');
 const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-realtime-'));
 const children = new Set();
 let browser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -42,8 +65,9 @@ async function profile(name) {
   assert.equal(urls.length, 1);
   return { iceServers: [{ urls, username: p.username, credential: p.credential }], iceTransportPolicy: 'relay' };
 }
-function start(file, args = [], env = {}) {
-  const child = spawn(process.execPath, [file, ...args], { cwd: root, env: { ...process.env, DEBUG: '', NODE_DEBUG: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+function start(file, args = [], env = {}, useIpc = false) {
+  const stdio = useIpc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'];
+  const child = spawn(process.execPath, [file, ...args], { cwd: root, env: { ...process.env, DEBUG: '', NODE_DEBUG: '', ...env }, stdio });
   child.outputCounts = { stdoutBytes: 0, stderrBytes: 0 };
   child.stdout.on('data', data => { child.outputCounts.stdoutBytes += data.length; });
   child.stderr.on('data', data => { child.outputCounts.stderrBytes += data.length; });
@@ -64,25 +88,79 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
 }
 async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
-  await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay], ...await profile(name) }), { mode: 0o600 });
-  const child = start('dist/realtime-forwarder.mjs', [config]);
+  await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
+    maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
+  const child = diagnoseForwardedAudio
+    ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
+    : start('dist/realtime-forwarder.mjs', [config]);
+  child.periodicSamples = [];
+  if (diagnoseForwardedAudio) child.on('message', message => {
+    if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < 24) child.periodicSamples.push(message);
+  });
   let ready = false, failed = false;
   child.stdout.on('data', data => { if (data.toString().includes('Realtime operator ready')) ready = true; });
   child.once('exit', () => { failed = true; });
   await until(() => { if (failed) throw new Error('Independent operator failed to start'); return ready; }, 15000);
   return child;
 }
+let nextSnapshot = 0;
+async function operatorSnapshot(child) {
+  const id = ++nextSnapshot;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error('Audio operator snapshot timed out')), 6000);
+    function finish(error, result) {
+      clearTimeout(timer);
+      child.off('message', receive);
+      if (error) reject(error);
+      else resolve(result);
+    }
+    function receive(message) {
+      if (message?.id !== id) return;
+      if (!message.forwarding) finish(new Error('Audio operator stopped before taking a snapshot'));
+      else finish(null, { forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
+    }
+    child.on('message', receive);
+    child.send(id, error => { if (error) finish(error); });
+  });
+}
+async function captureOperatorSample(child, samples, phase) {
+  try { samples[phase] = await operatorSnapshot(child); }
+  catch (error) {
+    samples.failures ??= {};
+    samples.failures[phase] = error.message === 'Audio operator snapshot timed out' ? 'timeout' : 'unavailable';
+  }
+}
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.realtimeFixture[method](arg), { method, arg });
+const receivedCount = row => row.adapter?.receivedFrames ?? row.wireAudioFrames?.reduce((sum, frames) => sum + frames, 0) ?? row.transport.received;
+const publishedCount = row => row.adapter?.sentFrames ?? row.transport.sent;
+const audioCounts = row => row.adapter?.decoders.map(decoder => decoder.audioFrames) ?? [];
+const wireCounts = row => row.wireAudioFrames ?? [];
+function audioCadence(baseline, samples, durationMs, counts) {
+  const deltas = (rows, previous) => rows.flatMap((row, i) => {
+    const before = counts(previous[i]);
+    return counts(row).map((value, j) => value - before[j]);
+  });
+  const frames = deltas(samples.at(-1), baseline);
+  return { directions: frames.length, minFramesPerSecond: Math.min(...frames) * 1000 / durationMs,
+    stalledDirectionsPerWindow: samples.map((rows, i) =>
+      deltas(rows, i === 0 ? baseline : samples[i - 1]).filter(delta => delta === 0).length) };
+}
+function assertCadence(cadence, directions, stage) {
+  assert.equal(cadence.directions, directions, `Check every directed audio path at ${stage}`);
+  assert(cadence.stalledDirectionsPerWindow.every(n => n === 0), `Every audio path must advance in every sample window at ${stage}`);
+  assert(cadence.minFramesPerSecond >= 40, `Every audio path must deliver at least 40 of 50 expected Opus frames per second at ${stage}`);
+}
 async function healthy(pages, expected, timeout = 60000) {
   return until(async () => {
     const rows = await Promise.all(pages.map(page => call(page, 'metrics')));
     if (rows.some(row => row.media.some(m => m.audioError !== null || m.videoError !== null))) throw new Error('Realtime playback reported a media element failure');
-    if (rows.some((row, i) => row.errors.length || row.media.length !== expected[i] || row.adapter.closed || row.transport.closed || !row.transport.ready)) {
-      if (rows.some(row => row.errors.length || row.adapter.closed || row.transport.closed || !row.transport.ready)) throw new Error('A realtime endpoint failed closed');
-      return false;
-    }
-    if (rows.every(row => row.media.every(v => v.width > 0 && v.rms > .003 && v.videoTime > .2 && v.audioTime > .2 && v.audible)
-      && row.adapter.decoders.every(d => d.videoFrames > 2 && d.audioFrames > 2))) return rows;
+    if (rows.some(row => row.errors.length || row.adapter?.closed || row.transport?.closed || !row.transport?.ready))
+      throw new Error('A realtime endpoint failed closed');
+    if (rows.every((row, i) => row.wireAudioFrames
+      ? row.wireAudioFrames.length === expected[i] && row.wireAudioFrames.every(n => n > 2)
+      : row.media.length === expected[i] && row.media.every(v => v.rms > .003 && v.audioTime > .2 && v.audible
+        && (audioOnly || v.width > 0 && v.videoTime > .2))
+        && row.adapter?.decoders.every(d => d.audioFrames > 2 && (audioOnly || d.videoFrames > 2)))) return rows;
     return false;
   }, timeout);
 }
@@ -95,6 +173,21 @@ async function freshSince(pages, before, expected) {
       && row.media.every((m,j) => m.videoTime > before[i].media[j].videoTime + .2 && m.audioTime > before[i].media[j].audioTime + .2
         && m.rms > .003 && m.audible)) ? rows : false;
   }, 30000, 'Every source must deliver fresh video and audio after recovery');
+}
+async function addFixtureFrame(host, index) {
+  const handle = await host.evaluateHandle(index => {
+    const frame = document.createElement('iframe');
+    frame.name = `opus-peer-${index}`;
+    frame.hidden = true;
+    return document.body.appendChild(frame);
+  }, index);
+  try {
+    const frame = await handle.asElement()?.contentFrame();
+    if (!frame) throw new Error('Could not create an Opus peer frame');
+    return frame;
+  } finally {
+    await handle.dispose();
+  }
 }
 try {
   await mkdir(output, { recursive: true });
@@ -113,6 +206,11 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (diagnoseForwardedAudio) {
+    await build({ entryPoints: [join(root, 'test/realtime-audio-operator.ts')], bundle: true, platform: 'node', format: 'esm',
+      outfile: diagnosticOperator });
+    results.artifacts.audioOperatorSha256 = await digest(diagnosticOperator);
+  }
   server = createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -133,16 +231,30 @@ try {
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
     let first, second, protectedPopup;
-    const group = { participants: count, protectedShare: count === 4, forwarderReplacement: false };
+    const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
+      protectedShare: count === 4 && !audioOnly, forwarderReplacement: false };
     try {
-      for (let i = 0; i < count; i++) {
-        const context = await browser.newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
-        const page = await context.newPage(); pages.push(page);
-        page.on('pageerror', () => { group.browserError = true; });
-        await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
-        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`, namespace, index: i, ice: await profile('browser-' + i) }));
+      let host;
+      if (oneListener) {
+        group.lightPeersPerPage = lightPeersPerPage;
+        group.audioSubscriptions = audioSubscriptions;
       }
-      if (count === 4) {
+      for (let i = 0; i < count; i++) {
+        const shareHost = oneListener && i > 0 && (i - 1) % lightPeersPerPage !== 0;
+        if (!shareHost) {
+          const context = await browser.newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
+          host = await context.newPage();
+          host.on('pageerror', () => { group.browserError = true; });
+        }
+        const page = shareHost ? await addFixtureFrame(host, i) : host;
+        pages.push(page);
+        await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
+        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
+          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          audioPlayout, maxSources: count - 1 + Number(group.protectedShare),
+          ice: await profile('browser-' + i) }));
+      }
+      if (group.protectedShare) {
         const popupEvent = pages[0].waitForEvent('popup'); await pages[0].locator('#share').click(); const popup = await popupEvent; protectedPopup = popup;
         // The exact generated input used by the product protected-share gate.
         const { syntheticSource } = await import(pathToFileURL(join(prepared, 'protected-source.mjs')).href);
@@ -156,42 +268,85 @@ try {
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
-      await Promise.all(pages.map((page, i) => call(page, 'begin', { roomKey: key, ...(meshBaseline ? {} : { operator: getPublicKey(a) }), remote: descriptions.flatMap((d, j) => i === j ? [] : d) })));
+      const sourcesFor = i => descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat();
+      const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
+      const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey, remote: sourcesFor(i) });
+      if (diagnoseForwardedAudio) {
+        // Keep the single-host burst of browser and ICE initialisation separate
+        // from measuring all established links under simultaneous media load.
+        for (let i = 0; i < pages.length; i += 4) {
+          await Promise.all(pages.slice(i, i + 4).map((page, j) => begin(page, i + j)));
+        }
+      } else await Promise.all(pages.map(begin));
       if (meshBaseline) await Promise.all(pages.map(page => call(page, 'startMesh')));
-      const expected = pages.map((_, i) => descriptions.flatMap((d, j) => i === j ? [] : d).length);
+      if (diagnoseForwardedAudio) {
+        group.operatorSamples = { periodic: first.periodicSamples };
+        await captureOperatorSample(first, group.operatorSamples, 'connected');
+        await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
+      }
+      const expected = pages.map((_, i) => sourcesFor(i).length);
       group.initial = await healthy(pages, expected);
       assert(group.initial.every(row => row.transport.delivery === 'finite-lifetime' && row.transport.maxPacketLifeTimeMs === 250), 'The negotiated finite lifetime must be exactly250ms');
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);
-      assert(group.continued.every((row, i) => row.adapter.receivedFrames > group.initial[i].adapter.receivedFrames));
+      assert(group.continued.every((row, i) => receivedCount(row) > receivedCount(group.initial[i])));
+      if (audioDelayMs) {
+        const before = group.continued[0].adapter.decoders[0];
+        const released = await call(pages[0], 'delayIncomingAudio', audioDelayMs);
+        const recovered = await until(async () => {
+          const rows = await healthy(pages, expected, 5_000);
+          return rows[0].adapter.decoders[0].audioFrames >= before.audioFrames + 10 ? rows[0].adapter.decoders[0] : false;
+        }, 5_000, 'Delayed audio did not recover');
+        const rejectedLate = (recovered.audioDecodeDrops.late ?? 0) - (before.audioDecodeDrops.late ?? 0);
+        group.delayedAudio = { released, rejectedLate, recovered: true };
+        assert(released >= 20 && rejectedLate >= 10, 'Recovered playback must discard stale frames from a delayed burst');
+      }
+      if (group.operatorSamples) await captureOperatorSample(first, group.operatorSamples, 'measurementStart');
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       for (let i = 0; i < 8; i++) {
         await new Promise(resolve => setTimeout(resolve, 500));
         samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
       }
+      const durationMs = performance.now() - startedMeasurement;
+      const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
       const final = samples.at(-1), markers = samples.flatMap(rows => rows.flatMap(r => r.media.filter(m => m.role === 'camera')));
       const latency = markers.filter(m => m.markerValid && Number.isFinite(m.latencyMs)).map(m => m.latencyMs).sort((a,b) => a-b);
-      group.measurement = { durationMs: performance.now() - startedMeasurement, requestedDurationMs: 4000,
+      group.measurement = { durationMs, requestedDurationMs: 4000,
         uploadBytes: final.map((r,i) => r.transport.sentBytes - baseline[i].transport.sentBytes),
-        publishedFrames: final.map((r,i) => r.adapter.sentFrames - baseline[i].adapter.sentFrames),
-        receivedFrames: final.map((r,i) => r.adapter.receivedFrames - baseline[i].adapter.receivedFrames),
-        decodedVideoFrames: final.map((r,i) => r.adapter.decoders.map((d,j) => d.videoFrames - baseline[i].adapter.decoders[j].videoFrames)),
-        decodedAudioFrames: final.map((r,i) => r.adapter.decoders.map((d,j) => d.audioFrames - baseline[i].adapter.decoders[j].audioFrames)),
+        publishedFrames: final.map((r,i) => publishedCount(r) - publishedCount(baseline[i])),
+        receivedFrames: final.map((r,i) => receivedCount(r) - receivedCount(baseline[i])),
+        decodedVideoFrames: final.map((r,i) => r.adapter?.decoders.map((d,j) => d.videoFrames - baseline[i].adapter.decoders[j].videoFrames) ?? []),
+        decodedAudioFrames: final.map((row, i) => {
+          const before = audioCounts(baseline[i]);
+          return audioCounts(row).map((n, j) => n - before[j]);
+        }),
         connectionCopies: meshBaseline ? count-1 : 1, latencySamples: latency.length, invalidMarkerSamples: markers.length - latency.length,
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
+      if (audioOnly) {
+        group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts);
+        if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
+      }
+      await endSample;
       assert(group.measurement.receivedFrames.every(n => n > 0));
-      assert(final.every((row,i) => row.adapter.decoders.every((d,j) => d.videoFrames > baseline[i].adapter.decoders[j].videoFrames + 2
-        && d.audioFrames > baseline[i].adapter.decoders[j].audioFrames + 2)), 'Every remote source must keep decoding fresh media');
-      assert(final.every((row,i) => row.media.every((m,j) => m.videoTime > baseline[i].media[j].videoTime + 1
-        && m.audioTime > baseline[i].media[j].audioTime + 1)), 'Every remote playback clock must keep advancing');
+      assert(group.measurement.decodedAudioFrames.every(row => row.every(n => n > 2))
+        && (audioOnly || group.measurement.decodedVideoFrames.every(row => row.every(n => n > 2))),
+      'Every remote source must keep decoding fresh media');
+      assert(final.every((row,i) => row.media.every((m,j) => m.audioTime > baseline[i].media[j].audioTime + 1
+        && (audioOnly || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
+      if (audioOnly) {
+        assertCadence(group.measurement.audio, group.playbackEndpoints * (count - 1), 'browser playback');
+        if (oneListener) assertCadence(group.measurement.wireAudio, (count - 1) * (listenerSubscriptions ? 1 : count - 1),
+          'data channel delivery');
+      }
       group.measurement.freshPlaybackEverySource = true;
+      assert(!group.operatorSamples?.failures, 'Audio operator snapshots incomplete');
       if (profiles) group.relayEvidence = await until(async () => {
-        const rows = await Promise.all(pages.map(page => call(page, 'metrics')));
+        const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
         return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
       }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
-      if (count === 4 && !meshBaseline) {
+      if (group.protectedShare && !meshBaseline) {
         for (const row of group.continued.slice(1)) {
           const screen = row.media.find(m => m.role === 'screen'); assert(screen.pixels[0] < 80 && screen.pixels[5] > 130, 'Protected pixels did not survive forwarding');
         }
@@ -235,6 +390,12 @@ try {
     } catch (error) {
       group.passed = false; group.failure = error.message;
       group.final = await Promise.all(pages.map(page => call(page, 'metrics').catch(() => ({ unavailable: true }))));
+      if (diagnoseForwardedAudio && first?.connected) {
+        group.operatorSamples ??= { periodic: first.periodicSamples };
+        await Promise.all(pages.map(page => call(page, 'setOutboundPaused', true).catch(() => {})));
+        group.operatorSamples.afterPausingPublishers = await operatorSnapshot(first).catch(() => null);
+        group.finalTransports = await Promise.all(pages.map(page => call(page, 'transportStats').catch(() => null)));
+      }
       // Only generated-fixture counters and playback states. No keys, peer
       // identities, candidates, SDP, addresses or media enter failure logs.
       process.stderr.write(JSON.stringify({ generatedFixtureFailure: true, participants: count,

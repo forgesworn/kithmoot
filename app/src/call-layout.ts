@@ -10,17 +10,20 @@
 //
 // Three promises it keeps, and the tests hold it to:
 //
-//  - Gallery tiles are one box per gallery, in one of two shapes chosen by
-//    the gallery's cameras. A camera turning on, off or round changes only
-//    the picture inside its own tile. A change of majority moves every tile
-//    once, after a hold or inside a reflow that is happening anyway.
-//  - In Speaker and Share, camera orientation can change its owner's strip
-//    or stage tile. A share decoding late cannot move the surrounding slots.
-//  - The screen share, when there is one, gets the stage; people keep a
-//    strip beside it at one size.
+//  - Gallery tiles share row centres. The cards fit the visible pictures
+//    while page capacity follows the overall camera mix. A small gallery
+//    with upright cameras uses the camera shapes to pick the rows as well.
+//    The grid waits for the new mix to hold or for a reflow already due.
+//  - In Speaker and Share, the strip uses a common thumbnail height and
+//    narrower cards for upright cameras. A camera turning inside the strip
+//    can change its card without resizing the stage.
+//  - The screen share, when there is one, gets the stage. A single upright
+//    share can put the thumbnails beside it to use more of the stage.
 
-/** The shape of every person's tile. Wide, because webcams are. */
+/** Reference aspect for a presentation or a featured landscape camera. */
 export const TILE_ASPECT = 16 / 9
+/** Landscape gallery cards give faces and labels a little more height. */
+export const GALLERY_TILE_ASPECT = 3 / 2
 /** The narrowest the other person's picture is drawn in a call of two: the
  *  shape a phone held upright sends. In a narrow, tall call pane - the
  *  installed window with the conversation open beside it - a picture held
@@ -33,26 +36,40 @@ export const SOLO_MIN_ASPECT = 9 / 16
 export const TILE_GAP = 10
 /** Below this a face stops being readable, so the gallery scrolls rather
  *  than shrinking further. */
-export const MIN_TILE_WIDTH = 160
-/** The upright gallery shape: what a phone held upright sends (9:16), drawn
- *  in a slot cropped by at most a quarter. A 9:16 picture loses exactly a
- *  quarter of its height in a 3:4 slot, and a 4:3 one a quarter of its
- *  height in a 16:9 slot, so each house camera fills its own kind of slot. */
+export const MIN_TILE_WIDTH = 176
+/** Small calls can keep everyone visible on a narrow stage at this width. */
+const SMALL_CALL_TILE_WIDTH = 120
+/** Natural camera cards are fitted only when the entire gallery fits on one page. */
+const MAX_FITTED_GALLERY_CARDS = 9
+/** Let an upright row use spare height while keeping its size close to its neighbours. */
+const MAX_GALLERY_ROW_SCALE = 1.6
+/** The upright gallery shape shows at least three quarters of a phone's
+ *  portrait picture, while giving the name room across the bottom. */
 export const UPRIGHT_TILE_ASPECT = 3 / 4
-/** The upright gallery's floor. At 88 by 117 an upright face drawn
- *  cover-cropped is still taller than one in a 160 by 90 wide tile, and a
- *  short name still fits under it. */
-export const MIN_UPRIGHT_TILE_WIDTH = 88
-/** The most of one axis a picture gives up to fill its slot. */
-export const MAX_PICTURE_CROP = 0.25
-/** How long a new majority of cameras must last before every tile moves. */
+/** The smallest upright card in a full gallery page. */
+export const MIN_UPRIGHT_TILE_WIDTH = 108
+/** The most of one axis a picture gives up to fill its slot by default. */
+export const MAX_PICTURE_CROP = 0.4
+/** Keep enough of an upright picture for it to read as portrait beside wide cameras. */
+export const MAX_PORTRAIT_GALLERY_CROP = 0.25
+/** Below this aspect the standard upright card would lose too much of the feed. */
+const TALL_CAMERA_ASPECT = UPRIGHT_TILE_ASPECT * (1 - MAX_PORTRAIT_GALLERY_CROP)
+/** How long a new camera mix must last before every tile moves. */
 export const SHAPE_HOLD_MS = 8000
 /** After the first camera of a call decodes, and after anyone joins, the
  *  grid is moving anyway: changes of shape take effect at once for this long. */
 export const SHAPE_SETTLE_MS = 3000
-/** A strip tile beside a stage: never smaller than the gallery's floor. */
+/** The default minimum width of a strip tile beside a stage. */
 export const STRIP_MIN_WIDTH = 160
 export const STRIP_MAX_WIDTH = 256
+/** Leave more height for faces than the 16:9 presentation needs. */
+const STRIP_ASPECT = 3 / 2
+/** The Pin control's touch target can be wider than a very narrow picture. */
+const MIN_PORTRAIT_STRIP_WIDTH = 44
+/** The smallest a horizontal thumbnail can be when the full row fits. */
+const MIN_FITTED_STRIP_WIDTH = 112
+/** Keep three cameras together through the narrow desktop stage breakpoints. */
+const MIN_SMALL_STRIP_WIDTH = 88
 /** A strip is at most this share of the stage's long side: the share or
  *  the speaker is what the room is looking at, and the faces are context. */
 export const STRIP_FRACTION = 0.21
@@ -61,7 +78,8 @@ export const STRIP_FRACTION = 0.21
  *  enough that a cough across the room does not swap the whole screen. */
 export const SPEAKER_HOLD_MS = 1500
 
-export type SlotShape = 'wide' | 'upright'
+type CameraOrientation = 'wide' | 'upright'
+export type SlotShape = CameraOrientation | 'square'
 export type CallView = 'gallery' | 'speaker' | 'share'
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 export const CORNERS: readonly Corner[] = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
@@ -79,6 +97,8 @@ interface GridOptions {
   aspect?: number
   gap?: number
   minWidth?: number
+  capacity?: number
+  cardWidth?: (tile: Rect, index: number) => number
 }
 
 /**
@@ -116,29 +136,29 @@ export function bestGrid(width: number, height: number, count: number, options: 
 }
 
 /**
- * `count` equal tiles in `area`, row by row, centred: the block in the
- * middle of the area, and a short last row in the middle of its line
- * rather than hanging off the left.
+ * `count` tiles in `area`, with each row centred using its visible widths.
+ * Narrower cards share the same row height and keep their position in the page.
  */
 export function gridRects(area: Rect, count: number, options: GridOptions = {}): Rect[] {
   if (count <= 0) return []
   const gap = options.gap ?? TILE_GAP
-  const grid = bestGrid(area.width, area.height, count, options)
-  const blockHeight = grid.rows * grid.tileHeight + (grid.rows - 1) * gap
+  const grid = bestGrid(area.width, area.height, options.capacity ?? count, options)
+  const rows = Math.ceil(count / grid.columns)
+  const blockHeight = rows * grid.tileHeight + (rows - 1) * gap
   const top = area.y + Math.max(0, Math.floor((area.height - blockHeight) / 2))
   const rects: Rect[] = []
-  for (let i = 0; i < count; i++) {
-    const row = Math.floor(i / grid.columns)
-    const inRow = Math.min(grid.columns, count - row * grid.columns)
-    const rowWidth = inRow * grid.tileWidth + (inRow - 1) * gap
-    const left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
-    const column = i - row * grid.columns
-    rects.push({
-      x: left + column * (grid.tileWidth + gap),
-      y: top + row * (grid.tileHeight + gap),
-      width: grid.tileWidth,
-      height: grid.tileHeight,
-    })
+  const tile = { x: 0, y: 0, width: grid.tileWidth, height: grid.tileHeight }
+  for (let row = 0; row < rows; row++) {
+    const first = row * grid.columns
+    const inRow = Math.min(grid.columns, count - first)
+    const widths = Array.from({ length: inRow }, (_, i) => options.cardWidth?.(tile, first + i) ?? tile.width)
+    const rowWidth = widths.reduce((sum, width) => sum + width, (inRow - 1) * gap)
+    let x = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
+    const y = top + row * (grid.tileHeight + gap)
+    for (const width of widths) {
+      rects.push({ x, y, width, height: tile.height })
+      x += width + gap
+    }
   }
   return rects
 }
@@ -155,9 +175,8 @@ export function fitRect(area: Rect, aspect: number): Rect {
   }
 }
 
-/** One screen being shared. `aspect` is only a hint for how to divide the
- *  stage between two or more shares; a single share always gets the whole
- *  stage, so its picture decoding can never move anything. */
+/** One screen being shared. `aspect` helps place the strip for a single
+ *  upright share and size the grid when there are several shares. */
 export interface ShareInput { id: string; aspect?: number }
 
 export interface LayoutInput {
@@ -166,15 +185,18 @@ export interface LayoutInput {
   view: CallView
   /** Everybody to draw a tile for, in the room's order. */
   people: readonly string[]
-  /** Decoded upright camera shapes. Absent for landscape, unknown or mixed
-   *  camera orientations belonging to the same person. */
-  portraitCameras?: ReadonlyMap<string, number>
+  /** Decoded camera aspect for people with one camera. */
+  cameraAspects?: ReadonlyMap<string, number>
+  /** People whose camera is off, so their geometry need not wait for a frame. */
+  cameraOff?: ReadonlySet<string>
+  /** Decoded camera aspects for people whose entire camera group is ready. */
+  cameraGroups?: ReadonlyMap<string, readonly number[]>
   /** This device's own person, when they are among `people`. */
   self?: string
   shares: readonly ShareInput[]
   /** A manual gallery page. Full membership still determines the mode;
    *  two tiles on a page of a larger call are not a one-to-one call. */
-  gallery?: { people: readonly string[]; shares: readonly string[] }
+  gallery?: { people: readonly string[]; shares: readonly string[]; capacity?: number }
   /** The shape of every gallery tile, chosen by `GalleryShape`. Wide when
    *  absent. Only the gallery reads it. */
   galleryShape?: SlotShape
@@ -214,12 +236,89 @@ export interface LayoutResult {
 
 /** The aspect of a gallery tile in each shape. */
 export function slotAspect(shape: SlotShape): number {
-  return shape === 'upright' ? UPRIGHT_TILE_ASPECT : TILE_ASPECT
+  if (shape === 'upright') return UPRIGHT_TILE_ASPECT
+  return shape === 'square' ? 1 : GALLERY_TILE_ASPECT
 }
 
 /** The narrowest a gallery tile gets in each shape before the room scrolls. */
-export function slotFloor(shape: SlotShape): number {
-  return shape === 'upright' ? MIN_UPRIGHT_TILE_WIDTH : MIN_TILE_WIDTH
+export function slotFloor(shape: SlotShape, count = Infinity): number {
+  if (shape === 'upright') return count <= 4 ? 88 : MIN_UPRIGHT_TILE_WIDTH
+  if (shape === 'square') return count <= 4 ? 100 : 132
+  return count <= 4 ? SMALL_CALL_TILE_WIDTH : MIN_TILE_WIDTH
+}
+
+/** Fit the cameras' own shapes, camera-off cards and the presentation in order.
+ *  Start with the tallest common height across up to three rows. Give rows
+ *  with upright cameras more room when a wider row leaves spare height. */
+function fittedGalleryRows(area: Rect, aspects: readonly (number | null | undefined)[], shape: SlotShape, hasPresentation: boolean): Rect[] | undefined {
+  if (aspects.some(aspect => aspect !== null && (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0))) return undefined
+  const cameras = aspects.filter(aspect => typeof aspect === 'number')
+  if (cameras.length < 2 || !cameras.some(aspect => aspect < 1)) return undefined
+  // Standard portrait cards and landscape cameras can share the regular
+  // upright grid. Fit the rows when a phone sends a taller picture.
+  if (!hasPresentation && shape === 'upright' && !cameras.some(aspect => aspect < TALL_CAMERA_ASPECT)) return undefined
+  const ratios = aspects.map(aspect => aspect ?? slotAspect(shape))
+  // The template for a presentation stays wide before and after its first
+  // frame. The share renderer fits the source inside it, including tall shares.
+  if (hasPresentation) ratios.push(TILE_ASPECT)
+  const rowHeight = (row: readonly number[]) =>
+    (area.width - (row.length - 1) * TILE_GAP) / row.reduce((sum, aspect) => sum + aspect, 0)
+
+  let bestHeight = 0
+  let bestShortestRowWidth = 0
+  let bestRows: (readonly number[])[] = []
+  const consider = (rows: (readonly number[])[]) => {
+    const availableHeight = (area.height - (rows.length - 1) * TILE_GAP) / rows.length
+    const height = Math.floor(Math.min(availableHeight, ...rows.map(rowHeight)))
+    if (height < bestHeight || ratios.some(aspect => Math.floor(height * aspect) < slotFloor(aspect < 1 ? 'upright' : 'square', 4))) return
+    const shortestRowWidth = Math.min(...rows.map(row =>
+      row.reduce((sum, aspect) => sum + Math.floor(height * aspect), (row.length - 1) * TILE_GAP)))
+    if (height === bestHeight && shortestRowWidth <= bestShortestRowWidth) return
+    bestRows = rows
+    bestHeight = height
+    bestShortestRowWidth = shortestRowWidth
+  }
+  consider([ratios])
+  for (let split = ratios.length - 1; split > 0; split--) {
+    const first = ratios.slice(0, split)
+    consider([first, ratios.slice(split)])
+    if (ratios.length <= 4) continue
+    for (let next = ratios.length - 1; next > split; next--) {
+      consider([first, ratios.slice(split, next), ratios.slice(next)])
+    }
+  }
+  if (!bestHeight) return undefined
+
+  const gaps = (bestRows.length - 1) * TILE_GAP
+  let first = 0
+  const growth = bestRows.map(row => {
+    const hasPortrait = aspects.slice(first, first + row.length).some(aspect => typeof aspect === 'number' && aspect < 1)
+    first += row.length
+    return !hasPresentation && hasPortrait ? Math.floor(Math.min(rowHeight(row), bestHeight * MAX_GALLERY_ROW_SCALE)) - bestHeight : 0
+  })
+  let remainingGrowth = growth.reduce((total, extra) => total + extra, 0)
+  let spareHeight = Math.min(remainingGrowth, area.height - gaps - bestRows.length * bestHeight)
+  const heights = growth.map(extra => {
+    const added = remainingGrowth > 0 ? Math.floor(spareHeight * extra / remainingGrowth) : 0
+    remainingGrowth -= extra
+    spareHeight -= added
+    return bestHeight + added
+  })
+  const blockHeight = heights.reduce((total, height) => total + height, gaps)
+  let y = area.y + Math.floor((area.height - blockHeight) / 2)
+  const rects: Rect[] = []
+  for (const [index, row] of bestRows.entries()) {
+    const height = heights[index]!
+    const widths = row.map(aspect => Math.floor(height * aspect))
+    const rowWidth = widths.reduce((sum, width) => sum + width, (row.length - 1) * TILE_GAP)
+    let x = area.x + Math.floor((area.width - rowWidth) / 2)
+    for (const width of widths) {
+      rects.push({ x, y, width, height })
+      x += width + TILE_GAP
+    }
+    y += height + TILE_GAP
+  }
+  return rects
 }
 
 /**
@@ -227,7 +326,7 @@ export function slotFloor(shape: SlotShape): number {
  * cameras. Somebody with no decoded camera, or with two or more cameras,
  * abstains: their tile is split between cameras of mixed shapes.
  */
-export function cameraVote(aspects: readonly number[]): SlotShape | undefined {
+export function cameraVote(aspects: readonly number[]): CameraOrientation | undefined {
   if (aspects.length !== 1) return undefined
   const [aspect] = aspects
   if (!Number.isFinite(aspect) || aspect <= 0) return undefined
@@ -235,15 +334,14 @@ export function cameraVote(aspects: readonly number[]): SlotShape | undefined {
 }
 
 /**
- * Where a camera's picture sits inside its tile. It fills the tile when its
- * shape is within `MAX_PICTURE_CROP` of the tile's; otherwise it fills one
- * axis and the other is cropped by at most that much, centred, with the
- * tile's own background as a mat. An unknown aspect fills the tile.
+ * Where a camera's picture sits inside its tile. It fills the tile when the
+ * crop limit allows it. Otherwise it fills one axis and the picture is
+ * centred within the slot. An unknown aspect fills the tile.
  */
-export function pictureRect(cell: Rect, cameraAspect?: number): Rect {
+export function pictureRect(cell: Rect, cameraAspect?: number, maxCrop = MAX_PICTURE_CROP): Rect {
   if (cameraAspect === undefined || !Number.isFinite(cameraAspect) || cameraAspect <= 0 || cell.width <= 0 || cell.height <= 0) return cell
   const slot = cell.width / cell.height
-  const keep = 1 - MAX_PICTURE_CROP
+  const keep = 1 - maxCrop
   const aspect = cameraAspect < slot ? Math.min(slot, cameraAspect / keep) : Math.max(slot, cameraAspect * keep)
   // Within a pixel or so of the tile's own shape is the tile: a whole-pixel
   // tile is never exactly 16:9 or 3:4, and a sliver of mat would say otherwise.
@@ -276,6 +374,47 @@ export function splitAxis(tile: Rect, cameraAspects: readonly number[]): 'column
   return columns < rows ? 'columns' : 'rows'
 }
 
+/** Give each camera its own aspect whenever this person has an upright
+ *  feed. Columns share a height and rows share a width. */
+export function frameCameraGroup(tile: Rect, aspects: readonly number[]): {
+  rect: Rect; axis: 'columns' | 'rows'; spans: number[]
+} | undefined {
+  if (aspects.length < 2 || !aspects.some(aspect => aspect < 1)
+    || aspects.some(aspect => !Number.isFinite(aspect) || aspect <= 0)) return undefined
+  const combinedWidth = aspects.reduce((sum, aspect) => sum + aspect, 0)
+  const combinedHeight = aspects.reduce((sum, aspect) => sum + 1 / aspect, 0)
+  const columns = fitRect(tile, combinedWidth)
+  const rows = fitRect(tile, 1 / combinedHeight)
+  if (rows.width * rows.height > columns.width * columns.height) {
+    return { rect: rows, axis: 'rows', spans: aspects.map(aspect => 1 / (aspect * combinedHeight)) }
+  }
+  if (columns.width > 0 && columns.height > 0) {
+    return { rect: columns, axis: 'columns', spans: aspects.map(aspect => aspect / combinedWidth) }
+  }
+}
+
+/** Keep the self-view at its chosen size. Use the spare space above or
+ *  beside it when the other person's cameras can still stay large. */
+export function fitGroupClearOfPreview(group: Rect, preview: Rect, width: number, height: number, corner: Corner): Rect {
+  if (group.x + group.width <= preview.x || preview.x + preview.width <= group.x
+    || group.y + group.height <= preview.y || preview.y + preview.height <= group.y) return group
+  const gap = TILE_GAP
+  const previewAtTop = corner.startsWith('top')
+  const previewOnLeft = corner.endsWith('left')
+  const top = previewAtTop ? preview.y + preview.height + gap : gap
+  const bottom = previewAtTop ? height - gap : preview.y - gap
+  const left = previewOnLeft ? preview.x + preview.width + gap : gap
+  const right = previewOnLeft ? width - gap : preview.x - gap
+  const aspect = group.width / group.height
+  const vertical = fitRect({ x: 0, y: top, width: group.width, height: Math.max(0, bottom - top) }, aspect)
+  const horizontal = fitRect({ x: left, y: 0, width: Math.max(0, right - left), height: group.height }, aspect)
+  const fitted = vertical.width >= horizontal.width ? vertical : horizontal
+  if (fitted.width < group.width * .85) return group
+  // Centre the fitted group on the axis it can share with the preview.
+  if (fitted === vertical) return { ...fitted, x: Math.floor((width - fitted.width) / 2) }
+  return { ...fitted, y: Math.floor((height - fitted.height) / 2) }
+}
+
 /** The effective view: Share needs a share, and a call of two is a
  *  FaceTime-style call whatever was picked, unless a share is on the stage. */
 export function effectiveMode(input: Pick<LayoutInput, 'view' | 'people' | 'self' | 'shares' | 'compact'>): LayoutMode {
@@ -298,7 +437,7 @@ export function layoutCall(input: LayoutInput): LayoutResult {
   const shares = new Map<string, Rect>()
   const result: LayoutResult = { mode, people, shares, contentHeight: input.height, contentWidth: input.width }
   const cameraRect = (id: string, slot: Rect, fallbackAspect?: number): Rect => {
-    const aspect = input.portraitCameras?.get(id)
+    const aspect = input.cameraAspects?.get(id)
     if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0 && aspect < 1) return fitRect(slot, aspect)
     return fallbackAspect ? fitRect(slot, fallbackAspect) : slot
   }
@@ -309,19 +448,75 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     // a letterbox would waste, so the stage takes the room's own shape up
     // to that, and down to an upright phone's - see `SOLO_MIN_ASPECT`.
     const roomAspect = area.height > 0 ? area.width / area.height : TILE_ASPECT
-    const main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
-    people.set(other, main)
-    const selfAspect = input.portraitCameras?.get(input.self!)
-    const portrait = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 && selfAspect < 1
-    const aspect = portrait ? selfAspect : TILE_ASPECT
-    // Keep the self-view at a readable width when it fits. Above that floor
-    // limit it to half the stage height so the remote picture has more room.
+    let main = cameraRect(other, area, Math.min(TILE_ASPECT, Math.max(SOLO_MIN_ASPECT, roomAspect)))
+    const selfAspect = input.cameraAspects?.get(input.self!)
+    const aspect = selfAspect !== undefined && Number.isFinite(selfAspect) && selfAspect > 0 ? selfAspect : TILE_ASPECT
+    // Keep the self-view readable when it fits. Above the width floor it
+    // uses at most half the stage height.
     const margin = 16
     const preferredWidth = Math.max(190, Math.min(360, Math.round(main.width * 0.30)))
     const maxHeight = Math.min(Math.max(main.height / 2, MIN_TILE_WIDTH / aspect), main.height - margin * 2)
-    const width = Math.max(0, Math.min(preferredWidth, main.width - margin * 2, maxHeight * aspect))
-    const height = Math.round(width / aspect)
-    people.set(input.self!, cornerRect(main, input.selfCorner ?? 'bottom-right', width, height, margin))
+    const heightLimit = Math.max(0, maxHeight * aspect)
+    const targetWidth = Math.min(preferredWidth, heightLimit)
+    const insideWidth = main.width - margin * 2
+    const outsideWidth = Math.min(main.x - area.x, area.x + area.width - main.x - main.width) - margin
+    const corner = input.selfCorner ?? 'bottom-right'
+    // A preview beside the caller can use up to two thirds of the stage height.
+    const pairedHeight = Math.min(main.height - margin * 2, Math.max(maxHeight, main.height * 2 / 3))
+    const pairedWidth = Math.floor(Math.min(360, pairedHeight * aspect, area.width - main.width - gap))
+    const minPairedWidth = Math.min(MIN_UPRIGHT_TILE_WIDTH, Math.floor(targetWidth))
+    const otherAspect = input.cameraAspects?.get(other)
+    let preview: Rect
+    if (otherAspect !== undefined && otherAspect > 0 && otherAspect < 1 && pairedWidth > 0 && pairedWidth >= minPairedWidth) {
+      // Give the self-view more room when the caller can keep at least 85%
+      // of its height. Both feeds keep their shape and sit side by side.
+      const sameHeight = Math.floor(Math.min(main.height, (area.width - gap) / (otherAspect + aspect)))
+      const equalHeight = aspect < 1 && sameHeight >= main.height * .85
+      const widePreview = selfAspect === aspect && aspect >= 1
+      // Give a live landscape preview the spare width beside an upright
+      // caller. With both sidebars open, use up to 320px if the caller can
+      // still keep 85% of its height.
+      const preferredPairWidth = widePreview
+        ? Math.min(Math.max(320, area.width - main.width - gap),
+          Math.sqrt(main.width * main.height * aspect * .8),
+          area.width - gap - Math.ceil(main.width * .86))
+        : Math.min(224, area.width * .42)
+      const readableWidth = Math.floor(Math.min(preferredPairWidth, pairedHeight * aspect))
+      let width = pairedWidth
+      if (equalHeight) {
+        main = { ...main, y: area.y + Math.floor((area.height - sameHeight) / 2), width: Math.floor(sameHeight * otherAspect), height: sameHeight }
+        width = Math.floor(sameHeight * aspect)
+      } else if (readableWidth > width) {
+        const fitted = fitRect({ ...area, width: area.width - gap - readableWidth }, otherAspect)
+        const previewHeight = Math.round(readableWidth / aspect)
+        if (fitted.height >= main.height * 0.85 && previewHeight <= fitted.height - margin * 2) {
+          main = fitted
+          width = readableWidth
+        }
+      }
+      const pairWidth = main.width + gap + width
+      const pairX = area.x + Math.floor((area.width - pairWidth) / 2)
+      const onLeft = corner.endsWith('left')
+      const x = onLeft ? pairX : pairX + main.width + gap
+      const height = Math.round(width / aspect)
+      preview = equalHeight ? { x, y: main.y, width, height: sameHeight }
+        : widePreview ? { x, y: main.y + Math.round((main.height - height) * (corner.startsWith('top') ? 1 / 3 : 2 / 3)), width, height }
+          : { ...cornerRect(main, corner, width, height, margin), x }
+      main.x = onLeft ? pairX + width + gap : pairX
+    } else {
+      const beside = outsideWidth >= targetWidth
+      // If only half of a readable inset fits beside a narrow feed, prefer the stage edge.
+      const atEdge = insideWidth < Math.min(MIN_TILE_WIDTH, targetWidth) && outsideWidth >= targetWidth / 2
+      const previewArea = beside || atEdge ? { ...main, x: area.x, width: area.width } : main
+      // An inset keeps at least two thirds of the other camera visible.
+      const overlayWidth = Math.sqrt(main.width * main.height * aspect / 3)
+      let width = Math.min(targetWidth, overlayWidth, atEdge ? area.width : insideWidth)
+      if (beside) width = Math.min(360, Math.max(targetWidth, Math.round(area.width * 0.30)), outsideWidth, heightLimit)
+      width = Math.max(0, Math.floor(width))
+      preview = cornerRect(previewArea, corner, width, Math.round(width / aspect), margin)
+    }
+    people.set(other, main)
+    people.set(input.self!, preview)
     result.floating = input.self
     result.featured = other
     return result
@@ -330,10 +525,51 @@ export function layoutCall(input: LayoutInput): LayoutResult {
   if (mode === 'gallery') {
     const peopleOnPage = input.gallery?.people ?? input.people
     const sharesOnPage = input.gallery?.shares ?? input.shares.map(share => share.id)
-    const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
     const shape = input.galleryShape ?? 'wide'
-    const rects = gridRects(area, items.length, { aspect: slotAspect(shape), minWidth: input.compact ? 0 : slotFloor(shape) })
-    for (const [i, item] of items.entries()) (item.share ? shares : people).set(item.id, rects[i])
+    const hasPresentation = input.shares.length === 1 && sharesOnPage.length === 1
+    const tileCount = peopleOnPage.length + sharesOnPage.length
+    const items = [...peopleOnPage.map(id => ({ id, share: false })), ...sharesOnPage.map(id => ({ id, share: true }))]
+    const aspect = slotAspect(shape)
+    const floor = slotFloor(shape, input.people.length + input.shares.length)
+    const minWidth = input.compact ? 0 : input.gallery ? Math.min(floor, Math.floor(area.height * aspect)) : floor
+    const rects = gridRects(area, items.length, {
+      aspect, minWidth, capacity: input.gallery?.capacity,
+      cardWidth: (tile, index) => {
+        const item = items[index]
+        if (item.share) return tile.width
+        const group = input.cameraGroups?.get(item.id)
+        if (group) return frameCameraGroup(tile, group)?.rect.width ?? tile.width
+        const camera = input.cameraAspects?.get(item.id)
+        if (camera === undefined || camera >= 1) return tile.width
+        const useFullPicture = camera < TALL_CAMERA_ASPECT && Math.floor(tile.height * camera) >= slotFloor('upright', 4)
+        return pictureRect(tile, camera, useFullPicture ? 0 : MAX_PORTRAIT_GALLERY_CROP).width
+      },
+    })
+    if (!input.compact && (hasPresentation || input.shares.length === 0) && peopleOnPage.length === input.people.length
+      && tileCount >= 3 && tileCount <= MAX_FITTED_GALLERY_CARDS) {
+      const aspects = peopleOnPage.map(id => input.cameraOff?.has(id) ? null : input.cameraAspects?.get(id))
+      const fitted = fittedGalleryRows(area, aspects, shape, hasPresentation)
+      // In a mostly wide gallery, reflow only when a portrait gets taller
+      // and every other tile can keep at least its current height.
+      if (fitted && (shape !== 'wide' || hasPresentation || (
+        fitted.every((card, index) => card.height >= rects[index]!.height)
+        && fitted.some((card, index) => (aspects[index] ?? 1) < 1 && card.height > rects[index]!.height)
+      ))) {
+        for (const [index, id] of peopleOnPage.entries()) people.set(id, fitted[index]!)
+        if (hasPresentation) shares.set(sharesOnPage[0]!, fitted[peopleOnPage.length]!)
+        return result
+      }
+    }
+    for (const [i, item] of items.entries()) {
+      const slot = rects[i]
+      if (item.share) shares.set(item.id, slot)
+      else {
+        const camera = input.cameraAspects?.get(item.id)
+        // Wide cameras in upright rows can leave bands above and below the
+        // feed. Frame the card around the picture without moving the row.
+        people.set(item.id, camera !== undefined && camera >= 1 ? pictureRect(slot, camera) : slot)
+      }
+    }
     result.contentHeight = Math.max(input.height, bottomOf(rects) + gap)
     return result
   }
@@ -346,23 +582,28 @@ export function layoutCall(input: LayoutInput): LayoutResult {
     ? [...input.people]
     : [...input.people.filter(id => !onStage.includes(id)), ...input.shares.map(share => share.id)]
   const inStrip = orderStrip(everyoneElse, input.stripFirst ?? [])
-  const split = splitStage(area, inStrip.length)
+  const featured = onStage[0]
+  const featuredAspect = mode === 'speaker'
+    ? (featured === undefined ? undefined : input.cameraAspects?.get(featured))
+    : input.shares.length === 1 ? input.shares[0]?.aspect : undefined
+  const uprightAspect = featuredAspect !== undefined && featuredAspect > 0 && featuredAspect < 1 ? featuredAspect : undefined
+  const split = splitStage(area, inStrip.length, gap, uprightAspect)
   const scroll = input.scroll ?? { x: 0, y: 0 }
   // The stage rides along with the scroll, so paging through the faces
   // never takes the share or the speaker off the screen.
   const stage: Rect = { ...split.stage, x: split.stage.x + scroll.x, y: split.stage.y + scroll.y }
-  const strip = split.strip
+  const strip = frameStrip(area, split, inStrip.map(id => input.cameraAspects?.get(id)), gap)
   if (mode === 'speaker') {
-    result.featured = onStage[0]
-    if (onStage[0] !== undefined) people.set(onStage[0], cameraRect(onStage[0], stage, TILE_ASPECT))
+    result.featured = featured
+    if (featured !== undefined) people.set(featured, cameraRect(featured, stage, TILE_ASPECT))
   } else {
     const aspect = input.shares.length === 1 ? undefined : input.shares[0]?.aspect
-    // One share: the whole stage, whatever its shape. More: equal slots.
+    // One share gets the whole stage. More shares get equal slots.
     const slots = input.shares.length === 1 ? [stage] : gridRects(stage, input.shares.length, { aspect: aspect ?? TILE_ASPECT, gap })
     for (const [i, share] of input.shares.entries()) shares.set(share.id, slots[i])
   }
   const shareIds = new Set(input.shares.map(share => share.id))
-  for (const [i, id] of inStrip.entries()) (shareIds.has(id) ? shares : people).set(id, shareIds.has(id) ? strip[i] : cameraRect(id, strip[i]))
+  for (const [i, id] of inStrip.entries()) (shareIds.has(id) ? shares : people).set(id, strip[i])
   result.contentHeight = Math.max(input.height, bottomOf([split.stage, ...strip]) + gap)
   result.contentWidth = Math.max(input.width, strip.reduce((right, r) => Math.max(right, r.x + r.width), 0) + gap)
   return result
@@ -385,16 +626,16 @@ function bottomOf(rects: readonly Rect[]): number {
 
 /**
  * A stage and a strip of `count` equal tiles: ONE column beside the stage
- * or ONE row under it, whichever leaves the bigger 16:9 picture on the
+ * or ONE row under it, whichever leaves the bigger featured picture on the
  * stage. The strip is at most `STRIP_FRACTION` of the long side; faces
  * that do not fit run on past the end of the room, which scrolls.
  */
-export function splitStage(area: Rect, count: number, gap = TILE_GAP): { stage: Rect; strip: Rect[] } {
+export function splitStage(area: Rect, count: number, gap = TILE_GAP, aspect = TILE_ASPECT): { stage: Rect; strip: Rect[] } {
   if (count === 0) return { stage: area, strip: [] }
   const side = sideStrip(area, count, gap)
   const under = underStrip(area, count, gap)
   const size = (option: { stage: Rect }) => {
-    const box = fitRect(option.stage, TILE_ASPECT)
+    const box = fitRect(option.stage, aspect)
     return box.width * box.height
   }
   return size(under) > size(side) ? under : side
@@ -402,12 +643,15 @@ export function splitStage(area: Rect, count: number, gap = TILE_GAP): { stage: 
 
 /** How wide a strip tile is, from the stage's long side. */
 export function stripTileWidth(area: Rect): number {
-  return Math.max(STRIP_MIN_WIDTH, Math.min(STRIP_MAX_WIDTH, Math.round(Math.max(area.width, area.height) * STRIP_FRACTION)))
+  return Math.min(
+    Math.floor(Math.min(area.width * .48, area.height * .28 * STRIP_ASPECT)),
+    Math.max(STRIP_MIN_WIDTH, Math.min(STRIP_MAX_WIDTH, Math.round(Math.max(area.width, area.height) * STRIP_FRACTION))),
+  )
 }
 
 export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
   const tileWidth = stripTileWidth(area)
-  const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
+  const tileHeight = Math.floor(tileWidth / STRIP_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: Math.max(0, area.width - tileWidth - gap), height: area.height }
   const blockHeight = count * tileHeight + (count - 1) * gap
   // Centred while it fits; from the top once it scrolls.
@@ -419,8 +663,14 @@ export function sideStrip(area: Rect, count: number, gap: number): { stage: Rect
 }
 
 export function underStrip(area: Rect, count: number, gap: number): { stage: Rect; strip: Rect[] } {
-  const tileWidth = stripTileWidth(area)
-  const tileHeight = Math.floor(tileWidth / TILE_ASPECT)
+  const preferredWidth = stripTileWidth(area)
+  const fittingWidth = Math.floor((area.width - (count - 1) * gap) / count)
+  // Give a short strip room to shrink before it needs to scroll. Once it
+  // reaches its floor, keep that width as the window gets narrower.
+  let tileWidth = preferredWidth
+  if (count <= 3) tileWidth = Math.min(preferredWidth, Math.max(MIN_SMALL_STRIP_WIDTH, fittingWidth))
+  else if (count <= 5 && fittingWidth >= MIN_FITTED_STRIP_WIDTH) tileWidth = Math.min(preferredWidth, fittingWidth)
+  const tileHeight = Math.floor(tileWidth / STRIP_ASPECT)
   const stage: Rect = { x: area.x, y: area.y, width: area.width, height: Math.max(0, area.height - tileHeight - gap) }
   const rowWidth = count * tileWidth + (count - 1) * gap
   const left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
@@ -428,6 +678,33 @@ export function underStrip(area: Rect, count: number, gap: number): { stage: Rec
   const strip: Rect[] = []
   for (let i = 0; i < count; i++) strip.push({ x: left + i * (tileWidth + gap), y: top, width: tileWidth, height: tileHeight })
   return { stage, strip }
+}
+
+/** Fit the portrait cards inside the space reserved for the strip, so a
+ * camera turning or decoding its first frame cannot resize the main picture. */
+function frameStrip(
+  area: Rect,
+  split: { stage: Rect; strip: Rect[] },
+  cameraAspects: readonly (number | undefined)[],
+  gap: number,
+): Rect[] {
+  const { stage, strip } = split
+  const cards = strip.map((tile, index) => {
+    const aspect = cameraAspects[index]
+    if (aspect === undefined || !Number.isFinite(aspect) || aspect <= 0 || aspect >= 1) return tile
+    const preferredWidth = Math.min(tile.width, Math.round(tile.height * Math.max(UPRIGHT_TILE_ASPECT, aspect)))
+    const picture = pictureRect({ ...tile, width: preferredWidth }, aspect, MAX_PORTRAIT_GALLERY_CROP)
+    const width = Math.min(tile.width, Math.max(MIN_PORTRAIT_STRIP_WIDTH, picture.width))
+    return { ...tile, x: tile.x + Math.floor((tile.width - width) / 2), width }
+  })
+  if (cards.length < 2 || strip[0].y <= stage.y + stage.height) return cards
+  const rowWidth = cards.reduce((sum, card) => sum + card.width, (cards.length - 1) * gap)
+  let left = area.x + Math.max(0, Math.floor((area.width - rowWidth) / 2))
+  return cards.map(card => {
+    const x = left
+    left += card.width + gap
+    return { ...card, x }
+  })
 }
 
 /** A `width` by `height` box in one corner of `area`, `margin` in from its edges. */
@@ -493,10 +770,11 @@ export class ActiveSpeaker {
       this.#changedAt = now
       return { current: this.#current }
     }
-    if (speaking.has(this.#current) || talking.length === 0) return { current: this.#current }
-    const wait = this.#changedAt + this.#holdMs - now
+    const next = talking[0]
+    if (speaking.has(this.#current) || next === undefined) return { current: this.#current }
+    const wait = Math.max(this.#changedAt, this.#since.get(next) ?? now) + this.#holdMs - now
     if (wait > 0) return { current: this.#current, recheckIn: wait }
-    this.#current = talking[0]
+    this.#current = next
     this.#changedAt = now
     return { current: this.#current }
   }
@@ -506,14 +784,11 @@ export class ActiveSpeaker {
 /**
  * The shape of every gallery tile.
  *
- * The cameras in the gallery vote (`cameraVote`), and the majority decides:
- * `'upright'` when more are upright than wide, `'wide'` when more are wide.
- * A tie keeps the shape, except while the grid is settling after a join or
- * the first pictures of a call, when it means wide so the answer does not
- * depend on the order pictures decode in.
+ * Square tiles give both orientations room when each accounts for at
+ * least a third of the gallery's cameras. Otherwise the majority decides.
  *
  * Moving every tile is the most disconcerting thing the gallery does, so a
- * change waits for `SHAPE_HOLD_MS` of the new majority, unless the grid is
+ * change waits for `SHAPE_HOLD_MS` of the new shape, unless the grid is
  * reflowing anyway (a join, a leave, a resize, a view change) or inside a
  * settle window. A change that is undone inside the hold never happens.
  */
@@ -521,7 +796,7 @@ export class GalleryShape {
   #current: SlotShape = 'wide'
   #settleUntil = -Infinity
   #started = false
-  #pendingSince: number | undefined
+  #pending: { shape: SlotShape; since: number } | undefined
   readonly #holdMs: number
   readonly #settleMs: number
 
@@ -532,59 +807,63 @@ export class GalleryShape {
 
   get current(): SlotShape { return this.#current }
 
-  update(votes: { upright: number; wide: number }, now: number, change: { reflow: boolean; joined: boolean }): { shape: SlotShape; pending?: SlotShape; recheckIn?: number } {
+  update(votes: Record<CameraOrientation, number>, now: number, change: { reflow: boolean; joined: boolean }): { shape: SlotShape; pending?: SlotShape; recheckIn?: number } {
     const voted = votes.upright + votes.wide > 0
     if (voted && !this.#started) { this.#started = true; this.#settleUntil = now + this.#settleMs }
     if (change.joined) this.#settleUntil = now + this.#settleMs
     const settling = now < this.#settleUntil
     const target: SlotShape = !voted ? this.#current
-      : votes.upright > votes.wide ? 'upright'
-      : votes.wide > votes.upright ? 'wide'
-      : settling ? 'wide' : this.#current
-    if (target === this.#current) { this.#pendingSince = undefined; return { shape: this.#current } }
-    if (change.reflow || settling) {
-      this.#current = target
-      this.#pendingSince = undefined
-      return { shape: target }
+      : votes.upright > votes.wide * 2 ? 'upright'
+      : votes.wide > votes.upright * 2 ? 'wide'
+      : 'square'
+    if (target === this.#current) {
+      this.#pending = undefined
+      return { shape: this.#current }
     }
-    this.#pendingSince ??= now
-    const wait = this.#pendingSince + this.#holdMs - now
-    if (wait > 0) return { shape: this.#current, pending: target, recheckIn: wait }
+    if (!change.reflow && !settling) {
+      if (this.#pending?.shape !== target) this.#pending = { shape: target, since: now }
+      const wait = this.#pending.since + this.#holdMs - now
+      if (wait > 0) return { shape: this.#current, pending: target, recheckIn: wait }
+    }
     this.#current = target
-    this.#pendingSince = undefined
+    this.#pending = undefined
     return { shape: target }
   }
 }
 
 /**
- * Who leads the strip. The pinned person first, then whoever has been
- * talking, most recent first, but only once they have been talking for
- * `holdMs`: a face that jumped to the front on every cough would make the
- * strip as restless as the old grid.
+ * Who leads the strip. The pinned person comes first, followed by sustained
+ * speakers and then recent voices. Each turn earns its place once.
  */
 export class StripOrder {
   readonly #holdMs: number
-  readonly #since = new Map<string, number>()
+  readonly #turns = new Map<string, { since: number; sustained: boolean }>()
   #recent: string[] = []
 
   constructor(holdMs = SPEAKER_HOLD_MS) {
     this.#holdMs = holdMs
   }
 
-  update(speaking: ReadonlySet<string>, pinned: string | undefined, now: number): { first: string[]; recheckIn?: number } {
-    for (const id of [...this.#since.keys()]) if (!speaking.has(id)) this.#since.delete(id)
+  update(speaking: ReadonlySet<string>, pinned: string | undefined, now: number, present: ReadonlySet<string>): { first: string[]; recheckIn?: number } {
+    for (const id of this.#turns.keys()) if (!speaking.has(id)) this.#turns.delete(id)
     let recheckIn: number | undefined
+    const promoted = new Set<string>()
     for (const id of speaking) {
-      const since = this.#since.get(id) ?? now
-      this.#since.set(id, since)
-      const held = now - since
-      if (held >= this.#holdMs) {
-        if (this.#recent[0] !== id) this.#recent = [id, ...this.#recent.filter(other => other !== id)]
-      } else if (this.#recent[0] !== id) {
-        recheckIn = Math.min(recheckIn ?? Infinity, this.#holdMs - held)
+      const turn = this.#turns.get(id) ?? { since: now, sustained: false }
+      this.#turns.set(id, turn)
+      if (turn.sustained) continue
+      const remaining = turn.since + this.#holdMs - now
+      if (remaining <= 0) {
+        turn.sustained = true
+        promoted.add(id)
+      } else {
+        recheckIn = Math.min(recheckIn ?? Infinity, remaining)
       }
     }
-    const first = pinned === undefined ? [...this.#recent] : [pinned, ...this.#recent.filter(id => id !== pinned)]
+    this.#recent = [...promoted, ...this.#recent.filter(id => !promoted.has(id))].filter(id => present.has(id))
+    const active = this.#recent.filter(id => id !== pinned && this.#turns.get(id)?.sustained)
+    const recent = this.#recent.filter(id => id !== pinned && !this.#turns.get(id)?.sustained)
+    const first = pinned === undefined ? [...active, ...recent] : [pinned, ...active, ...recent]
     return recheckIn === undefined ? { first } : { first, recheckIn }
   }
 }

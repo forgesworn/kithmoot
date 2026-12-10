@@ -3,6 +3,7 @@ import { SLOT_ORDER, SlotSet, inferRoles, supportsSlots } from './peer-slots.js'
 import { SlotPair, slotTrack, settle } from '../test/slot-pair.js'
 import { FakeRTCPeerConnection, trackState } from '../test/fake-rtc.js'
 import { MEDIA_HANDOVER_TIMEOUT_MS, SLOT_REPAIR_MS } from './slot-peer.js'
+import { ICE_BATCH_DELAY_MS } from './signal-channel.js'
 import type { SignalBody } from './signal.js'
 import type { SlotPeerOptions } from './slot-peer.js'
 import type { TrackRole } from './types.js'
@@ -32,6 +33,8 @@ describe('fixed media slots', () => {
 
   it('the answerer binds the offer\'s slots and creates none of its own', async () => {
     const pair = new SlotPair()
+    await pair.impolite.start([])
+    expect(pair.impolite.connection).toBeUndefined()
     await pair.polite.start([slotTrack('mic')])
     await settle()
 
@@ -158,6 +161,7 @@ describe('fixed media slots', () => {
       // The candidates bind both channels before either opening offer lands.
       pair.live('polite').emitCandidate()
       pair.live('impolite').emitCandidate()
+      pair.clock.advance(ICE_BATCH_DELAY_MS)
       await settle()
       pair.cut = ({ from, body }) => from === 'polite' && body.type === 'offer' && body.gen === 1
       pair.impolite.retransmitNow()

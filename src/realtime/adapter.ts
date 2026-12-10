@@ -1,8 +1,10 @@
 import { createRealtimeEncoder, createRealtimeDecoder, type RealtimeCodecConfig } from './codec.js'
-import { FrameSealer, FrameOpener, fragmentPacket, inspectDatagram, type Publication, type CompressedFrame } from './wire.js'
+import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
 import { VideoFrameOrder } from './video-order.js'
+import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import type { RealtimePcmAudioMixer } from './playback.js'
 
 export interface SourceBinding {
   sender: string
@@ -17,6 +19,9 @@ export interface RealtimeCallOptions {
   local: readonly LocalSource[]
   remote: readonly SourceBinding[]
   config?: RealtimeCodecConfig
+  /** Use this listener-owned mixer for decoded audio, keyed by publication ID. */
+  audioMixer?: Pick<RealtimePcmAudioMixer, 'attachPcm'>
+  /** With audioMixer set, the stream carries video only and may be empty. */
   onRemoteStream: (source: SourceBinding, stream: MediaStream) => void
   onKeyFrameRequired?: (publication: string) => void
   onError?: (error: Error) => void
@@ -33,6 +38,7 @@ export class RealtimeCallAdapter {
   #decoders: Decoder[] = []
   #sealers = new Map<string, { sealer: FrameSealer; stream: number; encoder: Encoder | null }>()
   #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; sequence: number; videoOrder?: VideoFrameOrder }>()
+  #playbackContext: AudioContext | undefined
   #timer: ReturnType<typeof setInterval> | undefined
   #closed = false
   #requestedKeys = new Map<string, number>()
@@ -53,9 +59,15 @@ export class RealtimeCallAdapter {
   async #init(): Promise<void> {
     let stream = 1
     for (const source of this.options.remote) {
+      const pcm = source.audio && await this.options.audioMixer?.attachPcm(source.audio.id)
       const decoder = await createRealtimeDecoder({ config: this.options.config,
+        audio: !!source.audio, video: !!source.video, pcmPlayout: pcm,
+        getAudioContext: () => {
+          if (this.#closed) throw new Error('Realtime call stopped')
+          return this.#playbackContext ??= createRealtimeProcessingAudioContext()
+        },
         onKeyFrameRequired: () => { if (source.video) this.#requestKeyframe(source.video.id) },
-        onError: () => this.#fail() })
+        onError: () => this.#fail() }).catch(error => { pcm?.close(); throw error })
       if (this.#closed) { decoder.close(); throw new Error('Realtime call stopped') }
       this.#decoders.push(decoder)
       for (const publication of [source.video, source.audio]) if (publication) {
@@ -122,9 +134,9 @@ export class RealtimeCallAdapter {
   }
   receive(datagram: Uint8Array): void {
     if (this.#closed) return
-    const meta = inspectDatagram(datagram)
-    if (!meta) return
-    const receiver = this.#receivers.get(meta.publication)
+    const publication = datagramPublication(datagram)
+    if (!publication) return
+    const receiver = this.#receivers.get(publication)
     if (!receiver) return
     const frame = receiver.opener.push(datagram)
     if (frame && frame.kind === receiver.kind) {
@@ -159,6 +171,8 @@ export class RealtimeCallAdapter {
     const cleanup = [() => this.#queue.close(), () => this.#link?.close(),
       ...this.#encoders.map(encoder => () => encoder.close()), ...this.#decoders.map(decoder => () => decoder.close())]
     for (const close of cleanup) try { close() } catch { /* Complete the remaining owned-resource cleanup. */ }
+    if (this.#playbackContext) void this.#playbackContext.close().catch(() => {})
+    this.#playbackContext = undefined
     this.#link = null
     for (const state of this.#sealers.values()) state.sealer.close()
     for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.opener.close() }

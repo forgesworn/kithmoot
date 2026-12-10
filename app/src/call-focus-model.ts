@@ -6,7 +6,7 @@
  * While this device is on a call with pictures in it, the call stage takes
  * the room area at full height, its controls become one bar along the
  * bottom of the stage, and the conversation is a side panel that the bar
- * opens and closes. Phones and short landscape windows keep their own
+ * opens and closes. Phones and compact landscape windows keep their own
  * layout (`#roomArea[data-mobile-view]` in style.css), and so does a voice
  * call with nothing to look at, which stays the strip the installed window
  * already makes of it (`data-call-pane="controls"` in desktop.css).
@@ -15,9 +15,9 @@
 /** Narrower than this and the stage and a chat panel cannot both be worth
  *  having; the room falls back to its stacked layout. */
 export const CALL_FIRST_MIN_WIDTH = 900
-/** Matches `DESKTOP_STAGE` in call-stage.ts: below it the call stage itself
- *  does not run, and the short-landscape phone layout takes over. */
+/** At lower heights, the compact landscape shell applies up to 1024px. */
 export const CALL_FIRST_MIN_HEIGHT = 541
+export const CALL_FIRST_SHORT_MIN_WIDTH = 1025
 /** At this width and wider the chat panel starts open, unless this device
  *  has said otherwise. */
 export const CHAT_OPEN_MIN_WIDTH = CALL_FIRST_MIN_WIDTH
@@ -45,7 +45,7 @@ export function callFirst(input: CallFirstInput): boolean {
     && !input.board
     && input.pane === 'live'
     && input.width >= CALL_FIRST_MIN_WIDTH
-    && input.height >= CALL_FIRST_MIN_HEIGHT
+    && (input.height >= CALL_FIRST_MIN_HEIGHT || input.width >= CALL_FIRST_SHORT_MIN_WIDTH)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
-  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
-  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitRect, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
+  ActiveSpeaker, CORNER_KEY, GalleryShape, HIDE_SELF_KEY, MAX_PICTURE_CROP, MAX_PORTRAIT_GALLERY_CROP, MIN_TILE_WIDTH, MIN_UPRIGHT_TILE_WIDTH, SHAPE_HOLD_MS, SHAPE_SETTLE_MS, SOLO_MIN_ASPECT, TILE_ASPECT, TILE_GAP, UPRIGHT_TILE_ASPECT, VIEW_KEY,
+  STRIP_FRACTION, StripOrder, bestGrid, cameraVote, pictureRect, slotAspect, splitAxis, cornerRect, orderStrip, stripTileWidth, effectiveMode, fitGroupClearOfPreview, fitRect, frameCameraGroup, gridRects, initialsOf, layoutCall, loadPrefs, nearestCorner, nextCorner, savePref, sideStrip, splitStage, underStrip,
   type Rect,
 } from './call-layout.js'
 
@@ -81,54 +81,161 @@ describe('layoutCall', () => {
   const room = { width: 1000, height: 700 }
   test('a portrait camera gets a tall filled tile in a one-to-one call and follows rotation', () => {
     const input = { ...room, view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [] }
-    const portrait = layoutCall({ ...input, portraitCameras: new Map([['phone', 9 / 16]]) })
+    const portrait = layoutCall({ ...input, cameraAspects: new Map([['phone', 9 / 16]]) })
     const phone = portrait.people.get('phone')!
     expect(Math.abs(phone.height - (room.height - 2 * TILE_GAP))).toBeLessThanOrEqual(1)
     expect(Math.abs(phone.width / phone.height - 9 / 16)).toBeLessThan(0.003)
     const self = portrait.people.get('me')!
-    expect(self.x).toBeGreaterThan(phone.x)
-    expect(self.x + self.width).toBeLessThan(phone.x + phone.width)
+    expect(self.x).toBeGreaterThanOrEqual(phone.x + phone.width - TILE_GAP)
+    expect(self.width).toBeGreaterThan(250)
     const landscape = layoutCall(input).people.get('phone')!
     expect(landscape.width).toBeGreaterThan(landscape.height)
   })
 
-  test('a portrait self-view keeps a readable width and fits inside the other portrait camera', () => {
-    const input = { width: 1000, view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [], portraitCameras: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }
-    for (const height of [450, 700]) {
+  test('two portrait cameras share a height when there is room and stay readable when inset', () => {
+    const input = { view: 'gallery' as const, people: ['me', 'phone'], self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }
+    for (const [width, height, needsOverlay, minimum] of [
+      [1000, 700, false, 190],
+      [460, 450, false, MIN_TILE_WIDTH],
+      [430, 450, false, 155],
+      [360, 540, true, 160],
+      [240, 348, true, 100],
+    ] as const) {
       for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
-        const out = layoutCall({ ...input, height, selfCorner })
+        const out = layoutCall({ ...input, width, height, selfCorner })
         const main = out.people.get('phone')!, self = out.people.get('me')!
-        expect(self.width).toBeGreaterThanOrEqual(MIN_TILE_WIDTH)
+        expect(self.width).toBeGreaterThanOrEqual(minimum)
         expect(Math.abs(self.width / self.height - 9 / 16)).toBeLessThan(0.01)
-        expect(self.x).toBeGreaterThanOrEqual(main.x)
+        expect(overlaps(self, main)).toBe(needsOverlay)
+        if (width >= 460) {
+          expect(self.y).toBe(main.y)
+          expect(self.height).toBe(main.height)
+          expect(self.width).toBe(main.width)
+          expect(main.height).toBeGreaterThanOrEqual((height - 2 * TILE_GAP) * .85)
+        }
+        if (needsOverlay) expect(self.width * self.height / (main.width * main.height)).toBeLessThan(0.34)
+        expect(self.x).toBeGreaterThanOrEqual(needsOverlay ? main.x : TILE_GAP)
         expect(self.y).toBeGreaterThanOrEqual(main.y)
-        expect(self.x + self.width).toBeLessThanOrEqual(main.x + main.width)
+        expect(self.x + self.width).toBeLessThanOrEqual(needsOverlay ? main.x + main.width : width - TILE_GAP)
         expect(self.y + self.height).toBeLessThanOrEqual(main.y + main.height)
       }
     }
   })
 
-  test('portrait tiles fit their strip slots without moving anybody else', () => {
-    for (const view of ['speaker', 'share'] as const) {
-      const input = { ...room, view, people: ['me', 'phone', 'friend'], self: 'me', featured: 'friend', shares: [{ id: 'screen' }] }
-      const before = layoutCall(input)
-      const after = layoutCall({ ...input, portraitCameras: new Map([['phone', 3 / 4]]) })
-      const slot = before.people.get('phone')!, phone = after.people.get('phone')!
-      expect(Math.abs(phone.width / phone.height - 3 / 4)).toBeLessThan(0.01)
-      expect(phone.x).toBeGreaterThanOrEqual(slot.x)
-      expect(phone.y).toBeGreaterThanOrEqual(slot.y)
-      expect(phone.x + phone.width).toBeLessThanOrEqual(slot.x + slot.width)
-      expect(phone.y + phone.height).toBeLessThanOrEqual(slot.y + slot.height)
-      expect(after.people.get('friend')).toEqual(before.people.get('friend'))
-      expect(after.shares).toEqual(before.shares)
+  test('a short stage fits a full-height portrait feed beside a readable self-view', () => {
+    const input = {
+      width: 500, height: 308, view: 'gallery' as const, people: ['me', 'phone'],
+      self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 4 / 3]]),
+    }
+    for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const result = layoutCall({ ...input, selfCorner })
+      const main = result.people.get('phone')!
+      expect(main).toMatchObject({ y: TILE_GAP, width: 162, height: 288 })
+      const preview = result.people.get('me')!
+      expect(preview.width).toBeGreaterThanOrEqual(245)
+      expect(preview.width / preview.height).toBeCloseTo(4 / 3, 2)
+      const [left, right] = selfCorner.endsWith('left') ? [preview, main] : [main, preview]
+      expect(right.x - left.x - left.width).toBe(TILE_GAP)
+      expect(left.x).toBeCloseTo(input.width - right.x - right.width, 0)
     }
   })
 
+  test('a two-person stage leaves room for a readable self-view with both sidebars open', () => {
+    const input = {
+      width: 540, height: 608, view: 'gallery' as const, people: ['me', 'phone'],
+      self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 16 / 9]]),
+    }
+    for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const out = layoutCall({ ...input, selfCorner })
+      const phone = out.people.get('phone')!, self = out.people.get('me')!
+      expect(self.width).toBeGreaterThanOrEqual(210)
+      expect(phone.height).toBeGreaterThanOrEqual(500)
+      expect(phone.width / phone.height).toBeCloseTo(9 / 16, 2)
+      expect(Math.abs(self.height - self.width * 9 / 16)).toBeLessThanOrEqual(0.5)
+      const [left, right] = selfCorner.endsWith('left') ? [self, phone] : [phone, self]
+      expect(right.x - left.x - left.width).toBe(TILE_GAP)
+      expect(left.x).toBeGreaterThanOrEqual(TILE_GAP)
+      expect(right.x + right.width).toBeLessThanOrEqual(input.width - TILE_GAP)
+    }
+  })
+
+  test('an upright camera and large self-view use the stage together when each can fit', () => {
+    const input = {
+      width: 710, height: 655, view: 'gallery' as const, people: ['me', 'phone'],
+      self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16], ['me', 4 / 3]]),
+    }
+    for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const out = layoutCall({ ...input, selfCorner })
+      const phone = out.people.get('phone')!, self = out.people.get('me')!
+      expect(phone.height).toBeGreaterThanOrEqual(633)
+      expect(self.width).toBeGreaterThanOrEqual(245)
+      const [left, right] = selfCorner.endsWith('left') ? [self, phone] : [phone, self]
+      expect(right.x - left.x - left.width).toBe(TILE_GAP)
+      expect(Math.abs(left.x - (input.width - right.x - right.width))).toBeLessThanOrEqual(1)
+    }
+  })
+
+  test('the landscape self-view sits near eye level beside a tall caller', () => {
+    const call = {
+      height: 655, view: 'gallery' as const, people: ['me', 'ada'], self: 'me', shares: [],
+      cameraAspects: new Map([['ada', 9 / 16], ['me', 4 / 3]]),
+    }
+    for (const [width, minPreviewWidth] of [[680, 320], [1000, 470]] as const) {
+      for (const selfCorner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+        const out = layoutCall({ ...call, width, selfCorner })
+        const ada = out.people.get('ada')!, self = out.people.get('me')!
+        const [left, right] = selfCorner.endsWith('left') ? [self, ada] : [ada, self]
+        const centreOffset = self.y + self.height / 2 - ada.y - ada.height / 2
+        expect(right.x - left.x - left.width).toBe(TILE_GAP)
+        expect(self.width).toBeGreaterThanOrEqual(minPreviewWidth)
+        expect(ada.height).toBeGreaterThanOrEqual((call.height - 2 * TILE_GAP) * .85)
+        expect(self.width / self.height).toBeCloseTo(4 / 3, 2)
+        expect(Math.abs(centreOffset)).toBeLessThan((ada.height - self.height) / 4)
+        expect(centreOffset < 0).toBe(selfCorner.startsWith('top'))
+      }
+    }
+  })
+
+  test('a narrow portrait thumbnail keeps the portrait crop limit in a short call', () => {
+    const sourceAspect = 9 / 20
+    const out = layoutCall({
+      width: 348, height: 350, view: 'share', people: ['me', 'phone', 'friend'],
+      self: 'me', shares: [{ id: 'screen' }], cameraAspects: new Map([['phone', sourceAspect]]),
+    })
+    const card = out.people.get('phone')!
+    expect(card.height).toBe(out.people.get('me')!.height)
+    expect(card.width).toBeGreaterThanOrEqual(44)
+    expect(card.width).toBeLessThan(out.people.get('me')!.width)
+    const picture = pictureRect(card, sourceAspect, MAX_PORTRAIT_GALLERY_CROP)
+    expect(card.width - picture.width).toBeLessThanOrEqual(3)
+    expect(sourceAspect / (picture.width / picture.height)).toBeGreaterThanOrEqual(0.74)
+    expect(out.contentWidth).toBe(348)
+  })
+
   test('the featured portrait camera uses the full speaker-stage height', () => {
-    const out = layoutCall({ ...room, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) })
+    const out = layoutCall({ ...room, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) })
     const phone = out.people.get('phone')!
     expect(phone.height).toBeGreaterThan(400)
     expect(Math.abs(phone.width / phone.height - 9 / 16)).toBeLessThan(0.003)
+  })
+
+  test('an upright speaker or screen uses spare width for thumbnails on a square stage', () => {
+    const common = { width: 610, height: 590, people: ['phone', 'friend', 'me'], self: 'me' }
+    const aspect = 9 / 20
+    const speaker = layoutCall({ ...common, view: 'speaker', featured: 'phone', shares: [], cameraAspects: new Map([['phone', aspect]]) })
+    const screen = layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect }] })
+    const landscape = layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect: 16 / 9 }] })
+    const narrow = layoutCall({ ...common, width: 320, height: 790, view: 'share', shares: [{ id: 'screen', aspect }] })
+    const camera = speaker.people.get('phone')!
+    const presentation = fitRect(screen.shares.get('screen')!, aspect)
+    expect(camera.height).toBeGreaterThanOrEqual(568)
+    expect(presentation.height).toBe(camera.height)
+    expect(speaker.people.get('friend')!.x).toBeGreaterThan(camera.x + camera.width)
+    expect(screen.people.get('friend')!.x).toBeGreaterThan(presentation.x + presentation.width)
+    expect(landscape.people.get('phone')!.y).toBeGreaterThan(landscape.shares.get('screen')!.height)
+    expect(narrow.people.get('phone')!.y).toBeGreaterThan(narrow.shares.get('screen')!.height)
+    expect(layoutCall({ ...common, view: 'share', shares: [{ id: 'screen', aspect }], cameraAspects: new Map([['phone', aspect]]) }).shares)
+      .toEqual(screen.shares)
   })
   test('a manual page keeps gallery mode and draws only its people and shares', () => {
     const out = layoutCall({ ...room, view: 'gallery', people: ids(24), self: 'p0', shares: [{ id: 'screen-a' }, { id: 'screen-b' }], gallery: { people: ['p11', 'p10'], shares: ['screen-b', 'screen-a'] } })
@@ -158,10 +265,29 @@ describe('layoutCall', () => {
     }
   })
 
-  test('the answer depends on the room and the list, never on a share\'s picture', () => {
-    const a = layoutCall({ ...room, view: 'share', people: ids(4), self: 'p0', shares: [{ id: 's', aspect: 16 / 9 }] })
-    const b = layoutCall({ ...room, view: 'share', people: ids(4), self: 'p0', shares: [{ id: 's', aspect: 9 / 16 }] })
-    expect(b).toEqual(a)
+  test('a wide camera in an upright gallery has a picture-shaped card with its row position intact', () => {
+    const input = {
+      width: 390, height: 540, view: 'gallery' as const, galleryShape: 'upright' as const,
+      people: ['ada', 'bob', 'clea'], self: 'ada', shares: [],
+      cameraAspects: new Map([['bob', 9 / 16], ['clea', 9 / 16]]),
+    }
+    const before = layoutCall(input).people
+    const after = layoutCall({ ...input, cameraAspects: new Map([...input.cameraAspects, ['ada', 16 / 9]]) }).people
+    const ada = after.get('ada')!, slot = before.get('ada')!
+    expect(ada.width).toBe(slot.width)
+    expect(ada.height).toBeLessThan(slot.height)
+    expect(Math.abs(ada.y + ada.height / 2 - slot.y - slot.height / 2)).toBeLessThanOrEqual(1)
+    expect(pictureRect(ada, 16 / 9)).toEqual(ada)
+    expect(after.get('bob')).toEqual(before.get('bob'))
+    expect(after.get('clea')).toEqual(before.get('clea'))
+  })
+
+  test('a landscape share keeps its strip as the first frame arrives or the source resizes', () => {
+    const input = { ...room, view: 'share' as const, people: ids(4), self: 'p0' }
+    const initial = layoutCall({ ...input, shares: [{ id: 's' }] })
+    for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      expect(layoutCall({ ...input, shares: [{ id: 's', aspect }] })).toEqual(initial)
+    }
   })
 
   test('two people: the other fills the stage and your own picture floats in the corner you left it', () => {
@@ -277,10 +403,66 @@ describe('the stage dominates', () => {
         const ys = new Set(strip.map(r => r.y))
         expect(xs.size === 1 || ys.size === 1, `${width}x${height}, ${count}: more than one column and row`).toBe(true)
         const tile = stripTileWidth(area)
-        expect(strip[0].width).toBe(tile)
+        expect(strip[0].width).toBeLessThanOrEqual(tile)
         expect(tile).toBeLessThanOrEqual(Math.max(160, Math.round(Math.max(width, height) * STRIP_FRACTION)))
       }
     }
+  })
+
+  test('a horizontal strip fits three cameras under the share and scrolls for a crowded call', () => {
+    const room = { width: 408, height: 380, view: 'share' as const, shares: [{ id: 's' }] }
+    const three = layoutCall({ ...room, people: ids(3) })
+    expect(three.contentWidth).toBe(room.width)
+    expect([...three.people.values()].map(rect => rect.width)).toEqual([122, 122, 122])
+
+    for (const width of [380, 375, 360, 340, 304]) {
+      const narrow = layoutCall({ ...room, width, people: ids(3) })
+      const last = narrow.people.get('p2')!
+      expect(narrow.contentWidth).toBe(width)
+      expect(last.x + last.width).toBeLessThanOrEqual(width - TILE_GAP)
+    }
+    const belowFloor = layoutCall({ ...room, width: 270, people: ids(3) })
+    expect(belowFloor.contentWidth).toBeGreaterThan(270)
+    expect(belowFloor.people.get('p2')!.width).toBe(88)
+
+    const eight = layoutCall({ ...room, people: ids(8) })
+    expect(eight.contentWidth).toBeGreaterThan(room.width)
+    expect(eight.people.get('p0')!.width).toBe(stripTileWidth({ x: 0, y: 0, width: 388, height: 360 }))
+  })
+
+  test('portrait thumbnails fit the picture and leave the Screen stage fixed in either strip position', () => {
+    for (const [width, height] of [[408, 380], [1500, 700]]) {
+      const input = { width, height, view: 'share' as const, people: ids(3), shares: [{ id: 's' }] }
+      const before = layoutCall(input)
+      const sourceAspect = 9 / 20
+      const after = layoutCall({ ...input, cameraAspects: new Map([['p1', sourceAspect]]) })
+      const stage = after.shares.get('s')!
+      const [wide, portrait, last] = [...after.people.values()]
+      expect(stage).toEqual(before.shares.get('s'))
+      expect(portrait.height).toBe(wide.height)
+      expect(portrait.width).toBeLessThan(wide.width)
+      expect(pictureRect(portrait, sourceAspect, MAX_PORTRAIT_GALLERY_CROP)).toEqual(portrait)
+      expect(after.contentWidth).toBe(width)
+      expect(after.contentHeight).toBe(height)
+      for (const thumbnail of [wide, portrait, last]) expect(overlaps(thumbnail, stage)).toBe(false)
+      if (wide.y === portrait.y) {
+        expect(portrait.x - (wide.x + wide.width)).toBe(TILE_GAP)
+        expect(last.x - (portrait.x + portrait.width)).toBe(TILE_GAP)
+      } else {
+        expect(Math.abs((wide.x + wide.width / 2) - (portrait.x + portrait.width / 2))).toBeLessThanOrEqual(1)
+        expect(portrait.y - (wide.y + wide.height)).toBe(TILE_GAP)
+        expect(last.y - (portrait.y + portrait.height)).toBe(TILE_GAP)
+      }
+    }
+  })
+
+  test('an upright camera leads the Speaker strip without affecting the featured camera', () => {
+    const input = { width: 1560, height: 720, view: 'speaker' as const, people: ids(4), shares: [], featured: 'p0', stripFirst: ['p3'] }
+    const before = layoutCall(input)
+    const after = layoutCall({ ...input, cameraAspects: new Map([['p3', 9 / 16]]) })
+    expect(after.people.get('p0')).toEqual(before.people.get('p0'))
+    expect([...after.people.keys()]).toEqual(['p0', 'p3', 'p1', 'p2'])
+    expect(pictureRect(after.people.get('p3')!, 9 / 16)).toEqual(after.people.get('p3'))
   })
 
   test('with eight people beside a share, the share gets most of the room', () => {
@@ -307,22 +489,37 @@ describe('the stage dominates', () => {
 })
 
 describe('StripOrder', () => {
+  const present = new Set(['a', 'b', 'c'])
+
   test('moves a voice to the front only after the hold', () => {
     const order = new StripOrder(1500)
-    expect(order.update(new Set(['b']), undefined, 0)).toEqual({ first: [], recheckIn: 1500 })
-    expect(order.update(new Set(['b']), undefined, 1500).first).toEqual(['b'])
-    order.update(new Set(['c']), undefined, 2000)
-    expect(order.update(new Set(['c']), undefined, 3600).first).toEqual(['c', 'b'])
+    expect(order.update(new Set(['b']), undefined, 0, present)).toEqual({ first: [], recheckIn: 1500 })
+    expect(order.update(new Set(['b']), undefined, 1500, present).first).toEqual(['b'])
+    order.update(new Set(['c']), undefined, 2000, present)
+    expect(order.update(new Set(['c']), undefined, 3600, present).first).toEqual(['c', 'b'])
   })
   test('a cough does not move anybody', () => {
     const order = new StripOrder(1500)
-    order.update(new Set(['b']), undefined, 0)
-    expect(order.update(new Set(), undefined, 400).first).toEqual([])
+    order.update(new Set(['b']), undefined, 0, present)
+    expect(order.update(new Set(), undefined, 400, present).first).toEqual([])
   })
   test('the pinned person is always first', () => {
     const order = new StripOrder(1500)
-    order.update(new Set(['b']), 'a', 0)
-    expect(order.update(new Set(['b']), 'a', 2000).first).toEqual(['a', 'b'])
+    order.update(new Set(['b']), 'a', 0, present)
+    expect(order.update(new Set(['b']), 'a', 2000, present).first).toEqual(['a', 'b'])
+  })
+  test('32 simultaneous voices stay in order and a continuing voice leads quiet participants', () => {
+    const order = new StripOrder(1500)
+    const roster = new Set(ids(32))
+    order.update(roster, undefined, 0, roster)
+    const first = order.update(roster, undefined, 1500, roster).first
+    const reversed = new Set([...roster].reverse())
+    expect(first).toHaveLength(32)
+    expect(order.update(reversed, undefined, 2000, roster).first).toEqual(first)
+
+    expect(order.update(new Set(['p31']), 'p8', 2500, roster).first.slice(0, 2)).toEqual(['p8', 'p31'])
+    roster.delete('p31')
+    expect(order.update(new Set(), undefined, 3000, roster).first).not.toContain('p31')
   })
 })
 
@@ -363,8 +560,16 @@ describe('ActiveSpeaker', () => {
     speaker.update(new Set(['a']), everyone, 0)
     const early = speaker.update(new Set(['b']), everyone, 500)
     expect(early.current).toBe('a')
-    expect(early.recheckIn).toBe(1000)
-    expect(speaker.update(new Set(['b']), everyone, 1500).current).toBe('b')
+    expect(early.recheckIn).toBe(1500)
+    expect(speaker.update(new Set(['b']), everyone, 1999).current).toBe('a')
+    expect(speaker.update(new Set(['b']), everyone, 2000).current).toBe('b')
+  })
+
+  test('a short noise after silence leaves the current speaker on stage', () => {
+    const speaker = new ActiveSpeaker(1500)
+    speaker.update(new Set(['a']), everyone, 0)
+    expect(speaker.update(new Set(['c']), everyone, 9000)).toEqual({ current: 'a', recheckIn: 1500 })
+    expect(speaker.update(new Set(), everyone, 9500)).toEqual({ current: 'a' })
   })
 
   test('nobody takes the picture from somebody still talking', () => {
@@ -451,21 +656,21 @@ describe('GalleryShape', () => {
     expect(new GalleryShape().update(up(3, 1), 5, quiet)).toEqual({ shape: 'upright' })
   })
 
-  test('a tie keeps the shape', () => {
+  test('mixed cameras get square cards regardless of their arrival order', () => {
     const gallery = settled('upright')
-    expect(gallery.update(up(2, 2), later, quiet).shape).toBe('upright')
     const wide = settled('wide')
-    expect(wide.update(up(2, 2), later, quiet).shape).toBe('wide')
+    expect(gallery.update(up(2, 2), later, reflow).shape).toBe('square')
+    expect(wide.update(up(1, 2), later, reflow).shape).toBe('square')
   })
 
-  test('a tie inside a settle window means wide', () => {
+  test('a mixed call becomes square while the grid is settling after a join', () => {
     const gallery = new GalleryShape()
     gallery.update(up(3, 0), 0, quiet)
     expect(gallery.current).toBe('upright')
-    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('wide')
+    expect(gallery.update(up(2, 2), 1000, quiet).shape).toBe('square')
     // A join opens the window again, even long after the first.
     const joined = settled('upright')
-    expect(joined.update(up(2, 2), later, { reflow: true, joined: true }).shape).toBe('wide')
+    expect(joined.update(up(2, 1), later, { reflow: true, joined: true }).shape).toBe('square')
   })
 
   test('no cameras keeps the shape', () => {
@@ -486,7 +691,7 @@ describe('GalleryShape', () => {
   test('a blip shorter than the hold changes nothing', () => {
     const gallery = settled('wide')
     expect(gallery.update(up(3, 1), later, quiet).pending).toBe('upright')
-    expect(gallery.update(up(2, 2), later + 2000, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(1, 3), later + 2000, quiet)).toEqual({ shape: 'wide' })
     // And the clock starts again for the next one, not from the first.
     expect(gallery.update(up(3, 1), later + 5000, quiet).recheckIn).toBe(SHAPE_HOLD_MS)
     expect(gallery.update(up(3, 1), later + 5000 + SHAPE_HOLD_MS - 1, quiet).shape).toBe('wide')
@@ -507,14 +712,12 @@ describe('GalleryShape', () => {
     expect(gallery.update(up(4, 0), later + 2000 + SHAPE_SETTLE_MS + 1, quiet).pending).toBe('upright')
   })
 
-  test('undoing the change\'s cause does not flip back', () => {
+  test('a different pending shape gets its own hold', () => {
     const gallery = settled('upright')
-    expect(gallery.update(up(1, 3), later, quiet).pending).toBe('wide')
-    gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet)
-    expect(gallery.current).toBe('wide')
-    // The camera that turned it comes back: a tie, which is not a majority.
-    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS + 1000, quiet)).toEqual({ shape: 'wide' })
-    expect(gallery.update(up(2, 2), later + SHAPE_HOLD_MS * 4, quiet)).toEqual({ shape: 'wide' })
+    expect(gallery.update(up(2, 2), later, quiet).pending).toBe('square')
+    expect(gallery.update(up(1, 3), later + 2000, quiet)).toEqual({ shape: 'upright', pending: 'wide', recheckIn: SHAPE_HOLD_MS })
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS, quiet).shape).toBe('upright')
+    expect(gallery.update(up(1, 3), later + SHAPE_HOLD_MS + 2000, quiet)).toEqual({ shape: 'wide' })
   })
 })
 
@@ -540,18 +743,26 @@ describe('pictureRect', () => {
     expect(pictureRect({ x: 0, y: 0, width: 240, height: 320 }, 9 / 16)).toEqual({ x: 0, y: 0, width: 240, height: 320 })
   })
 
-  test('an upright camera in a wide slot is a 3:4 box at full height, centred', () => {
-    const box = pictureRect(wide, 9 / 16)
+  test('square cards preserve more of an upright camera and centre both orientations', () => {
+    const square = { x: 0, y: 0, width: 240, height: 240 }
+    const portrait = pictureRect(square, 9 / 16, MAX_PORTRAIT_GALLERY_CROP)
+    const landscape = pictureRect(square, 16 / 9)
+    expect(portrait).toEqual({ x: 30, y: 0, width: 180, height: 240 })
+    expect(landscape).toEqual({ x: 0, y: 7, width: 240, height: 225 })
+  })
+
+  test('an upright camera in a wide slot keeps three quarters of the source height', () => {
+    const box = pictureRect(wide, 9 / 16, MAX_PORTRAIT_GALLERY_CROP)
     expect(box.height).toBe(wide.height)
-    expect(Math.abs(box.width / box.height - 3 / 4)).toBeLessThan(0.01)
+    expect(box.width).toBe(Math.round(wide.height * 3 / 4))
     expect(Math.abs(box.x + box.width / 2 - (wide.x + wide.width / 2))).toBeLessThanOrEqual(1)
     expect(box.y).toBe(wide.y)
   })
 
-  test('a wide camera in an upright slot is a full-width square, centred', () => {
+  test('a wide camera fills the width and nearly all the height of an upright slot', () => {
     const box = pictureRect(upright, 4 / 3)
     expect(box.width).toBe(upright.width)
-    expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1)
+    expect(box.height).toBeGreaterThan(upright.height * .92)
     expect(Math.abs(box.y + box.height / 2 - (upright.y + upright.height / 2))).toBeLessThanOrEqual(1)
     expect(box.x).toBe(upright.x)
   })
@@ -561,19 +772,50 @@ describe('pictureRect', () => {
     expect(pictureRect(upright, undefined)).toEqual(upright)
   })
 
-  test('whatever the camera, the picture is in the tile, touches it, and keeps three quarters', () => {
+  test('whatever the camera, the picture stays in the tile and respects the crop limit', () => {
     for (const cell of [wide, upright]) {
       for (let aspect = 0.4; aspect <= 2.5001; aspect += 0.05) {
-        const box = pictureRect(cell, aspect)
+        const maxCrop = aspect < 1 ? MAX_PORTRAIT_GALLERY_CROP : MAX_PICTURE_CROP
+        const box = pictureRect(cell, aspect, maxCrop)
         expect(inside(box, cell), `${aspect} in ${cell.width}x${cell.height}`).toBe(true)
         expect(Math.min(cell.width - box.width, cell.height - box.height), `${aspect} touches an axis`).toBeLessThanOrEqual(1)
         // What the camera keeps of the axis it is cropped on, once cover-fitted to the box.
         const boxAspect = box.width / box.height
         const keeps = aspect < boxAspect ? aspect / boxAspect : boxAspect / aspect
-        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - MAX_PICTURE_CROP - 0.02)
+        expect(keeps, `${aspect} in ${cell.width}x${cell.height} keeps ${keeps}`).toBeGreaterThanOrEqual(1 - maxCrop - 0.02)
       }
     }
   })
+})
+
+test('mixed device cameras each keep their shape across a wide and a tall stage', () => {
+  const aspects = [9 / 16, 16 / 9, 4 / 5]
+  const cases = [
+    { width: 800, height: 360, axis: 'columns' },
+    { width: 250, height: 650, axis: 'rows' },
+  ] as const
+  for (const { width, height, axis } of cases) {
+    const group = frameCameraGroup({ x: 10, y: 10, width, height }, aspects)!
+    expect(group.axis).toBe(axis)
+    expect(group.spans.reduce((sum, span) => sum + span, 0)).toBeCloseTo(1)
+    for (const [index, span] of group.spans.entries()) {
+      const { width, height } = group.rect
+      const fitted = axis === 'columns' ? width * span : height * span
+      const natural = axis === 'columns' ? height * aspects[index] : width / aspects[index]
+      expect(Math.abs(fitted - natural)).toBeLessThan(2)
+    }
+  }
+})
+
+test('grouped cameras leave a large self-view clear in each corner when there is room', () => {
+  for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+    const preview = cornerRect({ x: 10, y: 10, width: 880, height: 730 }, corner, 205, 367, 16)
+    const group = { x: 10, y: 185, width: 880, height: 380 }
+    expect(overlaps(group, preview)).toBe(true)
+    const fitted = fitGroupClearOfPreview(group, preview, 900, 750, corner)
+    expect(fitted.width).toBeGreaterThan(760)
+    expect(overlaps(fitted, preview)).toBe(false)
+  }
 })
 
 describe('splitAxis', () => {
@@ -593,10 +835,124 @@ describe('splitAxis', () => {
   })
 })
 
-describe('gallery tiles follow the gallery, not the camera', () => {
+describe('gallery rows', () => {
+  test('a narrow gallery fits two tall cameras beside a landscape camera and share', () => {
+    const people = ['ada', 'bea', 'cy']
+    const cameraAspects = new Map([['ada', 16 / 9], ['bea', 9 / 16], ['cy', 9 / 16]])
+    const input = { width: 468, height: 406, view: 'gallery' as const, people, self: 'ada',
+      cameraAspects, galleryShape: 'square' as const }
+    const layout = layoutCall({ ...input, shares: [{ id: 'slides' }] })
+    const [ada, bea, cy] = [...layout.people.values()]
+    const slides = layout.shares.get('slides')!
+    expect(ada.width + bea.width + TILE_GAP).toBeGreaterThan(input.width - 3 * TILE_GAP)
+    expect(bea.x - ada.x - ada.width).toBe(TILE_GAP)
+    expect(slides.x - cy.x - cy.width).toBe(TILE_GAP)
+    expect(cy.y - ada.y - ada.height).toBe(TILE_GAP)
+    for (const [card, aspect] of [[ada, 16 / 9], [bea, 9 / 16], [cy, 9 / 16], [slides, 16 / 9]] as const) {
+      expect(card.width / card.height).toBeCloseTo(aspect, 2)
+    }
+    expect(layoutCall({ ...input, shares: [{ id: 'slides', aspect: 9 / 16 }] })).toEqual(layout)
+    const wider = layoutCall({ ...input, width: 520, cameraAspects: new Map(cameraAspects).set('ada', 4 / 3),
+      shares: [{ id: 'slides' }] })
+    expect(wider.people.get('bea')!.y).toBe(wider.people.get('ada')!.y)
+    expect(wider.shares.get('slides')!.y).toBe(wider.people.get('cy')!.y)
+  })
+
+  test('three mixed cameras fit their own shapes in a tall or a wide gallery', () => {
+    const people = ['ada', 'bob', 'cleo']
+    const aspects = [16 / 9, 9 / 16, 9 / 16]
+    const input = { view: 'gallery' as const, people, self: 'ada', shares: [], galleryShape: 'square' as const,
+      cameraAspects: new Map(people.map((id, index) => [id, aspects[index]!])) }
+
+    for (const { width, height, rows } of [{ width: 548, height: 546, rows: 2 }, { width: 980, height: 340, rows: 1 }]) {
+      const layout = layoutCall({ ...input, width, height })
+      expect([...layout.people.keys()]).toEqual(people)
+      const boxes = [...layout.people.values()]
+      const [ada, bob, cleo] = boxes
+      expect(ada.height).toBeGreaterThanOrEqual(258)
+      expect(new Set(boxes.map(box => box.y)).size).toBe(rows)
+      expect(bob.y).toBe(cleo.y)
+      expect(cleo.x - bob.x - bob.width).toBe(TILE_GAP)
+      expect(Math.abs((rows === 2 ? bob.x : ada.x) + cleo.x + cleo.width - width)).toBeLessThanOrEqual(1)
+      if (rows === 2) {
+        expect(Math.abs(2 * ada.x + ada.width - width)).toBeLessThanOrEqual(1)
+        expect(bob.y - ada.y - ada.height).toBe(TILE_GAP)
+      }
+      for (const [index, box] of boxes.entries()) {
+        expect(box.height).toBe(ada.height)
+        expect(box.width / box.height).toBeCloseTo(aspects[index]!, 2)
+        expect(Math.min(box.x, box.y, width - box.x - box.width, height - box.y - box.height)).toBeGreaterThanOrEqual(TILE_GAP)
+      }
+    }
+  })
+
+  test('a phone gallery fits tall portrait feeds alongside a camera-off card', () => {
+    const people = ['ada', 'bea', 'cy', 'dee']
+    const cameras = new Map([['bea', 9 / 20], ['cy', 9 / 16], ['dee', 9 / 20]])
+    for (const [width, height] of [[390, 620], [850, 650]]) {
+      const result = layoutCall({ width, height, view: 'gallery', galleryShape: 'upright',
+        people, self: 'ada', shares: [], cameraAspects: cameras, cameraOff: new Set(['ada']) })
+      expect([...result.people.keys()]).toEqual(people)
+      const cards = [...result.people.values()]
+      for (const [id, aspect] of cameras) {
+        const card = result.people.get(id)!
+        expect(card.width / card.height).toBeCloseTo(aspect, 2)
+        expect(card.width).toBeGreaterThanOrEqual(88)
+      }
+      expect(cards.some((card, index) => cards.slice(index + 1).some(next => overlaps(card, next)))).toBe(false)
+      expect(cards.every(card => card.x >= TILE_GAP && card.y >= TILE_GAP &&
+        card.x + card.width <= width - TILE_GAP && card.y + card.height <= height - TILE_GAP)).toBe(true)
+    }
+  })
+
+  test('a narrow mixed gallery uses spare height for a portrait row', () => {
+    const people = ['bea', 'ada', 'cy']
+    const cameraAspects = new Map([['bea', 9 / 20], ['ada', 4 / 3], ['cy', 9 / 16]])
+    for (const order of [people, [...people].reverse()]) {
+      const result = layoutCall({ width: 410, height: 655, view: 'gallery', galleryShape: 'upright',
+        people: order, self: 'ada', shares: [], cameraAspects })
+      expect([...result.people.keys()]).toEqual(order)
+      const ada = result.people.get('ada')!
+      const cy = result.people.get('cy')!
+      expect(result.people.get('bea')!.y).toBe(ada.y)
+      expect(cy.height).toBeGreaterThan(ada.height * 1.45)
+      expect(cy.height).toBeLessThanOrEqual(ada.height * 1.6)
+      expect(Math.abs(cy.x + cy.width / 2 - 205)).toBeLessThanOrEqual(1)
+      for (const [id, card] of result.people) {
+        expect(card.width / card.height).toBeCloseTo(cameraAspects.get(id)!, 2)
+        expect(card.x).toBeGreaterThanOrEqual(TILE_GAP)
+        expect(card.y).toBeGreaterThanOrEqual(TILE_GAP)
+        expect(card.x + card.width).toBeLessThanOrEqual(410 - TILE_GAP)
+        expect(card.y + card.height).toBeLessThanOrEqual(655 - TILE_GAP)
+      }
+    }
+  })
+
+  test('a mostly wide gallery enlarges a tall phone where the other cameras keep their height', () => {
+    const people = ['ada', 'bea', 'cy', 'dee']
+    const wideCameras = new Map(people.map(id => [id, 4 / 3]))
+    const input = { width: 1250, height: 400, view: 'gallery' as const, galleryShape: 'wide' as const,
+      people, self: 'ada', shares: [] }
+    const wide = layoutCall({ ...input, cameraAspects: wideCameras })
+    const mixed = layoutCall({ ...input, cameraAspects: new Map(wideCameras).set('bea', 9 / 20) })
+    const portrait = mixed.people.get('bea')!
+    expect(portrait.height).toBeGreaterThan(wide.people.get('bea')!.height + 40)
+    expect(portrait.width / portrait.height).toBeCloseTo(9 / 20, 2)
+    for (const [id, card] of mixed.people) {
+      expect(card.height).toBeGreaterThanOrEqual(wide.people.get(id)!.height)
+      expect(card.y).toBe(portrait.y)
+    }
+
+    const narrow = { ...input, width: 475, height: 400 }
+    const before = layoutCall({ ...narrow, cameraAspects: wideCameras })
+    const after = layoutCall({ ...narrow, cameraAspects: new Map(wideCameras).set('bea', 9 / 20) })
+    expect(after.people.get('cy')).toEqual(before.people.get('cy'))
+    expect(after.people.get('dee')).toEqual(before.people.get('dee'))
+  })
+
   const rooms: [number, number][] = [[628, 651], [468, 551], [212, 303], [880, 160]]
-  for (const shape of ['wide', 'upright'] as const) {
-    test(`every person has the identical ${shape} box, whatever the cameras are`, () => {
+  for (const shape of ['wide', 'upright', 'square'] as const) {
+    test(`landscape cameras keep their position in ${shape} rows as they decode`, () => {
       for (const [width, height] of rooms) {
         for (const n of [3, 4, 5, 8, 9]) {
           const base = { width, height, view: 'gallery' as const, people: ids(n), self: 'p0', shares: [], galleryShape: shape, compact: width === 880 }
@@ -605,12 +961,59 @@ describe('gallery tiles follow the gallery, not the camera', () => {
           expect(rects, `${n} in ${width}x${height}`).toHaveLength(n)
           expect(same(rects)).toBe(true)
           expect(Math.abs(rects[0].width / rects[0].height - slotAspect(shape)), `${n} in ${width}x${height}`).toBeLessThan(0.02)
-          const portrait = layoutCall({ ...base, portraitCameras: new Map(ids(n).map((id, i) => [id, i % 2 ? 9 / 16 : 3 / 4] as const)) })
-          expect(portrait.people).toEqual(out.people)
+          const landscape = layoutCall({ ...base, cameraAspects: new Map(ids(n).map((id, i) => [id, i % 2 ? 16 / 9 : 4 / 3] as const)) })
+          for (const [id, slot] of out.people) {
+            const card = landscape.people.get(id)!
+            expect(card).toMatchObject({ x: slot.x, width: slot.width })
+            expect(card.height).toBeLessThanOrEqual(slot.height)
+            expect(Math.abs(card.y + card.height / 2 - slot.y - slot.height / 2)).toBeLessThanOrEqual(1)
+            if (shape === 'wide') expect(card).toEqual(slot)
+          }
         }
       }
     })
   }
+  test('upright cameras pack their row without changing its height, the next row, or the page', () => {
+    const people = ids(12)
+    const input = { width: 648, height: 650, view: 'gallery' as const, people, self: 'p0', shares: [],
+      galleryShape: 'square' as const, gallery: { people: people.slice(0, 4), shares: [], capacity: 4 } }
+    const wide = layoutCall(input)
+    const upright = layoutCall({ ...input, cameraAspects: new Map([['p1', 9 / 16]]) })
+    expect([...upright.people.keys()]).toEqual([...wide.people.keys()])
+    expect(upright.contentHeight).toBe(wide.contentHeight)
+    const [first, phone, third, last] = [...upright.people.values()]
+    expect(phone.height).toBe(first.height)
+    expect(phone.width / phone.height).toBeCloseTo(0.75, 2)
+    expect(phone.x - (first.x + first.width)).toBe(TILE_GAP)
+    expect(Math.abs(first.x + phone.x + phone.width - input.width)).toBeLessThanOrEqual(1)
+    expect(third).toEqual(wide.people.get('p2'))
+    expect(last).toEqual(wide.people.get('p3'))
+  })
+  test('an extra-tall camera fits its full frame on a gallery page when its card remains readable', () => {
+    const people = ids(32)
+    const input = { width: 648, height: 650, view: 'gallery' as const, people, self: 'p0', shares: [],
+      galleryShape: 'square' as const, gallery: { people: people.slice(0, 4), shares: [], capacity: 4 } }
+    const original = layoutCall(input)
+    const fitted = layoutCall({ ...input, cameraAspects: new Map([['p1', 9 / 20]]) })
+    const phone = fitted.people.get('p1')!
+    expect(phone.width / phone.height).toBeCloseTo(9 / 20, 2)
+    expect(phone.height).toBe(original.people.get('p1')!.height)
+    expect(phone.y).toBe(original.people.get('p1')!.y)
+    expect(fitted.people.get('p2')).toEqual(original.people.get('p2'))
+    expect(fitted.people.get('p3')).toEqual(original.people.get('p3'))
+  })
+  test('two upright devices take up only their visible width in a landscape gallery row', () => {
+    const people = ['ada', 'bob', 'cleo']
+    const input = { width: 1200, height: 340, view: 'gallery' as const, people, self: 'ada', shares: [] }
+    const group = [9 / 16, 9 / 16]
+    const original = layoutCall(input)
+    const grouped = layoutCall({ ...input, cameraGroups: new Map([['ada', group]]) })
+    const [ada, bob, cleo] = [...grouped.people.values()]
+    expect(ada.width).toBe(frameCameraGroup(original.people.get('ada')!, group)?.rect.width)
+    expect(ada.height).toBe(bob.height)
+    expect(bob.x - (ada.x + ada.width)).toBe(TILE_GAP)
+    expect(Math.abs(ada.x + cleo.x + cleo.width - input.width)).toBeLessThanOrEqual(1)
+  })
   test('with no shape given the gallery is wide', () => {
     const a = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [] })
     const b = layoutCall({ width: 1000, height: 700, view: 'gallery', people: ids(5), self: 'p0', shares: [], galleryShape: 'wide' })
@@ -624,9 +1027,8 @@ describe('gallery tiles follow the gallery, not the camera', () => {
   })
 })
 
-// Speaker and Share retain their geometry from before the gallery change.
-// Solo records the stage and larger inset in each supported corner.
-describe('speaker, share and solo layout geometry', () => {
+// Reviewed stage and thumbnail geometry at three window shapes.
+describe('speaker, share and solo geometry', () => {
   const rooms: [number, number][] = [[1000, 700], [1400, 700], [790, 450]]
   const cameras = (n: number) => new Map(ids(n).flatMap((id, i) => i % 3 === 1 ? [[id, 9 / 16] as const] : i % 3 === 2 ? [[id, 3 / 4] as const] : []))
   const text = (out: ReturnType<typeof layoutCall>) => {
@@ -637,7 +1039,7 @@ describe('speaker, share and solo layout geometry', () => {
   const cases: [string, Parameters<typeof layoutCall>[0]][] = []
   for (const [width, height] of rooms) {
     for (const n of [3, 6, 9]) {
-      const base = { width, height, people: ids(n), self: 'p0', portraitCameras: cameras(n) }
+      const base = { width, height, people: ids(n), self: 'p0', cameraAspects: cameras(n) }
       cases.push([`speaker ${n} in ${width}x${height}`, { ...base, view: 'speaker', shares: [], featured: 'p2' }])
       cases.push([`speaker ${n} unfeatured in ${width}x${height}`, { ...base, view: 'speaker', shares: [] }])
       cases.push([`speaker ${n} with a share in ${width}x${height}`, { ...base, view: 'speaker', shares: [{ id: 's' }], featured: 'p1', stripFirst: ['p2'] }])
@@ -647,19 +1049,19 @@ describe('speaker, share and solo layout geometry', () => {
     }
     for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
       cases.push([`solo ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner }])
-      cases.push([`solo portrait both ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner, portraitCameras: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }])
+      cases.push([`solo portrait both ${corner} in ${width}x${height}`, { width, height, view: 'gallery', people: ['me', 'phone'], self: 'me', shares: [], selfCorner: corner, cameraAspects: new Map([['phone', 9 / 16], ['me', 9 / 16]]) }])
     }
-    cases.push([`solo portrait other in ${width}x${height}`, { width, height, view: 'speaker', people: ['me', 'phone'], self: 'me', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+    cases.push([`solo portrait other in ${width}x${height}`, { width, height, view: 'speaker', people: ['me', 'phone'], self: 'me', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) }])
   }
   cases.push(['solo narrow pane', { width: 430, height: 720, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
   cases.push(['solo tall pane', { width: 300, height: 1400, view: 'gallery', people: ['me', 'you'], self: 'me', shares: [] }])
   cases.push(['speaker six wide', { width: 1400, height: 700, view: 'speaker', people: ids(6), self: 'p0', shares: [], featured: 'p3' }])
-  cases.push(['speaker portrait featured', { width: 1000, height: 700, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], portraitCameras: new Map([['phone', 9 / 16]]) }])
+  cases.push(['speaker portrait featured', { width: 1000, height: 700, view: 'speaker', people: ['phone', 'friend', 'me'], self: 'me', featured: 'phone', shares: [], cameraAspects: new Map([['phone', 9 / 16]]) }])
   cases.push(['share five wide', { width: 1400, height: 700, view: 'share', people: ids(5), self: 'p0', shares: [{ id: 's' }] }])
   cases.push(['share eight in 790x450', { width: 790, height: 450, view: 'share', people: ids(8), self: 'p0', shares: [{ id: 's' }] }])
   cases.push(['share of two with a share', { width: 1000, height: 700, view: 'share', people: ['me', 'you'], self: 'me', shares: [{ id: 's' }] }])
 
-  test('matches the recorded layout geometry', () => {
+  test('the reviewed geometry is stable', () => {
     const got = Object.fromEntries(cases.map(([label, input]) => [label, text(layoutCall(input))]))
     if (process.env.PRINT_GOLDEN) console.log(`GOLDEN${JSON.stringify(got, null, 1)}ENDGOLDEN`)
     expect(Object.keys(GOLDEN).length).toBe(cases.length)
@@ -668,92 +1070,92 @@ describe('speaker, share and solo layout geometry', () => {
 })
 
 const GOLDEN: Record<string, string> = {
-  "speaker 3 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=292,10,416,554;p0=289,575,206,115;p1=576,576,64,113|",
-  "speaker 3 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=344,10,312,554;p0=289,575,206,115;p2=565,575,86,114|",
-  "speaker 3 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=344,10,312,554;p2=241,575,86,114;p0=397,575,206,115|s=613,575,206,115",
-  "share 3 in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,10,980,555",
-  "share 3 two shares in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,151,485,272;t=505,151,485,272",
-  "share 3 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=181,575,206,115;p1=468,576,64,113;p2=673,575,86,114|s=10,130,980,555",
-  "speaker 6 in 1000x700": "speaker|f:p2|s:-|1090x700|p2=292,10,416,554;p0=10,575,206,115;p1=297,576,64,113;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|",
-  "speaker 6 unfeatured in 1000x700": "speaker|f:p1|s:-|1090x700|p1=344,10,312,554;p0=10,575,206,115;p2=286,575,86,114;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|",
-  "speaker 6 with a share in 1000x700": "speaker|f:p1|s:-|1306x700|p1=344,10,312,554;p2=70,575,86,114;p0=226,575,206,115;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114|s=1090,575,206,115",
-  "share 6 in 1000x700": "share|f:-|s:-|1306x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114|s=10,10,980,555",
-  "share 6 two shares in 1000x700": "share|f:-|s:-|1306x700|p4=81,576,64,113;p0=226,575,206,115;p1=513,576,64,113;p2=718,575,86,114;p3=874,575,206,115;p5=1150,575,86,114|s=10,151,485,272;t=505,151,485,272",
-  "share 6 scrolled in 1000x700": "share|f:-|s:-|1306x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114|s=10,130,980,555",
-  "speaker 9 in 1000x700": "speaker|f:p2|s:-|1738x700|p2=292,10,416,554;p0=10,575,206,115;p1=297,576,64,113;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|",
-  "speaker 9 unfeatured in 1000x700": "speaker|f:p1|s:-|1738x700|p1=344,10,312,554;p0=10,575,206,115;p2=286,575,86,114;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|",
-  "speaker 9 with a share in 1000x700": "speaker|f:p1|s:-|1954x700|p1=344,10,312,554;p2=70,575,86,114;p0=226,575,206,115;p3=442,575,206,115;p4=729,576,64,113;p5=934,575,86,114;p6=1090,575,206,115;p7=1377,576,64,113;p8=1582,575,86,114|s=1738,575,206,115",
-  "share 9 in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,10,980,555",
-  "share 9 two shares in 1000x700": "share|f:-|s:-|1954x700|p4=81,576,64,113;p0=226,575,206,115;p1=513,576,64,113;p2=718,575,86,114;p3=874,575,206,115;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,151,485,272;t=505,151,485,272",
-  "share 9 scrolled in 1000x700": "share|f:-|s:-|1954x700|p0=10,575,206,115;p1=297,576,64,113;p2=502,575,86,114;p3=658,575,206,115;p4=945,576,64,113;p5=1150,575,86,114;p6=1306,575,206,115;p7=1593,576,64,113;p8=1798,575,86,114|s=10,130,980,555",
+  "speaker 3 in 1000x700": "speaker|f:p2|s:-|1000x700|p2=137,10,510,680;p0=784,208,206,137;p1=835,355,103,137|",
+  "speaker 3 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x700|p1=201,10,382,679;p0=784,208,206,137;p2=835,355,103,137|",
+  "speaker 3 with a share in 1000x700": "speaker|f:p1|s:-|1000x700|p1=201,10,382,679;p2=835,134,103,137;p0=784,281,206,137|s=784,428,206,137",
+  "share 3 in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,10,980,533",
+  "share 3 two shares in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,140,485,272;t=505,140,485,272",
+  "share 3 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=284,553,206,137;p1=500,553,103,137;p2=613,553,103,137|s=10,130,980,533",
+  "speaker 6 in 1000x700": "speaker|f:p2|s:-|1000x745|p2=137,10,510,680;p0=784,10,206,137;p1=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|",
+  "speaker 6 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x745|p1=201,10,382,679;p0=784,10,206,137;p2=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|",
+  "speaker 6 with a share in 1000x700": "speaker|f:p1|s:-|1000x892|p1=201,10,382,679;p2=835,10,103,137;p0=784,157,206,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137|s=784,745,206,137",
+  "share 6 in 1000x700": "share|f:-|s:-|1000x700|p0=63,553,206,137;p1=279,553,103,137;p2=392,553,103,137;p3=505,553,206,137;p4=721,553,103,137;p5=834,553,103,137|s=10,10,980,533",
+  "share 6 two shares in 1000x700": "share|f:-|s:-|1000x700|p4=63,553,103,137;p0=176,553,206,137;p1=392,553,103,137;p2=505,553,103,137;p3=618,553,206,137;p5=834,553,103,137|s=10,140,485,272;t=505,140,485,272",
+  "share 6 scrolled in 1000x700": "share|f:-|s:-|1000x700|p0=63,553,206,137;p1=279,553,103,137;p2=392,553,103,137;p3=505,553,206,137;p4=721,553,103,137;p5=834,553,103,137|s=10,130,980,533",
+  "speaker 9 in 1000x700": "speaker|f:p2|s:-|1000x1186|p2=137,10,510,680;p0=784,10,206,137;p1=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|",
+  "speaker 9 unfeatured in 1000x700": "speaker|f:p1|s:-|1000x1186|p1=201,10,382,679;p0=784,10,206,137;p2=835,157,103,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|",
+  "speaker 9 with a share in 1000x700": "speaker|f:p1|s:-|1000x1333|p1=201,10,382,679;p2=835,10,103,137;p0=784,157,206,137;p3=784,304,206,137;p4=835,451,103,137;p5=835,598,103,137;p6=784,745,206,137;p7=835,892,103,137;p8=835,1039,103,137|s=784,1186,206,137",
+  "share 9 in 1000x700": "share|f:-|s:-|1336x700|p0=10,553,206,137;p1=226,553,103,137;p2=339,553,103,137;p3=452,553,206,137;p4=668,553,103,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,10,980,533",
+  "share 9 two shares in 1000x700": "share|f:-|s:-|1336x700|p4=10,553,103,137;p0=123,553,206,137;p1=339,553,103,137;p2=452,553,103,137;p3=565,553,206,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,140,485,272;t=505,140,485,272",
+  "share 9 scrolled in 1000x700": "share|f:-|s:-|1336x700|p0=10,553,206,137;p1=226,553,103,137;p2=339,553,103,137;p3=452,553,206,137;p4=668,553,103,137;p5=781,553,103,137;p6=894,553,206,137;p7=1110,553,103,137;p8=1223,553,103,137|s=10,130,980,533",
   "solo top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,26,294,165|",
-  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,26,190,338|",
+  "solo portrait both top-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=505,10,381,679;me=114,10,381,679|",
   "solo top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=680,26,294,165|",
-  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=485,26,190,338|",
+  "solo portrait both top-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=114,10,381,679;me=505,10,381,679|",
   "solo bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=26,509,294,165|",
-  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=325,335,190,338|",
+  "solo portrait both bottom-left in 1000x700": "solo|f:phone|s:me|1000x700|phone=505,10,381,679;me=114,10,381,679|",
   "solo bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=10,10,980,680;me=680,509,294,165|",
-  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=485,335,190,338|",
-  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=309,10,382,679;me=485,566,190,107|",
-  "speaker 3 in 1400x700": "speaker|f:p2|s:-|1400x700|p2=312,10,510,680;p0=1134,201,256,144;p1=1221,355,81,144|",
-  "speaker 3 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p0=1134,201,256,144;p2=1208,355,108,144|",
-  "speaker 3 with a share in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p2=1208,124,108,144;p0=1134,278,256,144|s=1134,432,256,144",
-  "share 3 in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=10,10,1114,680",
-  "share 3 two shares in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=269,11,595,334;t=269,355,595,334",
-  "share 3 scrolled in 1400x700": "share|f:-|s:-|1400x700|p0=1134,124,256,144;p1=1221,278,81,144;p2=1208,432,108,144|s=10,130,1114,680",
-  "speaker 6 in 1400x700": "speaker|f:p2|s:-|1400x780|p2=312,10,510,680;p0=1134,10,256,144;p1=1221,164,81,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|",
-  "speaker 6 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x780|p1=376,10,382,679;p0=1134,10,256,144;p2=1208,164,108,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|",
-  "speaker 6 with a share in 1400x700": "speaker|f:p1|s:-|1400x934|p1=376,10,382,679;p2=1208,10,108,144;p0=1134,164,256,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144|s=1134,780,256,144",
-  "share 6 in 1400x700": "share|f:-|s:-|1400x934|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144|s=10,10,1114,680",
-  "share 6 two shares in 1400x700": "share|f:-|s:-|1400x934|p4=1221,10,81,144;p0=1134,164,256,144;p1=1221,318,81,144;p2=1208,472,108,144;p3=1134,626,256,144;p5=1208,780,108,144|s=269,11,595,334;t=269,355,595,334",
-  "share 6 scrolled in 1400x700": "share|f:-|s:-|1400x934|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144|s=10,130,1114,680",
-  "speaker 9 in 1400x700": "speaker|f:p2|s:-|1400x1242|p2=312,10,510,680;p0=1134,10,256,144;p1=1221,164,81,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|",
-  "speaker 9 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x1242|p1=376,10,382,679;p0=1134,10,256,144;p2=1208,164,108,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|",
-  "speaker 9 with a share in 1400x700": "speaker|f:p1|s:-|1400x1396|p1=376,10,382,679;p2=1208,10,108,144;p0=1134,164,256,144;p3=1134,318,256,144;p4=1221,472,81,144;p5=1208,626,108,144;p6=1134,780,256,144;p7=1221,934,81,144;p8=1208,1088,108,144|s=1134,1242,256,144",
-  "share 9 in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=10,10,1114,680",
-  "share 9 two shares in 1400x700": "share|f:-|s:-|1400x1396|p4=1221,10,81,144;p0=1134,164,256,144;p1=1221,318,81,144;p2=1208,472,108,144;p3=1134,626,256,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=269,11,595,334;t=269,355,595,334",
-  "share 9 scrolled in 1400x700": "share|f:-|s:-|1400x1396|p0=1134,10,256,144;p1=1221,164,81,144;p2=1208,318,108,144;p3=1134,472,256,144;p4=1221,626,81,144;p5=1208,780,108,144;p6=1134,934,256,144;p7=1221,1088,81,144;p8=1208,1242,108,144|s=10,130,1114,680",
+  "solo portrait both bottom-right in 1000x700": "solo|f:phone|s:me|1000x700|phone=114,10,381,679;me=505,10,381,679|",
+  "solo portrait other in 1000x700": "solo|f:phone|s:me|1000x700|phone=124,10,382,679;me=516,470,360,203|",
+  "speaker 3 in 1400x700": "speaker|f:p2|s:-|1400x700|p2=312,10,510,680;p0=1134,175,256,170;p1=1198,355,128,170|",
+  "speaker 3 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p0=1134,175,256,170;p2=1198,355,128,170|",
+  "speaker 3 with a share in 1400x700": "speaker|f:p1|s:-|1400x700|p1=376,10,382,679;p2=1198,85,128,170;p0=1134,265,256,170|s=1134,445,256,170",
+  "share 3 in 1400x700": "share|f:-|s:-|1400x700|p0=1134,85,256,170;p1=1198,265,128,170;p2=1198,445,128,170|s=10,10,1114,680",
+  "share 3 two shares in 1400x700": "share|f:-|s:-|1400x700|p0=1134,85,256,170;p1=1198,265,128,170;p2=1198,445,128,170|s=269,11,595,334;t=269,355,595,334",
+  "share 3 scrolled in 1400x700": "share|f:-|s:-|1400x700|p0=1134,85,256,170;p1=1198,265,128,170;p2=1198,445,128,170|s=10,130,1114,680",
+  "speaker 6 in 1400x700": "speaker|f:p2|s:-|1400x910|p2=312,10,510,680;p0=1134,10,256,170;p1=1198,190,128,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170|",
+  "speaker 6 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x910|p1=376,10,382,679;p0=1134,10,256,170;p2=1198,190,128,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170|",
+  "speaker 6 with a share in 1400x700": "speaker|f:p1|s:-|1400x1090|p1=376,10,382,679;p2=1198,10,128,170;p0=1134,190,256,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170|s=1134,910,256,170",
+  "share 6 in 1400x700": "share|f:-|s:-|1400x1090|p0=1134,10,256,170;p1=1198,190,128,170;p2=1198,370,128,170;p3=1134,550,256,170;p4=1198,730,128,170;p5=1198,910,128,170|s=10,10,1114,680",
+  "share 6 two shares in 1400x700": "share|f:-|s:-|1400x1090|p4=1198,10,128,170;p0=1134,190,256,170;p1=1198,370,128,170;p2=1198,550,128,170;p3=1134,730,256,170;p5=1198,910,128,170|s=269,11,595,334;t=269,355,595,334",
+  "share 6 scrolled in 1400x700": "share|f:-|s:-|1400x1090|p0=1134,10,256,170;p1=1198,190,128,170;p2=1198,370,128,170;p3=1134,550,256,170;p4=1198,730,128,170;p5=1198,910,128,170|s=10,130,1114,680",
+  "speaker 9 in 1400x700": "speaker|f:p2|s:-|1400x1450|p2=312,10,510,680;p0=1134,10,256,170;p1=1198,190,128,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170;p6=1134,910,256,170;p7=1198,1090,128,170;p8=1198,1270,128,170|",
+  "speaker 9 unfeatured in 1400x700": "speaker|f:p1|s:-|1400x1450|p1=376,10,382,679;p0=1134,10,256,170;p2=1198,190,128,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170;p6=1134,910,256,170;p7=1198,1090,128,170;p8=1198,1270,128,170|",
+  "speaker 9 with a share in 1400x700": "speaker|f:p1|s:-|1400x1630|p1=376,10,382,679;p2=1198,10,128,170;p0=1134,190,256,170;p3=1134,370,256,170;p4=1198,550,128,170;p5=1198,730,128,170;p6=1134,910,256,170;p7=1198,1090,128,170;p8=1198,1270,128,170|s=1134,1450,256,170",
+  "share 9 in 1400x700": "share|f:-|s:-|1400x1630|p0=1134,10,256,170;p1=1198,190,128,170;p2=1198,370,128,170;p3=1134,550,256,170;p4=1198,730,128,170;p5=1198,910,128,170;p6=1134,1090,256,170;p7=1198,1270,128,170;p8=1198,1450,128,170|s=10,10,1114,680",
+  "share 9 two shares in 1400x700": "share|f:-|s:-|1400x1630|p4=1198,10,128,170;p0=1134,190,256,170;p1=1198,370,128,170;p2=1198,550,128,170;p3=1134,730,256,170;p5=1198,910,128,170;p6=1134,1090,256,170;p7=1198,1270,128,170;p8=1198,1450,128,170|s=269,11,595,334;t=269,355,595,334",
+  "share 9 scrolled in 1400x700": "share|f:-|s:-|1400x1630|p0=1134,10,256,170;p1=1198,190,128,170;p2=1198,370,128,170;p3=1134,550,256,170;p4=1198,730,128,170;p5=1198,910,128,170;p6=1134,1090,256,170;p7=1198,1270,128,170;p8=1198,1450,128,170|s=10,130,1114,680",
   "solo top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,26,360,203|",
-  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,26,190,338|",
+  "solo portrait both top-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=705,10,381,679;me=314,10,381,679|",
   "solo top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=928,26,360,203|",
-  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=685,26,190,338|",
+  "solo portrait both top-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=314,10,381,679;me=705,10,381,679|",
   "solo bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=112,470,360,203|",
-  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=525,335,190,338|",
+  "solo portrait both bottom-left in 1400x700": "solo|f:phone|s:me|1400x700|phone=705,10,381,679;me=314,10,381,679|",
   "solo bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=96,10,1208,679;me=928,470,360,203|",
-  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=685,335,190,338|",
-  "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=509,10,382,679;me=685,566,190,107|",
-  "speaker 3 in 790x450": "speaker|f:p2|s:-|790x450|p2=148,10,322,429;p0=618,129,162,91;p1=673,230,51,90|",
-  "speaker 3 unfeatured in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p0=618,129,162,91;p2=665,230,68,90|",
-  "speaker 3 with a share in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p2=665,78,68,90;p0=618,179,162,91|s=618,280,162,91",
-  "share 3 in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=10,10,598,430",
-  "share 3 two shares in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=122,11,373,209;t=122,230,373,209",
-  "share 3 scrolled in 790x450": "share|f:-|s:-|790x450|p0=618,78,162,91;p1=673,179,51,90;p2=665,280,68,90|s=10,130,598,430",
-  "speaker 6 in 790x450": "speaker|f:p2|s:-|790x515|p2=148,10,322,429;p0=618,10,162,91;p1=673,111,51,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|",
-  "speaker 6 unfeatured in 790x450": "speaker|f:p1|s:-|790x515|p1=188,11,241,428;p0=618,10,162,91;p2=665,111,68,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|",
-  "speaker 6 with a share in 790x450": "speaker|f:p1|s:-|790x616|p1=188,11,241,428;p2=665,10,68,90;p0=618,111,162,91;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90|s=618,515,162,91",
-  "share 6 in 790x450": "share|f:-|s:-|790x616|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90|s=10,10,598,430",
-  "share 6 two shares in 790x450": "share|f:-|s:-|790x616|p4=673,10,51,90;p0=618,111,162,91;p1=673,212,51,90;p2=665,313,68,90;p3=618,414,162,91;p5=665,515,68,90|s=122,11,373,209;t=122,230,373,209",
-  "share 6 scrolled in 790x450": "share|f:-|s:-|790x616|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90|s=10,130,598,430",
-  "speaker 9 in 790x450": "speaker|f:p2|s:-|790x818|p2=148,10,322,429;p0=618,10,162,91;p1=673,111,51,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|",
-  "speaker 9 unfeatured in 790x450": "speaker|f:p1|s:-|790x818|p1=188,11,241,428;p0=618,10,162,91;p2=665,111,68,90;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|",
-  "speaker 9 with a share in 790x450": "speaker|f:p1|s:-|790x919|p1=188,11,241,428;p2=665,10,68,90;p0=618,111,162,91;p3=618,212,162,91;p4=673,313,51,90;p5=665,414,68,90;p6=618,515,162,91;p7=673,616,51,90;p8=665,717,68,90|s=618,818,162,91",
-  "share 9 in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=10,10,598,430",
-  "share 9 two shares in 790x450": "share|f:-|s:-|790x919|p4=673,10,51,90;p0=618,111,162,91;p1=673,212,51,90;p2=665,313,68,90;p3=618,414,162,91;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=122,11,373,209;t=122,230,373,209",
-  "share 9 scrolled in 790x450": "share|f:-|s:-|790x919|p0=618,10,162,91;p1=673,111,51,90;p2=665,212,68,90;p3=618,313,162,91;p4=673,414,51,90;p5=665,515,68,90;p6=618,616,162,91;p7=673,717,51,90;p8=665,818,68,90|s=10,130,598,430",
+  "solo portrait both bottom-right in 1400x700": "solo|f:phone|s:me|1400x700|phone=314,10,381,679;me=705,10,381,679|",
+  "solo portrait other in 1400x700": "solo|f:phone|s:me|1400x700|phone=324,10,382,679;me=716,470,360,203|",
+  "speaker 3 in 790x450": "speaker|f:p2|s:-|790x450|p2=148,10,322,429;p0=618,112,162,108;p1=658,230,81,108|",
+  "speaker 3 unfeatured in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p0=618,112,162,108;p2=658,230,81,108|",
+  "speaker 3 with a share in 790x450": "speaker|f:p1|s:-|790x450|p1=188,11,241,428;p2=658,53,81,108;p0=618,171,162,108|s=618,289,162,108",
+  "share 3 in 790x450": "share|f:-|s:-|790x450|p0=618,53,162,108;p1=658,171,81,108;p2=658,289,81,108|s=10,10,598,430",
+  "share 3 two shares in 790x450": "share|f:-|s:-|790x450|p0=618,53,162,108;p1=658,171,81,108;p2=658,289,81,108|s=122,11,373,209;t=122,230,373,209",
+  "share 3 scrolled in 790x450": "share|f:-|s:-|790x450|p0=618,53,162,108;p1=658,171,81,108;p2=658,289,81,108|s=10,130,598,430",
+  "speaker 6 in 790x450": "speaker|f:p2|s:-|790x600|p2=148,10,322,429;p0=618,10,162,108;p1=658,128,81,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108|",
+  "speaker 6 unfeatured in 790x450": "speaker|f:p1|s:-|790x600|p1=188,11,241,428;p0=618,10,162,108;p2=658,128,81,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108|",
+  "speaker 6 with a share in 790x450": "speaker|f:p1|s:-|790x718|p1=188,11,241,428;p2=658,10,81,108;p0=618,128,162,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108|s=618,600,162,108",
+  "share 6 in 790x450": "share|f:-|s:-|790x718|p0=618,10,162,108;p1=658,128,81,108;p2=658,246,81,108;p3=618,364,162,108;p4=658,482,81,108;p5=658,600,81,108|s=10,10,598,430",
+  "share 6 two shares in 790x450": "share|f:-|s:-|790x718|p4=658,10,81,108;p0=618,128,162,108;p1=658,246,81,108;p2=658,364,81,108;p3=618,482,162,108;p5=658,600,81,108|s=122,11,373,209;t=122,230,373,209",
+  "share 6 scrolled in 790x450": "share|f:-|s:-|790x718|p0=618,10,162,108;p1=658,128,81,108;p2=658,246,81,108;p3=618,364,162,108;p4=658,482,81,108;p5=658,600,81,108|s=10,130,598,430",
+  "speaker 9 in 790x450": "speaker|f:p2|s:-|790x954|p2=148,10,322,429;p0=618,10,162,108;p1=658,128,81,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108;p6=618,600,162,108;p7=658,718,81,108;p8=658,836,81,108|",
+  "speaker 9 unfeatured in 790x450": "speaker|f:p1|s:-|790x954|p1=188,11,241,428;p0=618,10,162,108;p2=658,128,81,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108;p6=618,600,162,108;p7=658,718,81,108;p8=658,836,81,108|",
+  "speaker 9 with a share in 790x450": "speaker|f:p1|s:-|790x1072|p1=188,11,241,428;p2=658,10,81,108;p0=618,128,162,108;p3=618,246,162,108;p4=658,364,81,108;p5=658,482,81,108;p6=618,600,162,108;p7=658,718,81,108;p8=658,836,81,108|s=618,954,162,108",
+  "share 9 in 790x450": "share|f:-|s:-|790x1072|p0=618,10,162,108;p1=658,128,81,108;p2=658,246,81,108;p3=618,364,162,108;p4=658,482,81,108;p5=658,600,81,108;p6=618,718,162,108;p7=658,836,81,108;p8=658,954,81,108|s=10,10,598,430",
+  "share 9 two shares in 790x450": "share|f:-|s:-|790x1072|p4=658,10,81,108;p0=618,128,162,108;p1=658,246,81,108;p2=658,364,81,108;p3=618,482,162,108;p5=658,600,81,108;p6=618,718,162,108;p7=658,836,81,108;p8=658,954,81,108|s=122,11,373,209;t=122,230,373,209",
+  "share 9 scrolled in 790x450": "share|f:-|s:-|790x1072|p0=618,10,162,108;p1=658,128,81,108;p2=658,246,81,108;p3=618,364,162,108;p4=658,482,81,108;p5=658,600,81,108;p6=618,718,162,108;p7=658,836,81,108;p8=658,954,81,108|s=10,130,598,430",
   "solo top-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,26,229,129|",
-  "solo portrait both top-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,27,160,284|",
+  "solo portrait both top-left in 790x450": "solo|f:phone|s:me|790x450|phone=400,11,240,428;me=150,11,240,428|",
   "solo top-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=532,26,229,129|",
-  "solo portrait both top-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=339,27,160,284|",
+  "solo portrait both top-right in 790x450": "solo|f:phone|s:me|790x450|phone=150,11,240,428;me=400,11,240,428|",
   "solo bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=29,294,229,129|",
-  "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=290,139,160,284|",
+  "solo portrait both bottom-left in 790x450": "solo|f:phone|s:me|790x450|phone=400,11,240,428;me=150,11,240,428|",
   "solo bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=13,10,764,429;me=532,294,229,129|",
-  "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=339,139,160,284|",
-  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=274,11,241,428;me=309,316,190,107|",
+  "solo portrait both bottom-right in 790x450": "solo|f:phone|s:me|790x450|phone=150,11,240,428;me=400,11,240,428|",
+  "solo portrait other in 790x450": "solo|f:phone|s:me|790x450|phone=89,11,241,428;me=340,220,360,203|",
   "solo narrow pane": "solo|f:you|s:me|430x720|you=10,10,410,700;me=214,587,190,107|",
   "solo tall pane": "solo|f:you|s:me|300x1400|you=10,451,280,497;me=84,825,190,107|",
-  "speaker six wide": "speaker|f:p3|s:-|1400x780|p3=10,37,1114,626;p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p4=1134,472,256,144;p5=1134,626,256,144|",
-  "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=344,10,312,554;friend=289,575,206,115;me=505,575,206,115|",
-  "share five wide": "share|f:-|s:-|1400x780|p0=1134,10,256,144;p1=1134,164,256,144;p2=1134,318,256,144;p3=1134,472,256,144;p4=1134,626,256,144|s=10,10,1114,680",
-  "share eight in 790x450": "share|f:-|s:-|790x818|p0=618,10,162,91;p1=618,111,162,91;p2=618,212,162,91;p3=618,313,162,91;p4=618,414,162,91;p5=618,515,162,91;p6=618,616,162,91;p7=618,717,162,91|s=10,10,598,430",
-  "share of two with a share": "share|f:-|s:-|1000x700|me=289,575,206,115;you=505,575,206,115|s=10,10,980,555",
+  "speaker six wide": "speaker|f:p3|s:-|1400x910|p3=10,37,1114,626;p0=1134,10,256,170;p1=1134,190,256,170;p2=1134,370,256,170;p4=1134,550,256,170;p5=1134,730,256,170|",
+  "speaker portrait featured": "speaker|f:phone|s:-|1000x700|phone=201,10,382,679;friend=784,208,206,137;me=784,355,206,137|",
+  "share five wide": "share|f:-|s:-|1400x910|p0=1134,10,256,170;p1=1134,190,256,170;p2=1134,370,256,170;p3=1134,550,256,170;p4=1134,730,256,170|s=10,10,1114,680",
+  "share eight in 790x450": "share|f:-|s:-|790x954|p0=618,10,162,108;p1=618,128,162,108;p2=618,246,162,108;p3=618,364,162,108;p4=618,482,162,108;p5=618,600,162,108;p6=618,718,162,108;p7=618,836,162,108|s=10,10,598,430",
+  "share of two with a share": "share|f:-|s:-|1000x700|me=289,553,206,137;you=505,553,206,137|s=10,10,980,533"
 }

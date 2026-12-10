@@ -523,6 +523,13 @@ section {
   padding-bottom: var(--s2);
   border-bottom: 1px solid var(--line);
 }
+.roomBar > .roomMicSetup {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: .45rem;
+  white-space: nowrap;
+}
 
 /* An icon button: transparent, a circle the height of a control, filled
    with the selected tone on hover, on press and while its panel is open.
@@ -3491,6 +3498,10 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
 }
 .checkboxRow input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
 .checkboxRow span { flex: 1 1 auto; min-width: 0; }
+#roomCallMode { margin: var(--s4) 0; padding: 0; border: 0; min-width: 0; }
+#roomCallMode legend { padding: 0; font-weight: 600; }
+#createRoomForm #roomCallMode .checkboxRow { margin: 0; padding: var(--s2) 0; }
+#roomCallMode small { display: block; color: var(--muted); line-height: 1.35; }
 #roomAskHint { margin: -.3rem 0 .6rem; max-width: 60ch; }
 /* "Ends": a conference room's end. Label and choice on one line, the
    explanation under them only once a date is chosen. */
@@ -4865,13 +4876,14 @@ input[type="search"] { font-family: inherit; }
   #callWho { grid-area: 1 / 1 / 2 / 4; }
   #deviceControls > #micIndicator { grid-area: 1 / 4 / 2 / 7; text-align: right; }
   #toggleMic { grid-area: 2 / 1; }
+  #callMicSetup { grid-area: 3 / 1 / 4 / 3; }
   #toggleCamera { grid-area: 2 / 2; }
   #toggleScreen { grid-area: 2 / 3; }
   #recordToggle { grid-area: 2 / 4; }
   #recordToggle > .callWord { display: none; }
   #callExtras { grid-area: 2 / 5; min-width: 0; }
   #leaveCall { grid-area: 2 / 6; }
-  #deviceControls > #recordingAuthorityHint { grid-area: 3 / 1 / 4 / 7; margin: 0; font-size: var(--fs-1); line-height: 1.4; }
+  #deviceControls > #recordingAuthorityHint { grid-area: 3 / 3 / 4 / 7; margin: 0; font-size: var(--fs-1); line-height: 1.4; }
   #deviceControls > .toggles > .toggle,
   #leaveCall,
   #callExtras > summary {
@@ -4896,28 +4908,28 @@ input[type="search"] { font-family: inherit; }
     overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; padding: .2rem;
   }
   #callStage #agentsRow,
-  #callStage #room,
-  #callStage #room:has(video),
-  #callStage #room[data-tiles]:has(video) { display: contents; }
-  #callStage #whoIsHere .participant,
+  #callStage #room:where(:not([data-layout])),
+  #callStage #room:where(:not([data-layout])):has(video),
+  #callStage #room:where(:not([data-layout]))[data-tiles]:has(video) { display: contents; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant,
   #callStage #whoIsHere .agentChip {
     flex: 0 0 calc((100% - .4rem) / 2); min-width: 0; max-width: none; margin: 0;
     border-radius: var(--r-m); overflow-wrap: anywhere;
   }
-  #callStage #whoIsHere .participant { display: block; padding: .3rem .4rem; }
-  #callStage #whoIsHere .participant h3 { flex-wrap: wrap; }
-  #callStage #whoIsHere .participant .verifyChip { white-space: nowrap; overflow-wrap: normal; }
-  #callStage #whoIsHere .participant > .tracks { margin-top: .2rem; }
-  #callStage #whoIsHere .participant:has(video) { order: -1; position: relative; display: block; padding: .3rem; }
-  #callStage #whoIsHere .participant h3 { margin: 0 0 .2rem; font-size: var(--fs-1); }
-  #callStage #whoIsHere .participant h3 .devices { display: none; }
-  #callStage #whoIsHere .participant:has(video) > .tracks { display: none; }
-  #callStage #whoIsHere .participant .media { margin-top: 0; }
-  #callStage #whoIsHere .participant .media video,
-  #callStage #whoIsHere .participant .media video.screenPreview { width: 100%; height: 5rem; max-height: none; aspect-ratio: auto; }
-  #callStage #whoIsHere .participant > .shareExpand { position: absolute; right: .5rem; bottom: .5rem; margin: 0; padding: .2rem .5rem; font-size: 0; min-height: 44px; }
-  #callStage #whoIsHere .participant > .shareExpand::after { content: 'Expand'; font-size: var(--fs-1); }
-  #callStage #whoIsHere .participant > .shareExpand:disabled::after { content: 'Arriving'; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant { display: block; padding: .3rem .4rem; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 { flex-wrap: wrap; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant .verifyChip { white-space: nowrap; overflow-wrap: normal; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant > .tracks { margin-top: .2rem; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant:has(video) { order: -1; position: relative; display: block; padding: .3rem; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 { margin: 0 0 .2rem; font-size: var(--fs-1); }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 .devices { display: none; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant:has(video) > .tracks { display: none; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media { margin-top: 0; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media video,
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media video.screenPreview { width: 100%; height: 5rem; max-height: none; aspect-ratio: auto; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant > .shareExpand { position: absolute; right: .5rem; bottom: .5rem; margin: 0; padding: .2rem .5rem; font-size: 0; min-height: 44px; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant > .shareExpand::after { content: 'Expand'; font-size: var(--fs-1); }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant > .shareExpand:disabled::after { content: 'Arriving'; }
 
   main:has(#roomArea:not([hidden])) #chatViewport { min-height: min(14rem, 30svh); }
 }
@@ -4960,6 +4972,10 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #roomArea[data-mobile-view="call"] > :is(#conversationNav,.conversationTools,#approvals,#chatViewport,#outbox,#readOnlyNote,#chatForm,#fileTray,#attachStaged,#attachPanel,#workAttention,#presenceNotice,#sharerMarksNotice,#callBanner) { display: none !important; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage { display: flex; position: static; inset: auto; width: auto; padding: 0; margin: 0; border: 0; flex: 1 1 0; min-height: 0; overflow: hidden; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:not([hidden]) { order: 0; display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:has(> #room[data-compact-stage]) {
+    display: flex; flex-direction: column; align-items: stretch; overflow: hidden;
+  }
+  #callStage #room[data-compact-stage] { flex: 1 1 0; height: auto; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #callBay { order: 1; flex: 0 0 auto; padding: .5rem 0 .2rem; border: 0; }
   /* Keep the start/join action while this device is off the call, including
      when another person's camera has already expanded the picture pane.
@@ -4978,13 +4994,13 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > .callStrip .callStripText { color: var(--muted); }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > .callStrip button { margin: 0; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room,
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room[data-tiles]:has(video) { display: grid; grid-template-columns: 1fr; gap: .65rem; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere .participant { width: 100%; box-sizing: border-box; border-radius: var(--r-m); padding: .6rem; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere .participant .media video { height: auto; min-height: 9rem; max-height: 48dvh; aspect-ratio: 4 / 3; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere .participant .media video.screenPreview { object-fit: contain; aspect-ratio: auto; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere .participant:has(.media ~ .media) { display: grid; grid-template-columns: 1fr 1fr; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere .participant h3 { font-size: var(--fs-2); margin-bottom: .4rem; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room:where(:not([data-layout])),
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room:where(:not([data-layout]))[data-tiles]:has(video) { display: grid; grid-template-columns: 1fr; gap: .65rem; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere :where(#room:not([data-layout])) .participant { width: 100%; box-sizing: border-box; border-radius: var(--r-m); padding: .6rem; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media video { height: auto; min-height: 9rem; max-height: 48dvh; aspect-ratio: 4 / 3; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media video.screenPreview { object-fit: contain; aspect-ratio: auto; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere :where(#room:not([data-layout])) .participant:has(.media ~ .media) { display: grid; grid-template-columns: 1fr 1fr; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 { font-size: var(--fs-2); margin-bottom: .4rem; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #deviceControls > #micIndicator { display: none; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #callWho { grid-column: 1 / -1; }
   #roomArea[data-mobile-view="chat"] #chatViewport { flex: 1 1 0; min-height: 0; }
@@ -4992,7 +5008,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #roomArea[data-mobile-view="chat"] #chatForm { flex-shrink: 0; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room[data-tiles]:has(video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room:where(:not([data-layout]))[data-tiles]:has(video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .longMessage .text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .longMessageTools { display: flex; gap: .4rem; margin-top: .5rem; }

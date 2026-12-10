@@ -64,6 +64,12 @@ delta never advances the delivered cursor past that keyframe. Lost chains
 are fenced and request recovery rather than feeding incomplete dependencies
 to a decoder.
 
+When an Opus decoder is busy, the receiver gives up to three additional
+compressed frames a 60 ms local decode deadline. It drops expired or
+oldest waiting frames, drains the rest in timestamp order as the decoder
+frees capacity and discards pending audio when a forwarder is replaced.
+The snapshot distinguishes decoder backpressure from PCM scheduling drops.
+
 The adapter and operator wrapper have no persistent call logger. Operator
 startup/refusal messages are generic. Dependency debugging is refused before
 connections because it can contain ICE credentials. Operating-system,
@@ -157,6 +163,14 @@ advertisement. Codec configuration must likewise be participant-authorised.
    Close the adapter and owned playback resources when leaving. Caller-owned
    camera/share tracks are preserved for their existing owner to stop.
 
+The SDK also offers a shared PCM playback path for qualification. Pass the
+mixer as the adapter's `audioMixer` option to connect decoded audio directly
+to one audio worklet. The adapter registers each input under its audio
+publication ID and releases it when the decoder closes. The mixer still owns
+per-source gain and RMS, and the application still owns the mixer and its
+sink. In this mode `onRemoteStream` supplies video tracks only. An audio-only
+source supplies an empty stream.
+
 To replace an unavailable operator, connect to another explicitly selected
 operator and call `replaceForwarder`. Neither operator receives the room
 key, and the replacement does not require a software publisher lookup or
@@ -207,6 +221,12 @@ npm run test:realtime:unit
 npm run typecheck
 npm run test:realtime
 REALTIME_TOPOLOGY=mesh npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8,12,16 npm run test:realtime
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=8 npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_BURST=6 npm run test:realtime
+REALTIME_MEDIA=audio REALTIME_PARTICIPANTS=2 REALTIME_AUDIO_DELAY_MS=650 npm run test:realtime
+REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 npm run test:realtime
+REALTIME_MEDIA=audio-listener REALTIME_PARTICIPANTS=32 REALTIME_AUDIO_SUBSCRIPTIONS=listener npm run test:realtime
 ```
 
 The finite integration gate uses actual compiled Sapflow WASM, actual
@@ -217,6 +237,149 @@ comparison keeps codecs, encryption and datagrams constant. Reported upload
 counts application datagram bytes, excluding IP/DTLS/TURN overhead; frame-age
 measurements use checksummed synthetic pixel timestamps and same-host clocks.
 Invalid markers are missing observations, not latency values.
+
+The forwarded audio-only profile generates one Opus source per client.
+It checks every speaker-to-listener path for audible playback, progress in
+each of eight half-second windows and at least 40 of the expected 50
+scheduled Opus frames per second. It accepts groups of 2, 4, 8, 12, 16, 24
+or 32, and exits on the first failure. Run a larger group separately to
+measure it when a smaller one fails.
+
+The two-participant burst fixture delivers each sequence of six incoming
+audio packets together at the decoder. It applies the same audible-playback
+and per-path cadence requirements to both participants. On the same M4 Mac
+mini, the slowest path scheduled 33.1 frames per second with the previous
+decoder and 49.7 with the bounded wait. The previous decoder failed the
+40-frame threshold. The revised decoder passed both paths and all windows.
+
+The delayed-audio fixture holds one browser's incoming packets for 650 ms
+after playback starts, then releases them together. Each source tracks delay
+relative to its fastest arrival. The decoder rejects packets more than 200 ms
+behind that baseline and clears expired decoder work before resuming after a
+long gap. The estimate allows for clock drift and rebases after a sustained
+change in delivery delay. The fixture requires stale packets to be discarded,
+fresh playback to recover and both directions to meet the normal cadence gate.
+
+The optional PCM mixer transfers decoded blocks from multiple sources to
+one AudioWorklet in a short batch. The foreground path reserves 8 ms for
+the transfer, within the existing per-source queue limit. Hidden pages
+transfer immediately because browsers may throttle their timers. Playback
+still applies each source's own gain and measures its level independently.
+With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
+blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.
+The previous immediate path needed about 6,400 transfers. All 31 sources
+were audible at every sample. In a separate full 16-browser loopback call,
+all 240 playback paths advanced in each window. The slowest scheduled
+48.8 frames per second with the batched PCM mixer. All 24 links opened in
+the next full-browser run, which timed out waiting for audible playback
+from every source.
+
+The single-listener profile runs one complete browser playback pipeline.
+The other peers publish pre-encoded fixture Opus through separate real
+encrypted packet streams and count fresh datagrams from every peer they
+subscribe to. Up to four lightweight peers share a browser page. At 32
+connections, the gate measures 31 authenticated and played audio paths and
+961 other directions at the browser data channels.
+It uses the same cadence threshold at each boundary. Run the full audio
+profile to qualify simultaneous playback at every endpoint.
+
+The listener-subscription control retains every publisher and measures
+31 played audio paths and 31 return data-channel paths at 32 connections.
+Each lightweight peer subscribes only to the full browser. This isolates
+the playback workload from the demand of routing each publication to
+every other peer.
+
+The forwarded audio fixture opens its links in groups of four before
+starting simultaneous publication across all the links.
+Its test operator uses the same forwarder and native backend as the regular
+CLI. A private parent process pipe records aggregate ingress, forwarded and
+dropped datagrams, accepted channel sends, CPU time and event loop samples.
+With [negotiated audio batching](realtime-wire.md#optional-audio-batching),
+one channel send can carry several separately authenticated datagrams.
+Set `REALTIME_AUDIO_BATCHING=0` for the individual-datagram control.
+The fixture saves the browser cadence even when an operator diagnostic
+reply times out. It records the failed sample and requires both playback
+and operator measurements for the full gate.
+After a failure, the fixture records live playback first, then pauses the
+synthetic publishers and requests a final operator snapshot. Counters taken
+after pausing can include traffic still being delivered from the live test.
+
+On 9 December 2026, the experimental audio-only profile passed on one M4
+Mac mini with headless Chromium and direct loopback ICE at eight and twelve
+speakers. In both twelve-speaker runs, all 132 paths advanced in every window.
+The slowest path scheduled 43 to 44 frames per second. At sixteen, all links
+came up but the fixture timed out waiting for audible playback from every
+source.
+Publishers each sent about 3,000 frames. Listeners authenticated about
+18,200 to 19,400 frames each, around 40% of the frames sent by the other
+fifteen publishers, and scheduled fewer still. The receiver's input queue
+recorded zero drops. These results locate some of the loss before playback
+scheduling. The run has yet to establish the first bottleneck or qualify
+32 simultaneous speakers. A separate four-client audio/video run passed
+protected share hide/resume, changed-source confirmation, induced loss and
+operator replacement with the shared playback clock.
+
+In the instrumented run on the same shared Mac, all sixteen links opened
+before publication. At the playback timeout, the browsers had sent about
+48,000 datagrams and received about 263,000 across all listeners. They
+received about 38,000 more during the first six seconds after the publishers
+paused. The operator's first five-second periodic sample arrived about
+29 seconds after process start, and the final operator snapshot timed out.
+A separate eight-client run under concurrent host load delivered all 24,345
+accepted datagrams by the time of the final browser snapshot, yet failed
+the live playback gate. Transport totals and the timing needed for playback
+both need to pass. Repeat on isolated machines to distinguish operator
+capacity from same-host scheduling contention.
+
+Before batching, the single-listener test passed at sixteen connections.
+Across the two local runs, the slowest of 15 playback paths scheduled 41 to
+45 frames per second and the slowest of 225 other data-channel directions
+received 46 to 47 per second. Every path advanced in each half-second window.
+At 32 connections and full subscriptions, all links opened in both runs
+and each of the 961 lightweight routes carried some data. The one full
+browser failed the audible playback gate both with one page per peer
+and with four lightweight peers per page.
+
+The 32-connection listener-subscription control passed. All 31 playback
+paths and 31 return directions advanced in all eight windows. The slowest
+path at each boundary delivered 49.5 frames per second over 4.24 seconds.
+The result shows that one browser played all the incoming sources with
+the lighter subscription set. Full distribution was the failing workload
+on this host before batching.
+
+With batching enabled on the same M4 Mac mini, the 32-connection
+single-listener test passed with every peer subscribed to every other
+publication. All 31 playback paths and 961 other data-channel directions
+advanced in each of eight half-second windows. The slowest path at each
+boundary delivered 49.6 frames per second. During measurement, the operator
+accepted 216,504 logical datagram deliveries in 34,812 channel sends, 84%
+fewer sends than one per datagram, with zero operator drops. This used
+generated Opus, Chromium and the prepared macOS arm64 native operator over
+direct loopback ICE.
+
+The full playback profile passed at 16 browsers on the same host. All 240
+directed playback paths advanced in every window. The slowest scheduled
+48.6 frames per second. At 24 and 32 full browsers all connections opened,
+then both runs timed out waiting for audible playback across the whole room.
+At 24, the browsers authenticated 993,720 frames and scheduled only 85,810
+by the timeout. At 32, they authenticated 77,558, and the operator stopped
+producing periodic snapshots after publication started. These same-host
+runs leave the first saturated resource unresolved. Playback at all 32
+endpoints and an independent network run remain open. A separate four-client
+camera and protected-share run passed with batching on and off, including
+induced loss and operator replacement.
+
+Two later 24-browser runs instrumented the decoder and PCM queues. Before
+the short decoder wait, the browsers authenticated 360,324 frames, dropped
+178,844 at decoder submission and scheduled 63,220. With the short wait and
+the reduced-copy PCM path, browsers authenticated 339,548 frames, dropped
+51,977 at the decoder queue and scheduled 70,607. The PCM scheduling limit
+accounted for another 216,964 drops in the second run. Both ran on the shared
+Mac and timed out at the audible-playback gate. The 16-browser comparison
+was inconclusive. The previous decoder's run failed during peer setup. The
+revised decoder's run reached media and timed out at the playback gate.
+The revised decoder passed the eight-browser run, with all 56 paths advancing
+in every window and the slowest scheduling 49.5 frames per second.
 
 The [combined qualification report](research/realtime-adapter-qualification-20261024.md)
 records the exact backend receipts, group results and remaining gates. Older

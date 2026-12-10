@@ -3,7 +3,7 @@ import { accountNetworkDefault } from './src/account-network.js'
 import { createReadStream, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build as esbuild } from 'esbuild'
+import { bundleVoiceWorklet, voiceWorkletEntry } from '../scripts/build-voice-worklet.mjs'
 import { defineConfig, type Plugin } from 'vite'
 import basicSsl from '@vitejs/plugin-basic-ssl'
 import { offlineArtwork } from './offline-artwork.js'
@@ -57,25 +57,12 @@ function pinnedWasmPreview(): Plugin {
  * and in a production build, which is worth more than the thirty lines.
  */
 function audioWorklet(): Plugin {
-  const entry = resolve(here, 'src/voice-worklet.ts')
-  const bundle = async (): Promise<string> => {
-    const result = await esbuild({
-      entryPoints: [entry],
-      bundle: true,
-      format: 'iife',
-      target: 'es2022',
-      write: false,
-      minify: true,
-      legalComments: 'none',
-    })
-    return result.outputFiles?.[0]?.text ?? ''
-  }
   return {
     name: 'kithmoot-audio-worklet',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (req.url?.split('?')[0] !== `${BASE}voice-worklet.js`) return next()
-        bundle().then(
+        bundleVoiceWorklet().then(
           (code) => {
             res.setHeader('content-type', 'text/javascript')
             res.end(code)
@@ -88,10 +75,10 @@ function audioWorklet(): Plugin {
       })
       // A change to the DSP has to invalidate the worklet, which the module
       // graph knows nothing about because nothing imports it.
-      server.watcher.add([entry, resolve(here, '../src/voice-effects.ts')])
+      server.watcher.add([voiceWorkletEntry, resolve(here, '../src/voice-effects.ts'), resolve(here, '../src/noise-gate.ts')])
     },
     async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'voice-worklet.js', source: await bundle() })
+      this.emitFile({ type: 'asset', fileName: 'voice-worklet.js', source: await bundleVoiceWorklet() })
     },
   }
 }

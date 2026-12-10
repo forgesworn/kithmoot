@@ -41,6 +41,7 @@ import { SlotSet, inferRoles, supportsSlots } from './peer-slots.js'
 import type { RoleResolver, SlotConnection } from './peer-slots.js'
 import { decideOffer, nextGeneration } from './peer-generation.js'
 import type { OutstandingOffer } from './peer-generation.js'
+import { preferEfficientShareEncoding } from './share-encoding.js'
 import type { SignalBody } from './signal.js'
 import type { TrackRole } from './types.js'
 
@@ -64,6 +65,8 @@ const REAL_CLOCK: ChannelClock = {
 export const SLOT_REPAIR_MS = 10_000
 export const MEDIA_HANDOVER_TIMEOUT_MS = 20_000
 export const MEDIA_HANDOVER_SETTLE_MS = 1_000
+/** Give a sender that opens its own generation time to deliver its offer. */
+export const REMOTE_PUBLICATION_OFFER_DELAY_MS = 1_500
 
 /** A connection instance id: 16 lower-case hex, fresh per
  *  `RTCPeerConnection` and never reused, per §2.2. */
@@ -83,6 +86,8 @@ export interface SlotPeerOptions {
    *  generation-opening offer's `slots` map, so the app never guesses. */
   onTrack: (track: MediaStreamTrack, receiver?: unknown, role?: TrackRole) => void
   onConnectionState?: (state: RTCPeerConnectionState) => void
+  /** Whether the remote roster currently advertises any unmuted media. */
+  remotePublishing?: () => boolean
   /**
    * A profile-1 shaped signal arrived from a device believed to speak profile
    * 2 - which is what a far end reloading into an old build looks like
@@ -185,6 +190,7 @@ export class SlotPeer implements NegotiatingPeer {
   #restarted = false
   #graceTimer: unknown
   #giveUpTimer: unknown
+  #remoteOfferTimer: unknown
   #retiring: { pc: RTCPeerConnectionLike; slots: SlotSet; timer: unknown } | undefined
   #handoverTimer: unknown
   #handoverTracks: { track: MediaStreamTrack; receiver?: unknown; role?: TrackRole }[] = []
@@ -256,16 +262,17 @@ export class SlotPeer implements NegotiatingPeer {
   /**
    * Publish this set of tracks to this peer.
    *
-   * The first call opens a generation. Every later call is `replaceTrack` into
-   * slots that already exist, and emits nothing at all - which is the whole of
-   * D1: a camera toggle, a share, a mic pipeline swap and an audience
-   * narrowing are all the same act, and none of them is a negotiation.
+   * The first publication opens a generation unless the remote device already
+   * opened one. A listening device can answer a remote offer without sending
+   * any tracks of its own. Once negotiated, media changes use `replaceTrack`
+   * in the existing slots.
    */
   async start(tracks: MediaStreamTrack[]): Promise<void> {
     this.#tracks = [...tracks]
     return this.#enqueue(async () => {
       if (this.#closed || this.#downgraded) return
       if (!this.#pc) {
+        if (this.#tracks.length === 0) return
         await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
         return
       }
@@ -275,6 +282,21 @@ export class SlotPeer implements NegotiatingPeer {
 
   async handleSignal(body: SignalBody): Promise<void> {
     return this.#enqueue(() => this.#handleSignal(body))
+  }
+
+  /** Some profile-2 Android peers wait for the impolite peer's first offer
+   * even when they have media to send. Give their advert a way to start an
+   * otherwise idle pair. A peer that offers on publication can go first. */
+  observeRemotePublication(): void {
+    if (this.polite || this.#closed || this.#downgraded || this.#pc || this.#remoteOfferTimer !== undefined) return
+    if (!this.#opts.remotePublishing?.()) return
+    this.#remoteOfferTimer = this.#clock.setTimer(REMOTE_PUBLICATION_OFFER_DELAY_MS, () => {
+      this.#remoteOfferTimer = undefined
+      void this.#enqueue(async () => {
+        if (this.#closed || this.#downgraded || this.#pc || !this.#opts.remotePublishing?.()) return
+        await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
+      }).catch(() => {})
+    })
   }
 
   /** A publish was rejected outright, so nothing left the device. */
@@ -309,7 +331,10 @@ export class SlotPeer implements NegotiatingPeer {
    */
   rebuild(tier?: RouteTier): void {
     if (tier) this.#tier = tier
-    void this.#enqueue(() => this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))).catch(() => {})
+    void this.#enqueue(async () => {
+      if (this.#gen === 0 && this.#tracks.length === 0) return
+      await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
+    }).catch(() => {})
   }
 
   /**
@@ -460,7 +485,7 @@ export class SlotPeer implements NegotiatingPeer {
       // as loss. See src/local-address-filter.ts.
       const candidate = hideLocalCandidateJson(JSON.stringify(event.candidate), HIDE_HOST_CANDIDATES)
       if (candidate === null) return
-      this.#channel?.send({ type: 'ice', candidate })
+      this.#channel?.queueCandidate(candidate)
     }
 
     // Deliberately not an offer. Every media change on this connection is a
@@ -494,6 +519,7 @@ export class SlotPeer implements NegotiatingPeer {
       // A new generation's senders start uncapped; so do engines that expose
       // no encodings before negotiation.
       if (this.#cameraRung !== undefined) this.#applyCameraRung()
+      this.#preferShareEncoding()
       if (this.#retiring && this.#handoverTimer === undefined) {
         this.#handoverTimer = this.#clock.setTimer(MEDIA_HANDOVER_SETTLE_MS, () => {
           this.#handoverTimer = undefined
@@ -739,6 +765,7 @@ export class SlotPeer implements NegotiatingPeer {
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
     channel.send({ type: 'answer', sdp: answer.sdp, re: body.seq })
+    this.#preferShareEncoding()
     await this.#drainCandidates()
   }
 
@@ -751,6 +778,7 @@ export class SlotPeer implements NegotiatingPeer {
     await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp })
     this.#openingOfferSeq = undefined
     this.#hasRemoteDescription = true
+    this.#preferShareEncoding()
     await this.#drainCandidates()
   }
 
@@ -800,6 +828,18 @@ export class SlotPeer implements NegotiatingPeer {
 
   // ------------------------------------------------------------------ slots
 
+  #preferShareEncoding(): void {
+    const pc = this.#pc
+    const slots = this.#slots
+    if ((this.#tier !== 'direct' && this.#tier !== 'turn') || !pc?.currentLocalDescription ||
+        pc.signalingState !== 'stable' || !slots) return
+    const sender = slots.sender('screen')
+    if (!sender) return
+    const track = sender.track
+    void preferEfficientShareEncoding(sender, () => !this.#closed && this.#pc === pc &&
+      pc.signalingState === 'stable' && (!track || this.#tracks.includes(track)))
+  }
+
   async #applyTracks(): Promise<void> {
     const slots = this.#slots
     const inferred = this.#opts.trackRole ? undefined : inferRoles(this.#tracks)
@@ -814,6 +854,7 @@ export class SlotPeer implements NegotiatingPeer {
     if (!slots) return
     const broken = await slots.apply(this.#tracks, resolve)
     if (this.#cameraRung !== undefined) this.#applyCameraRung()
+    this.#preferShareEncoding()
     if (broken.length === 0) return
     // The only path in §3.1 where a slot change still costs a negotiation.
     // Expected never to happen; if it does, a rebuild is the repair, and it
@@ -844,6 +885,8 @@ export class SlotPeer implements NegotiatingPeer {
    */
   #teardownConnection(retainMedia = false): void {
     this.#clearRestartTimers()
+    if (this.#remoteOfferTimer !== undefined) this.#clock.clearTimer(this.#remoteOfferTimer)
+    this.#remoteOfferTimer = undefined
     if (this.#handoverTimer !== undefined) this.#clock.clearTimer(this.#handoverTimer)
     this.#handoverTimer = undefined
     this.#handoverTracks = []

@@ -35,6 +35,8 @@ function setup() {
   }
   class Context {
     currentTime = 42
+    sampleRate = 48_000
+    audioWorklet = { addModule: vi.fn(async () => {}) }
     state = running ? 'running' : 'suspended'
     close = vi.fn(async () => { this.state = 'closed' })
     resume = vi.fn(async () => {})
@@ -54,12 +56,20 @@ function setup() {
       contexts.push(this)
     }
   }
+  const worklets: Worklet[] = []
+  class Worklet {
+    connect = vi.fn()
+    disconnect = vi.fn()
+    port = { close: vi.fn(), postMessage: vi.fn(), onmessage: (() => {}) as (event: { data: number[] }) => void }
+    constructor(_context: unknown, _name: string, readonly options: AudioWorkletNodeOptions) { worklets.push(this) }
+  }
+  vi.stubGlobal('AudioWorkletNode', Worklet)
   vi.stubGlobal('AudioContext', Context)
   vi.stubGlobal('MediaStream', Stream)
-  return { contexts, nodes, gains, analysers, output, constructions,
+  return { contexts, worklets, nodes, gains, analysers, output, constructions,
     rejectNullSink: () => { rejectNullSink = true }, failResume: () => { running = false }, failSource: () => { failSource = true } }
 }
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('conference audio mixer', () => {
   it('uses one processing context and one exported stream for independently controlled sources', async () => {
@@ -122,7 +132,7 @@ describe('conference audio mixer', () => {
 
   it('detaches graphs once, reuses freed capacity and stops only the owned output on close', async () => {
     const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 }), caller = new Track()
-    mixer.attach('first', stream(caller)); const source = b.nodes.at(-3)!, level = b.gains[1], analyser = b.analysers[0]
+    mixer.attach('first', stream(caller)); const source = b.nodes.at(-1)!, level = b.gains[1], analyser = b.analysers[0]
     mixer.detach('first'); mixer.detach('first')
     expect(source.disconnect).toHaveBeenCalledOnce(); expect(level.disconnect).toHaveBeenCalledOnce(); expect(analyser.disconnect).toHaveBeenCalledOnce()
     expect(caller.stop).not.toHaveBeenCalled()
@@ -155,6 +165,89 @@ describe('conference audio mixer', () => {
     const b = setup(), mixer = await createRealtimeAudioMixer(); b.failSource()
     expect(() => mixer.attach('source', stream())).toThrow(REALTIME_AUDIO_SOURCE_INVALID)
     expect(mixer.stats().sources).toBe(0)
+    mixer.close()
+  })
+
+  it('shares one PCM processor, keeps volume and meters independent and releases only the selected input', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })
+    const [first, second] = await Promise.all([mixer.attachPcm('first'), mixer.attachPcm('second', .5)])
+    expect(b.contexts[0].audioWorklet.addModule).toHaveBeenCalledOnce()
+    expect(b.contexts[0].sourceStreams).toEqual([])
+    expect(b.worklets).toHaveLength(1)
+    const [worklet] = b.worklets
+    expect(worklet.options.outputChannelCount).toEqual([1, 1])
+    expect(worklet.connect.mock.calls).toEqual([[b.gains[1], 0], [b.gains[2], 1]])
+    mixer.setGain('first', 0)
+    b.analysers[0].samples = 0
+    expect(mixer.sampleRms('first')).toBe(0)
+    expect(mixer.sampleRms('second')).toBe(.125)
+    const copy = (samples: Float32Array) => { samples.fill(.2) }
+    expect(second.push(960, copy)).toBe(true)
+    first.close()
+    const replacement = await mixer.attachPcm('first')
+    first.close()
+    expect(mixer.stats().sources).toBe(2)
+    expect(worklet.disconnect.mock.calls).toEqual([[b.gains[1], 0]])
+    expect(replacement.push(960, copy)).toBe(true)
+    mixer.close()
+    expect(worklet.port.close).toHaveBeenCalledOnce()
+  })
+
+  it('retains per-slot queue credits across resets and resumes when the processor releases them', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+    const first = await mixer.attachPcm('first'), [worklet] = b.worklets
+    const copy = vi.fn()
+    for (let i = 0; i < 8; i++) {
+      expect(first.push(960, copy)).toBe(true)
+      first.reset()
+    }
+    first.close()
+    const replacement = await mixer.attachPcm('replacement')
+    expect(replacement.push(960, copy)).toBe(false)
+    expect(copy).toHaveBeenCalledTimes(8)
+    worklet.port.onmessage({ data: [0, 8] })
+    expect(replacement.push(960, copy)).toBe(true)
+    mixer.close()
+  })
+
+  it('batches transfers from different sources and orders staged audio before a slot reset', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })
+    const [first, second] = await Promise.all([mixer.attachPcm('first'), mixer.attachPcm('second')])
+    const { port } = b.worklets[0]
+    const copy = (sample: number) => (audio: Float32Array) => { audio.fill(sample) }
+    expect(first.push(2, copy(.25))).toBe(true)
+    expect(second.push(4, copy(.5))).toBe(true)
+    expect(port.postMessage).not.toHaveBeenCalled()
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).toHaveBeenCalledOnce()
+    const [blocks, transfer] = port.postMessage.mock.calls[0]
+    expect(blocks).toEqual([
+      expect.objectContaining({ slot: 0, epoch: 0, samples: new Float32Array([.25, .25]) }),
+      expect.objectContaining({ slot: 1, epoch: 0, samples: new Float32Array([.5, .5, .5, .5]) }),
+    ])
+    expect(transfer).toEqual(blocks.map((block: { samples: Float32Array }) => block.samples.buffer))
+
+    expect(first.push(2, copy(.75))).toBe(true)
+    first.reset()
+    expect(port.postMessage.mock.calls[1][0]).toEqual([expect.objectContaining({ slot: 0, epoch: 0 })])
+    expect(port.postMessage.mock.calls[2][0]).toEqual([{ slot: 0, epoch: 1, clear: true }])
+    expect(second.push(2, copy(1))).toBe(true)
+    port.postMessage.mockClear()
+    mixer.close()
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).not.toHaveBeenCalled()
+  })
+
+  it('transfers audio immediately while the page is hidden', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('document', { hidden: true })
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+    const input = await mixer.attachPcm('first'), { port } = b.worklets[0]
+    expect(input.push(960, samples => { samples.fill(.25) })).toBe(true)
+    expect(port.postMessage).toHaveBeenCalledOnce()
+    expect(port.postMessage.mock.calls[0][0]).toEqual([expect.objectContaining({ start: 42 * 48_000 + 960 })])
+    expect(vi.getTimerCount()).toBe(0)
     mixer.close()
   })
 })

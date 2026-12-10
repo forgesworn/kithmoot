@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { newDeviceContext, openCallSettings, openSettings } from './browser.js'
+import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
 import { testRelays } from './relays.js'
 
 /**
@@ -58,20 +58,67 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   } finally { await close() }
 })
 
+test('Mic setup is visible before joining and beside mute on a narrow screen', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, { 'kithmoot.call.micOnJoin': 'off' }, { width: 390, height: 844 })
+  try {
+    await createRoom(page, baseURL!)
+    const roomSetup = page.locator('#roomMicSetup')
+    const panel = page.getByRole('dialog', { name: 'Microphone & background noise' })
+    await expect(roomSetup).toBeInViewport()
+    await roomSetup.click()
+    await expect(panel.getByText('Your settings apply in every room on this device.', { exact: false })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
+    await panel.getByRole('checkbox', { name: 'Noise gate' }).check()
+    await panel.getByRole('slider', { name: 'Threshold' }).fill('-42')
+    await panel.getByRole('button', { name: 'Done' }).click()
+    await expect(roomSetup).toBeFocused()
+    await expect(page.locator('#deviceControls')).toBeHidden()
+
+    await openCall(page)
+    await expect(roomSetup).toBeHidden()
+    const mic = page.locator('#toggleMic')
+    const callSetup = page.locator('#callMicSetup')
+    const updateNotice = page.locator('#updateNotice')
+    await updateNotice.evaluate(element => { (element as HTMLElement).hidden = false })
+    await expect(updateNotice).toBeInViewport()
+    await expect(callSetup).toBeInViewport()
+    await callSetup.click()
+    await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
+    await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
+    await panel.getByRole('button', { name: 'Done' }).click()
+    await expect(callSetup).toBeFocused()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    await expect(page.locator('#updateApp')).toBeInViewport()
+    await updateNotice.evaluate(element => { (element as HTMLElement).hidden = true })
+    await page.locator('#leaveCall').click()
+    await showChats(page)
+    await startRoom(page, { roomName: 'Second microphone room' })
+    await roomSetup.click()
+    await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
+  } finally { await close() }
+})
+
 test('a private soundcheck meters the noise gate and releases the microphone when closed', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
   try {
     const input = await page.evaluateHandle(() => {
       const captures: { track: MediaStreamTrack; gain: GainNode; context: AudioContext; input: MediaTrackConstraints }[] = []
+      const control: { hold: boolean; pending?: { allow: () => void; deny: () => void }; captures: typeof captures } = { hold: false, captures }
       navigator.mediaDevices.enumerateDevices = async () => [
         { kind: 'audioinput', deviceId: 'studio-mic', label: 'Studio microphone' } as MediaDeviceInfo,
       ]
       navigator.mediaDevices.getUserMedia = async constraints => {
+        if (control.hold) await new Promise<void>((resolve, reject) => {
+          control.pending = {
+            allow: resolve,
+            deny: () => reject(new DOMException('Permission denied', 'NotAllowedError')),
+          }
+        })
         const context = new AudioContext()
         await context.resume()
         const tone = context.createOscillator()
         const gain = context.createGain()
-        gain.gain.value = 0.0005
+        gain.gain.value = 0.001
         const output = context.createMediaStreamDestination()
         tone.connect(gain).connect(output)
         tone.start()
@@ -81,31 +128,30 @@ test('a private soundcheck meters the noise gate and releases the microphone whe
         track.stop = () => { stop(); void context.close() }
         return output.stream
       }
-      return captures
+      return control
     })
     await openSettings(page, 'Calls')
     const row = page.getByRole('button', { name: /My microphone/ })
     await row.click()
-    const dialog = page.getByRole('dialog', { name: 'My microphone' })
+    const dialog = page.getByRole('dialog', { name: 'Microphone & background noise' })
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('Microphone input').selectOption({ label: 'Studio microphone' })
     const gate = dialog.getByLabel('Noise gate', { exact: true })
     const threshold = dialog.getByRole('slider', { name: 'Threshold' })
     const calibrate = dialog.getByRole('button', { name: 'Calibrate automatically' })
-    await expect(calibrate).toBeDisabled()
-    expect(await input.evaluate(captures => captures.length)).toBe(0)
-
-    await dialog.getByRole('button', { name: 'Test microphone' }).click()
     await expect(calibrate).toBeEnabled()
-    await input.evaluate(captures => { captures[0]!.gain.gain.value = 0.001 })
-    await expect(dialog.locator('#micGateInputValue')).toHaveText('-60 dBFS')
+    expect(await input.evaluate(({ captures }) => captures.length)).toBe(0)
+
     await calibrate.click()
     await expect(dialog.getByText('Stay quiet for 3 seconds', { exact: false })).toBeVisible()
     await expect(dialog.getByText(/Threshold set to -5[34] dBFS/)).toBeVisible()
     await expect(gate).toBeChecked()
     const automaticThreshold = await threshold.inputValue()
+    await expect.poll(() => input.evaluate(({ captures }) => captures[0]!.track.readyState)).toBe('ended')
 
-    await input.evaluate(captures => { captures[0]!.gain.gain.value = 0.35 })
+    await dialog.getByRole('button', { name: 'Test microphone' }).click()
+    await expect(dialog.locator('#micGateInputValue')).toHaveText('-60 dBFS')
+    await input.evaluate(({ captures }) => { captures[1]!.gain.gain.value = 0.35 })
     await expect(dialog.getByText('Gate open')).toBeVisible()
     await calibrate.click()
     await expect(dialog.getByText('It was too loud to calibrate.', { exact: false })).toBeVisible()
@@ -118,18 +164,34 @@ test('a private soundcheck meters the noise gate and releases the microphone whe
     await dialog.getByRole('button', { name: 'Reset to default' }).click()
     await expect(threshold).toHaveValue('-48')
     await threshold.fill('-45')
-    await input.evaluate(captures => { captures[0]!.gain.gain.value = 0.0005 })
+    await input.evaluate(({ captures }) => { captures[1]!.gain.gain.value = 0.0005 })
     await expect(dialog.getByText('Gate closed')).toBeVisible()
-    expect(await input.evaluate(captures => captures[0]!.input.deviceId)).toEqual({ exact: 'studio-mic' })
-    await input.evaluate(captures => { captures[0]!.gain.gain.value = 0.12 })
+    expect(await input.evaluate(({ captures }) => captures[1]!.input.deviceId)).toEqual({ exact: 'studio-mic' })
+    await input.evaluate(({ captures }) => { captures[1]!.gain.gain.value = 0.12 })
     await expect(dialog.getByText('Gate open')).toBeVisible()
     await dialog.getByRole('button', { name: 'Record a soundcheck' }).click()
     await expect(dialog.locator('audio')).toHaveAttribute('src', /^blob:/)
     await expect(dialog.locator('audio')).toBeVisible()
     await dialog.getByRole('button', { name: 'Done' }).click()
     await expect(row).toBeFocused()
-    await expect.poll(() => input.evaluate(captures => captures[0]!.track.readyState)).toBe('ended')
+    await expect.poll(() => input.evaluate(({ captures }) => captures[1]!.track.readyState)).toBe('ended')
     await expect(dialog).toBeHidden()
+
+    await row.click()
+    await input.evaluate(control => { control.hold = true })
+    await calibrate.click()
+    await expect(dialog.getByText('Starting microphone…')).toBeVisible()
+    await expect.poll(() => input.evaluate(control => !!control.pending)).toBe(true)
+    await dialog.getByRole('button', { name: 'Cancel calibration' }).click()
+    await input.evaluate(control => { control.pending!.allow(); control.pending = undefined })
+    await expect.poll(() => input.evaluate(({ captures }) => captures[2]?.track.readyState)).toBe('ended')
+    await expect(threshold).toHaveValue('-45')
+    await calibrate.click()
+    await expect.poll(() => input.evaluate(control => !!control.pending)).toBe(true)
+    await input.evaluate(control => control.pending!.deny())
+    await expect(dialog.getByText('Allow microphone access', { exact: false })).toBeVisible()
+    await expect(threshold).toHaveValue('-45')
+    await dialog.getByRole('button', { name: 'Done' }).click()
 
     await page.reload()
     await openSettings(page, 'Calls')

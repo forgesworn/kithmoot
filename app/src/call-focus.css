@@ -4,11 +4,9 @@
 
    `html[data-call-bar]` is set for as long as this device is on a call that
    is on screen, on a phone and in a voice call too: the bar, its words and
-   More are the same everywhere. `html[data-call-first]` is only ever set
-   above 900px wide and 540px tall with pictures to show; everything about
-   putting the stage beside the conversation is scoped to it, so the phone
-   and short-landscape layouts in style.css (`#roomArea[data-mobile-view]`)
-   never see those rules. Outside the bar, its own additions are absent. */
+   More are the same everywhere. `html[data-call-first]` puts pictures beside
+   the conversation in wide windows. Phones and compact landscape windows
+   use their own call and chat views (`#roomArea[data-mobile-view]`). */
 
 .callBarOnly { display: none; }
 
@@ -58,6 +56,7 @@ html[data-call-first] #callStrip { display: none !important; }
 html[data-call-first] #callStage {
   display: flex;
   flex-direction: column;
+  container: call-stage / inline-size;
   gap: .5rem;
   min-height: 0;
   min-width: 0;
@@ -81,6 +80,29 @@ html[data-call-first] #callStage > #callAudio:not([hidden]) {
   flex: 0 0 auto;
   margin: 0;
 }
+@container call-stage (max-width: 520px) {
+  /* Mixer and Moderation are in More. Keep the full row for the meters
+     and give any gallery or raise-hand action its own space. */
+  #callStage > #callAudio:not([hidden]) { flex-direction: column; align-items: stretch; }
+  #callStage #callAudioControls { justify-content: end; padding-inline: .5rem; }
+  #callAudioControls:not(:has(> :is(#callAudioGallery, #callRaiseHand):not([hidden]))),
+  #callAudioControls > :is(#openCallStudio, #openCallModeration) { display: none; }
+  #callAudioActivity {
+    grid-auto-columns: minmax(min(9rem, calc((100% - .4rem) / 2)), 1fr);
+  }
+  #callAudioActivity .audioSignal { column-gap: .25rem; padding-inline: .25rem; }
+}
+@container call-stage (max-width: 300px) {
+  #callAudioActivity .audioSignal {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto 14px;
+    row-gap: .1rem;
+  }
+  #callAudioActivity .audioSignalAvatar { grid-row: 1 / 3; }
+  #callAudioActivity .audioSignalState { grid-column: 2; grid-row: 2; }
+  #callAudioActivity :is(.audioTrace, .audioLevel) { grid-row: 3; }
+  #callAudioActivity .audioTrace { height: 14px; }
+}
 html[data-call-first] #callStage #room[data-layout] {
   flex: 1 1 0;
   height: auto;
@@ -97,7 +119,7 @@ html[data-call-first] #callStage > #callBay {
   margin: 0;
   padding: .45rem .75rem;
   border-radius: 12px;
-  container-type: inline-size;
+  container: call-controls / inline-size;
 }
 
 /* The ordinary build: the room area is a column, so the stage is placed
@@ -325,6 +347,7 @@ html[data-call-bar]:has(#callView:not([hidden])) #deviceControls > #speakingLine
 
 /* The row. */
 html[data-call-bar] #deviceControls .toggles > #toggleMic { order: 1; }
+html[data-call-bar] #deviceControls .toggles > #callMicSetup { order: 1; }
 html[data-call-bar] #deviceControls .toggles > #toggleCamera { order: 2; }
 html[data-call-bar] #deviceControls .toggles > #toggleScreen { order: 3; }
 html[data-call-bar] #deviceControls .toggles > #hideShare { order: 3; }
@@ -429,6 +452,38 @@ html[data-call-bar] #deviceControls #leaveCall {
   font-weight: 650;
 }
 html[data-call-bar] #deviceControls #leaveCall:hover { background: var(--call-leave-hover); }
+
+/* Chat and the divider change the width of the stage independently of the
+   window. Keep the controls together as the stage gets narrower. */
+@container call-controls (max-width: 528px) {
+  html[data-call-bar] #deviceControls:not([hidden]) { column-gap: .25rem; }
+  html[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+    min-width: 44px;
+    min-height: 44px;
+    padding: .2rem .25rem;
+  }
+  html[data-call-bar] #deviceControls .toggles > #callMicSetup { min-width: 64px; }
+  html[data-call-bar] #deviceControls .toggles > #hideShare { min-width: 64px; white-space: normal; }
+  html[data-call-bar] #deviceControls .callBarEnd > #callFullscreen { min-width: 72px; }
+  html[data-call-bar] #deviceControls .callBarEnd > #callChatToggle[aria-expanded='false'] { min-width: 64px; }
+  html[data-call-bar] #deviceControls > .callShareStatus > [data-stop-call-share] { display: none; }
+  html[data-call-bar] #deviceControls > #agentsHearChip:not([hidden]) {
+    order: -1;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+@container call-controls (max-width: 432px) {
+  html[data-call-bar] #deviceControls .callBarEnd > #callFullscreen { display: none; }
+}
+@container call-controls (max-width: 356px) {
+  /* More can start a share. Keep its stop button in the bar throughout. */
+  html[data-call-bar] #deviceControls .toggles > #toggleScreen[data-on='false'] { display: none; }
+  html[data-call-bar] #deviceControls:has(#toggleScreen[data-on='true']) :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) { flex-basis: 20%; }
+}
+@container call-controls (max-width: 306px) {
+  html[data-call-bar] #deviceControls:not(:has(#toggleScreen[data-on='true'])) :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) { flex-basis: 26%; }
+}
 
 /* The word under each picture. The long names (Microphone, Screen share,
    Leave call) are the accessible names; what is drawn is Mute or Turn mic
@@ -571,6 +626,10 @@ html[data-call-bar] #deviceControls .agentsHearChip .i { width: 1rem; height: 1r
 }
 
 /* --- More: a menu (app/src/call-more.ts), and the panels it opens ---------- */
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  #callMoreMenu.menuSheetOn { max-height: 90dvh; }
+}
 
 /* What the menu works is not drawn: the buttons are clicked by script. The
    two panels are drawn where they stand, over the call, only while open. */

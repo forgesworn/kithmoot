@@ -1,3 +1,4 @@
+import { AUDIO_BATCH_VERSION, isAudioBatch, unpackAudioBatch } from './audio-batch.js'
 import { RealtimeForwarder } from './forwarder.js'
 import type { RealtimePeer, SignalEvent, SwarmSession, TransportRuntime } from './runtime.js'
 
@@ -58,6 +59,7 @@ export class RealtimeServiceHost {
     if (type !== 'live-bind') return
     const publications = routes(payload.publications, 4), subscriptions = routes(payload.subscriptions, 64)
     if (!publications || !subscriptions) return
+    const batchAudio = payload.audioBatch === AUDIO_BATCH_VERSION
     const existing = this.#links.get(event.from)
     if (existing?.id === id) return
     const now = performance.now()
@@ -77,7 +79,7 @@ export class RealtimeServiceHost {
             for (const p of publications) this.#keyframeAt.delete(p)
           }
         } })
-      this.router.attach(event.from, peer, publications, subscriptions)
+      this.router.attach(event.from, peer, publications, subscriptions, batchAudio)
     } catch { peer?.close(); return }
     const readyTimer = setTimeout(() => {
       if (this.#links.get(event.from)?.id === id) {
@@ -87,7 +89,8 @@ export class RealtimeServiceHost {
     }, 15_000)
     this.#links.set(event.from, { peer, id, publications, subscriptions, started: false, readyTimer })
     this.session.sendSignal(event.from, { type: 'live-bound', transport: TRANSPORT, requestId: id,
-      payload: { offerer: 'operator', maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS } })
+      payload: { offerer: 'operator', maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS,
+        ...(batchAudio ? { audioBatch: AUDIO_BATCH_VERSION } : {}) } })
   }
   close(): void {
     if (this.#closed) return
@@ -103,31 +106,44 @@ export interface ForwarderConnection extends RealtimePeer { requestKeyFrame(publ
  * control path supplies opaque publications, never a provider directory. */
 export async function connectRealtimeService(options: {
   runtime: TransportRuntime; session: SwarmSession; operator: string; publications: string[]; subscriptions: string[];
-  ice: ServiceIce; onDatagram: (bytes: Uint8Array) => void; onKeyFrameRequired?: (publication: string) => void; timeoutMs?: number
+  ice: ServiceIce; onDatagram: (bytes: Uint8Array) => void; onKeyFrameRequired?: (publication: string) => void; timeoutMs?: number;
+  receiveAudioBatches?: boolean
 }): Promise<ForwarderConnection> {
   if (!HEX64.test(options.operator) || !routes(options.publications, 4) || !routes(options.subscriptions, 64)) throw new Error('Invalid selected call service')
   const id = requestId(), timeoutMs = options.timeoutMs ?? 15_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new Error('Invalid call service timeout')
+  const offeredBatching = options.receiveAudioBatches !== false
+  let receiveAudioBatches: boolean
   let unlisten = () => {}, timer: ReturnType<typeof setTimeout> | undefined
-  const bound = new Promise<void>((resolve, reject) => {
+  const bound = new Promise<boolean>((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('Selected call service did not respond')), timeoutMs)
     unlisten = options.session.onSignal(event => {
       if (event.from === options.operator && event.payload.transport === TRANSPORT && event.payload.requestId === id && event.payload.type === 'live-bound') {
         const value = event.payload.payload
         if (value.offerer !== 'operator' || value.maxPacketLifeTimeMs !== REALTIME_PACKET_LIFETIME_MS) reject(new Error('Selected call service uses an unsupported channel policy'))
-        else resolve()
+        else resolve(offeredBatching && value.audioBatch === AUDIO_BATCH_VERSION)
       }
     })
   })
   try {
     options.session.sendSignal(options.operator, { type: 'live-bind', transport: TRANSPORT, requestId: id,
-      payload: { publications: options.publications, subscriptions: options.subscriptions } })
-    await bound
+      payload: { publications: options.publications, subscriptions: options.subscriptions,
+        ...(offeredBatching ? { audioBatch: AUDIO_BATCH_VERSION } : {}) } })
+    receiveAudioBatches = await bound
   } finally { clearTimeout(timer); unlisten() }
   const requestedKeys = new Map<string, number>(), incomingKeys = new Map<string, number>()
   let closed = false
   const peer = new options.runtime.RealtimePeer({ session: options.session, peerPubkey: options.operator, initiator: false,
-    requestId: id, ...options.ice, timeoutMs, maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS, onDatagram: options.onDatagram, onClose: () => {
+    requestId: id, ...options.ice, timeoutMs, maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS, onDatagram: bytes => {
+      if (closed) return
+      if (!isAudioBatch(bytes)) { options.onDatagram(bytes); return }
+      if (!receiveAudioBatches) return
+      const datagrams = unpackAudioBatch(bytes)
+      if (datagrams) for (const datagram of datagrams) {
+        if (closed) break
+        options.onDatagram(datagram)
+      }
+    }, onClose: () => {
       closed = true; unlisten(); requestedKeys.clear(); incomingKeys.clear()
     } })
   unlisten = options.session.onSignal(event => {

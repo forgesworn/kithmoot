@@ -717,6 +717,55 @@ describe('NostrRelayPool', () => {
     expect(pool.health()[0]).toMatchObject({ state: 'connected', lastError: undefined })
   })
 
+  it('recovers a failed connection once for a burst of pending writes', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    const gate = new RelayDialGate()
+    const failed = vi.spyOn(gate, 'failedDial')
+    pool = new NostrRelayPool([URL_A], undefined, { dialGate: gate, reconnectJitterMs: 0 })
+    pool.subscribe([{ kinds: [20461] }], () => {})
+    await vi.advanceTimersByTimeAsync(1)
+    expect(a.attempts).toBe(1)
+    a.silent = true
+
+    const first = pool.publish(evt())
+    await vi.advanceTimersByTimeAsync(100)
+    const pending = Promise.all([first, ...Array.from({ length: 7 }, () => pool.publish(evt()))])
+    await vi.advanceTimersByTimeAsync(4_320)
+    const failuresOnLostConnection = failed.mock.calls.length
+
+    a.silent = false
+    await vi.advanceTimersByTimeAsync(10_000)
+    await pending
+    expect(failuresOnLostConnection).toBe(1)
+    expect(a.attempts).toBe(2)
+  })
+
+  it('retries an unacknowledged write without closing a relay answering other writes', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    pool = new NostrRelayPool([URL_A])
+    const original = a.receive.bind(a)
+    const missed = evt()
+    let missedAttempts = 0
+    a.receive = (socket, frame) => {
+      const message = JSON.parse(frame)
+      if (message[0] === 'EVENT' && message[1].id === missed.id && ++missedAttempts === 1) return
+      original(socket, frame)
+    }
+
+    const pending = pool.publish(missed)
+    await vi.advanceTimersByTimeAsync(2_000)
+    const acknowledged = pool.publish(evt())
+    await vi.advanceTimersByTimeAsync(1)
+    await acknowledged
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    await pending
+    expect(missedAttempts).toBe(2)
+    expect(a.attempts).toBe(1)
+  })
+
   it('resolves as soon as one relay acknowledges, while a silent relay keeps retrying behind it', async () => {
     // Before this, a publish waited for every relay to finish - including a
     // half-open one's own retries, at up to ~13s. A caller only ever needed
@@ -778,6 +827,9 @@ describe('NostrRelayPool', () => {
     const missed = evt()
     a.seed(missed)
     const probed = pool.probe(3_000)
+    // Cross a clock tick before the library reuses the open socket. That
+    // local step has to count as silence unless the relay sends a reply.
+    vi.setSystemTime(Date.now() + 1)
     // The reopened socket answers normally; a relay that has genuinely gone
     // quiet stays silent, so this has to happen before the probe's own
     // timeout decides the connection is dead and reopens it.
@@ -791,7 +843,31 @@ describe('NostrRelayPool', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     // The reconnect resubscribes, and a fresh `REQ` replays whatever the
     // relay holds - including what arrived while the old socket sat silent.
+    expect(a.attempts).toBe(2)
     expect(seen).toEqual([missed.id])
+  })
+
+  it('keeps a live subscription when a relay misses only the probe', async () => {
+    vi.useFakeTimers()
+    const seen: string[] = []
+    pool.subscribe([{ kinds: [20461] }], event => seen.push(event.id))
+    await vi.advanceTimersByTimeAsync(PROBE_QUIET_MS + 1)
+    const liveRequest = a.frames.map(frame => JSON.parse(frame)).find(frame => frame[0] === 'REQ')!
+
+    a.silent = true
+    const probed = pool.probe(3_000)
+    await vi.advanceTimersByTimeAsync(1)
+    a.silent = false
+    const liveEvent = evt()
+    const published = pool.publish(liveEvent)
+    await vi.advanceTimersByTimeAsync(1)
+    await published
+    expect(seen).toEqual([liveEvent.id])
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    await probed
+    expect(a.connections).toBe(1)
+    expect(a.closedSubscriptions()).not.toContain(liveRequest[1])
   })
 
   it('rechecks the dial deadline when its timer fires before the wall clock reaches it', async () => {

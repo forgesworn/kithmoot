@@ -55,6 +55,7 @@ test('two people in a room can see and hear each other', async ({ browser, baseU
     })
     const pageA = await contextA.newPage()
     const pageB = await contextB.newPage()
+    for (const page of [pageA, pageB]) await page.setViewportSize({ width: 1440, height: 900 })
 
     const url = await createRoom(pageA, baseURL!)
     await joinWithMedia(pageA, url, 'Ada')

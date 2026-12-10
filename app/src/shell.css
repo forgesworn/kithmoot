@@ -527,9 +527,27 @@ html[data-destination='boards'] #roomNav { display: none; }
 /* A room on a phone is the whole pane: back sits where the title starts. */
 @media (min-width: 900px) { #backToRooms, #doorToRooms { display: none; } }
 
+/* A live room and its chat need the middle of a small desktop window. The
+   Chats rail button and the room's Back button still open the room list. */
+@media (900px <= width < 1100px) {
+  html[data-call-first][data-destination='chats'][data-level='detail'] :is(#listColumn, #railDivider) { display: none; }
+  html[data-call-first][data-destination='chats'][data-level='detail'] main { grid-column: 2 / -1; }
+  html[data-call-first][data-destination='chats'][data-level='detail'][data-list='on'] #backToRooms { display: inline-flex; }
+}
+
 /* ---- The update notice floats ------------------------------------------- */
 
 #updateNotice { position: fixed; z-index: 60; inset: auto var(--s4) var(--s4) auto; max-width: min(26rem, calc(100vw - 2 * var(--s4))); margin: 0; background: var(--raised); box-shadow: var(--shadow); }
+
+/* A pending update has its own row while the call controls are on screen. */
+html:is([data-call-bar], [data-call-docked]) #updateNotice {
+  position: static;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: none;
+  margin: var(--s2) var(--s3);
+}
 
 /* ---- Forced colours: the selected things keep a boundary ---------------- */
 

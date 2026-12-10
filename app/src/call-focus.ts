@@ -62,7 +62,7 @@ const CALL_ICON = ICON('M3 15.5c5-4.6 13-4.6 18 0l-2.4 2.4-3.4-1.6v-2.6a12 12 0 
  *  same query as style.css and mobile-room-view.ts. */
 const COMPACT = '(max-width: 700px), (orientation: landscape) and (max-height: 540px) and (max-width: 1024px)'
 
-export function installCallFocus(storage: Storage = localStorage): CallFocus {
+export function installCallFocus(refreshStage: () => void, storage: Storage = localStorage): CallFocus {
   const root = document.documentElement
   const room = document.getElementById('roomArea')!
   const stage = document.getElementById('callStage')!
@@ -581,6 +581,7 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
     full.querySelector(':scope > svg')?.remove()
     full.insertAdjacentHTML('afterbegin', on ? EXIT_FULL_SCREEN_ICON : FULL_SCREEN_ICON)
     fullWord.textContent = on ? 'Exit' : 'Full screen'
+    full.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen')
     full.title = on ? 'Leave full screen (Escape)' : 'Full screen'
     root.toggleAttribute('data-call-fullscreen', on)
     evaluate()
@@ -595,7 +596,7 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
         // A row reads left to right, a column (the end edge of a short
         // landscape phone) top to bottom.
         const from = a.getBoundingClientRect(), to = b.getBoundingClientRect()
-        return Math.abs(from.top - to.top) > Math.abs(from.left - to.left) ? from.top - to.top : from.left - to.left
+        return Math.abs(from.top - to.top) > 4 ? from.top - to.top : from.left - to.left
       })
   }
 
@@ -636,7 +637,12 @@ export function installCallFocus(storage: Storage = localStorage): CallFocus {
   new MutationObserver(evaluate).observe(room, { attributes: true, attributeFilter: ['data-board-open'] })
   // The phone's stage and conversation swap, however it was asked for.
   new MutationObserver(() => { if (barOn) renderChat() }).observe(room, { attributes: true, attributeFilter: ['data-mobile-view'] })
-  window.addEventListener('resize', evaluate)
+  window.addEventListener('resize', () => {
+    evaluate()
+    // Moving the chat and controls changes the stage bounds. Place its
+    // pictures against those bounds before the resized window paints.
+    refreshStage()
+  })
   compact.addEventListener('change', evaluate)
   if (bar) {
     const observer = new ResizeObserver(() => { if (active) measure() })

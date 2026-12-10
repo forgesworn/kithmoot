@@ -1,4 +1,5 @@
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import { createPcmPlayout, type RealtimePcmInput } from './pcm-playout.js'
 
 export const REALTIME_AUDIO_MIXER_UNAVAILABLE = 'Conference audio playback is unavailable'
 export const REALTIME_AUDIO_SOURCE_INVALID = 'Invalid conference audio source'
@@ -16,8 +17,13 @@ export interface RealtimeAudioMixer {
   close(): void
 }
 
+export interface RealtimePcmAudioMixer extends RealtimeAudioMixer {
+  /** Register decoded PCM on the same sink, gain control and meter as a track. */
+  attachPcm(id: string, gain?: number): Promise<RealtimePcmInput>
+}
+
 interface Input {
-  source: MediaStreamAudioSourceNode
+  disconnect(): void
   gain: GainNode
   analyser: AnalyserNode
   pcm: Float32Array<ArrayBuffer>
@@ -31,18 +37,21 @@ function validId(id: string): boolean {
 
 /** One speaker sink per listener, with bounded participant gain/level graphs.
  * The mixer neither captures media nor stops caller-owned input tracks. */
-export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOptions = {}): Promise<RealtimeAudioMixer> {
+export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOptions = {}): Promise<RealtimePcmAudioMixer> {
   const maxSources = options.maxSources ?? 32
   if (!Number.isSafeInteger(maxSources) || maxSources < 1 || maxSources > 32) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
   if (typeof AudioContext === 'undefined' || typeof MediaStream === 'undefined') throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
   const inputs = new Map<string, Input>()
   let context: AudioContext | undefined, destination: MediaStreamAudioDestinationNode | undefined
   let master: GainNode | undefined, limiter: DynamicsCompressorNode | undefined
+  let pcmPlayout: Awaited<ReturnType<typeof createPcmPlayout>> | undefined
+  let pcmReady: ReturnType<typeof createPcmPlayout> | undefined
   let closed = false, normalisation = 1
   const close = () => {
     if (closed) return
     closed = true
-    for (const input of inputs.values()) { input.source.disconnect(); input.gain.disconnect(); input.analyser.disconnect() }
+    pcmPlayout?.close()
+    for (const input of inputs.values()) input.disconnect()
     inputs.clear(); master?.disconnect(); limiter?.disconnect()
     for (const track of destination?.stream.getTracks() ?? []) track.stop()
     if (context) void context.close().catch(() => {})
@@ -64,34 +73,63 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
     master.connect(limiter); limiter.connect(destination)
     await context.resume()
     if (context.state !== 'running') throw new Error()
+    const clock = context, output = master
+    const validateInput = (id: string, gain: number) => {
+      if (closed || !validId(id) || !validGain(gain) || inputs.has(id) || inputs.size >= maxSources) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
+    }
+    const addInput = <T extends { close(): void }>(id: string, gain: number, connect: (level: GainNode) => T) => {
+      let level: GainNode | undefined, analyser: AnalyserNode | undefined, source: T | undefined
+      const disconnect = () => {
+        try { source?.close() } finally { level?.disconnect(); analyser?.disconnect() }
+      }
+      try {
+        level = clock.createGain(); level.gain.value = gain
+        analyser = clock.createAnalyser(); analyser.fftSize = 512
+        level.connect(analyser); analyser.connect(output)
+        source = connect(level)
+        const binding = { disconnect, gain: level, analyser, pcm: new Float32Array(512), level: gain }
+        inputs.set(id, binding)
+        normalise()
+        return { source, binding }
+      } catch {
+        disconnect(); inputs.delete(id)
+        throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
+      }
+    }
+    const detach = (id: string) => {
+      const input = inputs.get(id)
+      if (!input || closed) return
+      inputs.delete(id); input.disconnect(); normalise()
+    }
     return {
       stream: destination.stream,
       attach(id, stream, gain = 1) {
-        if (closed || !validId(id) || !validGain(gain) || inputs.has(id) || inputs.size >= maxSources) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
+        validateInput(id, gain)
         const track = stream.getAudioTracks().find(track => track.readyState === 'live')
         if (!track) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
-        let source: MediaStreamAudioSourceNode | undefined, level: GainNode | undefined, analyser: AnalyserNode | undefined
-        try {
-          // Bind one explicit live track. Additional caller tracks are not
-          // silently mixed or selected by MediaStream's track sort order.
-          source = context!.createMediaStreamSource(new MediaStream([track]))
-          level = context!.createGain(); level.gain.value = gain
-          analyser = context!.createAnalyser(); analyser.fftSize = 512
-          source.connect(level); level.connect(analyser); analyser.connect(master!)
-          inputs.set(id, { source, gain: level, analyser, pcm: new Float32Array(512), level: gain })
-          normalise()
-        } catch {
-          source?.disconnect(); level?.disconnect(); analyser?.disconnect()
-          inputs.delete(id)
-          throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
-        }
+        // Bind one explicit track to avoid MediaStream selecting by ID order.
+        addInput(id, gain, level => {
+          const source = clock.createMediaStreamSource(new MediaStream([track]))
+          try { source.connect(level) } catch (error) { source.disconnect(); throw error }
+          return { close: () => source.disconnect() }
+        })
       },
-      detach(id) {
-        const input = inputs.get(id)
-        if (!input || closed) return
-        inputs.delete(id); input.source.disconnect(); input.gain.disconnect(); input.analyser.disconnect()
-        normalise()
+      async attachPcm(id, gain = 1) {
+        validateInput(id, gain)
+        const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources).then(created => {
+          if (closed) {
+            created.close()
+            throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
+          }
+          return pcmPlayout = created
+        }).catch(() => { throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE) }))
+        validateInput(id, gain)
+        const { source, binding } = addInput(id, gain, level => playout.attach(level))
+        return { push: source.push, reset: source.reset, close() {
+          if (inputs.get(id) === binding) detach(id)
+        } }
       },
+      detach,
       setGain(id, gain) {
         const input = inputs.get(id)
         if (closed || !input || !validGain(gain)) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)

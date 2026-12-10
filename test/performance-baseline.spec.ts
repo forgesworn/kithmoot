@@ -3,9 +3,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createRoom, newDeviceContext, open, openCall, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
+import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
+import { TEST_RELAY_HTTP, TEST_RELAY_WS, testRelays } from './relays.js'
 import { RoomAgent } from '../src/agent.js'
+import { KINDS } from '../src/kinds.js'
 
 const workloads = (process.env.PERF_WORKLOADS ?? process.env.PERF_WORKLOAD ?? 'video').split(',').map(value => value.trim())
 if (new Set(workloads).size !== workloads.length || workloads.some(value => !['idle', 'chat', 'audio', 'video', 'share'].includes(value))) {
@@ -16,11 +18,121 @@ const popout = process.env.PERF_POPOUT === '1'
 const hidden = process.env.PERF_HIDDEN === '1'
 const lateJoin = process.env.PERF_LATE_JOIN === '1'
 const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
+const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
+const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
+const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
+const requestedRelays = testRelays()
+const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST_RELAY_WS
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
 if (hidden && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A hidden workload needs cameras')
 if (!Number.isSafeInteger(requestedSeedMessages) || requestedSeedMessages < 0 || requestedSeedMessages > 500) throw new Error('PERF_SEED_MESSAGES must be 0–500')
+if (presentationPauseMs !== 0 &&
+  (!Number.isInteger(presentationPauseMs) || presentationPauseMs < 250 || presentationPauseMs > 3_000 ||
+    workloads.some(value => value !== 'share'))) {
+  throw new Error('PERF_PRESENTATION_PAUSE_MS needs a share workload and a duration of 250–3000')
+}
+if (presentationCodec && (!['vp8', 'h264'].includes(presentationCodec) || workloads.some(workload => workload !== 'share'))) {
+  throw new Error('PERF_PRESENTATION_CODEC needs a share workload and either vp8 or h264')
+}
+
+/** Select an already-negotiated codec on each synthetic share sender. */
+async function selectPresentationCodec(page: Page, codec: string): Promise<number> {
+  return page.evaluate(async mimeType => {
+    const source = window.__syntheticPresentation
+    if (!source) throw new Error('Synthetic presentation source is missing')
+    const peers = (window as Window & { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+    const senders = peers.filter(pc => pc.connectionState === 'connected')
+      .flatMap(pc => pc.getSenders().filter(sender => sender.track?.id === source.trackId))
+    if (!senders.length) throw new Error('No connected synthetic presentation senders')
+    await Promise.all(senders.map(async sender => {
+      const parameters = sender.getParameters()
+      const codec = parameters.codecs.find(candidate => candidate.mimeType.toLowerCase() === mimeType)
+      const encoding: (RTCRtpEncodingParameters & { codec?: RTCRtpCodecParameters }) | undefined = parameters.encodings[0]
+      if (!codec || !encoding) throw new Error(`Presentation sender did not negotiate ${mimeType}`)
+      encoding.codec = codec
+      await sender.setParameters(parameters)
+    }))
+    return senders.length
+  }, `video/${codec}`)
+}
+
+type InvitationRead = {
+  source: 'loopback' | 'other' | 'unknown'
+  envelopes: number
+  retirements: number
+  firstEnvelopeMs: number | null
+  eoseMs: number | null
+  closeMs: number | null
+}
+
+/** Correlate an invitation request with its wire response. Subscription IDs
+ * are used only as map keys and the receipt holds counters and durations. */
+function invitationReadMonitor() {
+  const reads: InvitationRead[] = []
+  const pending = new Map<string, { sentAt: number; read: InvitationRead }>()
+  const sources = new Map<string, InvitationRead['source']>()
+  function socketOpened(id: string, url: string): void {
+    const { hostname } = new URL(url)
+    sources.set(id, ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? 'loopback' : 'other')
+  }
+  function decode(payload: string): unknown[] {
+    try { return JSON.parse(payload) as unknown[] }
+    catch { return [] }
+  }
+  function frame(socket: string, timestamp: number, payload: string, outgoing: boolean): void {
+    // Skip bulk event traffic unless a lookup is outstanding on this target.
+    if (outgoing ? !/^\["(?:REQ|CLOSE)"/.test(payload) : pending.size === 0) return
+    const match = /^\["(REQ|CLOSE|EVENT|EOSE|CLOSED)","([a-z0-9]{1,64})"/.exec(payload)
+    if (!match) return
+    const [, type, subscription] = match
+    const key = `${socket}:${subscription}`
+    if (outgoing && type === 'REQ') {
+      if (reads.length >= 32) return
+      const filters = decode(payload).slice(2) as Array<{ kinds?: number[] } | null>
+      if (!filters.some(filter => Array.isArray(filter?.kinds) &&
+        filter.kinds.includes(KINDS.GROUP_INVITATION) && filter.kinds.includes(KINDS.INVITATION_RETIREMENT))) return
+      const read: InvitationRead = {
+        source: sources.get(socket) ?? 'unknown',
+        envelopes: 0, retirements: 0, firstEnvelopeMs: null, eoseMs: null, closeMs: null,
+      }
+      reads.push(read)
+      pending.set(key, { sentAt: timestamp, read })
+      return
+    }
+    const lookup = pending.get(key)
+    if (!lookup) return
+    const elapsed = Math.round((timestamp - lookup.sentAt) * 1000)
+    if (!outgoing && type === 'EVENT') {
+      const event = decode(payload)[2] as { kind?: number } | null | undefined
+      if (event?.kind === KINDS.GROUP_INVITATION) {
+        lookup.read.envelopes++
+        lookup.read.firstEnvelopeMs ??= elapsed
+      }
+      if (event?.kind === KINDS.INVITATION_RETIREMENT) lookup.read.retirements++
+    } else if (!outgoing && type === 'EOSE') {
+      lookup.read.eoseMs ??= elapsed
+    } else if ((outgoing && type === 'CLOSE') || (!outgoing && type === 'CLOSED')) {
+      lookup.read.closeMs = elapsed
+      pending.delete(key)
+    }
+  }
+  return { frame, reads, socketOpened, socketClosed: (id: string) => sources.delete(id) }
+}
+
+async function countFixtureInvitations(): Promise<number | null> {
+  try {
+    const url = new URL('/__stored', TEST_RELAY_HTTP)
+    url.searchParams.set('kind', String(KINDS.GROUP_INVITATION))
+    const response = await fetch(url, { signal: AbortSignal.timeout(8_000) })
+    if (!response.ok) return null
+    const { count } = await response.json() as { count?: unknown }
+    return typeof count === 'number' && Number.isSafeInteger(count) ? count : null
+  } catch {
+    return null
+  }
+}
 
 /** Count transport work without retaining request URLs, frame bodies or identities. */
 async function monitorPage(context: BrowserContext, page: Page, hide = false) {
@@ -58,17 +170,28 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   session.on('Network.loadingFailed', () => { network.httpFailed++ })
   session.on('Network.loadingFinished', event => { network.httpEncodedBytes += event.encodedDataLength })
   session.on('Network.webSocketCreated', () => { network.socketsOpened++ })
-  session.on('Network.webSocketClosed', () => { network.socketsClosed++ })
+  const invitationReads = traceInvitations ? invitationReadMonitor() : undefined
+  session.on('Network.webSocketCreated', event => invitationReads?.socketOpened(event.requestId, event.url))
+  session.on('Network.webSocketClosed', event => {
+    network.socketsClosed++
+    invitationReads?.socketClosed(event.requestId)
+  })
   const frameBytes = (frame: { opcode: number; payloadData: string }) => frame.opcode === 2
     ? Buffer.byteLength(frame.payloadData, 'base64') : Buffer.byteLength(frame.payloadData, 'utf8')
-  session.on('Network.webSocketFrameSent', event => { network.framesSent++; network.frameBytesSent += frameBytes(event.response) })
-  session.on('Network.webSocketFrameReceived', event => { network.framesReceived++; network.frameBytesReceived += frameBytes(event.response) })
+  session.on('Network.webSocketFrameSent', event => {
+    network.framesSent++; network.frameBytesSent += frameBytes(event.response)
+    if (event.response.opcode === 1) invitationReads?.frame(event.requestId, event.timestamp, event.response.payloadData, true)
+  })
+  session.on('Network.webSocketFrameReceived', event => {
+    network.framesReceived++; network.frameBytesReceived += frameBytes(event.response)
+    if (event.response.opcode === 1) invitationReads?.frame(event.requestId, event.timestamp, event.response.payloadData, false)
+  })
   await session.send('Network.enable')
   await session.send('Performance.enable')
-  return { session, network }
+  return { session, network, invitationReads: invitationReads?.reads }
 }
 
-type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'start-media' | 'complete'
+type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 
 function secondaryBrowserSettings(devices: number) {
   const endpoint = process.env.PERF_SECOND_BROWSER_WS
@@ -86,38 +209,67 @@ function secondaryBrowserSettings(devices: number) {
 
 /** Opt-in diagnostic workload with synthetic media. */
 for (const workload of workloads) {
-  test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL }, info) => {
+  test(`collect a reproducible ${workload} workload baseline`, async ({ browser, baseURL, launchOptions, channel, headless }, info) => {
     const devices = Number(process.env.PERF_DEVICES ?? 2)
     const seconds = Number(process.env.PERF_SECONDS ?? 45)
     if (!Number.isInteger(devices) || devices < 2 || devices > 32) throw new Error('PERF_DEVICES must be 2–32')
     if (lateJoin && devices < 3) throw new Error('A late-join workload needs at least three devices')
     if (!Number.isFinite(seconds) || seconds < 10 || seconds > 2700) throw new Error('PERF_SECONDS must be 10–2700')
+    const hasCall = ['audio', 'video', 'share'].includes(workload)
+    const hasCamera = workload === 'video' || workload === 'share'
+    const moderated = process.env.PERF_SPEAKERS !== undefined
+    const speakers = Number(process.env.PERF_SPEAKERS ?? devices)
+    if (moderated && (!hasCall || !Number.isInteger(speakers) || speakers < 1 || speakers > devices)) {
+      throw new Error('PERF_SPEAKERS needs an audio, video or share workload and a count from 1 to PERF_DEVICES')
+    }
+    const isSpeaker = (index: number) => hasCall && index < speakers
     const secondary = secondaryBrowserSettings(devices)
+    const localBrowserProcesses = Number(process.env.PERF_LOCAL_BROWSER_PROCESSES ?? 1)
+    if (!Number.isInteger(localBrowserProcesses) || localBrowserProcesses < 1 || localBrowserProcesses > devices) {
+      throw new Error('PERF_LOCAL_BROWSER_PROCESSES must be between 1 and PERF_DEVICES')
+    }
+    if (secondary && localBrowserProcesses > 1) {
+      throw new Error('Choose PERF_LOCAL_BROWSER_PROCESSES or PERF_SECOND_BROWSER_WS for a run')
+    }
     const contexts: BrowserContext[] = []
-    let secondBrowser: Browser | undefined
+    const pages: Page[] = []
+    const browsers: Browser[] = [browser]
+    const proxyRelay = new URL('/__test-relay', baseURL)
+    proxyRelay.protocol = proxyRelay.protocol === 'https:' ? 'wss:' : 'ws:'
+    const fixtureRelays = new Set([new URL(TEST_RELAY_WS).href, proxyRelay.href])
+    const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
     let measurementStarted: number | undefined
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
     const result = {
-      schemaVersion: 5, qualified: false,
-      evidence: secondary ? 'synthetic workload across two browser processes' : 'synthetic browser workload on one host',
+      schemaVersion: 8, qualified: false,
+      evidence: secondary ? 'synthetic workload across two browser processes'
+        : `synthetic workload in ${localBrowserProcesses} local browser processes on one host`,
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
       host: { platform: os.platform(), release: os.release(), architecture: os.arch(), cpus: os.cpus().length, loadAverageAtStart: os.loadavg() },
       browser: browser.version(), secondBrowserVersion: null as string | null,
       secondBrowserDevices: secondary?.count ?? 0,
+      requestedLocalBrowserProcesses: localBrowserProcesses,
+      browserProcessVersions: [browser.version()],
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
+      clientBrowserProcess: [] as number[],
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
-      workload: { kind: workload, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      presentationCodec: presentationCodec ? { requested: presentationCodec, senders: 0 } : null,
+      presentationPause: presentationPauseMs > 0 ? {
+        requestedMs: presentationPauseMs, startedAtMs: null as number | null, resumedAtMs: null as number | null,
+      } : null,
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
-      requestedPublishers: { camera: ['video', 'share'].includes(workload) ? devices : 0,
-        audio: ['audio', 'video', 'share'].includes(workload) ? devices : 0, share: workload === 'share' ? 1 : 0 },
-      cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0,
+      requestedPublishers: { camera: hasCamera ? speakers : 0, audio: hasCall ? speakers : 0, share: workload === 'share' ? 1 : 0 },
+      requestedAudienceDevices: moderated ? devices - speakers : 0,
+      cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0, audienceDevices: 0,
       popouts: 0, chatMessagesDelivered: 0, chatDeliveryMs: [] as number[],
-      routeRequested: 'mesh preferred; loopback signalling', battery: null, thermal: null,
+      routeRequested: fixtureOnly ? 'mesh preferred; loopback signalling only' : 'mesh preferred; configured signalling',
+      battery: null, thermal: null,
       startedAt: new Date().toISOString(), measurementStartedAt: null as string | null, joinedMs: [] as number[],
       joins: [] as Array<{
-        device: number; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
+        device: number; role: 'speaker' | 'audience' | 'room'; stage: JoinStage; elapsedMs: number; existingCameraPublishers: number;
         existingSharePublishers: number; stageMs: Partial<Record<JoinStage, number>>;
       }>,
       mediaReadiness: [] as Array<{
@@ -127,31 +279,41 @@ for (const workload of workloads) {
       mediaFailure: null as Awaited<ReturnType<typeof mediaFailureSnapshot>> | null,
       lateJoinReadyMs: null as number | null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
+      fixtureInvitationCountOnFailure: null as number | null,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
       if (secondary) {
-        secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
+        const secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
           throw new Error('Could not connect to the second Chromium process. Check the local tunnel and Playwright versions.')
         })
+        browsers.push(secondBrowser)
+        result.browserProcessVersions.push(secondBrowser.version())
         result.secondBrowserVersion = secondBrowser.version()
       }
-      const pages: Page[] = []
-      const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
+      for (let processIndex = 1; processIndex < localBrowserProcesses; processIndex++) {
+        const local = await browser.browserType().launch({ ...launchOptions, channel, headless })
+        browsers.push(local)
+        result.browserProcessVersions.push(local.version())
+      }
       for (let device = 0; device < devices; device++) {
-        const deviceBrowser = secondBrowser && device < result.secondBrowserDevices ? secondBrowser : browser
-        const context = await newDeviceContext(deviceBrowser, baseURL!, { ignoreHTTPSErrors: true })
+        const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
+        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
-        result.clientPlacement.push(deviceBrowser === secondBrowser ? 'secondary' : 'coordinator')
+        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
+        result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
+        result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
         await context.addInitScript(SYNTHETIC_MIC)
+        // Once promoted, a guest starts capture with the button in the call bar.
+        if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()
         page.on('pageerror', err => { if (process.env.PERF_DEBUG === '1') console.log(`[pageerror] device ${device}: ${err.message}`) })
         page.on('console', msg => { if (process.env.PERF_DEBUG === '1' && msg.type() === 'error') console.log(`[console.error] device ${device}: ${msg.text()}`) })
         pages.push(page)
         targets.push({ page, device, presentation: 'primary', monitor: await monitorPage(context, page, hidden && device === 0) })
       }
-      const room = await createRoom(pages[0]!, baseURL!, undefined, 'Device 1')
+      const room = await createRoom(pages[0]!, baseURL!, undefined, 'Device 1', { moderated })
       if (requestedSeedMessages) {
         let seedTime = Math.floor(Date.now() / 1000) - requestedSeedMessages * 3 - 60
         seedAgent = await RoomAgent.join({ link: room, name: 'History seed', agent: false, now: () => seedTime })
@@ -165,10 +327,11 @@ for (const workload of workloads) {
       }
       async function expectMedia(page: Page, index: number, joinedDevices: number) {
         const started = Date.now()
+        const remoteSpeakers = hasCall ? Math.min(joinedDevices, speakers) - Number(isSpeaker(index)) : 0
         const check: (typeof result.mediaReadiness)[number] = {
           receiver: index + 1, joinedDevices,
-          expectedAudio: result.requestedPublishers.audio ? joinedDevices - 1 : 0,
-          expectedVideo: result.requestedPublishers.camera ? joinedDevices - 1 + (result.sharePublishers > 0 && index > 0 ? 1 : 0) : 0,
+          expectedAudio: remoteSpeakers,
+          expectedVideo: (hasCamera ? remoteSpeakers : 0) + (result.sharePublishers > 0 && index > 0 ? 1 : 0),
           observedAudio: null, observedVideo: null, elapsedMs: 0,
         }
         result.mediaReadiness.push(check)
@@ -194,7 +357,7 @@ for (const workload of workloads) {
           result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
           throw error
         })
-        if (!result.requestedPublishers.audio) {
+        if (!isSpeaker(index)) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
         }
@@ -217,16 +380,18 @@ for (const workload of workloads) {
         const started = Date.now()
         let stageStarted = started
         const attempt: (typeof result.joins)[number] = {
-          device: index + 1, stage: 'open-invite', elapsedMs: 0,
+          device: index + 1, role: isSpeaker(index) ? 'speaker' : hasCall ? 'audience' : 'room', stage: 'open-invite', elapsedMs: 0,
           existingCameraPublishers: result.cameraPublishers,
           existingSharePublishers: result.sharePublishers, stageMs: {},
         }
         result.joins.push(attempt)
+        if (process.env.PERF_DEBUG === '1') console.log(`[perf-debug] device ${attempt.device} ${attempt.role}: ${attempt.stage}`)
         const advance = (next: JoinStage) => {
           const now = Date.now()
           attempt.stageMs[attempt.stage] = now - stageStarted
           attempt.stage = next
           stageStarted = now
+          if (process.env.PERF_DEBUG === '1') console.log(`[perf-debug] device ${attempt.device} ${attempt.role}: ${next}`)
         }
         try {
           await open(page, room, `Device ${index + 1}`)
@@ -246,13 +411,31 @@ for (const workload of workloads) {
           }
           // Join the existing call after its roster entry arrives, rather than
           // starting a second call before another client's presence settles.
-          if (result.requestedPublishers.audio) {
+          if (hasCall) {
             if (index > 0) {
               advance('find-call')
               await expect(page.locator('#callToggle')).toHaveText('Join call')
             }
+            if (moderated && index > 0) {
+              await openCall(page)
+              await expect(page.locator('#toggleMic')).toHaveClass(/meetingLocked/)
+              await expect(page.locator('#toggleCamera')).toHaveClass(/meetingLocked/)
+              if (isSpeaker(index)) {
+                advance('grant-speaker')
+                await page.locator('#callSurface').getByRole('button', { name: 'Raise your hand', exact: true }).click({ timeout: 30_000 })
+                const host = pages[0]!
+                await openCallMeeting(host)
+                const raised = host.locator('#meetingPeople .hostRow').filter({ has: host.locator('.handRaised') })
+                await raised.getByRole('button', { name: 'Make speaker', exact: true }).click({ timeout: 30_000 })
+                await expect(page.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
+              }
+            }
             advance('start-media')
-            if (result.requestedPublishers.camera) {
+            if (!isSpeaker(index)) {
+              await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+              await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
+              result.audienceDevices++
+            } else if (hasCamera) {
               await turnOnMedia(page)
               result.cameraPublishers++
             } else {
@@ -260,7 +443,7 @@ for (const workload of workloads) {
               await turnOnMicrophone(page)
               await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
             }
-            result.audioPublishers++
+            if (isSpeaker(index)) result.audioPublishers++
           }
           advance('complete')
           joinPage = undefined
@@ -273,6 +456,19 @@ for (const workload of workloads) {
       }
       if (workload === 'share' && !lateJoin) await startShare()
       for (const [index, page] of pages.entries()) await expectMedia(page, index, devices)
+      if (presentationCodec && result.presentationCodec) {
+        const host = pages[0]!
+        const senders = await selectPresentationCodec(host, presentationCodec)
+        result.presentationCodec.senders = senders
+        await expect.poll(async () => {
+          const sample = await host.evaluate(performanceSample, false)
+          return sample.connections.filter(connection => connection.state === 'connected' && connection.streams.some(stream => {
+            const source = stream.videoSource as { syntheticPresentation?: boolean } | undefined
+            return source?.syntheticPresentation === true &&
+              typeof stream.codec === 'string' && stream.codec.toLowerCase() === `video/${presentationCodec}`
+          })).length
+        }, { message: `Synthetic presentation links sending ${presentationCodec}` }).toBe(senders)
+      }
       if (popout) {
         const viewer = pages[1]!
         await viewer.getByRole('button', { name: 'Expand screen share from Device 1', exact: true }).click()
@@ -311,19 +507,42 @@ for (const workload of workloads) {
           return { device, presentation, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
+        if (result.presentationPause) {
+          result.presentationPause.resumedAtMs = clients[0]?.media.presentationSource?.resumedAtMs ?? null
+          if (result.samples.length === 1) {
+            result.presentationPause.startedAtMs = await pages[0]!.evaluate(duration => {
+              const source = window.__syntheticPresentation
+              if (!source) throw new Error('Synthetic presentation source is missing')
+              const startedAtMs = performance.now()
+              source.pauseUntilMs = startedAtMs + duration
+              return startedAtMs
+            }, presentationPauseMs)
+          }
+        }
         await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
+      }
+      if (result.presentationPause) {
+        const { startedAtMs, resumedAtMs } = result.presentationPause
+        expect(startedAtMs, 'Synthetic presentation pause started').not.toBeNull()
+        expect(resumedAtMs, 'Synthetic presentation resumed during collection').not.toBeNull()
+        expect(resumedAtMs! - startedAtMs!).toBeGreaterThanOrEqual(presentationPauseMs)
       }
     } catch (error) {
       // Avoid publishing Playwright errors containing room URLs or identities.
       result.failure = error instanceof Error ? error.name : 'UnknownError'
       if (joinPage) {
-        result.arrivalOutcome = await joinPage.evaluate(() => {
+        const countOnFailure = traceInvitations && fixtureOnly && result.joins.at(-1)?.stage === 'open-invite'
+          ? countFixtureInvitations() : null
+        const arrivalOutcome = joinPage.evaluate(() => {
           const retry = document.getElementById('retryArrival')
           if (!retry?.getClientRects().length) return null
           return document.getElementById('arrivalTitle')?.textContent === 'The invite link could not be loaded'
             ? 'invite-unavailable' as const
             : 'retry-available' as const
         }).catch(() => null)
+        if (hasCall) result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, result.joins.length))
+        result.arrivalOutcome = await arrivalOutcome
+        result.fixtureInvitationCountOnFailure = await countOnFailure
       }
       throw error
     } finally {
@@ -331,7 +550,9 @@ for (const workload of workloads) {
         const directory = info.outputPath('performance')
         await mkdir(directory, { recursive: true, mode: 0o700 })
         const file = path.join(directory, 'baseline.json')
-        await writeFile(file, JSON.stringify({ ...result, endedAt: new Date().toISOString(),
+        const invitationReads = traceInvitations ? targets.filter(target => target.presentation === 'primary')
+          .map(({ device, monitor }) => ({ device: device + 1, reads: monitor.invitationReads })) : undefined
+        await writeFile(file, JSON.stringify({ ...result, invitationReads, endedAt: new Date().toISOString(),
           measurementElapsedMs: measurementStarted === undefined ? null : Date.now() - measurementStarted,
           loadAverageAtEnd: os.loadavg(),
         }, null, 2) + '\n', { mode: 0o600 })
@@ -339,7 +560,7 @@ for (const workload of workloads) {
       } finally {
         await seedAgent?.leave().catch(() => {})
         await Promise.allSettled(contexts.map(context => context.close()))
-        await secondBrowser?.close().catch(() => {})
+        await Promise.allSettled(browsers.slice(1).map(local => local.close()))
       }
     }
   })

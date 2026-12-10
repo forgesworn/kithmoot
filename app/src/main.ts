@@ -15,7 +15,7 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
+import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, clearNodeRoomModeration, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
 import { NODE_BELL_CHANNEL, NODE_BELL_POLICY_PREFIX, NodeBellTabs, NodeBellWatch, pickNodeBellRooms, rememberNodeBellPolicy, secondNodeBellUntil } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
@@ -453,6 +453,13 @@ import type { FacePrivacyState } from './face-privacy.js'
 import type { MicPipeline, MicState } from './voice-pipeline.js'
 import { installMicrophoneSettings } from './microphone-settings.js'
 import { installCallStudioPanel } from './call-studio-panel.js'
+import { installBroadcastPanel, type BroadcastOutput } from './broadcast-panel.js'
+import { BROADCAST_CHANNEL, broadcastDestinationFields, broadcastDestinationId, broadcastPreparation, sameBroadcastEndpoint,
+  type BroadcastDestination, type BroadcastEndpoint, type BroadcastMessage } from '../../src/broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL, BROADCAST_RENEW_MS, BroadcastPermission, broadcastLive, type BroadcastLiveNotice, type BroadcastLiveResponse } from '../../src/broadcast-live.js'
+import { programmeReceiverUrl } from '../../src/programme-output.js'
+import { PROGRAMME_TICKET } from '../../src/programme-wire.js'
+import { LiveProgramme } from './live-programme.js'
 import { studioAudioSettings } from './studio-audio.js'
 import {
   CALL_STUDIO_CHANNEL, STUDIO_LAYOUTS, CallStudioState, mayMix, signStudioRoles,
@@ -769,7 +776,7 @@ installReactionHold($('chatLog'))
 watchScrollingTables($('chatLog'))
 // Where every tile goes on a desktop-sized call. See app/src/call-stage.ts.
 const callStage = installCallStage($('room'), $('whoIsHere'))
-const callFocus = installCallFocus()
+const callFocus = installCallFocus(callStage.refresh)
 for (const target of [$('chatLog'), window]) target.addEventListener('scroll', () => {
   document.querySelectorAll<HTMLElement>('.reactionDetails:popover-open').forEach(positionReactionDetails)
 }, { passive: true })
@@ -6909,7 +6916,11 @@ function pauseProfileLookups(): void {
   cancelPeoplePictureLoads()
 }
 
-async function startNewRoom(): Promise<void> {
+function initialModerationKey(room: string): string {
+  return `kithmoot.pending-moderation.${room}`
+}
+
+async function startNewRoom(moderated: boolean): Promise<void> {
   if (($('roomOnNode') as HTMLInputElement).checked) {
     const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
     if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
@@ -6934,6 +6945,7 @@ async function startNewRoom(): Promise<void> {
         if (held) await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: () => nostrSession === account, authoriseVeil: confirmBrowserVeil })
         else held = await createBrowserNodeRoom(deviceStore, pair, owner, { endsAt, name: sanitiseDisplayName(($('roomName') as HTMLInputElement).value), allowed: () => nostrSession === account,
           veilMembers, authoriseVeil: confirmBrowserVeil,
+          pendingModerationAt: moderated ? Date.now() : undefined,
           prepared: pending => { adoptNodeRoom(pending); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom() } })
         break
       } catch (error) {
@@ -6982,6 +6994,7 @@ async function startNewRoom(): Promise<void> {
     // usable and never offers a link whose asynchronous admission was not saved.
     storeInvitationOwner(created.invitation, secret, created.inviterSk, endsAt, destruct)
     if (persistent) await publishGroupInvitation(created.invitation, secret, created.inviterSk, RELAYS, { endsAt, destruct, roomRelays })
+    if (moderated) deviceStore.set(initialModerationKey(deriveRoom(secret).roomId), String(Date.now()))
     startedHere = true
     admittedRoom = undefined
     roomEndsAt = endsAt
@@ -7532,6 +7545,8 @@ $('callTabNoticeTake').addEventListener('click', () => {
   joinCall().catch(showCallDiagnosticFailure)
 })
 
+let pendingCallJoin: { session: RoomSession } | undefined
+
 /** Join the room's call, or start one. A captured screen is a share-only
  *  start, so it skips the usual microphone-on-join preference. */
 async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
@@ -7602,6 +7617,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (!await consentToRecordedCall() || session !== s || s.call || s.closed || generation !== callGeneration) return
   if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return
   const existing = s.calls()[0]
+  const wasLeftCall = leftCall
   leftCall = false
   callWanted = true
   const id = existing?.id ?? newCallId()
@@ -7613,7 +7629,24 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   if (besideOwnDevice && !micTrack) monitorClaimedAt = WEAK_MONITOR_CLAIM
   callProjectContexts.set(s, { call: id, project: roomProjectContext })
   logCall('call-declared', undefined, `${existing ? 'joined' : 'started'} ${id.slice(0, 8)} on ${screenShare ? 'Share screen' : 'Join'}${besideOwnDevice ? ', beside another own device' : ''}`)
-  await s.setCall({ id, since: nowSeconds() })
+  const pending = { session: s }
+  pendingCallJoin = pending
+  try {
+    await s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
+  } catch (error) {
+    if (mediaSession() !== s || generation !== callGeneration) return
+    if (!s.call) {
+      leftCall = wasLeftCall
+      callWanted = false
+      if (besideOwnDevice && monitorClaimedAt === WEAK_MONITOR_CLAIM) monitorClaimedAt = undefined
+      callProjectContexts.delete(s)
+      if (!callIsLive() && !$('callBay').hidden) setCallOpen(false)
+      updateUi()
+    }
+    throw error
+  } finally {
+    if (pendingCallJoin === pending) pendingCallJoin = undefined
+  }
   if (mediaSession() !== s || generation !== callGeneration || !s.call) return
   if (nodeRuntimes.has(s)) {
     nodeCallJoinedAt = Date.now(); nodeCallReached.clear()
@@ -7919,6 +7952,7 @@ function renderCallState(views: ParticipantView[]): void {
   window.kithmootDesktop?.setCallActive(mineOn)
   callFocus.setOnCall(mineOn && !docked())
   const button = $('callToggle')
+  $('roomMicSetup').hidden = !session || session.closed || state.mineOn || state.leaving || docked() || roomUsesBothy
   $('shareScreenFromChat').hidden = !session || session.closed || state.mineOn || state.leaving || docked() || roomUsesBothy ||
     typeof navigator.mediaDevices?.getDisplayMedia !== 'function'
   const current = calls[0]
@@ -8871,7 +8905,10 @@ async function toggleCamera(): Promise<void> {
   } else {
     const { CameraPipeline: CameraPipelineCtor } = await import('./video-pipeline.js')
     const pipeline = new CameraPipelineCtor({
-      portrait: import.meta.env.VITE_DESKTOP !== 'true',
+      // Pick phone framing when capture starts, so resizing a call window
+      // leaves the published picture and its framing alone.
+      portrait: import.meta.env.VITE_DESKTOP !== 'true' &&
+        window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
       mode: savedEffectMode,
       facePrivacy: savedFacePrivacyMode,
       onFacePrivacyChange: state => { if (generation === callGeneration) renderFacePrivacyState(state) },
@@ -9062,8 +9099,10 @@ const microphoneSettings = installMicrophoneSettings({
     pipeline?.setNoiseGate(threshold)
   },
 })
-$('openMicrophoneSettings').addEventListener('click', () => microphoneSettings.open($('callExtras')))
-$('settingsMicrophone').addEventListener('click', () => microphoneSettings.open($('settingsMicrophone')))
+for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
+  const opener = $(id)
+  opener.addEventListener('click', () => microphoneSettings.open(opener))
+}
 
 function renderVoiceState(state: MicState): void {
   $('voiceMode').textContent = state.preset
@@ -9784,7 +9823,6 @@ function updateUi(): void {
   paintAudioActivity(true)
   if ((callIsLive() || onCall()) && !docked()) setCallOpen(true)
   setToggle('toggleMic', !!micTrack?.enabled)
-  $('openMicrophoneSettings').hidden = !onCall()
   $('openCallStudio').hidden = !onCall() || !studioBinding
   microphoneSettings.refresh()
   setToggle('toggleCamera', !!cameraTrack)
@@ -9924,13 +9962,14 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   bindCallStudio(owner)
+  bindBroadcast()
   const preferred = owner?.calls()[0]
+  const broadcastingHere = !!liveCallBroadcast && liveCallBroadcast.held.studio.session === owner
   const convergence = callToConverge(owner?.call?.id, preferred,
-    !!activeRecording || currentRecordingView(owner).state !== 'off')
-  if (owner && convergence && !convergingCalls.has(owner)) {
+    !!activeRecording || broadcastingHere || currentRecordingView(owner).state !== 'off')
+  if (owner && convergence && pendingCallJoin?.session !== owner && !convergingCalls.has(owner)) {
     // Media already belongs to the room. Agree on its deterministic call id
-    // before signed recordings bind their inputs to one of two raced starts.
-    // A recorded call requires the normal explicit admission instead.
+    // before a recording or broadcast binds its inputs to one of two raced starts.
     convergingCalls.add(owner)
     const project = callProjectContexts.get(owner)?.project
     callProjectContexts.set(owner, {call: convergence.id, project})
@@ -10005,6 +10044,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     applyCallVolume(key, audio, owner, level, callAudioMuted(key), studio)
   }
   studioPanel.refresh()
+  broadcastChanged()
   feedRecorder()
 
   // Both on the other device: one sentence for the two of them, in place
@@ -12177,6 +12217,344 @@ $('openCallStudio').addEventListener('click', event => {
   studioPanel.open(event.detail > 0 || document.activeElement === button ? button : $('callExtras'))
 })
 
+interface BroadcastBinding {
+  studio: StudioBinding
+  log: ReturnType<RoomSession['channel']>
+  liveLog: ReturnType<RoomSession['channel']>
+  unsubscribe(): void
+}
+let broadcastBinding: BroadcastBinding | undefined
+interface LiveCallBroadcast {
+  held: BroadcastBinding
+  expected: BroadcastLiveNotice
+  producer: BroadcastEndpoint
+  admitted: ReadonlyMap<string, BroadcastEndpoint>
+  abort: AbortController
+  programme: LiveProgramme
+  permission?: BroadcastPermission
+  phase: 'connecting' | 'sending' | 'stopping'
+  lastAnnouncement: number
+  onChange?: () => void
+}
+let liveCallBroadcast: LiveCallBroadcast | undefined
+let broadcastApproval: { offer: string; producer: BroadcastEndpoint; me: BroadcastEndpoint; destination: string; run?: string; lastRenewal: number } | undefined
+
+function bindBroadcast(): void {
+  const studio = studioBinding
+  const room = studio?.session
+  const enabled = !!room?.call && studioMode(room) === 'moderated'
+  if (enabled && broadcastBinding?.studio === studio) return
+  broadcastBinding?.unsubscribe()
+  broadcastBinding = undefined
+  broadcastApproval = undefined
+  if (!enabled || !studio || !room) return
+  try {
+    const log = room.channel(BROADCAST_CHANNEL)
+    const liveLog = room.channel(BROADCAST_LIVE_CHANNEL)
+    const stopPrep = log.onChange(broadcastChanged)
+    const stopLive = liveLog.onChange(broadcastChanged)
+    const timer = setInterval(broadcastChanged, 1000)
+    broadcastBinding = { studio, log, liveLog, unsubscribe() { stopPrep(); stopLive(); clearInterval(timer) } }
+  } catch {
+    // The room can still carry the call if its extra control channel is unavailable.
+  }
+}
+
+function callBroadcast() {
+  const held = broadcastBinding
+  if (!held || studioBinding !== held.studio || leavingCall) return
+  const { session: room, state } = held.studio
+  const call = room.call
+  const meeting = roomMeeting(room)
+  const join = room.callJoin
+  if (room !== mediaSession() || !call || !join || !meeting?.on || !mixState(room) || room.credentialLapsed) return
+  const me = { participant: room.participant, device: room.device, join }
+  const peers = room.participants()
+  const endpoints: BroadcastEndpoint[] = [me]
+  for (const person of peers) {
+    if (person.call?.id !== call.id) continue
+    for (const device of person.call.devices) {
+      const currentJoin = person.callJoins?.[device]
+      if (currentJoin && device !== me.device) endpoints.push({ participant: person.participant, device, join: currentJoin })
+    }
+  }
+  const authority = { endpoints, scope: state.scope, roleRevision: state.revision, meetingVersion: meeting.version,
+    role: (participant: string) => state.role(participant),
+  }
+  const active = broadcastPreparation({ ...authority, messages: held.log.currentMessages(), now: nowSeconds() })
+  const live = broadcastLive({ ...authority, messages: held.liveLog.currentMessages(), nowMs: Date.now() })
+  const canRespond = !held.log.readOnly && navigator.onLine
+  const canPrepare = canRespond && !active && !live && !liveCallBroadcast && session === room && mayMix('moderated', studioRole(held.studio), 'scene')
+  return { held, meeting, me, peers, endpoints, active, live, canPrepare, canRespond }
+}
+
+function broadcastResponse(live: BroadcastLiveNotice, me: BroadcastEndpoint, op: BroadcastLiveResponse['op']): BroadcastLiveResponse {
+  return { call: live.call, epoch: live.epoch, offer: live.offer, run: live.run, join: me.join, op }
+}
+
+function scopedBroadcast(run: LiveCallBroadcast, current = callBroadcast()) {
+  if (!current || current.held !== run.held || !sameBroadcastEndpoint(current.me, run.producer) ||
+      !current.canRespond || current.held.liveLog.readOnly || current.meeting.version !== run.expected.meetingVersion ||
+      current.held.studio.state.revision !== run.expected.roleRevision || !canRecordProgramme(current.held.studio.session)) return
+  const active = current.active
+  if (active?.id === run.expected.offer && [...run.admitted.values()].some(endpoint => active.decision(endpoint) === 'private')) return
+  return current
+}
+
+function broadcastChanged(): void {
+  const current = callBroadcast()
+  const run = liveCallBroadcast
+  const now = Date.now()
+  if (run && !run.abort.signal.aborted) {
+    const scoped = scopedBroadcast(run, current)
+    if (!scoped || (current?.live && current.live.notice.run !== run.expected.run)) {
+      run.abort.abort(new Error('The call or its broadcast permission changed.'))
+    } else if (now - run.lastAnnouncement >= BROADCAST_RENEW_MS) {
+      run.lastAnnouncement = now
+      void run.held.liveLog.send(JSON.stringify(run.expected)).catch(() => {})
+    }
+    run.onChange?.()
+    if (run.permission && !run.abort.signal.aborted) {
+      const until = run.permission.refresh()
+      if (until !== undefined) feedLiveProgramme(run, until)
+    }
+  }
+  const approved = broadcastApproval
+  const live = current?.live
+  if (approved && current?.canRespond && live && !current.held.liveLog.readOnly &&
+      sameBroadcastEndpoint(current.me, approved.me) && sameBroadcastEndpoint(live.producer, approved.producer) &&
+      live.notice.offer === approved.offer && broadcastDestinationId(live.notice) === approved.destination &&
+      (!approved.run || approved.run === live.notice.run) && current.active?.decision(current.me) !== 'private' &&
+      now - approved.lastRenewal >= BROADCAST_RENEW_MS) {
+    approved.run = live.notice.run
+    approved.lastRenewal = now
+    void current.held.liveLog.send(JSON.stringify(broadcastResponse(live.notice, current.me, 'renew'))).catch(() => {})
+  }
+  broadcastPanel.refresh()
+}
+
+function feedLiveProgramme(run: LiveCallBroadcast, until?: number): void {
+  const state = run.held.studio.state
+  const audioOnly = run.expected.xSpace !== undefined
+  const people = new Map(run.held.studio.session.participants().map(person => [person.participant, person]))
+  const tracks = new Map<MediaStreamTrack, ReturnType<typeof studioAudioSettings>>()
+  for (const [key, audio] of remoteAudios) {
+    const device = tileDevice(key)
+    const endpoint = run.admitted.get(device)
+    const role = fixedRemoteRoles.get(audio.track) ?? tileRole(key)
+    if (!endpoint || meetingGated(device) || remoteAudioWithheld(key) || (role !== 'mic' && (audioOnly || role !== 'screen-audio'))) continue
+    if (!people.get(endpoint.participant)?.tracks.some(track => track.device === device && track.role === role && !track.muted)) continue
+    tracks.set(audio.track, studioAudioSettings(state, `${endpoint.participant}:${role}`))
+  }
+  if (run.admitted.has(run.producer.device) && meetingLetsMeSend()) {
+    if (micTrack?.enabled) tracks.set(micTrack, studioAudioSettings(state, `${run.producer.participant}:mic`))
+    if (!audioOnly && screenAudioTrack?.enabled) tracks.set(screenAudioTrack, studioAudioSettings(state, `${run.producer.participant}:screen-audio`))
+  }
+  run.programme.setTracks(tracks, studioAudioSettings(state, 'room'))
+  if (audioOnly && until !== undefined) run.programme.permitAudioOutput(until)
+}
+
+async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promise<void> {
+  const current = callBroadcast()
+  const active = current?.active
+  if (!current?.canRespond || current.held.liveLog.readOnly || !active || active.id !== offer || current.live || liveCallBroadcast ||
+      !sameBroadcastEndpoint(current.me, active.producer) || current.held.studio.session !== session) {
+    throw new Error('Return to the moderated room and open its current broadcast request.')
+  }
+  const audioOnly = active.xSpace !== undefined
+  if (audioOnly !== ('deviceId' in output)) throw new Error('The broadcast destination changed.')
+  const receiver = 'receiver' in output ? { url: programmeReceiverUrl(output.receiver).href, ticket: output.ticket } : undefined
+  if (receiver && !PROGRAMME_TICKET.test(receiver.ticket)) throw new Error('Enter the receiver’s single-use ticket.')
+  const admitted = new Map(current.endpoints.filter(endpoint => active.decision(endpoint) === 'allow').map(endpoint => [endpoint.device, endpoint]))
+  if (!admitted.size) throw new Error('At least one device must allow its media before you go live.')
+  const { held, me } = current
+  const room = held.studio.session
+  const expected: BroadcastLiveNotice = { ...held.studio.state.scope, op: 'live', join: me.join, offer,
+    run: bytesToHex(randomBytes(16)), roleRevision: held.studio.state.revision, meetingVersion: current.meeting.version,
+    ...broadcastDestinationFields(active),
+  }
+  const abort = new AbortController()
+  const programme = new LiveProgramme(reason => abort.abort(new Error(reason)), audioOnly)
+  const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, phase: 'connecting', lastAnnouncement: Infinity }
+  liveCallBroadcast = run
+  let video: RecordingVideo | undefined
+  try {
+    let playback: Promise<void> | undefined
+    if ('deviceId' in output) {
+      const timer = setTimeout(() => abort.abort(new Error('The selected audio output did not start.')), 8_000)
+      try {
+        await new Promise<void>((ready, failed) => {
+          playback = programme.playAudioOutput(output.deviceId, abort.signal, ready).catch(error => {
+            abort.abort(error)
+            failed(error)
+          })
+          broadcastPanel.refresh()
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+      abort.signal.throwIfAborted()
+    }
+    run.lastAnnouncement = -Infinity
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => abort.abort(new Error('Some devices could not renew permission. Ask again before going live.')), BROADCAST_LEASE_SECONDS * 1000)
+      function clear() { clearTimeout(timer); delete run.onChange; abort.signal.removeEventListener('abort', failed) }
+      function failed() { clear(); reject(abort.signal.reason) }
+      run.onChange = () => {
+        const view = scopedBroadcast(run)
+        if (!view?.active || view.active.id !== offer || [...admitted.values()].some(endpoint => view.active?.decision(endpoint) !== 'allow')) {
+          abort.abort(new Error('A device’s broadcast permission changed.'))
+        } else if (view.live?.notice.run === expected.run && [...admitted.values()].every(endpoint => view.live?.permissionUntil(endpoint))) {
+          clear(); resolve()
+        }
+      }
+      abort.signal.addEventListener('abort', failed, { once: true })
+      broadcastChanged()
+    })
+    abort.signal.throwIfAborted()
+    run.permission = new BroadcastPermission({ expected, producer: me, admitted: [...admitted.values()], read: () => scopedBroadcast(run)?.live })
+    const until = run.permission.assert()
+    if (!receiver) {
+      const permissionEnded = run.permission.signal
+      permissionEnded.addEventListener('abort', () => abort.abort(permissionEnded.reason), { once: true })
+      feedLiveProgramme(run, until)
+      run.phase = 'sending'
+      broadcastPanel.refresh()
+      await playback
+      abort.signal.throwIfAborted()
+      return
+    }
+    const scene = STUDIO_LAYOUTS[held.studio.state.get('room', 'scene')] ?? 'gallery'
+    const share = scene === 'screen-camera' ? recordingShareChoices(room).find(choice => admitted.has(choice.device)) : undefined
+    const layout = scene === 'screen-camera' && !share ? 'gallery' : scene
+    const origin = callOrigin(room)
+    video = new RecordingVideo({ layout, production: true, onFailure: reason => abort.abort(new Error(reason)),
+      snapshot: () => recordingVideoSnapshot(room, expected.call, origin, share, device => admitted.has(device)),
+    })
+    feedLiveProgramme(run)
+    await programme.send({ ...receiver, destination: broadcastDestinationId(expected), video: video.track, signal: abort.signal, permission: run.permission,
+      onSending: () => { run.phase = 'sending'; broadcastPanel.refresh() },
+    })
+  } finally {
+    abort.abort()
+    run.permission?.stop()
+    programme.close()
+    video?.close()
+    if (liveCallBroadcast === run) liveCallBroadcast = undefined
+    if (broadcastBinding === held && Number.isFinite(run.lastAnnouncement)) {
+      void held.liveLog.send(JSON.stringify(broadcastResponse(expected, me, 'end'))).catch(() => {})
+      const cancel: BroadcastMessage = { ...held.studio.state.scope, op: 'cancel', offer, join: me.join }
+      void held.log.send(JSON.stringify(cancel)).catch(() => {})
+    }
+    broadcastPanel.refresh()
+  }
+}
+
+function stopLiveBroadcast(): void {
+  const run = liveCallBroadcast
+  if (!run || run.phase === 'stopping') return
+  if (run.phase === 'connecting' || run.expected.xSpace !== undefined) run.abort.abort(new DOMException('Broadcast stopped.', 'AbortError'))
+  else {
+    run.phase = 'stopping'
+    run.programme.stop()
+    broadcastPanel.refresh()
+  }
+}
+
+async function prepareBroadcast(destination: BroadcastDestination): Promise<void> {
+  const before = callBroadcast()
+  if (!before?.canPrepare) throw new Error('Return to the moderated call to prepare a broadcast.')
+  const { held, meeting, me } = before
+  const { studio } = held
+  if (!studio.state.revision) await publishStudioRole(studio)
+  const current = callBroadcast()
+  if (!current?.canPrepare || current.held !== held || current.me.join !== me.join || current.meeting.version !== meeting.version) {
+    throw new Error('The call changed. Open the broadcast request again.')
+  }
+  const message: BroadcastMessage = {
+    ...studio.state.scope, op: 'offer', join: me.join, roleRevision: studio.state.revision,
+    meetingVersion: meeting.version, ...destination,
+  }
+  await held.log.send(JSON.stringify(message))
+  const accepted = callBroadcast()?.active
+  if (!accepted || accepted.producer.join !== me.join || broadcastDestinationId(accepted) !== broadcastDestinationId(destination)) {
+    throw new Error('Your broadcast request did not become active. Check the call and try again.')
+  }
+}
+
+async function answerBroadcast(offer: string, action: 'allow' | 'private' | 'cancel'): Promise<void> {
+  const current = callBroadcast()
+  const live = current?.live
+  if (current && live?.notice.offer === offer) {
+    const approval = broadcastApproval
+    if (action !== 'private' || !approval || approval.offer !== offer || !sameBroadcastEndpoint(current.me, approval.me) ||
+        !sameBroadcastEndpoint(live.producer, approval.producer) || broadcastDestinationId(live.notice) !== approval.destination ||
+        (approval.run && approval.run !== live.notice.run)) {
+      throw new Error('This broadcast is already in progress.')
+    }
+    broadcastApproval = undefined
+    broadcastChanged()
+    if (liveCallBroadcast?.expected.run === live.notice.run) {
+      liveCallBroadcast.abort.abort(new Error('Broadcast permission was withdrawn on this device.'))
+    }
+    await current.held.liveLog.send(JSON.stringify(broadcastResponse(live.notice, current.me, 'withdraw')))
+    return
+  }
+  if (!current?.canRespond || current.active?.id !== offer || (action === 'cancel' && !sameBroadcastEndpoint(current.active.producer, current.me))) {
+    throw new Error('This broadcast request has changed.')
+  }
+  const { held, me } = current
+  if (action !== 'cancel' && current.active.decision(me) === 'private') throw new Error('This device is staying private for this request.')
+  if (action !== 'allow' && broadcastApproval?.offer === offer) broadcastApproval = undefined
+  const message: BroadcastMessage = { ...held.studio.state.scope, op: action, offer, join: me.join }
+  await held.log.send(JSON.stringify(message))
+  const view = callBroadcast()
+  const accepted = view?.active
+  if (accepted?.id === offer && (action === 'cancel' || accepted.decision(me) !== action)) {
+    throw new Error('Your choice did not reach the broadcast request. Please try again.')
+  }
+  if (action === 'allow' && view && broadcastBinding === held && sameBroadcastEndpoint(view.me, me) && accepted?.id === offer) {
+    broadcastApproval = { offer, producer: accepted.producer, me, destination: broadcastDestinationId(accepted), lastRenewal: -Infinity }
+    broadcastChanged()
+  }
+}
+
+const broadcastPanel = installBroadcastPanel({
+  view: () => {
+    const current = callBroadcast()
+    if (!current) return { canPrepare: false, canRespond: false }
+    const { active, live, me, peers, endpoints, canPrepare, canRespond, held } = current
+    const localRun = liveCallBroadcast?.held === held ? liveCallBroadcast : undefined
+    const producer = localRun?.producer ?? live?.producer ?? active?.producer
+    if (!producer) return { canPrepare, canRespond }
+    const id = localRun?.expected.offer ?? live?.notice.offer ?? active!.id
+    const destination = broadcastDestinationFields(localRun?.expected ?? live?.notice ?? active!)
+    const host = shownAs(producer.participant, peers.find(person => person.participant === producer.participant)?.name, held.studio.session)
+    const own = sameBroadcastEndpoint(producer, me)
+    const approved = active?.id === id ? endpoints.filter(endpoint => active.decision(endpoint) === 'allow').length : 0
+    const allowedHere = broadcastApproval?.offer === id && sameBroadcastEndpoint(me, broadcastApproval.me) &&
+      sameBroadcastEndpoint(producer, broadcastApproval.producer) && broadcastDestinationId(destination) === broadcastApproval.destination &&
+      (!broadcastApproval.run || broadcastApproval.run === (localRun?.expected.run ?? live?.notice.run))
+    const decision = live || localRun ? allowedHere ? 'allow' : 'private' : active?.decision(me)
+    return {
+      canPrepare, canRespond,
+      notice: {
+        id, destination, host: host.name ?? shortKey(producer.participant), own, approved, decision,
+        phase: localRun?.phase ?? (live ? 'announced' : 'preparing'),
+        expiresAt: live ? live.expiresAt / 1000 : active?.expiresAt,
+        canStart: !!active && own && canRespond && !live && !localRun && held.studio.session === session && approved > 0,
+      },
+    }
+  },
+  prepare: prepareBroadcast,
+  respond: answerBroadcast,
+  start: startLiveBroadcast,
+  stop: stopLiveBroadcast,
+  error: describeError,
+  showFailure: setStatus,
+})
+window.addEventListener('offline', broadcastChanged)
+
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()
 const recordingCaptures = new Map<string, RecordingCaptureNotice & { sig: string }>()
@@ -12325,8 +12703,7 @@ async function publishMeeting(next: MeetingPolicy, audio = !!roomMeeting()?.audi
   const signed: SignedMeeting = { ...next, sig: signMeetingPolicy({ roomId: s.roomId, policy: next, authoritySk }) }
   if (next.on && audio) signed.audio = signAudioMeeting(s.roomId, next.version, authoritySk)
   await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'meeting', ...signed }))
-  if (session !== s) return
-  adoptMeeting(s, signed, true)
+  if (session === s && !s.closed) adoptMeeting(s, signed, true)
 }
 
 async function setMeetingMode(on: boolean, audio = false): Promise<void> {
@@ -12550,21 +12927,27 @@ async function consentToRecordedCall(): Promise<boolean> {
   })
 }
 
+/** Public captions use the name the attendee supplied to the room. */
+function programmeDisplayName(room: RoomSession, participant: string, asserted?: string): string | undefined {
+  const profile = room.roomProfile(participant)
+  return (profile && sanitiseDisplayName(roomProfileDisplay(profile).name)) ?? sanitiseDisplayName(asserted)
+}
+
 /** Endpoint identities, rather than names, bind every exported picture. */
-function recordingVideoPeople(s: RoomSession): RecordingPerson[] {
+function recordingVideoPeople(s: RoomSession, authorisesDevice?: (device: string) => boolean): RecordingPerson[] {
   const callId = s.call?.id
   const speaking = speakingMonitor.speaking()
   const people: RecordingPerson[] = []
   for (const view of s.participants()) {
     if (!callId || !view.call || view.call.id !== callId) continue
     for (const device of view.call.devices) {
-      if (!view.devices.includes(device)) continue
+      if (!view.devices.includes(device) || (authorisesDevice && !authorisesDevice(device))) continue
       const local = view.participant === mediaMe() && device === myDeviceId
-      const supported = local || (activeRecording?.notice.live ? view.recordingProfiles?.[device] === 4 : !!view.recordingProfiles?.[device])
+      const supported = !!authorisesDevice || local || (activeRecording?.notice.live ? view.recordingProfiles?.[device] === 4 : !!view.recordingProfiles?.[device])
       const permitted = !meetingGated(device)
-      const name = shownAs(view.participant, view.name).name ?? shortKey(view.participant)
-      const label = `${shortKey(view.participant)} · ${device.slice(0, 6)} · ${name}`
-      const advert = view.tracks.some(track => track.device === device && track.role === 'camera')
+      const name = authorisesDevice ? programmeDisplayName(s, view.participant, view.name) : shownAs(view.participant, view.name).name
+      const label = authorisesDevice ? name ?? 'Speaker' : `${shortKey(view.participant)} · ${device.slice(0, 6)} · ${name ?? shortKey(view.participant)}`
+      const advert = view.tracks.some(track => track.device === device && track.role === 'camera' && (!authorisesDevice || !track.muted))
       let camera = local ? cameraTrack : advert ? remoteVideos.get(tileKey(device, 'camera'))?.track : undefined
       if (!camera && !local && advert) camera = [...remoteVideos].find(([key, entry]) => tileDevice(key) === device && (fixedRemoteRoles.get(entry.track) ?? tileRole(key)) === 'camera')?.[1].track
       people.push({
@@ -12597,19 +12980,21 @@ function recordingShareChoices(s: RoomSession): RecordingShareChoice[] {
   return choices
 }
 
-function recordingVideoSnapshot(s: RoomSession, callId: string, origin: ReturnType<typeof callOrigin>, selected?: RecordingShareChoice): RecordingVideoSnapshot | undefined {
+function recordingVideoSnapshot(s: RoomSession, callId: string, origin: ReturnType<typeof callOrigin>, selected?: RecordingShareChoice,
+  authorisesDevice?: (device: string) => boolean): RecordingVideoSnapshot | undefined {
   if (s !== mediaSession() || s.closed || s.call?.id !== callId) return undefined
   const snapshot: RecordingVideoSnapshot = {
-    origin: `${origin?.roomName ?? 'Call'}${origin?.projectName ? ` · ${origin.projectName}` : ''} · ${s.roomId.slice(0, 8)} · ${callId.slice(0, 8)}`,
-    people: recordingVideoPeople(s),
+    origin: authorisesDevice ? 'KithMoot' : `${origin?.roomName ?? 'Call'}${origin?.projectName ? ` · ${origin.projectName}` : ''} · ${s.roomId.slice(0, 8)} · ${callId.slice(0, 8)}`,
+    people: recordingVideoPeople(s, authorisesDevice),
   }
-  if (selected) {
+  if (selected && (!authorisesDevice || authorisesDevice(selected.device))) {
     const person = s.participants().find(view => view.participant === selected.participant && view.call?.id === callId && view.call.devices.includes(selected.device))
     const local = selected.participant === mediaMe() && selected.device === myDeviceId
-    const permitted = !!person && (local || (activeRecording?.notice.live ? person.recordingProfiles?.[selected.device] === 4 : !!person.recordingProfiles?.[selected.device])) && !meetingGated(selected.device)
+    const permitted = !!person && (!!authorisesDevice || local || (activeRecording?.notice.live ? person.recordingProfiles?.[selected.device] === 4 : !!person.recordingProfiles?.[selected.device])) && !meetingGated(selected.device)
     const source = permitted ? screenSource(selected.participant, selected.device, s, origin) : undefined
     snapshot.share = {
-      label: source?.owner ? `${shortKey(selected.participant)} · ${selected.device.slice(0, 6)} · ${source.owner.name}` : `${shortKey(selected.participant)} · ${selected.device.slice(0, 6)} · ${selected.label}`,
+      label: authorisesDevice ? programmeDisplayName(s, selected.participant, person?.name) ?? 'Screen share'
+        : `${shortKey(selected.participant)} · ${selected.device.slice(0, 6)} · ${source?.owner?.name ?? selected.label}`,
       track: source?.status === 'live' ? source.track : undefined,
       camera: source?.status === 'live' ? source.camera : undefined,
       fallback: !person ? 'Share owner left the call' : !permitted ? 'Video access unavailable' : source?.status === 'ended' ? 'Selected screen share ended' : 'Selected screen share reconnecting',
@@ -15936,8 +16321,9 @@ interface RemoteVideo {
   container: HTMLDivElement
   track: MediaStreamTrack
   frameEvents?: AbortController
+  presentationDeadline?: number
   /** The last visible sink while its replacement decodes its first frame. */
-  previous?: { el: HTMLVideoElement; expiresAt: number }
+  previous?: { el: HTMLVideoElement; graceUntil: number; interruptedUntil?: number }
   /** `currentTime` at the last check - a picture that is moving is live. */
   last: number
   /** Decoded frames are independent evidence when a browser's clock stalls. */
@@ -16092,11 +16478,14 @@ function showVerification(view: ParticipantView, name: string, status: string): 
 }
 
 const LOCAL_SPEAKING_KEY = 'self'
-const audioActivity = new AudioActivity(document.querySelectorAll<HTMLElement>('[data-audio-activity]'), opener => microphoneSettings.open(opener))
+const audioActivity = new AudioActivity(
+  document.querySelectorAll<HTMLElement>('[data-audio-activity]'),
+  source => speakingMonitor.waveform(source),
+  opener => microphoneSettings.open(opener),
+)
 let audioLevels: ReadonlyMap<string, number | null> = new Map()
-let audioWaveforms: ReadonlyMap<string, readonly number[]> = new Map()
 let audioActivityScope = ''
-let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveform'> & {
+let callerMics: (Omit<ParticipantSignal, 'signal' | 'speaking' | 'waveformSource'> & {
   source?: string
   status?: Exclude<AudioSignal, number | null>
 })[] = []
@@ -16167,7 +16556,7 @@ function paintAudioActivity(force = false): void {
       signal: status ?? (local && !micTrack ? 'Off' : local && !micTrack?.enabled ? 'Muted'
         : reading ? audioLevels.get(source) ?? null : null),
       speaking: !!source && speakingMonitor.isSpeaking(local ? source : tileDevice(source)),
-      waveform: reading ? audioWaveforms.get(source) : undefined,
+      waveformSource: reading ? source : undefined,
     }
   }), force)
 }
@@ -16183,7 +16572,6 @@ function paintAudioActivity(force = false): void {
  */
 const speakingMonitor = new SpeakingMonitor({
   onChange: () => paintSpeaking(),
-  onWaveforms: waveforms => { audioWaveforms = waveforms },
   onLevels: levels => { audioLevels = levels; paintAudioActivity() },
 })
 
@@ -16491,7 +16879,8 @@ function onScreen(entry: RemoteVideo): boolean {
   return entry.el.parentElement === entry.container
 }
 
-const PICTURE_HANDOFF_MS = 3_000
+const UNCONFIRMED_PICTURE_GRACE_MS = 3_000
+const PRESENTATION_FALLBACK_MS = 1_500
 
 function hasVideoFrame(el: HTMLVideoElement): boolean {
   return el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && el.videoWidth > 0 && el.videoHeight > 0
@@ -16508,12 +16897,35 @@ function releasePreviousPicture(entry: RemoteVideo): void {
   entry.previous = undefined
 }
 
+/** Give a failed handoff a short window to find a new receiver. The deadline
+ * belongs to the visible picture and survives further receiver changes. */
+function holdInterruptedPicture(entry: RemoteVideo, publishing: boolean | undefined, now: number): boolean {
+  const previous = entry.previous
+  if (!previous || publishing !== true) return false
+  previous.interruptedUntil ??= now + UNCONFIRMED_PICTURE_GRACE_MS
+  return now < previous.interruptedUntil
+}
+
 function revealRemotePicture(entry: RemoteVideo): boolean {
   if (!entry.el.classList.contains('awaitingFrame') || !hasVideoFrame(entry.el)) return false
+  if (entry.presentationDeadline !== undefined) {
+    const now = performance.now()
+    // Some browsers suppress frame callbacks for an off-screen sink. Give
+    // presentation time to catch up from the first available decoded frame.
+    if (entry.presentationDeadline === Infinity) entry.presentationDeadline = now + PRESENTATION_FALLBACK_MS
+    if (now < entry.presentationDeadline) return false
+    entry.presentationDeadline = undefined
+  }
   entry.el.classList.remove('awaitingFrame')
   entry.frameEvents?.abort()
   entry.frameEvents = undefined
-  releasePreviousPicture(entry)
+  if (entry.previous) {
+    releasePreviousPicture(entry)
+    // The receiver was staged with the old picture's geometry. A window
+    // resize can change that geometry while the receiver is decoding.
+    // Put the new picture in the current slot before giving up this frame.
+    callStage.refresh()
+  }
   return true
 }
 
@@ -16523,11 +16935,22 @@ function awaitRemotePicture(entry: RemoteVideo): void {
   el.classList.add('awaitingFrame')
   const events = new AbortController()
   entry.frameEvents = events
+  entry.presentationDeadline = undefined
   const reveal = () => {
     if (el.isConnected && onScreen(entry) && revealRemotePicture(entry)) repaint()
   }
-  // A live MediaStream can advance before its sink is next checked by the
-  // watchdog. Use the first available data or playback event to reveal it.
+  if (entry.previous && typeof el.requestVideoFrameCallback === 'function') {
+    // Keep drawing the outgoing sink until its replacement has submitted a
+    // frame for composition. A decoded frame alone is not ready to show.
+    entry.presentationDeadline = Infinity
+    const handle = el.requestVideoFrameCallback(() => {
+      if (events.signal.aborted) return
+      entry.presentationDeadline = undefined
+      reveal()
+    })
+    events.signal.addEventListener('abort', () => el.cancelVideoFrameCallback(handle), { once: true })
+  }
+  // First pictures and older browsers can use the media events immediately.
   el.addEventListener('loadeddata', reveal, { signal: events.signal })
   el.addEventListener('timeupdate', reveal, { signal: events.signal })
 }
@@ -16550,7 +16973,7 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
     const next = old.cloneNode(false) as HTMLVideoElement
     next.muted = old.muted
     old.after(next)
-    entry.previous = { el: old, expiresAt: performance.now() + PICTURE_HANDOFF_MS }
+    entry.previous = { el: old, graceUntil: performance.now() + UNCONFIRMED_PICTURE_GRACE_MS }
     entry.el = next
   }
   entry.track = track
@@ -16589,6 +17012,17 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
  *  browser. */
 const tileLiveness = new TileLiveness()
 
+/** A fresh roster view for a sweep. Keep the first match for a device. */
+function participantsByDevice(views: readonly ParticipantView[]): Map<string, ParticipantView> {
+  const roster = new Map<string, ParticipantView>()
+  for (const view of views) {
+    for (const device of view.devices) {
+      if (!roster.has(device)) roster.set(device, view)
+    }
+  }
+  return roster
+}
+
 /**
  * Whether the roster still says this device is sending this role.
  *
@@ -16608,23 +17042,29 @@ const tileLiveness = new TileLiveness()
  * to say about the device at all: a device between heartbeats is not a
  * device that has turned everything off.
  */
-function advertised(key: string): boolean | undefined {
+function advertised(key: string, person: ParticipantView | undefined): boolean | undefined {
   const device = tileDevice(key), role = tileRole(key)
-  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   if (!person) return undefined
   if (!role) return false
   return person.tracks.some(track => track.device === device && track.role === role)
 }
 
 /** Everything this device is advertising right now. */
-function advertsFor(device: string): TrackAdvert[] {
-  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
+function advertsFor(device: string, person: ParticipantView | undefined): TrackAdvert[] {
   return person?.tracks.filter(track => track.device === device) ?? []
 }
 
 /** The remote device an `openConnections` key belongs to. */
 function connectionDevice(key: string): string | undefined {
   return /^[^:]+:([0-9a-f]{64}):\d+$/.exec(key)?.[1]
+}
+
+function* connectedMediaPeers(): IterableIterator<[string, RTCPeerConnection]> {
+  for (const [key, pc] of openConnections) {
+    if (pc.connectionState !== 'connected') continue
+    const device = connectionDevice(key)
+    if (device) yield [device, pc]
+  }
 }
 
 /** When RTP was last seen moving on a track, on `performance.now()`'s clock. */
@@ -16682,22 +17122,23 @@ function trackReceivingRtp(track: MediaStreamTrack, now: number): boolean {
 }
 
 /**
- * What this page is receiving from `device`, with the two facts the tile
- * mapping needs about each receiver: the transceiver direction, which is how
- * a stale receiver is told from a live one, and whether its packets are
- * moving, which is how two live-looking ones are told apart.
+ * Sample RTP on this peer. When building a tile binding, also collect the
+ * transceiver direction and whether packets are moving. These distinguish
+ * stale receivers from live ones and rank receivers with the same direction.
  */
+function readReceivers(pc: RTCPeerConnection, now: number, facts?: ReceiverFacts[]): void {
+  for (const { receiver, currentDirection } of pc.getTransceivers()) {
+    const track = receiver?.track
+    if (!track) continue
+    noteRtp(receiver, track, now)
+    facts?.push({ track, direction: currentDirection, progressing: trackProgressing(track, now), role: fixedRemoteRoles.get(track) })
+  }
+}
+
 function deviceReceivers(device: string, now: number): ReceiverFacts[] {
   const facts: ReceiverFacts[] = []
-  for (const [key, pc] of openConnections) {
-    if (pc.connectionState !== 'connected') continue
-    if (connectionDevice(key) !== device) continue
-    for (const transceiver of pc.getTransceivers()) {
-      const track = transceiver.receiver?.track
-      if (!track) continue
-      noteRtp(transceiver.receiver, track, now)
-      facts.push({ track, direction: transceiver.currentDirection, progressing: trackProgressing(track, now), role: fixedRemoteRoles.get(track) })
-    }
+  for (const [peerDevice, pc] of connectedMediaPeers()) {
+    if (peerDevice === device) readReceivers(pc, now, facts)
   }
   return facts
 }
@@ -16717,9 +17158,10 @@ function boundTracks(device: string, kind: MediaKind): Map<TrackAdvert['role'], 
  *  already held by a receiver with a better claim. */
 function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined {
   const kind = kindOf(track.kind)
+  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   const binding = bindRoles({
     kind,
-    adverts: advertsFor(device),
+    adverts: advertsFor(device, person),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, kind),
     prefer: track,
@@ -16729,17 +17171,31 @@ function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined
 }
 
 function syncRemoteVideos(): void {
+  const devices = new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))
+  if (devices.size === 0) {
+    tileLiveness.retain([])
+    return
+  }
+  const roster = participantsByDevice(mediaSession()?.participants() ?? [])
   let changed = false
   const now = performance.now()
   // One look at every receiver first, so the RTP half of the liveness rule
   // is up to date for every tile before any of them is judged by it.
-  for (const device of new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))) deviceReceivers(device, now)
+  for (const [device, pc] of connectedMediaPeers()) {
+    if (devices.has(device)) readReceivers(pc, now)
+  }
   for (const [key, entry] of remoteVideos) {
+    const publishing = advertised(key, roster.get(tileDevice(key)))
+    if (entry.track.readyState === 'ended' && holdInterruptedPicture(entry, publishing, now)) continue
     const clock = entry.el.currentTime
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
     const frames = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : undefined
-    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames)
+    // Fixed slots leave the MediaStream clock ticking after the sender has
+    // detached. Once we've seen RTP timestamps, a withdrawn picture needs
+    // fresh packets or a new frame to keep its place on the stage.
+    const useClock = publishing !== false || !rtpAt.has(entry.track)
+    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock)
     entry.last = clock
     entry.lastFrames = frames
     if (moving) {
@@ -16747,13 +17203,19 @@ function syncRemoteVideos(): void {
     }
     // A fallback for browsers that have frame data without a media event.
     if (hasFrame && revealRemotePicture(entry)) changed = true
-    if (entry.previous && now >= entry.previous.expiresAt) {
+    // A normal handoff holds the picture until the replacement can paint.
+    // Remove it after the grace period if the handoff fails or the role
+    // is no longer confirmed.
+    if (entry.previous && (
+      now >= (entry.previous.interruptedUntil ?? Infinity) ||
+      publishing !== true && now >= entry.previous.graceUntil
+    )) {
       releasePreviousPicture(entry)
       changed = true
     }
     const progressedAt = trackProgressAt.get(entry.track)
     if (progressedAt !== undefined) tileLiveness.progressed(key, progressedAt)
-    if (entry.track.readyState === 'ended' || tileLiveness.gone(key, advertised(key), now)) {
+    if (entry.track.readyState === 'ended' || tileLiveness.gone(key, publishing, now)) {
       if (onScreen(entry)) changed = true
       removeRemoteVideo(entry)
       remoteVideos.delete(key)
@@ -16773,7 +17235,7 @@ function syncRemoteVideos(): void {
     // stops, and so does a wedged decoder's while the packets keep coming.
     const { action, state } = judgePicture(
       { stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry), frozenSince: entry.frozenSince },
-      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: advertised(key), visible: $('callStage').checkVisibility(), at: now },
+      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: $('callStage').checkVisibility(), at: now },
     )
     entry.stalled = state.stalled
     entry.played = state.played
@@ -16805,7 +17267,7 @@ function syncRemoteVideos(): void {
     entry.last = clock
     const progressedAt = trackProgressAt.get(entry.track)
     if (progressedAt !== undefined) tileLiveness.progressed(key, progressedAt)
-    if (entry.track.readyState !== 'ended' && !tileLiveness.gone(key, advertised(key), now)) continue
+    if (entry.track.readyState !== 'ended' && !tileLiveness.gone(key, advertised(key, roster.get(tileDevice(key))), now)) continue
     entry.el.remove()
     remoteAudios.delete(key)
     remoteVolume.detach(key)
@@ -16914,6 +17376,10 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
       // A replacement track or an updated role may now hold this tile.
       const current = [...remoteVideos].find(([, entry]) => entry.track === track)
       if (!current) return
+      if (current[1].previous) {
+        const person = mediaSession()?.participants().find(view => view.devices.includes(device))
+        if (holdInterruptedPicture(current[1], advertised(current[0], person), performance.now())) return
+      }
       removeRemoteVideo(current[1])
       remoteVideos.delete(current[0])
       callTimeline.record('track-removed', short(device), 'video')
@@ -16989,7 +17455,7 @@ function attachRemoteTrack(device: string, track: MediaStreamTrack, slot?: strin
  * `bindRoles` already knows which receivers this device should be showing.
  * Anything else is a tile nothing is claiming, whatever its counters say.
  */
-function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, role?: TrackAdvert['role']): void {
+function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<TrackAdvert['role'], { readonly id: string }>, person?: ParticipantView, role?: TrackAdvert['role']): void {
   const keep = new Set<unknown>(binding.values())
   const tiles = kind === 'video' ? remoteVideos : remoteAudios
   for (const [key, entry] of tiles) {
@@ -16998,6 +17464,7 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
     if (keep.has(entry.track)) continue
     if (kind === 'video') {
       const video = entry as RemoteVideo
+      if (holdInterruptedPicture(video, advertised(key, person), performance.now())) continue
       if (onScreen(video)) changedTiles = true
       removeRemoteVideo(video)
       remoteVideos.delete(key)
@@ -17018,20 +17485,33 @@ function dropUnboundTiles(device: string, kind: MediaKind, binding: ReadonlyMap<
  *  repainted once rather than per tile. */
 let changedTiles = false
 
-/** A legacy peer can stop sending while the local side keeps sharing.
- * Apply the usual binding decision to that preview before the recovery poll. */
-function reconcileNegotiatedScreen(device: string, pc: RTCPeerConnection): void {
-  const screen = remoteVideos.get(tileKey(device, 'screen'))
-  if (!screen || !pc.getTransceivers().some(({ receiver, currentDirection }) =>
-    receiver.track === screen.track && currentDirection !== null && !isReceiving(currentDirection),
-  )) return
+/** Apply the current receiver binding when video negotiation settles. Keep
+ * the visible picture during a handoff, while removing a stopped share. */
+function reconcileNegotiatedVideo(device: string, pc: RTCPeerConnection): void {
+  const transceivers = pc.getTransceivers()
+  const stopped = ROLES_BY_KIND.video.filter(role => {
+    const entry = remoteVideos.get(tileKey(device, role))
+    return entry && transceivers.some(({ receiver, currentDirection }) =>
+      receiver.track === entry.track && currentDirection !== null && !isReceiving(currentDirection))
+  })
+  if (stopped.length === 0) return
+  const person = mediaSession()?.participants().find(view => view.devices.includes(device))
   const binding = bindRoles({
     kind: 'video',
-    adverts: advertsFor(device),
+    adverts: advertsFor(device, person),
     receivers: deviceReceivers(device, performance.now()),
     bound: boundTracks(device, 'video'),
   })
-  dropUnboundTiles(device, 'video', binding, 'screen')
+  for (const role of stopped) {
+    const key = tileKey(device, role)
+    const replacement = transceivers.find(({ receiver, currentDirection }) =>
+      receiver.track === binding.get(role) && isReceiving(currentDirection))
+    if (replacement && (role !== 'screen' || advertised(key, person) !== false)) {
+      attachRemoteTrack(device, replacement.receiver.track, key)
+    } else if (role === 'screen') {
+      dropUnboundTiles(device, 'video', binding, person, role)
+    }
+  }
   if (changedTiles) {
     changedTiles = false
     repaint()
@@ -17042,15 +17522,21 @@ function recoverRemoteTracks(): void {
   const session = mediaSession()
   if (!session) return
   const now = performance.now()
-  const devices = new Set<string>()
-  for (const [key, pc] of openConnections) {
-    if (pc.connectionState !== 'connected') continue
-    const device = connectionDevice(key)
-    if (device && session.participants().some(view => view.devices.includes(device))) devices.add(device)
+  let roster: Map<string, ParticipantView> | undefined
+  const byDevice = new Map<string, ReceiverFacts[]>()
+  for (const [device, pc] of connectedMediaPeers()) {
+    roster ??= participantsByDevice(session.participants())
+    if (!roster.has(device)) continue
+    let receivers = byDevice.get(device)
+    if (!receivers) {
+      receivers = []
+      byDevice.set(device, receivers)
+    }
+    readReceivers(pc, now, receivers)
   }
-  for (const device of devices) {
-    const receivers = deviceReceivers(device, now)
-    const adverts = advertsFor(device)
+  for (const [device, receivers] of byDevice) {
+    const person = roster?.get(device)
+    const adverts = advertsFor(device, person)
     for (const kind of ['video', 'audio'] as const) {
       // The same decision `attachRemoteTrack` makes, made for the whole
       // device at once: who should hold each slot, given what the roster
@@ -17067,7 +17553,7 @@ function recoverRemoteTracks(): void {
         // one here every two seconds would be the black box again, on a
         // timer. A slot that is advertised, or whose packets are moving, is
         // a slot somebody should be seeing.
-        if (!entry && advertised(key) === false && !trackProgressing(track, now)) continue
+        if (!entry && !adverts.some(advert => advert.role === role) && !trackProgressing(track, now)) continue
         // Safari can keep the sink connected but pause it when a rebuilt peer
         // swaps in a new MediaStream. A connected element is not necessarily a
         // playing one; make the recovery path repair both states.
@@ -17079,7 +17565,7 @@ function recoverRemoteTracks(): void {
           || onScreen(entry as RemoteVideo) && !entry.el.hasAttribute('data-gallery-off-page'))
         if (entry?.track !== track || !entry.el.isConnected || resume) attachRemoteTrack(device, track, key)
       }
-      if (kind === 'video') dropUnboundTiles(device, kind, binding)
+      if (kind === 'video') dropUnboundTiles(device, kind, binding, person)
     }
   }
   if (changedTiles) {
@@ -17564,7 +18050,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected' ||
             openConnections.get(key) !== pc || !created || mediaSession() !== created) return
         const device = connectionDevice(key)
-        if (device) reconcileNegotiatedScreen(device, pc)
+        if (device) reconcileNegotiatedVideo(device, pc)
       })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
@@ -17858,6 +18344,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
           // Peer assist is paused: nothing forwards a carried pair's frames, so a
@@ -17927,6 +18414,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
           // Peer assist is paused: nothing forwards a carried pair's frames, so a
@@ -18280,6 +18768,25 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if (roomNode?.authoritySk) void (async () => { if (roomNode.node.existing) { for (const frame of encodeNodeMigrationFrames(roomNode.node.event)) await control.send(encodeControl(frame)) } else await control.send(encodeControl({ op: 'node', event: roomNode.node.event })) })().catch(() => {})
     startRoomGroup(s)
     ingestControl(control.messages())
+    // A room started with moderation must confirm its signed speaker policy
+    // before the creator gets the room controls. Keep the choice across retries.
+    const moderationKey = initialModerationKey(s.roomId)
+    const initialVersion = roomNode?.pendingModerationAt ?? Number(deviceStore.get(moderationKey))
+    if (isRoomAuthority() && Number.isSafeInteger(initialVersion) && initialVersion > 0) {
+      try {
+        // Retrying an ambiguous acknowledgement must not undo a later stage change.
+        if (stagePolicy().version < initialVersion) {
+          await publishMeeting({ on: true, speakers: [s.participant], version: initialVersion })
+        }
+        if (session !== s || s.closed || generation !== roomGeneration) return
+        if (roomNode) clearNodeRoomModeration(deviceStore, roomNode)
+        deviceStore.remove(moderationKey)
+      } catch (error) {
+        if (session !== s || s.closed || generation !== roomGeneration) return
+        console.error('initial meeting policy failed:', describeError(error))
+        throw new PersonError('Moderation could not be confirmed. Reopen this room to retry.')
+      }
+    }
     followSharedRoomName(s)
     attachRoomBoards(s)
     resumeRoomBoard(s)
@@ -18402,6 +18909,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if (isSignerTimeout(err)) {
       console.error('join failed:', message)
       setStatus(SIGNER_SILENT)
+    } else if (err instanceof PersonError) {
+      setStatus(message)
     } else if (message.includes('expired')) {
       forgetCredential()
       setStatus('This device\u2019s pass for this room has run out. Ask your other device for a new one.')
@@ -24227,6 +24736,8 @@ $('createRoomForm').addEventListener('submit', async event => {
   }
   button.disabled = true
   button.textContent = 'Starting…'
+  const moderated = ($('roomCallModerated') as HTMLInputElement).checked
+  const liveAudio = ($('roomLiveAudio') as HTMLInputElement).checked
   $('createError').hidden = true
   try {
     const refusal = newRoomRefusal()
@@ -24243,8 +24754,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
-    const liveAudio = ($('roomLiveAudio') as HTMLInputElement).checked
-    await startNewRoom()
+    await startNewRoom(moderated)
     if (liveAudio) newAudioRoom = currentRoomId()
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
@@ -24464,12 +24974,12 @@ $('roomOnNode').addEventListener('change', () => {
   nodeRoomGroups.render(on)
 })
 function openNewRoom(): void {
+  ;($('roomCallOpen') as HTMLInputElement).checked = true
   const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)
   $('roomOnNodeRow').hidden = !paired
   const onNode = $('roomOnNode') as HTMLInputElement
   onNode.checked = !!paired
   onNode.dispatchEvent(new Event('change'))
-  ;($('roomLiveAudio') as HTMLInputElement).checked = false
   // The name this device would go in under: asked here, once, when there is none.
   // A creator who will meet the door (an account to reconnect, an extension)
   // is asked there, so only the ones who go straight in are asked here.
@@ -25249,7 +25759,14 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-stop-ca
   })
 }
 $('toggleScreen').addEventListener('click', () => {
-  toggleScreen().catch(showShareError)
+  const button = $('toggleScreen')
+  const stoppingWithFocus = !!screenTrack && document.activeElement === button
+  void toggleScreen().then(() => {
+    if (stoppingWithFocus && !screenTrack && !button.getClientRects().length
+        && (document.activeElement === button || document.activeElement === document.body)) {
+      $('callExtras').focus({ preventScroll: true })
+    }
+  }).catch(showShareError)
 })
 $('shareScreenFromChat').addEventListener('click', () => {
   const fromHeader = document.activeElement === $('shareScreenFromChat')

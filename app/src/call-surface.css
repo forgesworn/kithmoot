@@ -88,10 +88,10 @@ html[data-call-docked] #callDockRecordingNotice { font-size: .85rem; color: var(
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:not([hidden]) { order: 0; display: block; flex: 1 1 0; min-height: 0; overflow: auto; padding: 0; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #callBay { order: 1; flex: 0 0 auto; padding: .5rem 0 .2rem; border: 0; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room { display: grid; grid-template-columns: 1fr; gap: .65rem; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room .participant { width: 100%; box-sizing: border-box; padding: .6rem; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room .participant .media video { height: auto; min-height: 9rem; max-height: 48dvh; aspect-ratio: 4 / 3; }
-  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room .participant .media video.screenPreview { object-fit: contain; aspect-ratio: auto; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room:where(:not([data-layout])) { display: grid; grid-template-columns: 1fr; gap: .65rem; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room:where(:not([data-layout])) .participant { width: 100%; box-sizing: border-box; padding: .6rem; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room:where(:not([data-layout])) .participant .media video { height: auto; min-height: 9rem; max-height: 48dvh; aspect-ratio: 4 / 3; }
+  #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #room:where(:not([data-layout])) .participant .media video.screenPreview { object-fit: contain; aspect-ratio: auto; }
   html[data-call-docked] #workspaceContent > #roomArea { flex: 1 1 0; min-height: 0; }
   html[data-call-docked] #callSurface > #callStage { height: 210px; flex: 0 0 auto; }
   html[data-call-docked] #callStage > #whoIsHere:not([hidden]) { display: flex; flex-direction: column; }
@@ -130,6 +130,7 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
 
 .microphoneSettings { width: min(28rem, calc(100vw - 2rem)); }
 .microphoneSettings h2, .studioHeader h2 { margin: 0; font-size: var(--fs-4); }
+.microphoneSettings .studioHeader { flex-wrap: nowrap; }
 .micTestSetup p { margin-block: var(--s2) var(--s3); }
 .micInputPicker { display: grid; gap: var(--s1); }
 .micInputPicker label { font-size: var(--fs-2); font-weight: 600; }
@@ -144,6 +145,8 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
   border-radius: var(--r-m);
   background: var(--bg);
 }
+.microphoneSettings .gateCard > .studioActions:first-child { margin-block-start: 0; }
+.microphoneSettings .gateCard > .studioActions:last-child { margin-block-start: var(--s2); }
 .gateRow { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .gateSwitch { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; font-weight: 600; cursor: pointer; }
 .gateSwitch input {
@@ -417,3 +420,20 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
   #studioEqControls { grid-template-columns: 1fr; }
   .studioEqBand label { grid-column: 1; }
 }
+
+.callBroadcastStatus:not([hidden]) {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  align-self: stretch;
+  min-inline-size: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel);
+}
+.broadcastDetails { display: grid; flex: 1 1 16rem; gap: .25rem; overflow-wrap: anywhere; }
+.broadcastDetails span:empty { display: none; }
+:is(#broadcastPreparation, #broadcastOutput) h2 { margin-block-start: 0; }
+#broadcastOutputDestination { overflow-wrap: anywhere; }
+:is(#broadcastPreparationError, #broadcastOutputError):empty { display: none; }
+:is(#broadcastPreparation, #broadcastOutput) button { min-height: 44px; }

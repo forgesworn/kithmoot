@@ -1535,6 +1535,56 @@ describe('call profile gate', () => {
     }
   })
 
+  it('retries a failed offer only while its call generation is current', async () => {
+    vi.useFakeTimers()
+    const session = new FakeSession()
+    const local = device()
+    const remote = device()
+    const base = new SimTransport(new SimRelay())
+    const offers: number[] = []
+    const failures: Array<(error: Error) => void> = []
+    const mesh = new Mesh({
+      session,
+      factory: createFakeFactory(),
+      localDevice: local.pub,
+      localParticipant: device().pub,
+      deviceSk: local.sk,
+      transport: {
+        publish: (event) => {
+          const signal = signals.unwrapSignal(event, { recipientSk: remote.sk, roomId: ROOM_ID })?.body
+          if (signal?.type !== 'offer') return base.publish(event)
+          offers.push(signal.gen!)
+          return new Promise<void>((_, reject) => failures.push(reject))
+        },
+        subscribe: (filters, onEvent, onEose) => base.subscribe(filters, onEvent, onEose),
+        close: () => base.close(),
+      },
+      roomId: ROOM_ID,
+      callProfile: 2,
+    })
+    try {
+      session.setViews([profileView(device().pub, remote.pub, 2)])
+      mesh.publish([fakeTrack('audio', 'mic')])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(offers).toEqual([1])
+
+      mesh.rebuildConnections(remote.pub)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(offers).toEqual([1, 2])
+
+      failures[0]!(new Error('old offer publish timed out'))
+      await flush()
+      expect(offers).toEqual([1, 2])
+
+      failures[1]!(new Error('current offer publish timed out'))
+      await flush()
+      expect(offers).toEqual([1, 2, 2])
+    } finally {
+      mesh.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('says nothing about a slot for a profile-1 peer', async () => {
     const seen: { role?: string }[] = []
     const session = new FakeSession()

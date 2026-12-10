@@ -112,6 +112,18 @@ describe('realtime adapter publication and transport lifetime', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('releases a mixer input when its decoder fails to open', async () => {
+    const f = fixture(), input = { close: vi.fn(), reset: vi.fn(), push: vi.fn() }
+    const attachPcm = vi.fn(async () => input)
+    f.options.audioMixer = { attachPcm }
+    factories.decoder.mockRejectedValueOnce(new Error('decoder unavailable'))
+    await expect(create(f.options)).rejects.toThrow('decoder unavailable')
+    expect(attachPcm).toHaveBeenCalledExactlyOnceWith(remoteAudio.id)
+    expect(factories.decoder.mock.calls[0][0].pcmPlayout).toBe(input)
+    expect(input.close).toHaveBeenCalledOnce()
+    expect(f.queue.close).toHaveBeenCalledOnce()
+  })
+
   it('requests fresh video after expiry or audio eviction marks the queue waiting', async () => {
     const f = fixture(), adapter = await create(f.options)
     adapter.replaceForwarder(linkFixture()); f.encoders[0].requestKeyFrame.mockClear()

@@ -115,6 +115,9 @@ export interface MeshOptions {
   /** When supplied, only these room devices receive media connections.
    *  Room annotations and membership still use the whole roster. */
   callDevices?: (views: readonly ParticipantView[]) => ReadonlySet<string>
+  /** Open a legacy peer on first media or offer, or to recover a connection
+   *  that was already up. Profile 2 already allocates WebRTC on demand. */
+  deferIdleLegacyPeers?: boolean
   factory: PeerFactory
   localDevice: string
   /** Our own participant pubkey. Supplied explicitly, never inferred from
@@ -921,9 +924,8 @@ export class Mesh {
     }
   }
 
-  /** Reconcile the peer set against a roster snapshot: close peers for
-   *  devices no longer present, open peers for newly-seen remote devices,
-   *  including our other devices, but never this device itself. */
+  /** Reconcile the peer set against a roster snapshot. Close departed peers
+   *  and open eligible peers for remote devices, including our other devices. */
   #reconcile(views: ParticipantView[]): void {
     if (this.#closed) return
 
@@ -1032,14 +1034,19 @@ export class Mesh {
     if (!direct) return
 
     for (const endpoint of endpoints) {
-      if (this.#peers.has(endpoint)) {
+      const existing = this.#peers.get(endpoint)
+      if (existing) {
         // Already open, and perhaps only now with something to carry: a
         // camera turned on at one end or the other. The rung gets its
         // budget from that moment, not from when the idle connection was
         // made.
         this.#armRouteTimerIfNeeded(endpoint)
+        if (existing instanceof SlotPeer) existing.observeRemotePublication()
         continue
       }
+      if (this.#opts.deferIdleLegacyPeers && !this.#speaksProfile2(endpoint) &&
+          !this.#routes.get(endpoint)?.hasConnected && !this.#needsMedia(endpoint) &&
+          !this.#hasPendingOffer(endpoint)) continue
       const peer = this.#createEndpointPeer(endpoint)
       this.#peers.set(endpoint, peer)
       this.#rebalanceCamera()
@@ -1052,6 +1059,7 @@ export class Mesh {
       // the peer, and the answer has to carry our own tracks. Both are
       // queued on the peer, so this ordering is what puts them in it.
       this.#drainSignals(endpoint, peer)
+      if (peer instanceof SlotPeer) peer.observeRemotePublication()
     }
   }
 
@@ -1065,11 +1073,9 @@ export class Mesh {
    * their cameras off, or a person and an agent that is here to read the
    * chat, walked the whole ladder to TURN and were declared unreachable,
    * every thirty seconds, for as long as they were in the room together.
-   * The connection is kept - it costs nothing idle, and it is where the
-   * media will go the moment either side has some - but the clock on it
-   * does not start until a negotiation does: when this side has something
-   * to send, here, or when the far end's offer arrives, in
-   * `#onSignalEvent`. What the far end ADVERTISES is deliberately not
+   * The route clock starts with negotiation: when this side has something
+   * to send or when the far end's offer arrives in `#onSignalEvent`.
+   * What the far end ADVERTISES is deliberately not
    * enough: it may be advertising a camera it is not sending to us - an
    * agent it has chosen not to be heard by - and a clock started on that
    * walked the agent's ladder to exhaustion, so that the person's real
@@ -1326,24 +1332,17 @@ export class Mesh {
     else if (body.type === 'answer') this.#clearRenegotiationTimer(endpoint)
   }
 
-  /**
-   * A relay rejected a signal, so it never left this device.
-   *
-   * Two things follow. The failure is reported, because it used to be
-   * swallowed whole and a pair that silently stopped negotiating was
-   * indistinguishable from one that never had anything to say. And the
-   * signal is sent again at once rather than waiting out a backoff step for
-   * an attempt that did not happen.
-   */
-  #signalPublishFailed(device: string, body: SignalBody, error: unknown): void {
+  /** Report a failed relay publication and retry an offer or answer only
+   *  on the connection that sent it. A relay can report the failure after
+   *  the pair has already rebuilt or changed protocol profile. */
+  #signalPublishFailed(device: string, peer: NegotiatingPeer, body: SignalBody, error: unknown): void {
     this.#diagnose({ kind: 'signal-publish-failed', device, detail: `${body.type}: ${describeError(error)}` })
-    if (this.#closed) return
+    if (this.#closed || this.#peerFor(device) !== peer) return
     if (body.type !== 'offer' && body.type !== 'answer') return
+    if (peer instanceof SlotPeer && (body.gen !== peer.generation || body.conn !== peer.connectionId)) return
     const now = Date.now()
     if (now - (this.#publishRetryAt.get(device) ?? 0) < PUBLISH_RETRY_MIN_MS) return
     this.#publishRetryAt.set(device, now)
-    const peer = this.#peerFor(device)
-    if (!peer) return
     peer.retransmitNow()
     this.#diagnose({ kind: 'signal-retransmitted', device, detail: body.type })
   }
@@ -2042,7 +2041,7 @@ export class Mesh {
     const tier = this.#tierOfEndpoint(endpoint)
     if (!this.#speaksProfile2(endpoint)) return this.#createPeer(endpoint, false, tier)
     const controller = this.#controllerFor(endpoint)
-    const peer = new SlotPeer({
+    const peer: SlotPeer = new SlotPeer({
       factory: this.#opts.factory,
       localDevice: this.#opts.localDevice,
       remoteDevice: endpoint,
@@ -2054,7 +2053,7 @@ export class Mesh {
         // its connection was built on, and adopts the far end's when it
         // adopts a generation - so nothing is added here.
         const wrap = wrapSignal({ ...body, roomId: this.#opts.roomId }, { senderSk: this.#opts.deviceSk, recipientPubkey: endpoint, expiresAt: this.#opts.expiresAt })
-        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(endpoint, body, error))
+        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(endpoint, peer, body, error))
         this.#watchNegotiation(endpoint, body)
         this.#diagnose({ kind: 'signal-sent', device: endpoint, detail: body.type })
       },
@@ -2072,6 +2071,9 @@ export class Mesh {
       // ended, only the application can answer: it owns the camera, the
       // microphone and the permission prompt.
       onSlotRecovery: (role) => this.#recoverSlot(endpoint, role),
+      remotePublishing: () => this.#views.some(view => view.tracks.some(advert =>
+        advert.device === endpoint && !advert.muted,
+      )),
     })
     controller.attach(peer)
     return peer
@@ -2200,11 +2202,9 @@ export class Mesh {
           { ...body, ...rung, roomId: this.#opts.roomId },
           { senderSk: this.#opts.deviceSk, recipientPubkey: remoteDevice, expiresAt: this.#opts.expiresAt },
         )
-        // Not fire and forget any more. A relay that rejects a publish has
-        // taken this device's only copy of a signal the far end will never
-        // know to ask for, and the empty `catch` that used to be here is why
-        // that looked exactly like a pair with nothing to say.
-        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(remoteDevice, body as SignalBody, error))
+        // Feed relay failures back to the negotiation so they are visible and
+        // a description can be retried while its connection is current.
+        this.#opts.transport.publish(wrap).catch((error) => this.#signalPublishFailed(remoteDevice, peer, body as SignalBody, error))
         if (!forwarder) {
           this.#watchNegotiation(remoteDevice, body as SignalBody)
           if ((body as SignalBody).type === 'ice') this.#candidateCrossed(remoteDevice)
@@ -2421,6 +2421,10 @@ export class Mesh {
         // drains this offer like any other signal that arrived early.
         this.#holdSignal(unwrapped.from, unwrapped.body, unwrapped.createdAt)
         this.#retryRouteForDirectOffer(unwrapped.from, unwrapped.body)
+        if (this.#opts.deferIdleLegacyPeers && unwrapped.body.type === 'offer' &&
+            this.#deviceToParticipant.has(unwrapped.from) && !this.#peerFor(unwrapped.from)) {
+          this.#reconcile(this.#opts.session.participants())
+        }
       }
       return
     }
@@ -2514,6 +2518,13 @@ export class Mesh {
       if (oldest === undefined) break
       this.#pendingSignals.delete(oldest)
     }
+  }
+
+  #hasPendingOffer(device: string): boolean {
+    const held = this.#pendingSignals.get(device)
+    if (!held) return false
+    const now = this.#now()
+    return held.some(({ body, createdAt }) => body.type === 'offer' && Math.abs(now - createdAt) <= SIGNAL_MAX_AGE_SECONDS)
   }
 
   /** Hand a new peer whatever arrived for it before it existed, oldest

@@ -316,8 +316,9 @@ describe('scheduled liveness probing', () => {
   // its place, on `RelayConnections`' own clock.
   const probeDefaults = ['wss://probe-a.test']
 
-  it('reconnects a relay that has stopped answering within about two intervals, and its subscription hears events again', async () => {
+  it('waits for a scheduled probe before issuing another and restores the silent relay subscription', async () => {
     vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       resetFakeRelays()
       const relay = fakeRelay(probeDefaults[0]!)
@@ -330,15 +331,15 @@ describe('scheduled liveness probing', () => {
         relay.silent = true
         const missed = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: 'x' }, generateSecretKey())
         relay.seed(missed)
-        // Interval + the largest possible jitter (half the interval), twice
-        // over, comfortably covers "within about two intervals" even at the
-        // unluckiest jitter draw.
+        // Two scheduled ticks pass while the first probe awaits its answer.
         await vi.advanceTimersByTimeAsync(3_000)
+        expect(relay.requestedFilters().filter(filters => filters.some(filter => filter.ids))).toHaveLength(1)
         relay.silent = false
         await vi.advanceTimersByTimeAsync(3_000)
+        expect(relay.attempts).toBe(2)
         expect(seen).toContain(missed.id)
       } finally { pool.close() }
-    } finally { vi.useRealTimers() }
+    } finally { random.mockRestore(); vi.useRealTimers() }
   })
 
   it('does not probe while the tab is hidden', async () => {

@@ -3,7 +3,7 @@ import { test, expect, chromium, firefox, type Browser, type BrowserContext, typ
 import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createRoom, joinWithMedia, newDeviceContext, open, openCall, join } from './browser.js'
+import { createRoom, joinWithMedia, newDeviceContext, open, openCall, openCallMore, join } from './browser.js'
 
 /**
  * Does a call that came up STAY up, in every direction, while people do the
@@ -383,6 +383,68 @@ async function setScreen(page: Page, on: boolean): Promise<void> {
   await openCall(page)
   if ((await page.locator('#toggleScreen').getAttribute('data-on')) !== String(on)) await page.locator('#toggleScreen').click()
   await expect(page.locator('#toggleScreen')).toHaveAttribute('data-on', String(on))
+}
+
+async function watchPicturesDuringResize(page: Page): Promise<void> {
+  const pictures = page.locator('#room .participant[data-self="false"] video:not(.awaitingFrame):visible')
+  const share = pictures.and(page.locator('video.screenPreview'))
+  await expect(share).toHaveCount(1, { timeout: 30_000 })
+  await expect(pictures).toHaveCount(3)
+  await expect.poll(() => pictures.evaluateAll(els =>
+    els.every(el => (el as HTMLVideoElement).currentTime > 0),
+  )).toBe(true)
+
+  type PictureWatch = {
+    stop: () => { painted: number; missing: string[]; playback: { label: string; elapsed: number }[] }
+  }
+  await pictures.evaluateAll(els => {
+    const feeds = (els as HTMLVideoElement[]).map(video => ({
+      video,
+      label: `${video.closest('.participant')?.querySelector('h3')?.textContent}: ${video.classList.contains('screenPreview') ? 'share' : 'camera'}`,
+      start: video.currentTime,
+      source: video.srcObject,
+    }))
+    let raf = 0
+    let painted = 0
+    const missing = new Set<string>()
+    const observe = () => {
+      painted++
+      for (const { video, label, source } of feeds) {
+        const { width, height } = video.getBoundingClientRect()
+        if (!video.isConnected || video.srcObject !== source || !video.videoWidth || !video.videoHeight ||
+            !width || !height || !video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          missing.add(label)
+        }
+      }
+      raf = requestAnimationFrame(observe)
+    }
+    raf = requestAnimationFrame(observe)
+    ;(window as unknown as { __resizePictureWatch: PictureWatch }).__resizePictureWatch = {
+      stop: () => {
+        cancelAnimationFrame(raf)
+        return { painted, missing: [...missing], playback: feeds.map(({ video, label, start }) => ({
+          label, elapsed: video.currentTime - start,
+        })) }
+      },
+    }
+  })
+  const sizes = [{ width: 1000, height: 700 }, { width: 480, height: 850 }, { width: 1440, height: 900 }]
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    // Include the first paint at the new size and any layout transitions.
+    await page.waitForTimeout(450)
+  }
+  const result = await page.evaluate(() => {
+    const win = window as unknown as { __resizePictureWatch?: PictureWatch }
+    const result = win.__resizePictureWatch!.stop()
+    delete win.__resizePictureWatch
+    return result
+  })
+  expect(result.painted).toBeGreaterThan(0)
+  expect(result.missing, 'a resize cleared, rebound or hid a playing picture').toEqual([])
+  for (const { label, elapsed } of result.playback) {
+    expect(elapsed, `${label} must keep playing during resize`).toBeGreaterThan(0)
+  }
 }
 
 async function joinAll(browser: Browser, baseURL: string, names: string[], relays?: string[]): Promise<{ people: Person[]; contexts: BrowserContext[]; url: string }> {
@@ -963,7 +1025,7 @@ test.describe('call stability', () => {
     }
   })
 
-  test('Firefox receiver keeps seeing and hearing through camera and mic toggles', async ({ browser, baseURL }) => {
+  test('Firefox receiver keeps seeing and hearing through toggles and presentation resize', async ({ browser, baseURL }) => {
     test.setTimeout(600_000)
     // This case launches Firefox itself whatever project runs it. A machine
     // without Firefox installed skips it by name rather than failing in the
@@ -1014,6 +1076,49 @@ test.describe('call stability', () => {
       await setMic(A.page, true)
       checkpoints.push(await waitForMatrix(room, 'A mic on', 20_000))
       verdict(checkpoints)
+
+      const viewers = [people[1]!.page, fox.page]
+      const showScreenChoice = async (viewer: Page) => {
+        await openCallMore(viewer)
+        const menu = viewer.getByRole('menu', { name: 'More call controls' })
+        await menu.getByRole('menuitem', { name: 'Layout', exact: true }).click()
+        return menu.getByRole('menuitemradio', { name: /\bScreen$/ })
+      }
+      await test.step('start the presentation', async () => {
+        for (const viewer of [A.page, ...viewers]) {
+          viewer.setDefaultTimeout(15_000)
+          await viewer.setViewportSize({ width: 1440, height: 900 })
+        }
+        const choices = await Promise.all(viewers.map(showScreenChoice))
+        await Promise.all(choices.map(choice => expect(choice).toBeDisabled()))
+        await setScreen(A.page, true)
+        await Promise.all(choices.map(async choice => {
+          await expect(choice).toBeEnabled()
+          await expect(choice).toHaveAttribute('aria-checked', 'true')
+          await choice.click()
+        }))
+      })
+      await Promise.all(viewers.map((viewer, index) => test.step(`resize the ${index ? 'Firefox' : 'Chromium'} viewer`, async () => {
+        await watchPicturesDuringResize(viewer)
+      })))
+      await test.step('stop the presentation', async () => {
+        const choices = await Promise.all(viewers.map(showScreenChoice))
+        await Promise.all(choices.map(async choice => {
+          await expect(choice).toBeEnabled()
+          await choice.focus()
+        }))
+        await setScreen(A.page, false)
+        await Promise.all(choices.map(async (choice, index) => {
+          await expect(choice).toBeDisabled()
+          await expect(choice).toHaveAttribute('aria-checked', 'false')
+          const viewer = viewers[index]!
+          await expect(viewer.getByRole('menuitemradio', { name: /\bGallery$/ })).toBeFocused()
+          await viewer.keyboard.press('Escape')
+          await viewer.keyboard.press('Escape')
+        }))
+        await Promise.all(viewers.map(viewer => expect(viewer.locator('#room video.screenPreview:visible')).toHaveCount(0)))
+      })
+      verdict([await waitForMatrix(room, 'presentation ended', 20_000)])
     } finally {
       for (const c of contexts) await c.close()
       await fx.close()

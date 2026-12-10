@@ -48,6 +48,8 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   const opener = byId('callExtras')!
   const menuEl = byId('callMoreMenu')!
   const content = byId('callExtrasContent')!
+  const callView = byId('callView')!
+  const layoutItems = new Map<HTMLButtonElement, HTMLButtonElement>()
 
   // --- Panels: the parts of the call that do not fit a menu row -----------
 
@@ -136,19 +138,19 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   function layout(menu: HTMLElement): void {
-    const view = byId('callView')
-    const choices = view && !view.hidden ? [...view.querySelectorAll<HTMLButtonElement>('.callViewChoice button')] : []
+    const choices = callView.hidden ? [] : [...callView.querySelectorAll<HTMLButtonElement>('.callViewChoice button')]
     const collapse = byId('callGalleryCollapse')
     const gallery = shown(byId('callSurfaceHeader')) && collapse
     if (choices.length === 0 && !gallery) return
     menuSubmenu(menu, 'Layout', sub => {
       for (const choice of choices) {
         const item = menuItem(sub, choice.textContent ?? '', () => choice.click(), { checked: choice.getAttribute('aria-pressed') === 'true', action: `layout-${choice.dataset.view}` })
-        if (choice.disabled) item.disabled = true
+        item.disabled = choice.disabled
+        layoutItems.set(choice, item)
       }
       const move = byId('moveSelfView')
-      if (view && !view.hidden && shown(move)) menuItem(sub, 'Move my picture', () => move.click(), { action: 'layout-move' })
-      for (const box of view?.querySelectorAll<HTMLInputElement>('.callViewPanel input[type="checkbox"]') ?? []) {
+      if (!callView.hidden && shown(move)) menuItem(sub, 'Move my picture', () => move.click(), { action: 'layout-move' })
+      for (const box of callView.querySelectorAll<HTMLInputElement>('.callViewPanel input[type="checkbox"]')) {
         menuItem(sub, box.parentElement?.textContent?.trim() ?? '', () => box.click(), { checked: box.checked, toggle: true, action: 'layout-option' })
       }
       if (gallery) {
@@ -159,7 +161,9 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   function build(): void {
+    layoutItems.clear()
     const compact = window.matchMedia(COMPACT).matches
+    const callFirst = document.documentElement.hasAttribute('data-call-first')
     const record = byId<HTMLButtonElement>('recordToggle')
     const meeting = byId('meetingPanel')
     const floating = byId('toggleFloatingMarks')
@@ -168,9 +172,15 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     const wake = byId('wakeLockNote')
     const groups: Array<(menu: HTMLElement) => void> = [
       menu => {
-        // The bar carries Share on a screen wide enough; a phone's menu does.
+        // The bar carries Share and Full screen when there is room.
         const share = byId('toggleScreen')
-        if (compact && share) menuItem(menu, isOn(share) ? 'Stop sharing' : 'Share screen', () => share.click(), { checked: isOn(share), toggle: true, icon: 'screen', action: 'share' })
+        if (share && (compact || (callFirst && shown(share) && !share.getClientRects().length))) {
+          menuItem(menu, isOn(share) ? 'Stop sharing' : 'Share screen', () => share.click(), { checked: isOn(share), toggle: true, icon: 'screen', action: 'share' })
+        }
+        const fullscreen = byId('callFullscreen')
+        if (callFirst && shown(fullscreen) && !fullscreen.getClientRects().length) {
+          menuItem(menu, isOn(fullscreen) ? 'Exit full screen' : 'Full screen', () => fullscreen.click(), { icon: 'screen', action: 'fullscreen' })
+        }
         menuItem(menu, 'Effects…', () => showPanel(panels[0]), { icon: 'agent', id: 'callMoreEffects', action: 'effects' })
         layout(menu)
       },
@@ -194,7 +204,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         }
         if (shown(floating)) menuItem(menu, 'Show drawings in a floating window', () => floating.click(), { checked: isOn(floating), toggle: true, action: 'floating' })
         for (const button of extras) menuItem(menu, button.textContent?.trim() ?? '', () => button.click(), { action: `share-${button.id}` })
-        if (shown(byId('openMicrophoneSettings'))) menuItem(menu, 'My microphone…', click('openMicrophoneSettings'), { action: 'my-mic' })
+        if (shown(byId('callMicSetup'))) menuItem(menu, 'My microphone…', click('callMicSetup'), { action: 'my-mic' })
         if (!byId('mediaRecoveryNote')?.hidden) menuItem(menu, 'Resume call media', click('resumeCallMedia'), { action: 'resume' })
       },
       menu => {
@@ -210,6 +220,21 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
   }
 
   const menu = wireMenu(opener, menuEl, { beforeOpen: build, sheet: SHEET })
+  // A presenter can arrive or leave while More is open. Update the existing
+  // items and keep keyboard navigation when the focused view disappears.
+  new MutationObserver(() => {
+    if (!menuEl.matches(':popover-open')) return
+    const focused = document.activeElement
+    for (const [choice, item] of layoutItems) {
+      if (item.disabled !== choice.disabled) item.disabled = choice.disabled
+      const checked = String(choice.getAttribute('aria-pressed') === 'true')
+      if (item.getAttribute('aria-checked') !== checked) item.setAttribute('aria-checked', checked)
+    }
+    const items = [...layoutItems.values()]
+    if (focused instanceof HTMLButtonElement && focused.disabled && items.includes(focused)) {
+      items.find(item => !item.disabled && item.getAttribute('aria-checked') === 'true')?.focus()
+    }
+  }).observe(callView, { attributes: true, subtree: true, attributeFilter: ['disabled', 'aria-pressed'] })
   window.matchMedia(SHEET).addEventListener('change', () => menu.close())
   menuEl.setAttribute('aria-label', 'More call controls')
 

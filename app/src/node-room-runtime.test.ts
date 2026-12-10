@@ -7,8 +7,8 @@ import { localIdentity } from '../../src/identity.js'
 import { createDeviceCredential } from '../../src/credential.js'
 import { beginNodeJoin, openNodeKeeperAdmissions } from '../../src/node-admission.js'
 import { memoryDeviceStore } from './device-store.js'
-import { admitOwnBrowserNodeDevice, askBrowserNodeRoom, createBrowserNodeRoom, openBrowserNodeRoom } from './node-room-runtime.js'
-import { NODE_ROOM_PREFIX, adoptExistingNodeDeviceKey, loadNodeRoom, readNodeKeeperLists, type BrowserNodeRoom } from './node-rooms.js'
+import { admitOwnBrowserNodeDevice, askBrowserNodeRoom, createBrowserNodeRoom, openBrowserNodeRoom, resumeBrowserNodeCreation } from './node-room-runtime.js'
+import { NODE_ROOM_PREFIX, adoptExistingNodeDeviceKey, clearNodeRoomModeration, loadNodeRoom, readNodeKeeperLists, storeNodeRoom, type BrowserNodeRoom } from './node-rooms.js'
 
 vi.mock('../../src/kithmoot-node.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/kithmoot-node.js')>(),
@@ -375,23 +375,47 @@ it('cannot resume a join after navigation changes its allowed guard', async () =
   expect(f.fetcher).toHaveBeenCalledTimes(1)
 })
 
-it('saves keeper custody and the recovery link before enrolment and retains them on a lost or refused response', async () => {
-  const store = memoryDeviceStore(), owner = localIdentity(generateSecretKey()), at = 1_900_000_000
+it.each([
+  { admission: 'ordinary', veilMembers: undefined },
+  { admission: 'Veil', veilMembers: ['1'.repeat(64), '2'.repeat(64)] },
+])('saves $admission keeper custody and moderation before enrolment and resumes after a lost response', async ({ veilMembers }) => {
+  const store = memoryDeviceStore(), owner = localIdentity(generateSecretKey()), at = Math.floor(Date.now() / 1000)
+  const pendingModerationAt = at * 1000
+  const veil = veilMembers && { startsAt: at, members: veilMembers }
+  const authoriseVeil = vi.fn(async () => {})
   const pair = { v: 1 as const, origin: 'https://node.example', serviceKey: getPublicKey(generateSecretKey()), owner: owner.pubkey }
   let room = '', prepared = false
   const fetcher = vi.fn(async () => {
     expect(prepared).toBe(true)
     const key = store.keys().find(key => key.startsWith(NODE_ROOM_PREFIX))!
     room = key.split('.').at(-1)!
-    expect(loadNodeRoom(store, owner.pubkey, room, at)).toMatchObject({ phase: 'creating', participant: owner.pubkey })
+    expect(loadNodeRoom(store, owner.pubkey, room, at)).toMatchObject({ phase: 'creating', participant: owner.pubkey, pendingModerationAt })
     return new Response('{}', { status: 503 })
   }) as unknown as typeof fetch
-  await expect(createBrowserNodeRoom(store, pair, owner, { now: () => at, fetcher, prepared: state => {
+  await expect(createBrowserNodeRoom(store, pair, owner, { now: () => at, fetcher, pendingModerationAt, veilMembers,
+    endsAt: veil ? at + 7200 : undefined, authoriseVeil, prepared: state => {
     expect(loadNodeRoom(store, owner.pubkey, state.node.room, at)?.secret).toEqual(state.secret); prepared = true
   } })).rejects.toThrow()
   expect(fetcher).toHaveBeenCalledTimes(1)
   const held = loadNodeRoom(store, owner.pubkey, room, at)!
   expect(held.phase).toBe('creating'); expect(held.authoritySk).toHaveLength(32); expect(held.grant).toBeUndefined()
+  expect(held.veil).toEqual(veil)
+
+  const retry: typeof fetch = async url => new Response(JSON.stringify(
+    String(url).endsWith('/node/v1/enrol') ? { enrolled: true } : { accepted: true }),
+  { headers: { 'content-type': 'application/json' } })
+  await resumeBrowserNodeCreation(store, held, pair, owner, { now: () => at, fetcher: retry, authoriseVeil })
+  expect(authoriseVeil).toHaveBeenCalledTimes(veil ? 1 : 0)
+  const admitted = loadNodeRoom(store, owner.pubkey, room, at)!
+  expect(admitted).toMatchObject({ node: { event: { id: held.node.event.id } }, phase: 'active', pendingModerationAt })
+
+  storeNodeRoom(store, { ...admitted, name: 'Updated room name' }, at)
+  clearNodeRoomModeration(store, held)
+  const confirmed = loadNodeRoom(store, owner.pubkey, room, at)!
+  expect(confirmed).toMatchObject({ name: 'Updated room name', grant: admitted.grant })
+  expect(confirmed.veil).toEqual(veil)
+  expect(confirmed.pendingModerationAt).toBeUndefined()
+  expect(held.pendingModerationAt).toBeUndefined()
 })
 
 /** A room made directly on a node, and the account's shared owner key and secret for it. */

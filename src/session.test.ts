@@ -13,6 +13,8 @@ import { deriveRoom } from './room.js'
 import { decodeRosterEvent, encodeRosterEvent } from './roster.js'
 import { CALL_HEARD_SECONDS, CredentialRenewalError, HEARTBEAT_INTERVAL_MS, PRESENCE_TTL_SECONDS, RESUME_MIN_REMAINING_SECONDS } from './session.js'
 import { CredentialExpiredError } from './chat.js'
+import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
+import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import type { DeviceCredential } from './types.js'
 import { decodeCallBellEvent } from './call-bell.js'
 import type { RelayTransport } from './relay-pool.js'
@@ -200,6 +202,12 @@ describe('RoomSession', () => {
     expect(observer.calls()).toEqual([{ id, since: NOW, participants: [ada.participant] }])
     expect(observer.participants().find((v) => v.participant === ada.participant)?.call).toEqual({ id, since: NOW, devices: [ada.device] })
     expect(observer.participants().find((v) => v.participant === bob.participant)?.call).toBeUndefined()
+    const firstJoin = ada.callJoin
+    const adaJoin = () => observer.participants().find(v => v.participant === ada.participant)?.callJoins?.[ada.device]
+    expect(firstJoin).toMatch(/^[a-f0-9]{32}$/)
+    expect(adaJoin()).toBe(firstJoin)
+    await ada.setCall({ id, since: NOW })
+    expect(ada.callJoin).toBe(firstJoin)
 
     // Bob joins it; the call's start stays Ada's.
     await bob.setCall({ id, since: NOW + 5 })
@@ -212,9 +220,76 @@ describe('RoomSession', () => {
     await ada.setCall(null)
     await settle()
     expect(observer.calls()).toEqual([{ id, since: NOW + 5, participants: [bob.participant] }])
+    expect(adaJoin()).toBeUndefined()
+    await ada.setCall({ id, since: NOW })
+    await settle()
+    expect(adaJoin()).toBe(ada.callJoin)
+    expect(adaJoin()).not.toBe(firstJoin)
+    await ada.setCall(null)
     await bob.leave()
     await settle()
     expect(observer.calls()).toEqual([])
+  })
+
+  it('keeps a newer call when an earlier interactive join fails late', async () => {
+    const transport = new SimTransport(new SimRelay())
+    const member = new RoomSession({
+      transport, secret: secret(), identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(), now, announceJitterMs: 0,
+    })
+    await member.join([], {})
+    let refuse!: (error: Error) => void
+    const stalled = new Promise<void>((_, reject) => { refuse = reject })
+    vi.spyOn(transport, 'publish').mockImplementationOnce(() => stalled)
+    const first = member.setCall({ id: 'a'.repeat(32), since: NOW }, { rollbackOnFailure: true })
+    const failure = expect(first).rejects.toThrow('Relay unavailable')
+
+    const next = { id: 'b'.repeat(32), since: NOW + 1 }
+    await member.setCall(next)
+    const nextJoin = member.callJoin
+    refuse(new Error('Relay unavailable'))
+
+    await failure
+    expect(member.call).toEqual(next)
+    expect(member.callJoin).toBe(nextJoin)
+  })
+
+  it('restores the previous attendance if switching calls fails', async () => {
+    const transport = new SimTransport(new SimRelay())
+    const member = new RoomSession({
+      transport, secret: secret(), identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(), now, announceJitterMs: 0,
+    })
+    await member.join([], {})
+    const previous = { id: 'a'.repeat(32), since: NOW }
+    await member.setCall(previous)
+    const previousJoin = member.callJoin
+    expect(previousJoin).toBeDefined()
+
+    vi.spyOn(transport, 'publish').mockRejectedValueOnce(new Error('Relay unavailable'))
+    await expect(member.setCall({ id: 'b'.repeat(32), since: NOW + 1 }, { rollbackOnFailure: true }))
+      .rejects.toThrow('Relay unavailable')
+
+    expect(member.call).toEqual(previous)
+    expect(member.callJoin).toBe(previousJoin)
+  })
+
+  it('keeps broadcast preparation and live renewals in short-lived channels outside the chat archive', async () => {
+    const relay = new SimRelay()
+    const archive = { keep: vi.fn<(event: { id: string }) => void>(), read: vi.fn(async () => []) }
+    const onChatAccepted = vi.fn()
+    const room = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(), now, announceJitterMs: 0, archive, onChatAccepted,
+    })
+    await room.join([], {})
+    for (const [channel, lifetime] of [[BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS], [BROADCAST_LIVE_CHANNEL, BROADCAST_LEASE_SECONDS]] as const) {
+      await room.channel(channel).send('test broadcast control')
+      const event = relay.published.filter(message => message.kind === KINDS.CHAT).at(-1)
+      expect(event?.tags).toContainEqual(['expiration', String(NOW + lifetime)])
+      expect(archive.keep.mock.calls.every(([saved]) => saved.id !== event?.id)).toBe(true)
+    }
+    expect(onChatAccepted).not.toHaveBeenCalled()
   })
 
   it('rings one start bell for the first device on a call and one end bell for the last off it', async () => {

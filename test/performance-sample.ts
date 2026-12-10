@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 /** Browser-side collection. Never export candidate addresses or room identity. */
 export async function performanceSample(includeDiagnosticDetails: boolean) {
   const peers = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+  const presentation = window.__syntheticPresentation
   const connections = await Promise.all(peers.map(async (pc, connection) => {
     const streams: Record<string, unknown>[] = []
     const paths: Record<string, unknown>[] = []
@@ -25,6 +26,14 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
           }
           const codec = byId.get(row.codecId)
           if (codec?.mimeType) stream.codec = codec.mimeType
+          if (row.type === 'outbound-rtp' && row.kind === 'video') {
+            const source = byId.get(row.mediaSourceId)
+            stream.videoSource = source?.type === 'media-source' ? {
+              frames: typeof source.frames === 'number' ? source.frames : null,
+              framesPerSecond: typeof source.framesPerSecond === 'number' ? source.framesPerSecond : null,
+              syntheticPresentation: presentation ? source.trackIdentifier === presentation.trackId : null,
+            } : null
+          }
           streams.push(stream)
         }
         if (includeDiagnosticDetails && row.type === 'media-source' && row.kind === 'audio' && row.trackIdentifier) {
@@ -64,6 +73,13 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
   const chatMutations = (window as unknown as { __perfChatMutations?: { records: number; added: number; removed: number } }).__perfChatMutations
   const chatRenderPlans = (window as unknown as { __chatRenderPlans?: { append: number; full: number; reasons: Record<string, number> } }).__chatRenderPlans
   return { atMs: performance.now(), visibility: document.visibilityState, connections, videos,
+    presentationSource: presentation ? {
+      drawnFrames: presentation.drawnFrames,
+      lastDrawAtMs: presentation.lastDrawAtMs,
+      maxGapMs: presentation.maxGapMs,
+      maxGapEndedAtMs: presentation.maxGapEndedAtMs,
+      resumedAtMs: presentation.resumedAtMs,
+    } : null,
     chatMutations: chatMutations ? { ...chatMutations } : { records: 0, added: 0, removed: 0 },
     chatRenderPlans: chatRenderPlans ? { append: chatRenderPlans.append, full: chatRenderPlans.full, reasons: { ...chatRenderPlans.reasons } } : null }
 }

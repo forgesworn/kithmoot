@@ -45,7 +45,7 @@ test('the noise gate meters local input while the call microphone is off or mute
     await openCall(page)
     const mic = page.locator('#toggleMic')
     const settings = page.locator('#callAudioActivity').getByRole('button', { name: 'Microphone settings for this call' })
-    const dialog = page.getByRole('dialog', { name: 'My microphone' })
+    const dialog = page.getByRole('dialog', { name: 'Microphone & background noise' })
     const inputValue = dialog.locator('#micGateInputValue')
     const capturedTrack = () => page.evaluate(() => {
       const input = (window as unknown as { __syntheticMic?: { stream: MediaStream } }).__syntheticMic
@@ -131,6 +131,41 @@ test('measured audio stays visible without cameras, with playback muted and with
   } finally { await a.close(); await b.close() }
 })
 
+test('scrolled-away mic cards keep their speaking state without drawing a waveform', async ({ browser, baseURL }) => {
+  const [listener, caller] = await Promise.all([newDeviceContext(browser, baseURL!), newDeviceContext(browser, baseURL!)])
+  try {
+    await Promise.all([listener.addInitScript(SYNTHETIC_MIC), caller.addInitScript(SYNTHETIC_MIC)])
+    const [ada, bob] = await Promise.all([listener.newPage(), caller.newPage()])
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+
+    const strip = ada.locator('#callAudioActivity')
+    const own = strip.locator('[data-audio-signal="mic"]')
+    const remote = strip.locator('.audioSignal', { hasText: 'Bob' })
+    const ownTrace = own.locator('.audioEnvelope')
+    const remoteTrace = remote.locator('.audioEnvelope')
+    await expect(ownTrace).toHaveAttribute('d', /^M.*L/)
+    await expect(remoteTrace).toHaveAttribute('d', /^M.*L/)
+
+    // Constrain the real scroll strip to one card without adding more clients.
+    await strip.evaluate(el => {
+      el.style.maxWidth = '9rem'
+      el.style.gridAutoFlow = 'column'
+      el.style.gridAutoColumns = '9rem'
+      el.style.gridTemplateColumns = 'none'
+    })
+    await expect(remote.locator('.audioSignalState')).toHaveText('Speaking')
+    await expect(remoteTrace).toHaveAttribute('d', 'M0 12H128', { timeout: 5_000 })
+    await expect(ownTrace).toHaveAttribute('d', /^M.*L/)
+
+    await strip.evaluate(el => { el.scrollLeft = el.scrollWidth })
+    await expect(remoteTrace).toHaveAttribute('d', /^M.*L/)
+    await expect(ownTrace).toHaveAttribute('d', 'M0 12H128')
+    await expect(own.locator('.audioSignalState')).toHaveText('Speaking')
+  } finally { await Promise.all([listener.close(), caller.close()]) }
+})
+
 test('five callers keep independent microphone traces as speakers change and leave', async ({ playwright, browserName, baseURL }, info) => {
   test.setTimeout(180_000)
   const names = ['Ada', 'Bob', 'Kit', 'Rowan', 'Sam', 'Chat only']
@@ -172,7 +207,9 @@ test('five callers keep independent microphone traces as speakers change and lea
 
     for (const name of ['You', 'Bob', 'Kit']) {
       await expect(state(name)).toHaveText('Speaking')
-      await expect(card(name).locator('.audioEnvelope')).toHaveAttribute('d', /^M.*L/)
+      const trace = card(name).locator('.audioTrace')
+      await trace.scrollIntoViewIfNeeded()
+      await expect(trace.locator('.audioEnvelope')).toHaveAttribute('d', /^M.*L/)
     }
     await expect(state('Rowan')).toHaveText('Off')
     await expect(state('Sam')).toHaveText('Off')
@@ -216,7 +253,7 @@ test('the call tile keeps keyboard focus and restores it after microphone settin
     const bobTile = ada.locator('#room .participant[data-name="Bob"]')
     const bobMuteBadge = bobTile.getByTitle('This person has muted their own microphone')
     const microphoneSettings = ada.getByRole('button', { name: 'My microphone settings', exact: true })
-    const microphoneDialog = ada.getByRole('dialog', { name: 'My microphone', exact: true })
+    const microphoneDialog = ada.getByRole('dialog', { name: 'Microphone & background noise', exact: true })
     const bobMicrophone = bob.locator('#toggleMic')
     await expect(bobTile).toBeVisible()
     await microphoneSettings.focus()

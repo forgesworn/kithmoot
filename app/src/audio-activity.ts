@@ -10,8 +10,11 @@ export interface ParticipantSignal {
   avatar?: { key: string; create: () => HTMLElement | undefined }
   signal: AudioSignal
   speaking: boolean
-  waveform?: readonly number[]
+  waveformSource?: string
 }
+
+const FLAT_TRACE = 'M0 12H128'
+const TRACE_VISIBLE_FRACTION = 0.01
 
 interface SignalView {
   card: HTMLElement
@@ -19,6 +22,7 @@ interface SignalView {
   avatar: HTMLElement
   avatarKey?: string
   state: HTMLElement
+  trace: SVGSVGElement
   envelope: SVGPathElement
   level: HTMLElement
 }
@@ -29,7 +33,7 @@ function createSignal(person: ParticipantSignal, openMicrophone?: (opener: HTMLE
   card.dataset.audioSignal = person.self ? 'mic' : 'participant'
   card.dataset.participant = person.id
   card.innerHTML = '<span class="audioSignalAvatar" aria-hidden="true"></span><span class="audioSignalLabel"></span><span class="audioSignalState"></span>'
-    + '<svg class="audioTrace" viewBox="0 0 128 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12H128" class="audioBaseline"/><path class="audioEnvelope"/></svg>'
+    + `<svg class="audioTrace" viewBox="0 0 128 24" preserveAspectRatio="none" aria-hidden="true"><path d="${FLAT_TRACE}" class="audioBaseline"/><path d="${FLAT_TRACE}" class="audioEnvelope"/></svg>`
     + '<span class="audioLevel" aria-hidden="true"><span></span></span>'
   let avatar = card.querySelector<HTMLElement>('.audioSignalAvatar')!
   if (person.self && openMicrophone) {
@@ -47,18 +51,38 @@ function createSignal(person: ParticipantSignal, openMicrophone?: (opener: HTMLE
     label: card.querySelector('.audioSignalLabel')!,
     avatar,
     state: card.querySelector('.audioSignalState')!,
+    trace: card.querySelector('.audioTrace')!,
     envelope: card.querySelector('.audioEnvelope')!,
     level: card.querySelector('.audioLevel > span')!,
   }
 }
 
+function waveformPath(waveform: readonly number[] | undefined): string {
+  const peaks = waveform?.slice(0, 256) ?? []
+  if (peaks.length < 2) return FLAT_TRACE
+  return peaks.map((peak, i) => {
+    const value = Number.isFinite(peak) ? Math.max(-1, Math.min(1, peak * 4)) : 0
+    return `${i === 0 ? 'M' : 'L'}${(i * 128 / (peaks.length - 1)).toFixed(1)},${(12 - value * 11).toFixed(1)}`
+  }).join('')
+}
+
+function setTracePath(envelope: SVGPathElement, path: string): void {
+  if (envelope.getAttribute('d') !== path) envelope.setAttribute('d', path)
+}
+
 /** A stable strip of named PCM traces. No room repaint or live announcements. */
 export class AudioActivity {
   readonly #hosts: { element: HTMLElement; views: Map<string, SignalView> }[]
+  readonly #visibleTraces = new WeakSet<Element>()
+  readonly #traceObserver?: IntersectionObserver
   #scope = ''
   #last = -Infinity
 
-  constructor(hosts: Iterable<HTMLElement>, private readonly openMicrophone?: (opener: HTMLElement) => void) {
+  constructor(
+    hosts: Iterable<HTMLElement>,
+    private readonly readWaveform: (source: string) => readonly number[] | undefined,
+    private readonly openMicrophone?: (opener: HTMLElement) => void,
+  ) {
     this.#hosts = Array.from(hosts, element => {
       element.classList.add('audioActivity')
       element.setAttribute('role', 'region')
@@ -66,12 +90,26 @@ export class AudioActivity {
       element.tabIndex = 0
       return { element, views: new Map() }
     })
+    if (typeof IntersectionObserver === 'function') {
+      this.#traceObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= TRACE_VISIBLE_FRACTION) {
+            this.#visibleTraces.add(entry.target)
+          } else {
+            this.#visibleTraces.delete(entry.target)
+            const envelope = entry.target.querySelector<SVGPathElement>('.audioEnvelope')!
+            setTracePath(envelope, FLAT_TRACE)
+          }
+        }
+      }, { threshold: TRACE_VISIBLE_FRACTION })
+    }
   }
 
   update(scope: string, signals: readonly ParticipantSignal[], force = false, now = performance.now()): void {
     if (scope !== this.#scope) {
       this.#scope = scope
       this.#last = -Infinity
+      this.#traceObserver?.disconnect()
       for (const { element, views } of this.#hosts) {
         element.replaceChildren()
         element.scrollLeft = 0
@@ -86,27 +124,25 @@ export class AudioActivity {
     for (const { views } of this.#hosts) {
       for (const [id, view] of views) {
         if (present.has(id)) continue
+        this.#traceObserver?.unobserve(view.trace)
         view.card.remove()
         views.delete(id)
       }
     }
 
     signals.forEach((person, index) => {
-      const { signal, waveform } = person
+      const { signal, waveformSource } = person
       const value = typeof signal === 'number' && Number.isFinite(signal) ? Math.max(0, Math.min(1, signal)) : 0
       const state = typeof signal === 'string' ? signal : signal === null ? 'Waiting' : person.speaking ? 'Speaking' : 'Quiet'
       const width = `${Math.min(1, Math.sqrt(value) * 2) * 100}%`
-      const peaks = value > 0 ? waveform?.slice(0, 256) ?? [] : []
-      const trace = peaks.length > 1 ? peaks.map((peak, i) => {
-        const value = Number.isFinite(peak) ? Math.max(-1, Math.min(1, peak * 4)) : 0
-        return `${i === 0 ? 'M' : 'L'}${(i * 128 / (peaks.length - 1)).toFixed(1)},${(12 - value * 11).toFixed(1)}`
-      }).join('') : 'M0 12H128'
+      let path: string | undefined
 
       for (const { element, views } of this.#hosts) {
         let view = views.get(person.id)
         if (!view) {
           view = createSignal(person, this.openMicrophone)
           views.set(person.id, view)
+          this.#traceObserver?.observe(view.trace)
         }
         const at = element.children[index] ?? null
         if (at !== view.card) element.insertBefore(view.card, at)
@@ -129,7 +165,10 @@ export class AudioActivity {
           view.state.textContent = state
           view.card.toggleAttribute('data-speaking', state === 'Speaking')
         }
-        if (view.envelope.getAttribute('d') !== trace) view.envelope.setAttribute('d', trace)
+        if (!this.#traceObserver || this.#visibleTraces.has(view.trace)) {
+          path ??= waveformPath(value > 0 && waveformSource ? this.readWaveform(waveformSource) : undefined)
+          setTracePath(view.envelope, path)
+        }
         if (view.level.style.width !== width) view.level.style.width = width
       }
     })
