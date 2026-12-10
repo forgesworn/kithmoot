@@ -17,7 +17,7 @@ export const MENU_COMMANDS = Object.freeze([
   'new-room', 'open-link', 'join-code', 'settings',
   'show-chats', 'show-people', 'show-boards', 'find', 'room-info',
   'text-size-standard', 'text-size-large', 'text-size-huge',
-  'call', 'search', 'invite', 'agent',
+  'call', 'search', 'invite', 'agent', 'polls',
   'notify-all', 'notify-mentions', 'notify-off', 'notify-inherit',
   'mute-1h', 'mute-8h', 'mute-1d', 'mute-1w', 'unmute',
   'pin', 'leave',
@@ -30,7 +30,7 @@ const CALL_LABELS = ['Start call', 'Join call', 'Leave call']
 
 /** What the menu knows when nothing has been said: no room, nobody signed in. */
 export const EMPTY_STATE = Object.freeze({
-  room: false, people: false, call: 'Start call', search: false, invite: false, agent: false,
+  room: false, people: false, call: 'Start call', search: false, invite: false, agent: false, polls: false,
   pinned: false, notify: undefined, muted: false, textSize: 'standard', leaveLabel: 'Leave room…',
 })
 
@@ -55,6 +55,7 @@ export function sanitiseRoomMenuState(value) {
     search: room && bool(state.search),
     invite: room && bool(state.invite),
     agent: room && bool(state.agent),
+    polls: room && bool(state.polls),
     pinned: room && bool(state.pinned),
     notify: room && NOTIFY_MODES.includes(/** @type {string} */ (state.notify)) ? /** @type {string} */ (state.notify) : undefined,
     // Whether a timed mute is running: a boolean, never a label, so the words stay ours.
@@ -145,6 +146,7 @@ export function buildAppMenuTemplate({ platform, appName, state, run, about, rep
         item('Search in room', 'search', { accelerator: 'CmdOrCtrl+F', ...inRoom(state.search) }),
         item('Invite people…', 'invite', inRoom(state.invite)),
         item('Add an agent…', 'agent', inRoom(state.agent)),
+        item('Veil polls…', 'polls', inRoom(state.polls)),
         { type: 'separator' },
         {
           label: 'Notifications', enabled: state.room,

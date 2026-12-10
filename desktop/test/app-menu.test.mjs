@@ -47,6 +47,20 @@ test('the Room items follow what the page allows for the room open', () => {
   assert.deepEqual(notifications.map(i => [i.label, i.checked]), [['Every message', false], ['Only mentions and replies', false], ['Nothing', true], ['Use my default', false]])
 })
 
+test('Veil polls opens from the native Room menu only for an eligible open room', () => {
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const label = platform === 'win32' ? '&Room' : 'Room'
+    const sent = []
+    const open = build(platform, { room: true, polls: true }, command => sent.push(command))
+    const item = find(open, label, 'Veil polls…')
+    assert.equal(item.enabled, true)
+    item.click()
+    assert.deepEqual(sent, ['polls'])
+    assert.equal(find(build(platform, { room: true }), label, 'Veil polls…').enabled, false)
+    assert.equal(find(build(platform, { polls: true }), label, 'Veil polls…').enabled, false)
+  }
+})
+
 test('the Notifications submenu offers four durations, or Unmute while one runs, and nothing under Nothing', () => {
   const submenu = state => find(build('linux', { room: true, ...state }), 'Room', 'Notifications').submenu
   const labels = items => items.map(i => i.type === 'separator' ? '-' : i.label)
