@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Transgender symbol">
+  <title>Transgender symbol</title>
+  <desc>A symbol of transgender identity and solidarity.</desc>
+  <defs><linearGradient id="km-pride-trans-symbol-symbol" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5bcffa"/><stop offset=".36" stop-color="#bea4f2"/><stop offset=".69" stop-color="#f7adc8"/><stop offset="1" stop-color="#ac51a3"/></linearGradient></defs>
+  <path d="M44 29a12 12 0 1 1-24 0 12 12 0 1 1 24 0ZM32 41v16m-7-8h14m2-29L54 7m-9 0h9v9M23.5 20.5 9 6m0 7V6h7M12.5 20.5l11-11" fill="none" stroke="#513968" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M44 29a12 12 0 1 1-24 0 12 12 0 1 1 24 0ZM32 41v16m-7-8h14m2-29L54 7m-9 0h9v9M23.5 20.5 9 6m0 7V6h7M12.5 20.5l11-11" fill="none" stroke="url(#km-pride-trans-symbol-symbol)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 24a9.2 9.2 0 0 1 9-4" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity=".62"/>
+</svg>

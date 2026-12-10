@@ -42,9 +42,7 @@ import { quoteSnippet, replyQuoteOf, type ReplyQuote } from './reply-quote.js'
 import { compareMessages } from '../../src/message-order.js'
 import { artworkFallbackText, MAX_CHAT_ARTWORK } from '../../src/artwork.js'
 import { unlockCultPack } from './nostr-packs.js'
-import { emojiGlyph, paintCustomEmoji } from './custom-emoji.js'
-import { isCultEmoji } from '../../src/custom-emoji.js'
-import { isOriginalEmoji } from '../../src/original-art.js'
+import { appendStandaloneEmoji, emojiGlyph, paintCustomEmoji } from './custom-emoji.js'
 import { BrowserLink } from './browser-link.js'
 import { boardAgentRoomCurrent, borrowBoardAgentRoom } from './board-agent-room.js'
 import { startBrowserLink } from './browser-link-runtime.js'
@@ -16060,6 +16058,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     const { long, folded } = foldMessage(blocks)
     const paintText = () => {
       text.replaceChildren()
+      text.classList.remove('singleEmoji', 'cultSticker')
       const shown = long && !expandedMessages.has(expansionKey) ? folded : blocks
       const pattern = mentionsFor(m), names = mine ? new Set<string>() : namesOfMine
       if (hasTable(blocks)) {
@@ -16068,10 +16067,9 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         return
       }
       const words = shown.map(block => block.kind === 'text' ? block.text : '').join('')
+      if (!long && !m.artwork?.length && !m.attachments?.length && appendStandaloneEmoji(text, words)) return
       appendWithMentions(text, words, pattern, names)
-      const sticker = isCultEmoji(words.trim()) || isOriginalEmoji(words.trim())
-      paintCustomEmoji(text, sticker ? 'sticker' : 'inline')
-      if (sticker) text.classList.add('cultSticker')
+      paintCustomEmoji(text, 'inline')
     }
     paintText()
     text.hidden = !messageText
