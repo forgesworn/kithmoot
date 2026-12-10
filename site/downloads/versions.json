@@ -1,6 +1,66 @@
 {
   "desktop": [
     {
+      "version": "0.1.249",
+      "published": "2026-12-10",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.249-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-mac-arm64.zip",
+          "bytes": 211216294,
+          "sha256": "7fe7e081a47b8cab6340665126731c5064badd118425e3e55a4a68e5e60ef50e"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.249-windows-x64.zip",
+          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-windows-x64.zip",
+          "bytes": 241155711,
+          "sha256": "f5e016fbc40c32941f9f634e6806dbf4435b13ea19d5cd876e3c9833cdcb05a7"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.249_arm64.deb",
+          "url": "/apk/desktop/0.1.249/kithmoot_0.1.249_arm64.deb",
+          "bytes": 172129224,
+          "sha256": "5b9ac50cf5cbca280f2628eca52293757a8c745a1800ebc1af05272f855e79b5"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.249_amd64.deb",
+          "url": "/apk/desktop/0.1.249/kithmoot_0.1.249_amd64.deb",
+          "bytes": 177296008,
+          "sha256": "fecc5ca648c4538a059dc364699effdc828391ec5354ac4ab922efe11190cf9c"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.249-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-linux-arm64.tar.gz",
+          "bytes": 206910110,
+          "sha256": "2e7ec2f2a00342219d1f693e8724b7e1e033c1b6f05b3c587a3642abe518ae22"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.249-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-linux-x64.tar.gz",
+          "bytes": 205967243,
+          "sha256": "c166ffbf6434fd47f425cef6ead30e4567fffd31782d49aab26535200c59480d"
+        }
+      ]
+    },
+    {
       "version": "0.1.247",
       "published": "2026-12-10",
       "files": [

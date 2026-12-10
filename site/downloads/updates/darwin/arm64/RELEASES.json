@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.247",
+  "currentRelease": "0.1.249",
   "releases": [
     {
-      "version": "0.1.247",
+      "version": "0.1.249",
       "updateTo": {
-        "version": "0.1.247",
-        "name": "0.1.247",
-        "pub_date": "2026-12-10T18:49:38Z",
-        "notes": "Node room keepers can open Veil polls from the desktop Room menu.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.247/KithMoot-0.1.247-mac-arm64.zip",
-        "sha256": "0171a3b2f4cbc3448fff82d12febc44f31fa956f162cac9264f37af5d43149c3",
-        "size": 212580925
+        "version": "0.1.249",
+        "name": "0.1.249",
+        "pub_date": "2026-12-10T21:47:35Z",
+        "notes": "The Neurodiversity collection now has 51 emoji. Desktop can also stay available for calls while its window is hidden.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.249/KithMoot-0.1.249-mac-arm64.zip",
+        "sha256": "7fe7e081a47b8cab6340665126731c5064badd118425e3e55a4a68e5e60ef50e",
+        "size": 211216294
       }
     }
   ]
