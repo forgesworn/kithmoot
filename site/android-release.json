@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.227",
-  "versionCode": 250,
+  "versionName": "0.6.230",
+  "versionCode": 253,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 80728806,
-  "apkSha256": "1a43948b139603360aa0ddbad161e6deeb10dfa6e7b37817c36b147a6c7fab90",
+  "apkBytes": 85184111,
+  "apkSha256": "d29ed8c81208e38b3bbfa7a39ad020077737362f51ff67a33551f3d4436042f7",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.227-production.apk",
+  "downloadFilename": "kithmoot-0.6.230-production.apk",
   "releaseNotes": [
-    "Android can try another relay address advertised by your node if a call connection stalls.",
-    "An address carrying another peer’s media stays in use."
+    "Open and close Veil polls, share the ballot and publish the verified result as a room keeper.",
+    "Schedule weekly Node-room meetings and fill in agent tasks from room board cards.",
+    "See patchy incoming audio, keep call audio in the background and use the expanded emoji picker."
   ]
 }
