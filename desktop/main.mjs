@@ -343,12 +343,16 @@ async function createWindow() {
         })).response === 1,
         openSettings: () => shell.openExternal(SCREEN_SETTINGS_URL),
       })
-    configureDisplayCapture = (area = false) => ses.setDisplayMediaRequestHandler(async (request, callback) => {
+    configureDisplayCapture = (area = false, windowPick) => ses.setDisplayMediaRequestHandler(async (request, callback) => {
       const areaFrame = area && request.frame === shareArea.window?.webContents.mainFrame
       const mainFrame = request.frame === win?.webContents.mainFrame && isAppUrl(request.frame?.url ?? '')
       const protectedFrame = protectedShareWindow && request.frame === protectedShareWindow.webContents.mainFrame
         && protectedShareContents(protectedShareWindow.webContents)
       if (!request.frame || !(areaFrame || mainFrame || protectedFrame) || !request.userGesture) return refuse(callback)
+      if (windowPick) {
+        if (!mainFrame) return refuse(callback)
+        configureDisplayCapture()
+      }
       if (area && !protectedFrame) {
         configureDisplayCapture()
         try {
@@ -363,16 +367,18 @@ async function createWindow() {
         return
       }
       await answerDisplayRequest(request, callback, displayChoice({
-        request, platform: process.platform, areaMode, redaction: protectedFrame ? undefined : redaction,
-        allowWindow: protectedFrame ? source => {
+        request, platform: process.platform, areaMode, redaction: protectedFrame || windowPick ? undefined : redaction,
+        allowWindow: protectedFrame || windowPick ? source => {
           // Never preview a window that can contain the preview itself or any
           // other KithMoot surface. This check is repeated when the menu is picked.
-          return protectedShareContents(protectedShareWindow?.webContents)
-            && request.frame === protectedShareWindow.webContents.mainFrame
+          return (windowPick ? mainFrame && !redaction?.anyOn() && !windowPick.excluded.has(source.id) : protectedShareContents(protectedShareWindow?.webContents)
+            && request.frame === protectedShareWindow.webContents.mainFrame)
             && !BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && window.getMediaSourceId() === source.id)
         } : undefined,
+        windowOnly: !!windowPick,
+        onSelection: windowPick ? id => { windowPick.selected = id } : undefined,
         screenAccessGranted: hasScreenAccess,
-        listSources: () => desktopCapturer.getSources({ types: protectedFrame ? ['window'] : ['screen', 'window'], thumbnailSize: { width: 120, height: 75 } }),
+        listSources: () => desktopCapturer.getSources({ types: protectedFrame || windowPick ? ['window'] : ['screen', 'window'], thumbnailSize: { width: 120, height: 75 } }),
         showMenu: (items, cancel) => Menu.buildFromTemplate([
           ...items.map(({ source, ...item }) => source ? { ...item, icon: source.thumbnail.resize({ width: 80 }) } : item),
           { type: 'separator' }, { label: 'Cancel', click: cancel },
@@ -593,6 +599,20 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       const owner = event.sender
       return webContents.getAllWebContents().every(contents =>
         contents === owner || contents.session !== owner.session || !isAppUrl(contents.getURL()))
+    })
+    let windowPick
+    ipcMain.handle('desktop:window-only', (event, excluded) => {
+      if (!trustedMainFrame(event) || areaMode !== 'frame') return null
+      if (excluded === null) {
+        const selected = windowPick?.selected ?? null
+        windowPick = undefined
+        configureDisplayCapture()
+        return selected
+      }
+      if (!Array.isArray(excluded) || excluded.length > 4 || excluded.some(id => typeof id !== 'string' || !/^window:\d+:\d+$/.test(id))) return null
+      windowPick = { excluded: new Set(excluded) }
+      configureDisplayCapture(false, windowPick)
+      return true
     })
     ipcMain.handle('desktop:area-arm', event => { if (!trusted(event.sender) || !shareArea.window) return false; configureDisplayCapture(true); return true })
     ipcMain.handle('desktop:area-state', event => trusted(event.sender) ? shareArea.state() : null)

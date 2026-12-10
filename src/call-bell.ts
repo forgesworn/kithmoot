@@ -44,7 +44,7 @@ const CONTENT_KEY_INFO = 'kithmoot/v1/call-bell-key'
 const TAG_PREFIX = 'kithmoot-call-bell-v1|'
 const SIGNATURE_PREFIX = 'kithmoot/v1/call-bell'
 
-export type CallBellState = 'start' | 'end' | 'answer'
+export type CallBellState = 'start' | 'end' | 'answer' | 'decline'
 
 export interface CallBell {
   state: CallBellState
@@ -166,7 +166,7 @@ export function decodeCallBellEvent(event: Event, opts: DecodeCallBellOptions): 
     const body = JSON.parse(nip44.v2.decrypt(event.content, callBellContentKey(opts.key))) as Record<string, unknown>
     if (!body || typeof body !== 'object' || body.v !== 1) return null
     const state = body.state
-    if (state !== 'start' && state !== 'end' && state !== 'answer') return null
+    if (state !== 'start' && state !== 'end' && state !== 'answer' && state !== 'decline') return null
     const raw = body.call as { id?: unknown; since?: unknown } | undefined
     if (!raw || typeof raw.id !== 'string' || !/^[0-9a-f]{32}$/.test(raw.id)) return null
     if (typeof raw.since !== 'number' || !Number.isSafeInteger(raw.since) || raw.since < 0) return null

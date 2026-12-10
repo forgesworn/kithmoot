@@ -437,3 +437,5 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
 #broadcastOutputDestination { overflow-wrap: anywhere; }
 :is(#broadcastPreparationError, #broadcastOutputError):empty { display: none; }
 :is(#broadcastPreparation, #broadcastOutput) button { min-height: 44px; }
+
+.callDeclineNotice { margin: .25rem .5rem; font-size: .875rem; }

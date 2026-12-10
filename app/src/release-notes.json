@@ -1,9 +1,11 @@
 {
-  "id": "2026-12-10-call-frame-continuity",
+  "id": "2026-12-10-call-feedback-and-sharing",
   "date": "10 December 2026",
-  "title": "Steadier video during calls",
+  "title": "Call feedback and window sharing",
   "changes": [
-    "Keep the last camera or screen-share picture visible while a replacement video stream starts."
+    "See who declined an incoming call.",
+    "See when someone is away from KithMoot while still on the call.",
+    "On desktop, see names and waveforms inside the camera picture and share several windows together."
   ],
-  "desktopVersion": "0.1.244"
+  "desktopVersion": "0.1.245"
 }

@@ -161,6 +161,8 @@ export function bellOutcome(bell: CallBell, self: { device?: string; participant
         : { type: 'ring', callId: bell.call.id, since: bell.call.since, ...(owner ? { caller: owner } : {}) }
     case 'end':
       return { type: 'end', callId: bell.call.id }
+    case 'decline':
+      return { type: 'ignore', reason: 'other-answer' }
     case 'answer':
       return ownPerson ? { type: 'answered-elsewhere', callId: bell.call.id } : { type: 'ignore', reason: 'other-answer' }
   }

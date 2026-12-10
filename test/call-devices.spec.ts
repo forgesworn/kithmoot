@@ -277,6 +277,29 @@ function listen(filters: Record<string, unknown>[]): { events: Event[]; close: (
   return { events, close: () => socket.close(), ready }
 }
 
+test('the caller sees who declined and stays in the call', async ({ browser, baseURL }) => {
+  test.skip(!testRelaysFor(baseURL!)?.length, 'needs the local test relay')
+  const { url } = roomLink(baseURL!)
+  const caller = await person(browser, baseURL!, url, 'Bob')
+  try {
+    const recipient = await person(browser, baseURL!, url, 'Cy', true)
+    try {
+      await openCall(caller.page)
+      await expect(recipient.page.locator('#ringBanner')).toBeVisible()
+      await recipient.page.locator('#ringDecline').click()
+      await expect(recipient.page.locator('#ringBanner')).toBeHidden()
+      const notice = caller.page.locator('#callSurface [data-call-decline]')
+      await expect(notice).toBeVisible()
+      await expect(notice).toHaveText('Cy declined the call.')
+      await expect(caller.page.locator('#deviceControls')).toBeVisible()
+    } finally {
+      await recipient.context.close()
+    }
+  } finally {
+    await caller.context.close()
+  }
+})
+
 test('a call whose only device crashed is never joined: Call starts a fresh one, rings a start bell and the room rings', async ({ browser, baseURL }) => {
   test.skip(!testRelaysFor(baseURL!)?.length, 'needs the local test relay to read the wire')
   const { secret, url } = roomLink(baseURL!)
