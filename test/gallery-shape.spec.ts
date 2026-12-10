@@ -319,7 +319,7 @@ async function setChat(page: Page, chat: 'open' | 'shut'): Promise<void> {
   await page.mouse.move(0, 0)
 }
 
-async function startCall(browser: Browser, baseURL: string, options: Parameters<typeof newDeviceContext>[2] = {}, size = { width: 1440, height: 900 }, textSize?: string): Promise<{ context: BrowserContext; ada: Page }> {
+async function galleryContext(browser: Browser, baseURL: string, options: Parameters<typeof newDeviceContext>[2] = {}): Promise<BrowserContext> {
   const context = await newDeviceContext(browser, baseURL, { colorScheme: 'dark', ...options })
   await context.addInitScript(portrait => {
     localStorage.setItem('kithmoot.call.effectMode', 'off')
@@ -341,6 +341,11 @@ async function startCall(browser: Browser, baseURL: string, options: Parameters<
       return stream
     }
   }, test.info().project.name === 'chromium')
+  return context
+}
+
+async function startCall(browser: Browser, baseURL: string, options: Parameters<typeof newDeviceContext>[2] = {}, size = { width: 1440, height: 900 }, textSize?: string): Promise<{ context: BrowserContext; ada: Page }> {
+  const context = await galleryContext(browser, baseURL, options)
   if (textSize) await context.addInitScript(value => localStorage.setItem('kithmoot.textSize', value), textSize)
   const ada = await context.newPage()
   await ada.setViewportSize(size)
@@ -863,7 +868,7 @@ test('the docked strip follows the same rule (checks 16)', async ({ browser, bas
   test.setTimeout(600_000)
   await mkdir(SHOTS, { recursive: true })
   const project = test.info().project.name
-  const context = await newDeviceContext(browser, baseURL!, { colorScheme: 'dark' })
+  const context = await galleryContext(browser, baseURL!)
   const secret = generateRoomSecret()
   const side = { roomId: deriveRoom(secret).roomId, name: 'Side chat', link: encodeRoomLink(baseURL!, { secret, name: 'Side chat', relays: testRelaysFor(baseURL!) ?? [], iceUrls: [] }), openedAt: 1, readAt: 0 }
   await context.addInitScript(room => localStorage.setItem('kithmoot.room.' + room.roomId, JSON.stringify(room)), side)
