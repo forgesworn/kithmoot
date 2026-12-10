@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
-import { FAMILIAR_ART, familiarArtwork, familiarTextParts, withSkinTone } from './familiar-emoji.js'
+import { FAMILIAR_ART, familiarArtwork, familiarLabel, familiarTextParts, withSkinTone } from './familiar-emoji.js'
 import { isReactionEmoji } from './emoji-catalog.js'
+import { LIBRARY_EMOJI } from './emoji-library-data.js'
 
 it('uses recognised meanings with complete local artwork and human tones', () => {
   for (const item of FAMILIAR_ART) {
@@ -10,12 +11,24 @@ it('uses recognised meanings with complete local artwork and human tones', () =>
       const emoji = withSkinTone(item.emoji, tone)
       expect(isReactionEmoji(emoji), emoji).toBe(true)
       expect(familiarArtwork(emoji), emoji).toBeDefined()
-      if (!item.toneable) expect(emoji).toBe(item.emoji)
+      const face = LIBRARY_EMOJI.find(variant => variant.tone === tone && variant.baseUnicode === item.emoji)
+      if (!item.toneable) expect(emoji).toBe(face?.emoji ?? item.emoji)
     }
   }
   expect(withSkinTone('👍', 3)).toBe('👍🏽')
   expect(withSkinTone('👎', 5)).toBe('👎🏿')
   expect(withSkinTone('✌️', 1)).toBe('✌🏻')
+  expect(withSkinTone('😄', 3)).toBe(':fs_face_happy_medium:')
+  expect(withSkinTone('🥶', 3)).toBe('🥶')
+  expect(familiarLabel(':fs_face_happy_medium:')).toBe('Happy (medium skin tone)')
+})
+
+it('accepts the Pride artwork and keeps familiar and custom chat text intact', () => {
+  const pride = LIBRARY_EMOJI.filter(item => item.category === 'Pride')
+  for (const { emoji, file } of pride) {
+    expect(isReactionEmoji(emoji), emoji).toBe(true)
+    expect(familiarTextParts(`Pride ${emoji}`)).toEqual([{ text: 'Pride ' }, { text: emoji, artwork: file }])
+  }
 })
 
 it('renders exact received graphemes without splitting unfamiliar emoji or changing copied text', () => {

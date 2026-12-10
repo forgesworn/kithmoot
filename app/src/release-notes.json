@@ -1,11 +1,11 @@
 {
-  "id": "2026-12-10-call-feedback-and-sharing",
+  "id": "2026-12-10-emoji-library",
   "date": "10 December 2026",
-  "title": "Call feedback and window sharing",
+  "title": "Pride emoji and face skin tones",
   "changes": [
-    "See who declined an incoming call.",
-    "See when someone is away from KithMoot while still on the call.",
-    "On desktop, see names and waveforms inside the camera picture and share several windows together."
+    "Find Pride, Neurodiversity and Availability in their own emoji collections.",
+    "Choose from five skin tones for 46 faces.",
+    "Send one emoji to see it larger with its name. Hover over emoji to read their meaning."
   ],
-  "desktopVersion": "0.1.245"
+  "desktopVersion": "0.1.246"
 }
