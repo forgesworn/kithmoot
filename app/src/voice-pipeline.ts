@@ -36,6 +36,14 @@ export interface MicPipelineOptions {
 
 export interface MicInputMeter { db: number; open: boolean }
 
+/** Skips in the microphone's audio on its way into the graph (`src/input-skips.ts`). */
+export interface MicInputSkips {
+  count: number
+  silentMs: number
+  /** Seconds of input the count covers. */
+  measuredSeconds: number
+}
+
 export interface MicState {
   preset: VoicePreset
   status: 'idle' | 'loading' | 'ready' | 'degraded'
@@ -88,6 +96,10 @@ export class MicPipeline {
   #error: string | undefined
   #blocked = false
   #rendered = 0
+  /** Skips from processors already replaced. A preset change swaps the
+   *  processor but keeps the source node, whose buffer holds any delay. */
+  #skipsBefore = { count: 0, silentMs: 0, frames: 0 }
+  #skipsNow = { count: 0, silentMs: 0, frames: 0 }
   #noiseGate: number | null = null
   #meter?: (meter: MicInputMeter) => void
   /** Raw audio is available only while the person explicitly selects Off. */
@@ -126,6 +138,16 @@ export class MicPipeline {
       addedLatencyMs: this.addedLatencyMs,
       baseLatencyMs: (this.#context?.baseLatency ?? 0) * 1000,
       error: this.#error,
+    }
+  }
+
+  /** Skips counted since this pipeline started, for the call diagnostics. */
+  get inputSkips(): MicInputSkips {
+    const rate = this.#context?.sampleRate ?? 48_000
+    return {
+      count: this.#skipsBefore.count + this.#skipsNow.count,
+      silentMs: this.#skipsBefore.silentMs + this.#skipsNow.silentMs,
+      measuredSeconds: (this.#skipsBefore.frames + this.#skipsNow.frames) / rate,
     }
   }
 
@@ -259,9 +281,19 @@ export class MicPipeline {
     })
     this.#node = node
     this.#rendered = 0
-    node.port.onmessage = (event: MessageEvent<({ type: 'input-meter' } & MicInputMeter) | { type: 'rendered'; frames: number }>) => {
+    this.#skipsBefore = {
+      count: this.#skipsBefore.count + this.#skipsNow.count,
+      silentMs: this.#skipsBefore.silentMs + this.#skipsNow.silentMs,
+      frames: this.#skipsBefore.frames + this.#skipsNow.frames,
+    }
+    this.#skipsNow = { count: 0, silentMs: 0, frames: 0 }
+    node.port.onmessage = (event: MessageEvent<({ type: 'input-meter' } & MicInputMeter) | { type: 'rendered'; frames: number; skips?: number; skippedMs?: number }>) => {
       if (this.#stopped || this.#node !== node) return
-      if (event.data.type === 'rendered') this.#rendered = event.data.frames
+      if (event.data.type === 'rendered') {
+        this.#rendered = event.data.frames
+        const { frames, skips, skippedMs } = event.data
+        if (typeof skips === 'number' && typeof skippedMs === 'number') this.#skipsNow = { count: skips, silentMs: skippedMs, frames }
+      }
       if (event.data.type === 'input-meter' && this.#status === 'ready') this.#meter?.(event.data)
     }
     node.addEventListener('processorerror', () => {
