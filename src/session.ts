@@ -276,6 +276,8 @@ export interface RoomSessionBaseOptions {
    * day is one reload away from today's behaviour. See `MeshOptions.callProfile`.
    */
   callProfile?: 1 | 2
+  /** Defer creating idle profile-1 connections. See `MeshOptions.deferIdleLegacyPeers`. */
+  deferIdleLegacyPeers?: boolean
   recordingProfile?: 2 | 3 | 4
   /** Maps this app's local tracks into profile-2 fixed media slots. */
   trackRole?: RoleResolver
@@ -1551,6 +1553,7 @@ export class RoomSession {
         // speaks it when the far end's roster entry says so too. See
         // `RoomSessionBaseOptions.callProfile`.
         callProfile: this.#opts.callProfile,
+        deferIdleLegacyPeers: this.#opts.deferIdleLegacyPeers,
         trackRole: this.#opts.trackRole,
         factory: this.#opts.factory,
         ...(this.#opts.node ? {

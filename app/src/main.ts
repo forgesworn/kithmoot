@@ -18311,6 +18311,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
           // Peer assist is paused: nothing forwards a carried pair's frames, so a
@@ -18380,6 +18381,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
           // Peer assist is paused: nothing forwards a carried pair's frames, so a

@@ -115,6 +115,9 @@ export interface MeshOptions {
   /** When supplied, only these room devices receive media connections.
    *  Room annotations and membership still use the whole roster. */
   callDevices?: (views: readonly ParticipantView[]) => ReadonlySet<string>
+  /** Open a legacy peer on first media or offer, or to recover a connection
+   *  that was already up. Profile 2 already allocates WebRTC on demand. */
+  deferIdleLegacyPeers?: boolean
   factory: PeerFactory
   localDevice: string
   /** Our own participant pubkey. Supplied explicitly, never inferred from
@@ -921,9 +924,8 @@ export class Mesh {
     }
   }
 
-  /** Reconcile the peer set against a roster snapshot: close peers for
-   *  devices no longer present, open peers for newly-seen remote devices,
-   *  including our other devices, but never this device itself. */
+  /** Reconcile the peer set against a roster snapshot. Close departed peers
+   *  and open eligible peers for remote devices, including our other devices. */
   #reconcile(views: ParticipantView[]): void {
     if (this.#closed) return
 
@@ -1042,6 +1044,9 @@ export class Mesh {
         if (existing instanceof SlotPeer) existing.observeRemotePublication()
         continue
       }
+      if (this.#opts.deferIdleLegacyPeers && !this.#speaksProfile2(endpoint) &&
+          !this.#routes.get(endpoint)?.hasConnected && !this.#needsMedia(endpoint) &&
+          !this.#hasPendingOffer(endpoint)) continue
       const peer = this.#createEndpointPeer(endpoint)
       this.#peers.set(endpoint, peer)
       this.#rebalanceCamera()
@@ -1068,11 +1073,9 @@ export class Mesh {
    * their cameras off, or a person and an agent that is here to read the
    * chat, walked the whole ladder to TURN and were declared unreachable,
    * every thirty seconds, for as long as they were in the room together.
-   * The connection is kept - it costs nothing idle, and it is where the
-   * media will go the moment either side has some - but the clock on it
-   * does not start until a negotiation does: when this side has something
-   * to send, here, or when the far end's offer arrives, in
-   * `#onSignalEvent`. What the far end ADVERTISES is deliberately not
+   * The route clock starts with negotiation: when this side has something
+   * to send or when the far end's offer arrives in `#onSignalEvent`.
+   * What the far end ADVERTISES is deliberately not
    * enough: it may be advertising a camera it is not sending to us - an
    * agent it has chosen not to be heard by - and a clock started on that
    * walked the agent's ladder to exhaustion, so that the person's real
@@ -2418,6 +2421,10 @@ export class Mesh {
         // drains this offer like any other signal that arrived early.
         this.#holdSignal(unwrapped.from, unwrapped.body, unwrapped.createdAt)
         this.#retryRouteForDirectOffer(unwrapped.from, unwrapped.body)
+        if (this.#opts.deferIdleLegacyPeers && unwrapped.body.type === 'offer' &&
+            this.#deviceToParticipant.has(unwrapped.from) && !this.#peerFor(unwrapped.from)) {
+          this.#reconcile(this.#opts.session.participants())
+        }
       }
       return
     }
@@ -2511,6 +2518,13 @@ export class Mesh {
       if (oldest === undefined) break
       this.#pendingSignals.delete(oldest)
     }
+  }
+
+  #hasPendingOffer(device: string): boolean {
+    const held = this.#pendingSignals.get(device)
+    if (!held) return false
+    const now = this.#now()
+    return held.some(({ body, createdAt }) => body.type === 'offer' && Math.abs(now - createdAt) <= SIGNAL_MAX_AGE_SECONDS)
   }
 
   /** Hand a new peer whatever arrived for it before it existed, oldest

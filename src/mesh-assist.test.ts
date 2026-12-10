@@ -5,7 +5,7 @@ import type { MeshOptions, MeshSession, RouteView } from './mesh.js'
 import { PeerRelay } from './peer-relay.js'
 import { MAX_ASSISTED_PAIRS } from './peer-assist.js'
 import { unwrapSignal, wrapSignal } from './signal.js'
-import { createFakeFactory } from '../test/fake-rtc.js'
+import { createFakeFactory, fakeTrack } from '../test/fake-rtc.js'
 import { SimRelay, SimTransport } from '../test/sim-relay.js'
 import type { ParticipantView } from './session.js'
 import type { AssistOffer } from './types.js'
@@ -891,6 +891,52 @@ describe('after the ladder runs out', () => {
 })
 
 describe('a pair with nothing to carry', () => {
+  it('defers legacy connections until local media or an admitted offer', async () => {
+    const listener = device()
+    const speaker = device()
+    const newcomer = device()
+    const h = harness({ deferIdleLegacyPeers: true })
+    const audience = person(listener.pub)
+    const stage = person(speaker.pub)
+    stage.tracks = [{ trackId: 'cam', role: 'camera', device: speaker.pub }]
+    const signal = (remote: ReturnType<typeof device>, body: Parameters<typeof wrapSignal>[0]) =>
+      h.relay.publish(wrapSignal(body, { senderSk: remote.sk, recipientPubkey: h.local.pub }))
+
+    try {
+      h.session.setViews([audience, stage])
+      const candidate = JSON.stringify({ candidate: 'candidate:1 1 UDP 1 127.0.0.1 12345 typ host', sdpMid: '0' })
+      signal(listener, { type: 'ice', roomId: ROOM_ID, candidate })
+      signal(newcomer, { type: 'offer', roomId: ROOM_ID, sdp: 'v=0 early offer' })
+      await settle()
+      expect(h.factory.instances).toHaveLength(0)
+
+      signal(speaker, { type: 'offer', roomId: ROOM_ID, sdp: 'v=0 turn offer', tier: 'turn' })
+      await settle()
+      const speakerPeer = h.factory.to(speaker.pub)
+      expect(speakerPeer?.context?.tier).toBe('turn')
+      expect(speakerPeer?.calls.filter(call => call.method === 'setRemoteDescription')).toHaveLength(1)
+      expect(h.factory.instances).toHaveLength(1)
+
+      h.session.setViews([audience, stage, person(newcomer.pub)])
+      await settle()
+      expect(h.factory.to(newcomer.pub)?.calls.filter(call => call.method === 'setRemoteDescription')).toHaveLength(1)
+      expect(h.factory.instances).toHaveLength(2)
+
+      const mic = fakeTrack('audio')
+      h.mesh.publish([mic])
+      await settle()
+      const listenerPeer = h.factory.to(listener.pub)
+      expect(listenerPeer?.tracks).toContain(mic)
+      expect(h.factory.instances).toHaveLength(3)
+      h.mesh.publish([])
+      await settle()
+      expect(h.factory.to(listener.pub)).toBe(listenerPeer)
+      expect(listenerPeer?.tracks).not.toContain(mic)
+    } finally {
+      h.close()
+    }
+  })
+
   it('BUG: keeps an idle connection open without walking the ladder, and starts the clock when a negotiation does', async () => {
     // Two people with their cameras off, or a person and an agent here to
     // read the chat: neither side offers, so nothing connects, and the
