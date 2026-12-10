@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.232",
-  "versionCode": 255,
+  "versionName": "0.6.233",
+  "versionCode": 256,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85274223,
-  "apkSha256": "c589fba0bdeab765a8ad56bcb4a7f81a7e101b06fbfde633cdbd0afd19ab0952",
+  "apkBytes": 85278319,
+  "apkSha256": "792b7ad2ea17e089456bdd0ae78c3570e8c340eafcf5936163f2d38a7c223ebd",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.232-production.apk",
+  "downloadFilename": "kithmoot-0.6.233-production.apk",
   "releaseNotes": [
-    "Save and reuse Veil groups to start private Node meetings and run polls.",
-    "Create signed room introductions or bot sponsorships and invite agents offered in ordinary rooms.",
-    "Attach board files on supported room storage and download weekly calendar files through your browser."
+    "End an ordinary room for everyone from its settings when you are the native room owner.",
+    "Keep chat attachments and long text documents away from the general file server in rooms connected to Bothy."
   ]
 }
