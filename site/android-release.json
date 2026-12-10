@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.223",
-  "versionCode": 246,
+  "versionName": "0.6.224",
+  "versionCode": 247,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 80667366,
-  "apkSha256": "4a284cb25034111bb4b4cc1113bd677f447f5a5274eb4482869719fdc072e903",
+  "apkBytes": 80728806,
+  "apkSha256": "d1fcdb8824412c36a1d8f0a5fb62ff863a334c736f6e3bca648427d9f80ea0ca",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.223-production.apk",
+  "downloadFilename": "kithmoot-0.6.224-production.apk",
   "releaseNotes": [
-    "Find Donkey Side-eye and Belly Laugh with the three original donkey GIFs.",
-    "Browse eight Rabbit hole icons and 39 Room Signals in the emoji picker. Send them in messages or use them as reactions."
+    "Open Mic setup beside the call controls. Stay quiet for automatic calibration, adjust the threshold manually or reset it.",
+    "See a larger self-view in calls of two, better portrait framing and sustained speakers on the first gallery page.",
+    "Choose Moderated call in New room so guests join as listeners and can ask to speak."
   ]
 }
