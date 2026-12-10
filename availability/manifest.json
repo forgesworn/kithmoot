@@ -1,0 +1,28 @@
+{
+  "id": "availability",
+  "label": "Availability",
+  "version": 1,
+  "license": "MIT",
+  "icons": [
+    {
+      "slug": "on-hold",
+      "label": "On Hold",
+      "keywords": "pause call waiting",
+      "description": "The call or conversation is temporarily paused.",
+      "file": "on-hold.svg",
+      "status": "on-hold",
+      "bytes": 811,
+      "sha256": "e3c339c79f01fcf2b3eeb7eebd47f2a9b7a8604d307c7818355bb2dc3cd6775d"
+    },
+    {
+      "slug": "busy",
+      "label": "Busy",
+      "keywords": "unavailable do not disturb presence",
+      "description": "I can receive messages, but I may reply later.",
+      "file": "busy.svg",
+      "status": "busy",
+      "bytes": 791,
+      "sha256": "c92e1aaa91f0a430576f7250a6de7a6f7eecbf9c769701900519fb8aa3b9ebc8"
+    }
+  ]
+}

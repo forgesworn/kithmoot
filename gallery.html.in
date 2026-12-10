@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KithMoot Emoji Library</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; --page: #f5f1f7; --panel: #fffcff; --paper: #f0eaf3; --ink: #241c2d; --muted: #62566d; --line: #d9d0e0; --accent: #5e3583; --display-size: 64px; }
+  [data-theme="dark"] { color-scheme: dark; --page: #1a1520; --panel: #251e2d; --paper: #1b1722; --ink: #f9efff; --muted: #c4b4cf; --line: #44364f; --accent: #e2b7ff; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 400 1rem/1.5 system-ui, sans-serif; }
+  header { border-top: 7px solid transparent; border-image: linear-gradient(90deg,#e74669,#ee984d,#e5c342,#50ad7e,#5696d1,#9b6ac8) 1; padding-block: 2rem 1.5rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .wrap { width: min(1100px, calc(100% - 2rem)); margin: 0 auto; }
+  h1 { font: 650 clamp(2.25rem,6vw,4rem)/1.04 Georgia, serif; letter-spacing: -.042em; margin: 0 0 .8rem; }
+  h2 { font: 600 1.65rem Georgia, serif; margin: 0 0 1rem; }
+  nav { display: flex; flex-wrap: wrap; gap: .55rem 1.15rem; }
+  nav a, footer a { color: var(--accent); text-underline-offset: 3px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem 1rem; margin: 1.35rem 0 1.6rem; }
+  .controls label { display: grid; gap: .22rem; font-size: .82rem; color: var(--muted); font-weight: 600; }
+  .search { flex: 1 1 16rem; }
+  input, select { font: inherit; font-weight: 400; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .65rem; min-height: 2.5rem; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  section { margin-bottom: 2.2rem; scroll-margin: 1rem; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%, 154px),1fr)); gap: .65rem; list-style: none; margin: 0; padding: 0; }
+  .icons li { min-width: 0; padding: .5rem; border: 1px solid var(--line); background: var(--panel); border-radius: .65rem; }
+  .icons a { color: var(--ink); display: block; text-decoration: none; }
+  .icons a:hover .name { text-decoration: underline; text-underline-offset: 2px; }
+  .sample { display: grid; place-items: center; background: var(--paper); border-radius: .4rem; min-height: calc(var(--display-size) + 12px); }
+  .sample img { width: var(--display-size); height: var(--display-size); object-fit: contain; }
+  .name { display: block; margin: .36rem .12rem 0; line-height: 1.3; font-size: .86rem; font-weight: 650; }
+  code { display: block; margin: .12rem; color: var(--muted); font-size: .66rem; overflow-wrap: anywhere; }
+  footer { border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); padding: 1rem 0 2rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>KithMoot Emoji Library</h1>
+    <nav aria-label="Collections">
+      <a href="#pride">LGBTQ+ Pride</a><a href="#neurodiversity">Neurodiversity</a><a href="#availability">Availability</a><a href="#face-tones">Face skin tones</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="controls">
+    <label class="search">Search icons<input id="query" type="search" placeholder="Try lesbian, infinity or happy"></label>
+    <label>Preview size<select id="size"><option value="24">24 px</option><option value="32">32 px</option><option selected value="64">64 px</option><option value="96">96 px</option></select></label>
+    <label>Background<select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>Face skin tone<select id="tone"><option value="">All tones</option><option value="1">Light</option><option value="2">Medium-light</option><option value="3">Medium</option><option value="4">Medium-dark</option><option value="5">Dark</option></select></label>
+  </div>
+  <p id="empty" role="status" hidden>No icons match this search.</p>
+  <!-- ICON PACKS -->
+</main>
+<footer><div class="wrap"><a href="LICENSE">MIT licence</a> · <a href="README.md">Source and credits</a> · Select an icon to open its SVG.</div></footer>
+<script>
+  const query = document.querySelector('#query')
+  const tone = document.querySelector('#tone')
+  const sections = [...document.querySelectorAll('main section')].map(section =>
+    [section, [...section.querySelectorAll('li')]])
+  function filter() {
+    const words = query.value.toLocaleLowerCase().trim().split(/\s+/)
+    let visible = 0
+    for (const [section, items] of sections) {
+      for (const item of items) {
+        const text = (item.textContent + ' ' + item.dataset.search).toLocaleLowerCase()
+        item.hidden = (item.dataset.tone && tone.value && tone.value !== item.dataset.tone) ||
+          !words.every(word => text.includes(word))
+      }
+      section.hidden = items.every(item => item.hidden)
+      if (!section.hidden) visible++
+    }
+    document.querySelector('#empty').hidden = visible > 0
+  }
+  query.addEventListener('input', filter)
+  tone.addEventListener('change', filter)
+  document.querySelector('#theme').addEventListener('change', event => {
+    document.documentElement.dataset.theme = event.target.value
+  })
+  document.querySelector('#size').addEventListener('change', event => {
+    document.documentElement.style.setProperty('--display-size', event.target.value + 'px')
+  })
+</script>
+</body>
+</html>
