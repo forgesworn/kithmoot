@@ -6621,7 +6621,7 @@ async function pairWithPrimary(code: Uint8Array): Promise<void> {
 
 /** The room's ICE servers; see `resolveIceServers` in ice-resolve.ts. A
  *  missing or failing credential endpoint (the open mint is being retired)
- *  leaves the call on direct candidates within a short bound. */
+ *  returns plain STUN within a short bound and never throws. */
 function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
   return resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
     extendedUrls: TURN_CREDENTIAL_ENDPOINT === '/turn', fetch: (input, init) => accountNetwork.fetch(input, init) })
@@ -24765,7 +24765,7 @@ function renderCallStun(): void {
   renderCalls()
 }
 function stunUsing(urls: string[] | undefined): string {
-  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "No separate STUN server set."
+  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "Using Cloudflare's public STUN server."
 }
 
 $('callStun').addEventListener('change', () => {

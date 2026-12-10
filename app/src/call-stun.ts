@@ -2,8 +2,10 @@
  * A STUN server chosen on this device.
  *
  * STUN tells a device its own public address so a call can try to connect
- * directly. A person can choose a STUN server for this device. The setting
- * stays on the device and is never written into a room link.
+ * directly. By default calls ask somebody else's public server
+ * (`DEFAULT_STUN_URLS` in src/ice-defaults.ts). A person who would rather
+ * not use it can name their own here. It is kept on this device only and
+ * never written into a room link, so choosing it sends nobody else to it.
  *
  * When set, it replaces every STUN address a call would otherwise use: the
  * default, a room link's hints and STUN derived from a relay. A relay (TURN)

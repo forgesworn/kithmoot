@@ -65,12 +65,22 @@ true of ICE servers too. A room's join URL already carries its own STUN/TURN
 list (field `i` in `app/src/main.ts`), editable in the room-creation UI
 before the "Start a room" button is ever clicked.
 
-An independent operator can use the coturn config in this directory and
-set `VITE_TURN_CREDENTIAL_ENDPOINT` at build time. A successful TURN
-login can also supply STUN from the same listener. Rooms with no configured
-call server try direct candidates without contacting a public STUN service.
-If a firewall or NAT prevents a direct connection, a reachable call relay
-is needed. The former ForgeSworn public call relay closed on 8 November 2026.
+Standing up the coturn config in this directory gives KithMoot rooms a
+*sensible default* when nobody's bothered to pick their own - nothing more.
+Anyone can self-host coturn from this same config, point their own room at
+it, or point at somebody else's public TURN server entirely. If you fork
+this project and don't want to run TURN at all, set
+`TURN_CREDENTIAL_ENDPOINT` back to `undefined` in `app/src/main.ts` and
+rooms fall back to STUN only. That STUN is Cloudflare's public server
+(`DEFAULT_STUN_URLS` in `src/ice-defaults.ts`), the same stand-in the public
+app uses again from 2 November 2026, after Google was temporarily added on
+1 November. ForgeSworn's public `/turn` and coturn are still the default call
+transport, restored on 1 November; removing Google from the STUN fallback
+does not switch them off. While your `/turn` answers, STUN comes from your
+own coturn instead, derived from the relay it mints. There is no TURN URL to remove alongside it:
+the URLs arrive from the credential endpoint, already carrying the
+credential they need, precisely because a `turn:` entry without one makes
+the `RTCPeerConnection` constructor throw.
 
 ## Why TURN matters at all
 

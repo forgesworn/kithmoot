@@ -66,10 +66,23 @@ export interface ResolveNodeIceOptions {
  * The Node equivalent of `resolveIceServers` in app/src/main.ts, for an
  * agent or keeper joining or creating a room with no explicit `--ice` /
  * `KITHMOOT_ICE` and no ICE servers of the room's own to fall back to: it
- * uses a TURN issuer only when explicitly configured. A usable plain TURN
- * listener also supplies STUN at the same address. When the endpoint is
- * absent or unavailable, the stack tries direct candidates without a
- * public STUN server. Logs nothing itself; the factory is the
+ * derives this origin's own STUN (and TURN, from `turnEndpoint` only)
+ * rather than leaving the process on
+ * host candidates alone, which is a real regression for an agent run on an
+ * ordinary home connection behind NAT (docs/decisions.md, 2026-09-13,
+ * covers why the old Google default was removed everywhere; this is what
+ * replaces it here).
+ *
+ * Mirrors the browser's own priority order exactly: the minted TURN
+ * credential's own host when `turnEndpoint` answers (`turn:host:port` becomes
+ * `stun:host:port`, via `stunFromTurnUrl` - coturn answers STUN on the
+ * same listener it answers TURN on), or the public STUN stand-in
+ * (`DEFAULT_STUN_URLS`, somebody else's server) when it doesn't,
+ * restricted to a non-loopback `https:` origin exactly as `originStunGuess`
+ * restricts it for the browser. Never throws:
+ * a fetch failure, a bad response, or a plain `http:`/loopback origin all
+ * just mean less to offer, the same as an unreachable credential endpoint
+ * does for the web app. Logs nothing itself - `createWeriftFactory` is the
  * one place that logs "nothing configured", since it is the one that knows
  * whether the final resolved list actually ended up empty.
  */
