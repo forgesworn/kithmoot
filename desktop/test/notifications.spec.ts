@@ -7,11 +7,73 @@ import { deriveRoom, generateRoomSecret } from '../../src/room.js'
 import { encodeRoomLink } from '../../src/link.js'
 import { RoomAgent } from '../../src/agent.js'
 import { localIdentity } from '../../src/identity.js'
+import { encodeCallBellEvent } from '../../src/call-bell.js'
 import { generateSecretKey } from 'nostr-tools/pure'
+import { Relay } from 'nostr-tools/relay'
 import { openRoomUrl } from '../../test/relays.js'
 import { HOME } from '../policy.mjs'
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relay = 'ws://127.0.0.1:17777'
+
+test('a saved room rings with the window hidden and the same window can reopen', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-background-calls-'))
+  const rooms = ['Studio', 'Workshop'].map(name => {
+    const secret = generateRoomSecret()
+    return { name, ...deriveRoom(secret), link: encodeRoomLink(HOME, { secret, name, relays: [relay], iceUrls: [] }) }
+  })
+  const [open, saved] = rooms as [typeof rooms[number], typeof rooms[number]]
+  const app = await electron.launch({ executablePath: join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), args: [desktop],
+    env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile } })
+  let sender: Relay | undefined
+  try {
+    await app.evaluate(({ ipcMain }) => {
+      const notices: unknown[] = []
+      Object.assign(globalThis, { backgroundCallNotices: notices })
+      ipcMain.removeAllListeners('desktop:notify')
+      ipcMain.on('desktop:notify', (_event, content) => notices.push(content))
+    })
+    await app.context().routeWebSocket(relay, socket => { socket.connectToServer() })
+    const page = await app.firstWindow()
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.show() })
+    await page.addInitScript(({ room, relay }) => {
+      localStorage.setItem('kithmoot.room.' + room.roomId, JSON.stringify({ ...room, openedAt: Date.now() / 1000, readAt: 0 }))
+      localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: [{ url: relay, read: true, write: true }] }))
+      localStorage.setItem('kithmoot.notify', 'true')
+    }, { room: { roomId: saved.roomId, name: saved.name, link: saved.link }, relay })
+    await openRoomUrl(page, open.link)
+    await page.locator('#displayName').fill('Synthetic desktop recipient')
+    await page.locator('#join').click()
+    await expect(page.locator('#roomTitle')).toHaveText(open.name)
+    const hidden = await app.evaluate(({ Menu, BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0]!
+      const menu = Menu.getApplicationMenu()?.items.find(item => item.label === 'File')
+      const action = menu?.submenu?.items.find(item => item.label === 'Keep listening for calls')
+      if (!action?.enabled) throw new Error('Background call menu is unavailable')
+      action.click()
+      return { id: window.id, visible: window.isVisible() }
+    })
+    expect(hidden.visible).toBe(false)
+    sender = await Relay.connect(relay)
+    const now = Math.floor(Date.now() / 1000)
+    const call = { id: 'ab'.repeat(16), since: now }
+    await sender.publish(encodeCallBellEvent({ roomId: saved.roomId, key: saved.roomKey,
+      deviceSk: generateSecretKey(), state: 'start', call, createdAt: now }))
+    await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { backgroundCallNotices: unknown[] }).backgroundCallNotices))
+      .toContainEqual(expect.objectContaining({ roomId: saved.roomId, title: saved.name, body: 'Somebody is calling',
+        tag: `kithmoot:${saved.roomId}:call:${call.id}`, silent: false }))
+    const reopened = await app.evaluate(({ app, BrowserWindow }) => {
+      app.emit('activate')
+      const window = BrowserWindow.getAllWindows()[0]!
+      return { id: window.id, visible: window.isVisible() }
+    })
+    expect(reopened).toEqual({ id: hidden.id, visible: true })
+    await expect(page.locator('#roomTitle')).toHaveText(open.name)
+  } finally {
+    sender?.close()
+    await app.close().catch(() => {})
+    await rm(profile, { recursive: true, force: true })
+  }
+})
 
 test('background saved room delivery, private notification clicks and unread badge track reading rather than focus', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-notify-'))

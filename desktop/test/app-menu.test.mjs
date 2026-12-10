@@ -27,6 +27,24 @@ test('Settings is Cmd+, in the Mac app menu and Ctrl+, in File elsewhere, and ne
   assert.equal(find(build('win32'), '&File', 'Settings…').accelerator, 'Ctrl+,')
 })
 
+test('File can keep listening in the background or close the window on every desktop platform', () => {
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const label = platform === 'win32' ? '&File' : 'File'
+    let hidden = 0
+    const buildWithBackgroundCalls = enabled => buildAppMenuTemplate({
+      platform, appName: 'KithMoot', state: EMPTY_STATE, run() {}, about() {}, reportAbuse() {},
+      backgroundCalls: { enabled, hide: () => hidden++ },
+    })
+    assert.equal(find(buildWithBackgroundCalls(false), label, 'Keep listening for calls').enabled, false)
+    const menu = buildWithBackgroundCalls(true)
+    assert.equal(find(menu, label, 'Close window').role, 'close')
+    const background = find(menu, label, 'Keep listening for calls')
+    assert.equal(background.enabled, true)
+    background.click()
+    assert.equal(hidden, 1)
+  }
+})
+
 test('the Room items are disabled with no room open, whatever the page says about them', () => {
   const closed = build('linux', { room: false, invite: true, agent: true, search: true, pinned: true, notify: 'all' })
   const room = closed.find(menu => menu.label === 'Room').submenu

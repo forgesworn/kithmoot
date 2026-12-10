@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-10-desktop-veil-polls",
+  "id": "2026-12-10-desktop-background-calls",
   "date": "10 December 2026",
-  "title": "Veil polls and room emoji",
+  "title": "Keep listening for calls on Desktop",
   "changes": [
-    "Keepers of KithMoot Node rooms can open Veil polls from the desktop Room menu.",
-    "Use the shared KithMoot emoji library in your conversations."
+    "Choose File → Keep listening for calls to hide the window while saved rooms can still ring.",
+    "Use the KithMoot tray icon to reopen or quit the app."
   ],
-  "desktopVersion": "0.1.247"
+  "desktopVersion": "0.1.248"
 }
