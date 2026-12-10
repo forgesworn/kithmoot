@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
+import { closeSettings, createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
 import { testRelays } from './relays.js'
 
 /**
@@ -198,6 +198,34 @@ test('a private soundcheck meters the noise gate and releases the microphone whe
     await row.click()
     await expect(dialog.getByRole('slider', { name: 'Threshold' })).toHaveValue('-45')
     await expect(dialog.getByLabel('Microphone input')).toHaveValue('studio-mic')
+  } finally { await close() }
+})
+
+test('a saved login service gets a temporary relay login when the call starts', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, { 'kithmoot.call.micOnJoin': 'off' })
+  const endpoint = 'https://issuer.example/turn'
+  const code = 'a'.repeat(43)
+  const requests: string[] = []
+  try {
+    await page.route(endpoint, async route => {
+      const request = route.request()
+      requests.push(request.headers().authorization)
+      await route.fulfill({
+        headers: { 'access-control-allow-origin': new URL(baseURL!).origin },
+        json: { urls: ['turn:relay.example.org:3478'], username: 'temporary', credential: 'test-password', ttl: 3600 },
+      })
+    })
+    await openCallSettings(page, 'Relay server')
+    await page.locator('#callTurnIssuer summary').click()
+    await page.getByLabel('Login service address').fill(endpoint)
+    await page.getByLabel('Access code', { exact: true }).fill(code)
+    await page.getByRole('button', { name: 'Save login service' }).click()
+    await expect(page.locator('#callTurnIssuerStatus')).toHaveText('Saved. Reopen the room to use it.')
+    await closeSettings(page)
+    await createRoom(page, baseURL!)
+    expect(requests).toEqual([])
+    await openCall(page)
+    expect(requests).toEqual([`Bearer ${code}`])
   } finally { await close() }
 })
 

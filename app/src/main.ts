@@ -393,6 +393,7 @@ import { followRoomLogo, compareRoomLogos, type RoomLogoRecord, type RoomLogoFol
 import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
+import { loadTurnIssuer, parseTurnIssuer, saveTurnIssuer, type TurnIssuer } from './turn-issuer.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
@@ -6622,8 +6623,8 @@ async function pairWithPrimary(code: Uint8Array): Promise<void> {
 /** The room's ICE servers; see `resolveIceServers` in ice-resolve.ts. A
  *  missing or failing credential endpoint (the open mint is being retired)
  *  returns plain STUN within a short bound and never throws. */
-function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
-  return resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
+function resolveIceServers(urls: string[], relay?: CallRelay, issuer?: TurnIssuer): Promise<RTCIceServer[]> {
+  return resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay, issuer,
     extendedUrls: TURN_CREDENTIAL_ENDPOINT === '/turn', fetch: (input, init) => accountNetwork.fetch(input, init) })
 }
 
@@ -7609,11 +7610,13 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   let relayFailure: unknown
   // A relay server on this device carries the call, so a Spry that does not answer cannot refuse it.
   const ownRelayServer = sessionHasRelayServer.has(s)
+  if (ownRelayServer) await sessionIcePrepare.get(s)?.()
+  if (session !== s) return
   if (!ownRelayServer) try { await spryRooms.get(s)?.prepare(relayOnlyCall) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
   if (session !== s) return
   // Hide my IP address with no relay yet, and another member's own relay on
   // offer (any transport): ask once, naming them, then use it.
-  if (relayOnlyCall && sessionRelayBlocked.get(s) === true && await chooseMemberRelay(s)) {
+  if (!ownRelayServer && relayOnlyCall && sessionRelayBlocked.get(s) === true && await chooseMemberRelay(s)) {
     if (session !== s) return
     relayFailure = undefined
     try { await spryRooms.get(s)?.prepare(true) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
@@ -7627,7 +7630,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   // the person chose from public adverts, asked for a login now.
   await publicRelayRoutes.get(s)?.start().catch(() => {})
   if (session !== s) return
-  await sessionIcePrepare.get(s)?.()
+  if (!ownRelayServer) await sessionIcePrepare.get(s)?.()
   if (session !== s) return
   await waitForExistingCall(s, callPresenceReadyAt.get(s) ?? 0)
   if (session !== s || s.closed) return
@@ -18321,13 +18324,16 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // still shared in their rooms either way.
     let deviceRelay: CallRelay | undefined
     try { if (!roomNode) deviceRelay = loadCallRelay(localStorage) } catch (error) { if (!spryPairing) throw error }
+    const privateIssuer = !roomNode && !deviceRelay ? loadTurnIssuer(localStorage) : undefined
+    const hasDeviceRelay = !!(deviceRelay || privateIssuer)
     const relayOnly = !!roomNode || ($('joinRelayOnly') as HTMLInputElement).checked
     const standbyIce = relayOnly && deviceRelay?.standby ? relayOnlyIceConfiguration(callRelayServers(deviceRelay.standby)) : undefined
     const standbyDevices = new Set<string>()
     const standbyConnections = new WeakSet<RTCPeerConnection>()
-    let resolvedIceServers: RTCIceServer[] = roomNode ? [] : deviceRelay ? callRelayServers(deviceRelay) : relayOnly
+    let resolvedIceServers: RTCIceServer[] = roomNode ? [] : deviceRelay ? callRelayServers(deviceRelay) : relayOnly && !privateIssuer
       ? await resolveIceServers(roomIceUrls, deviceRelay)
-      : (isDefaultIceUrls(roomIceUrls) ? originStunGuess(location) : roomIceUrls).map(urls => ({ urls }))
+      : (isDefaultIceUrls(roomIceUrls) ? originStunGuess(location)
+        : roomIceUrls.filter(url => !privateIssuer || /^stun:/i.test(url))).map(urls => ({ urls }))
     if (generation !== roomGeneration) return
     // A STUN server chosen on this device replaces every other STUN address,
     // the default and the room's hints alike; relays are left as they are.
@@ -18387,7 +18393,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         return Promise.resolve()
       }
       if (pendingIceRefresh) return pendingIceRefresh
-      pendingIceRefresh = resolveIceServers(roomIceUrls, deviceRelay)
+      pendingIceRefresh = resolveIceServers(roomIceUrls, deviceRelay, privateIssuer)
         .then((resolved) => {
           if (!alive()) return
           if (spryActive || publicCall) return
@@ -18399,7 +18405,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // fallback after a credential refresh failure. Keeping the last
           // good credential is safe until it expires; replacing it would
           // silently defeat the person's explicit IP-privacy choice.
-          if (relayOnly) relayOnlyIceConfiguration(fresh)
+          if (relayOnly && !relayOnlyAvailable(fresh)) return
           resolvedIceServers = fresh
           stunOnly = withoutTurn(fresh)
           turnRelayConfigured = hasRelay(fresh)
@@ -18423,7 +18429,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         .finally(() => { pendingIceRefresh = undefined })
       return pendingIceRefresh
     }
-    if (!chatOnly && !relayOnly && isDefaultIceUrls(roomIceUrls)) void refreshIce()
+    if (!chatOnly && !relayOnly && !privateIssuer && isDefaultIceUrls(roomIceUrls)) void refreshIce()
     const factory: PeerFactory = nodeRuntime?.factory ?? ((context?: PeerContext) => {
       const available = liveIceServers(resolvedIceServers)
       const standby = context?.remoteDevice && standbyDevices.has(context.remoteDevice) ? standbyIce : undefined
@@ -18666,7 +18672,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     renderApprovals()
     sessionIcePrepare.set(s, async () => {
       if (roomNode) { if (!nodeRuntime?.allowed()) throw Error('Your KithMoot node access is unavailable.'); return }
-      if (!hasRelay(resolvedIceServers) && !deviceRelay && isDefaultIceUrls(roomIceUrls)) await refreshIce()
+      if (!hasRelay(resolvedIceServers) && !deviceRelay && (privateIssuer || isDefaultIceUrls(roomIceUrls))) await refreshIce()
       if (alive()) sessionRelayBlocked.set(s, relayOnly && !hasRelay(resolvedIceServers))
     })
     diagnosticIceServers.set(s, () => nodeRuntime ? nodeRuntime.currentIceServers() : liveIceServers(resolvedIceServers))
@@ -18749,14 +18755,14 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       return !failed
     }
-    if (deviceRelay) sessionHasRelayServer.add(s)
-    if (!roomNode && !roomUsesBothy && (!deviceRelay || spryPairing)) {
+    if (hasDeviceRelay) sessionHasRelayServer.add(s)
+    if (!roomNode && !roomUsesBothy && (!hasDeviceRelay || spryPairing)) {
       let chosen = false
       try { chosen = loadSpryShare(localStorage, s.participant, s.roomId) } catch { /* Storage blocked: not shared. */ }
       const relay = new SpryRoom(s, spryPairing, servers => {
         if (!alive()) return
         // The relay server outranks Spry for this device's own calls.
-        if (deviceRelay) return
+        if (hasDeviceRelay) return
         spryActive = true
         // The room's Spry offer outranks a discovered relay.
         if (publicCall) { publicCall.end(); publicCall = undefined; publicRelayInUse = false; beforePublicRelay = undefined; callRelayLostNotice = undefined }
@@ -18796,7 +18802,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     publicRelayRoutes.set(s, {
       start: async () => {
         if (roomNode || chatOnly || roomUsesBothy || spryActive || roomTurn || publicCall ||
-            !publicRelaysMayRun({ enabled: publicCallRelays.enabled, spryPairing: !!spryPairing, handEntered: !!deviceRelay })) return
+            !publicRelaysMayRun({ enabled: publicCallRelays.enabled, spryPairing: !!spryPairing, handEntered: hasDeviceRelay })) return
         const call = new PublicRelayCall(publicCallRelays, {
           apply: applyPublicRelay,
           relayOnly,
@@ -18864,7 +18870,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // logs must exist before restoring that context.
     selectRoomDrafts()
     void attachAssignmentPanel(s).catch(error => { if (session === s) setStatus(describeError(error)) })
-    iceRefreshTimer = setInterval(refreshIce, ICE_REFRESH_MS)
+    iceRefreshTimer = setInterval(() => {
+      if (!privateIssuer || s.call) void refreshIce()
+    }, ICE_REFRESH_MS)
     scheduleConferenceEnd(s)
     if (!chatOnly) s.publishTracks(activeTracks(), { audience })
 
@@ -24352,7 +24360,9 @@ function callPathInput(): CallPathInput {
   let server: CallPathInput['server'] = { state: 'none' }
   try {
     const relay = loadCallRelay(localStorage)
+    const issuer = relay ? undefined : loadTurnIssuer(localStorage)
     if (relay) server = { state: 'saved', host: addressHost(relay.urls[0]) }
+    else if (issuer) server = { state: 'saved', host: new URL(issuer.endpoint).hostname }
   } catch { server = { state: 'unreadable' } }
   let stun: string | undefined
   try { stun = loadCallStun(localStorage)?.[0] } catch { stun = undefined }
@@ -24443,6 +24453,13 @@ function renderRelayServer(status = ''): void {
   setShown($('callRelayCheck'), state === 'saved')
   setShown($('callRelayRemove'), state !== 'none')
   $('callRelayStatus').textContent = status
+  let issuer: TurnIssuer | undefined
+  try { issuer = loadTurnIssuer(localStorage) } catch {
+    $('callTurnIssuerStatus').textContent = 'The saved login service could not be read. Save it again or clear both fields.'
+  }
+  ;($('callTurnIssuerUrl') as HTMLInputElement).value = issuer?.endpoint ?? ''
+  ;($('callTurnIssuerCode') as HTMLInputElement).value = issuer?.accessCode ?? ''
+  ;($('callTurnIssuer') as HTMLDetailsElement).open = !!issuer
 }
 
 const PRIMARY_RELAY_FIELDS = ['callRelayUrls', 'callRelayUsername', 'callRelayPassword'] as const
@@ -24551,6 +24568,17 @@ $('callRelaySave').addEventListener('click', () => {
     const message = error instanceof Error ? error.message : ''
     if (message.startsWith('Enter a TURN') || message.startsWith('Use turn:') || message === INVALID_CALL_RELAY_STANDBY) showCallRelayError(message)
     else $('callRelayStatus').textContent = 'The relay server could not be saved. Check browser storage and try again.'
+  }
+})
+$('callTurnIssuerSave').addEventListener('click', () => {
+  const status = $('callTurnIssuerStatus')
+  try {
+    const issuer = parseTurnIssuer(($('callTurnIssuerUrl') as HTMLInputElement).value, ($('callTurnIssuerCode') as HTMLInputElement).value)
+    saveTurnIssuer(localStorage, issuer)
+    status.textContent = issuer ? 'Saved. Reopen the room to use it.' : 'Removed. Reopen the room to stop using it.'
+    renderCalls()
+  } catch {
+    status.textContent = 'Enter the HTTPS address and access code from your call relay operator, or clear both fields.'
   }
 })
 $('callRelayRemove').addEventListener('click', async () => {

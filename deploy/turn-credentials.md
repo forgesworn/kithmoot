@@ -1,10 +1,49 @@
 # TURN credentials
 
-Browser issuer contract, updated 23 October 2026: the configured endpoint must
+## Sharing a relay with KithMoot and Kinclude
+
+An operator can run the same issuer for both apps. Expose its `GET /turn`
+through HTTPS and set `TURN_ACCESS_TOKENS` in the issuer's private environment
+file to a comma-separated list of access codes. Generate a separate code for
+each device with `openssl rand -hex 32`. The codes authorise new TURN logins.
+Keep the coturn signing secret on the operator's host and use a separate
+value for it.
+
+Give each device the HTTPS issuer address and its access code privately.
+In KithMoot web or desktop, open **Settings › Calls › Relay server › Temporary
+relay logins**. In Kinclude Android, open **Family › This phone › Call
+servers › Temporary relay logins**. Save and reopen a KithMoot room before
+calling. A separately saved static TURN login takes precedence on both apps.
+Kinclude's custom issuer settings stay on this phone and must be re-entered
+after restoring a backup to another phone.
+
+Each device requests its own login during call setup, with
+`Authorization: Bearer <access-code>`. The request carries the code over
+TLS. It carries no room ID, participant key, or chat content. Configure
+`ALLOWED_ORIGINS` for any cross-origin browser client to allow its CORS
+preflight. Keep authorization headers out of proxy access logs. The issuer
+returns 401 for missing or invalid access and sends credential responses
+with `Cache-Control: no-store`. Both apps refuse redirects, so the access
+code stays with the configured issuer.
+
+Remove a device's code from the list and restart the issuer to stop issuing it
+new logins. Existing credentials remain usable until their own expiry.
+Remove the public route or keep the issuer unreachable when retiring it,
+since omitting the whole setting retains the legacy public issuer mode.
+The relay operator handles admission, bandwidth and TURN quotas.
+
+These logins are transport configuration. The apps keep them out of room
+links and signalling. When issuance fails, ordinary calls can still try a
+direct connection. Calls configured to use a relay only require a working
+relay. No change to the KithMoot room protocol is needed to share this issuer.
+
+## Response contract
+
+The configured endpoint must
 return `application/json` containing only `urls`, `username`, `credential` and
 an integer `ttl` from 3,600 to 86,400 seconds (optional
 `credentialType: "password"`). `ttl` is the remaining credential lifetime in
-seconds. The existing client refreshes every forty minutes; shorter leases
+seconds. The clients refresh every forty minutes during calls; shorter leases
 need a different scheduler and are refused. Responses are bounded to 16 KiB
 and four seconds. The endpoint is a same-origin absolute path or HTTPS URL
 without userinfo, query or fragment; redirects, cookies and referrers are
@@ -93,13 +132,13 @@ that holds `TURN_SECRET` - a small server-side endpoint, a serverless
 function, anything that isn't the client bundle. `server/turn-credentials.mjs`
 is that endpoint for a deployer's own TURN server: a small Node HTTP
 service that calls `mintTurnCredential` and returns JSON, which
-`app/src/main.ts` fetches from at join time only when the app was built
-with `VITE_TURN_CREDENTIAL_ENDPOINT` (there is no default) (see
+`app/src/main.ts` also supports a deployment-wide issuer via
+`VITE_TURN_CREDENTIAL_ENDPOINT` (the default is same-origin `/turn`) (see
 `deploy/README.md`, "Minting TURN credentials for the browser", for install
 and verification steps, and the cost of leaving it unauthenticated).
-Rooms with custom ICE hints bypass this endpoint. An authenticated relay
-can instead be chosen in each device's Connections settings; that device
-choice takes precedence. Never bake TURN logins, provider API keys or issuer
+Rooms with custom ICE hints bypass the deployment-wide endpoint. The
+device's configured relay or login service takes precedence in ordinary
+rooms. Never bake TURN logins, provider API keys or issuer
 access tokens into room links or ICE hint URLs. An issuer URL is separate
 deployment configuration, not a TURN URL or a room-admission credential.
 
