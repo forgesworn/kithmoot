@@ -1121,8 +1121,13 @@ export class NostrRelayPool implements RelayTransport {
    * own timer decides first: a relay that was slow, closed the request or
    * dropped the socket gives an answer that is unknown, not empty. Nothing
    * is resent and no health is marked.
+   *
+   * `closed` is set when the relay itself answered with `CLOSED` (a refusal
+   * such as `auth-required:` or `restricted:`), so a reader can tell that
+   * from a relay that timed out or could not be reached. Either way
+   * `complete` is false.
    */
-  query(url: string, filters: Filter[], timeoutMs = 8_000, maxEvents?: number): Promise<{ events: Event[]; complete: boolean }> {
+  query(url: string, filters: Filter[], timeoutMs = 8_000, maxEvents?: number): Promise<{ events: Event[]; complete: boolean; closed?: true }> {
     if (maxEvents !== undefined && (!Number.isSafeInteger(maxEvents) || maxEvents < 1)) return Promise.reject(new Error('invalid query event limit'))
     if (this.#closed) return Promise.reject(new Error('pool is closed'))
     if (this.#paused) return Promise.reject(new Error('pool is suspended'))
@@ -1131,11 +1136,11 @@ export class NostrRelayPool implements RelayTransport {
     // A relay that refused a read with `rate-limited:` is not asked again
     // until its hold ends; the answer is unknown, not empty.
     if (this.#dials.readHeld(relay.url)) return Promise.resolve({ events: [], complete: false })
-    let result: { events: Event[]; complete: boolean }
+    let result: { events: Event[]; complete: boolean; closed?: true }
     return this.#background(async () => { result = await this.#queryOwned(relay.url, filters, timeoutMs, maxEvents) }).then(() => result!)
   }
 
-  #queryOwned(url: string, filters: Filter[], timeoutMs: number, maxEvents?: number): Promise<{ events: Event[]; complete: boolean }> {
+  #queryOwned(url: string, filters: Filter[], timeoutMs: number, maxEvents?: number): Promise<{ events: Event[]; complete: boolean; closed?: true }> {
     const generation = this.#generation
     return new Promise(resolve => {
       const events = new Map<string, Event>()
@@ -1144,13 +1149,13 @@ export class NostrRelayPool implements RelayTransport {
       // itself, so `finish` can run before either of these is set.
       let handle: { close(): void } | undefined
       let timer: ReturnType<typeof setTimeout> | undefined
-      const finish = (complete: boolean): void => {
+      const finish = (complete: boolean, closed = false): void => {
         if (settled) return
         settled = true
         this.#backgroundStops.delete(cancel)
         clearTimeout(timer)
         handle?.close()
-        resolve({ events: [...events.values()], complete })
+        resolve({ events: [...events.values()], complete, ...(closed && !complete ? { closed: true as const } : {}) })
       }
       const cancel = () => finish(false)
       this.#backgroundStops.add(cancel)
@@ -1171,7 +1176,9 @@ export class NostrRelayPool implements RelayTransport {
           if (generation === this.#generation && this.#pool.listConnectionStatus().get(url) === true && relayReason(reason) === 'rate-limited') {
             this.#dials.readRateLimited(url); this.#dials.throttled(url)
           }
-          finish(false)
+          // The socket still up means the relay sent `CLOSED` itself; a
+          // dropped or refused connection is marked down before this runs.
+          finish(false, generation === this.#generation && !this.#closed && this.#pool.listConnectionStatus().get(url) === true)
         },
       })
       if (settled) handle.close()

@@ -327,6 +327,18 @@ describe('NostrRelayPool', () => {
     expect(await pool.query(URL_A, [{ kinds: [1460], '#d': ['room'] }], 200)).toEqual({ events: [], complete: false })
   })
 
+  it('says a query the relay refused with CLOSED was refused, not timed out', async () => {
+    a.refuseReads = 'auth-required: sign in first'
+    expect(await pool.query(URL_A, [{ kinds: [1460], '#d': ['room'] }], 2_000)).toEqual({ events: [], complete: false, closed: true })
+  })
+
+  it('does not call an answered query refused', async () => {
+    a.seed(evt(1460, [['d', 'room']]))
+    const answer = await pool.query(URL_A, [{ kinds: [1460], '#d': ['room'] }], 2_000)
+    expect(answer.complete).toBe(true)
+    expect(answer.closed).toBeUndefined()
+  })
+
   it('enforces an explicit query event cap before appending and closes its own request', async () => {
     const first = evt(1460), second = evt(1460)
     a.seed(first); a.seed(second)
