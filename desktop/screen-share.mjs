@@ -35,7 +35,7 @@ const isScreen = source => typeof source?.id === 'string' && source.id.startsWit
  * `redaction` records the source actually answered with, and while any box
  * is on only whole screens are offered: a box cannot follow an app's window.
  */
-export function displayChoice({ request, platform, areaMode, redaction, allowWindow, screenAccessGranted, listSources, showMenu }) {
+export function displayChoice({ request, platform, areaMode, redaction, allowWindow, windowOnly = false, onSelection, screenAccessGranted, listSources, showMenu }) {
   const allowedWindow = source => /^window:\d+:\d+$/.test(source?.id ?? '') && allowWindow(source)
   return {
     allowed: () => true,
@@ -43,6 +43,7 @@ export function displayChoice({ request, platform, areaMode, redaction, allowWin
     listSources,
     selection: source => {
       redaction?.captured(source)
+      onSelection?.(source.id)
       return { video: source, ...(!allowWindow && request.audioRequested && ['darwin', 'win32'].includes(platform) ? { audio: 'loopback' } : {}) }
     },
     choose: (sources, chosen) => {
@@ -56,7 +57,7 @@ export function displayChoice({ request, platform, areaMode, redaction, allowWin
       if (areaMode === 'preview' && sources.length === 1) return pick(offered[0])
       if (allowWindow && offered.length === 0) return pick()
       showMenu([
-        { label: allowWindow ? 'Choose a window to redact' : 'Choose what to share', enabled: false },
+        { label: windowOnly ? 'Choose a window to share' : allowWindow ? 'Choose a window to redact' : 'Choose what to share', enabled: false },
         ...offered.map(source => ({ label: source.name, source, click: () => pick(source) })),
         // Said beneath the screens, where the windows would have been.
         ...(hiding && left > 0 ? [{ label: `${left === 1 ? '1 window is' : `${left} windows are`} not listed: a window cannot be shared while part of the screen is hidden`, enabled: false }] : []),

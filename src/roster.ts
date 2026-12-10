@@ -129,6 +129,8 @@ export function encodeRosterEvent(entry: RosterEntry, opts: EncodeRosterOptions)
     // dropped by JSON.stringify, so an entry without a page-session id is
     // byte-identical to one written before the field existed.
     sid: sanitiseSid(entry.sid),
+    callAway: entry.call && !entry.left && entry.callAway === true ? true : undefined,
+    callDeclined: !entry.left ? sanitiseCallJoin(entry.callDeclined) : undefined,
     callJoin: entry.call ? sanitiseCallJoin(entry.callJoin) : undefined,
     callProfile: sanitiseCallProfile(entry.callProfile),
     spryKey: sanitiseSpryKey(entry.spryKey),
@@ -283,6 +285,10 @@ export function decodeRosterEvent(event: Event, opts: DecodeRosterOptions): Rost
     const call = sanitiseCallMembership(entry.call)
     if (call === undefined) delete entry.call
     else entry.call = call
+    if (!call || entry.left === true || entry.callAway !== true) delete entry.callAway
+    const callDeclined = entry.left !== true ? sanitiseCallJoin(entry.callDeclined) : undefined
+    if (callDeclined === undefined) delete entry.callDeclined
+    else entry.callDeclined = callDeclined
     const callJoin = call && sanitiseCallJoin(entry.callJoin)
     if (callJoin === undefined) delete entry.callJoin
     else entry.callJoin = callJoin

@@ -303,7 +303,14 @@ object `{ id, since }` says the device is on the call with that id (32
 lower-case hex characters, chosen by whoever started it) since that Unix
 second; a call is read off presence, has no kind of its own, and ends when
 the last present device stops carrying it (`valid-on-call` vector). A
-malformed `call` is dropped and the entry kept. An optional `sid` of 8
+malformed `call` is dropped and the entry kept. A device on a call may
+send `callAway: true` when the app goes into the background. The field
+describes visibility. Microphone and playback state still come from the
+media tracks. Only the JSON boolean `true` counts. A device in an open
+room may send `callDeclined` with the id of a fresh incoming call after
+the user presses Decline. The device's own `call` membership is independent.
+Show the acknowledgement once per participant during the matching call's
+first minute. A farewell carries neither field. An optional `sid` of 8
 lower-case hex characters names the page session that published the entry,
 minted fresh per page session and never reused; a malformed one is dropped
 and the entry kept. A device key is per browser profile, not per tab, so a
@@ -679,7 +686,7 @@ then discarded, never a device or participant key. It has exactly two tags:
 
 The content is NIP-44 v2 with the conversation key HKDF-SHA256(current
 room/epoch key, empty salt, `kithmoot/v1/call-bell-key`, 32), of compact
-JSON `{"v":1,"state":"start"|"end"|"answer","call":{"id","since"},"device","sig","credential"?}`.
+JSON `{"v":1,"state":"start"|"end"|"answer"|"decline","call":{"id","since"},"device","sig","credential"?}`.
 `call` has the roster's shape. `device` is the ringing device's public key.
 `sig` is its BIP-340 signature over SHA-256 of UTF-8
 `kithmoot/v1/call-bell:<room id>:<state>:<call id>:<since>:<created_at>`,
@@ -699,7 +706,9 @@ seconds ago: past that no device can still be ringing for it. `since` in an
 answer is the answering device's own join time. Nothing else rings: no
 periodic bells, and no bell when a call moves between two tabs of one
 device. Publishing never delays going on or off a call; a failure costs only
-the ring.
+the ring. Pressing Decline on a notification for a closed room can publish
+a `decline` bell with the original call id and start time while it is
+still ringing. The bell includes the declining device's credential.
 
 An endpoint carries a call, for these rules and for which call a device
 offers or joins, only while it has been heard from within the last 45
@@ -715,11 +724,11 @@ A reader subscribes to `{"kinds":[1464],"#d":[...]}` with today's tag and,
 within 120 seconds after or 60 seconds before UTC midnight, the neighbouring
 day's. It rejects a bell whose tag is not the day tag for its `created_at`,
 whose outer signature fails, that does not decrypt, whose `v` is not `1` or
-`state` not `start`/`end`/`answer`, whose call id is not 32 lower-case hex
+`state` not `start`/`end`/`answer`/`decline`, whose call id is not 32 lower-case hex
 characters, whose device signature fails, that is more than 120 seconds old
 or more than 60 seconds in the future, or whose `since` is more than 60
 seconds after `created_at`, more than 120 seconds before it on a `start` or
-an `answer`, or more than 30 days before it on an `end`. A valid bell says a
+an `answer` or `decline`, or more than 30 days before it on an `end`. A valid bell says a
 device holding the room key rang; whether that device belongs to the room is
 checked against the roster or a credential the reader holds. A `credential`
 in the body attributes the bell to its participant only when it verifies for
@@ -734,7 +743,10 @@ attributed to the reader's own participant does not ring (they are already
 on the call, on another device), and an `answer` attributed to it stops a
 ring for that call. An `answer` from anybody else changes nothing. An app
 with the room open reads the same facts off presence instead: any of the
-person's devices on the call stops the ring.
+person's devices on the call stops the ring. A `decline` changes no ring
+or call membership. The caller may show it once per participant during the
+matching call's first minute, after verifying the credential and ignoring
+the caller's own identity and any removed or blocked participant.
 
 **What a relay learns.** That some opaque tag, which changes every UTC day,
 saw a call start, end or be answered at a time, from an unlinked key, and the connection

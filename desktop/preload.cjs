@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
   openDeviceSettings(kind) { return ipcRenderer.invoke('desktop:device-settings', kind) },
+  windowOnlyCapture(excluded) { return ipcRenderer.invoke('desktop:window-only', excluded) },
   screenAccess() { return ipcRenderer.invoke('desktop:screen-access') },
   ownCaptureIds() { return ipcRenderer.invoke('desktop:own-capture-ids') },
   shareAreaAction(action, value) { ipcRenderer.send('desktop:area-action', action, value) },

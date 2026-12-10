@@ -67,6 +67,13 @@ describe('call bell', () => {
     expect(read(garbled)).toEqual({ state: 'answer', call, device, createdAt: NOW })
   })
 
+  it('authenticates a closed-room decline and binds it to the original call', async () => {
+    const credential = await createDeviceCredential({ identity: localIdentity(participantSk), devicePubkey: device, roomId: room.roomId, expiresAt: NOW + 3600, now: () => NOW - 10 })
+    const event = ring({ state: 'decline', credential })
+    expect(read(event)).toEqual({ state: 'decline', call, device, createdAt: NOW, participant: getPublicKey(participantSk) })
+    expect(read(reseal({ ...bodyOf(event), call: { ...call, id: 'cd'.repeat(16) } }))).toBeNull()
+  })
+
   it('round-trips a start and an end', () => {
     expect(read(ring())).toEqual({ state: 'start', call, device, createdAt: NOW })
     const end = ring({ state: 'end', createdAt: NOW + 3600 })

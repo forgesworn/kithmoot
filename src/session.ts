@@ -41,7 +41,7 @@ import type { PairDiagnostics } from './pair-controller.js'
 import type { ScreenAnnotation } from './signal.js'
 import type { PeerRelay, RelayPair } from './peer-relay.js'
 import { encodeDescriptorEvent, decodeDescriptorEvent } from './descriptor.js'
-import { CALL_BELL_TTL_SECONDS, encodeCallBellEvent, type CallBellState } from './call-bell.js'
+import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeCallBellEvent, type CallBellState } from './call-bell.js'
 import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel } from './chat.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
 import { verifyEventUncached } from './verify.js'
@@ -131,6 +131,8 @@ export interface ParticipantView {
   recordingProfiles?: Record<string, 2 | 3 | 4>
   /** Join tokens for the current page sessions of devices on this call. */
   callJoins?: Record<string, string>
+  callAway?: boolean
+  declinedCalls?: string[]
   tracks: Array<TrackAdvert & { device: string }>
   /**
    * Offers this person's devices have made to relay for the room.
@@ -841,6 +843,10 @@ export class RoomSession {
   readonly #boardWatches = new Set<{ told: boolean; onActive: () => void; stop?: () => void }>()
   /** What this device is currently advertising, so an answer to a new
    *  arrival carries the same state as the announcement did. */
+  #callAway = false
+  #callDeclined?: CallMembership
+  #declineWatch?: () => void
+  readonly #ringDeclines = new Set<string>()
   #self?: { credential: DeviceCredential; tracks: TrackAdvert[]; claims: Partial<Record<SingularRole, number>>; call?: CallMembership; callJoin?: string }
   #name?: string
   #nameAt?: number
@@ -2507,6 +2513,7 @@ export class RoomSession {
         (event) => this.#ingestDescriptor(event),
       )
     }
+    this.#watchCallDeclines()
     const root = this.#epochRoot()!
     this.#chat?.rekey(root, { leftAt: fromLeftAt, crossed })
     for (const log of this.#channels.values()) log.rekey(root, { leftAt: fromLeftAt, crossed })
@@ -3233,6 +3240,8 @@ export class RoomSession {
       ...(reply ? { reply: true } : {}),
       ...(left ? { left: true } : {}),
       ...(self.call && !left ? { call: self.call, callJoin: self.callJoin } : {}),
+      ...(!left && self.call && this.#callAway ? { callAway: true as const } : {}),
+      ...(!left && this.#callDeclined && now - this.#callDeclined.since < 60 ? { callDeclined: this.#callDeclined.id } : {}),
     }
     const event = encodeRosterEvent(entry, {
       roomId: this.roomId,
@@ -3468,7 +3477,11 @@ export class RoomSession {
       }
     } else this.#self = rest
     const next = this.#self.call
-    if (previous?.id !== next?.id) this.#clearOutgoingLiveRecording()
+    if (previous?.id !== next?.id) {
+      this.#clearOutgoingLiveRecording()
+      this.#ringDeclines.clear()
+      this.#watchCallDeclines()
+    }
     // Decided before the entry goes out, on the presence as it stood: the
     // bell is for the first device on a call and the last one off it, and an
     // `answer` for a device joining a call young enough to be ringing, so
@@ -3490,11 +3503,62 @@ export class RoomSession {
       if (rollbackOnFailure && next && self?.call === next) {
         const { call: _failed, callJoin: _failedJoin, ...current } = self
         this.#self = previous ? { ...current, call: previous, callJoin } : current
+        this.#watchCallDeclines()
         this.#notify()
       }
       throw error
     }
     for (const [state, on] of bells) void this.#ringBell(state, on)
+  }
+
+  /** Report this endpoint's visibility independently of its media tracks. */
+  async setCallAway(away: boolean): Promise<void> {
+    if (this.#callAway === away) return
+    this.#callAway = away
+    if (this.call && !this.#left) await this.#publishEntry(true)
+  }
+
+  /** Acknowledge a fresh ring independently of the call this device is on. */
+  async declineCall(id: string): Promise<void> {
+    const call = this.calls().find(call => call.id === id)
+    if (!this.#self || this.#left || !call || this.call?.id === id || this.#now() - call.since >= 60) return
+    this.#callDeclined = call
+    await this.#publishEntry(true)
+  }
+
+  /** Verified declines from devices that answered the notification without joining the room. */
+  callDeclines(): readonly string[] {
+    return [...this.#ringDeclines].filter(participant => !this.#removed.has(participant) && !this.#blocked(participant))
+  }
+
+  #watchCallDeclines(): void {
+    this.#declineWatch?.()
+    this.#declineWatch = undefined
+    const call = this.call
+    const now = this.#now()
+    if (!call || this.#left || this.#opts.callBell === false || this.#ended() || !this.#unsub ||
+        now - call.since >= 60) return
+    const epoch = this.#epoch
+    try {
+      const stop = this.#opts.transport.subscribe(
+        [{ kinds: [KINDS.CALL_BELL], '#d': callBellListenTags(epoch.key, now), since: now - CALL_BELL_TTL_SECONDS }],
+        event => {
+          const at = this.#now()
+          if (this.#left || this.#ended() || this.#epoch !== epoch || this.call?.id !== call.id || at - call.since >= 60) return
+          const bell = decodeCallBellEvent(event, { roomId: this.roomId, key: epoch.key, now: at })
+          const participant = bell?.participant
+          if (bell?.state !== 'decline' || bell.call.id !== call.id || !participant || participant === this.participant ||
+              this.#removed.has(participant) || this.#blocked(participant) || this.#ringDeclines.has(participant)) return
+          this.#ringDeclines.add(participant)
+          this.#notify()
+        },
+      )
+      const timeout = setTimeout(stop, Math.max(1, call.since + 60 - now) * 1000)
+      ;(timeout as unknown as { unref?: () => void }).unref?.()
+      this.#declineWatch = () => { clearTimeout(timeout); stop() }
+    } catch {
+      // Some transports carry live roster presence only.
+    }
   }
 
   /** Whether any other present endpoint - another device, or another page
@@ -4265,6 +4329,10 @@ export class RoomSession {
       if (entry.ownerClaim && !view.ownerClaim) {
         view.ownerClaim = { principal: entry.ownerClaim.principal, ...(entry.ownerClaim.label !== undefined ? { label: entry.ownerClaim.label } : {}) }
       }
+      if (entry.callDeclined) {
+        view.declinedCalls ??= []
+        view.declinedCalls.push(entry.callDeclined)
+      }
       for (const track of entry.tracks) view.tracks.push({ ...track, device: entry.device })
       // Per device, not per person: two of somebody's devices can be in the
       // same room and only one of them publicly reachable, and it is that one
@@ -4299,6 +4367,10 @@ export class RoomSession {
     }
 
     for (const view of byParticipant.values()) {
+      if (view.call?.devices.every(device => {
+        const endpoint = recordingPresence.get(device)
+        return endpoint?.call?.id === view.call?.id && endpoint?.callAway === true
+      })) view.callAway = true
       for (const device of view.devices) {
         const profile = recordingProfile(recordingPresence.get(device)?.recordingProfile)
         if (profile) {
@@ -4405,6 +4477,8 @@ export class RoomSession {
     if (this.#renewalTimer !== undefined) clearTimeout(this.#renewalTimer)
     this.#renewalTimer = undefined
     this.#unsub?.()
+    this.#declineWatch?.()
+    this.#declineWatch = undefined
     this.#unsubDescriptor?.()
     this.#unsubDescriptor = undefined
     this.#unsubRekey?.()

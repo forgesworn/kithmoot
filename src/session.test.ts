@@ -16,7 +16,7 @@ import { CredentialExpiredError } from './chat.js'
 import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
 import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import type { DeviceCredential } from './types.js'
-import { decodeCallBellEvent } from './call-bell.js'
+import { decodeCallBellEvent, encodeCallBellEvent } from './call-bell.js'
 import type { RelayTransport } from './relay-pool.js'
 
 /**
@@ -339,6 +339,34 @@ describe('RoomSession', () => {
     await settle()
     expect(read()[2]).toEqual({ state: 'end', call: { id, since: NOW }, device: bob.device, createdAt: NOW, participant: bob.participant })
     expect(bells()).toHaveLength(3)
+  })
+
+  it('receives a verified decline from a device that never opened the called room', async () => {
+    const relay = new SimRelay()
+    const caller = new RoomSession({
+      transport: new SimTransport(relay), secret: secret(), now,
+      identity: localIdentity(generateSecretKey()), deviceSk: generateSecretKey(),
+    })
+    const { roomId, roomKey } = deriveRoom(secret())
+    const person = localIdentity(generateSecretKey())
+    const deviceSk = generateSecretKey()
+    const credential = await createDeviceCredential({ identity: person, devicePubkey: getPublicKey(deviceSk), roomId, expiresAt: NOW + 3600, now })
+    const call = { id: 'd'.repeat(32), since: NOW }
+    await caller.join([], {})
+    await caller.setCall(call)
+    const decline = (id: string, signed: boolean) => relay.publish(encodeCallBellEvent({
+      roomId, key: roomKey, deviceSk, state: 'decline', call: { ...call, id }, createdAt: NOW,
+      ...(signed ? { credential } : {}),
+    }))
+    decline('a'.repeat(32), true)
+    decline(call.id, false)
+    expect(caller.callDeclines()).toEqual([])
+    decline(call.id, true)
+    decline(call.id, true)
+    expect(caller.callDeclines()).toEqual([person.pubkey])
+    expect(caller.call?.id).toBe(call.id)
+    await caller.setCall(null)
+    expect(caller.callDeclines()).toEqual([])
   })
 
   it('rings no answer for a call that began too long ago to be ringing anywhere', async () => {

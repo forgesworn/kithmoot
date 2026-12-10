@@ -2,6 +2,9 @@ import { test, expect, type Page } from '@playwright/test'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN } from './browser.js'
 import { nativeMicrophoneBrowser } from './native-microphone.js'
+import { generateRoomSecret } from '../src/room.js'
+import { encodeRoomLink } from '../src/link.js'
+import { testRelaysFor } from './relays.js'
 
 test('quiet microphone input moves the live trace without labelling it as speech', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
@@ -272,6 +275,63 @@ test('the call tile keeps keyboard focus and restores it after microphone settin
     await expect(microphoneSettings).toBeFocused()
   } finally {
     await Promise.all([adaDevice.close(), bobDevice.close()])
+  }
+})
+
+test('the other caller sees Away while the backgrounded participant is still audible', async ({ browser, baseURL }) => {
+  const [caller, listener] = await Promise.all([newDeviceContext(browser, baseURL!), newDeviceContext(browser, baseURL!)])
+  try {
+    await caller.addInitScript(SYNTHETIC_MIC)
+    const [ada, bob] = await Promise.all([caller.newPage(), listener.newPage()])
+    const url = encodeRoomLink(baseURL!, { secret: generateRoomSecret(), relays: testRelaysFor(baseURL!) ?? [], iceUrls: [] })
+    await joinWithMedia(ada, url, 'Ada')
+    await open(bob, url, 'Bob')
+    await join(bob)
+    await openCall(bob)
+    const meter = bob.locator('#callSurface .audioSignal:visible', {
+      has: bob.locator('.audioSignalLabel').filter({ hasText: /^Ada$/ }),
+    })
+    const status = meter.locator('.audioSignalState')
+    const setHidden = (hidden: boolean) => ada.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    const audioEnergy = () => bob.evaluate(inbound).then(stats => stats.audioEnergy)
+    await expect(status).toHaveText('Speaking')
+    await setHidden(true)
+    await expect(status).toHaveText('Away · Speaking')
+    const energyWhenAway = await audioEnergy()
+    await expect.poll(audioEnergy).toBeGreaterThan(energyWhenAway)
+    await setHidden(false)
+    await expect(status).toHaveText('Speaking')
+  } finally {
+    await Promise.all([caller.close(), listener.close()])
+  }
+})
+
+test('desktop keeps the name and live waveform inside the camera picture', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'desktop camera tile')
+  const context = await newDeviceContext(browser, baseURL!)
+  await context.addInitScript(SYNTHETIC_MIC)
+  try {
+    const page = await context.newPage()
+    const url = encodeRoomLink(baseURL!, { secret: generateRoomSecret(), relays: testRelaysFor(baseURL!) ?? [], iceUrls: [] })
+    await joinWithMedia(page, url, 'Ada')
+    const tile = page.locator('#room .participant[data-name="Ada"][data-camera="on"]')
+    const name = tile.locator('.name')
+    const picture = tile.locator('video.localCameraPreview').first()
+    const waveform = tile.locator('.audioSignalInTile')
+    await expect(waveform).toBeVisible()
+    await expect(waveform.locator('.audioSignalState')).toHaveText('Speaking')
+    const [camera, label, meter] = await Promise.all([picture.boundingBox(), name.boundingBox(), waveform.boundingBox()])
+    expect(label!.y).toBeGreaterThanOrEqual(camera!.y)
+    expect(label!.y + label!.height).toBeLessThan(meter!.y)
+    expect(meter!.y + meter!.height).toBeLessThanOrEqual(camera!.y + camera!.height + 1)
+    expect(meter!.x).toBeGreaterThanOrEqual(camera!.x - 1)
+    expect(meter!.x + meter!.width).toBeLessThanOrEqual(camera!.x + camera!.width + 1)
+    await page.screenshot({ path: info.outputPath('desktop-in-tile-waveform.png') })
+  } finally {
+    await context.close()
   }
 })
 

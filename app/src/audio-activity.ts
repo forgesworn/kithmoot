@@ -10,6 +10,7 @@ export interface ParticipantSignal {
   avatar?: { key: string; create: () => HTMLElement | undefined }
   signal: AudioSignal
   speaking: boolean
+  away?: boolean
   waveformSource?: string
 }
 
@@ -82,6 +83,7 @@ export class AudioActivity {
     hosts: Iterable<HTMLElement>,
     private readonly readWaveform: (source: string) => readonly number[] | undefined,
     private readonly openMicrophone?: (opener: HTMLElement) => void,
+    private readonly tileFor?: (id: string) => HTMLElement | undefined,
   ) {
     this.#hosts = Array.from(hosts, element => {
       element.classList.add('audioActivity')
@@ -111,7 +113,7 @@ export class AudioActivity {
       this.#last = -Infinity
       this.#traceObserver?.disconnect()
       for (const { element, views } of this.#hosts) {
-        element.replaceChildren()
+        for (const view of views.values()) view.card.remove()
         element.scrollLeft = 0
         views.clear()
       }
@@ -130,10 +132,12 @@ export class AudioActivity {
       }
     }
 
+    let stripIndex = 0
     signals.forEach((person, index) => {
       const { signal, waveformSource } = person
       const value = typeof signal === 'number' && Number.isFinite(signal) ? Math.max(0, Math.min(1, signal)) : 0
       const state = typeof signal === 'string' ? signal : signal === null ? 'Waiting' : person.speaking ? 'Speaking' : 'Quiet'
+      const status = person.away ? state === 'Quiet' || state === 'Waiting' ? 'Away' : `Away · ${state}` : state
       const width = `${Math.min(1, Math.sqrt(value) * 2) * 100}%`
       let path: string | undefined
 
@@ -144,8 +148,14 @@ export class AudioActivity {
           views.set(person.id, view)
           this.#traceObserver?.observe(view.trace)
         }
-        const at = element.children[index] ?? null
-        if (at !== view.card) element.insertBefore(view.card, at)
+        const tile = element.id === 'callAudioActivity' ? this.tileFor?.(person.id) : undefined
+        view.card.classList.toggle('audioSignalInTile', !!tile)
+        if (tile) {
+          if (view.card.parentElement !== tile) tile.append(view.card)
+        } else {
+          const at = element.children[element.id === 'callAudioActivity' ? stripIndex++ : index] ?? null
+          if (at !== view.card) element.insertBefore(view.card, at)
+        }
         if (view.label.textContent !== person.label) {
           view.label.textContent = person.label
         }
@@ -161,10 +171,8 @@ export class AudioActivity {
         }
         const title = person.localMic ? `${person.label} · Microphone input on this device` : person.label
         if (view.label.title !== title) view.label.title = title
-        if (view.state.textContent !== state) {
-          view.state.textContent = state
-          view.card.toggleAttribute('data-speaking', state === 'Speaking')
-        }
+        if (view.state.textContent !== status) view.state.textContent = status
+        view.card.toggleAttribute('data-speaking', state === 'Speaking')
         if (!this.#traceObserver || this.#visibleTraces.has(view.trace)) {
           path ??= waveformPath(value > 0 && waveformSource ? this.readWaveform(waveformSource) : undefined)
           setTracePath(view.envelope, path)
