@@ -9137,7 +9137,8 @@ const microphoneSettings = installMicrophoneSettings({
 })
 for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
   const opener = $(id)
-  opener.addEventListener('click', () => microphoneSettings.open(opener))
+  // On a phone the bar's Mic setup is not drawn and More clicks it: Done goes back to More.
+  opener.addEventListener('click', () => microphoneSettings.open(opener.getClientRects().length ? opener : $('callExtras')))
 }
 
 function renderVoiceState(state: MicState): void {
