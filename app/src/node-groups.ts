@@ -12,7 +12,7 @@ export interface NodeGroup {
 
 export interface NodeGroupMember { key: string; via: string[] }
 
-export type NodeGroupScope = Pick<PairedKithmootNode, 'owner' | 'serviceKey'>
+export type NodeGroupScope = Pick<PairedKithmootNode, 'owner' | 'serviceKey'> & { purpose?: 'sponsorship' }
 
 export const NODE_GROUPS_PREFIX = 'kithmoot.node-groups.v1.'
 const KEY = /^[0-9a-f]{64}$/
@@ -20,7 +20,7 @@ const ID = /^[a-zA-Z0-9_-]{1,64}$/
 const MAX_GROUPS = 256
 const MAX_MEMBER_ENTRIES = 4096
 const MAX_STORE_LENGTH = 1024 * 1024
-const storageKey = (scope: NodeGroupScope): string => NODE_GROUPS_PREFIX + scope.owner + '.' + scope.serviceKey
+const storageKey = (scope: NodeGroupScope): string => NODE_GROUPS_PREFIX + (scope.purpose === 'sponsorship' ? 'sponsors.' : '') + scope.owner + '.' + scope.serviceKey
 
 function memberKey(value: string): string {
   const input = value.trim()

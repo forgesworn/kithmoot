@@ -1,4 +1,7 @@
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
+import { inspectNodeRoomLink, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import { admitAgentOnNode, type AgentNodeOptions } from './agent-node-admission.js'
+import { KithmootNodeError } from './kithmoot-node.js'
 import type { LiveKeeperJournal } from './live-keeper.js'
 import type { LiveAdmissionBudget } from './live-admission-responder.js'
 import { requestLivePersistentAdmission } from './live-admission.js'
@@ -294,6 +297,8 @@ export interface JoinRoomOptions extends CommonAgentOptions {
    * keeper, not a delegate: see `RoomAgent.create`.
    */
   hostInvitation?: boolean
+  /** Signed hosted meetings always use the node’s private route and approval. */
+  nodeOptions?: AgentNodeOptions
 }
 
 export interface JoinLiveRoomOptions extends Omit<JoinRoomOptions, 'relays' | 'hostInvitation' | 'deviceKeyForRoom'> {
@@ -513,6 +518,7 @@ export class RoomAgent {
   #leaving?: Promise<void>
   readonly #removedListeners = new Set<(notice: { epoch: number; by?: string }) => void>()
   #left = false
+  #closeNodeAccess?: () => void
   /** Group storage grants, for a keeper given nodes for them. */
   #grants?: GroupGrantKeeper
   #grantsRosterUnsub?: () => void
@@ -578,6 +584,15 @@ export class RoomAgent {
 
   /** Join the room behind `link`. */
   static async join(opts: JoinRoomOptions): Promise<RoomAgent> {
+    const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
+    const hosted = inspectNodeRoomLink(opts.link, now())
+    if (hosted?.state === 'open') return RoomAgent.#joinNode(opts, hosted.node, now)
+    if (hosted?.state === 'ended') {
+      const previous = inspectNodeRoomLink(opts.link, hosted.endsAt - 1)
+      const destruct = previous?.state === 'open' && previous.node.existing?.destruct !== false
+      throw Object.assign(new Error(CONFERENCE_ENDED_MESSAGE), destruct ? { destruct: true as const } : {})
+    }
+    if (hosted?.state === 'early') throw new Error('This meeting link was signed ahead of this device’s clock.')
     const link = parseRoomLink(opts.link)
     if (link.pairingCode) {
       throw new Error('this is a pairing link for somebody’s second device, not an invitation to the room')
@@ -585,7 +600,6 @@ export class RoomAgent {
     const own = opts.relays ?? []
     let room = invitationRelaysFrom(link.relays)
     const makeTransport = opts.transport ?? ((r: string[]) => new NostrRelayPool(r))
-    const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
 
     let secret: Uint8Array
     let authority: { inviterSk: Uint8Array; delegation: InvitationDelegation[] } | undefined
@@ -649,6 +663,57 @@ export class RoomAgent {
       destruct,
       storage,
     })
+  }
+
+  static async #joinNode(opts: JoinRoomOptions, node: NodeRoomRecord, now: () => number): Promise<RoomAgent> {
+    if (opts.factory || isQuietPolicy(node.existing?.policy)) throw Error('Hosted bots currently support chat in standard hosted meetings.')
+    const identity = opts.identityForRoom?.(node.room) ?? opts.identity ?? localIdentity(generateSecretKey())
+    const heldKey = opts.deviceKeyForRoom?.(node.room) ?? opts.deviceSk
+    const deviceSk = heldKey ? Uint8Array.from(heldKey) : generateSecretKey()
+    const stop = new AbortController()
+    const signal = opts.nodeOptions?.signal ? AbortSignal.any([opts.nodeOptions.signal, stop.signal]) : stop.signal
+    let admitted: Awaited<ReturnType<typeof admitAgentOnNode>> | undefined
+    try {
+      admitted = await admitAgentOnNode(node, identity, deviceSk, opts.name, { ...opts.nodeOptions, now, signal })
+      const { access, transport } = admitted
+      const agent = await RoomAgent.#start({ ...opts, identity, deviceSk, node, now,
+        link: { relays: [node.relay], iceUrls: [], policy: node.existing?.policy }, url: opts.link,
+        room: [node.relay], own: [], makeTransport: () => transport, secret: admitted.secret, endsAt: node.endsAt,
+        expectedEpoch: admitted.epochHint, requireFreshEpoch: !node.existing, admissionSignal: signal,
+        destruct: node.existing?.destruct !== false })
+      let checking = false
+      const depart = (reason: 'removed' | 'closed' | 'ended') => {
+        if (agent.#left) return
+        try {
+          if (reason === 'removed') agent.#emit(agent.#removedListeners, { epoch: agent.session.epoch })
+          else if (reason === 'ended' && agent.destruct) agent.#emit(agent.#endedListeners, undefined)
+          else agent.#emit(agent.#closedListeners, { epoch: agent.session.epoch, ...(agent.destruct ? { destruct: true as const } : {}) })
+        } finally { void agent.leave().catch(() => {}) }
+      }
+      async function check(): Promise<void> {
+        if (checking || agent.#left) return
+        checking = true
+        try {
+          const status = await access.refresh()
+          if (status.state !== 'active') depart(status.state === 'ended' || status.state === 'closed' ? status.state : 'removed')
+        } catch (error) {
+          if (signal.aborted || !access.allowed() || error instanceof KithmootNodeError && error.reason !== 'unavailable') depart('removed')
+        } finally { checking = false }
+      }
+      const timer = setInterval(() => void check(), 5000)
+      const cancel = () => depart('removed')
+      signal.addEventListener('abort', cancel, { once: true })
+      agent.#closeNodeAccess = () => {
+        clearInterval(timer); signal.removeEventListener('abort', cancel)
+        stop.abort(); access.close(); deviceSk.fill(0)
+      }
+      if (signal.aborted) { await agent.leave(); throw Error('The hosted bot stopped before joining.') }
+      return agent
+    } catch (error) {
+      stop.abort()
+      admitted?.transport.close(); admitted?.access.close(); admitted?.secret.fill(0); deviceSk.fill(0)
+      throw error
+    }
   }
 
   /** Fresh persistent admission on an explicitly selected route, then a pinned-root epoch gate. */
@@ -847,6 +912,7 @@ export class RoomAgent {
       now: () => number
       authority?: { inviterSk: Uint8Array; delegation: InvitationDelegation[] }
       expectedEpoch?: number
+      node?: NodeRoomRecord
       requireFreshEpoch?: boolean
       admissionSignal?: AbortSignal
       endsAt?: number
@@ -872,7 +938,7 @@ export class RoomAgent {
     const identity = opts.identity ?? localIdentity(generateSecretKey())
     const deviceSk = opts.deviceSk ?? generateSecretKey()
     const destruct = opts.destruct === true || opts.keeper?.destruct === true
-    const pool = opts.liveKeeper || opts.requireFreshEpoch ? [...opts.room] : agentRelayPool(opts.room, opts.own)
+    const pool = opts.node || opts.liveKeeper || opts.requireFreshEpoch ? [...opts.room] : agentRelayPool(opts.room, opts.own)
     const plain = opts.makeTransport(pool)
     // A quiet room's chat rides in drops; the session tells the wrapper
     // the epoch key. Everything else the agent does stays in the open.
@@ -890,6 +956,7 @@ export class RoomAgent {
       : guarded
     let session: RoomSession
     try { session = new RoomSession({
+      node: opts.node,
       transport,
       secret: opts.secret,
       identity,
@@ -910,7 +977,7 @@ export class RoomAgent {
       // handing it to newcomers after a restart.
       ...(opts.keeper?.past?.length ? { pastEpochs: opts.keeper.past } : {}),
       endsAt: opts.endsAt ?? opts.keeper?.endsAt,
-      authority: opts.link.invitation ? invitationAuthority(opts.link.invitation) : undefined,
+      authority: opts.node?.authority ?? (opts.link.invitation ? invitationAuthority(opts.link.invitation) : undefined),
       // A keeper is the authority: it holds the epoch and waits for nobody.
       expectedEpoch: opts.keeper ? (opts.epoch?.epoch ?? 0) : opts.expectedEpoch,
       epochSettleMs: opts.epochSettleMs,
@@ -2102,6 +2169,7 @@ export class RoomAgent {
     this.#stopHosting()
     try { await this.session.leave() }
     finally {
+      this.#closeNodeAccess?.()
       this.#transport.close()
       await this.#liveKeeper?.close()
       if (this.#liveKeeper) liveKeeperOwners.delete(this.#liveKeeper)

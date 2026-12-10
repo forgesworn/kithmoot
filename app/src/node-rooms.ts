@@ -11,6 +11,7 @@ import { pendingNodeRoomClose, type NodeRoomCloseStore, type NodeCloseReference,
 import type { DeviceStore } from './device-store.js'
 import { forgetSharedOwner, loadSharedOwner } from './room-owner-share.js'
 import { readNodeVeilPolicy, type NodeVeilPolicy } from './node-veil-admission.js'
+import { ROOM_ENDORSEMENTS_PREFIX } from './room-endorsements.js'
 import { NODE_INTRODUCTIONS_PREFIX } from './node-introductions.js'
 
 export const NODE_PAIR_PREFIX = 'kithmoot.node-pair.v1.'
@@ -22,7 +23,7 @@ export const NODE_PENDING_CLOSE_PREFIX = 'kithmoot.node-close-pending.v1.'
 export const NODE_OPERATION_PREFIX = 'kithmoot.node-operation.v1.'
 const KEY = /^[a-f0-9]{64}$/
 const OPERATION = /^[a-f0-9]{32}$/
-const privatePrefixes = [NODE_ROOM_PREFIX, NODE_DEVICE_PREFIX, NODE_ACCESS_PREFIX, NODE_KEEPER_PREFIX, NODE_PENDING_CLOSE_PREFIX, NODE_INTRODUCTIONS_PREFIX]
+const privatePrefixes = [NODE_ROOM_PREFIX, NODE_DEVICE_PREFIX, NODE_ACCESS_PREFIX, NODE_KEEPER_PREFIX, NODE_PENDING_CLOSE_PREFIX, NODE_INTRODUCTIONS_PREFIX, ROOM_ENDORSEMENTS_PREFIX]
 const slot = (prefix: string, participant: string, room: string) => {
   if (!KEY.test(participant) || !KEY.test(room)) throw Error('Invalid node room storage scope')
   return prefix + participant + '.' + room

@@ -282,6 +282,71 @@ for (const searchBy of ['npub', 'Nostr address'] as const) test(`a pasted ${sear
   } finally { publisher.close(); await context.close() }
 })
 
+test('a sealed contact introduction labels only the intended message request', async ({ browser, baseURL }) => {
+  const account = generateSecretKey(), sponsorKey = generateSecretKey(), senderKey = generateSecretKey(), unrelatedKey = generateSecretKey()
+  const self = getPublicKey(account), sponsor = getPublicKey(sponsorKey), sender = getPublicKey(senderKey), unrelated = getPublicKey(unrelatedKey)
+  const publisher = new NostrRelayPool([TEST_RELAY_WS])
+  const receiver = await accountDevice(browser, baseURL!, account), introducer = await accountDevice(browser, baseURL!, sponsorKey)
+  const traffic: string[] = []
+  try {
+    await seed(publisher, baseURL!, { account, peers: [sponsorKey] }, [], new Map())
+    for (const context of [receiver, introducer]) context.on('page', page => {
+      const scan = (text: string) => { if (text.includes('kithmoot-message-intro1:') || text.includes('kithmoot-message-intro-v1')) traffic.push(text) }
+      page.on('websocket', ws => ws.on('framesent', frame => scan(String(frame.payload))))
+      page.on('request', request => scan(request.url() + (request.postData() ?? '')))
+    })
+    const from = await introducer.newPage(), to = await receiver.newPage()
+    for (const page of [from, to]) {
+      await page.setViewportSize({ width: 1100, height: 840 })
+      await configureAccountTestRelay(page, baseURL!)
+      await signInAccount(page, baseURL!)
+      await openPeople(page)
+    }
+    const dialog = async (page: Page) => {
+      await page.locator('#peopleAdd').click()
+      await page.getByRole('menuitem', { name: 'Private message introductions…' }).click()
+      return page.getByRole('dialog', { name: 'Private message introductions' })
+    }
+    const create = await dialog(from)
+    await create.getByLabel('Recipient’s account key').fill(npubEncode(self))
+    await create.getByLabel('Sender’s account key').fill(npubEncode(sender))
+    await create.getByRole('button', { name: 'Create sealed introduction' }).click()
+    await expect(create.getByLabel('Sealed introduction', { exact: true })).toBeVisible()
+    const sealed = await create.getByLabel('Sealed introduction', { exact: true }).inputValue()
+    const accept = await dialog(to)
+    const incoming = accept.getByLabel('Sealed introduction from a contact')
+    await incoming.fill(sealed)
+    await accept.getByRole('button', { name: 'Check introduction', exact: true }).click()
+    await expect(accept.getByRole('status')).toContainText('Save the sponsor as a contact')
+    await to.evaluate(key => {
+      const now = Math.floor(Date.now() / 1000)
+      localStorage.setItem('kithmoot.contact.v1.' + key, JSON.stringify({ p: key, name: 'Morgs', rz: key,
+        eph: 'fixture', relays: [], boxes: [], issued: now, expires: now + 86400, readAt: now }))
+    }, sponsor)
+    await accept.getByRole('button', { name: 'Check introduction', exact: true }).click()
+    await expect(accept.getByRole('status')).toContainText('saved for this session')
+    await accept.getByRole('button', { name: 'Done', exact: true }).click()
+    for (const key of [senderKey, unrelatedKey]) {
+      await publisher.publish(wrapEvent({ kind: 14, created_at: Math.floor(Date.now() / 1000),
+        tags: [['p', self]], content: 'May I introduce myself?' }, key, self))
+    }
+    const row = to.locator(`#peopleRows li[data-person="${sender}"]`)
+    await expect(row).toContainText('Message request · Introduced by Morgs')
+    await expect(to.locator(`#peopleRows li[data-person="${unrelated}"]`)).toContainText('Message request')
+    await expect(to.locator(`#peopleRows li[data-person="${unrelated}"]`)).not.toContainText('Introduced by')
+    await row.getByRole('button').click()
+    await expect(to.locator('.peopleHeaderSub')).toHaveText('Message request · Introduced by Morgs')
+    const clearing = await dialog(to)
+    await clearing.getByRole('button', { name: 'Clear saved introductions' }).click()
+    await clearing.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(row).not.toContainText('Introduced by')
+    expect(traffic).toEqual([])
+  } finally {
+    publisher.close()
+    await Promise.all([receiver.close(), introducer.close()])
+  }
+})
+
 test('People looks up a Nostr address when a message arrives during the click', async ({ browser, baseURL }) => {
   const account = generateSecretKey(), self = getPublicKey(account)
   const peerKey = generateSecretKey(), peer = getPublicKey(peerKey)
