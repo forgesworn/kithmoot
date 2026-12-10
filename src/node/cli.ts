@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto'
+import { inspectNodeRoomLink } from '@forgesworn/fold-kit/node-room'
 import { parseArgs } from 'node:util'
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -151,6 +153,8 @@ Options
                            anyone | off. Each one is a room of two, opened with the
                            same brain, which answers everything said in it. With
                            --state <dir> they are remembered and reopened on restart.
+  --veil-roster <file>     (join) Private Veil roster for a hosted chat meeting.
+  --veil-key <file>        (join) Its dedicated private enrolment key in hex or nsec.
   --listen                 Receive audio and write transcripts (needs --whisperx)
   --whisperx <url>         WhisperX server, default http://127.0.0.1:8765
   --language <code>        Force the transcription language
@@ -294,6 +298,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       admin: { type: 'string', multiple: true },
       forwarder: { type: 'string', multiple: true },
       identity: { type: 'string' },
+      'veil-roster': { type: 'string' },
+      'veil-key': { type: 'string' },
       context: { type: 'string' },
       'context-server': { type: 'string', multiple: true },
       nsec: { type: 'string' },
@@ -544,8 +550,24 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   } else {
     const link = positionals[1] ?? env('LINK')
     if (!link) fail(`${command} needs a link`)
-    const parsed = parseRoomLink(link)
-    const iceUrls = common.ice.length ? common.ice : parsed.iceUrls
+    const hosted = inspectNodeRoomLink(link, Math.floor(Date.now() / 1000))
+    if (hosted && common.listen) fail('Hosted bots currently support chat. Remove --listen.')
+    const iceUrls = common.ice.length ? common.ice : hosted ? [] : parseRoomLink(link).iceUrls
+    let veil: NonNullable<import('../agent-node-admission.js').AgentNodeOptions['veil']> | undefined
+    if (values['veil-roster'] || values['veil-key']) {
+      if (hosted?.state !== 'open' || !values['veil-roster'] || !values['veil-key']) fail('Provide both Veil files for an open hosted meeting.')
+      const roster = await readFile(values['veil-roster'], 'utf8')
+      const key = (await readFile(values['veil-key'], 'utf8')).trim()
+      if (roster.length > 16384 || !/^(?:[a-f0-9]{64}|nsec1[a-z0-9]{58})$/.test(key)) fail('Use the organiser’s roster and a private Veil enrolment key.')
+      let enrolmentKey: Uint8Array
+      try {
+        const decoded = key.startsWith('nsec1') ? nip19.decode(key) : undefined
+        if (decoded && decoded.type !== 'nsec') throw Error('Invalid key type')
+        enrolmentKey = decoded?.data ?? hexToBytes(key)
+      } catch { fail('Use a private Veil enrolment key.') }
+      try { veil = { ...JSON.parse(roster), key: enrolmentKey } }
+      catch { enrolmentKey.fill(0); fail('Use the organiser’s private Veil roster.') }
+    }
     const factory = common.listen ? await createWeriftFactory(iceFactoryOptions(iceUrls, new URL(link).origin, turn)) : undefined
     log('joining…')
     try {
@@ -557,6 +579,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
         relays: common.relays.length ? common.relays : undefined,
         factory,
         owner,
+        ...(hosted ? {
+          deviceKeyForRoom: (room: string) => createHmac('sha256', participantSk).update('kithmoot-bot-node-device-v1:').update(room).digest(),
+          nodeOptions: { veil },
+        } : {}),
       })
     } catch (err) {
       // A self-destructing room that is already over: nothing to join, and
@@ -566,7 +592,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
         fail('this room self-destructed; what this agent kept for it is gone')
       }
       throw err
-    }
+    } finally { veil?.key.fill(0) }
     log(`joined room ${agent.roomId.slice(0, 8)} as ${agent.participant.slice(0, 8)}${agent.hosting ? ', answering the link' : ''}${agent.session.epoch ? `, epoch ${agent.session.epoch}` : ''}`)
     agent.onEpoch((notice) => {
       const who = notice.removed.map((p) => p.slice(0, 8)).join(', ')

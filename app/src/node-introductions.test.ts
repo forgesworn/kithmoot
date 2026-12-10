@@ -4,9 +4,10 @@ import { npubEncode } from 'nostr-tools/nip19'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { localIdentity } from '../../src/identity.js'
 import { memoryDeviceStore } from './device-store.js'
+import { saveNodeGroup, removeNodeGroup } from './node-groups.js'
 import { forgetNodeRoom } from './node-rooms.js'
 import { createNodeIntroduction, findNodeIntroduction, importNodeIntroduction, listNodeIntroductions,
-  saveNodeSponsors, removeNodeIntroduction } from './node-introductions.js'
+  saveNodeSponsors, removeNodeIntroduction, previewRoomSponsorGroup } from './node-introductions.js'
 
 const now = 1_800_000_000
 function fixture() {
@@ -66,5 +67,30 @@ describe('private room introductions', () => {
     forgetNodeRoom(store, keeper.node.room)
     expect(store.keys()).toEqual([])
     expect(listNodeIntroductions(store, keeper, now)).toEqual([])
+  })
+})
+
+
+describe('room sponsor groups', () => {
+  it('uses reviewed account keys through nested groups and removes stale authority', async () => {
+    const { store, keeper, sponsor, applicant } = fixture()
+    const scope = { owner: keeper.participant, serviceKey: keeper.node.serviceKey, purpose: 'sponsorship' as const }
+    const group = { id: 'crew', name: 'Crew', members: [sponsor.pubkey], groups: [] }
+    const parent = { id: 'meeting', name: 'Meeting', members: [], groups: [group.id] }
+    saveNodeGroup(store, { owner: scope.owner, serviceKey: scope.serviceKey }, group)
+    expect(() => previewRoomSponsorGroup(store, keeper, group.id)).toThrow()
+    saveNodeGroup(store, scope, group)
+    saveNodeGroup(store, scope, parent)
+    const preview = previewRoomSponsorGroup(store, keeper, parent.id)
+    expect(preview.members).toEqual([sponsor.pubkey])
+    const envelope = await createNodeIntroduction(keeper.node, sponsor, applicant, now)
+    const later = localIdentity(generateSecretKey())
+    saveNodeGroup(store, scope, { ...group, members: [sponsor.pubkey, later.pubkey] })
+    expect(() => saveNodeSponsors(store, keeper, '', now, preview)).toThrow(/changed/i)
+    saveNodeSponsors(store, keeper, '', now, previewRoomSponsorGroup(store, keeper, parent.id))
+    expect(importNodeIntroduction(store, keeper, envelope, now)).toBe(true)
+    removeNodeGroup(store, scope, group.id)
+    expect(findNodeIntroduction(store, keeper, applicant, now)).toBeUndefined()
+    expect(() => importNodeIntroduction(store, keeper, envelope, now)).toThrow(/sponsor/i)
   })
 })

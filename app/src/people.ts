@@ -43,6 +43,11 @@ export interface Person {
   rank?: number
   /** Somebody not in contacts or follows who has written first (P6). */
   request?: boolean
+  introducedBy?: string
+}
+
+function requestLabel(person: Person): string {
+  return person.introducedBy ? 'Message request · Introduced by ' + person.introducedBy : 'Message request'
 }
 
 export interface SharedRoom {
@@ -110,6 +115,7 @@ export interface PeopleActions {
   pasteCard(opener: HTMLElement): void
   linkSignet(opener: HTMLElement): void
   showMyCard(opener: HTMLElement): void
+  messageIntroductions?(): ((opener: HTMLElement) => void) | undefined
   /** At phone width, show the contact over the list; elsewhere a no-op. */
   openDetail(): void
   closeDetail(): void
@@ -493,9 +499,9 @@ export class PeopleView {
     else button.removeAttribute('aria-current')
     const name = person.request ? shortNpub(person.pubkey) : person.name ?? shortNpub(person.pubkey)
     const when = person.last ? rowTime(person.last.at, now) : ''
-    const sub = person.request ? 'Message request' : person.last ? preview(person) : subline(person)
+    const sub = person.request ? requestLabel(person) : person.last ? preview(person) : subline(person)
     const unread = person.unread ?? 0
-    button.setAttribute('aria-label', person.request ? [name, 'message request', when].filter(Boolean).join(', ')
+    button.setAttribute('aria-label', person.request ? [name, sub, when].filter(Boolean).join(', ')
       : [name, unread ? `${unread} unread` : '', when, sub].filter(Boolean).join(', '))
     button.onclick = () => {
       // Below 900 px the pane is on screen only once pushed, so push it before drawing.
@@ -617,7 +623,7 @@ export class PeopleView {
     const check = person ? this.#actions.check(person) : undefined
     // Only what is drawn goes in: a day word changes at midnight, not every tick.
     const today = Date.now()
-    const key = person ? JSON.stringify([person.pubkey, person.name, person.picture, person.address, person.about, person.request, person.checked, person.tier, this.#info,
+    const key = person ? JSON.stringify([person.pubkey, person.name, person.picture, person.address, person.about, person.request, person.introducedBy, person.checked, person.tier, this.#info,
       this.#actions.blockedReason(person.pubkey), this.#busy, this.#actions.privateChat(person.pubkey)?.label,
       check, shared.map(room => [room.roomId, room.label]), sent.map(invite => [invite.roomId, invite.label, invite.joined, invite.at === undefined ? '' : dayWords(invite.at, today)])]) : 'none'
     if (!person) {
@@ -674,7 +680,7 @@ export class PeopleView {
     name.append(nameButton)
     const sub = document.createElement('p')
     sub.className = 'peopleHeaderSub'
-    sub.textContent = person.request ? 'Message request' : 'Nostr messages'
+    sub.textContent = person.request ? requestLabel(person) : 'Nostr messages'
     const words = document.createElement('div')
     words.className = 'peopleHeaderWords'
     words.append(name, sub)
@@ -911,7 +917,7 @@ export class PeopleView {
   }
 
   /** Add a contact: a native popover menu, so Escape and a click outside
-   *  close it, with the arrow keys moving between its three items. */
+   *  close it, with the arrow keys moving between its items. */
   #buildMenu(): HTMLElement {
     const menu = document.createElement('div')
     menu.id = 'peopleAddMenu'
@@ -932,9 +938,10 @@ export class PeopleView {
       item('Paste a contact card or its link…', opener => this.#actions.pasteCard(opener)),
       item('Link Signet contacts…', opener => this.#actions.linkSignet(opener)),
       item('Show my card', opener => this.#actions.showMyCard(opener)),
+      ...(this.#actions.messageIntroductions ? [item('Private message introductions…', opener => this.#actions.messageIntroductions?.()?.(opener))] : []),
     )
     menu.addEventListener('keydown', event => {
-      const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([hidden])')]
       const at = items.indexOf(document.activeElement as HTMLButtonElement)
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -956,6 +963,9 @@ export class PeopleView {
   }
 
   #openMenu(opener: HTMLElement): void {
+    if (this.#actions.messageIntroductions && this.#menu.lastElementChild instanceof HTMLElement) {
+      this.#menu.lastElementChild.hidden = !this.#actions.messageIntroductions()
+    }
     const box = opener.getBoundingClientRect()
     this.#menu.style.top = `${Math.round(box.bottom + 4)}px`
     this.#menu.style.left = `${Math.round(Math.max(8, Math.min(box.left, window.innerWidth - 280)))}px`
