@@ -35,9 +35,35 @@ test('a room member can post a poll, vote in chat, change their vote and share t
     await rowan.getByRole('button', { name: 'Add a file' }).click()
     await expect(rowan.getByRole('menuitem')).toHaveText(['Photo or file…', 'Poll…'])
     await rowan.getByRole('menuitem', { name: 'Poll…' }).click()
-    await expect(rowan.getByRole('dialog', { name: 'Create a poll' })).toBeVisible()
+    const phoneDialog = rowan.getByRole('dialog', { name: 'Create a poll' })
+    await expect(phoneDialog).toBeVisible()
+    await phoneDialog.getByRole('button', { name: 'Add option' }).click()
+    const focusedOption = phoneDialog.getByRole('textbox', { name: 'Option 3' })
+    await expect(focusedOption).toBeFocused()
+
+    // The iOS keyboard shrinks and can move the visual viewport while the layout viewport stays full-height.
+    await rowan.evaluate(() => {
+      const viewport = window.visualViewport!
+      Object.defineProperty(viewport, 'height', { configurable: true, value: 285 })
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 104 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    const phoneSubmit = phoneDialog.getByRole('button', { name: 'Post poll' })
+    await expect.poll(async () => {
+      const [submitBounds, fieldBounds] = await Promise.all([phoneSubmit.boundingBox(), focusedOption.boundingBox()])
+      return !!submitBounds && !!fieldBounds && fieldBounds.y >= 104
+        && fieldBounds.y + fieldBounds.height <= submitBounds.y && submitBounds.y + submitBounds.height <= 389
+    }).toBe(true)
+    expect(await phoneDialog.locator('.chatPollEditor').evaluate(editor => editor.scrollHeight > editor.clientHeight)).toBe(true)
+
     await rowan.keyboard.press('Escape')
-    await expect(rowan.getByRole('dialog', { name: 'Create a poll' })).toBeHidden()
+    await expect(phoneDialog).toBeHidden()
+    await rowan.evaluate(() => {
+      const viewport = window.visualViewport!
+      Reflect.deleteProperty(viewport, 'height')
+      Reflect.deleteProperty(viewport, 'offsetTop')
+      viewport.dispatchEvent(new Event('resize'))
+    })
     await expect(ada.getByRole('button', { name: 'Create a poll' })).toBeVisible()
 
     await ada.locator('#chatInput').fill('A separate draft')
