@@ -190,8 +190,16 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
 
   const sheetQuery = options.sheet ? window.matchMedia(options.sheet) : undefined
   const asSheet = (): boolean => Boolean(sheetQuery?.matches)
+  // One item at a time is in the tab order, the one with focus or else the
+  // first that shows (a roving tabindex), so a sheet longer than the screen
+  // still holds a tab stop. Arrows walk the menu and Tab closes it, as before.
+  const rove = (item: HTMLElement | undefined): void => {
+    if (!item) return
+    for (const other of menu.querySelectorAll<HTMLElement>(ITEM)) other.tabIndex = other === item ? 0 : -1
+  }
   // Let keyboard focus bring a clipped item into view inside a sheet.
   const focusItem = (item: HTMLElement | undefined): void => {
+    rove(item)
     item?.focus({ preventScroll: !menu.classList.contains('menuSheetOn') })
   }
   // The items a narrow screen's submenu has hidden to take their place.
@@ -223,7 +231,10 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
       sub.classList.toggle('menuSubLeft', room < sub.getBoundingClientRect().width + 8)
       sub.style.top = `${parent.offsetTop - 6}px`
     }
-    if (focus) focusItem(visibleItems(sub)[0])
+    const first = visibleItems(sub)[0]
+    if (focus) focusItem(first)
+    // The items holding the tab stop are hidden behind this one.
+    else if (asSheet()) rove(first)
   }
   const closeSubmenus = (focusParent?: HTMLElement): void => {
     for (const child of covered) child.hidden = false
@@ -233,7 +244,8 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
       sub.hidden = true
       sub.previousElementSibling?.setAttribute('aria-expanded', 'false')
     }
-    focusItem(focusParent)
+    if (focusParent) focusItem(focusParent)
+    else rove(visibleItems(menu)[0])
   }
 
   // An item chosen closes the menu BEFORE its own handler runs, so a dialog
@@ -302,6 +314,8 @@ export function wireMenu(opener: HTMLElement, menu: HTMLElement, options: MenuOp
     for (const other of document.querySelectorAll<HTMLElement>('.menuPopover:popover-open, .rowMenuPopover:popover-open')) if (other !== menu) hide(other)
     closeSubmenus()
     options.beforeOpen?.()
+    // The items may be new: give them their tab stop before anything looks.
+    rove(visibleItems(menu)[0])
     menu.classList.toggle('menuSheetOn', asSheet())
   })
   menu.addEventListener('toggle', event => {

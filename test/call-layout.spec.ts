@@ -1184,7 +1184,12 @@ test('two upright pictures fill aligned cards in a one-to-one call', async ({ br
       }
     })
     const page = await context.newPage()
-    await page.setViewportSize({ width: 1440, height: 900 })
+    // Not 1440: there the stage is 648px wide, and Chrome on Linux and Windows
+    // keeps a 15px classic scrollbar gutter inside it (`scrollbar-gutter:
+    // stable`) that a Mac's overlay scrollbars do not take. That puts this
+    // call on the other side of the solo layout's thresholds, with a smaller
+    // self-view beside the caller. At 1480 the stage is 720px everywhere.
+    await page.setViewportSize({ width: 1480, height: 900 })
     const url = await createRoom(page, baseURL!)
     await joinWithMedia(page, url, 'Ada')
     await addStandIns(page, [['Bea', true, 'portrait']])
@@ -1239,7 +1244,8 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
   })
   try {
     const page = await viewer.newPage(), source = await phone.newPage()
-    await page.setViewportSize({ width: 1440, height: 900 })
+    // Wider than 1440 for the scrollbar gutter: see the test above.
+    await page.setViewportSize({ width: 1480, height: 900 })
     const url = await createRoom(page, baseURL!, undefined, 'Viewer')
     await joinWithMedia(page, url, 'Viewer')
     await source.setViewportSize(publishesPortrait ? { width: 390, height: 844 } : { width: 1440, height: 900 })
@@ -1297,7 +1303,7 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
         && self.x - phone.x - phone.width >= TILE_GAP - 1
     }, { message: 'the readable self-view clears the portrait camera in a short desktop stage' }).toBe(true)
     await shot(page, 'portrait-camera-solo-with-chat-960')
-    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.setViewportSize({ width: 1480, height: 900 })
     const stream = await camera.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).id)
     if (publishesPortrait) await source.setViewportSize({ width: 844, height: 390 })
     await source.evaluate(() => (window as unknown as { rotateTestPhone(portrait: boolean): void }).rotateTestPhone(false))
