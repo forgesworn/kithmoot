@@ -74,6 +74,7 @@ async function device(key) {
 async function openRouting(page) {
   await page.locator('#roomIdentity').click()
   await page.locator('#infoRowPrivacy').click()
+  await page.locator('#privacyRoomDetails > summary').click()
   await page.locator('#roomBothySettings').click()
   await page.locator('#bothyRoomRoute option[value="standalone-wok"]').waitFor({ state: 'attached' })
   await page.locator('#bothyRoomRoute').selectOption('standalone-wok')

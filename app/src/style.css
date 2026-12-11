@@ -5467,6 +5467,283 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .trustAccountList button { min-height: 36px; }
 
+/* The dial uses its own instrument colours in every app theme. The guide
+   below follows the current theme and text size. */
+.privacyDial {
+  display: grid;
+  gap: clamp(.75rem, 2vw, 1.25rem);
+  margin-block: .25rem .75rem;
+}
+.privacyDialInstrument {
+  --dial-mint: #a6ffd5;
+  --dial-brass: #edc68c;
+  --dial-dim: #d0c3b0;
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: clamp(.75rem, 3vw, 1.2rem);
+  color: #fff3db;
+  color-scheme: dark;
+  border: 6px solid #1a1715;
+  border-radius: .95rem;
+  background:
+    linear-gradient(108deg, #dda85912, transparent 28% 73%, #ebc98414),
+    repeating-linear-gradient(0deg, #ffdfac08 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 48%, #3a3226 0%, #241d17 53%, #151310 100%);
+  box-shadow:
+    0 0 0 1px #493727,
+    inset 0 0 0 1px #bd95608c,
+    inset 0 0 0 3px #261e16,
+    0 6px 16px #0003;
+}
+.privacyDialInstrument::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -6px;
+  border: 6px solid transparent;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 1px 1px, #574837 0 .55px, transparent .8px) border-box,
+    radial-gradient(circle at 2px 2px, #030302 0 .55px, transparent .8px) border-box;
+  background-size: 3px 3px;
+  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.privacyDialHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .35rem .75rem;
+  flex-wrap: wrap;
+}
+.privacyDialHeader h3 {
+  margin: 0;
+  font-size: var(--fs-3);
+  letter-spacing: -.025em;
+  color: #fff1d4;
+  text-shadow: 0 1px #0c0906;
+}
+.privacyDialReadout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4rem;
+  padding: .25rem .5rem;
+  border-radius: .42rem;
+  border: 1px solid #bf9c6d66;
+  color: #e5d5ba;
+  background: #12100d;
+  box-shadow: inset 0 1px 3px #000;
+  font-size: .75rem;
+}
+.privacyDialReadout strong {
+  color: var(--dial-mint);
+  font: 700 .875rem ui-monospace, monospace;
+}
+.privacyDialFace {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 15.5rem);
+  aspect-ratio: 1;
+  margin: .1rem auto -.6rem;
+}
+.privacyDialFace::before {
+  content: "";
+  position: absolute;
+  inset: 13.75%;
+  border-radius: 50%;
+  background: conic-gradient(from -142deg, #8bdab0 0deg var(--dial-progress), #a48b66 var(--dial-progress) 284deg, transparent 284deg);
+  mask: radial-gradient(transparent 68%, #000 69% 71%, transparent 72%);
+}
+.privacyDialMarks { position: absolute; inset: 0; }
+.privacyDialMark {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: var(--mark-x);
+  inset-block-start: var(--mark-y);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--dial-dim);
+  font: 750 .85rem ui-monospace, monospace;
+  text-shadow: 0 1px #0e0b08;
+  cursor: pointer;
+}
+.privacyDialMark[data-level="11"] {
+  border: 1px solid #d6ab6f88;
+  color: #ffe0a7;
+  background: #311d0e;
+  font-size: 1.05rem;
+  letter-spacing: -.06em;
+}
+.privacyDialMark.configured {
+  color: var(--dial-mint);
+  background: #79dfa82c;
+  font-weight: 800;
+  text-shadow: 0 0 8px #a6ffd549;
+}
+.privacyDialMark.selected {
+  border-color: currentColor;
+  color: #fff4de;
+  box-shadow: 0 0 0 2px #110d09, 0 0 12px #e5be7444;
+}
+.privacyDialMark.configured.selected { color: var(--dial-mint); }
+.privacyDialMark:hover { background: #dbc19547; }
+.privacyDialKnob {
+  position: absolute;
+  inset: 18.5%;
+  pointer-events: none;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 65%, #0d0804bd 73%),
+    repeating-conic-gradient(from -2deg, #ddc18b 0deg 1deg, #655033 1deg 4deg, #302418 4deg 6deg);
+  border: 1px solid #d6b983;
+  box-shadow:
+    0 0 0 1px #130e09,
+    0 2px 0 2px #22170d,
+    0 11px 15px #090603cf,
+    inset 0 1px 2px #ffe9b1bd,
+    inset 0 -4px 5px #000a;
+}
+.privacyDialKnob span {
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, #ffefce15 0 .4px, transparent .55px 1.5px),
+    conic-gradient(from 12deg, #55402c, #b29262 45deg, #6e5339 93deg, #372a20 157deg, #826142 220deg, #ccb07d 282deg, #55402c);
+  border: 1px solid #f5dba6a3;
+  box-shadow: inset 0 0 0 2px #1b1209a3, inset 0 0 0 4px #b38d56, inset 0 0 0 5px #694d30;
+}
+.privacyDialKnob span::before {
+  content: "";
+  position: absolute;
+  top: 13%;
+  left: calc(50% - .13rem);
+  width: .26rem;
+  height: 19%;
+  transform-origin: 50% 195%;
+  transform: rotate(var(--dial-rotation));
+  border-radius: 1rem;
+  background: #fff4d7;
+  box-shadow: 0 0 7px #ffd685bd, 0 1px 2px #3c2615;
+  transition: transform 175ms ease-out;
+}
+.privacyDialControl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 .65rem;
+  max-width: 22rem;
+  margin-inline: auto;
+  color: #eee0c8;
+  font-size: .8rem;
+}
+.privacyDialControl input {
+  appearance: auto;
+  width: 100%;
+  min-width: 5rem;
+  flex: 1 1 7rem;
+  margin: 0;
+  min-height: 44px;
+  accent-color: var(--dial-brass);
+}
+.privacyDialControl input:focus-visible {
+  outline: 2px solid var(--dial-brass);
+  outline-offset: 2px;
+  border-radius: .25rem;
+}
+.privacyDialLegend {
+  margin: 0;
+  text-align: center;
+  color: #e2d3b8;
+  font-size: .75rem;
+}
+.privacyDialLegend span { color: var(--dial-mint); }
+.privacyDialGuide {
+  min-width: 0;
+  padding-block: .125rem .5rem;
+}
+.privacyDialStatus {
+  margin: 0 0 .28rem;
+  color: var(--muted);
+  font-size: var(--fs-1);
+  font-weight: 600;
+}
+.privacyDialGuide h4 {
+  margin: 0 0 .5rem;
+  font-size: var(--fs-4);
+  line-height: 1.22;
+  letter-spacing: -.025em;
+}
+.privacyDialWhy,
+.privacyDialHow {
+  margin: .35rem 0 .65rem;
+  line-height: 1.45;
+}
+.privacyDialWhy { color: var(--muted); }
+.privacyDialRequirements {
+  display: grid;
+  gap: .3rem;
+  padding: 0;
+  margin: .65rem 0;
+  list-style: none;
+  font-size: var(--fs-1);
+}
+.privacyDialRequirements li { display: flex; align-items: baseline; gap: .45rem; }
+.privacyDialRequirements li span { flex: 0 0 1em; color: var(--muted); font-weight: 700; }
+.privacyDialRequirements li.ready span { color: var(--accent); }
+.privacyDialActions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.privacyDialActions button,
+.privacyDialAgent button {
+  margin: 0;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.privacyDialOpen { background: var(--accent); color: var(--on-accent); }
+.privacyDialOpen:hover { background: var(--accent); filter: brightness(1.12); }
+.privacyDialAgent { margin-block-start: .2rem; }
+.privacyDialAgent summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--link);
+}
+.privacyDialAgent p {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: .65rem;
+  margin-block: 0 .45rem;
+  color: var(--muted);
+  user-select: text;
+}
+.privacyDialDetails { border-top: 1px solid var(--border); }
+:is(#devicePrivacyDial, #roomPrivacyDial) { container-type: inline-size; }
+@container (min-width: 35rem) {
+  .privacyDial { grid-template-columns: minmax(15rem, 1fr) minmax(0, 1.04fr); align-items: start; }
+  .privacyDialGuide { padding-block-start: .65rem; }
+}
+@container (max-width: 19rem) {
+  .privacyDialFace { width: min(100%, 12.75rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .privacyDialKnob span::before { transition: none; }
+}
+@media (forced-colors: active) {
+  .privacyDialInstrument { border-color: CanvasText; }
+  .privacyDialKnob { border-color: CanvasText; }
+  .privacyDialKnob span::before { background: CanvasText; forced-color-adjust: none; }
+  .privacyDialMark.configured { text-decoration: underline; }
+  .privacyDialMark.selected { outline: 1px solid Highlight; }
+}
+
 /* The device and room privacy scores share the same colour scale. */
 .privacyScoreCircle {
   display: grid;

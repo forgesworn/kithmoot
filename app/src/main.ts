@@ -420,6 +420,8 @@ import './diagnostics.css'
 
 import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
 import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
+import { renderPrivacyDial } from './privacy-dial.js'
+import { devicePrivacyJourney, privacyLevel, roomPrivacyJourney } from './privacy-journey.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -668,6 +670,7 @@ $('sendDeliveryReceipts').addEventListener('change', () => {
     setStatus('This browser could not save the choice, so it has not changed.')
   }
   renderPrivacyScore()
+  renderRoomPrivacyScore()
 })
 const SEND_DELAYS = [0, 5, 10]
 function sendDelaySeconds(): number {
@@ -8218,15 +8221,37 @@ function renderRoomPrivacyScore(): void {
   const relays = nodeRoom ? privacyNodeRoute(nodeRoom)
     : roomUsesBothy ? { trust: 'chosen', service: 'This room uses its selected Bothy.' } as const
     : privacyRelayRoute(relayConnections.configuration(roomRelayScope, roomRelayHints))
-  const files = fileDestination()
-  const checks = roomPrivacyChecks(
-    roomPrivacyAdmission(roomId),
-    isQuietPolicy(roomPolicy),
-    relays,
-    files.kind === 'group' || files.kind === 'bothy' || files.kind === 'withdrawn' || (node && !node.existing)
-      ? privacyFiles(files) : { trust: 'unknown', service: `Members choose where uploads go. On this device: ${privacyFiles(files).service}` },
-    privacyCalls(true),
-  )
+  const destination = fileDestination()
+  const files = destination.kind === 'group' || destination.kind === 'bothy' || destination.kind === 'withdrawn' || (node && !node.existing)
+    ? privacyFiles(destination)
+    : { trust: 'unknown', service: `Members choose where uploads go. On this device: ${privacyFiles(destination).service}` } as const
+  const admission = roomPrivacyAdmission(roomId)
+  const quiet = isQuietPolicy(roomPolicy)
+  const calls = privacyCalls(true)
+  const milestones = roomPrivacyJourney({
+    admission, quiet, relays, files, calls, textOnly: roomUsesBothy, deliveryReceipts: sendsDeliveryReceipts(localStorage),
+  })
+  const level = privacyLevel(milestones)
+  renderPrivacyCircle($('roomPrivacyScore'), level, 'Room privacy level')
+  if (infoSheet().open && infoPage === 'privacy') {
+    renderPrivacyDial($('roomPrivacyDial'), {
+      scope: 'room', key: roomId, milestones,
+      canOpen: action => action !== 'invitations' || (roomMenuModel().invite && !roomUsesBothy),
+      open: (action, from) => {
+        if (action === 'invitations') showInfoPage('invite', from)
+        else if (action === 'roomFiles' || action === 'roomRoutes') {
+          const details = $('privacyRoomDetails') as HTMLDetailsElement
+          details.open = true
+          details.querySelector('summary')!.focus()
+        } else {
+          closeRoomSheet()
+          openDestination('settings')
+          openPrivacyCheck(action, from)
+        }
+      },
+    })
+  }
+  const checks = roomPrivacyChecks(admission, quiet, relays, files, calls)
   const total = checks.reduce((sum, check) => sum + check.points, 0)
   const list = $('roomPrivacyChecks')
   if (!list.children.length) {
@@ -8246,8 +8271,7 @@ function renderRoomPrivacyScore(): void {
     setIfChanged(item.querySelector<HTMLSpanElement>('strong span')!, `${check.points} / ${check.max}`)
     setIfChanged(item.querySelector('p')!, check.detail)
   }
-  renderPrivacyCircle($('roomPrivacyScore'), total, 'Room privacy score')
-  setIfChanged($('infoSubRoomPrivacyScore'), `Room privacy score ${total} / 100`)
+  setIfChanged($('infoSubRoomPrivacyScore'), `Room privacy level ${level} of 11`)
   setIfChanged($('roomPrivacyScoreTotal'), `${total} / 100`)
   $('roomPrivacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
 }
@@ -8266,7 +8290,10 @@ function showInfoPage(name: string, row?: HTMLElement): void {
   $('roomInfoBack').hidden = name === 'main'
   sheet.dataset.page = name
   if (name === 'main') renderRoomInfo()
-  if (name === 'privacy') renderRoomPrivacyScore()
+  if (name === 'privacy') {
+    if (previous !== 'privacy') ($('privacyRoomDetails') as HTMLDetailsElement).open = false
+    renderRoomPrivacyScore()
+  }
   if (name === 'invite') {
     renderWeeklyEditor()
     $('inviteStatus').textContent = ''
@@ -8355,7 +8382,14 @@ document.addEventListener('shell:destination', event => {
 infoSheet().querySelectorAll<HTMLElement>('[data-info-open]').forEach(row => {
   row.addEventListener('click', () => showInfoPage(row.dataset.infoOpen!, row))
 })
-$('roomInfoBack').addEventListener('click', () => showInfoPage('main'))
+$('roomInfoBack').addEventListener('click', () => {
+  if (infoPage === 'invite' && infoRow?.closest('#roomPrivacyDial')) {
+    const opener = infoRow
+    infoRow = undefined
+    showInfoPage('privacy')
+    if (!opener.hidden) opener.focus({ preventScroll: true })
+  } else showInfoPage('main')
+})
 document.addEventListener('keydown', event => {
   const sheet = infoSheet()
   if (event.key !== 'Escape' || event.defaultPrevented || !sheet.open || sheet.matches(':modal')) return
@@ -30222,20 +30256,30 @@ function privacyCalls(inRoom = false): CallPrivacy {
 
 function renderPrivacyScore(): void {
   if (!fileStorageBooted) return
-  const checks = privacyChecks({
-    ...privacyCalls(),
-    relays: accountNetwork.nostr ? privacyRelayRoute(relayConnections.configuration('default'))
-      : { trust: 'off', service: 'Default public account relay traffic is paused by Private invitations.' },
+  const calls = privacyCalls()
+  const relays = accountNetwork.nostr ? privacyRelayRoute(relayConnections.configuration('default'))
+    : { trust: 'off', service: 'Default public account relay traffic is paused by Private invitations.' } as const
+  const facts = {
+    calls, relays,
     publicAccountNetwork: accountNetwork.nostr,
     publicProfiles: accountNetwork.nostr && profilesEnabled,
     files: privacyFiles(deviceFileDestination()),
     deliveryReceipts: sendsDeliveryReceipts(localStorage),
-  })
-  const key = JSON.stringify(checks)
+  }
+  const key = JSON.stringify(facts)
   if (key === lastPrivacyChecks) return
   lastPrivacyChecks = key
+  const milestones = devicePrivacyJourney(facts)
+  renderPrivacyCircle($('railPrivacyScore'), privacyLevel(milestones), 'Privacy level')
+  renderPrivacyDial($('devicePrivacyDial'), {
+    scope: 'device', key: 'device', milestones,
+    canOpen: () => true,
+    open: (action, from) => {
+      if (action !== 'roomRoutes' && action !== 'roomFiles' && action !== 'invitations') openPrivacyCheck(action, from)
+    },
+  })
+  const checks = privacyChecks({ ...facts, ...calls })
   const total = checks.reduce((sum, check) => sum + check.points, 0)
-  renderPrivacyCircle($('railPrivacyScore'), total, 'Privacy score')
   $('privacyScoreTotal').textContent = `${total} / 100`
   $('privacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
   renderPrivacyComparison(total)
@@ -30305,16 +30349,17 @@ function renderPrivacyComparison(total: number): void {
   current.querySelector<HTMLElement>('.privacyScoreTrack')!.style.setProperty('--privacy-score', `${total}%`)
 }
 
-function renderPrivacyCircle(button: HTMLElement, score: number, label: string): void {
-  const hue = 2 + score * 1.26
+function renderPrivacyCircle(button: HTMLElement, level: number, label: string): void {
+  const score = (level - 1) * 10
+  const hue = 36 + score * .97
   // The endpoints are each one solid colour. Intermediate scores blend neighbouring hues.
   const spread = .65 * Math.min(score, 100 - score)
   button.style.setProperty('--privacy-from', String(hue - spread))
   button.style.setProperty('--privacy-to', String(hue + spread))
-  const name = `${label} ${score} out of 100`
+  const name = `${label} ${level} of 11`
   button.setAttribute('aria-label', name)
   button.title = name
-  setIfChanged(button.querySelector<HTMLElement>('.privacyScoreCircle')!, String(score))
+  setIfChanged(button.querySelector<HTMLElement>('.privacyScoreCircle')!, String(level))
   button.hidden = false
 }
 
@@ -30346,5 +30391,8 @@ $('copyPrivacyScorePrompt').addEventListener('click', async () => {
   } catch { /* The prompt remains visible and selectable. */ }
   $('privacyScoreCopyStatus').textContent = copied ? 'Prompt copied.' : 'Select the prompt to copy it manually.'
 })
-window.addEventListener('storage', renderPrivacyScore)
+window.addEventListener('storage', event => {
+  renderPrivacyScore()
+  if (event.key === DELIVERY_RECEIPTS_SETTING || event.key === null) renderRoomPrivacyScore()
+})
 renderPrivacyScore()

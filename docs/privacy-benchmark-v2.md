@@ -17,9 +17,15 @@ captures of every app, OS or region.
 
 The [versioned data](../data/privacy-benchmark-v2.json) holds every awarded
 point, unverified check and source. The app's draft comparison reads those
-data locally. Existing device and room circles use the released scoring
-rules. In particular, 55 on a released fresh install and 57 in this benchmark
-are values under different rubrics.
+data locally. The Privacy details disclosure keeps the earlier configuration
+score. A fresh install scores 55 on that scale and 57 in this benchmark.
+
+The device and room dials show a sequence of 11 levels. Each mark lights up
+when the app's current configuration matches that milestone. Levels can be set
+up in any order. The current level advances when every earlier milestone is
+ready. A green mark confirms configuration. Testing a call or an upload is a
+separate step. Level 11 targets 100 overall on this benchmark and remains in
+development until the full evidence is available.
 
 ## How the points work
 

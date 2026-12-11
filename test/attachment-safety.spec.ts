@@ -350,6 +350,7 @@ test.describe.serial('attachment safety', () => {
       const c = await open(view.page, 'route-notes.txt')
       await expect(c.getByRole('button', { name: 'Save to my Wildbloom route-notes.txt' })).toHaveCount(0)
       await openSettings(view.page, 'Privacy')
+      await view.page.locator('#privacyDeviceDetails > summary').click()
       await view.page.locator('#privacyFiles').click()
       await view.page.getByRole('radio', { name: 'My own server' }).check()
       await view.page.locator('#attachServer').fill(origin)

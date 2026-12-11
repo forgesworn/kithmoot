@@ -63,6 +63,7 @@ async function send(page: Page, text: string): Promise<void> {
 
 async function relayRow(page: Page, url: string) {
   await openRoomInfoPage(page, 'Privacy and connection')
+  await page.locator('#privacyRoomDetails > summary').click()
   await page.locator('#roomRelaySettings').click()
   return page.locator('#relayList .relayRow').filter({ hasText: url }).locator('.relayHealth')
 }

@@ -13,7 +13,9 @@ export { TEST_RELAY_PORT, TEST_RELAY_WS, TEST_RELAY_HTTP } from './relays.js'
 export async function allowTestFileStorage(page: Page, origin: string): Promise<void> {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)) throw new Error('File fixture must stay local')
   await openSettings(page, 'Privacy')
-  await page.locator('#settingsPane .infoRow', { has: page.locator('.infoRowTitle', { hasText: /^Where files go$/ }) }).click()
+  const details = page.locator('#privacyDeviceDetails')
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').first().click()
+  await page.locator('#privacyFiles').click()
   await expect(page.locator('#settingsTitle')).toHaveText('Where files go')
   await page.getByRole('radio', { name: 'My own server' }).check()
   await page.locator('#attachServer').fill(origin)
