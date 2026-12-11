@@ -246,11 +246,18 @@ function revealMainWindow() {
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+  // A restored Mac window can be visible before Electron emits "show".
+  if (backgroundTray && win.isVisible()) mainWindowShown()
   return win
 }
 function clearBackgroundTray() {
   backgroundTray?.destroy()
   backgroundTray = undefined
+}
+function mainWindowShown() {
+  clearBackgroundTray()
+  applyUnreadBadge()
+  applyAppMenu()
 }
 function canKeepListening(relayState) {
   return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.webContents.isCrashed()
@@ -592,7 +599,7 @@ async function createWindow() {
     try { writeFileSync(windowStateFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })) } catch { /* the next launch opens at the default size */ }
   })
   win.on('focus', applyUnreadBadge)
-  win.on('show', () => { clearBackgroundTray(); applyUnreadBadge(); applyAppMenu() })
+  win.on('show', mainWindowShown)
   win.on('closed', () => {
     clearBackgroundTray()
     protectedShareWindow?.destroy()
