@@ -838,6 +838,32 @@ describe('pinned KithMoot node client', () => {
       expect(issued).toBe(3); expect(peer.restartIce).toHaveBeenCalledTimes(1)
     } finally { managed.close() }
   })
+  it('reports its login state for diagnostics, a failed renewal and then expiry, without the login itself', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(NOW * 1000)
+    const f = fixture(); let clock = NOW, ticks = 0, calls = 0
+    const fetcher = vi.fn(async () => ++calls === 1 ? response(f.login(clock))
+      : new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+    class Peer { signalingState = 'stable'; restartIce = vi.fn(); setConfiguration = vi.fn(); close() { this.signalingState = 'closed' } }
+    const managed = await nodeCallFactory(f.node, f.identity, async () => f.access,
+      { fetcher, now: () => clock, monotonic: () => ticks, PeerConnection: Peer as unknown as typeof RTCPeerConnection })
+    try {
+      managed.factory()
+      const fresh = managed.diagnostics()
+      expect(fresh).toMatchObject({ expired: false, lastRenewedAt: NOW, loginExpiresAt: NOW + 300, peers: 1, renewing: false, retryPending: false })
+      expect(fresh.route).toMatch(/^turns?:/)
+      expect(JSON.stringify(fresh)).not.toContain(f.login(NOW).credential)
+      expect(JSON.stringify(fresh)).not.toContain(f.login(NOW).username)
+      clock += 240; ticks = 240000; await vi.advanceTimersByTimeAsync(240000)
+      expect(managed.diagnostics()).toMatchObject({ expired: false, retryPending: true, lastFailure: { reason: 'unavailable', status: 503, at: NOW + 240 } })
+      clock = NOW + 300; ticks = 300000; await vi.advanceTimersByTimeAsync(10000)
+      expect(managed.diagnostics()).toMatchObject({ expired: true, expiredAt: NOW + 300, retryPending: false, peers: 0 })
+      expect(() => managed.factory()).toThrow('expired')
+      // The room runtime tries again on each access poll; each failure shows.
+      clock = NOW + 330; await managed.recoverExpired()
+      expect(managed.diagnostics()).toMatchObject({ expired: true, lastFailure: { reason: 'unavailable', status: 503, at: NOW + 330 } })
+    } finally { managed.close() }
+  })
+
   it('restarts retained relay peers after a network change even when the node returns the same login', async () => {
     const f = fixture(), fetcher = vi.fn(async () => response(f.login())) as unknown as typeof fetch
     class Peer { signalingState = 'stable'; restartIce = vi.fn(); setConfiguration = vi.fn(); close() { this.signalingState = 'closed' } }

@@ -25,6 +25,10 @@ export interface CallMoreHooks {
   /** This call goes through the relay only: its IP address is hidden. */
   ipHidden(): boolean
   connectionsChanged?(open: boolean): void
+  /** Diagnostics…: the diagnostics panel, for this call. */
+  openDiagnostics?(): void
+  /** Its words, which say when the room's detailed statistics are on. */
+  diagnosticsLabel?(): string
 }
 
 const COMPACT = '(max-width: 599px)'
@@ -211,6 +215,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
         if (invite) menuItem(menu, 'Invite people…', invite, { icon: 'personAdd', action: 'invite' })
       },
       menu => {
+        if (hooks.openDiagnostics) menuItem(menu, hooks.diagnosticsLabel?.() ?? 'Diagnostics…', hooks.openDiagnostics, { action: 'diagnostics' })
         menuItem(menu, 'Connection details…', () => showPanel(panels[2]), { action: 'connections' })
         if (hooks.ipHidden()) note(menu, 'IP address hidden on this call')
         if (shown(wake)) note(menu, wake.textContent?.trim() ?? '')

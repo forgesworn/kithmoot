@@ -2652,3 +2652,32 @@ The public-domain NASA astronaut fixture checks foreground/background direction
 and actual model inference; it is never shipped as app content or used for
 training. It does not establish quality on the owner's moving camera, difficult
 lighting, hair or held objects, or sustained-call performance.
+
+## Detailed statistics are shared in the room, by the owner's switch (owner, 11 December 2026)
+
+A call that would not connect on one desktop could only be diagnosed by
+asking each person for a paste. The owner wanted one press to copy everyone's
+view. Each device already copies its own scrubbed diagnostics; with detailed
+statistics on, Copy also asks the room, and each device answers with a short
+report of its own.
+
+It is off by default, and only the room's authority turns it on. The switch is
+a signed `stats` control op (docs/protocol.md, "Detailed statistics"), like a
+recording notice, so every member sees the same state and an ordinary member
+holding the room key cannot turn it on for everyone. An On carries `until`,
+at most eight hours ahead, and the authority's device renews it hourly while it
+is open: a replayed old On runs out, and a room whose owner has gone stops
+sharing on its own. Each device decides whether to answer from the notice it
+has verified itself, never from the asker's word.
+
+Reports stay inside the room's encryption, on a channel whose messages expire
+after ten minutes and are not archived or counted. A report is narrower than a
+device's own paste: no problem messages (they can hold names), no call relay
+the person added, no check results, no account. Every field is a number, a
+short word, a hostname or an 8-hex id prefix, checked on receipt, so another
+member cannot put words in front of the reader's agent. The paste labels each
+report by the message's authenticated device and recomputes the hints itself.
+
+Android does not yet show the state or answer, and an agent member cannot yet
+ask; the paste lists every device that did not answer as "no report" rather
+than read silence as a fault.

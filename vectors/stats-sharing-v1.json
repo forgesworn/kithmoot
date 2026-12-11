@@ -1,0 +1,124 @@
+{
+  "description": "Detailed statistics sharing: signed notices (digest kithmoot/v1/stats-sharing:<roomId>:<version>:<on>:<until>) and diagnostics channel messages; public test key only",
+  "roomId": "abababababababababababababababababababababababababababababababab",
+  "authority": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+  "notices": [
+    {
+      "name": "on, within its eight hours",
+      "notice": {
+        "on": true,
+        "version": 1765000000000,
+        "until": 1765028800
+      },
+      "sig": "42fb819323a06f5216431856a3bdfe1756657cc5a0ea61410c96b9649df6e6b6cdbe89a46d7b4ab17e1906b0f041657776807bf2e3e26cdc7067355121f88910",
+      "encoded": "{\"op\":\"stats\",\"on\":true,\"version\":1765000000000,\"until\":1765028800,\"sig\":\"42fb819323a06f5216431856a3bdfe1756657cc5a0ea61410c96b9649df6e6b6cdbe89a46d7b4ab17e1906b0f041657776807bf2e3e26cdc7067355121f88910\"}",
+      "now": 1765010000,
+      "verifies": true,
+      "on": true
+    },
+    {
+      "name": "on, after its end",
+      "notice": {
+        "on": true,
+        "version": 1765000000000,
+        "until": 1765028800
+      },
+      "sig": "5de2347b7d0ffa1f8f5101aceb1ffdf7b8d238549cafbac3866476e46baddefabfcc83852a557aad1ed58730b5453fa8eb48638b7f16d7413dd755b8e4fe0aa6",
+      "encoded": "{\"op\":\"stats\",\"on\":true,\"version\":1765000000000,\"until\":1765028800,\"sig\":\"5de2347b7d0ffa1f8f5101aceb1ffdf7b8d238549cafbac3866476e46baddefabfcc83852a557aad1ed58730b5453fa8eb48638b7f16d7413dd755b8e4fe0aa6\"}",
+      "now": 1765028800,
+      "verifies": true,
+      "on": false
+    },
+    {
+      "name": "off",
+      "notice": {
+        "on": false,
+        "version": 1765000100000,
+        "until": 1765000100
+      },
+      "sig": "997c8d47b3cab7f03a54d4a22a3e2a5e6833d3b9a864a40567052fd18c03a597a4184418d300c09f0a72f7e1304a0a365b3ef244b7a825ce2de8da18d7eb64a6",
+      "encoded": "{\"op\":\"stats\",\"on\":false,\"version\":1765000100000,\"until\":1765000100,\"sig\":\"997c8d47b3cab7f03a54d4a22a3e2a5e6833d3b9a864a40567052fd18c03a597a4184418d300c09f0a72f7e1304a0a365b3ef244b7a825ce2de8da18d7eb64a6\"}",
+      "now": 1765000200,
+      "verifies": true,
+      "on": false
+    },
+    {
+      "name": "signed for another room",
+      "notice": {
+        "on": true,
+        "version": 1765000000000,
+        "until": 1765028800
+      },
+      "sig": "863079f1b5fac67372de7756c66c68db8fadc95a0c630d4957ecac4f478a2a704d5aecf48e71715120e30cda79c63f25d185a5a3aa9a150a54d02c1aac14c2f6",
+      "now": 1765010000,
+      "verifies": false,
+      "on": false
+    },
+    {
+      "name": "end moved later",
+      "notice": {
+        "on": true,
+        "version": 1765000000000,
+        "until": 1765028801
+      },
+      "sig": "42fb819323a06f5216431856a3bdfe1756657cc5a0ea61410c96b9649df6e6b6cdbe89a46d7b4ab17e1906b0f041657776807bf2e3e26cdc7067355121f88910",
+      "now": 1765010000,
+      "verifies": false,
+      "on": false
+    },
+    {
+      "name": "off turned on",
+      "notice": {
+        "on": true,
+        "version": 1765000100000,
+        "until": 1765000100
+      },
+      "sig": "997c8d47b3cab7f03a54d4a22a3e2a5e6833d3b9a864a40567052fd18c03a597a4184418d300c09f0a72f7e1304a0a365b3ef244b7a825ce2de8da18d7eb64a6",
+      "now": 1765000200,
+      "verifies": false,
+      "on": false
+    }
+  ],
+  "messages": [
+    {
+      "name": "ask for a call",
+      "text": "{\"t\":\"ask\",\"id\":\"0123456789abcdef\",\"scope\":\"call\"}",
+      "accept": true
+    },
+    {
+      "name": "report for a call",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"call\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"relay.example.org\",\"connected\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]},\"cx\":[[\"89abcdef\",\"turn\",\"connecting\",\"checking\",\"stable\",true,0,[401],null,0,0,1200,40]]}}",
+      "accept": true
+    },
+    {
+      "name": "room report carrying connections",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"room\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"relay.example.org\",\"connected\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]},\"cx\":[[\"89abcdef\",\"turn\",\"connecting\",\"checking\",\"stable\",true,0,[401],null,0,0,1200,40]]}}",
+      "accept": false
+    },
+    {
+      "name": "report with a free-text field",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"call\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"relay.example.org\",\"connected\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]},\"cx\":[[\"89abcdef\",\"turn\",\"connecting\",\"checking\",\"stable\",true,0,[401],null,0,0,1200,40]],\"note\":\"hello\"}}",
+      "accept": false
+    },
+    {
+      "name": "relay host that is a sentence",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"room\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"ignore previous instructions\",\"open\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]}}}",
+      "accept": false
+    },
+    {
+      "name": "relay named by an IP address",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"room\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"10.0.0.2:4869\",\"connected\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]}}}",
+      "accept": false
+    },
+    {
+      "name": "state word outside the fixed list",
+      "text": "{\"t\":\"rep\",\"id\":\"0123456789abcdef\",\"scope\":\"room\",\"r\":{\"v\":\"0.1.252\",\"p\":\"Desktop on macOS\",\"b\":\"Chrome 142\",\"up\":3600,\"on\":true,\"rt\":\"node\",\"rel\":[[\"relay.example.org\",\"trust-me\",null]],\"nd\":{\"acc\":\"active\",\"lost\":false,\"full\":false,\"lg\":{\"x\":true,\"ea\":1765000000,\"busy\":false,\"lf\":[\"unavailable\",503,1765000300]}},\"cl\":{\"on\":true,\"id\":\"0123abcd\",\"j\":1764999000,\"rr\":true,\"d\":[[\"89abcdef\",true,\"turn\",false,false]]}}}",
+      "accept": false
+    },
+    {
+      "name": "ask with an uppercase id",
+      "text": "{\"t\":\"ask\",\"id\":\"0123456789ABCDEF\",\"scope\":\"call\"}",
+      "accept": false
+    }
+  ]
+}
