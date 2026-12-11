@@ -81,42 +81,6 @@
           "url": "/apk/desktop/0.1.253/KithMoot-0.1.253-windows-x64.zip",
           "bytes": 241829176,
           "sha256": "e2766b1553a673de00043b868bdddd342977bf1e0be1ecc2123e8c839b229867"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.253_arm64.deb",
-          "url": "/apk/desktop/0.1.253/kithmoot_0.1.253_arm64.deb",
-          "bytes": 163110576,
-          "sha256": "e6904f22d630bc6ccbb679661a3e400de405037753c54ae10907330edcbe3678"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.253_amd64.deb",
-          "url": "/apk/desktop/0.1.253/kithmoot_0.1.253_amd64.deb",
-          "bytes": 168261560,
-          "sha256": "d88ac0dbab67c29cd02f258b362ba27f6001955257ac32a14bc4d7a88e922e83"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.253-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.253/KithMoot-0.1.253-linux-arm64.tar.gz",
-          "bytes": 207615402,
-          "sha256": "a46de7d8f9a58b5f631863bf639d0fef703d6b76d1cebfa95af878a27b7d84fb"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.253-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.253/KithMoot-0.1.253-linux-x64.tar.gz",
-          "bytes": 206630145,
-          "sha256": "f14ae27657eb07bb5176973e26b0028d023b04d8e2f970397f096ff84f53eaef"
         }
       ]
     },
@@ -141,42 +105,6 @@
           "url": "/apk/desktop/0.1.252/KithMoot-0.1.252-windows-x64.zip",
           "bytes": 241822680,
           "sha256": "4af942b5cc74dc5a48eda7eae2c34380194c15f0f225c89edd46d0a04bde312f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.252_arm64.deb",
-          "url": "/apk/desktop/0.1.252/kithmoot_0.1.252_arm64.deb",
-          "bytes": 163116384,
-          "sha256": "fc101bcd7e9e735472bcb90210f6d764e18daeb6967e885043441730a430c804"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.252_amd64.deb",
-          "url": "/apk/desktop/0.1.252/kithmoot_0.1.252_amd64.deb",
-          "bytes": 168247496,
-          "sha256": "62eafc7b4a6b685e166df0b8d8e387a9c4209a587cbeb928047ad33b202fcfe5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.252-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.252/KithMoot-0.1.252-linux-arm64.tar.gz",
-          "bytes": 207572222,
-          "sha256": "ea2054af82b8ef4c15ee74a570b5b88c8b58b230ce1e27e3026f15b6a6eb9145"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.252-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.252/KithMoot-0.1.252-linux-x64.tar.gz",
-          "bytes": 206603006,
-          "sha256": "0cd955820beb78f8e493499b0167b2b3a1f7511a3e642748a1d9ab3133802724"
         }
       ]
     },
@@ -201,42 +129,6 @@
           "url": "/apk/desktop/0.1.251/KithMoot-0.1.251-windows-x64.zip",
           "bytes": 241156750,
           "sha256": "c2fdbb45679cc4caa18fe95b59cad8de0c8f29f20603988bd3c89930e36dc9f3"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.251_arm64.deb",
-          "url": "/apk/desktop/0.1.251/kithmoot_0.1.251_arm64.deb",
-          "bytes": 172125352,
-          "sha256": "8e672b92d927557df8d5c8c5ef7126f62b2da718ef73dcd4a7a993dd371472ce"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.251_amd64.deb",
-          "url": "/apk/desktop/0.1.251/kithmoot_0.1.251_amd64.deb",
-          "bytes": 177287920,
-          "sha256": "eed6e040e27cc3e044b19ac15d281e2617980c931ce818ddee7769e59783b307"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.251-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.251/KithMoot-0.1.251-linux-arm64.tar.gz",
-          "bytes": 206923175,
-          "sha256": "3f93d23e8def6479169fec664badf4b1185c81acf087af949ab8562977ecd5b3"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.251-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.251/KithMoot-0.1.251-linux-x64.tar.gz",
-          "bytes": 205933813,
-          "sha256": "bd54374f7a95c46fc68427563d6a83ed698a3d4b39e8f06c4135cd66923c97ed"
         }
       ]
     },
@@ -261,42 +153,6 @@
           "url": "/apk/desktop/0.1.250/KithMoot-0.1.250-windows-x64.zip",
           "bytes": 241154087,
           "sha256": "bac88896b5497f9708c98dbb0e7075949071b0c0808821c7d07a34e3ccb7985d"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.250_arm64.deb",
-          "url": "/apk/desktop/0.1.250/kithmoot_0.1.250_arm64.deb",
-          "bytes": 162555496,
-          "sha256": "ebd1e40c52beb105d07845223fc79c3b7fe7679d1d9eafd89f639bae657b5afa"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.250_amd64.deb",
-          "url": "/apk/desktop/0.1.250/kithmoot_0.1.250_amd64.deb",
-          "bytes": 167732084,
-          "sha256": "5292e8dfc230c15680b50c68be8f0d5a778dafb5648b815309bf7c34ea851a6d"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.250-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.250/KithMoot-0.1.250-linux-arm64.tar.gz",
-          "bytes": 206912054,
-          "sha256": "2175279a96739d27a3f40fd40f6eba09ad33cbe3b23c704446ded622f3921424"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.250-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.250/KithMoot-0.1.250-linux-x64.tar.gz",
-          "bytes": 205960048,
-          "sha256": "011f39c08cd326e1ddb33583579928bad80e314620eeab0512985eb2b18e7fdc"
         }
       ]
     },
@@ -321,42 +177,6 @@
           "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-windows-x64.zip",
           "bytes": 241155711,
           "sha256": "f5e016fbc40c32941f9f634e6806dbf4435b13ea19d5cd876e3c9833cdcb05a7"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.249_arm64.deb",
-          "url": "/apk/desktop/0.1.249/kithmoot_0.1.249_arm64.deb",
-          "bytes": 172129224,
-          "sha256": "5b9ac50cf5cbca280f2628eca52293757a8c745a1800ebc1af05272f855e79b5"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.249_amd64.deb",
-          "url": "/apk/desktop/0.1.249/kithmoot_0.1.249_amd64.deb",
-          "bytes": 177296008,
-          "sha256": "fecc5ca648c4538a059dc364699effdc828391ec5354ac4ab922efe11190cf9c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.249-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-linux-arm64.tar.gz",
-          "bytes": 206910110,
-          "sha256": "2e7ec2f2a00342219d1f693e8724b7e1e033c1b6f05b3c587a3642abe518ae22"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.249-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.249/KithMoot-0.1.249-linux-x64.tar.gz",
-          "bytes": 205967243,
-          "sha256": "c166ffbf6434fd47f425cef6ead30e4567fffd31782d49aab26535200c59480d"
         }
       ]
     },
@@ -381,42 +201,6 @@
           "url": "/apk/desktop/0.1.247/KithMoot-0.1.247-windows-x64.zip",
           "bytes": 241141723,
           "sha256": "32360937af6f1d1e4780b6dccd3dbd277d4e864d67230ec570755a89abe6234c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.247_arm64.deb",
-          "url": "/apk/desktop/0.1.247/kithmoot_0.1.247_arm64.deb",
-          "bytes": 206951350,
-          "sha256": "33451a07cf7017d882fa3278ade15436663474870cdb7391f635b318ae9b805b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.247_amd64.deb",
-          "url": "/apk/desktop/0.1.247/kithmoot_0.1.247_amd64.deb",
-          "bytes": 206047104,
-          "sha256": "4de8f1d40255c2ab6c070fc477bf9089b4ed1bd0003712e13ab0c9a500b52f6b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.247-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.247/KithMoot-0.1.247-linux-arm64.tar.gz",
-          "bytes": 206847951,
-          "sha256": "927f8c4936970457e5aa14e18ede13685ad34d7873b34697a636a5057042e842"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.247-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.247/KithMoot-0.1.247-linux-x64.tar.gz",
-          "bytes": 205964254,
-          "sha256": "7f40223b84d9943b87db7bd5e00219d078d6a80e56f2f4198653ed5cec49cf27"
         }
       ]
     },
@@ -441,42 +225,6 @@
           "url": "/apk/desktop/0.1.246/KithMoot-0.1.246-windows-x64.zip",
           "bytes": 241142163,
           "sha256": "8b1b8a41a3c2c0be2a86a96e3731f800a1cafcc702e3616492e1615f3daba237"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.246_arm64.deb",
-          "url": "/apk/desktop/0.1.246/kithmoot_0.1.246_arm64.deb",
-          "bytes": 172125116,
-          "sha256": "2f52d98376b62835082a691a48c86d4a3b515a1ed5fcbdc4e482b270ec99cb1a"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.246_amd64.deb",
-          "url": "/apk/desktop/0.1.246/kithmoot_0.1.246_amd64.deb",
-          "bytes": 177306868,
-          "sha256": "d2d1b4b00a3525cd51e3b6b99f7a58d6dd6449fddd7e2509f60cfebdc2f68d66"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.246-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.246/KithMoot-0.1.246-linux-arm64.tar.gz",
-          "bytes": 206846207,
-          "sha256": "fc1d1039d2f04db7e5cb3c43dc89ac831ef298315ee326e528f2470e4556ef8d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.246-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.246/KithMoot-0.1.246-linux-x64.tar.gz",
-          "bytes": 205967995,
-          "sha256": "857f77495ddd5a822b4445cced19f6fbb1dcebcc271fdf493a4eae82b07b607d"
         }
       ]
     },
@@ -501,42 +249,6 @@
           "url": "/apk/desktop/0.1.245/KithMoot-0.1.245-windows-x64.zip",
           "bytes": 240925799,
           "sha256": "076f20f36daea887d3e4eb952c512197ce10021a628e4beb13e2b72db269cd16"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.245_arm64.deb",
-          "url": "/apk/desktop/0.1.245/kithmoot_0.1.245_arm64.deb",
-          "bytes": 162436048,
-          "sha256": "5cd28593c1e7349c735c29e6320f871495737391605cb89db525805b3215cc7c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.245_amd64.deb",
-          "url": "/apk/desktop/0.1.245/kithmoot_0.1.245_amd64.deb",
-          "bytes": 167604352,
-          "sha256": "fab362305e164ccb97c212bffbdbcb75853b2404bdd984a4201bd47b417a8fae"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.245-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.245/KithMoot-0.1.245-linux-arm64.tar.gz",
-          "bytes": 206690019,
-          "sha256": "3643fda33e2a572db84c1fd188a26e041b15b9c2edc62e1fa83d6616ddc1defd"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.245-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.245/KithMoot-0.1.245-linux-x64.tar.gz",
-          "bytes": 205720234,
-          "sha256": "c5dd6c0ba21de5411819c3be910e30a7139104ffadeda9341e9ae9ffcd0cfcc1"
         }
       ]
     },
@@ -561,42 +273,6 @@
           "url": "/apk/desktop/0.1.244/KithMoot-0.1.244-windows-x64.zip",
           "bytes": 240923201,
           "sha256": "18ae7f71fd61a51070ebc483ecca44f14935051f89a129e08113bc1160edf8b7"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.244_arm64.deb",
-          "url": "/apk/desktop/0.1.244/kithmoot_0.1.244_arm64.deb",
-          "bytes": 162434160,
-          "sha256": "8627b3dcb30fa55948d5ee834ae5aa58136a7308c5783e6ca8e6975f43f7b358"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.244_amd64.deb",
-          "url": "/apk/desktop/0.1.244/kithmoot_0.1.244_amd64.deb",
-          "bytes": 167599668,
-          "sha256": "bfc93836bc1bf20cb8231d44fc7479fe6e47d002b599ca4bdc515f17264501b7"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.244-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.244/KithMoot-0.1.244-linux-arm64.tar.gz",
-          "bytes": 206651881,
-          "sha256": "f35667a9a9bb6ae36d82418c13665c9dff86aaeb31a11e6b20f553125ae9f2da"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.244-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.244/KithMoot-0.1.244-linux-x64.tar.gz",
-          "bytes": 205767575,
-          "sha256": "cf5516fb309e490539888c1ded0388081d0de67830d47768602157a0482460b9"
         }
       ]
     },
@@ -621,42 +297,6 @@
           "url": "/apk/desktop/0.1.243/KithMoot-0.1.243-windows-x64.zip",
           "bytes": 240912818,
           "sha256": "170ff803ccb4fcee15e5451b3bba3457c45ad03426b191816863a016967c7980"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.243_arm64.deb",
-          "url": "/apk/desktop/0.1.243/kithmoot_0.1.243_arm64.deb",
-          "bytes": 162426064,
-          "sha256": "ff40a73b9c1efb7ecafe357a8ecc1ced9287bd1de7c2c167c170df398e163279"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.243_amd64.deb",
-          "url": "/apk/desktop/0.1.243/kithmoot_0.1.243_amd64.deb",
-          "bytes": 167595928,
-          "sha256": "53cc7a701903ea5e5ea98a0e11ca48a93baa4b59b79420438160629d2b0cf2d8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.243-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.243/KithMoot-0.1.243-linux-arm64.tar.gz",
-          "bytes": 206604276,
-          "sha256": "1df6aad9d7071448540003069979784c779130bd2d0691aeb7c017d8e6650306"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.243-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.243/KithMoot-0.1.243-linux-x64.tar.gz",
-          "bytes": 205743541,
-          "sha256": "1dab2bdcb989ada98479081b100c32d21b2f0632b0db18dcfec5fef967558a5b"
         }
       ]
     },
@@ -681,42 +321,6 @@
           "url": "/apk/desktop/0.1.242/KithMoot-0.1.242-windows-x64.zip",
           "bytes": 240912140,
           "sha256": "c4e921be950d869cafeb172ee6033b7931ccfb218fa85649ef581ecb34216e81"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.242_arm64.deb",
-          "url": "/apk/desktop/0.1.242/kithmoot_0.1.242_arm64.deb",
-          "bytes": 162423216,
-          "sha256": "d254449243a3590eafc7968169b33769afac9f8f695321a41e69eda530ffe612"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.242_amd64.deb",
-          "url": "/apk/desktop/0.1.242/kithmoot_0.1.242_amd64.deb",
-          "bytes": 167598256,
-          "sha256": "60fc4243fd1e96b0f2028aae123fcde41f0384cec2deadfdfc76a76236a9c171"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.242-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.242/KithMoot-0.1.242-linux-arm64.tar.gz",
-          "bytes": 206602558,
-          "sha256": "150d1a7ba0a998f1ce290a34c83b772450c62cd0ef2feeccb4bcb7b30eacac94"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.242-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.242/KithMoot-0.1.242-linux-x64.tar.gz",
-          "bytes": 205747144,
-          "sha256": "3d0967ab08e4942d2d8315d7e78d1d8dd89936c6171ba244bf64344db860ef05"
         }
       ]
     },
@@ -741,42 +345,6 @@
           "url": "/apk/desktop/0.1.241/KithMoot-0.1.241-windows-x64.zip",
           "bytes": 240889386,
           "sha256": "85ea61ca5eb1cd3d4bb406584624e9df55c3aa639fd1e88b7aa1cae3b7bb0f93"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.241_arm64.deb",
-          "url": "/apk/desktop/0.1.241/kithmoot_0.1.241_arm64.deb",
-          "bytes": 162402788,
-          "sha256": "3a7e99271d81f0a215f3faeb134ec860cf5c624291899d8ad04f2bd17720546d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.241_amd64.deb",
-          "url": "/apk/desktop/0.1.241/kithmoot_0.1.241_amd64.deb",
-          "bytes": 167583172,
-          "sha256": "294c5a5da9e67ed2cc76a5bc4e07c750173f7c31f8e37f0187989f9e8d449ca8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.241-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.241/KithMoot-0.1.241-linux-arm64.tar.gz",
-          "bytes": 206580166,
-          "sha256": "d11f191a7a2e5eaa0d6f15d6884862abc9558bdbd58d3724c36f08a96526f2d1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.241-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.241/KithMoot-0.1.241-linux-x64.tar.gz",
-          "bytes": 205743718,
-          "sha256": "bae5890e2845b1e16055d29592a51768ae51f3dd8ce2ff5df026b80ce48255f9"
         }
       ]
     },
@@ -801,42 +369,6 @@
           "url": "/apk/desktop/0.1.239/KithMoot-0.1.239-windows-x64.zip",
           "bytes": 229245387,
           "sha256": "c7e3bef8d4e91acafb2525f0bdef1218f818f4b2f6f6cd35fcc805afcdcd9c5c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.239_arm64.deb",
-          "url": "/apk/desktop/0.1.239/kithmoot_0.1.239_arm64.deb",
-          "bytes": 150839260,
-          "sha256": "71fc44420722fe0bcaf478f60b96094310808b145a4e5f1a3e0533a9a7e41c32"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.239_amd64.deb",
-          "url": "/apk/desktop/0.1.239/kithmoot_0.1.239_amd64.deb",
-          "bytes": 156334268,
-          "sha256": "56cdb5d1e5649c7addb12a91d42f90bc30c9476feac2462801e66966acf4a902"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.239-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.239/KithMoot-0.1.239-linux-arm64.tar.gz",
-          "bytes": 194930147,
-          "sha256": "e767f4633a7e80b1a06f20db3396ba0fa5546ed1f4e991f0ce77371635945cba"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.239-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.239/KithMoot-0.1.239-linux-x64.tar.gz",
-          "bytes": 194085009,
-          "sha256": "7b2a9169316e550cb10ca70b38f5ebf1a2dcb479502725642c0e2c7070fc39fe"
         }
       ]
     },
@@ -861,42 +393,6 @@
           "url": "/apk/desktop/0.1.238/KithMoot-0.1.238-windows-x64.zip",
           "bytes": 229120443,
           "sha256": "3ff0a19ff0b2d8d954350eeaf7188aa1f39899d03f606ee2e7894b18b5e0c250"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.238_arm64.deb",
-          "url": "/apk/desktop/0.1.238/kithmoot_0.1.238_arm64.deb",
-          "bytes": 150738076,
-          "sha256": "9c69d30482789b681f20824033073d30580b23558edc9063370d53342cf8d47c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.238_amd64.deb",
-          "url": "/apk/desktop/0.1.238/kithmoot_0.1.238_amd64.deb",
-          "bytes": 156172972,
-          "sha256": "58336f491711dd6c6a4c931c05f5d0aadb0f3023b0e6d355a1ab56a121f73dec"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.238-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.238/KithMoot-0.1.238-linux-arm64.tar.gz",
-          "bytes": 194883291,
-          "sha256": "b36a1291cf9f5e3e06b56d34e290dd1c56ac03851d1b50ab47f79f2760621290"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.238-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.238/KithMoot-0.1.238-linux-x64.tar.gz",
-          "bytes": 193912776,
-          "sha256": "9329cfc390711f674b7309e9916d296e41efd4b631114275d297646318cbc705"
         }
       ]
     },
@@ -921,42 +417,6 @@
           "url": "/apk/desktop/0.1.237/KithMoot-0.1.237-windows-x64.zip",
           "bytes": 229113332,
           "sha256": "ce13cfacfc53b15f350a4568d27845ac54c8dbd297d475f0a0ebe1993ad7e412"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.237_arm64.deb",
-          "url": "/apk/desktop/0.1.237/kithmoot_0.1.237_arm64.deb",
-          "bytes": 150735540,
-          "sha256": "d3d4317a264765fa9648d9b78141cba1efe0182e609e5b0d5900583fa1ed3321"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.237_amd64.deb",
-          "url": "/apk/desktop/0.1.237/kithmoot_0.1.237_amd64.deb",
-          "bytes": 156166328,
-          "sha256": "a709f97a5db6d49f95e138abca5d2bd5d02f8063b7e0b069f985e06a17109f3a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.237-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.237/KithMoot-0.1.237-linux-arm64.tar.gz",
-          "bytes": 194872923,
-          "sha256": "4ca0e66e46e0b3d30c5740fe65ad2bc9e22f6434b1655b55ed133ac7f1dffde3"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.237-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.237/KithMoot-0.1.237-linux-x64.tar.gz",
-          "bytes": 193939656,
-          "sha256": "5f6ba88f4ee2e2042f8c5f0034591831ef4d1d9d28206ea2cd10466c8778c7bd"
         }
       ]
     },
@@ -981,42 +441,6 @@
           "url": "/apk/desktop/0.1.236/KithMoot-0.1.236-windows-x64.zip",
           "bytes": 229110912,
           "sha256": "131c073360d3144331d1737bcd8216c3302f71314c7c089d9b4f9bd5e5a42b6a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.236_arm64.deb",
-          "url": "/apk/desktop/0.1.236/kithmoot_0.1.236_arm64.deb",
-          "bytes": 150736128,
-          "sha256": "a458cc845a1a1238a670020c4433d8af214240fa2c51397f27e517d4a1f89088"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.236_amd64.deb",
-          "url": "/apk/desktop/0.1.236/kithmoot_0.1.236_amd64.deb",
-          "bytes": 156154208,
-          "sha256": "a8b1f906bd8811f645233991d83f681e10b831561339274f0606cf37b6f65b2a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.236-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.236/KithMoot-0.1.236-linux-arm64.tar.gz",
-          "bytes": 194823658,
-          "sha256": "eb05694f8f80a228a41334ebd79cfd250147224b347d55be1a7b2a0ca8163aab"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.236-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.236/KithMoot-0.1.236-linux-x64.tar.gz",
-          "bytes": 193966711,
-          "sha256": "cb77fb019ae88ab8b78402a5a18a2d83e4937b2f382a2d28a6a3f4515cd62c8c"
         }
       ]
     },
@@ -1041,42 +465,6 @@
           "url": "/apk/desktop/0.1.234/KithMoot-0.1.234-windows-x64.zip",
           "bytes": 229109125,
           "sha256": "d05620f10992d0bf9a50cc7f00f5e5029c7c046e00d66ba4d54b295d962b8341"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.234_arm64.deb",
-          "url": "/apk/desktop/0.1.234/kithmoot_0.1.234_arm64.deb",
-          "bytes": 150731352,
-          "sha256": "22fb496434b81af045319fc5381279de761a531d58de44b7482e05991c0e9707"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.234_amd64.deb",
-          "url": "/apk/desktop/0.1.234/kithmoot_0.1.234_amd64.deb",
-          "bytes": 156152576,
-          "sha256": "117b0318b02f28d494c8cee7bca2c280f4430adeb58b3390cb1fbe873694c509"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.234-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.234/KithMoot-0.1.234-linux-arm64.tar.gz",
-          "bytes": 194808666,
-          "sha256": "50c83d77dc5c3cccad13f2728e5574063e7d3745bac4aabad2ce6846217fdfb2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.234-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.234/KithMoot-0.1.234-linux-x64.tar.gz",
-          "bytes": 193966071,
-          "sha256": "443a501b90da6f5c19f522d08e1778aa0f5d513023519a2866b08b3054832b52"
         }
       ]
     },
@@ -1101,42 +489,6 @@
           "url": "/apk/desktop/0.1.233/KithMoot-0.1.233-windows-x64.zip",
           "bytes": 229107892,
           "sha256": "a8ba27f28134151775119c44c7482ddff4a9ac5077270cdfd1e6bb651b5d7f7b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.233_arm64.deb",
-          "url": "/apk/desktop/0.1.233/kithmoot_0.1.233_arm64.deb",
-          "bytes": 150737448,
-          "sha256": "c3862edb3719596549156570975400bc87cf071ecbeab4bf6594fa0186ecb7b2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.233_amd64.deb",
-          "url": "/apk/desktop/0.1.233/kithmoot_0.1.233_amd64.deb",
-          "bytes": 156151164,
-          "sha256": "c4b254f85e7429b53125f935c23302ee7b912502b461000245f913b6b5a56e52"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.233-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.233/KithMoot-0.1.233-linux-arm64.tar.gz",
-          "bytes": 194817112,
-          "sha256": "fef37b53bfd2369c5809109587b7121867e81ba377bb85f3f79b7f3a944a29b6"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.233-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.233/KithMoot-0.1.233-linux-x64.tar.gz",
-          "bytes": 193966698,
-          "sha256": "f3b5da0061356285b458d52f302b1197f8bec9604abdcea69c5cf81ceced7123"
         }
       ]
     },
@@ -1161,42 +513,6 @@
           "url": "/apk/desktop/0.1.232/KithMoot-0.1.232-windows-x64.zip",
           "bytes": 229109060,
           "sha256": "eaeb73f3d4d2a00893ef515394c9511d8722ddb6dfc4fd825639de8ac5298f45"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.232_arm64.deb",
-          "url": "/apk/desktop/0.1.232/kithmoot_0.1.232_arm64.deb",
-          "bytes": 150731396,
-          "sha256": "9f1e879dcef98fbdfbf1471abbd74db3f2d6794a34752e850863ce936edd9240"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.232_amd64.deb",
-          "url": "/apk/desktop/0.1.232/kithmoot_0.1.232_amd64.deb",
-          "bytes": 156156248,
-          "sha256": "70e6777323eb2ff84f091c50fce94c2aa007085c736825f56ad7c20c6b4c3d89"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.232-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.232/KithMoot-0.1.232-linux-arm64.tar.gz",
-          "bytes": 194808154,
-          "sha256": "f3445c879f327243d3666b3b888aaea78d959d73c063f3a49ad2c181e045a153"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.232-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.232/KithMoot-0.1.232-linux-x64.tar.gz",
-          "bytes": 193965948,
-          "sha256": "fecd5d2b0a98c98e6c30968ef124692e8ba113f3d1753f0f69c9b72256dd948c"
         }
       ]
     },
@@ -1221,42 +537,6 @@
           "url": "/apk/desktop/0.1.231/KithMoot-0.1.231-windows-x64.zip",
           "bytes": 229108895,
           "sha256": "587922e3fda7bb0ab94077dd69ce1567bd0d8c63d2c830422cea5cd1835a193d"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.231_arm64.deb",
-          "url": "/apk/desktop/0.1.231/kithmoot_0.1.231_arm64.deb",
-          "bytes": 150746660,
-          "sha256": "e999fdf4f289e4f0d5cd5247ef67708ef307d3379eef34e75802e766a90c1faf"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.231_amd64.deb",
-          "url": "/apk/desktop/0.1.231/kithmoot_0.1.231_amd64.deb",
-          "bytes": 156147544,
-          "sha256": "bb0aa595f416b0623f2cd24245f7fe4e5ded397b83b9ed3f07b2fc6ade4f03ea"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.231-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.231/KithMoot-0.1.231-linux-arm64.tar.gz",
-          "bytes": 194806793,
-          "sha256": "2fe5fda13113dec9a622523386b0b34b487ffb849081acca39a51c5326fdd772"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.231-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.231/KithMoot-0.1.231-linux-x64.tar.gz",
-          "bytes": 193965593,
-          "sha256": "745c222e50f2f94b465c01f131b79767f7ab94c6c9a7652769534e6617f2768c"
         }
       ]
     },
@@ -1281,42 +561,6 @@
           "url": "/apk/desktop/0.1.230/KithMoot-0.1.230-windows-x64.zip",
           "bytes": 229107081,
           "sha256": "56d98b678d0a7682fa4290ac8c1ccfa808db7caf1164cd3bfd6cf0ec3b69d85e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.230_arm64.deb",
-          "url": "/apk/desktop/0.1.230/kithmoot_0.1.230_arm64.deb",
-          "bytes": 150738624,
-          "sha256": "52cb9f3253bc50bf33a018cc8cb181facc162e0e36dee41334367c3db52e7ca9"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.230_amd64.deb",
-          "url": "/apk/desktop/0.1.230/kithmoot_0.1.230_amd64.deb",
-          "bytes": 156152152,
-          "sha256": "ec68eccde83cbe841847557dad56b58e5f4b89920cc37c770043afeab560c440"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.230-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.230/KithMoot-0.1.230-linux-arm64.tar.gz",
-          "bytes": 194802982,
-          "sha256": "c9d4be47feb42180e2917986670603ef9011d24c5e2a555f89f99fa9c5ceb342"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.230-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.230/KithMoot-0.1.230-linux-x64.tar.gz",
-          "bytes": 193965047,
-          "sha256": "6e57951d30115ae3491c0c25cebd5a14100a3f6c5fae977fa353de51931f5447"
         }
       ]
     },
@@ -1341,42 +585,6 @@
           "url": "/apk/desktop/0.1.229/KithMoot-0.1.229-windows-x64.zip",
           "bytes": 229107385,
           "sha256": "aebf1aabe6052ba2b241652414bdcad592dabd496ccefde1d539f8b45ca0900e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.229_arm64.deb",
-          "url": "/apk/desktop/0.1.229/kithmoot_0.1.229_arm64.deb",
-          "bytes": 150736460,
-          "sha256": "7d43721d8a32c5667667c06d043a733a505e75641d82b9098f53eab069355083"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.229_amd64.deb",
-          "url": "/apk/desktop/0.1.229/kithmoot_0.1.229_amd64.deb",
-          "bytes": 156143708,
-          "sha256": "9075b8be1d1f43da4e9be335f3cc6eaf017ebf2c933c2e855a4cd7937a6aa18e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.229-linux-arm64.tar.gz",
-          "url": "/apk/desktop/0.1.229/KithMoot-0.1.229-linux-arm64.tar.gz",
-          "bytes": 194804687,
-          "sha256": "f0f6220fd3491d2881e0b3e4f94f2cfc7112dfe5414dc61ca98a5c941c3cf1ac"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.229-linux-x64.tar.gz",
-          "url": "/apk/desktop/0.1.229/KithMoot-0.1.229-linux-x64.tar.gz",
-          "bytes": 193965254,
-          "sha256": "665fbf30ab345e52eedcb7d39f49359fdad40723eced085f625e698f38349488"
         }
       ]
     },
@@ -1401,42 +609,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.228/KithMoot-0.1.228-windows-x64.zip",
           "bytes": 229108138,
           "sha256": "7ee3658532014807eab5d2dca32758d98773849e5c5246ad498d4367dd62f783"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.228_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.228/kithmoot_0.1.228_arm64.deb",
-          "bytes": 150731160,
-          "sha256": "25315eaa95411502adc44e9aff36b1bbc8872a0211bb6195860adcdc2c1eef80"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.228_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.228/kithmoot_0.1.228_amd64.deb",
-          "bytes": 156153032,
-          "sha256": "413060df7fbfa46e08c6aa029a079df5c2f79c1127d44659e142fc4d093f0bc4"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.228-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.228/KithMoot-0.1.228-linux-arm64.tar.gz",
-          "bytes": 194805723,
-          "sha256": "2887d664c9cd9d659f5462317622710afe95f40f2652ad193d359fa5fe2533bf"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.228-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.228/KithMoot-0.1.228-linux-x64.tar.gz",
-          "bytes": 193965790,
-          "sha256": "746fb2af1365ecc6ca9690c8930855c00e902f579fda2d3d9cf526aaebfc6189"
         }
       ]
     },
@@ -1461,42 +633,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.227/KithMoot-0.1.227-windows-x64.zip",
           "bytes": 229109824,
           "sha256": "f3dd95489a622a56f5c41b548646340756ad5717e71c7f2525412569913167da"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.227_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.227/kithmoot_0.1.227_arm64.deb",
-          "bytes": 150731140,
-          "sha256": "a65eed6d84eeee50a089b81a737dad9b5cb68c50f94a5e75e3dd47d75c0b502d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.227_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.227/kithmoot_0.1.227_amd64.deb",
-          "bytes": 156157460,
-          "sha256": "0f65f5f59b8117d6e41c27363cb1f76d0e3ed7bf78f1360353ffc3bcbda88c5f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.227-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.227/KithMoot-0.1.227-linux-arm64.tar.gz",
-          "bytes": 194810156,
-          "sha256": "5eb1c1407d8a4f4ea07f5c3f965c9d90e323fb32b7c82b356ade6a76fdc1fe31"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.227-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.227/KithMoot-0.1.227-linux-x64.tar.gz",
-          "bytes": 193966281,
-          "sha256": "c819b355be0df2be95419dbc2e335e97c0acd70894fdf6cd496d8dd96a85c584"
         }
       ]
     },
@@ -1521,42 +657,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.226/KithMoot-0.1.226-windows-x64.zip",
           "bytes": 229109878,
           "sha256": "1b33145b519b26a8b69be25eaa516aef6de739ab9a4b7598f9c21aec5f58e465"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.226_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.226/kithmoot_0.1.226_arm64.deb",
-          "bytes": 150730252,
-          "sha256": "596f9ddc34141f0879277870e7904bbedaea6bb845af7e5affbfe1eed9a5c792"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.226_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.226/kithmoot_0.1.226_amd64.deb",
-          "bytes": 156163920,
-          "sha256": "4ef1acbb11545b69f7b88759421072e1d9e4d3b06ab2f86081b16550aaeb73e0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.226-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.226/KithMoot-0.1.226-linux-arm64.tar.gz",
-          "bytes": 194810982,
-          "sha256": "f5ecb51c63687c6d6a8adf66a1c8bc3000c770066a390dab41b7d0d6de06c24d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.226-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.226/KithMoot-0.1.226-linux-x64.tar.gz",
-          "bytes": 193966382,
-          "sha256": "15412452aec9c061f578e9feaf95e7fde2839f75cd6284805774eb38aa41f5fa"
         }
       ]
     },
@@ -1581,42 +681,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.225/KithMoot-0.1.225-windows-x64.zip",
           "bytes": 229110609,
           "sha256": "d70dc1d70abd28f863e3a5127ced9185c2a45582b0630556c3c99d785ac226f5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.225_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.225/kithmoot_0.1.225_arm64.deb",
-          "bytes": 150733144,
-          "sha256": "d62d627458d9ebe5a7564c4c86352294aa83cc64322e8cc566cb94102f6bb375"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.225_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.225/kithmoot_0.1.225_amd64.deb",
-          "bytes": 156172636,
-          "sha256": "c6573b8f3e7bb80ff0e0f1bbf1b15e5cca80414d8ed7c74099153087fcf3576e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.225-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.225/KithMoot-0.1.225-linux-arm64.tar.gz",
-          "bytes": 194811903,
-          "sha256": "4870d02a9a52f21226da66abc05d1a11505e0442f4ca100888efe84bb2859460"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.225-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.225/KithMoot-0.1.225-linux-x64.tar.gz",
-          "bytes": 193966372,
-          "sha256": "7c479bcbaf7f82be4bb615d40ce5c15caa567f446914e29fe6c760aff5598135"
         }
       ]
     },
@@ -1641,42 +705,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.224/KithMoot-0.1.224-windows-x64.zip",
           "bytes": 229107424,
           "sha256": "85f71b848a939128529781c31ff1bed9ed82b5a6e4a96f2384cc4aa3316c3cec"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.224_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.224/kithmoot_0.1.224_arm64.deb",
-          "bytes": 150726592,
-          "sha256": "6f7a666085c67fbd1e4b5e967552d9c5d5e6f6d77825b15b0614d6e9be899394"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.224_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.224/kithmoot_0.1.224_amd64.deb",
-          "bytes": 156169872,
-          "sha256": "4ee21473d31cfa03d61bffa2c145fa28a8a0cc2938401569c9be8d0c3305064f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.224-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.224/KithMoot-0.1.224-linux-arm64.tar.gz",
-          "bytes": 194804039,
-          "sha256": "4b5614de9f91e94c3c4b5e2fd37bb4b52abcd6e53880eb89d3bb97a4206c2a25"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.224-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.224/KithMoot-0.1.224-linux-x64.tar.gz",
-          "bytes": 193965277,
-          "sha256": "f5ca698547b0d1b8ec5e2d113bbe4a576090bdd38b8755cc35ec2663325d72e9"
         }
       ]
     },
@@ -1701,42 +729,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.223/KithMoot-0.1.223-windows-x64.zip",
           "bytes": 229107056,
           "sha256": "4afdb6950cd28d30e1aa3da486adb230582fd93ede53fdc7154c632911007774"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.223_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.223/kithmoot_0.1.223_arm64.deb",
-          "bytes": 150731692,
-          "sha256": "361ede860330daf52d18dbadf6e08c6d8f62df39abbbdaaf0020b482a673b57c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.223_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.223/kithmoot_0.1.223_amd64.deb",
-          "bytes": 156168376,
-          "sha256": "92953264ba050b65fad03d3c7f2123b0c9f43327b71bf1ee0b2c104ec03f22f7"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.223-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.223/KithMoot-0.1.223-linux-arm64.tar.gz",
-          "bytes": 194803492,
-          "sha256": "2cfac088ddabea4042a03d430fbb7e22861d3633d72e7839aa6c70ad0a45f783"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.223-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.223/KithMoot-0.1.223-linux-x64.tar.gz",
-          "bytes": 193965217,
-          "sha256": "b3eaa741df05bdda0b284e80f071626f835ee1054b02be4205ba877e09c29bc7"
         }
       ]
     },
@@ -1761,42 +753,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.222/KithMoot-0.1.222-windows-x64.zip",
           "bytes": 229106959,
           "sha256": "ff5629aa3afb9c4816d1d9065569adea0295d58bd9b0566fd4cbb6b06373b41b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.222_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.222/kithmoot_0.1.222_arm64.deb",
-          "bytes": 150727928,
-          "sha256": "3c079cc3ca2cb4539a59232da5d80f6c2c96510ecf36c6a7e2cbf111a3da0fcc"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.222_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.222/kithmoot_0.1.222_amd64.deb",
-          "bytes": 156148884,
-          "sha256": "3f6ed7f4edcf5ea01f83b2b793bb4d8a8d4212b510aff2b3269ebaa51a418735"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.222-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.222/KithMoot-0.1.222-linux-arm64.tar.gz",
-          "bytes": 194803862,
-          "sha256": "8014777acac48863d86dd3902242c591c3f353455a0934670b3685fa5e6d265f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.222-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.222/KithMoot-0.1.222-linux-x64.tar.gz",
-          "bytes": 193965161,
-          "sha256": "adadc21e49d59a12bcb02abcd6b7f1d770a41f9a31adb9ad26aabb62a356a06d"
         }
       ]
     },
@@ -1821,42 +777,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.221/KithMoot-0.1.221-windows-x64.zip",
           "bytes": 229106686,
           "sha256": "5c15a6125c365c9a5a51620bb98ebcf7870e7ec621fab330876e38365cb57e83"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.221_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.221/kithmoot_0.1.221_arm64.deb",
-          "bytes": 150734016,
-          "sha256": "5d9028d646bffbfa6a72e58f5afa19185e408c1210559d5c7b003c917600fabd"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.221_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.221/kithmoot_0.1.221_amd64.deb",
-          "bytes": 156160008,
-          "sha256": "e6c9170b00c6aa08ff15653961f8b3fe97a63d3055f7f474b1541b1c1562149f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.221-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.221/KithMoot-0.1.221-linux-arm64.tar.gz",
-          "bytes": 194803015,
-          "sha256": "7d8da3060a9a621ebe62b5d4f975c733a451b68d66a98d59d6c0a41ed1535f9c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.221-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.221/KithMoot-0.1.221-linux-x64.tar.gz",
-          "bytes": 193964893,
-          "sha256": "0475d72dd3a819029266d402b331531f61f061a7f03e9a311c62f425d5662f35"
         }
       ]
     },
@@ -1881,42 +801,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.220/KithMoot-0.1.220-windows-x64.zip",
           "bytes": 229106890,
           "sha256": "a3b2199aef7d5c572a1f4227920dda1b8af5b1df5304ebd8cc4c9d686b42c52d"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.220_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.220/kithmoot_0.1.220_arm64.deb",
-          "bytes": 150731236,
-          "sha256": "6c1f087b4b7ff4fd8db0d7032d0ad0000828ac1bb8bc0d55b8a0cfc4c122ad30"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.220_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.220/kithmoot_0.1.220_amd64.deb",
-          "bytes": 156148104,
-          "sha256": "9c05d85a91098772f956488d39ad0d0c286248a49fe302ad5fb164be66cd9c39"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.220-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.220/KithMoot-0.1.220-linux-arm64.tar.gz",
-          "bytes": 194802094,
-          "sha256": "9b6a01a2e792b556f4d1eb4a39e156ab188e5b140966b0aea88a732bbdfbe50f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.220-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.220/KithMoot-0.1.220-linux-x64.tar.gz",
-          "bytes": 193964664,
-          "sha256": "c1ffd5f0290e600c778d21233175ee856734627ba3b63256ba791266dba76831"
         }
       ]
     },
@@ -1941,42 +825,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.219/KithMoot-0.1.219-windows-x64.zip",
           "bytes": 229105744,
           "sha256": "cebaea1dee206bbd80569572ee30003b31385ff8c7196af73479bad3a20d07f2"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.219_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.219/kithmoot_0.1.219_arm64.deb",
-          "bytes": 150735104,
-          "sha256": "ff7efc12b776b5e9a6966563ea1b0fecaf8b21eee63ba207389dd941d0a122b7"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.219_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.219/kithmoot_0.1.219_amd64.deb",
-          "bytes": 156157592,
-          "sha256": "e6e8f9055a7b742c80b4fa53058d9832c30ef2cccba68144affff46febce6c6c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.219-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.219/KithMoot-0.1.219-linux-arm64.tar.gz",
-          "bytes": 194797798,
-          "sha256": "1a312317692281ba35ed3d3e85fb20ecb13c1a4897ea3dab74deff9930960c4b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.219-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.219/KithMoot-0.1.219-linux-x64.tar.gz",
-          "bytes": 193962880,
-          "sha256": "1f55f200af5b1f9c069253daf5a712520a94b42eb37fbdb7ffeb0022ab51b346"
         }
       ]
     },
@@ -2001,42 +849,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.218/KithMoot-0.1.218-windows-x64.zip",
           "bytes": 229106964,
           "sha256": "06729287c0ad5ee7a3e7c425c89e6db3cccdda82796004a5d8fc0377a01a49ed"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.218_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.218/kithmoot_0.1.218_arm64.deb",
-          "bytes": 150736636,
-          "sha256": "412215a63906ac74ee868128c5f6a8de87cab4585d5627677e9b705092c281f2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.218_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.218/kithmoot_0.1.218_amd64.deb",
-          "bytes": 156146724,
-          "sha256": "c0416edafc7dfb2cb5819d2baa6511b45d37f5fe4b76055ceab47ff3574e8cc2"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.218-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.218/KithMoot-0.1.218-linux-arm64.tar.gz",
-          "bytes": 194795601,
-          "sha256": "4999e21edf2af868e3a4a98415e41f59df8b573d33a8382dc6cf8b68616be858"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.218-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.218/KithMoot-0.1.218-linux-x64.tar.gz",
-          "bytes": 193962340,
-          "sha256": "c974c8567136f8d84bbab295952c1dad946c6bcca98590e1dcc8ca2bbd5768c1"
         }
       ]
     },
@@ -2061,42 +873,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.217/KithMoot-0.1.217-windows-x64.zip",
           "bytes": 229107494,
           "sha256": "e2ba8d43d2e658a78e1852b44f60405513768de98d94ca7edf621ac57e91f202"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.217_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.217/kithmoot_0.1.217_arm64.deb",
-          "bytes": 150738968,
-          "sha256": "84a8930da96c001d1b57605c86dc302dd06da5edb785943f27b4362cf23e303f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.217_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.217/kithmoot_0.1.217_amd64.deb",
-          "bytes": 156148260,
-          "sha256": "fcd3c64e0980ba45b3e81a1321c59e4258d3a8566f484e8fe07cfa8da89ad54c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.217-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.217/KithMoot-0.1.217-linux-arm64.tar.gz",
-          "bytes": 194789743,
-          "sha256": "7d1d73f919ed05fa8bf366c02ea5859bafe529c02bc691810f9e745e8cfd40a1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.217-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.217/KithMoot-0.1.217-linux-x64.tar.gz",
-          "bytes": 193955399,
-          "sha256": "acaf8b82756531da48b538c7f94280126137765c30c659b5d8b0b6799a373a53"
         }
       ]
     },
@@ -2121,42 +897,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.216/KithMoot-0.1.216-windows-x64.zip",
           "bytes": 229107543,
           "sha256": "d5c5985dcc955f1314a1e15c3a3319a692ab3f8076c14babd601025e85611689"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.216_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.216/kithmoot_0.1.216_arm64.deb",
-          "bytes": 150736780,
-          "sha256": "3214970636c30776a5e215fdd92b647114faeb63e462006b0fff4bd5e43f87cb"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.216_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.216/kithmoot_0.1.216_amd64.deb",
-          "bytes": 156144512,
-          "sha256": "d2d7ceaa68f71493c20dabff0a3f2878466bd600e8b18697fcde7d4791765b47"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.216-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.216/KithMoot-0.1.216-linux-arm64.tar.gz",
-          "bytes": 194789036,
-          "sha256": "7d344a59a5586fe22853fb29bda5d5a56cfa2a7ad54efc27ccd17f75ad12f9f6"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.216-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.216/KithMoot-0.1.216-linux-x64.tar.gz",
-          "bytes": 193954339,
-          "sha256": "8b3a604472f825b1ff563e557bbe01513e8df8b956efc6e1f360d2e4ceec8cce"
         }
       ]
     },
@@ -2181,42 +921,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.215/KithMoot-0.1.215-windows-x64.zip",
           "bytes": 229116056,
           "sha256": "3ec8d4da295892d9c1fd40950d5e58ebc67d078fe14adb5f36a2d344f38551af"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.215_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.215/kithmoot_0.1.215_arm64.deb",
-          "bytes": 150745868,
-          "sha256": "e24f271c3a2b30af31da3995f290f148bdaf61551cffb4664d2062a06276396d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.215_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.215/kithmoot_0.1.215_amd64.deb",
-          "bytes": 156159972,
-          "sha256": "4745051728463065207edc9d99f0ba92fc714512db78adc6d8d28660d9f9de70"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.215-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.215/KithMoot-0.1.215-linux-arm64.tar.gz",
-          "bytes": 194868653,
-          "sha256": "69267fda455bfe4ae83311f5a2ba10e28a6584d0d5552d4ad638603c7f288333"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.215-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.215/KithMoot-0.1.215-linux-x64.tar.gz",
-          "bytes": 193945432,
-          "sha256": "cfaa0e7b9fa03b0f789f2d2417d4aaf146e74c0137fa12f5272ebf660565bb6f"
         }
       ]
     },
@@ -2241,42 +945,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.214/KithMoot-0.1.214-windows-x64.zip",
           "bytes": 229092076,
           "sha256": "8cad0c54599d43ecd7c4fe30d59cbe805f74ad608b12eebd036c9754c36e994c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.214_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.214/kithmoot_0.1.214_arm64.deb",
-          "bytes": 150722944,
-          "sha256": "b6e73da364db79a58d6c2ac1abd28e4435d654d7037d18ee66c492cb887aef9e"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.214_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.214/kithmoot_0.1.214_amd64.deb",
-          "bytes": 156130624,
-          "sha256": "2dc56bb0297407d59aea2d63b2ce6cba06dfef6da781b24fb35422969ecdde08"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.214-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.214/KithMoot-0.1.214-linux-arm64.tar.gz",
-          "bytes": 194856303,
-          "sha256": "fe8117e0cf46af918325d19dd73d278cf1db58e917d5480c6e780a40fde81d7f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.214-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.214/KithMoot-0.1.214-linux-x64.tar.gz",
-          "bytes": 193876657,
-          "sha256": "ddb387530217a103ae73feed0560faafefe79ba3c25cb43e0201b67dd4d972a9"
         }
       ]
     },
@@ -2301,42 +969,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.213/KithMoot-0.1.213-windows-x64.zip",
           "bytes": 229093365,
           "sha256": "5278f8d238761b79897a984a65310533d42682889e8e3d1afc80837a450712b8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.213_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.213/kithmoot_0.1.213_arm64.deb",
-          "bytes": 160144744,
-          "sha256": "80badd655d17eb41e6d99d4e7f521b88b30a27f1fd9a6b518dea0d05c9d0dbda"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.213_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.213/kithmoot_0.1.213_amd64.deb",
-          "bytes": 156133364,
-          "sha256": "d70c0f08a7d5167156df2bd788e99a35bd98698832f213065ce381ea2d3551bf"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.213-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.213/KithMoot-0.1.213-linux-arm64.tar.gz",
-          "bytes": 194857357,
-          "sha256": "ddf896b87d9f7aec7b3f61c440dbed0d8d5887e628041dc7e26f78af97838e81"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.213-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.213/KithMoot-0.1.213-linux-x64.tar.gz",
-          "bytes": 193878386,
-          "sha256": "39d814a4b5667cb9e71be235cb19795ece479a872302bd66933afa0270fea7c4"
         }
       ]
     },
@@ -2361,42 +993,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.212/KithMoot-0.1.212-windows-x64.zip",
           "bytes": 229091714,
           "sha256": "fb2fcd7936057b617839e37290fb488cf330fe1b33a2212b069042b355f6b6fe"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.212_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.212/kithmoot_0.1.212_arm64.deb",
-          "bytes": 150711912,
-          "sha256": "cbb4d6fba06ad5b4720c86a6b0deffb8f203b64660daa8b391027815004fa5ae"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.212_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.212/kithmoot_0.1.212_amd64.deb",
-          "bytes": 156129216,
-          "sha256": "a32c1dd2aa76731d54d5a48df81e03a6877ac104b0ebab36c8fff681d9059f3f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.212-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.212/KithMoot-0.1.212-linux-arm64.tar.gz",
-          "bytes": 194855629,
-          "sha256": "8d27b85457e0580ce46bdcbd64cb96382a58b11b2530d6c301886db4115f8fd2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.212-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.212/KithMoot-0.1.212-linux-x64.tar.gz",
-          "bytes": 193885925,
-          "sha256": "20d2e2d68143613f39c5a3007fc782138c2a2c8b4ed8f2f9b126c71d94a652fa"
         }
       ]
     },
@@ -2421,42 +1017,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.211/KithMoot-0.1.211-windows-x64.zip",
           "bytes": 229064274,
           "sha256": "920afc435a613ebcdae62e6a982b4f7f8aa2c598b377c9cb9b5c9f6ec74529f3"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.211_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.211/kithmoot_0.1.211_arm64.deb",
-          "bytes": 150718604,
-          "sha256": "25ce706b62c8a74498e4c81e5380ce55efbe99bbb11fc6f4f359ee76e23d095a"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.211_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.211/kithmoot_0.1.211_amd64.deb",
-          "bytes": 156134408,
-          "sha256": "5c5c158cd9e87cc00be0668c66bb289675f50c4c1c84b79e785e9a001ca3a8ae"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.211-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.211/KithMoot-0.1.211-linux-arm64.tar.gz",
-          "bytes": 194855133,
-          "sha256": "e07510179e69f38f5f833ddba27e9eaabee61174a3104583a924a8dc4e51d428"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.211-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.211/KithMoot-0.1.211-linux-x64.tar.gz",
-          "bytes": 193886719,
-          "sha256": "646352371c91b8a8e23435a63e6c5c72d909d5d3511f50ad6205ddf87501f320"
         }
       ]
     },
@@ -2481,42 +1041,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.210/KithMoot-0.1.210-windows-x64.zip",
           "bytes": 229092664,
           "sha256": "97cf2f032dcc008f0e83757f8a677feffb0974e27f77a446ecfa1efa13e038a7"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.210_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.210/kithmoot_0.1.210_arm64.deb",
-          "bytes": 150723776,
-          "sha256": "e6707c6d79430700cec55cb639025a2ed1b9e3ca9bb538c757e51b00a1819992"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.210_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.210/kithmoot_0.1.210_amd64.deb",
-          "bytes": 156130464,
-          "sha256": "2dbd2fa8a6df4fd6d04f6ae15facd1071d9938ee771e9011ec47922b83a2c41a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.210-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.210/KithMoot-0.1.210-linux-arm64.tar.gz",
-          "bytes": 194853149,
-          "sha256": "c1288e13509e3471af57ef9c702e9efba8aad2a253a8777f3def3178b6c5b19c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.210-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.210/KithMoot-0.1.210-linux-x64.tar.gz",
-          "bytes": 193891336,
-          "sha256": "b8d57b85242dd73bc217821efcef6a412b2b68a84c90c95a429a6194d5aa8d85"
         }
       ]
     },
@@ -2541,42 +1065,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.209/KithMoot-0.1.209-windows-x64.zip",
           "bytes": 229092714,
           "sha256": "e89b4867c1beeb053b69a16c46dadf42a9ca6993950f74f1528935b5e697622a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.209_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.209/kithmoot_0.1.209_arm64.deb",
-          "bytes": 150717376,
-          "sha256": "0bef8c4febed7ec639373d493d6b6bf470dec86eca1076f0ca3d5e941a68801b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.209_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.209/kithmoot_0.1.209_amd64.deb",
-          "bytes": 156124872,
-          "sha256": "944d222292f23675a98935410bd2cda89868f347eee06849c52d7ca4ecf720c5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.209-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.209/KithMoot-0.1.209-linux-arm64.tar.gz",
-          "bytes": 194855922,
-          "sha256": "97709f15407f4c35dfaf1f2343fa3d444ad04d2f6bf5e873aa323d9ac4531387"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.209-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.209/KithMoot-0.1.209-linux-x64.tar.gz",
-          "bytes": 193885513,
-          "sha256": "c1f679e15d8f6f3dff14c835d299b42a1aa6055a64e7a4a50a2a86427d753290"
         }
       ]
     },
@@ -2601,42 +1089,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.208/KithMoot-0.1.208-windows-x64.zip",
           "bytes": 229086985,
           "sha256": "8259ed8160c21cfaf058afe06b037ebe2ca9e2f617ea1e8ca56c742c3123a63e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.208_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.208/kithmoot_0.1.208_arm64.deb",
-          "bytes": 150725208,
-          "sha256": "699edb2465db124cc5f164eb736b4f46bb1ce47437e3246c0b05e1a44436a687"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.208_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.208/kithmoot_0.1.208_amd64.deb",
-          "bytes": 156126740,
-          "sha256": "a90f82e1133933d565814598b55789788d97f8ba8fc749ecf9d9be2a856beb0c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.208-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.208/KithMoot-0.1.208-linux-arm64.tar.gz",
-          "bytes": 194841914,
-          "sha256": "ab59ccb90eeb39fdb1e7ca804ba0cd6dfc73ec0bcb5b43eab9f09071fffeccc3"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.208-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.208/KithMoot-0.1.208-linux-x64.tar.gz",
-          "bytes": 193913724,
-          "sha256": "27fa986538fea8e800c668ba081e8e6524a661d674bd72d522e6ca39942c7cd6"
         }
       ]
     },
@@ -2661,42 +1113,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.207/KithMoot-0.1.207-windows-x64.zip",
           "bytes": 229080030,
           "sha256": "27ae47d444d50595267ce815fcf3d3d0ccbb1eb0d0f1cd22ffad5053221da342"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.207_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.207/kithmoot_0.1.207_arm64.deb",
-          "bytes": 150720196,
-          "sha256": "6072a2ba7220161d000097a6f0956ed6d42d401971b9efa9fad2fcb252912cec"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.207_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.207/kithmoot_0.1.207_amd64.deb",
-          "bytes": 156118552,
-          "sha256": "0482d6eca1768253978df2c5bf3d777f96227bb2d2bf56bf06ee4e147683572b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.207-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.207/KithMoot-0.1.207-linux-arm64.tar.gz",
-          "bytes": 194773672,
-          "sha256": "32f75709d5b980aca1940cd0657bb604831f034a5bc209cce4c4069aefa8ac27"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.207-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.207/KithMoot-0.1.207-linux-x64.tar.gz",
-          "bytes": 193937042,
-          "sha256": "7416eaafed4f920485dc1e38416a6c59ebc68cacc15d50ad27ff736378cf1b26"
         }
       ]
     },
@@ -2721,42 +1137,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.206/KithMoot-0.1.206-windows-x64.zip",
           "bytes": 229080593,
           "sha256": "4dbca0103bdd216c65e92c8b9217c41ef2eaf61aa11431a8223f69235b2aa34b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.206_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.206/kithmoot_0.1.206_arm64.deb",
-          "bytes": 150717084,
-          "sha256": "c79ec40b70fe1932f31303a017d8d069fcb8fc5db3c3bfa0f76b57a40a84cc32"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.206_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.206/kithmoot_0.1.206_amd64.deb",
-          "bytes": 156118776,
-          "sha256": "fc74b050037fe81113c2dd3d70d7fcf6b0d822a6a35a991d1072b1cf2aacf3b8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.206-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.206/KithMoot-0.1.206-linux-arm64.tar.gz",
-          "bytes": 194773998,
-          "sha256": "c208b34e7cccc20088384772570b4de7357e7a2d8a5d43d25ac9fd2002c882ce"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.206-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.206/KithMoot-0.1.206-linux-x64.tar.gz",
-          "bytes": 193936836,
-          "sha256": "814e71d1ea7f86591b1c8096561165b9b129c309d52ccb2aef7f5505cde904e7"
         }
       ]
     },
@@ -2781,42 +1161,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.205/KithMoot-0.1.205-windows-x64.zip",
           "bytes": 229080074,
           "sha256": "4cbe228f4c85dc1af92ce5bc2b6044f941124990b799d631566207e3433145dd"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.205_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.205/kithmoot_0.1.205_arm64.deb",
-          "bytes": 150721460,
-          "sha256": "2ad3321cf18edee5c62c3a2eb9af0990f5ad96443cfb0d1280ddb5b0bfaaaaf8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.205_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.205/kithmoot_0.1.205_amd64.deb",
-          "bytes": 156115100,
-          "sha256": "ebd187b9c010f8f99d760c56dc6ed062e6a8f4f9cddfd62a43f6f85d0720f00a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.205-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.205/KithMoot-0.1.205-linux-arm64.tar.gz",
-          "bytes": 194774836,
-          "sha256": "d5a332c3b2ed9c71e1c1a847de3a879f0229ddced8b6d306b67c4def51600b93"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.205-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.205/KithMoot-0.1.205-linux-x64.tar.gz",
-          "bytes": 193937846,
-          "sha256": "810ca459a4aea0bc3ba1ea0e4161ff34106bc4cb9b526b869c7115bf21302270"
         }
       ]
     },
@@ -2841,42 +1185,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.204/KithMoot-0.1.204-windows-x64.zip",
           "bytes": 229080550,
           "sha256": "52e31238d3625664eb10cd6a5344c15329cac72ae48f05ceb509c374b30b6ba2"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.204_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.204/kithmoot_0.1.204_arm64.deb",
-          "bytes": 150714616,
-          "sha256": "5c88a5e20e5ce879d87451202754fe4fb61ceccd59f7fd3e68e74f9de974d127"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.204_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.204/kithmoot_0.1.204_amd64.deb",
-          "bytes": 156121900,
-          "sha256": "b8a78eb9c9517084ce0f3c56707f5bf22f2792bd847548a0fa32f02a035b6856"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.204-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.204/KithMoot-0.1.204-linux-arm64.tar.gz",
-          "bytes": 194772893,
-          "sha256": "646bf97db4ac7f5c7ad6b17e80eeeb77254232d5cad1f1dc3df21b86763f6bb1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.204-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.204/KithMoot-0.1.204-linux-x64.tar.gz",
-          "bytes": 193937021,
-          "sha256": "163d2071336be0dc89210c13cd6330b51594c5cd06b3167e9b8a604121c2b319"
         }
       ]
     },
@@ -2901,42 +1209,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.203/KithMoot-0.1.203-windows-x64.zip",
           "bytes": 229069501,
           "sha256": "7706003e51d064ab581a7feb16d62fd26e10d4cd5f312e7fb34b20c8e6cb2a79"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.203_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.203/kithmoot_0.1.203_arm64.deb",
-          "bytes": 150726108,
-          "sha256": "cbde04ea0499d42bcfd39f6cfc8fee31abfa9e168fc153b2af680af8135f3c58"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.203_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.203/kithmoot_0.1.203_amd64.deb",
-          "bytes": 156120344,
-          "sha256": "e09e9020e6c9cfde888d27597c2fe7d5e8837b26efe7631df599aeb2c75d05a4"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.203-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.203/KithMoot-0.1.203-linux-arm64.tar.gz",
-          "bytes": 194811696,
-          "sha256": "88b88ddad67d3b16f441185ea7de2433bf5b0550f3cff73a3e8a1d2967a04a14"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.203-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.203/KithMoot-0.1.203-linux-x64.tar.gz",
-          "bytes": 193842781,
-          "sha256": "2c7d6ec5bc4da9c582f9ca8d2107d99d807c0af52482660778d3ae76f48a1874"
         }
       ]
     },
@@ -2961,42 +1233,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.202/KithMoot-0.1.202-windows-x64.zip",
           "bytes": 229070115,
           "sha256": "2f16cdda31d483f10035c5c80408080f768947e0b9122898c361451bb26cf05a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.202_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.202/kithmoot_0.1.202_arm64.deb",
-          "bytes": 150724672,
-          "sha256": "feb8b4ad23870e27b381df47590c393458dd568b93cc1dd9b31514fd9e0d8d6f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.202_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.202/kithmoot_0.1.202_amd64.deb",
-          "bytes": 156120416,
-          "sha256": "98021981f1e2f850c1f1065f158b0f4c9cbf82038abfc3616597eb3fe99a8cda"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.202-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.202/KithMoot-0.1.202-linux-arm64.tar.gz",
-          "bytes": 194811795,
-          "sha256": "4a1886173c2806b657dc5791ba67b0cd956dbd864266f04879c246d9db5d2ebb"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.202-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.202/KithMoot-0.1.202-linux-x64.tar.gz",
-          "bytes": 193843327,
-          "sha256": "2648d1be8ce50c741fb954bbd8d948e1e9e43653b176c3d48edc49d1e6d19724"
         }
       ]
     },
@@ -3021,42 +1257,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.201/KithMoot-0.1.201-windows-x64.zip",
           "bytes": 229070529,
           "sha256": "f4a92b5ff8ba47c7a77640a431aebbb06eb7bf930dc4a7cd10aaeab2f95f9f54"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.201_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.201/kithmoot_0.1.201_arm64.deb",
-          "bytes": 150730600,
-          "sha256": "35f6c09f8b20b58efdf853406dfa8db07a5b1e3b22d20ffe02f570f2eca908ab"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.201_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.201/kithmoot_0.1.201_amd64.deb",
-          "bytes": 156116704,
-          "sha256": "55aca0dd6f56ac2401d9b67ed81130028f3aa5e9c8a2a565992a645c43e9a000"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.201-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.201/KithMoot-0.1.201-linux-arm64.tar.gz",
-          "bytes": 194818470,
-          "sha256": "47e6400b167e20e0ef61cbd76a09ed0d9b05e52d200d4e9f03183a1a884f7c37"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.201-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.201/KithMoot-0.1.201-linux-x64.tar.gz",
-          "bytes": 193838576,
-          "sha256": "ed72a988d69d3e4322151705f9504d58eeec64b1b4e05f1b94de560a81918b5e"
         }
       ]
     },
@@ -3081,42 +1281,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.200/KithMoot-0.1.200-windows-x64.zip",
           "bytes": 229066610,
           "sha256": "99b933cbb2887e77e23af07f8e1fddd2c896c091df0da4ee9cfa6d4c869ea4ae"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.200_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.200/kithmoot_0.1.200_arm64.deb",
-          "bytes": 150728080,
-          "sha256": "01ebfcc3c01bd8a25a2bc45561b57be043f801958fd63590029d82152b73ce55"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.200_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.200/kithmoot_0.1.200_amd64.deb",
-          "bytes": 156114476,
-          "sha256": "c35a0b57ceae9c15775e129694c8827ba27bc8fd6fdf74927bffdcdcae69921f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.200-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.200/KithMoot-0.1.200-linux-arm64.tar.gz",
-          "bytes": 194821301,
-          "sha256": "92b7a71c8b925f078e5bef4c194aa67463a4a52c2ba5ca02a21a836182e85ee1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.200-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.200/KithMoot-0.1.200-linux-x64.tar.gz",
-          "bytes": 193835221,
-          "sha256": "871bfdcb087970389a600e517d8c3521490af329ceb93c78046eebcbe8b4bc09"
         }
       ]
     },
@@ -3141,42 +1305,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.199/KithMoot-0.1.199-windows-x64.zip",
           "bytes": 229055305,
           "sha256": "8df14054dd6bb5926faae996164157f5cdadbae82b85e44042508cc9bfb086a8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.199_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.199/kithmoot_0.1.199_arm64.deb",
-          "bytes": 150725528,
-          "sha256": "5355ecfe99d1342584b63a10c61d6d777352ed5ecf574aa674a46ead9ee2d06d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.199_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.199/kithmoot_0.1.199_amd64.deb",
-          "bytes": 156123476,
-          "sha256": "5eafdfd119502beff8052611b932c5690a16ca2317e403d21ca69021aa6beeae"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.199-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.199/KithMoot-0.1.199-linux-arm64.tar.gz",
-          "bytes": 194793974,
-          "sha256": "9803da30ff1afb0e30598429f697250db9adc3b429b3594e18f28c1e828d9e08"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.199-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.199/KithMoot-0.1.199-linux-x64.tar.gz",
-          "bytes": 193906817,
-          "sha256": "1090a193722041a7c9f2d72c80071a2a2bca722e26c47cf149a90fc1a20805d9"
         }
       ]
     },
@@ -3201,42 +1329,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.198/KithMoot-0.1.198-windows-x64.zip",
           "bytes": 229057362,
           "sha256": "866ab4359cbb72a971fd9c18e3e2ac73f68479eaed9add0850d5bfe4c95b8f08"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.198_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.198/kithmoot_0.1.198_arm64.deb",
-          "bytes": 150726788,
-          "sha256": "56786c76ded454f9d429e04858c4ae9b66062ede0be32c59b4fd14550ff38fc1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.198_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.198/kithmoot_0.1.198_amd64.deb",
-          "bytes": 156127700,
-          "sha256": "22db4f011949c3c6bc3a7b688c943238241db284118d64725f12d99da53a5cc2"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.198-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.198/KithMoot-0.1.198-linux-arm64.tar.gz",
-          "bytes": 194799561,
-          "sha256": "9e0b5e7b546f127b74ef370f0bf6bbea4d21630fe1df4e217e6919245a4e7766"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.198-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.198/KithMoot-0.1.198-linux-x64.tar.gz",
-          "bytes": 193902870,
-          "sha256": "b40de85d8474c515ced5f5709ebb9a97633b362bebc9500af153fc2fdbe2d042"
         }
       ]
     },
@@ -3261,42 +1353,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.197/KithMoot-0.1.197-windows-x64.zip",
           "bytes": 229057006,
           "sha256": "9b4991b7ec34b8f6c769716bfa0c468d73c6422a19ceb56b66f93502fbc88382"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.197_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.197/kithmoot_0.1.197_arm64.deb",
-          "bytes": 150731228,
-          "sha256": "3e38b02b6cfe890748fce2066366e0365a4dd1c656165bfc7b14dfb79c51a804"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.197_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.197/kithmoot_0.1.197_amd64.deb",
-          "bytes": 156117404,
-          "sha256": "4940b3b67a90e3dd7bda4e0d229e2c87ceae2f2dca51c4c0dc9aa910e93990a8"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.197-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.197/KithMoot-0.1.197-linux-arm64.tar.gz",
-          "bytes": 194792730,
-          "sha256": "3bbf162018bd05d7e4442f59bcf57b4c4aad935e09b3785eab7f9f155d4c2207"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.197-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.197/KithMoot-0.1.197-linux-x64.tar.gz",
-          "bytes": 193910670,
-          "sha256": "ea259827933a2170c6632f8d8833b7a04567bce9f7d37cc8d9eef133c1f77f88"
         }
       ]
     },
@@ -3321,42 +1377,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.196/KithMoot-0.1.196-windows-x64.zip",
           "bytes": 228990018,
           "sha256": "755ffbddc425551fc04a0f97f255baff326b476ca77ed428452be0d68c35f8b5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.196_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.196/kithmoot_0.1.196_arm64.deb",
-          "bytes": 150630940,
-          "sha256": "274a002e919c29b78ce5d56d4b5fa05d4a6c736304d81603089aca4977b69bbe"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.196_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.196/kithmoot_0.1.196_amd64.deb",
-          "bytes": 156003452,
-          "sha256": "55c96f5f09bcbc11851cf2ca8fe66f078345e6aa6387159a3d7a8e37578f6831"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.196-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.196/KithMoot-0.1.196-linux-arm64.tar.gz",
-          "bytes": 194745196,
-          "sha256": "7a8abac80bf7653dc25ee3c3694f5a35cf25822eba899fc214b3dd055840ccca"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.196-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.196/KithMoot-0.1.196-linux-x64.tar.gz",
-          "bytes": 193757531,
-          "sha256": "130fa88836fd906aaba29b1df4084e648774d1b569a3cd07f0a677f3ee8892a2"
         }
       ]
     },
@@ -3381,42 +1401,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.195/KithMoot-0.1.195-windows-x64.zip",
           "bytes": 228989991,
           "sha256": "2b398c03ad01774f51e3504bd2c0a73c745bc8d7d566b1b4d3ff2e2e6fa106bd"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.195_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.195/kithmoot_0.1.195_arm64.deb",
-          "bytes": 150643016,
-          "sha256": "98102260db1e202553d8af55215d0007dd7958de569700909bdedee04e604cbd"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.195_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.195/kithmoot_0.1.195_amd64.deb",
-          "bytes": 156013436,
-          "sha256": "fcda3dba5e45881dd64e3982310bc00ebcffc27987189a00f175900ea4b0995e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.195-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.195/KithMoot-0.1.195-linux-arm64.tar.gz",
-          "bytes": 194744602,
-          "sha256": "01a9bd0915e7beb751e66c4f82611a371bc1340eccf7fd17a6eecafc82c5a68d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.195-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.195/KithMoot-0.1.195-linux-x64.tar.gz",
-          "bytes": 193757716,
-          "sha256": "662e9c26289b42aa903f4103171b6405f0d42b66a5b54ca6e496065e344894a1"
         }
       ]
     },
@@ -3441,42 +1425,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.194/KithMoot-0.1.194-windows-x64.zip",
           "bytes": 228988879,
           "sha256": "ce678a2453880456b6ec3b2072afb7701ad168f0fb34c2a63a44f7b1cbdc8228"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.194_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.194/kithmoot_0.1.194_arm64.deb",
-          "bytes": 150642108,
-          "sha256": "c652aea1bdc375a22efb69bac8c7cb53ebe5eb1a4f4e9450ea094607d0f89e15"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.194_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.194/kithmoot_0.1.194_amd64.deb",
-          "bytes": 156021340,
-          "sha256": "16ef562086cc65dd501d3a338f47e8202f7eb883ab30259958b23a25bd258bef"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.194-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.194/KithMoot-0.1.194-linux-arm64.tar.gz",
-          "bytes": 194746757,
-          "sha256": "718b5fe9b6a73d6a6eebcf445bd1d290b93ebfc61ffb7135ac29ef372c7c17f1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.194-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.194/KithMoot-0.1.194-linux-x64.tar.gz",
-          "bytes": 193757302,
-          "sha256": "ecba5a2e575820723460696c8f2e01c1c37072570bec11ba7b26ec083332b136"
         }
       ]
     },
@@ -3501,42 +1449,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.193/KithMoot-0.1.193-windows-x64.zip",
           "bytes": 228990767,
           "sha256": "d6bef3a6234f8387944a6cd165fddea0ef707aa9a61bac1bc65d9b5396f84ac0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.193_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.193/kithmoot_0.1.193_arm64.deb",
-          "bytes": 150632196,
-          "sha256": "d70d750475cfe8601fa5f0d79cbdc6c89795d49707f101c8b803fa9a4695c5de"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.193_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.193/kithmoot_0.1.193_amd64.deb",
-          "bytes": 156006328,
-          "sha256": "d0d163b4e22a493c66ca4eb29d873c3f59dbda60c4d34bb7662965a117144618"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.193-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.193/KithMoot-0.1.193-linux-arm64.tar.gz",
-          "bytes": 194741358,
-          "sha256": "e10b0b9862c84775fea5814d5664227599f175e921e94a5108ec073919be8a39"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.193-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.193/KithMoot-0.1.193-linux-x64.tar.gz",
-          "bytes": 193760015,
-          "sha256": "281ba5c39b32b236f247f45077ad00fbecad84dd651cdc12cce9df83b432978d"
         }
       ]
     },
@@ -3561,42 +1473,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.192/KithMoot-0.1.192-windows-x64.zip",
           "bytes": 228987079,
           "sha256": "8b47ee0ef26b4ec2ebe743ef84755a0ddfa1b554d043ac18dd5639bb449cabef"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.192_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.192/kithmoot_0.1.192_arm64.deb",
-          "bytes": 150638120,
-          "sha256": "7e46e3b268666544d376da71f5f2949a3a52dbcf63f32841e348df623981b2d2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.192_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.192/kithmoot_0.1.192_amd64.deb",
-          "bytes": 155997136,
-          "sha256": "c21daf84c8be709695cf8a4bd6cfe65d3b85359d7fdd415769335cde9ed74297"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.192-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.192/KithMoot-0.1.192-linux-arm64.tar.gz",
-          "bytes": 194750554,
-          "sha256": "090bb1c7c65a3afb302ec94d0be0a1ad88ea75cbf219fe18493d5ad6918257dc"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.192-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.192/KithMoot-0.1.192-linux-x64.tar.gz",
-          "bytes": 193762481,
-          "sha256": "fdf6413d25f60517b1c4e95e53f509f91a9f28cd0d1def2a4585327fc5fca7ba"
         }
       ]
     },
@@ -3621,42 +1497,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.191/KithMoot-0.1.191-windows-x64.zip",
           "bytes": 228987248,
           "sha256": "3487ad13fd8b4e32f4008b6f034076c1ab38e4663edb96c7cbd927ee1c81a649"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.191_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.191/kithmoot_0.1.191_arm64.deb",
-          "bytes": 150645364,
-          "sha256": "1f82acd2e403afce6fde59356659cc65c198435927e6d33b48fab381b5a6cf3d"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.191_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.191/kithmoot_0.1.191_amd64.deb",
-          "bytes": 155998804,
-          "sha256": "e749b73b68a1bb033cd7e068b460762f31c89c14134c1b24fa33249a7d24f23a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.191-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.191/KithMoot-0.1.191-linux-arm64.tar.gz",
-          "bytes": 194750089,
-          "sha256": "d532b6079a6fc741178c1a8be90648346d07b7d7dae9caa90f3c58f39a437bc5"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.191-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.191/KithMoot-0.1.191-linux-x64.tar.gz",
-          "bytes": 193759234,
-          "sha256": "65e31c410b9656465939468b5f39b3f4ccbe6c78b3a5b04159b6a25c3d93d14b"
         }
       ]
     },
@@ -3681,42 +1521,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.190/KithMoot-0.1.190-windows-x64.zip",
           "bytes": 228955017,
           "sha256": "031234f025d35f5cd6bd53a22c4a237849bd0ad0f961f747897eb7a49c31d82c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.190_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.190/kithmoot_0.1.190_arm64.deb",
-          "bytes": 150637520,
-          "sha256": "a3e1e3d8e53d0edaa3a3431c0c44b40d6f8e7ec98dba7528029bbba2070cb76b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.190_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.190/kithmoot_0.1.190_amd64.deb",
-          "bytes": 155993816,
-          "sha256": "832f4201245857a5cb581679f42e5cd82230ca3de42a409189c7ff4c90e68595"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.190-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.190/KithMoot-0.1.190-linux-arm64.tar.gz",
-          "bytes": 194739073,
-          "sha256": "2db9afef9653546d8f7ff9e61f2351dba9150f690fdba53b42792420de82e866"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.190-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.190/KithMoot-0.1.190-linux-x64.tar.gz",
-          "bytes": 193803442,
-          "sha256": "e9fd60735d18b0a6e721ca9a17530aa495896950be3482d50baa0ef9fc17eff3"
         }
       ]
     },
@@ -3741,42 +1545,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.189/KithMoot-0.1.189-windows-x64.zip",
           "bytes": 228954354,
           "sha256": "2e881380272c74cf78ffcaf9f557e904fefa9d0bd405ebdf230e0c3d93292ada"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.189_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.189/kithmoot_0.1.189_arm64.deb",
-          "bytes": 150635648,
-          "sha256": "1156386e78d0944e76d29a0e37c481d69cfdfaa41ae20e93efd8132a5f6dc891"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.189_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.189/kithmoot_0.1.189_amd64.deb",
-          "bytes": 155996880,
-          "sha256": "ada8af1e7f6d1a3c290c40820261c5ae609fe0a34500cf2d3d4e6a6ca0609d90"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.189-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.189/KithMoot-0.1.189-linux-arm64.tar.gz",
-          "bytes": 194735989,
-          "sha256": "dd80b61bcb5e3b782a74290d1179efc794d348ccf276340dd71443a87418e3bf"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.189-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.189/KithMoot-0.1.189-linux-x64.tar.gz",
-          "bytes": 193809439,
-          "sha256": "11f91a4b7808170a2be58bd5fc4600c44a5d288ed611a548a3f15f185cab8219"
         }
       ]
     },
@@ -3801,42 +1569,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.188/KithMoot-0.1.188-windows-x64.zip",
           "bytes": 228955019,
           "sha256": "08eb0a5e8fe525f48f010091f30e19754d8baa7372006f99fd8b888b8bc8bd88"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.188_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.188/kithmoot_0.1.188_arm64.deb",
-          "bytes": 150636048,
-          "sha256": "55ccea69cf98b0b854930736ae98fde34757b7e8111ca84350b5608d143f23d0"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.188_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.188/kithmoot_0.1.188_amd64.deb",
-          "bytes": 156001848,
-          "sha256": "4504d10430c3534f9ae844b32df1d4b422fc5aab548ed6203787a0ec45e37d38"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.188-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.188/KithMoot-0.1.188-linux-arm64.tar.gz",
-          "bytes": 194743444,
-          "sha256": "434a51ddbaba392e44ab77274f2f4b621308191d4579abd3c1937be97e5d199b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.188-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.188/KithMoot-0.1.188-linux-x64.tar.gz",
-          "bytes": 193788458,
-          "sha256": "f5c122288a748a97af6b967be7988b1631815252bd131f757549d1f9c829ca08"
         }
       ]
     },
@@ -3861,42 +1593,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.187/KithMoot-0.1.187-windows-x64.zip",
           "bytes": 228954303,
           "sha256": "75e6021bfeb052ac01f73f3e8e50bb52cc47745f24773ef205abcddaa7025806"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.187_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.187/kithmoot_0.1.187_arm64.deb",
-          "bytes": 150637912,
-          "sha256": "b25346a170a7ec7ff61a52ba6bda506623a1478b2c5674a9859d86e30a64c64f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.187_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.187/kithmoot_0.1.187_amd64.deb",
-          "bytes": 156002372,
-          "sha256": "c7aa64cbb5e897fc45773995cb2e76f0f01e2dc7401b434d3245507e6d5acb19"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.187-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.187/KithMoot-0.1.187-linux-arm64.tar.gz",
-          "bytes": 194733399,
-          "sha256": "98309e71ba69314c47a57883daa5f65439ed2539187321693eecc5b5e1beb687"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.187-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.187/KithMoot-0.1.187-linux-x64.tar.gz",
-          "bytes": 193807760,
-          "sha256": "78f303b7d002f79bccfb63ec3a7481bfccf8ff116aa3aedad0b2d5e6b60b753e"
         }
       ]
     },
@@ -3921,42 +1617,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.186/KithMoot-0.1.186-windows-x64.zip",
           "bytes": 228950277,
           "sha256": "9ab9687e251b594ab0ed757e670b07995913c6786df502def4ff1f3647a6376b"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.186_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.186/kithmoot_0.1.186_arm64.deb",
-          "bytes": 150628080,
-          "sha256": "9c4b7e6506bacced8f5145be72979d64f36b2c8a45524a02baa87296ad46ccfb"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.186_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.186/kithmoot_0.1.186_amd64.deb",
-          "bytes": 155993284,
-          "sha256": "e8ff061a498a88bebad2856a56a975bb0e08c6cc4c5aabf4d50adba833881ee6"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.186-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.186/KithMoot-0.1.186-linux-arm64.tar.gz",
-          "bytes": 194700184,
-          "sha256": "4ca2fd0e53a88aa77b38420dbb4b6d84d9754e26043d453806e14cbaa314664a"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.186-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.186/KithMoot-0.1.186-linux-x64.tar.gz",
-          "bytes": 193832686,
-          "sha256": "b133a88065b8f2893c51e6a41974dff8153cb2352ff298272db42d92b25058a2"
         }
       ]
     },
@@ -3981,42 +1641,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.185/KithMoot-0.1.185-windows-x64.zip",
           "bytes": 228949004,
           "sha256": "e52ec62f9e060213485b2836c2b8abefdf9a2e0ea74f0574770b091c30bab8b5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.185_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.185/kithmoot_0.1.185_arm64.deb",
-          "bytes": 150626912,
-          "sha256": "bd4d21afe711b61b8ff805126592dae6ee6b3418a48c6bc1d236a49f08d782a8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.185_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.185/kithmoot_0.1.185_amd64.deb",
-          "bytes": 155993596,
-          "sha256": "d1bc5f30f737628d232cc94b4dc37a82bfedcb20a50a9248d462691133a9edeb"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.185-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.185/KithMoot-0.1.185-linux-arm64.tar.gz",
-          "bytes": 194694416,
-          "sha256": "ba6873dd851a242d006414ef2de18388a92ebf9dad25e8db5f4aa284ca656205"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.185-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.185/KithMoot-0.1.185-linux-x64.tar.gz",
-          "bytes": 193835166,
-          "sha256": "15d6c043d8177b07dde5da3c35c292696895ce5a27f3f41ee4cbf96f1308d0f0"
         }
       ]
     },
@@ -4041,42 +1665,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.184/KithMoot-0.1.184-windows-x64.zip",
           "bytes": 228946370,
           "sha256": "7df4eea6a6e025e500e8583e608100be033206e1a4bcdc3fc94f19f32761ac49"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.184_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.184/kithmoot_0.1.184_arm64.deb",
-          "bytes": 150638584,
-          "sha256": "2b848020d31b30c25487c538fb925fa1a3464e78ec361b82f3cd897dc002093e"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.184_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.184/kithmoot_0.1.184_amd64.deb",
-          "bytes": 155980504,
-          "sha256": "c7c372557e502fb3e6983a4ea371ffc52bba73f20a9e9cfc8cf3dadd3aecb7e5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.184-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.184/KithMoot-0.1.184-linux-arm64.tar.gz",
-          "bytes": 194666619,
-          "sha256": "6a8d19307da3a06174aacab60bbe8888351ad606b270966ee4f87a7db73e43f7"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.184-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.184/KithMoot-0.1.184-linux-x64.tar.gz",
-          "bytes": 193833001,
-          "sha256": "b47193fa3b968f727528e8251651238bab222e529aab52f1f5ee82b07ed152db"
         }
       ]
     },
@@ -4101,42 +1689,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.183/KithMoot-0.1.183-windows-x64.zip",
           "bytes": 228904710,
           "sha256": "6be75c183dca01b3c92f830ac1051f03f14fcad6c4941c59c6f68169cb8a29ab"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.183_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.183/kithmoot_0.1.183_arm64.deb",
-          "bytes": 150605360,
-          "sha256": "307e17f678ebf668e9f530d780cd42b846b71207c08c8e18662e952f44b99131"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.183_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.183/kithmoot_0.1.183_amd64.deb",
-          "bytes": 155923772,
-          "sha256": "6a9b91c20fd39cfbbdd2a73793e84689bc9aa455da822158e98ebee8537476df"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.183-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.183/KithMoot-0.1.183-linux-arm64.tar.gz",
-          "bytes": 194693515,
-          "sha256": "b94ae40e230535d8ffb7ea459f061e6e992423d64a137e77b8878eed47440795"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.183-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.183/KithMoot-0.1.183-linux-x64.tar.gz",
-          "bytes": 193719259,
-          "sha256": "b4af959d35997e9bb105cca08186aefb9358b824d5233554110c4604beb98567"
         }
       ]
     },
@@ -4161,42 +1713,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.182/KithMoot-0.1.182-windows-x64.zip",
           "bytes": 228902261,
           "sha256": "4e050d911162f23ebc071986ca398cda966f0594d918207169ae06b23ec297e0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.182_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.182/kithmoot_0.1.182_arm64.deb",
-          "bytes": 150598480,
-          "sha256": "29e982f9acae76d28cce922508191300b537976bc58414b297c06acd9da88267"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.182_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.182/kithmoot_0.1.182_amd64.deb",
-          "bytes": 155924300,
-          "sha256": "c56a6d0e802de0c44697e1bc3ee105f3b9c30636b4bf7aafb534fc8f14771ef1"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.182-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.182/KithMoot-0.1.182-linux-arm64.tar.gz",
-          "bytes": 194678661,
-          "sha256": "6bfd6c2c369f86322b428396ce24f778811912301b1fefbbdf6ab09f9bffb3c2"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.182-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.182/KithMoot-0.1.182-linux-x64.tar.gz",
-          "bytes": 193749180,
-          "sha256": "3ac04393afb0f21c0197c88adbba72c91b3d326b62ad8aa32777e128d212a107"
         }
       ]
     },
@@ -4221,42 +1737,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.181/KithMoot-0.1.181-windows-x64.zip",
           "bytes": 228903084,
           "sha256": "d0de0abf9cc7b64f7dd16df4df499138c85659f72acb1dfd94b132f78898e7c4"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.181_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.181/kithmoot_0.1.181_arm64.deb",
-          "bytes": 150603708,
-          "sha256": "127497b6e1f4750680fb8d36ff28f8488ac85928dfda9bf995ae351fa7286de5"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.181_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.181/kithmoot_0.1.181_amd64.deb",
-          "bytes": 155924216,
-          "sha256": "a6a4d18b5722c3676b967fe415f89708f37664526f1a8c915741173bfb35d945"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.181-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.181/KithMoot-0.1.181-linux-arm64.tar.gz",
-          "bytes": 194691761,
-          "sha256": "1f290c128c627a487321461df64c687ffe30ee7ce73e48c29eaa9e03975ace5e"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.181-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.181/KithMoot-0.1.181-linux-x64.tar.gz",
-          "bytes": 193723976,
-          "sha256": "3273d984834e32aa2a9c0ac71cc58f32f6fd71370cdd780190a63f6f5bbd7d67"
         }
       ]
     },
@@ -4281,42 +1761,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.180/KithMoot-0.1.180-windows-x64.zip",
           "bytes": 228902963,
           "sha256": "96bd9d1f8c89c44706192eba1addbfd434d1caf5033a263e275ad3f5f60629e0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.180_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.180/kithmoot_0.1.180_arm64.deb",
-          "bytes": 150601760,
-          "sha256": "ebcf8a74d4b7e70b98a2d20e7fcb35ce320984ec9f27b939acf500c45b5f26bb"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.180_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.180/kithmoot_0.1.180_amd64.deb",
-          "bytes": 155929032,
-          "sha256": "94e4301861daaa48ae2eda693dbd85b6862befccd370e0dd1a70c8827d3c49ff"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.180-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.180/KithMoot-0.1.180-linux-arm64.tar.gz",
-          "bytes": 194691169,
-          "sha256": "1799080f56942842922f01ab740efe4a7759f86527095b0fd22c6349599a7ec4"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.180-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.180/KithMoot-0.1.180-linux-x64.tar.gz",
-          "bytes": 193724271,
-          "sha256": "4e618bcdbad87f0afa2bf9ee0dd3640045822ac936c348321091e01895e9f8f8"
         }
       ]
     },
@@ -4341,42 +1785,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.179/KithMoot-0.1.179-windows-x64.zip",
           "bytes": 228902854,
           "sha256": "7706711189e15aa01916ae361327ad77880387112d3b8fe4215d303fd2c7b0cf"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.179_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.179/kithmoot_0.1.179_arm64.deb",
-          "bytes": 150597164,
-          "sha256": "3e2b2599f92e7aa1bb3799cf664ad5a77ac21e0914c44c733e016665b6f35fb4"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.179_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.179/kithmoot_0.1.179_amd64.deb",
-          "bytes": 155937316,
-          "sha256": "7e300a75b943dee8067a8c77f3221af683804a6b356e93429053845549eb083a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.179-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.179/KithMoot-0.1.179-linux-arm64.tar.gz",
-          "bytes": 194688149,
-          "sha256": "feae9d259567ce006fd60823ac53d9d9e6828ed73fefd6c10d22e207872ba865"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.179-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.179/KithMoot-0.1.179-linux-x64.tar.gz",
-          "bytes": 193729613,
-          "sha256": "556e6de094b6631826a17e9ab945b098985abf3bb0c979e87b35f36f9a101532"
         }
       ]
     },
@@ -4401,42 +1809,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.178/KithMoot-0.1.178-windows-x64.zip",
           "bytes": 228900277,
           "sha256": "8ae3dd944713587222ab2a8c9998bbbb4156ee3133c63c87225dd2737cfab9a3"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.178_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.178/kithmoot_0.1.178_arm64.deb",
-          "bytes": 150604516,
-          "sha256": "e21428c9f45bcc3a1237f0d51556864c72e76f8b3345cf55155bc55e6ec5f4f5"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.178_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.178/kithmoot_0.1.178_amd64.deb",
-          "bytes": 155928936,
-          "sha256": "f904eca8f882057aaed3c62d994081cf924160dcfae4efcfbdb1dc1c5aa4aba1"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.178-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.178/KithMoot-0.1.178-linux-arm64.tar.gz",
-          "bytes": 194677924,
-          "sha256": "ed119561af03ad8b916a8aaff2efbfbcd93fc62fb9399ebbcccef3ec9ba46949"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.178-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.178/KithMoot-0.1.178-linux-x64.tar.gz",
-          "bytes": 193748159,
-          "sha256": "45253fc3b41c8ac40fba5161a0a97f953c092dfb039bcd93b15a80b67956752f"
         }
       ]
     },
@@ -4461,42 +1833,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.177/KithMoot-0.1.177-windows-x64.zip",
           "bytes": 228893363,
           "sha256": "e94b5786a8725068c697aecc0c353b8f03b80bef7d1e01c43ab9e4a4728af26c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.177_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.177/kithmoot_0.1.177_arm64.deb",
-          "bytes": 150599740,
-          "sha256": "5c020cf26758352d59f6b766897e7bda5eca59d0675b2352bcceeeff2ab2cb4f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.177_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.177/kithmoot_0.1.177_amd64.deb",
-          "bytes": 155916148,
-          "sha256": "1a30e9ae5fc4cd2f650dd80febbaa75530c39b4ee42a2212d9bbd83806ae6efe"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.177-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.177/KithMoot-0.1.177-linux-arm64.tar.gz",
-          "bytes": 194617748,
-          "sha256": "fc40a50f7f0d9bcdd20d866c9938bea36da484af59335876f80746ba58988ae8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.177-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.177/KithMoot-0.1.177-linux-x64.tar.gz",
-          "bytes": 193778032,
-          "sha256": "e32127516f63f59deaa56cfa6d3272dbe1f842174c440fd978e4c82f19ebf5a1"
         }
       ]
     },
@@ -4521,42 +1857,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.176/KithMoot-0.1.176-windows-x64.zip",
           "bytes": 228894134,
           "sha256": "fd34f4cd028f7d9b03ded0e0753fc7238be5553405ddcc452c69abedff8733ac"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.176_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.176/kithmoot_0.1.176_arm64.deb",
-          "bytes": 150612900,
-          "sha256": "0802f8174a6591a151b359be2e11423bc571d894bdc9f65823d5b75e0261524f"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.176_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.176/kithmoot_0.1.176_amd64.deb",
-          "bytes": 155932192,
-          "sha256": "1d781c3bb61ffbfe7bda1c620506f8101026c34c022540fb1bb34d5c3105ffa2"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.176-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.176/KithMoot-0.1.176-linux-arm64.tar.gz",
-          "bytes": 194617100,
-          "sha256": "9cbcbb0a3353d0dd5463ca132e2899ff62d91bb75bbd3358077eafbdae6c6fb1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.176-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.176/KithMoot-0.1.176-linux-x64.tar.gz",
-          "bytes": 193777968,
-          "sha256": "2c6bd32ef24a185760af34b63e26b83ccbda2bfb9e0710155b3bbb66476ce2a3"
         }
       ]
     },
@@ -4581,42 +1881,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.175/KithMoot-0.1.175-windows-x64.zip",
           "bytes": 228893345,
           "sha256": "1d21035f93de3a37ed25ae2c3d3c2d122d5db91edd4753baccdf1c105acd9075"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.175_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.175/kithmoot_0.1.175_arm64.deb",
-          "bytes": 150606524,
-          "sha256": "5eb3af079855d39a8f5683d06b1ef04a85efbd14fb598d59c25213f527cb64ae"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.175_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.175/kithmoot_0.1.175_amd64.deb",
-          "bytes": 155929584,
-          "sha256": "8df954f387956398f3ae5ed429e78929c777d8d3da742080535aef7af8af5324"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.175-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.175/KithMoot-0.1.175-linux-arm64.tar.gz",
-          "bytes": 194613831,
-          "sha256": "617087d3eed619aadf069ad8167ad42fd06654a7432af85b4d6b5ee8a92b7853"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.175-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.175/KithMoot-0.1.175-linux-x64.tar.gz",
-          "bytes": 193776044,
-          "sha256": "8752100e876691d4f9a5ce1dbbe179e748a59712c03efc4e4269d5fbb40125a2"
         }
       ]
     },
@@ -4641,42 +1905,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.174/KithMoot-0.1.174-windows-x64.zip",
           "bytes": 228892510,
           "sha256": "ce71f2e20b297620ff559f561e7f90678f41d46596ff7979390acd6f25de87a0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.174_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.174/kithmoot_0.1.174_arm64.deb",
-          "bytes": 150603708,
-          "sha256": "63959cac0bd764bd98c1d77e1ef7f4d9c860d5409b0cc2b83de51cda30e0977e"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.174_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.174/kithmoot_0.1.174_amd64.deb",
-          "bytes": 155910348,
-          "sha256": "979c9ffacaa4ae9f0f61cdcda28d3c6fec9e969cbc2c49bf3b238dcea332ec5a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.174-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.174/KithMoot-0.1.174-linux-arm64.tar.gz",
-          "bytes": 194612950,
-          "sha256": "f88188c615d2352ca1381e1b11577524202fbba4f59ef212aed6f739d69ace09"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.174-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.174/KithMoot-0.1.174-linux-x64.tar.gz",
-          "bytes": 193775763,
-          "sha256": "bab75001d902f6cf002289b34e7ed4b90d4ca6aab7f0137ab887b36adf11bf94"
         }
       ]
     },
@@ -4701,42 +1929,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.173/KithMoot-0.1.173-windows-x64.zip",
           "bytes": 228893524,
           "sha256": "57d66bf6ef159f38aae8057656c2c5d8f16befd810af5f13373dcfe8cd591f4f"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.173_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.173/kithmoot_0.1.173_arm64.deb",
-          "bytes": 150600032,
-          "sha256": "78ad7fcb6ff4f6eded9cfe734009ae5041d243845eb7a377babc553dfc7f391c"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.173_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.173/kithmoot_0.1.173_amd64.deb",
-          "bytes": 155909928,
-          "sha256": "b852e1ffbb9f7be2f76818947e24224232c8c0d6aee95c1962c70b13e9f7e57d"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.173-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.173/KithMoot-0.1.173-linux-arm64.tar.gz",
-          "bytes": 194613008,
-          "sha256": "8b1de4f07bc08264e7bf3b9a77f3f0583f88bfe469557386bd110725ed7c15ba"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.173-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.173/KithMoot-0.1.173-linux-x64.tar.gz",
-          "bytes": 193775518,
-          "sha256": "b1de929c8a2870041e9c90cb89b8748d1c78baf78a50e97409b97da991e88c78"
         }
       ]
     },
@@ -4761,42 +1953,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.172/KithMoot-0.1.172-windows-x64.zip",
           "bytes": 228920784,
           "sha256": "0e3a9a206338551ae6d77ff2a48325904f952d8e4d431ef3fcd7548a844e097c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.172_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.172/kithmoot_0.1.172_arm64.deb",
-          "bytes": 150595112,
-          "sha256": "e9b3dcf7578e8adbd42c380f4078fe74b140a59653640d765a6799185d3979ed"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.172_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.172/kithmoot_0.1.172_amd64.deb",
-          "bytes": 155915692,
-          "sha256": "db66a39584edf7e9c2f3d4256ec72907b75c22df7fb7c128de41347000b5ce35"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.172-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.172/KithMoot-0.1.172-linux-arm64.tar.gz",
-          "bytes": 194605376,
-          "sha256": "ef2bdf02fd77f99fb7429fe15c4d2e9502b3a9c58cf1d9ff70d733f5545e891a"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.172-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.172/KithMoot-0.1.172-linux-x64.tar.gz",
-          "bytes": 193771332,
-          "sha256": "7323b108565533ad99783a12cd3d4d0c821585ce853563c2eee8d4ee492d4879"
         }
       ]
     },
@@ -4821,42 +1977,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.171/KithMoot-0.1.171-windows-x64.zip",
           "bytes": 228921315,
           "sha256": "80bf1501d5f92ef812f70a3311d44ef5bb01d6870c7242ed0c3ea038d1817c33"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.171_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.171/kithmoot_0.1.171_arm64.deb",
-          "bytes": 150622040,
-          "sha256": "dadb0ddd9378b1807e5fa1c3fdc3155daf70d3aa87e07da4e8f61ec3d17ecda4"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.171_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.171/kithmoot_0.1.171_amd64.deb",
-          "bytes": 155907292,
-          "sha256": "24b80ab5e291ab8f62306e19e7c66b666a04d0f2072a05037b360f8832b0d5cf"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.171-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.171/KithMoot-0.1.171-linux-arm64.tar.gz",
-          "bytes": 194602786,
-          "sha256": "3e9e38762e17eb723bdfa457c835f09ad91e7e6be25a83034f1fc506d4df1bed"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.171-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.171/KithMoot-0.1.171-linux-x64.tar.gz",
-          "bytes": 193767033,
-          "sha256": "7da757f539ddd03772375f42296948fc3819bebba3d04aa04256e3116bdac3af"
         }
       ]
     },
@@ -4881,42 +2001,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.170/KithMoot-0.1.170-windows-x64.zip",
           "bytes": 228917224,
           "sha256": "b28516b66d2a2b32793f79798a403d59fbfe05551412bd7f356b654a9a9e424a"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.170_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.170/kithmoot_0.1.170_arm64.deb",
-          "bytes": 150610464,
-          "sha256": "ccca50abb20ae5267a46813dc902231b20f8d6f65dc59fc051cb7c3e639addc1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.170_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.170/kithmoot_0.1.170_amd64.deb",
-          "bytes": 155910304,
-          "sha256": "37bf9c6a050789ffca53dc6b5216117133ffed5f30bf1a1ee75e59066129f392"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.170-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.170/KithMoot-0.1.170-linux-arm64.tar.gz",
-          "bytes": 194616077,
-          "sha256": "f839a14f5ccab6d066936df3fb430e5692e9c3fe202ab7475f45110aeb0b4aa8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.170-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.170/KithMoot-0.1.170-linux-x64.tar.gz",
-          "bytes": 193738510,
-          "sha256": "dad668ed5c2e3f2dddf8358bec670b9b1c0c7b1407276bda0dc53051cfe79e4c"
         }
       ]
     },
@@ -4941,42 +2025,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.169/KithMoot-0.1.169-windows-x64.zip",
           "bytes": 228917867,
           "sha256": "8a415eb260e14dd23aaf85084b723133e84fbe2890869b0987a37b71f6aa4540"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.169_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.169/kithmoot_0.1.169_arm64.deb",
-          "bytes": 150615748,
-          "sha256": "8718b6d1f69aa92df0a3b312d44a4c16c2f0de3002c7ec253b1e1d4624cc11d1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.169_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.169/kithmoot_0.1.169_amd64.deb",
-          "bytes": 155906232,
-          "sha256": "1405452740fe540480088f830ea743adf8e655dd7e3c241e18868482d935edc5"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.169-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.169/KithMoot-0.1.169-linux-arm64.tar.gz",
-          "bytes": 194607668,
-          "sha256": "6704b078b6978eaaea9212725111f5db361b14f167564e050fef3998eaba88b1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.169-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.169/KithMoot-0.1.169-linux-x64.tar.gz",
-          "bytes": 193747107,
-          "sha256": "791e14f3202190c6d6deb5d5000178ca75753ab0ad89bf7413eb3cad6de7fdf5"
         }
       ]
     },
@@ -5001,42 +2049,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.168/KithMoot-0.1.168-windows-x64.zip",
           "bytes": 228923579,
           "sha256": "c88b86cfe8462d3f76f31d829e4782256112824bbd90cca17dbb2a3454078fc3"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.168_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.168/kithmoot_0.1.168_arm64.deb",
-          "bytes": 150614084,
-          "sha256": "f619f9f9664e0c3be689ed2947b9be8efc58f2e00a47502a496c52e0dac50ee8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.168_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.168/kithmoot_0.1.168_amd64.deb",
-          "bytes": 155917108,
-          "sha256": "e13f23ad80992a473d5f8f029048ad5fe0621bfa0431b6547cee74c5cef737db"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.168-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.168/KithMoot-0.1.168-linux-arm64.tar.gz",
-          "bytes": 194639951,
-          "sha256": "de2bf91603520f709403bdf6af43d58dc706ff699a8f410f0cfe0a6e7a34d454"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.168-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.168/KithMoot-0.1.168-linux-x64.tar.gz",
-          "bytes": 193774921,
-          "sha256": "a6ec810719daa56cc375765d08207b31e13602f8dab493e9dae7c24fd27887df"
         }
       ]
     },
@@ -5061,42 +2073,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.167/KithMoot-0.1.167-windows-x64.zip",
           "bytes": 228914655,
           "sha256": "d23fd11948c0fb40572b69ecbf358f61c2019adb7943938f4e6ae781bb2b05e0"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.167_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.167/kithmoot_0.1.167_arm64.deb",
-          "bytes": 150621556,
-          "sha256": "465d852ab2bb6542b4a46dde7bba54b5ac7838c951ead3894a83dbc67c45cd04"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.167_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.167/kithmoot_0.1.167_amd64.deb",
-          "bytes": 155902832,
-          "sha256": "76a84a21e87f438c90163f6efd4b3d2266db52e5a6bdce1b69f89a6986fa5a07"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.167-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.167/KithMoot-0.1.167-linux-arm64.tar.gz",
-          "bytes": 194600813,
-          "sha256": "e3666c296c91878ec5d5399c92fc5260684d8056d68f98f6ac5cf32f397254d1"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.167-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.167/KithMoot-0.1.167-linux-x64.tar.gz",
-          "bytes": 193756025,
-          "sha256": "45e47a070cb2458619ddc4b39a507346e3a7e193a7495287026dfb818a991263"
         }
       ]
     },
@@ -5121,42 +2097,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.166/KithMoot-0.1.166-windows-x64.zip",
           "bytes": 228916705,
           "sha256": "9bd296325767814d527b4d6a5133b4ad941e305562e57c5c1d9a7e40784cd1b1"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.166_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.166/kithmoot_0.1.166_arm64.deb",
-          "bytes": 150621404,
-          "sha256": "c9d00b1dc82224648fbe03817ef68611702a6b75f94aeabbd9b11ac8e3e9a851"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.166_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.166/kithmoot_0.1.166_amd64.deb",
-          "bytes": 155919008,
-          "sha256": "af31d48cefce6a49c53eeca6cab92a3bd306aeecdc18226663c1de907ae7d05c"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.166-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.166/KithMoot-0.1.166-linux-arm64.tar.gz",
-          "bytes": 194603506,
-          "sha256": "2b030e3abb2933caf05ef8d5a8cd93b482533eb1fe7ad030d8dc5f7e042ee40a"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.166-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.166/KithMoot-0.1.166-linux-x64.tar.gz",
-          "bytes": 193749616,
-          "sha256": "24991d1afee3bf3dd46b43f0825eda3e69f5997b7fa26efbad2fe5fc3445f241"
         }
       ]
     },
@@ -5181,42 +2121,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.165/KithMoot-0.1.165-windows-x64.zip",
           "bytes": 228914806,
           "sha256": "a1134370b40f3d6fbc60610845928128ee6a736d40ee09fee363c4cbcaf426e3"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.165_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.165/kithmoot_0.1.165_arm64.deb",
-          "bytes": 150620324,
-          "sha256": "42fe1ea031535f6255d4d828dcc3399d151717ec4cae1b62d51745e175deb7b7"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.165_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.165/kithmoot_0.1.165_amd64.deb",
-          "bytes": 155912344,
-          "sha256": "a6c605eb536621e52bfc9bac6857406b4b2ccf613a04c0e0732b2a5d0ad06fcf"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.165-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.165/KithMoot-0.1.165-linux-arm64.tar.gz",
-          "bytes": 194612165,
-          "sha256": "426b86b10374cd1d59908b08e24e988f195d349cdb708de04d69e486a3005d7b"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.165-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.165/KithMoot-0.1.165-linux-x64.tar.gz",
-          "bytes": 193736973,
-          "sha256": "32dfda9b8834506d70621f4458fa22fb7065b20ab8e82ff62d468e642a86dd59"
         }
       ]
     },
@@ -5241,42 +2145,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.164/KithMoot-0.1.164-windows-x64.zip",
           "bytes": 228909954,
           "sha256": "c2a21571149832bf554d66e66eb9c48c710fd618befa13a4ad09a16f3b68aa7e"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.164_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.164/kithmoot_0.1.164_arm64.deb",
-          "bytes": 150618448,
-          "sha256": "cd7f9e115e14c967dc0a37f58d5ae54471381871572a09833599d1c1d79e35e8"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.164_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.164/kithmoot_0.1.164_amd64.deb",
-          "bytes": 155911084,
-          "sha256": "36fe6a43ef8d7f2c097685cd142f29a9abf87120b1ec50b0f990873701a7f988"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.164-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.164/KithMoot-0.1.164-linux-arm64.tar.gz",
-          "bytes": 194649900,
-          "sha256": "ade7e896ac40ebcfa9da57d228a1c9f529aca7acc2009edf57276236b69c42d6"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.164-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.164/KithMoot-0.1.164-linux-x64.tar.gz",
-          "bytes": 193695914,
-          "sha256": "ab1e1371544689b14d58aff16b3e28f7b3dabde6465bdc3a8012a1bf0096afcd"
         }
       ]
     },
@@ -5301,42 +2169,6 @@
           "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.163/KithMoot-0.1.163-windows-x64.zip",
           "bytes": 228912630,
           "sha256": "7a6839ae7f573ec9a52c0cd3da033d518732fdbdd2acb4e1fde07bebd6acfdef"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.163_arm64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.163/kithmoot_0.1.163_arm64.deb",
-          "bytes": 150620052,
-          "sha256": "cb1692a2fa68f348438d5588b8b7641ee074d3497e1b47713ce4b63b90b2af82"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "deb",
-          "filename": "kithmoot_0.1.163_amd64.deb",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.163/kithmoot_0.1.163_amd64.deb",
-          "bytes": 155915620,
-          "sha256": "69f8b807056c06d9bf229e98ea12e09de51598924aa0460ca7d03c662e1dfe00"
-        },
-        {
-          "os": "linux",
-          "arch": "arm64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.163-linux-arm64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.163/KithMoot-0.1.163-linux-arm64.tar.gz",
-          "bytes": 194623758,
-          "sha256": "b9e759e3fc378223dbc0bfbc6b401e87cbf7396d77450703c5751a74319f2d63"
-        },
-        {
-          "os": "linux",
-          "arch": "x64",
-          "kind": "tarball",
-          "filename": "KithMoot-0.1.163-linux-x64.tar.gz",
-          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.163/KithMoot-0.1.163-linux-x64.tar.gz",
-          "bytes": 193719961,
-          "sha256": "69b180fa8d804b4154947afd65314650d39300bf26fb51a20af960c2824ef5cd"
         }
       ]
     },
