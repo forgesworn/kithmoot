@@ -154,7 +154,8 @@ export function mentionedBy(
 /** Whether a message is something somebody said, rather than a statement
  *  about another message. */
 export function isConversation(m: ChatMessage): boolean {
-  return m.reaction === undefined && m.replaces === undefined && m.retracts === undefined && m.invite === undefined
+  return m.reaction === undefined && m.replaces === undefined && m.retracts === undefined && m.invite === undefined &&
+    m.poll?.kind !== 'vote'
 }
 
 /** Options that change what `reachesReader` and `countsAsUnread` count. */
@@ -204,12 +205,12 @@ export type UnreadClass = 'person' | 'agent' | null
  * notification in the app reaches the same answer.
  */
 export function classifyMessage(
-  message: Pick<ChatMessage, 'participant' | 'text' | 'mentions' | 'owner' | 'ownerClaim' | 'reply'>,
+  message: Pick<ChatMessage, 'participant' | 'text' | 'mentions' | 'owner' | 'ownerClaim' | 'reply' | 'poll'>,
   self: string,
   roster: readonly Named[] = [],
   opts: ReachesReaderOptions = {},
 ): UnreadClass {
-  if (hexEquals(message.participant, self)) return null
+  if (message.poll?.kind === 'vote' || hexEquals(message.participant, self)) return null
   const sender = roster.find((entry) => hexEquals(entry.participant, message.participant))
   const isAgent = message.owner !== undefined || message.ownerClaim !== undefined || sender?.agent === true
   if (!isAgent) return 'person'
@@ -221,7 +222,7 @@ export function classifyMessage(
 /** `classifyMessage` as a plain yes/no, for a caller that only wants to
  *  know whether a message reaches the viewer, not which kind it is. */
 export function reachesReader(
-  message: Pick<ChatMessage, 'participant' | 'text' | 'mentions' | 'owner' | 'ownerClaim' | 'reply'>,
+  message: Pick<ChatMessage, 'participant' | 'text' | 'mentions' | 'owner' | 'ownerClaim' | 'reply' | 'poll'>,
   self: string,
   roster: readonly Named[] = [],
   opts: ReachesReaderOptions = {},
@@ -373,6 +374,7 @@ export function resolveConversation(messages: readonly ChatMessage[]): Conversat
   for (const [target, edits] of editsByTarget) {
     const resolved = byKey.get(target)
     if (resolved) {
+      if (resolved.original.poll?.kind === 'open') continue
       resolved.edits = edits
       resolved.edited = true
       const latest = edits.reduce((best, e) => (later(e, best) ? e : best))

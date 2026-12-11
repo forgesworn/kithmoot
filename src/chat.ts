@@ -16,6 +16,7 @@ import { normaliseArtwork, normaliseOutgoingArtwork, MAX_CHAT_ARTWORK, type Chat
 import { roomLogoPayload } from './room-logo-payload.js'
 import type { LogoImage } from './logo-image.js'
 import { compareMessages } from './message-order.js'
+import { chatPollFallback, normaliseChatPoll, type ChatPoll } from './chat-polls.js'
 import { assignmentPayload, ASSIGNMENT_CHANNEL } from './assignments.js'
 import { ROOM_BOARD_CHANNEL, validBoardPart, type BoardPart } from './room-board-wire.js'
 import {
@@ -100,6 +101,8 @@ export interface ChatMessage {
    */
   name?: string
   text: string
+  /** Room poll or ballot. Both are signed and encrypted like the rest of chat. */
+  poll?: ChatPoll
   /** Encrypted reaction update; text is a readable fallback for older clients. */
   reaction?: ChatReaction
   sentAt: number
@@ -434,6 +437,12 @@ function rootOf(opts: { roomId: string; roomKey: Uint8Array; epoch?: EpochRoot }
  * a DURABLE kind (see `KINDS.CHAT`).
  */
 export function encodeChatEvent(msg: ChatMessage, opts: EncodeChatOptions): Event {
+  const poll = normaliseChatPoll(msg.poll)
+  if (msg.poll !== undefined && (!poll || opts.channel !== undefined || msg.text !== chatPollFallback(poll) ||
+      [msg.reaction, msg.replaces, msg.retracts, msg.invite, msg.assignment, msg.roomLogo, msg.board, msg.kind,
+        msg.attachments, msg.artwork, msg.reply, msg.thread, msg.mentions].some(value => value !== undefined))) {
+    throw new Error('Invalid room poll message')
+  }
   const roomLogo = msg.roomLogo === undefined ? undefined : roomLogoPayload(msg.text, msg.roomLogo, opts.channel)
   if (msg.roomLogo !== undefined && roomLogo === undefined) throw new Error('Invalid room logo envelope')
   if (msg.assignment) {
@@ -465,6 +474,7 @@ export function encodeChatEvent(msg: ChatMessage, opts: EncodeChatOptions): Even
     speaker: transcript && typeof msg.speaker === 'string' ? normaliseHex(msg.speaker) : undefined,
     attachments: honestAttachments(msg.attachments),
     artwork: normaliseOutgoingArtwork(msg.artwork),
+    poll,
     roomLogo,
     reaction: msg.reaction === undefined ? undefined : normaliseReaction(msg.reaction),
     owner: currentOwner,
@@ -666,9 +676,9 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
     // favour.
     const raw = msg as unknown as Record<string, unknown>
     const has = (field: string): boolean => raw[field] !== undefined
-    const statements = ['reaction', 'replaces', 'retracts', 'invite', 'assignment', 'roomLogo', 'board'].filter(has)
+    const statements = ['reaction', 'replaces', 'retracts', 'invite', 'assignment', 'roomLogo', 'board', 'poll'].filter(has)
     if (statements.length > 1) return null
-    if ((has('reaction') || has('retracts') || has('invite') || has('assignment') || has('roomLogo') || has('board')) &&
+    if ((has('reaction') || has('retracts') || has('invite') || has('assignment') || has('roomLogo') || has('board') || has('poll')) &&
         (has('kind') || has('attachments') || has('artwork') || has('reply') || has('thread') || has('mentions'))) return null
     if (has('replaces') && (has('kind') || has('reply') || has('thread'))) return null
     if (has('roomLogo')) {
@@ -684,6 +694,11 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
     // A board part outside the board channel, or out of shape, is not one
     // to make the best of: shown as conversation it would be noise.
     if (has('board') && (opts.channel !== ROOM_BOARD_CHANNEL || !validBoardPart(msg.board))) return null
+    if (has('poll')) {
+      const poll = normaliseChatPoll(msg.poll)
+      if (!poll || opts.channel !== undefined || msg.text !== chatPollFallback(poll)) return null
+      msg.poll = poll
+    }
 
     if (msg.reaction !== undefined) {
       const reaction = normaliseReaction(msg.reaction)
@@ -958,6 +973,7 @@ export class CredentialExpiredError extends Error {
 }
 
 export interface SendOptions {
+  poll?: ChatPoll
   /** A matching logo op on the control channel; never ordinary chat content. */
   roomLogo?: LogoImage | null
   reaction?: ChatReaction
@@ -1562,6 +1578,9 @@ export class ChatLog {
     const sentAt = this.#sentAt()
     const access = verifyDeviceCredential(credential, { roomId: this.#opts.roomId, now: sentAt.sentAt })
     if (!access.ok) throw new CredentialExpiredError()
+    const poll = normaliseChatPoll(sendOpts.poll)
+    if (sendOpts.poll !== undefined && !poll) throw new Error('Invalid room poll message')
+    if (poll) text = chatPollFallback(poll)
     if (text.length === 0) throw new Error('chat message is empty')
     if (text.length > MAX_CHAT_TEXT_LENGTH) {
       throw new Error(`chat message exceeds ${MAX_CHAT_TEXT_LENGTH} characters`)
@@ -1572,7 +1591,7 @@ export class ChatLog {
     }
     // One statement per message, checked here as a caller's mistake so it
     // is never silently sent as something else. See `decodeChatEvent`.
-    const statements = [sendOpts.reaction, sendOpts.replaces, sendOpts.retracts, sendOpts.invite, sendOpts.roomLogo].filter((x) => x !== undefined)
+    const statements = [sendOpts.reaction, sendOpts.replaces, sendOpts.retracts, sendOpts.invite, sendOpts.roomLogo, poll].filter((x) => x !== undefined)
     if (statements.length > 1) throw new Error('a message says one thing about another message, not two')
     const isConversation = statements.length === 0
     if (!isConversation && sendOpts.replyTo !== undefined) throw new Error('only a message can answer another')
@@ -1628,6 +1647,7 @@ export class ChatLog {
           ? { kind: 'directive' as const }
           : {}),
       text,
+      ...(poll ? { poll } : {}),
       ...(reaction ? { reaction } : {}),
       ...sentAt,
       ...(attachments ? { attachments } : {}),

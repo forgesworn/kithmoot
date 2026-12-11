@@ -1,0 +1,64 @@
+import { test, expect } from '@playwright/test'
+import { encodeRoomLink } from '../src/link.js'
+import { generateRoomSecret } from '../src/room.js'
+
+test('a room member can post a poll, vote in chat, change their vote and share the results', async ({ browser, baseURL }) => {
+  const relay = new URL('/__test-relay', baseURL)
+  relay.protocol = 'wss:'
+  const link = encodeRoomLink(baseURL!, { secret: generateRoomSecret(), name: 'Poll workshop', relays: [relay.href], iceUrls: [] })
+  const desktop = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+  const phone = await browser.newContext({
+    ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true,
+  })
+  try {
+    for (const context of [desktop, phone]) {
+      await context.routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+      await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
+    }
+    const ada = await desktop.newPage()
+    const rowan = await phone.newPage()
+    await ada.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => true })
+      Object.defineProperty(navigator, 'share', { value: async ({ text }: ShareData) => {
+        document.body.dataset.sharedPoll = text
+      } })
+    })
+    await Promise.all([ada.goto(link), rowan.goto(link)])
+    for (const [page, name] of [[ada, 'Ada'], [rowan, 'Rowan']] as const) {
+      await page.locator('#displayName').fill(name)
+      await page.locator('#join').click()
+    }
+
+    await ada.locator('#chatInput').fill('A separate draft')
+    await ada.getByRole('button', { name: 'Create a poll' }).click()
+    const dialog = ada.getByRole('dialog', { name: 'Create a poll' })
+    await dialog.getByRole('textbox', { name: 'Question' }).fill('Where should we meet?')
+    await dialog.getByRole('button', { name: 'Use Yes and No' }).click()
+    await expect(dialog.getByRole('textbox', { name: 'Option 1' })).toHaveValue('Yes')
+    await expect(dialog.getByRole('textbox', { name: 'Option 2' })).toHaveValue('No')
+    await dialog.getByRole('textbox', { name: 'Option 1' }).fill('Library')
+    await dialog.getByRole('textbox', { name: 'Option 2' }).fill('Park')
+    await dialog.getByRole('button', { name: 'Add option' }).click()
+    await dialog.getByRole('textbox', { name: 'Option 3' }).fill('Cafe')
+    await dialog.getByRole('button', { name: 'Post poll' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(ada.locator('#chatInput')).toHaveValue('A separate draft')
+
+    const poll = (page: typeof ada) => page.getByRole('region', { name: 'Poll: Where should we meet?' })
+    await rowan.bringToFront()
+    await poll(rowan).getByRole('button', { name: 'Cafe 0 votes' }).click()
+    await expect(poll(rowan).getByRole('button', { name: 'Cafe 1 vote' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(poll(ada).getByRole('button', { name: 'Cafe 1 vote' })).toHaveAttribute('aria-pressed', 'false')
+    await poll(rowan).getByRole('button', { name: 'Park 0 votes' }).click()
+    await expect(poll(ada).getByRole('button', { name: 'Park 1 vote' })).toBeVisible()
+    await expect(poll(ada).getByRole('button', { name: 'Cafe 0 votes' })).toBeVisible()
+    await expect(ada.locator('#chatLog')).not.toContainText('Voted in a room poll.')
+
+    await ada.bringToFront()
+    await poll(ada).getByRole('button', { name: 'Share results' }).click()
+    await expect(ada.locator('body')).toHaveAttribute('data-shared-poll',
+      'Where should we meet?\nLibrary: 0\nPark: 1\nCafe: 0\nResults from the votes loaded in chat.')
+  } finally {
+    await Promise.all([desktop.close(), phone.close()])
+  }
+})
