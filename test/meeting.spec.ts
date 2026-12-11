@@ -589,7 +589,8 @@ async function useBroadcastSources(page: Page, colour: string, frequency: number
       return track
     }
     const audioTrack = async (frequency: number) => {
-      const audio = new AudioContext()
+      // A tone needs no output device: see observeBroadcastAudioOutput.
+      const audio = new AudioContext({ sinkId: { type: 'none' } } as AudioContextOptions)
       const destination = audio.createMediaStreamDestination()
       const tone = audio.createOscillator()
       const gain = audio.createGain()
@@ -654,7 +655,12 @@ async function observeBroadcastAudioOutput(page: Page): Promise<void> {
       if (routes.get(this) === id && this.srcObject instanceof MediaStream) {
         player = this
         void monitor?.close()
-        monitor = new AudioContext()
+        // Measure without an output device, as the tones do. In the pinned
+        // Linux image, one more output-backed AudioContext in any of the three
+        // pages here left the broadcast player failing with MEDIA_ERR_DECODE
+        // before it played a sample, most likely because the browser's audio
+        // service caps the output streams it opens across every page.
+        monitor = new AudioContext({ sinkId: { type: 'none' } } as AudioContextOptions)
         analyser = monitor.createAnalyser()
         analyser.fftSize = 8192
         analyser.smoothingTimeConstant = 0
