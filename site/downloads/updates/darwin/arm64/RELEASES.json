@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.253",
+  "currentRelease": "0.1.254",
   "releases": [
     {
-      "version": "0.1.253",
+      "version": "0.1.254",
       "updateTo": {
-        "version": "0.1.253",
-        "name": "0.1.253",
-        "pub_date": "2026-12-11T09:06:33Z",
-        "notes": "On Linux Wayland, open the call’s More menu and choose Share windows. Approve each window separately in the system picker.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.253/KithMoot-0.1.253-mac-arm64.zip",
-        "sha256": "4b2b734ee9574e1c74ac9df2389a2a523450f6435c68db265fa1bd1164588db8",
-        "size": 213263667
+        "version": "0.1.254",
+        "name": "0.1.254",
+        "pub_date": "2026-12-11T11:16:41Z",
+        "notes": "Open the privacy score in navigation for your device or in the room toolbar for that room. See how your settings and services affect the score.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.254/KithMoot-0.1.254-mac-arm64.zip",
+        "sha256": "d9ba8b1a84f2223ec2dfcc2fa9d0bf674fa06c306a62ac099e5c8727ea2658cf",
+        "size": 213273588
       }
     }
   ]
