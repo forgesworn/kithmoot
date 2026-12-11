@@ -165,7 +165,10 @@ test('background saved room delivery, private notification clicks and unread bad
     await expect.poll(() => app.evaluate(() => (globalThis as any).badge)).toBe(1)
     await expect.poll(() => app.evaluate(({ app }) => app.getBadgeCount())).toBe(1)
     await expect.poll(() => app.evaluate(({ app }) => app.dock?.getBadge())).toBe('1')
-    await expect(page.locator('#workspaceRooms .workspaceRoom[data-room="' + rooms[1]!.roomId + '"] .unread:not(.agent)')).toHaveText('1')
+    const workshop = page.getByRole('listitem').filter({
+      has: page.getByRole('button', { name: 'Open Workshop', exact: true }),
+    })
+    await expect(workshop.locator('.unread:not(.agent)')).toHaveText('1')
     await page.locator('#callChatToggle').click()
     await expect(page.locator('#chatLog')).toBeVisible()
     await expect.poll(() => app.evaluate(() => (globalThis as any).badge)).toBe(0)
@@ -257,7 +260,9 @@ test('zen bell renders a soft decaying tone without clipping, through the previe
   const app = await electron.launch({ executablePath: join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), args: [desktop], env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile } })
   try {
     const page = await app.firstWindow()
-    await expect(page.locator('#create')).toBeVisible()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.locator('#settingsRownotifications').click()
+    await expect(page.getByRole('button', { name: 'Preview sound', exact: true })).toBeVisible()
     const tone = await page.evaluate(async () => {
       // Exercise the actual preview handler and oscillator envelope, entirely offline.
       const offline = new OfflineAudioContext(1, 48000 * 3, 48000)
