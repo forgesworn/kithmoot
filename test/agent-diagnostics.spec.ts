@@ -102,8 +102,12 @@ test('in a room the room bar button copies the room, without connections or medi
       const url = await createRoom(page, baseURL!)
       await open(page, url, 'Ada')
       await join(page)
-      const opener = page.locator('#roomDiagnostics')
-      await opener.click()
+      // On a phone the header leaves Diagnostics to the ⋯ menu.
+      if (size.width < 600) {
+        await expect(page.locator('#roomDiagnostics')).toBeHidden()
+        await page.locator('#roomMenu').click()
+        await page.getByRole('menuitem', { name: 'Diagnostics…' }).click()
+      } else await page.locator('#roomDiagnostics').click()
       const panel = page.getByRole('dialog', { name: 'Diagnostics · This room' })
       await expect(panel).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Diagnostics · This room' })).toBeFocused()
@@ -139,7 +143,10 @@ test('the room owner turns detailed statistics on, everyone sees it, and one cop
     }
 
     // Off by default; a guest is told who can turn it on, and has no switch.
-    await bob.locator('#roomDiagnostics').click()
+    // On Bob's phone Diagnostics is a ⋯ item while statistics are off.
+    await expect(bob.locator('#roomDiagnostics')).toBeHidden()
+    await bob.locator('#roomMenu').click()
+    await bob.getByRole('menuitem', { name: 'Diagnostics…' }).click()
     const bobPanel = bob.getByRole('dialog', { name: 'Diagnostics · This room' })
     await expect(bobPanel).toContainText('Detailed statistics are off, so Copy holds this device\'s view only. The person who made this room can turn them on.')
     await expect(bobPanel.getByRole('switch')).toBeHidden()
@@ -195,8 +202,9 @@ test('the room owner turns detailed statistics on, everyone sees it, and one cop
     await ada.locator('#roomDiagnostics').click()
     await sharing.uncheck()
     await expect(adaPanel.getByRole('status')).toHaveText('Detailed statistics are off.')
-    await expect(icon).toHaveAccessibleName('Diagnostics', { timeout: 15_000 })
-    await expect(icon.getByText('Stats on')).toBeHidden()
+    // On the phone the icon leaves the header for the ⋯ menu again.
+    await expect(icon).toHaveAttribute('aria-label', 'Diagnostics', { timeout: 15_000 })
+    await expect(icon).toBeHidden()
   } finally { await a.close(); await b.close() }
 })
 
