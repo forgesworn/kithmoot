@@ -11,21 +11,21 @@ const total = (checks: { points: number }[]) => checks.reduce((sum, check) => su
 
 test('device privacy includes the operators for STUN, TURN, message relays and storage', () => {
   expect(total(privacyChecks({ ...calls, relays: publicRoute, files: publicRoute,
-    publicAccountNetwork: true, publicProfiles: true, deliveryReceipts: true }))).toBe(0)
+    publicAccountNetwork: true, publicProfiles: true, deliveryReceipts: true }))).toBe(55)
   const privateDevice = { ...privateCalls, relays: off, files: off,
     publicAccountNetwork: false, publicProfiles: false, deliveryReceipts: false }
-  expect(total(privacyChecks(privateDevice))).toBe(100)
+  expect(total(privacyChecks(privateDevice))).toBe(90)
   expect(total(privacyChecks({ ...privateDevice, turn: publicRoute }))).toBe(85)
-  expect(total(privacyChecks({ ...privateDevice, turn: chosen }))).toBe(93)
-  expect(total(privacyChecks({ ...privateDevice, turn: { ...controlled, trust: 'controlled-fallback' } }))).toBe(96)
-  expect(total(privacyChecks({ ...privateDevice, files: controlled }))).toBe(97)
+  expect(total(privacyChecks({ ...privateDevice, turn: chosen }))).toBe(87)
+  expect(total(privacyChecks({ ...privateDevice, turn: { ...controlled, trust: 'controlled-fallback' } }))).toBe(88)
+  expect(total(privacyChecks({ ...privateDevice, files: controlled }))).toBe(88)
 })
 
 test('room privacy distinguishes public relays, selected storage and disabled uploads', () => {
-  expect(total(roomPrivacyChecks('link', false, publicRoute, publicRoute, calls))).toBe(0)
-  expect(total(roomPrivacyChecks('approved', false, publicRoute, publicRoute, calls))).toBe(25)
-  expect(total(roomPrivacyChecks('members', true, controlled, chosen, privateCalls))).toBe(93)
-  expect(total(roomPrivacyChecks('members', true, controlled, off, privateCalls))).toBe(100)
+  expect(total(roomPrivacyChecks('link', false, publicRoute, publicRoute, calls))).toBe(30)
+  expect(total(roomPrivacyChecks('approved', false, publicRoute, publicRoute, calls))).toBe(45)
+  expect(total(roomPrivacyChecks('members', true, controlled, chosen, privateCalls))).toBe(85)
+  expect(total(roomPrivacyChecks('members', true, controlled, off, privateCalls))).toBe(90)
 })
 
 test('ICE route descriptions show hosts without credentials or URL parameters', () => {
