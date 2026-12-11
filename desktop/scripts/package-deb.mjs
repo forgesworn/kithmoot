@@ -22,6 +22,7 @@ export const DEPENDS = [
   'libatspi2.0-0t64 | libatspi2.0-0', 'libcups2t64 | libcups2', 'libdrm2', 'libxkbcommon0',
   'libxcomposite1', 'libxdamage1', 'libxrandr2', 'libxtst6', 'libxss1', 'libnotify4',
   'libsecret-1-0', 'libuuid1', 'xdg-utils', 'ca-certificates',
+  'libportal1', 'libpipewire-0.3-0t64 | libpipewire-0.3-0',
 ]
 
 export function controlFile({ version, arch, installedKiB }) {

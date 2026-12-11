@@ -19,7 +19,7 @@ import { applyLocalAddressPolicy } from './local-address-policy.mjs'
 import { spawn } from 'node:child_process'
 import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeImage, nativeTheme, protocol, safeStorage, Tray, webContents } from 'electron'
 import { access, readFile } from 'node:fs/promises'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, readFileSync, writeFileSync } from 'node:fs'
 import { restoreBounds, readWindowState } from './window-state.mjs'
 import { dirname, extname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,7 @@ import { DesktopNotices } from './notifications.mjs'
 import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
 import { PROTECTED_SHARE_URL, SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
 import { createLinuxAppAudio } from './linux-app-audio.mjs'
+import { WaylandWindowCapture } from './wayland-window-capture.mjs'
 import platformFeatures from './platform-features.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -37,12 +38,21 @@ registerAttachmentScheme(protocol)
 const forcedAreaMode = !app.isPackaged && ['frame', 'preview'].includes(process.env.KITHMOOT_DESKTOP_AREA_MODE) && process.env.KITHMOOT_DESKTOP_AREA_MODE
 const areaMode = forcedAreaMode || platformFeatures.shareAreaMode()
 const preloadArguments = areaMode ? [`${platformFeatures.SHARE_AREA_SWITCH}=${areaMode}`] : []
+let waylandWindows
+if (process.platform === 'linux' && areaMode === 'preview') {
+  const resources = app.isPackaged ? process.resourcesPath : join(here, 'artifacts', 'wayland-window-helper', process.arch)
+  const executable = join(resources, 'wayland-window-helper', 'wayland-window')
+  try {
+    accessSync(executable, constants.X_OK)
+    waylandWindows = new WaylandWindowCapture(executable)
+  } catch { /* portable and unpackaged copies may omit the native helper */ }
+}
 // macOS hides the title bar; only the main window is told, so the page can
 // make room for the traffic lights. Child windows keep their own frames.
 const titleBarStyle = platformFeatures.titleBarStyle()
-const mainPreloadArguments = titleBarStyle
-  ? [...preloadArguments, `${platformFeatures.TITLE_BAR_SWITCH}=inset`]
-  : preloadArguments
+const mainPreloadArguments = [...preloadArguments]
+if (titleBarStyle) mainPreloadArguments.push(`${platformFeatures.TITLE_BAR_SWITCH}=inset`)
+if (waylandWindows) mainPreloadArguments.push('--kithmoot-wayland-window-capture')
 // Automation always uses a disposable profile, never the user's account.
 const testProfile = !app.isPackaged && process.env.KITHMOOT_DESKTOP_TEST_PROFILE
 const profileArgument = app.commandLine.getSwitchValue('user-data-dir')
@@ -429,6 +439,9 @@ async function createWindow() {
       const protectedFrame = protectedShareWindow && request.frame === protectedShareWindow.webContents.mainFrame
         && protectedShareContents(protectedShareWindow.webContents)
       if (!request.frame || !(areaFrame || mainFrame || protectedFrame) || !request.userGesture) return refuse(callback)
+      // The browser request proves this frame has a fresh user gesture.
+      // Only the portal helper may choose and open the window for this request.
+      if (mainFrame && waylandWindows?.consume(request.frame)) return refuse(callback)
       linuxShareFrame = undefined
       linuxAudio?.stop()
       if (windowPick) {
@@ -645,6 +658,7 @@ async function createWindow() {
   win.on('closed', () => {
     clearBackgroundTray()
     protectedShareWindow?.destroy()
+    waylandWindows?.stopAll()
     releaseCall()
     notices.clear()
     unreadCount = 0
@@ -653,12 +667,19 @@ async function createWindow() {
     applyAppMenu()
   })
   win.webContents.on('render-process-gone', () => {
+    waylandWindows?.stopAll()
     releaseCall()
     if (backgroundTray) revealMainWindow()
     applyAppMenu()
     void hosting.stop()
   })
+  if (waylandWindows) {
+    win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) waylandWindows.stopAll()
+    })
+  }
   win.webContents.on('dom-ready', () => {
+    waylandWindows?.stopAll()
     linuxShareFrame = undefined
     linuxAudio?.stop()
   })
@@ -692,6 +713,26 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // First, before any window: no spelling dictionaries from Google.
     for (const ses of [session.defaultSession, session.fromPartition(DESKTOP_PARTITION)]) keepSpellingLocal(ses)
     const trustedMainFrame = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    if (waylandWindows) {
+      ipcMain.handle('desktop:wayland-window:arm', (event, lease) => {
+        if (!trustedMainFrame(event) || !marksLease(lease) || suspended) return false
+        const { sender, senderFrame: frame } = event
+        const current = () => !sender.isDestroyed() && trusted(sender) && sender.mainFrame === frame && !frame.detached
+        return waylandWindows.arm(lease, frame, current, message => {
+          if (!current()) return false
+          try { frame.send('desktop:wayland-window:data', lease, message); return true } catch { return false }
+        })
+      })
+      ipcMain.on('desktop:wayland-window:disarm-unused', (event, lease) => {
+        if (trustedMainFrame(event) && marksLease(lease)) waylandWindows.disarmIfUnused(lease, event.senderFrame)
+      })
+      ipcMain.on('desktop:wayland-window:ack', (event, lease) => {
+        if (trustedMainFrame(event) && marksLease(lease)) waylandWindows.acknowledge(lease, event.senderFrame)
+      })
+      ipcMain.on('desktop:wayland-window:stop', (event, lease) => {
+        if (trustedMainFrame(event) && marksLease(lease)) waylandWindows.stop(lease, event.senderFrame)
+      })
+    }
     if (linuxAudio) {
       const fromShare = event => trustedMainFrame(event) && callActive && event.senderFrame === linuxShareFrame
       ipcMain.handle('desktop:linux-app-audio:open', (event, lease) =>
@@ -850,6 +891,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       if (active && !callActive) callGeneration++
       callActive = active
       if (active && powerBlock === undefined) powerBlock = powerSaveBlocker.start('prevent-app-suspension')
+      if (!active && changed) waylandWindows?.stopAll()
       if (!active) releaseCall()
       if (changed) applyAppMenu()
     })
@@ -872,7 +914,12 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       ipcMain, hosting, view: relayView,
       allowed: event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame,
     })
-    powerMonitor.on('suspend', () => { suspended = true; applyAppMenu(); void hosting.stop({ block: true }) })
+    powerMonitor.on('suspend', () => {
+      suspended = true
+      waylandWindows?.stopAll()
+      applyAppMenu()
+      void hosting.stop({ block: true })
+    })
     // Waking brings back a relay the person had on, once there is a network.
     powerMonitor.on('resume', () => { suspended = false; applyAppMenu(); if (!hostingQuit.quitting) void hosting.resume({ restart: true }) })
     applyAppMenu()
@@ -914,6 +961,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       return
     }
     attachments.closeAll()
+    waylandWindows?.stopAll()
   })
   app.on('window-all-closed', () => { if (hostingQuit.quitting || process.platform !== 'darwin') app.quit() })
 }
