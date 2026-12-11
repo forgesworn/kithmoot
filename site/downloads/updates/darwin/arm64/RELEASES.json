@@ -6,11 +6,11 @@
       "updateTo": {
         "version": "0.1.254",
         "name": "0.1.254",
-        "pub_date": "2026-12-11T10:55:56Z",
+        "pub_date": "2026-12-11T11:16:41Z",
         "notes": "Open the privacy score in navigation for your device or in the room toolbar for that room. See how your settings and services affect the score.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.254/KithMoot-0.1.254-mac-arm64.zip",
-        "sha256": "6cb6d9ebc38d2c91741467b85a18657e269c3af09df023781932a16061e0b876",
-        "size": 213272492
+        "sha256": "d9ba8b1a84f2223ec2dfcc2fa9d0bf674fa06c306a62ac099e5c8727ea2658cf",
+        "size": 213273588
       }
     }
   ]
