@@ -1249,7 +1249,12 @@ test('a remote phone camera keeps rendering through live rotation', async ({ bro
     const tile = page.locator('#room > .participant[data-name="Phone"]')
     const camera = tile.locator('.media > video:not(.screenPreview)')
     const shape = () => camera.evaluate((video: HTMLVideoElement) => {
-      const tile = video.closest('.participant')!.getBoundingClientRect(), picture = video.getBoundingClientRect()
+      const participant = video.closest('.participant')
+      // The camera can move between tiles after Playwright resolves the locator.
+      if (!participant || !video.isConnected) {
+        return { natural: NaN, tile: NaN, picture: NaN, widthGap: NaN, heightGap: NaN, fit: '' }
+      }
+      const tile = participant.getBoundingClientRect(), picture = video.getBoundingClientRect()
       return { natural: video.videoWidth / video.videoHeight, tile: tile.width / tile.height, picture: picture.width / picture.height, widthGap: Math.abs(tile.width - picture.width), heightGap: Math.abs(tile.height - picture.height), fit: getComputedStyle(video).objectFit }
     })
     // The incoming colour proves that frames from the rotated source travelled
