@@ -27,6 +27,8 @@ const readConsent = (page: Page) => page.evaluate(key => localStorage.getItem(ke
 const pickFile = async (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => {
   const chooser = page.waitForEvent('filechooser')
   await page.locator('#attachToggle').click()
+  // On a phone + is a menu, with Poll… under it beside the files.
+  if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') await page.getByRole('menuitem', { name: 'Photo or file…' }).click()
   await (await chooser).setFiles(file)
 }
 

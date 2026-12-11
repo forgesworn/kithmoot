@@ -123,6 +123,8 @@ const holdsList = (page: Page, nodes: string[]): Promise<void> => expect.poll(()
 async function pick(page: Page, ...files: Array<{ name: string; mimeType: string; buffer: Buffer }>): Promise<void> {
   const chooser = page.waitForEvent('filechooser')
   await page.locator('#attachToggle').click()
+  // On a phone + is a menu, with Poll… under it beside the files.
+  if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') await page.getByRole('menuitem', { name: 'Photo or file…' }).click()
   await (await chooser).setFiles(files)
 }
 

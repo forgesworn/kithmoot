@@ -15505,11 +15505,24 @@ async function sendRoomPoll(owner: RoomSession, poll: ChatPoll): Promise<void> {
   await queueSend(prepared, 'Chat', { durable: !quietTransport })
 }
 
-$('chatPollCreate').onclick = () => {
+function createRoomPoll(): void {
   const owner = session
   if (owner && !savedReader && currentChannel === undefined) {
     createPoll(poll => sendRoomPoll(owner, poll))
   }
+}
+$('chatPollCreate').onclick = createRoomPoll
+
+/** Whether + is shown at all: a node room that does not exist yet has
+ *  nowhere to put a file. */
+function attachHidden(): boolean {
+  return !!nodeRoom && !nodeRoom.node.existing
+}
+
+/** On a phone a poll is made from +, not from a button of its own, so the
+ *  composer row keeps room to type (the field was 140 px wide at 390). */
+function pollFromAttach(): boolean {
+  return currentChannel === undefined && !!session && !attachHidden() && window.matchMedia('(max-width: 599px)').matches
 }
 
 /**
@@ -15527,7 +15540,7 @@ function renderComposer(): void {
   const draft = drafts.get(currentChannel)
   $('chatForm').hidden = readOnly
   const pollButton = $('chatPollCreate') as HTMLButtonElement
-  pollButton.hidden = currentChannel !== undefined || !session
+  pollButton.hidden = currentChannel !== undefined || !session || pollFromAttach()
   pollButton.disabled = closed
   ;($('chatInput') as HTMLTextAreaElement).readOnly = closed
   ;($('emojiToggle') as HTMLButtonElement).disabled = readOnly || closed
@@ -29165,26 +29178,33 @@ $('clearPendingFiles').addEventListener('click', () => {
 
 /** + opens the system file picker in one tap. The input stays in the page,
  *  never shown, and focus never lands on it. A person who has chosen their
- *  own server has Wildbloom links to hand, so for them + is a two-item menu
- *  (design-files-public-first, Q13; stage C narrows it to "my Wildbloom"). */
+ *  own server has Wildbloom links to hand, so for them + is a menu
+ *  (design-files-public-first, Q13; stage C narrows it to "my Wildbloom").
+ *  On a phone it is a menu too, because that is where Poll… lives. */
 wireMenu($('attachToggle'), $('attachMenu'), {
   align: 'start',
   beforeOpen: () => {
     const menu = $('attachMenu')
     menu.replaceChildren()
-    menuItem(menu, 'Photo or file…', () => $('attachFile').click(), { icon: 'file' })
-    menuItem(menu, 'File already on Wildbloom…', () => {
-      const draft = captureDraft()
-      draft.panelOpen = true
-      draftChanged(draft)
-      ;($('attachOptions') as HTMLDetailsElement).open = true
-      $('attachEvent').focus()
-    }, { icon: 'link' })
+    menuItem(menu, 'Photo or file…', chooseFile, { icon: 'file' })
+    if (wildbloomOfTheirOwn(fileDestination())) {
+      menuItem(menu, 'File already on Wildbloom…', () => {
+        const draft = captureDraft()
+        draft.panelOpen = true
+        draftChanged(draft)
+        ;($('attachOptions') as HTMLDetailsElement).open = true
+        $('attachEvent').focus()
+      }, { icon: 'link' })
+    }
+    if (pollFromAttach()) menuItem(menu, 'Poll…', createRoomPoll, { icon: 'task' })
   },
 })
+function wildbloomOfTheirOwn(destination: FileDestination): boolean {
+  return destination.kind === 'server' && destination.via !== 'default'
+}
 function renderAttachButton(destination: FileDestination): void {
-  $('attachToggle').hidden = !!nodeRoom && !nodeRoom.node.existing
-  const wanted = destination.kind === 'server' && destination.via !== 'default'
+  $('attachToggle').hidden = attachHidden()
+  const wanted = wildbloomOfTheirOwn(destination) || pollFromAttach()
   if (wanted === attachMenuMode && $('attachToggle').hasAttribute('popovertarget') === wanted) return
   attachMenuMode = wanted
   const button = $('attachToggle')
@@ -29202,8 +29222,8 @@ function renderAttachButton(destination: FileDestination): void {
 $('attachToggle').addEventListener('keydown', event => {
   if (!attachMenuMode && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) event.stopImmediatePropagation()
 }, true)
-$('attachToggle').addEventListener('click', () => {
-  if (attachMenuMode) return
+/** What + does in one tap, and Photo or file… in its menu. */
+function chooseFile(): void {
   // A Bothy room keeps its own panel, with its own controls (unchanged).
   if (bothyFiles()) {
     const draft = captureDraft()
@@ -29213,7 +29233,12 @@ $('attachToggle').addEventListener('click', () => {
     return
   }
   $('attachFile').click()
+}
+$('attachToggle').addEventListener('click', () => {
+  if (!attachMenuMode) chooseFile()
 })
+// A phone turned, or a window made narrower, moves Poll between the row and +.
+window.matchMedia('(max-width: 599px)').addEventListener('change', () => { if (session) renderComposer() })
 $('attachBothyPick').addEventListener('click', () => $('attachFile').click())
 $('attachCancel').addEventListener('click', () => {
   const draft = captureDraft()

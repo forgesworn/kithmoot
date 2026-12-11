@@ -708,6 +708,8 @@ for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }
         ...(screenCapture ? ['shareScreenFromChat'] : []),
         'roomBoardButton',
         ...(size.width >= 600 ? ['chatSearch'] : []),
+        // The room's privacy score, shown in every room.
+        'roomPrivacyScore',
         'roomMenu',
       ]
       await expect.poll(() => controlsAboveLog(page)).toEqual(header)
