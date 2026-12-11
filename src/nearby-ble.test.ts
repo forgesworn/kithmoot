@@ -14,7 +14,7 @@ import { deriveRoom } from './room.js'
 import { RoomSession } from './session.js'
 import {
   encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_MAX_FRAME_BYTES,
-  NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
+  NEARBY_WIDE_INBOX_CHARACTERISTIC, NEARBY_WIDE_WRITE_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
   NearbyEnvelopeReader, nearbyRoomDiscovery,
 } from './nearby-ble-wire.js'
 
@@ -23,7 +23,7 @@ const androidId = 'ab'.repeat(32)
 const { scope, serviceUuid } = nearbyRoomDiscovery(rootRoomId)
 const textFrame = Uint8Array.of(0x12, 0xa9, 0, 0xff)
 
-function fixture(budget?: number[]) {
+function fixture(budget?: number[], wide = false) {
   const requests: string[] = []
   const written: Uint8Array[] = []
   const sender = new EventTarget()
@@ -45,6 +45,10 @@ function fixture(budget?: number[]) {
           requests.push(id)
           if (id === NEARBY_INBOX_CHARACTERISTIC) return inbox
           if (id === NEARBY_WRITE_CHARACTERISTIC) return outbound
+          if (id === NEARBY_WIDE_INBOX_CHARACTERISTIC || id === NEARBY_WIDE_WRITE_CHARACTERISTIC) {
+            if (wide) return id === NEARBY_WIDE_INBOX_CHARACTERISTIC ? inbox : outbound
+            throw new DOMException('The Android peer has no extended framing characteristic', 'NotFoundError')
+          }
           if (id === NEARBY_WRITE_BUDGET_CHARACTERISTIC) {
             if (budget !== undefined) return writeBudget
             throw new DOMException('The Android peer has no write budget characteristic', 'NotFoundError')
@@ -66,8 +70,8 @@ function fixture(budget?: number[]) {
 type RoomWireFrame = { k: 'kithmoot-lab/event/v1'; p: { scope: string; event: NostrEvent } } |
   { k: 'kithmoot-lab/query/v1'; p: { scope: string; filters: Filter[] } }
 
-function roomFixture(secret: Uint8Array, budget?: number[]) {
-  const gatt = fixture(budget)
+function roomFixture(secret: Uint8Array, budget?: number[], wide = false) {
+  const gatt = fixture(budget, wide)
   const roomScope = nearbyRoomDiscovery(deriveRoom(secret).roomId).scope
   const android = new NearbyEnvelopeReader(roomScope, androidId)
   const frames: RoomWireFrame[] = []
@@ -79,11 +83,11 @@ function roomFixture(secret: Uint8Array, budget?: number[]) {
     new DataView(bytes.buffer).setUint32(0, body.length)
     bytes.set(body, 4)
     const envelope = encodeNearbyEnvelope(bytes, roomScope, androidId, `android-${counter}`)
-    for (const packet of fragmentNearbyEnvelope(envelope, counter++, 167)) gatt.notify(packet)
+    for (const packet of fragmentNearbyEnvelope(envelope, counter++, wide ? (budget?.[0] ?? 20) : 167, wide)) gatt.notify(packet)
   }
   gatt.writeValueWithResponse.mockImplementation(async packet => {
     gatt.written.push(packet.slice())
-    const frame = android.receive(new DataView(packet.buffer, packet.byteOffset, packet.byteLength))
+    const frame = android.receive(new DataView(packet.buffer, packet.byteOffset, packet.byteLength), wide)
     if (!frame) return
     expect(new DataView(frame.bytes.buffer).getUint32(0)).toBe(frame.bytes.length - 4)
     const decoded: RoomWireFrame = JSON.parse(new TextDecoder().decode(frame.bytes.subarray(4)))
@@ -109,6 +113,11 @@ describe('Bluetooth room traffic', () => {
     secret, now: () => 1_800_000_000, deviceSk: generateSecretKey(),
     identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
   })
+  const maximumPoll = {
+    kind: 'open' as const,
+    question: '議'.repeat(MAX_POLL_QUESTION),
+    options: Array.from({ length: MAX_POLL_OPTIONS }, (_, index) => '選'.repeat(MAX_POLL_OPTION - 1) + index),
+  }
 
   it('posts an ordinary ballot over the real packet format and keeps an echo from confirming a send', async () => {
     const radio = roomFixture(secret)
@@ -162,11 +171,7 @@ describe('Bluetooth room traffic', () => {
     await peer.join([], {})
     const browser = await connectNearbyRoom({ room: room(), bluetooth: radio.bluetooth })
     try {
-      const poll = {
-        kind: 'open' as const,
-        question: '議'.repeat(MAX_POLL_QUESTION),
-        options: Array.from({ length: MAX_POLL_OPTIONS }, (_, index) => '選'.repeat(MAX_POLL_OPTION - 1) + index),
-      }
+      const poll = maximumPoll
       const prepared = browser.session.chat.prepare('', { poll })
       await expect(prepared.publish()).rejects.toThrow(/too large/)
       expect(peer.chat.messages()).toHaveLength(0)
@@ -178,6 +183,32 @@ describe('Bluetooth room traffic', () => {
       expect(radio.readValue).toHaveBeenCalledTimes(reads + 1)
       expect(Math.max(...radio.written.slice(before).map(packet => packet.byteLength))).toBe(168)
       expect(peer.chat.messages().find(message => message.id === prepared.message.id)?.poll).toEqual(poll)
+    } finally {
+      await browser.close()
+      await peer.leave()
+      radio.relay.close()
+    }
+  })
+
+  it('passes signed maximum-length polls in both directions on a 20-byte GATT connection', async () => {
+    const radio = roomFixture(secret, [20], true)
+    const peer = new RoomSession({ ...room(), transport: radio.androidTransport })
+    await peer.join([], {})
+    const browser = await connectNearbyRoom({ room: room(), bluetooth: radio.bluetooth })
+    try {
+      await peer.chat.send('', { poll: maximumPoll })
+      await vi.waitFor(() => expect(browser.session.chat.messages().at(-1)?.poll).toEqual(maximumPoll))
+
+      const prepared = browser.session.chat.prepare('', { poll: maximumPoll })
+      const before = radio.written.length
+      await expect(prepared.publish()).rejects.toBeInstanceOf(NearbyPublicationUnconfirmed)
+      expect(peer.chat.messages().find(message => message.id === prepared.message.id)?.poll).toEqual(maximumPoll)
+      const packets = radio.written.slice(before)
+      expect(packets.filter(packet => packet[1] === 2).length).toBeGreaterThan(255)
+      expect(packets.every(packet => packet.length <= 20)).toBe(true)
+      expect(radio.requests).toContain(NEARBY_WIDE_WRITE_CHARACTERISTIC)
+      expect(radio.requests).toContain(NEARBY_WIDE_INBOX_CHARACTERISTIC)
+      expect(radio.requests).not.toContain(NEARBY_WRITE_CHARACTERISTIC)
     } finally {
       await browser.close()
       await peer.leave()
@@ -225,7 +256,8 @@ describe('Android Nearby link in a browser', () => {
     const link = await connectNearbyBle({ rootRoomId, bluetooth: gatt.bluetooth, onFrame })
     expect(gatt.bluetooth.requestDevice).toHaveBeenCalledExactlyOnceWith({ filters: [{ services: [serviceUuid] }] })
     expect(gatt.requests).toEqual([
-      serviceUuid, NEARBY_WRITE_CHARACTERISTIC, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
+      serviceUuid, NEARBY_WIDE_WRITE_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, NEARBY_WIDE_INBOX_CHARACTERISTIC,
+      NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
     ])
     expect(gatt.inbox.startNotifications).toHaveBeenCalledOnce()
 
@@ -251,6 +283,22 @@ describe('Android Nearby link in a browser', () => {
     expect(onFrame).toHaveBeenCalledOnce()
     link.close()
     expect(gatt.gatt.connected).toBe(false)
+  })
+
+  it('matches the Android extended header fixture and only reads it on an extended characteristic', () => {
+    const packets = fragmentNearbyEnvelope(new Uint8Array(3061), 0x01020304, 20, true)
+    expect(packets).toHaveLength(307)
+    expect(Array.from(packets[0]!.subarray(0, 10))).toEqual([0x4d, 2, 1, 2, 3, 4, 0, 0, 1, 0x33])
+
+    const bytes = new Uint8Array(2400).fill(0xa1)
+    const envelope = encodeNearbyEnvelope(bytes, scope, androidId, 'wide')
+    const extended = fragmentNearbyEnvelope(envelope, 1, 20, true)
+    const reader = new NearbyEnvelopeReader(scope, 'cd'.repeat(32))
+    for (const packet of extended) expect(reader.receive(new DataView(packet.buffer))).toBeUndefined()
+    for (const packet of extended.slice(1).reverse()) {
+      expect(reader.receive(new DataView(packet.buffer), true)).toBeUndefined()
+    }
+    expect(reader.receive(new DataView(extended[0]!.buffer), true)).toEqual({ bytes, from: androidId })
   })
 
   it('fits the full Android room frame within the negotiated write size', async () => {

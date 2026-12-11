@@ -1,7 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils'
 import {
   encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
-  NEARBY_MAX_WRITE_BYTES, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
+  NEARBY_MAX_WRITE_BYTES, NEARBY_WIDE_INBOX_CHARACTERISTIC, NEARBY_WIDE_WRITE_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
   NearbyEnvelopeReader, nearbyEnvelopeCapacity, nearbyRoomDiscovery, type NearbyFrame,
 } from './nearby-ble-wire.js'
 
@@ -22,8 +22,10 @@ interface GattServer {
   connected: boolean
   connect(): Promise<GattServer>
   disconnect(): void
-  getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<GattCharacteristic> }>
+  getPrimaryService(uuid: string): Promise<GattService>
 }
+
+interface GattService { getCharacteristic(uuid: string): Promise<GattCharacteristic> }
 
 interface NearbyDevice extends EventTarget {
   gatt?: GattServer
@@ -47,6 +49,15 @@ async function readWriteBytes(budget: GattCharacteristic): Promise<number> {
   const value = await withGattDeadline(budget.readValue(), 'The nearby Bluetooth write size read timed out.')
   const bytes = value.byteLength === 1 ? value.getUint8(0) : DEFAULT_GATT_WRITE_BYTES
   return bytes >= DEFAULT_GATT_WRITE_BYTES && bytes <= NEARBY_MAX_WRITE_BYTES ? bytes : DEFAULT_GATT_WRITE_BYTES
+}
+
+async function optionalCharacteristic(service: GattService, uuid: string): Promise<GattCharacteristic | undefined> {
+  try {
+    return await service.getCharacteristic(uuid)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
+    throw error
+  }
 }
 
 export interface NearbyBluetooth {
@@ -83,6 +94,7 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
   const selfId = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
   const reader = new NearbyEnvelopeReader(scope, selfId)
   let inbox: GattCharacteristic | undefined
+  let wideInbox: GattCharacteristic | undefined
   let closed = false
   let pendingWrites = 0
   let queue = Promise.resolve()
@@ -90,7 +102,7 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
 
   const receive = () => {
     const value = inbox?.value
-    const frame = !closed && value ? reader.receive(value) : undefined
+    const frame = !closed && value ? reader.receive(value, wideInbox !== undefined) : undefined
     if (frame) options.onFrame(frame)
   }
   function close() {
@@ -120,18 +132,17 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
     assertOpen()
     const service = await server.getPrimaryService(serviceUuid)
     assertOpen()
-    const write = await service.getCharacteristic(NEARBY_WRITE_CHARACTERISTIC)
+    const wideWrite = await optionalCharacteristic(service, NEARBY_WIDE_WRITE_CHARACTERISTIC)
+    const write = wideWrite ?? await service.getCharacteristic(NEARBY_WRITE_CHARACTERISTIC)
     assertOpen()
-    inbox = await service.getCharacteristic(NEARBY_INBOX_CHARACTERISTIC)
+    wideInbox = await optionalCharacteristic(service, NEARBY_WIDE_INBOX_CHARACTERISTIC)
+    inbox = wideInbox ?? await service.getCharacteristic(NEARBY_INBOX_CHARACTERISTIC)
     assertOpen()
     inbox.addEventListener('characteristicvaluechanged', receive)
     await inbox.startNotifications()
     assertOpen()
 
-    const budget = await service.getCharacteristic(NEARBY_WRITE_BUDGET_CHARACTERISTIC).catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
-      throw error
-    })
+    const budget = await optionalCharacteristic(service, NEARBY_WRITE_BUDGET_CHARACTERISTIC)
     assertOpen()
     let writeBytes = budget ? await readWriteBytes(budget) : DEFAULT_GATT_WRITE_BYTES
     assertOpen()
@@ -155,7 +166,7 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
               throw error
             }
           }
-          const packets = fragmentNearbyEnvelope(envelope, messageId++, writeBytes)
+          const packets = fragmentNearbyEnvelope(envelope, messageId++, writeBytes, wideWrite !== undefined)
           for (const packet of packets) {
             assertOpen()
             try {

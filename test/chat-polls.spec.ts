@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test'
 import { encodeRoomLink } from '../src/link.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import {
-  NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, nearbyRoomDiscovery,
+  NEARBY_INBOX_CHARACTERISTIC, NEARBY_WIDE_INBOX_CHARACTERISTIC, NEARBY_WIDE_WRITE_CHARACTERISTIC,
+  NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, nearbyRoomDiscovery,
 } from '../src/nearby-ble-wire.js'
 import { showChats } from './browser.js'
 
@@ -99,7 +100,7 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
   await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   const secret = generateRoomSecret()
   const discovery = nearbyRoomDiscovery(deriveRoom(secret).roomId)
-  await page.addInitScript(({ serviceUuid, write, inbox, budget }) => {
+  await page.addInitScript(({ serviceUuid, write, inbox, budget, wideWrite, wideInbox }) => {
     const socket = new EventTarget()
     const outgoing = {
       writeValueWithResponse: async () => {
@@ -119,6 +120,9 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
             if (characteristic === write) return outgoing
             if (characteristic === inbox) return incoming
             if (characteristic === budget) return { readValue: async () => new DataView(Uint8Array.of(167).buffer) }
+            if (characteristic === wideWrite || characteristic === wideInbox) {
+              throw new DOMException('Legacy Android peer', 'NotFoundError')
+            }
             throw new Error('Unexpected characteristic')
           },
         }
@@ -140,6 +144,7 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
   }, {
     serviceUuid: discovery.serviceUuid, write: NEARBY_WRITE_CHARACTERISTIC,
     inbox: NEARBY_INBOX_CHARACTERISTIC, budget: NEARBY_WRITE_BUDGET_CHARACTERISTIC,
+    wideWrite: NEARBY_WIDE_WRITE_CHARACTERISTIC, wideInbox: NEARBY_WIDE_INBOX_CHARACTERISTIC,
   })
 
   await page.goto(encodeRoomLink(baseURL!, { secret, name: 'Nearby workshop', relays: [relay.href], iceUrls: [] }))

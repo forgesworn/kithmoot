@@ -2,20 +2,24 @@ import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 
 const CHUNK_HEADER_BYTES = 8
-const MAX_CHUNK_PAYLOAD = 160
+const WIDE_CHUNK_HEADER_BYTES = 10
 const MAX_CHUNKS = 255
 const MAX_ENVELOPE_BYTES = 32 * 1024
+const MAX_WIDE_CHUNKS = Math.ceil(MAX_ENVELOPE_BYTES / (20 - WIDE_CHUNK_HEADER_BYTES))
 const MAX_PENDING = 16
 const MAX_SEEN = 512
 const REASSEMBLY_TIMEOUT_MS = 30_000
+const WIDE_REASSEMBLY_LIMIT_MS = 300_000
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export const NEARBY_MAX_FRAME_BYTES = 20 * 1024
-export const NEARBY_MAX_WRITE_BYTES = CHUNK_HEADER_BYTES + MAX_CHUNK_PAYLOAD
+export const NEARBY_MAX_WRITE_BYTES = 168
 export const NEARBY_WRITE_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b37f'
 export const NEARBY_INBOX_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b380'
 export const NEARBY_WRITE_BUDGET_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b381'
+export const NEARBY_WIDE_WRITE_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b382'
+export const NEARBY_WIDE_INBOX_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b383'
 
 const SCOPE_DOMAIN = 'kithmoot/nearby/scope/v1'
 const SERVICE_DOMAIN = 'kithmoot/nearby/service/v1'
@@ -39,33 +43,43 @@ export function encodeNearbyEnvelope(bytes: Uint8Array, scope: string, from: str
   return encoder.encode(JSON.stringify({ v: 1, r: scope, t: '*', f: from, id, h: 0, d: btoa(String.fromCharCode(...bytes)) }))
 }
 
-function chunkPayloadBytes(maximumWriteBytes: number): number {
-  return Math.max(0, Math.min(maximumWriteBytes - CHUNK_HEADER_BYTES, MAX_CHUNK_PAYLOAD))
+function chunkPayloadBytes(maximumWriteBytes: number, headerBytes: number): number {
+  return Math.max(0, Math.min(maximumWriteBytes, NEARBY_MAX_WRITE_BYTES) - headerBytes)
 }
 
 export function nearbyEnvelopeCapacity(maximumWriteBytes: number): number {
-  return Math.min(chunkPayloadBytes(maximumWriteBytes) * MAX_CHUNKS, MAX_ENVELOPE_BYTES)
+  return Math.min(chunkPayloadBytes(maximumWriteBytes, CHUNK_HEADER_BYTES) * MAX_CHUNKS, MAX_ENVELOPE_BYTES)
 }
 
-export function fragmentNearbyEnvelope(envelope: Uint8Array, messageId: number, maximumWriteBytes: number): Uint8Array<ArrayBuffer>[] {
-  if (envelope.length < 1 || envelope.length > nearbyEnvelopeCapacity(maximumWriteBytes)) {
+export function fragmentNearbyEnvelope(envelope: Uint8Array, messageId: number, maximumWriteBytes: number,
+  allowWide = false): Uint8Array<ArrayBuffer>[] {
+  const wide = envelope.length > nearbyEnvelopeCapacity(maximumWriteBytes)
+  const headerBytes = wide ? WIDE_CHUNK_HEADER_BYTES : CHUNK_HEADER_BYTES
+  const chunkPayload = chunkPayloadBytes(maximumWriteBytes, headerBytes)
+  const count = Math.ceil(envelope.length / chunkPayload)
+  if (envelope.length < 1 || envelope.length > MAX_ENVELOPE_BYTES || (wide && !allowWide) ||
+    !(count >= 1 && count <= (wide ? MAX_WIDE_CHUNKS : MAX_CHUNKS))) {
     throw new Error('The nearby frame is too large for this Bluetooth connection.')
   }
-  const chunkPayload = chunkPayloadBytes(maximumWriteBytes)
-  const count = Math.ceil(envelope.length / chunkPayload)
   return Array.from({ length: count }, (_, index) => {
     const payload = envelope.subarray(index * chunkPayload, (index + 1) * chunkPayload)
-    const packet = new Uint8Array(CHUNK_HEADER_BYTES + payload.length)
-    packet.set([0x4d, 1])
-    new DataView(packet.buffer).setUint32(2, messageId)
-    packet[6] = index
-    packet[7] = count
-    packet.set(payload, CHUNK_HEADER_BYTES)
+    const packet = new Uint8Array(headerBytes + payload.length)
+    packet.set([0x4d, wide ? 2 : 1])
+    const view = new DataView(packet.buffer)
+    view.setUint32(2, messageId)
+    if (wide) {
+      view.setUint16(6, index)
+      view.setUint16(8, count)
+    } else {
+      view.setUint8(6, index)
+      view.setUint8(7, count)
+    }
+    packet.set(payload, headerBytes)
     return packet
   })
 }
 
-type PendingEnvelope = { expires: number; chunks: Map<number, Uint8Array>; size: number; count: number }
+type PendingEnvelope = { started: number; expires: number; wide: boolean; chunks: Map<number, Uint8Array>; size: number; count: number }
 export type NearbyFrame = { bytes: Uint8Array; from: string }
 
 /** A receiver belongs to one connection. IDs from other peers or sessions never share its partial packets. */
@@ -75,24 +89,27 @@ export class NearbyEnvelopeReader {
 
   constructor(private readonly scope: string, private readonly selfId: string, private readonly now = () => performance.now()) {}
 
-  receive(packet: DataView): NearbyFrame | undefined {
-    if (packet.byteLength <= CHUNK_HEADER_BYTES || packet.byteLength > CHUNK_HEADER_BYTES + MAX_CHUNK_PAYLOAD ||
-      packet.getUint8(0) !== 0x4d || packet.getUint8(1) !== 1) return
+  receive(packet: DataView, allowWide = false): NearbyFrame | undefined {
+    if (packet.byteLength <= CHUNK_HEADER_BYTES || packet.byteLength > NEARBY_MAX_WRITE_BYTES || packet.getUint8(0) !== 0x4d) return
+    const version = packet.getUint8(1)
+    const wide = version === 2
+    const headerBytes = wide ? WIDE_CHUNK_HEADER_BYTES : CHUNK_HEADER_BYTES
+    if (version !== 1 && (!wide || !allowWide || packet.byteLength <= headerBytes)) return
     const id = packet.getUint32(2)
-    const index = packet.getUint8(6)
-    const count = packet.getUint8(7)
-    if (index >= count) return
+    const index = wide ? packet.getUint16(6) : packet.getUint8(6)
+    const count = wide ? packet.getUint16(8) : packet.getUint8(7)
+    if (index >= count || count > MAX_WIDE_CHUNKS) return
 
     const now = this.now()
     for (const [key, pending] of this.#pending) if (pending.expires <= now) this.#pending.delete(key)
     let pending = this.#pending.get(id)
     if (!pending) {
       if (this.#pending.size >= MAX_PENDING) return
-      pending = { expires: now + REASSEMBLY_TIMEOUT_MS, chunks: new Map(), size: 0, count }
+      pending = { started: now, expires: now + REASSEMBLY_TIMEOUT_MS, wide, chunks: new Map(), size: 0, count }
       this.#pending.set(id, pending)
     }
-    const payload = new Uint8Array(packet.buffer, packet.byteOffset + CHUNK_HEADER_BYTES, packet.byteLength - CHUNK_HEADER_BYTES)
-    if (pending.count !== count) {
+    const payload = new Uint8Array(packet.buffer, packet.byteOffset + headerBytes, packet.byteLength - headerBytes)
+    if (pending.count !== count || pending.wide !== wide) {
       this.#pending.delete(id)
       return
     }
@@ -103,6 +120,7 @@ export class NearbyEnvelopeReader {
     }
     pending.chunks.set(index, payload.slice())
     pending.size += payload.length
+    if (wide) pending.expires = Math.min(now + REASSEMBLY_TIMEOUT_MS, pending.started + WIDE_REASSEMBLY_LIMIT_MS)
     if (pending.chunks.size !== count) return
 
     this.#pending.delete(id)
