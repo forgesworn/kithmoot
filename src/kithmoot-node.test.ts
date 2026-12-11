@@ -198,6 +198,24 @@ describe('node TURN route gathering', () => {
       expect(peer.configuration.iceTransportPolicy).toBe('relay')
     } finally { f.managed.close() }
   })
+  it('keeps a route switch when the other device replaces the pair before the new login arrives', async () => {
+    vi.useFakeTimers(); const f = await setup()
+    try {
+      const first = f.create(), tls443 = [f.node.turnUrls.find(url => /^turns:.*:443\?/.test(url))]
+      // Both devices give up on a dead route on the same beat, so the other
+      // device's fresh offer can replace this pair while its login is minting.
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      const respond = vi.mocked(f.fetcher).getMockImplementation()!
+      vi.mocked(f.fetcher).mockImplementationOnce(async (...args) => { await held; return respond(...args) })
+      first.gather(); first.fire('icecandidateerror', { errorCode: 701 }); first.exhausted()
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(f.fetcher).toHaveBeenCalledTimes(2)
+      first.close(); f.create()
+      release(); await vi.advanceTimersByTimeAsync(0)
+      expect(f.urls(f.create(1)), 'a pair made after the login arrives starts on the next route').toEqual(tls443)
+    } finally { f.managed.close() }
+  })
   it('falls back when a gathered route fails its checks and ignores errors from the old URL', async () => {
     vi.useFakeTimers(); const f = await setup()
     try {
