@@ -1,11 +1,40 @@
 import { expect, test } from 'vitest'
-import { roomPrivacyChecks } from './privacy-score.js'
+import { privacyChecks, privacyIceHosts, roomPrivacyChecks, type PrivacyRoute } from './privacy-score.js'
 
-test('room privacy counts restricted membership, quiet activity and room storage', () => {
-  const score = (...input: Parameters<typeof roomPrivacyChecks>) =>
-    Object.values(roomPrivacyChecks(...input)).reduce((sum, check) => sum + check.points, 0)
-  expect(score('link', false, 'device')).toBe(0)
-  expect(score('approved', false, 'device')).toBe(50)
-  expect(score('members', true, 'room')).toBe(100)
-  expect(score('members', true, 'off')).toBe(100)
+const publicRoute: PrivacyRoute = { trust: 'public', service: 'Public' }
+const controlled: PrivacyRoute = { trust: 'controlled', service: 'Your server' }
+const chosen: PrivacyRoute = { trust: 'chosen', service: 'Chosen server' }
+const off: PrivacyRoute = { trust: 'off', service: 'Off' }
+const calls = { hideIp: false, stun: publicRoute, turn: publicRoute }
+const privateCalls = { hideIp: true, stun: off, turn: controlled }
+const total = (checks: { points: number }[]) => checks.reduce((sum, check) => sum + check.points, 0)
+
+test('device privacy includes the operators for STUN, TURN, message relays and storage', () => {
+  expect(total(privacyChecks({ ...calls, relays: publicRoute, files: publicRoute,
+    publicAccountNetwork: true, publicProfiles: true, deliveryReceipts: true }))).toBe(0)
+  const privateDevice = { ...privateCalls, relays: off, files: off,
+    publicAccountNetwork: false, publicProfiles: false, deliveryReceipts: false }
+  expect(total(privacyChecks(privateDevice))).toBe(100)
+  expect(total(privacyChecks({ ...privateDevice, turn: publicRoute }))).toBe(85)
+  expect(total(privacyChecks({ ...privateDevice, turn: chosen }))).toBe(93)
+  expect(total(privacyChecks({ ...privateDevice, turn: { ...controlled, trust: 'controlled-fallback' } }))).toBe(96)
+  expect(total(privacyChecks({ ...privateDevice, files: controlled }))).toBe(97)
+})
+
+test('room privacy distinguishes public relays, selected storage and disabled uploads', () => {
+  expect(total(roomPrivacyChecks('link', false, publicRoute, publicRoute, calls))).toBe(0)
+  expect(total(roomPrivacyChecks('approved', false, publicRoute, publicRoute, calls))).toBe(25)
+  expect(total(roomPrivacyChecks('members', true, controlled, chosen, privateCalls))).toBe(93)
+  expect(total(roomPrivacyChecks('members', true, controlled, off, privateCalls))).toBe(100)
+})
+
+test('ICE route descriptions show hosts without credentials or URL parameters', () => {
+  expect(privacyIceHosts([
+    'stun:STUN.example.org.',
+    'turns:relay.example.org:5349?transport=tcp',
+    'turn:relay.example.org:3478',
+    'turn:secret@invalid.example',
+    'turn:login:secret@invalid.example',
+    'turn:host.example/?token=secret',
+  ])).toEqual(['stun.example.org', 'relay.example.org'])
 })

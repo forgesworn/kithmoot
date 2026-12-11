@@ -16,7 +16,7 @@ import { requireModeratorEndorsements } from './room-endorsements.js'
 import { bindRoomEndorsements } from './room-endorsements-ui.js'
 import { bindNodeIntroductions, introductionDeadline } from './node-introductions-ui.js'
 import { NodeMigrationFrameReceiver, encodeNodeMigrationFrames } from '@forgesworn/fold-kit/node-migration'
-import { requestOwnerApprovedRoomAdmission } from '@forgesworn/fold-kit'
+import { requestOwnerApprovedRoomAdmission, storageNodeServer } from '@forgesworn/fold-kit'
 import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/node-migration-history.js'
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
@@ -113,7 +113,7 @@ import { callElapsed, dockLabel, switchIntent } from './call-dock.js'
 import { CALL_STANCE_LABELS, CALL_STANCE_TITLES, PaneSettler, callPane, callStance, joinDoorOpen, type CallStanceInput } from './call-stance.js'
 import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNotificationLevel, roomMute, muteRoom, unmuteRoom, pruneMutes, nextMuteEnd, MUTE_FOR, type NotificationScope, type NotificationMode } from './notification-scopes.js'
 import { preferredReaction } from './emoji-preferences.js'
-import { DEFAULT_PUBLIC_RELAYS } from '../../src/public-relays.js'
+import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileServer, resolveFileDestination, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
@@ -393,7 +393,7 @@ import { deliverGuardedProjectInbox } from './project-inbox-delivery.js'
 import { inheritedRoomLogo, projectAdmissionBrand } from './room-logo-inheritance.js'
 import { followRoomLogo, compareRoomLogos, type RoomLogoRecord, type RoomLogoFollower } from '../../src/room-logo.js'
 import { roomStreamName } from '../../src/channel-names.js'
-import { DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess } from '../../src/ice-defaults.js'
+import { DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
@@ -415,7 +415,7 @@ import { checkDiagnosticDevice } from './diagnostic-devices.js'
 import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
-import { privacyChecks, roomPrivacyChecks, PRIVACY_PROMPT, type PrivacyCheckId } from './privacy-score.js'
+import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -8206,17 +8206,37 @@ function roomPrivacyAdmission(roomId: string): 'approved' | 'members' | 'link' {
 function renderRoomPrivacyScore(): void {
   const roomId = currentRoomId()
   if (!roomId) { $('roomPrivacyScore').hidden = true; return }
-  const storage = roomStorageRecord()
+  const node = nodeRoom?.node
+  const relays = nodeRoom ? privacyNodeRoute(nodeRoom)
+    : roomUsesBothy ? { trust: 'chosen', service: 'This room uses its selected Bothy.' } as const
+    : privacyRelayRoute(relayConnections.configuration(roomRelayScope, roomRelayHints))
+  const files = fileDestination()
   const checks = roomPrivacyChecks(
     roomPrivacyAdmission(roomId),
     isQuietPolicy(roomPolicy),
-    (nodeRoom && !nodeRoom.node.existing) || storage?.nodes.length === 0 ? 'off' : storage ? 'room' : 'device',
+    relays,
+    files.kind === 'group' || files.kind === 'bothy' || files.kind === 'withdrawn' || (node && !node.existing)
+      ? privacyFiles(files) : { trust: 'unknown', service: `Members choose where uploads go. On this device: ${privacyFiles(files).service}` },
+    privacyCalls(true),
   )
-  let total = 0
-  for (const [key, check] of Object.entries(checks)) {
-    total += check.points
-    setIfChanged($(`roomPrivacy${key}Points`), `${check.points} / ${check.max}`)
-    setIfChanged($(`roomPrivacy${key}Detail`), check.detail)
+  const total = checks.reduce((sum, check) => sum + check.points, 0)
+  const list = $('roomPrivacyChecks')
+  if (!list.children.length) {
+    list.append(...checks.map((check, index) => {
+      const item = document.createElement('li')
+      const title = document.createElement('strong')
+      title.append(check.label, document.createElement('span'))
+      const detail = document.createElement('p')
+      if (index === 0) detail.id = 'roomPrivacyJoinDetail'
+      detail.className = 'note'
+      item.append(title, detail)
+      return item
+    }))
+  }
+  for (const [index, check] of checks.entries()) {
+    const item = list.children[index]!
+    setIfChanged(item.querySelector<HTMLSpanElement>('strong span')!, `${check.points} / ${check.max}`)
+    setIfChanged(item.querySelector('p')!, check.detail)
   }
   renderPrivacyCircle($('roomPrivacyScore'), total, 'Room privacy score')
   setIfChanged($('infoSubRoomPrivacyScore'), `Room privacy score ${total} / 100`)
@@ -23794,6 +23814,7 @@ const relaySettings = new RelaySettingsPanel(document, relayConnections, {
     if (scope === 'default') {
       RELAYS = relayConnections.configuration('default').map(relay => relay.url)
       boxDiscovery?.restart()
+      renderPrivacyScore()
     }
     // What was saved is this device's own list; the room's relays stay ahead of it.
     if (scope === roomRelayScope) roomRelaysApplied(relayConnections.configuration(roomRelayScope, roomRelayConfig))
@@ -23806,6 +23827,7 @@ const relaySettings = new RelaySettingsPanel(document, relayConnections, {
 function roomRelaysApplied(entries: RelayConfig[]): void {
   roomRelayConfig = entries
   relays = entries.map(relay => relay.url)
+  renderRoomPrivacyScore()
   if (session) { render(session.participants(), meParticipant); repaintActiveChat() }
   renderIdentity()
   if (currentRoomId()) {
@@ -24515,6 +24537,8 @@ function renderCalls(): void {
   setIfChanged($('settingsSubcalls'), view.rootSub)
   setIfChanged($('privacyHideIpState'), input.hideIp ? 'On' : 'Off')
   ;($('privacyHideIp') as HTMLInputElement).checked = input.hideIp
+  renderPrivacyScore()
+  if (fileStorageBooted) renderRoomPrivacyScore()
 }
 
 /** The whole of the call settings, drawn afresh (entering Settings, a new account). */
@@ -30056,19 +30080,115 @@ if (import.meta.env.DEV && import.meta.env.VITE_MIXED_INVITATION_LAB === 'true')
   }))
 }
 
-// The score describes device settings. It does not use room state or probe a server.
+function privacyNodeRoute(room: BrowserNodeRoom): PrivacyRoute {
+  const pair = loadPairedNode(deviceStore, room.participant)
+  const paired = pair?.origin === room.node.origin && pair.serviceKey === room.node.serviceKey
+  const host = new URL(room.node.origin).host
+  return { trust: paired ? 'controlled' : 'chosen', service: `${paired ? 'Your paired KithMoot node' : 'This room’s KithMoot node'} · ${host}.` }
+}
+
+function privacyRelayRoute(entries: readonly RelayConfig[]): PrivacyRoute {
+  const routes = entries.filter(relay => relay.read || relay.write)
+  if (!routes.length) return { trust: 'unknown', service: 'No message relay route has been established.' }
+  const hosts = [...new Set(routes.map(relay => new URL(relay.url).host))].join(', ')
+  const publicHosts = new Set(PUBLIC_RELAYS.map(relay => new URL(relay.url).hostname))
+  if (routes.some(relay => publicHosts.has(new URL(relay.url).hostname.replace(/\.$/, '')))) return { trust: 'public', service: `Includes public relays · ${hosts}.` }
+  if (routes.every(relay => relay.circle)) return { trust: 'controlled', service: `Verified circle relays · ${hosts}.` }
+  return { trust: 'chosen', service: `Configured relays · ${hosts}. Operator control is unconfirmed.` }
+}
+
+function privacyFiles(files: FileDestination): PrivacyRoute {
+  if (files.kind === 'off' || files.kind === 'withdrawn') {
+    return files.kind === 'withdrawn' || files.reason === 'chosen'
+      ? { trust: 'off', service: 'File uploads are off for this route.' }
+      : { trust: 'unknown', service: 'No upload server is set.' }
+  }
+  if (files.kind === 'bothy') return { trust: 'chosen', service: 'Files go to this room’s selected Bothy.' }
+  if (files.kind === 'group') {
+    const hosts = files.nodes.flatMap(base => storageNodeServer(base) ?? [])
+    const publicHosts = new Set(PUBLIC_FILE_SERVERS.map(server => new URL(server.origin).hostname))
+    if (hosts.some(host => publicHosts.has(host))) return { trust: 'public', service: `Room storage includes a public server · ${hosts.join(', ')}.` }
+    if (hosts.length !== files.nodes.length) return { trust: 'unknown', service: 'The room names storage whose address could not be read.' }
+    return { trust: 'chosen', service: `Room storage · ${hosts.join(', ')}. Operator control is unconfirmed.` }
+  }
+  const publicServer = publicFileServer(files.origin)
+  const host = fileHost(files.origin)
+  if (publicServer) return { trust: 'public', service: `Public storage · ${host}.` }
+  if (files.kind === 'server' && files.via === 'wildbloom') return { trust: 'controlled', service: `Your configured Wildbloom · ${host}.` }
+  return files.kind === 'server' && files.via === 'typed'
+    ? { trust: 'chosen', service: `Your chosen Wildbloom or Blossom server · ${host}. Operator control is unconfirmed.` }
+    : { trust: 'unknown', service: `Storage provided by this build · ${host}.` }
+}
+
+function privacyCalls(inRoom = false): CallPrivacy {
+  if (inRoom && roomUsesBothy) {
+    const off = { trust: 'off', service: 'This Bothy route carries text only.' } as const
+    return { hideIp: true, stun: off, turn: off, ipDetail: off.service }
+  }
+  const input = callPathInput()
+  const roomNode = inRoom ? nodeRoom : undefined
+  const hideIp = !!roomNode || (inRoom && session ? sessionRelayOnly.get(session) ?? input.hideIp : input.hideIp)
+  const roomIce = inRoom && !isDefaultIceUrls(iceUrls) ? iceUrls : undefined
+  const defaultHost = TURN_CREDENTIAL_ENDPOINT && URL.canParse(TURN_CREDENTIAL_ENDPOINT, location.href)
+    ? new URL(TURN_CREDENTIAL_ENDPOINT, location.href).hostname : undefined
+  let turn: PrivacyRoute
+  let deviceRelay: CallRelay | undefined
+  if (input.server.state === 'saved') {
+    try { deviceRelay = loadCallRelay(localStorage) } catch { /* The route is unknown. */ }
+  }
+  const relayUrls = deviceRelay ? [...deviceRelay.urls, ...(hideIp ? deviceRelay.standby?.urls ?? [] : [])]
+    : roomIce?.filter(url => /^turns?:/i.test(url)) ?? []
+  const turnHosts = privacyIceHosts(relayUrls)
+  const publicTurn = !!defaultHost && turnHosts.includes(defaultHost)
+  const turnAddressList = turnHosts.join(', ')
+  if (roomNode) {
+    turn = privacyNodeRoute(roomNode)
+  } else if (deviceRelay) {
+    turn = publicTurn
+      ? { trust: 'public', service: `Includes the default call relay · ${turnAddressList}.` }
+      : { trust: 'chosen', service: `Your chosen TURN · ${turnAddressList}. Operator control is unconfirmed.` }
+  } else if (input.builtIn?.running || input.spry.state === 'paired') {
+    turn = { trust: input.defaultRelay && !input.builtIn?.running ? 'controlled-fallback' : 'controlled',
+      service: input.builtIn?.running ? 'The call relay running on this device.' : input.defaultRelay
+        ? 'Your paired Spry is preferred. A default relay can be tried while the private relay is unavailable.'
+        : 'Your paired Spry call relay.' }
+  } else if (relayUrls.length) {
+    turn = !turnHosts.length ? { trust: 'unknown', service: 'This room’s TURN address could not be read.' } : publicTurn ? { trust: 'public', service: `Room TURN includes the default call relay · ${turnAddressList}.` }
+      : { trust: 'chosen', service: `This room names TURN · ${turnAddressList}. Operator control is unconfirmed.` }
+  } else if (input.publicRelays.enabled && input.publicRelays.chosen) {
+    turn = { trust: 'public', service: 'A public call relay selected from Nostr listings.' }
+  } else {
+    turn = input.defaultRelay && !roomIce
+      ? { trust: 'public', service: `This build can request credentials from its default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
+      : { trust: 'unknown', service: 'This device has no confirmed call relay for this route.' }
+  }
+  if (hideIp) return { hideIp, turn, stun: { trust: 'off', service: 'Relay-only calls skip separate STUN discovery.' } }
+  const custom = loadCallStun(localStorage)
+  const original = custom ?? (deviceRelay
+    ? deviceRelay.urls.flatMap(url => stunFromTurnUrl(url) ?? [])
+    : roomIce ?? originStunGuess(location))
+  const stunUrls = original.filter(url => /^stuns?:/i.test(url))
+  const hosts = privacyIceHosts(stunUrls)
+  const publicHosts = ['stun.cloudflare.com', 'stun.l.google.com']
+  const anyPublic = hosts.some(host => publicHosts.includes(host))
+  const label = hosts.map(host => host === 'stun.cloudflare.com' ? `Cloudflare (${host})` : host === 'stun.l.google.com' ? `Google (${host})` : host).join(', ')
+  const additionalDiscovery = !custom && !deviceRelay && !roomIce && input.defaultRelay && accountNetwork.nostr
+    ? ' The default call relay may also supply a STUN address.' : ''
+  const stun: PrivacyRoute = hosts.length
+    ? { trust: anyPublic ? 'public' : 'chosen', service: `${anyPublic ? 'Includes public STUN' : 'Configured STUN'} · ${label}.${additionalDiscovery}` }
+    : { trust: 'unknown', service: `No STUN address is visible in these settings.${additionalDiscovery}` }
+  return { hideIp, turn, stun }
+}
+
 function renderPrivacyScore(): void {
-  // Some settings render during startup, before the device's file defaults exist.
   if (!fileStorageBooted) return
-  const destination = deviceFileDestination()
-  const urls = loadCallStun(localStorage)
-  const chosenStun = urls?.length && urls.every(url => !/^stun:(?:stun\.l\.google\.com|stun\.cloudflare\.com)\.?(?::|$)/i.test(url))
   const checks = privacyChecks({
-    hideIp: hideIpDefault(),
-    stun: chosenStun ? 'chosen' : 'default',
+    ...privacyCalls(),
+    relays: accountNetwork.nostr ? privacyRelayRoute(relayConnections.configuration('default'))
+      : { trust: 'off', service: 'Default public account relay traffic is paused by Private invitations.' },
+    publicAccountNetwork: accountNetwork.nostr,
     publicProfiles: accountNetwork.nostr && profilesEnabled,
-    files: destination.kind === 'off' ? (destination.reason === 'chosen' ? 'off' : 'unset')
-      : destination.kind === 'server' && destination.via !== 'default' && !publicFileServer(destination.origin) ? 'chosen' : 'public',
+    files: privacyFiles(deviceFileDestination()),
     deliveryReceipts: sendsDeliveryReceipts(localStorage),
   })
   const key = JSON.stringify(checks)
@@ -30118,8 +30238,9 @@ function renderPrivacyCircle(button: HTMLElement, score: number, label: string):
 $('roomPrivacyScore').addEventListener('click', () => openRoomSheet('privacy', $('roomPrivacyScore')))
 
 function openPrivacyCheck(id: PrivacyCheckId, from: HTMLElement): void {
-  const pages = { calls: 'calls', stun: 'callAdvanced', files: 'files', delivery: 'messages' }
+  const pages = { calls: 'calls', stun: 'callAdvanced', turn: 'calls', relays: 'relays', files: 'files', delivery: 'messages' }
   if (id === 'profiles') openProfileSettings(from)
+  else if (id === 'network') showAccountNetwork()
   else showSettingsPage(pages[id])
 }
 

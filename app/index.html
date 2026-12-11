@@ -242,10 +242,10 @@
         <section class="privacyScorePanel" aria-labelledby="privacyScoreHeading">
           <h3 id="privacyScoreHeading">Privacy score <span id="privacyScoreTotal"></span></h3>
           <div class="privacyScoreTrack" id="privacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">This score covers five settings on this device. At 100, all five checks are met. Room settings and network operators still matter.</p>
+          <p class="note">This score reflects the services this device is set to use and the metadata they may see. Public and unknown services earn no points. A score of 0 means none of these checks earned points. At 100, all measured protections are in place.</p>
           <ul id="privacyScoreChecks" class="privacyScoreChecks"></ul>
           <details class="privacyScoreHelp">
-            <summary>Ask an AI for help with private calls</summary>
+            <summary>Ask an AI for help with privacy</summary>
             <p id="privacyScorePrompt" class="note"></p>
             <button id="copyPrivacyScorePrompt" type="button" class="quiet">Copy prompt</button>
             <span id="privacyScoreCopyStatus" class="note" role="status"></span>
@@ -2534,12 +2534,8 @@
         <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
           <h3 id="roomPrivacyScoreHeading">Room privacy score <span id="roomPrivacyScoreTotal"></span></h3>
           <div class="privacyScoreTrack" id="roomPrivacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">Room messages are encrypted. This score covers the room’s join rules, Quiet mode and shared file policy as seen by this device. Your device score is separate.</p>
-          <ul class="privacyScoreChecks">
-            <li><strong>Who can join <span id="roomPrivacyJoinPoints"></span></strong><p class="note" id="roomPrivacyJoinDetail"></p></li>
-            <li><strong>Activity signals <span id="roomPrivacyActivityPoints"></span></strong><p class="note" id="roomPrivacyActivityDetail"></p></li>
-            <li><strong>Shared file policy <span id="roomPrivacyFilesPoints"></span></strong><p class="note" id="roomPrivacyFilesDetail"></p></li>
-          </ul>
+          <p class="note">Room messages are encrypted. This score reflects who can join, what activity is visible and where this device expects room traffic to go.</p>
+          <ul id="roomPrivacyChecks" class="privacyScoreChecks"></ul>
         </section>
         <p id="sheetRoomId" class="roomIdLine"></p>
         <p id="roomLockState" class="note" hidden></p>

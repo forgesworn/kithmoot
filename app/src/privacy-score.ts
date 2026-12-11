@@ -1,11 +1,23 @@
-export type PrivacyCheckId = 'calls' | 'stun' | 'profiles' | 'files' | 'delivery'
-type Files = 'off' | 'chosen' | 'public' | 'unset'
+export type PrivacyCheckId = 'calls' | 'stun' | 'turn' | 'relays' | 'network' | 'profiles' | 'files' | 'delivery'
+export type PrivacyTrust = 'off' | 'controlled' | 'controlled-fallback' | 'chosen' | 'public' | 'unknown'
 
-interface PrivacyChoices {
+export interface PrivacyRoute {
+  trust: PrivacyTrust
+  service: string
+}
+
+export interface CallPrivacy {
   hideIp: boolean
-  stun: 'default' | 'chosen'
+  ipDetail?: string
+  stun: PrivacyRoute
+  turn: PrivacyRoute
+}
+
+interface PrivacyChoices extends CallPrivacy {
+  relays: PrivacyRoute
+  publicAccountNetwork: boolean
   publicProfiles: boolean
-  files: Files
+  files: PrivacyRoute
   deliveryReceipts: boolean
 }
 
@@ -18,30 +30,61 @@ export interface PrivacyCheck {
   action: string
 }
 
-export const PRIVACY_PROMPT = 'Help me make my KithMoot calls more private. Explain how to choose a STUN server I trust or use relay-only calls with a TURN server I control. Walk me through Settings › Calls › Advanced and Relay server, and explain how to test a call. Use example hostnames and credentials, and do not ask for my real credentials or IP address.'
+export const PRIVACY_PROMPT = 'Help me reduce metadata exposure in KithMoot. Explain how to review public and private STUN, TURN, Nostr relays and Wildbloom or Blossom storage. Walk me through Privacy, Calls and Relay settings. Cover who sees my IP address, connection times, activity and upload sizes. Use example hostnames and credentials, and do not ask for my real credentials, invitation links or IP address.'
 
-/** Scores device preferences without opening a connection or checking a room. */
-export function privacyChecks(choices: PrivacyChoices): PrivacyCheck[] {
-  const { hideIp, stun, publicProfiles, files, deliveryReceipts } = choices
-  const discovery = hideIp
-    ? { points: 20, detail: 'Relay-only calls skip separate STUN discovery.' }
-    : stun === 'chosen'
-      ? { points: 10, detail: 'You chose a STUN server. Its operator can still see your public IP address and when you connect.' }
-      : { points: 0, detail: 'Calls can use Cloudflare’s public STUN fallback, a relay’s STUN listener or one set by a room. The operator can see your public IP address and when you connect.' }
-  const uploads = {
-    off: { points: 15, detail: 'You chose Nowhere for this device’s uploads. Rooms can have their own storage settings.' },
-    chosen: { points: 10, detail: 'You chose a file server. Its operator can see when you connect.' },
-    public: { points: 0, detail: 'This device can send encrypted uploads to a public file server.' },
-    unset: { points: 0, detail: 'There’s no explicit file storage choice on this device. Choose Nowhere to turn device uploads off.' },
-  }[files]
+/** Hostnames for the breakdown. Room invitations can carry untrusted ICE addresses. */
+export function privacyIceHosts(addresses: readonly string[]): string[] {
+  const hosts = addresses.flatMap(address => {
+    const match = /^(?:stuns?|turns?):(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.?)(?::[0-9]{1,5})?(?:\?transport=(?:udp|tcp))?$/i.exec(address.trim())
+    return match ? [match[1]!.toLowerCase().replace(/\.$/, '')] : []
+  })
+  return [...new Set(hosts)]
+}
+
+function routePoints(route: PrivacyRoute, max: number, storage = false): number {
+  switch (route.trust) {
+    case 'off': return max
+    case 'controlled': return storage ? Math.floor(max * .8) : max
+    case 'controlled-fallback': return Math.floor(max * .75)
+    case 'chosen': return Math.floor(max * .55)
+    default: return 0
+  }
+}
+
+function routeCheck(id: PrivacyCheckId, label: string, route: PrivacyRoute, max: number, metadata: string, action: string): PrivacyCheck {
+  const detail = route.trust === 'off' ? route.service : `${route.service} ${metadata}`
+  return { id, label, max, points: routePoints(route, max, id === 'files'), detail, action }
+}
+
+function callChecks(call: CallPrivacy, max: { peers: number; stun: number; turn: number }): PrivacyCheck[] {
+  const ip = call.ipDetail ?? (call.hideIp
+    ? 'This route keeps your IP address out of direct connections to other callers.'
+    : 'Direct calls can disclose your IP address to the people you connect to.')
   return [
-    { id: 'calls', label: 'IP address on calls', points: hideIp ? 35 : 0, max: 35, action: 'Open call settings',
-      detail: hideIp ? 'Calls using this preference require a working relay. Its operator can still see your IP address.' : 'People you connect to directly can see your IP address. In Calls, turn on Hide my IP address and choose a relay you trust.' },
-    { id: 'stun', label: 'STUN address discovery', ...discovery, max: 20, action: 'Change STUN server' },
-    { id: 'profiles', label: 'Public profile lookups', points: publicProfiles ? 0 : 20, max: 20, action: 'Open profile settings',
+    { id: 'calls', label: 'IP address on calls', points: call.hideIp ? max.peers : 0, max: max.peers,
+      detail: ip, action: 'Open call settings' },
+    routeCheck('stun', 'STUN address discovery', call.stun, max.stun,
+      'A STUN operator can see your IP address and when you connect.', 'Change STUN server'),
+    routeCheck('turn', 'TURN and call relays', call.turn, max.turn,
+      'A call relay can see your IP address and call timing.', 'See call relay options'),
+  ]
+}
+
+const RELAY_METADATA = 'Relays can see your connection and traffic timing even when messages are encrypted.'
+const FILE_METADATA = 'Storage can see connections, upload times and encrypted file sizes.'
+
+/** Scores known settings locally. A route's source is stronger evidence than its hostname. */
+export function privacyChecks(choices: PrivacyChoices): PrivacyCheck[] {
+  const { relays, publicAccountNetwork, publicProfiles, files, deliveryReceipts } = choices
+  return [
+    ...callChecks(choices, { peers: 15, stun: 10, turn: 15 }),
+    routeCheck('relays', 'Default message relays', relays, 20, RELAY_METADATA, 'Open relay settings'),
+    routeCheck('files', 'File uploads', files, 15, FILE_METADATA, 'Choose where files go'),
+    { id: 'network', label: 'Public account networking', points: publicAccountNetwork ? 0 : 15, max: 15,
+      detail: publicAccountNetwork ? 'Account lookups, discovery and sync can reach Nostr relays.' : 'Private invitations pauses public account discovery and sync.', action: 'Open account networking' },
+    { id: 'profiles', label: 'Public profile lookups', points: publicProfiles ? 0 : 5, max: 5, action: 'Open profile settings',
       detail: publicProfiles ? 'Public relays and picture hosts can see lookups for other people’s profiles.' : 'Automatic lookups for other people’s public profiles are off on this device.' },
-    { id: 'files', label: 'File uploads', ...uploads, max: 15, action: 'Choose where files go' },
-    { id: 'delivery', label: 'Delivery confirmations', points: deliveryReceipts ? 0 : 10, max: 10, action: 'Open message settings',
+    { id: 'delivery', label: 'Delivery confirmations', points: deliveryReceipts ? 0 : 5, max: 5, action: 'Open message settings',
       detail: deliveryReceipts ? 'Senders can see when a message reaches this device.' : 'This device has delivery confirmations turned off.' },
   ]
 }
@@ -49,25 +92,23 @@ export function privacyChecks(choices: PrivacyChoices): PrivacyCheck[] {
 export function roomPrivacyChecks(
   admission: 'approved' | 'members' | 'link',
   quiet: boolean,
-  files: 'room' | 'off' | 'device',
+  relays: PrivacyRoute,
+  files: PrivacyRoute,
+  call: CallPrivacy,
 ) {
-  return {
-    Join: {
-      points: admission === 'link' ? 0 : 50, max: 50,
+  const routeRows = [
+    routeCheck('relays', 'Room message relays', relays, 25, RELAY_METADATA, ''),
+    routeCheck('files', 'Room file storage', files, 15, FILE_METADATA, ''),
+    ...callChecks(call, { peers: 10, stun: 5, turn: 5 }),
+  ]
+  return [
+    { label: 'Who can join', points: admission === 'link' ? 0 : 25, max: 25,
       detail: admission === 'approved' ? 'New devices need approval to join.'
         : admission === 'members' ? 'The room restricts access to listed members.'
-          : 'Anyone with a valid shared link can join. For tighter access, use a member-restricted room or an invitation that needs approval.',
-    },
-    Activity: {
-      points: quiet ? 25 : 0, max: 25,
+          : 'Anyone with a valid shared link can join. Use a member-restricted room or an invitation that needs approval.' },
+    { label: 'Activity signals', points: quiet ? 15 : 0, max: 15,
       detail: quiet ? 'Quiet mode limits the room’s live activity signals.'
-        : 'This room uses normal activity signals. Use a Quiet chat for a conversation with fewer live signals.',
-    },
-    Files: {
-      points: files === 'device' ? 0 : 25, max: 25,
-      detail: files === 'off' ? 'This room has uploads turned off for everyone.'
-        : files === 'room' ? 'The room sets where uploads go. The storage operator can still see connections.'
-          : 'Members’ device or connection settings determine where uploads go. The room owner can set a shared file policy where supported.',
-    },
-  }
+        : 'This room uses normal activity signals. Use a Quiet chat for a conversation with fewer live signals.' },
+    ...routeRows,
+  ]
 }
