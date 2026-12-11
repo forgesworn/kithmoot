@@ -1,8 +1,8 @@
-name: Desktop 0.1.251 Windows x64 call verification
+name: Desktop 0.1.252 Windows x64 call verification
 
 on:
   push:
-    branches: [test/desktop-0.1.251-windows-x64]
+    branches: [test/desktop-0.1.252-windows-x64]
 
 permissions:
   contents: read
@@ -22,12 +22,12 @@ jobs:
         shell: pwsh
         run: |
           if (-not [Environment]::Is64BitOperatingSystem) { throw 'Expected a 64-bit Windows runner' }
-          $archive = Join-Path $env:RUNNER_TEMP 'KithMoot-0.1.251-windows-x64.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'KithMoot-0.1.252-windows-x64.zip'
           $package = Join-Path $env:RUNNER_TEMP 'kithmoot-package'
-          $download = 'https://github.com/forgesworn/kithmoot/releases/download/v0.1.251/KithMoot-0.1.251-windows-x64.zip'
+          $download = 'https://github.com/forgesworn/kithmoot/releases/download/v0.1.252/KithMoot-0.1.252-windows-x64.zip'
           curl.exe --fail --silent --show-error --location --retry 3 --max-time 150 $download -o $archive
           if ($LASTEXITCODE -ne 0) { throw 'Windows release download failed' }
-          $expected = 'c2fdbb45679cc4caa18fe95b59cad8de0c8f29f20603988bd3c89930e36dc9f3'
+          $expected = '4af942b5cc74dc5a48eda7eae2c34380194c15f0f225c89edd46d0a04bde312f'
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Windows ZIP digest mismatch' }
           Expand-Archive -LiteralPath $archive -DestinationPath $package
           $executable = @(Get-ChildItem -LiteralPath $package -Recurse -Filter 'KithMoot.exe')
