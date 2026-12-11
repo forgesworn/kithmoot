@@ -11,7 +11,7 @@ function button(label: string): HTMLButtonElement {
   return element
 }
 
-export function createPoll(post: (poll: OpenChatPoll) => Promise<void>): void {
+export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?: AbortSignal): void {
   const dialog = document.createElement('dialog')
   dialog.className = 'chatPollDialog'
   dialog.setAttribute('aria-labelledby', 'chatPollTitle')
@@ -83,13 +83,18 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>): void {
     })
   }
   dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault() })
-  dialog.addEventListener('close', () => dialog.remove())
+  const close = () => dialog.close()
+  signal?.addEventListener('abort', close, { once: true })
+  dialog.addEventListener('close', () => {
+    signal?.removeEventListener('abort', close)
+    dialog.remove()
+  })
   dialog.append(form)
   document.body.append(dialog)
   dialog.showModal()
 }
 
-export function pollCard(result: ChatPollResult, vote: ((option: number) => Promise<void>) | undefined,
+export function pollCard(result: ChatPollResult, vote: ((option: number) => Promise<void | string>) | undefined,
   copy: (text: string) => Promise<boolean>): HTMLElement {
   const card = document.createElement('section')
   card.className = 'chatPollCard'
@@ -116,8 +121,8 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
         event.stopPropagation()
         if (result.selected === index) return
         controls.forEach(control => { control.disabled = true })
-        void vote(index).then(() => {
-          status.textContent = 'Vote queued.'
+        void vote(index).then(feedback => {
+          status.textContent = feedback ?? 'Vote queued.'
         }, () => {
           status.textContent = 'The vote could not be queued. Try again.'
         }).finally(() => controls.forEach(control => { control.disabled = false }))

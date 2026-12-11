@@ -1,0 +1,184 @@
+import { MAX_CHAT_TEXT_LENGTH, type ChatMessage, type SendOptions } from '../../src/chat.js'
+import { refKey, refOf } from '../../src/messages.js'
+import { connectNearbyRoom, NearbyPublicationUnconfirmed, type ConnectNearbyRoomOptions } from '../../src/nearby-room.js'
+import { createPoll } from './chat-poll-ui.js'
+import { renderSavedMessages } from './saved-chat-reader.js'
+import './nearby-chat.css'
+
+type NearbyRoom = ConnectNearbyRoomOptions['room']
+type NearbyConnection = Awaited<ReturnType<typeof connectNearbyRoom>>
+
+export function nearbyChatAvailable(): boolean {
+  const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy
+  return 'bluetooth' in navigator && (policy?.allowsFeature('bluetooth') ?? true)
+}
+
+export function openNearbyChat({ title, prepare, valid, copy }: {
+  title: string
+  prepare(): Promise<NearbyRoom>
+  valid(): boolean
+  copy(text: string): Promise<boolean>
+}): () => void {
+  const lifecycle = new AbortController()
+  const { signal } = lifecycle
+  let room: NearbyRoom | undefined
+  let connection: NearbyConnection | undefined
+  let unwatch: (() => void) | undefined
+  let expiry: ReturnType<typeof setTimeout> | undefined
+  const sent = new Map<string, ChatMessage>()
+
+  const dialog = document.createElement('dialog')
+  dialog.className = 'nearbyChat'
+  dialog.setAttribute('aria-labelledby', 'nearbyChatTitle')
+  const heading = document.createElement('h2')
+  heading.id = 'nearbyChatTitle'
+  heading.textContent = title + ' · Nearby Bluetooth'
+  const status = document.createElement('p')
+  status.setAttribute('role', 'status')
+  status.textContent = 'Checking saved room access…'
+  const choose = document.createElement('button')
+  choose.type = 'button'
+  choose.textContent = 'Choose nearby device'
+  choose.disabled = true
+  const closeButton = document.createElement('button')
+  closeButton.type = 'button'
+  closeButton.textContent = 'Close Nearby'
+  closeButton.onclick = () => dialog.close()
+  const actions = document.createElement('div')
+  actions.className = 'nearbyChatActions'
+  actions.append(choose, closeButton)
+  const log = document.createElement('div')
+  log.className = 'nearbyChatLog'
+  log.setAttribute('role', 'log')
+  log.setAttribute('aria-label', 'Nearby messages')
+  log.hidden = true
+  const form = document.createElement('form')
+  form.hidden = true
+  const input = document.createElement('textarea')
+  input.setAttribute('aria-label', 'Nearby message')
+  input.maxLength = MAX_CHAT_TEXT_LENGTH
+  input.required = true
+  const send = document.createElement('button')
+  send.type = 'submit'
+  send.textContent = 'Send'
+  const poll = document.createElement('button')
+  poll.type = 'button'
+  poll.textContent = 'Create a poll'
+  form.append(input, send, poll)
+
+  function stop() {
+    lifecycle.abort()
+    clearTimeout(expiry)
+    unwatch?.()
+    unwatch = undefined
+    if (connection) void connection.close().catch(() => {})
+    connection = undefined
+    room = undefined
+    sent.clear()
+  }
+  function close() {
+    stop()
+    dialog.close()
+  }
+  function paint() {
+    if (!connection || signal.aborted) return
+    if (!valid()) return close()
+    const { session } = connection
+    const messages = session.chat.messages()
+    const received = new Set(messages.map(message => refKey(refOf(message))))
+    renderSavedMessages(log, [...messages, ...[...sent.values()].filter(message => !received.has(refKey(refOf(message))))],
+      session.participant, copy, {
+        emptyText: 'No Nearby messages yet.',
+        unconfirmed: key => sent.has(key) && !received.has(key),
+        vote: (ballot, option) => publish('', { poll: { kind: 'vote', poll: ballot, option } }),
+      })
+  }
+  async function publish(text: string, options?: SendOptions): Promise<string> {
+    if (!connection || !valid()) {
+      close()
+      throw new Error('Nearby room access changed.')
+    }
+    const prepared = connection.session.chat.prepare(text, options)
+    try {
+      await prepared.publish()
+      return 'Sent.'
+    } catch (error) {
+      if (!(error instanceof NearbyPublicationUnconfirmed) || signal.aborted) throw error
+      // Keep a visible copy of this pane's own texts and polls. A GATT write
+      // alone is insufficient to count our own vote or claim room delivery.
+      if (options?.poll?.kind !== 'vote') sent.set(refKey(refOf(prepared.message)), prepared.message)
+      status.textContent = 'Sent over Bluetooth. Delivery unconfirmed.'
+      paint()
+      return status.textContent
+    }
+  }
+  form.onsubmit = event => {
+    event.preventDefault()
+    if (send.disabled || !input.value.trim()) return
+    send.disabled = true
+    const draft = input.value
+    void publish(draft.trim()).then(() => {
+      if (input.value === draft) input.value = ''
+    }, () => {
+      status.textContent = 'Could not send over Bluetooth. Your message is still in the composer.'
+    }).finally(() => { send.disabled = false })
+  }
+  poll.onclick = () => createPoll(async ballot => { await publish('', { poll: ballot }) }, signal)
+  function disconnected() {
+    if (signal.aborted) return
+    stop()
+    form.hidden = true
+    log.hidden = true
+    log.replaceChildren()
+    status.textContent = 'Nearby Bluetooth disconnected. Close this view and open it again to reconnect.'
+  }
+  choose.onclick = () => {
+    if (!room || !valid()) return close()
+    choose.disabled = true
+    status.textContent = 'Opening the room over Bluetooth…'
+    const access = room
+    void connectNearbyRoom({ room: { ...access, onRemoved: disconnected, onClosed: disconnected }, signal,
+      onDisconnect: disconnected }).then(opened => {
+      if (signal.aborted || !valid()) {
+        void opened.close().catch(() => {})
+        if (!signal.aborted) close()
+        return
+      }
+      connection = opened
+      const expiresAt = Number(access.credential?.tags.find(tag => tag[0] === 'expiration')?.[1])
+      const endsAt = Math.min(Number.isFinite(expiresAt) ? expiresAt : Infinity, access.endsAt ?? Infinity)
+      if (Number.isFinite(endsAt)) expiry = setTimeout(close, Math.max(0, endsAt * 1000 - Date.now()))
+      unwatch = opened.session.chat.onChange(paint)
+      choose.hidden = true
+      form.hidden = false
+      log.hidden = false
+      status.textContent = 'Bluetooth connected.'
+      paint()
+      input.focus()
+    }, error => {
+      if (signal.aborted) return
+      choose.disabled = false
+      status.textContent = error instanceof DOMException && error.name === 'NotFoundError'
+        ? 'Choose a device with Nearby enabled for this room.'
+        : 'Could not open the room over Bluetooth. Check Nearby on the other device and try again.'
+    })
+  }
+
+  dialog.addEventListener('close', () => { stop(); dialog.remove() }, { once: true })
+  window.addEventListener('pagehide', close, { signal })
+  window.addEventListener('storage', () => { if (!valid()) close() }, { signal })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) close() }, { signal })
+  dialog.append(heading, status, log, form, actions)
+  document.body.append(dialog)
+  dialog.showModal()
+  void prepare().then(options => {
+    if (signal.aborted) return
+    room = options
+    choose.disabled = false
+    status.textContent = 'Turn on Nearby for this room on the other device, then choose it here.'
+  }, error => {
+    if (signal.aborted) return
+    status.textContent = error instanceof Error ? error.message : 'Could not read saved room access.'
+  })
+  return close
+}

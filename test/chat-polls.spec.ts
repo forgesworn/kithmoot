@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { encodeRoomLink } from '../src/link.js'
-import { generateRoomSecret } from '../src/room.js'
+import { deriveRoom, generateRoomSecret } from '../src/room.js'
+import {
+  NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, nearbyRoomDiscovery,
+} from '../src/nearby-ble-wire.js'
+import { showChats } from './browser.js'
 
 test('a room member can post a poll, vote in chat, change their vote and share the results', async ({ browser, baseURL }) => {
   const relay = new URL('/__test-relay', baseURL)
@@ -61,4 +65,94 @@ test('a room member can post a poll, vote in chat, change their vote and share t
   } finally {
     await Promise.all([desktop.close(), phone.close()])
   }
+})
+
+test('a saved room opens the Bluetooth chooser and posts chat and polls with unconfirmed delivery', async ({ page, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The Nearby browser UI uses Web Bluetooth')
+  const relay = new URL('/__test-relay', baseURL)
+  relay.protocol = 'wss:'
+  await page.context().routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+  await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
+  const secret = generateRoomSecret()
+  const discovery = nearbyRoomDiscovery(deriveRoom(secret).roomId)
+  await page.addInitScript(({ serviceUuid, write, inbox, budget }) => {
+    const socket = new EventTarget()
+    const outgoing = {
+      writeValueWithResponse: async () => {
+        const root = document.documentElement
+        root.dataset.nearbyWrites = String(Number(root.dataset.nearbyWrites ?? '0') + 1)
+      },
+    }
+    const incoming = Object.assign(new EventTarget(), { async startNotifications() {} })
+    const gatt = {
+      connected: false,
+      async connect() { this.connected = true; return this },
+      disconnect() { this.connected = false; document.documentElement.dataset.nearbyClosed = 'true' },
+      async getPrimaryService(id: string) {
+        if (id !== serviceUuid) throw new Error('Unexpected service')
+        return {
+          async getCharacteristic(characteristic: string) {
+            if (characteristic === write) return outgoing
+            if (characteristic === inbox) return incoming
+            if (characteristic === budget) return { readValue: async () => new DataView(Uint8Array.of(167).buffer) }
+            throw new Error('Unexpected characteristic')
+          },
+        }
+      },
+    }
+    Object.defineProperty(navigator, 'bluetooth', { value: {
+      async requestDevice({ filters }: { filters: { services: string[] }[] }) {
+        if (!navigator.userActivation.isActive || JSON.stringify(filters) !== JSON.stringify([{ services: [serviceUuid] }])) {
+          throw new Error('Expected an activated, room-scoped chooser')
+        }
+        document.documentElement.dataset.nearbyChosen = 'true'
+        return Object.assign(socket, { gatt })
+      },
+    } })
+    Object.defineProperty(navigator, 'canShare', { value: () => true })
+    Object.defineProperty(navigator, 'share', { value: async ({ text }: ShareData) => {
+      document.documentElement.dataset.sharedNearbyPoll = text
+    } })
+  }, {
+    serviceUuid: discovery.serviceUuid, write: NEARBY_WRITE_CHARACTERISTIC,
+    inbox: NEARBY_INBOX_CHARACTERISTIC, budget: NEARBY_WRITE_BUDGET_CHARACTERISTIC,
+  })
+
+  await page.goto(encodeRoomLink(baseURL!, { secret, name: 'Nearby workshop', relays: [relay.href], iceUrls: [] }))
+  await page.locator('#displayName').fill('Ada')
+  await page.locator('#join').click()
+  await expect(page.locator('#roomArea')).toBeVisible()
+  await showChats(page)
+  await page.getByRole('button', { name: 'More for Nearby workshop' }).click()
+  await page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' }).click()
+  const nearby = page.getByRole('dialog', { name: 'Nearby workshop · Nearby Bluetooth' })
+  const root = page.locator('html')
+  await expect(nearby).toContainText('Turn on Nearby for this room on the other device')
+  await expect(root).not.toHaveAttribute('data-nearby-chosen', 'true')
+  await nearby.getByRole('button', { name: 'Choose nearby device' }).click()
+  await expect(root).toHaveAttribute('data-nearby-chosen', 'true')
+  await expect(nearby.getByRole('status')).toHaveText('Bluetooth connected.')
+
+  await nearby.getByRole('textbox', { name: 'Nearby message' }).fill('Hello from Bluetooth')
+  await nearby.getByRole('button', { name: 'Send', exact: true }).click()
+  const log = nearby.getByRole('log')
+  await expect(log).toContainText('Hello from Bluetooth')
+  await expect(log).toContainText('Delivery unconfirmed')
+
+  await nearby.getByRole('button', { name: 'Create a poll' }).click()
+  const poll = page.getByRole('dialog', { name: 'Create a poll' })
+  await poll.getByRole('textbox', { name: 'Question' }).fill('Meet nearby?')
+  await poll.getByRole('button', { name: 'Use Yes and No' }).click()
+  await poll.getByRole('button', { name: 'Post poll' }).click()
+  await expect(poll).toBeHidden()
+  const ballot = log.getByRole('region', { name: 'Poll: Meet nearby?' })
+  await expect(ballot.getByRole('button', { name: 'Yes 0 votes' })).toBeVisible()
+  await ballot.getByRole('button', { name: 'Share results' }).click()
+  await expect(root).toHaveAttribute('data-shared-nearby-poll', /Meet nearby\?\nYes: 0\nNo: 0/)
+  await expect(root).toHaveAttribute('data-nearby-writes', /^[1-9]\d*$/)
+  await expect(page.locator('#chatLog')).not.toContainText('Hello from Bluetooth')
+
+  await nearby.getByRole('button', { name: 'Close Nearby' }).click()
+  await expect(nearby).toBeHidden()
+  await expect(root).toHaveAttribute('data-nearby-closed', 'true')
 })

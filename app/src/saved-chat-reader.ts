@@ -3,7 +3,7 @@ import { peekRekeyEvent } from '../../src/epoch.js'
 import { KINDS } from '../../src/kinds.js'
 import type { ChatMessage } from '../../src/chat.js'
 import { compareMessages } from '../../src/message-order.js'
-import { refKey, refOf, resolveConversation } from '../../src/messages.js'
+import { refKey, refOf, resolveConversation, type MessageRef } from '../../src/messages.js'
 import { chatPollResults } from '../../src/chat-polls.js'
 import { pollCard } from './chat-poll-ui.js'
 import type { RelayTransport } from '../../src/relay-pool.js'
@@ -27,7 +27,12 @@ export async function savedEpochReadable(archive: EventArchive, roomId: string, 
   } catch { return false }
 }
 
-export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], participant: string, copy: (text: string) => Promise<boolean>): void {
+export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], participant: string, copy: (text: string) => Promise<boolean>,
+  options: {
+    emptyText?: string
+    unconfirmed?(key: string): boolean
+    vote?(ballot: MessageRef, option: number): Promise<void | string>
+  } = {}): void {
   const fragment = document.createDocumentFragment()
   const polls = chatPollResults(messages, participant)
   for (const { original, shown, retracted } of [...resolveConversation(messages).byKey.values()].sort((a, b) => compareMessages(a.original, b.original))) {
@@ -41,13 +46,21 @@ export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], p
     header.textContent = (original.name || original.participant.slice(0, 12)) + ' · ' + new Date(original.sentAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const body = document.createElement('div')
     body.className = 'bubble'
-    const poll = retracted ? undefined : polls.get(refKey(refOf(original)))
-    if (poll) body.append(pollCard(poll, undefined, copy))
+    const ref = refOf(original)
+    const key = refKey(ref)
+    const poll = retracted ? undefined : polls.get(key)
+    const vote = options.vote
+    if (poll) body.append(pollCard(poll, vote ? option => vote(ref, option) : undefined, copy))
     else body.textContent = retracted ? 'Message removed' : shown.text
     if (!retracted) for (const attachment of shown.attachments ?? []) {
       const file = document.createElement('div')
       file.textContent = attachment.name || 'Attachment'
       body.append(file)
+    }
+    if (options.unconfirmed?.(key)) {
+      const delivery = document.createElement('small')
+      delivery.textContent = 'Delivery unconfirmed'
+      body.append(' ', delivery)
     }
     row.append(header, body)
     fragment.append(row)
@@ -55,7 +68,7 @@ export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], p
   if (!fragment.childNodes.length) {
     const empty = document.createElement('p')
     empty.className = 'note'
-    empty.textContent = 'No saved messages are available on this device.'
+    empty.textContent = options.emptyText ?? 'No saved messages are available on this device.'
     fragment.append(empty)
   }
   log.replaceChildren(fragment)
