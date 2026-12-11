@@ -365,6 +365,69 @@ test('the call has the window: a full-height stage, one bar, one Leave', async (
   }
 })
 
+test('a caller’s trace returns to the foot of their picture when a screen share ends', async ({ browser, baseURL }) => {
+  test.skip(test.info().project.name !== 'chromium-desktop', 'the desktop app draws each trace inside its picture')
+  test.setTimeout(90_000)
+  const context = await newDeviceContext(browser, baseURL!)
+  const contexts = [context]
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    const other = await joinCall(browser, baseURL!, url, 'Bob', contexts)
+    await expect.poll(() => visibleTiles(page)).toBe(2)
+    const room = page.locator('#room')
+    const bob = page.locator('#room > .participant[data-name="Bob"]')
+    const frame = () => bob.evaluate(card => card.style.getPropertyValue('--pic-h'))
+    const footGap = () => bob.evaluate(card => {
+      const meter = card.querySelector(':scope > .audioSignalInTile')
+      return meter ? Math.round(card.getBoundingClientRect().bottom - meter.getBoundingClientRect().bottom) : null
+    })
+    await expect(room).toHaveAttribute('data-layout', 'solo')
+    await expect(bob).toHaveAttribute('data-featured', '')
+    await expect(bob.locator(':scope > .audioSignalInTile')).toHaveCount(1)
+    await expect.poll(footGap).toBeLessThanOrEqual(8)
+    await mkdir(SHOTS, { recursive: true })
+
+    // While Bob shares, his share has the stage and his camera is fitted
+    // inside a thumbnail.
+    await other.locator('#toggleScreen').click()
+    await expect(other.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+    await expect(room).toHaveAttribute('data-layout', 'share', { timeout: 60_000 })
+    await expect.poll(frame, { message: 'Bob’s camera is fitted while the share is on the stage' }).not.toBe('')
+    await shot(page, 'trace-while-sharing')
+
+    // Back to the two of them, Bob's camera fills his card again; the frame
+    // it had as a thumbnail must go, or his name and trace stay where it ended.
+    await other.locator('#toggleScreen').click()
+    await expect(other.locator('#toggleScreen')).toHaveAttribute('data-on', 'false')
+    await expect(room).toHaveAttribute('data-layout', 'solo', { timeout: 30_000 })
+    await expect(bob).toHaveAttribute('data-featured', '')
+    await shot(page, 'trace-after-share')
+    await expect.poll(footGap, { message: 'the featured trace sits at the foot of its picture' }).toBeLessThanOrEqual(8)
+    expect(await frame()).toBe('')
+
+    // Ada's own picture floats in a corner; Bob's trace, and the word saying
+    // whether he is speaking at its end, stop short of it wherever it goes.
+    const traceClearsPreview = () => room.evaluate(stage => {
+      const trace = stage.querySelector(':scope > [data-featured] > .audioSignalInTile')!.getBoundingClientRect()
+      const preview = stage.querySelector(':scope > [data-floating]')!.getBoundingClientRect()
+      return trace.width >= 100 && (trace.right + 2 <= preview.left || trace.left >= preview.right + 2 ||
+        trace.bottom + 2 <= preview.top || trace.top >= preview.bottom + 2)
+    })
+    await expect.poll(traceClearsPreview, { message: 'the trace clears the preview at bottom right' }).toBe(true)
+    for (const corner of ['bottom left', 'top left', 'top right', 'bottom right']) {
+      await chooseCallLayout(page, 'Move my picture')
+      await expect(page.locator('#moveSelfView')).toHaveAttribute('aria-label', `Move my picture. Now ${corner}.`)
+      await expect.poll(traceClearsPreview, { message: `the trace clears the preview at ${corner}` }).toBe(true)
+      if (corner === 'bottom left') await shot(page, 'trace-preview-bottom-left')
+    }
+  } finally {
+    for (const context of contexts) await context.close()
+  }
+})
+
 test('a short call window keeps its pictures above one row of controls', async ({ browser, baseURL }) => {
   test.setTimeout(90_000)
   const context = await newDeviceContext(browser, baseURL!)
@@ -442,8 +505,15 @@ test('a short call window keeps its pictures above one row of controls', async (
     const desktop = test.info().project.name === 'chromium-desktop'
     const traces = page.locator('#callAudioActivity')
     const cards = traces.locator('.audioSignal')
-    if (desktop) await expect(page.locator('#room > .participant > .audioSignalInTile')).toHaveCount(2)
-    else {
+    if (desktop) {
+      await expect(page.locator('#room > .participant > .audioSignalInTile')).toHaveCount(2)
+      // The featured picture fills its card, so its trace runs along the
+      // card's foot, not where the picture ended while it was a gallery tile.
+      await expect.poll(() => page.locator('#room[data-layout="solo"] > [data-featured]').evaluate(card => {
+        const meter = card.querySelector(':scope > .audioSignalInTile')!.getBoundingClientRect()
+        return Math.round(card.getBoundingClientRect().bottom - meter.bottom)
+      }), { message: 'the featured trace sits at the foot of its picture' }).toBeLessThanOrEqual(8)
+    } else {
       await expect(cards).toHaveCount(2)
       await shot(page, 'narrow-call-audio-strip')
       await expect.poll(() => traces.evaluate(strip => {
