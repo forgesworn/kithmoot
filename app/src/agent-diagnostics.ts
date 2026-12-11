@@ -258,9 +258,28 @@ export function diagnosticHints(input: AgentDiagnosticsInput): string[] {
     // connection of its own; one just joined has not had time for either.
     const connected = new Set(input.connections.filter(c => c.current).map(c => c.remote))
     const settled = !input.call.joinedAt || input.app.now / 1000 - input.call.joinedAt > 15
-    const unreached = !settled ? [] : (input.call.people ?? []).filter(person => !person.self).flatMap(person => person.devices)
-      .filter(device => device.inCall && device.route?.connected !== true && !connected.has(device.device)).map(device => shortId(device.device))
-    if (unreached.length) hints.push(`This device is on the call but has no connection at all to ${unreached.length === 1 ? 'device' : 'devices'} ${unreached.join(', ')}, which ${unreached.length === 1 ? 'is' : 'are'} on it too. The other side sees "waiting" until one is made.`)
+    const waiting = !settled ? [] : (input.call.people ?? []).filter(person => !person.self).flatMap(person => person.devices)
+      .filter(device => device.inCall && device.route?.connected !== true && !connected.has(device.device))
+    // A pair opens its connection only once one side holds a microphone or
+    // camera track (src/slot-peer.ts, src/mesh.ts): two devices holding none
+    // are idle by design, not failing. A muted microphone is still a held
+    // track, and an advert means one. Unknown here (another device's report)
+    // claims neither idle nor a cause.
+    const sendingHere = input.media ? input.media.localTracks.length > 0 : undefined
+    const idle = sendingHere === false ? waiting.filter(device => device.tracks.length === 0).map(device => device.device) : []
+    const unreached = waiting.filter(device => !idle.includes(device.device)).map(device => device.device)
+    if (idle.length) {
+      hints.push(`Neither this device nor ${idle.length === 1 ? 'device' : 'devices'} ${idle.map(shortId).join(', ')} has a microphone or camera on, so no connection is made between them yet: a call connects two devices only once one of them has something to send. That is expected. It is a fault only if it stays unconnected after someone turns a microphone or camera on.`)
+    }
+    if (unreached.length) {
+      // Never started and started-but-gone point at different faults: the
+      // first is before any call relay, in how the two devices agree to connect.
+      const started = new Set(input.connections.map(c => c.remote))
+      const never = unreached.filter(device => !started.has(device))
+      const words = (ids: string[]) => `${ids.length === 1 ? 'device' : 'devices'} ${ids.map(shortId).join(', ')}`
+      hints.push(`This device is on the call but has no connection at all to ${words(unreached)}, which ${unreached.length === 1 ? 'is' : 'are'} on it too. The other side sees "waiting" until one is made.`
+        + (never.length && sendingHere !== undefined ? ` It has not started one to ${never.length === unreached.length && unreached.length === 1 ? 'it' : words(never)} (none in its recent connections), so nothing for ${never.length === 1 ? 'it' : 'them'} has reached the call relay: the fault is in how the two devices agree to connect, not in the relay or its login.` : ''))
+    }
   }
   if (input.call?.onCall && input.call.relayMissingShown) hints.push('The call says no call relay is set up on this device.')
   if (input.call?.onCall && input.node && !input.node.login && !input.call.relayReady) {

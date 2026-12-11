@@ -96,8 +96,25 @@ describe('detailed diagnostics', () => {
 
   it('says when a device on the call has no connection from this one', () => {
     const base = input()
-    expect(diagnosticHints(input({ connections: [] })).join('\n')).toMatch(/no connection at all to device a1b2c3d4, which is on it too/)
+    expect(diagnosticHints(input({ connections: [] })).join('\n')).toMatch(/no connection at all to device a1b2c3d4, which is on it too\. .* It has not started one to it \(none in its recent connections\), so nothing for it has reached the call relay/)
     expect(diagnosticHints(base).join('\n')).not.toMatch(/no connection at all/)
+    // Neither holds a track: idle by design, not a fault.
+    const holding = (tracks: string[]) => ({ ...base.call!, people: base.call!.people.map(person => ({ ...person, devices: person.devices.map(device => ({ ...device, tracks })) })) })
+    const idle = diagnosticHints({ ...base, connections: [], call: holding([]), media: { localTracks: [] } }).join('\n')
+    expect(idle).toMatch(/Neither this device nor device a1b2c3d4 has a microphone or camera on, so no connection is made between them yet/)
+    expect(idle).not.toMatch(/no connection at all/)
+    // A muted microphone is still a held track: that device opens the pair itself.
+    expect(diagnosticHints({ ...base, connections: [], call: holding(['mic muted']), media: { localTracks: [] } }).join('\n')).toMatch(/no connection at all to device a1b2c3d4/)
+    // This device holds nothing, but the other one does: that pair should connect.
+    expect(diagnosticHints({ ...base, connections: [], media: { localTracks: [] } }).join('\n')).toMatch(/no connection at all to device a1b2c3d4/)
+    // Another device's report knows neither side's tracks: no idle, no cause.
+    const unknown = diagnosticHints({ ...base, connections: [], call: holding([]), media: undefined }).join('\n')
+    expect(unknown).toMatch(/no connection at all to device a1b2c3d4/)
+    expect(unknown).not.toMatch(/has not started one|Neither this device/)
+    // Started, then gone: no claim that it never tried.
+    const gone = diagnosticHints({ ...base, connections: [{ ...base.connections[0]!, current: false, closedAt: base.app.now - 1000 }] }).join('\n')
+    expect(gone).toMatch(/no connection at all to device a1b2c3d4/)
+    expect(gone).not.toMatch(/has not started one/)
     // Just joined: not yet.
     expect(diagnosticHints({ ...base, connections: [], call: { ...base.call!, joinedAt: base.app.now / 1000 - 5 } }).join('\n')).not.toMatch(/no connection at all/)
     // Reached through a forwarder: its route is connected without a connection of its own.
