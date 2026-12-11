@@ -23,6 +23,35 @@ const chat = (text: string, at: number, d = ROOM, kind = 1460): Event =>
   finalizeEvent({ kind, created_at: at, tags: [['d', d]], content: `ciphertext:${text}` }, sk)
 
 describe('room archive at rest', () => {
+  it('keeps permanent and live chat, rejects malformed and expired chat, and leaves other kinds alone', async () => {
+    let now = 100
+    const storage = new MemoryStorage(), archive = new RoomArchive(storage, crypt, { now: () => now })
+    const tagged = (kind: number, tags: string[][]) => finalizeEvent({ kind, created_at: 1, tags: [['d', ROOM], ...tags], content: 'ciphertext' }, sk)
+    const permanent = tagged(1460, []), live = tagged(1460, [['expiration', '101']])
+    const invalid = [tagged(1460, [['expiration', 'no']]), tagged(1460, [['expiration', '101'], ['expiration', '102']]), tagged(1460, [['expiration', '101', 'extra']])]
+    const expired = tagged(1460, [['expiration', '100']]), other = tagged(1462, [['expiration', '1']])
+    for (const event of [permanent, live, expired, other, ...invalid]) archive.keep(event)
+    await archive.flushed()
+    expect(storage.records.size).toBe(3)
+    expect((await archive.read({ kind: 1460, d: ROOM, limit: 10 })).map(e => e.id)).toEqual(expect.arrayContaining([permanent.id, live.id]))
+    expect(await archive.read({ kind: 1462, d: ROOM, limit: 10 })).toHaveLength(1)
+    now = 101
+    expect((await archive.read({ kind: 1460, d: ROOM, limit: 10, reseedable: true })).map(e => e.id)).toEqual([permanent.id])
+    // Migration retains the full original stored and session history.
+    expect((await archive.migrationSnapshot([{ kind: 1460, d: ROOM }])).entries.map(e => e.event.id)).toEqual(expect.arrayContaining([permanent.id, live.id]))
+    expect(storage.records.size).toBe(3)
+  })
+
+  it('does not write a queued chat which expires before flush', async () => {
+    let now = 100
+    const storage = new MemoryStorage(), archive = new RoomArchive(storage, crypt, { now: () => now })
+    const event = finalizeEvent({ kind: 1460, created_at: 1, tags: [['d', ROOM], ['expiration', '101']], content: 'ciphertext' }, sk)
+    archive.keep(event)
+    now = 101
+    await archive.flushed()
+    expect(storage.records.size).toBe(0)
+    expect(await archive.read({ kind: 1460, d: ROOM, limit: 10 })).toEqual([])
+  })
   it('keeps original encrypted events across room switches when opaque keys cannot be saved, and reports it once', async () => {
     const storage = new MemoryStorage()
     storage.adoptKeys = async () => { throw new DOMException('Cannot clone key', 'DataCloneError') }
@@ -285,6 +314,18 @@ describe('reseeding forgetful relays', () => {
     await archive.flushed()
     return archive
   }
+
+  it('does not republish chat that expires while a relay comparison is in flight', async () => {
+    let now = 100_000
+    const archive = new RoomArchive(new MemoryStorage(), crypt, { now: () => now / 1000 })
+    const event = finalizeEvent({ kind: 1460, created_at: 1, tags: [['d', ROOM], ['expiration', '101']], content: 'ciphertext' }, sk)
+    archive.keep(event); await archive.flushed()
+    const pool = new FakePool(new Map([['wss://forgot', []]]), [both('wss://forgot')])
+    const query = pool.query.bind(pool)
+    pool.query = async (url, filters) => { const result = await query(url, filters); now = 101_000; return result }
+    await reseedRelays(pool, archive, [{ kind: 1460, d: ROOM, limit: 10 }], { alive: () => true, gapMs: 0, now: () => now })
+    expect(pool.published).toEqual([])
+  })
 
   it('hands a relay that returned fewer the originals it lacks, unchanged, and only to that relay', async () => {
     const events = [chat('1', 100), chat('2', 200), chat('3', 300)]

@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { deriveRoom, encodeJoinUrl, generateRoomSecret } from '../src/room.js'
 import { TEST_RELAY_HTTP } from './relays.js'
+import { build } from 'esbuild'
 
 // A room's history is as durable as the devices that saw it, not the relay
 // that happened to keep it. On 27 September 2026 a two-person room showed
@@ -79,5 +80,58 @@ test('a room its relay forgot still opens on its history, and the device that ke
   } finally {
     await kept.close()
     await newcomer.close()
+  }
+})
+
+test('offline IndexedDB archive skips expired chat across restart and does not reseed it', async ({ browser }) => {
+  // A real page index and browser database, with an injectable seconds clock.
+  // The three newest rows expire together; a limit of two must page past them.
+  const bundle = (await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
+    import { RoomArchive, BrowserRoomArchiveStorage, reseedRelays } from './app/src/room-archive.ts'
+    import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
+    const d = 'ab'.repeat(32), sk = generateSecretKey()
+    let now = 100
+    const storage = () => new BrowserRoomArchiveStorage('expiry-integration')
+    const archive = () => new RoomArchive(storage(), crypto, { now: () => now })
+    const event = (at: number, expiry?: number) => finalizeEvent({kind: 1460, created_at: at, tags: [['d', d], ...(expiry === undefined ? [] : [['expiration', String(expiry)]])], content: 'ciphertext:' + at}, sk)
+    export async function seed() {
+      const a = archive()
+      const events = [event(1), event(2, 500), event(3, 101), event(4, 101), event(5, 101)]
+      for (const e of events) a.keep(e)
+      await a.flushed()
+      return events.map(e => e.id)
+    }
+    export async function verify() {
+      now = 101
+      const a = archive(), query = {kind: 1460, d, limit: 2}
+      const read = await a.read(query)
+      const published: string[] = []
+      const pool = {
+        describe: () => [{url:'wss://offline.invalid', read:true, write:true}],
+        query: async () => ({events: [], complete: true}),
+        publishQuietly: async (_url: string, e: {id: string}) => { published.push(e.id) },
+      }
+      await reseedRelays(pool, a, [query], {alive: () => true, gapMs: 0, now: () => now * 1000})
+      return {read: read.map(e => e.id), published, snapshot: (await a.migrationSnapshot([{kind:1460, d}])).entries.map(e => e.event.id)}
+    }
+  ` }, bundle: true, write: false, format: 'iife', globalName: 'ArchiveFixture' })).outputFiles[0]!.text
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.route('**/*', route => route.request().url() === 'https://archive.test/'
+      ? route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Archive fixture</title>' })
+      : route.abort())
+    const page = await context.newPage()
+    await page.goto('https://archive.test/')
+    await page.addScriptTag({ content: bundle })
+    const ids = await page.evaluate('ArchiveFixture.seed()') as string[]
+    // Reload replaces the JS archive, keys and session cache while retaining IndexedDB.
+    await page.reload()
+    await page.addScriptTag({ content: bundle })
+    const result = await page.evaluate('ArchiveFixture.verify()') as {read: string[]; published: string[]; snapshot: string[]}
+    expect(result.read).toEqual([ids[1], ids[0]])
+    expect(result.published).toEqual([ids[1], ids[0]])
+    expect(result.snapshot.sort()).toEqual([...ids].sort())
+  } finally {
+    await context.close()
   }
 })

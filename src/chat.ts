@@ -1,4 +1,5 @@
 import type { ExpirationDeadline } from './expiration.js'
+import { chatEventDeadline } from './chat-expiry.js'
 import { privateAttachmentLocation } from './private-attachment.js'
 import { finalizeEvent, getPublicKey, type Event } from 'nostr-tools/pure'
 import type { ProtocolExecution } from './protocol-execution.js'
@@ -1020,6 +1021,9 @@ export class ChatLog {
    *  Undefined on a log that only reads. */
   #credential: DeviceCredential | undefined
   #messages: ChatMessage[] = []
+  readonly #deadlines = new WeakMap<ChatMessage, number>()
+  #nextDeadline = Infinity
+  #expiryTimer?: ReturnType<typeof setTimeout>
   readonly #messageStreams = new WeakMap<ChatMessage, string>()
   readonly #seen = new Set<string>()
   /** Events already decoded, by event id. Decoding is the expensive part of
@@ -1089,6 +1093,7 @@ export class ChatLog {
   acceptsRetainedEvent(event: Event): boolean {
     if (this.#closed) return false
     try {
+      if ((chatEventDeadline(event) ?? Infinity) <= this.#now()) return false
       const d = event.tags.find(tag => tag[0] === 'd')?.[1]?.toLowerCase()
       if (d === undefined || !this.streams().some(stream => stream.d === d)) return false
       const past = d === this.#stream ? undefined : this.#past.get(d)
@@ -1414,6 +1419,8 @@ export class ChatLog {
   }
 
   #decodeRetained(event: Event): SavedChatMessage | undefined {
+    const expiresAt = chatEventDeadline(event)
+    if (expiresAt !== undefined && expiresAt <= this.#now()) return undefined
     const d = event.tags.find((t) => t[0] === 'd')?.[1]?.toLowerCase()
     const past = d === undefined || d === this.#stream ? undefined : this.#past.get(d)
     if (!d || (d !== this.#stream && !past)) return undefined
@@ -1434,9 +1441,7 @@ export class ChatLog {
     if (msg.board !== undefined) return undefined
     if (this.#opts.files === 'off') delete msg.attachments
     if (this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker)) || (past && this.#removed(msg.participant))) return undefined
-    const expiry = event.tags.find(t => t[0] === 'expiration')?.[1]
-    const item = { message: msg, stream: d, ...(expiry === undefined ? {} : { expiresAt: Number(expiry) }) }
-    return item
+    return { message: msg, stream: d, ...(expiresAt === undefined ? {} : { expiresAt }) }
   }
 
   /** Whether the archive may hold messages older than the log shows. */
@@ -1671,9 +1676,11 @@ export class ChatLog {
       expiresAt: this.#opts.expiresAt,
     })
     const epoch = this.#epoch
+    const deadline = chatEventDeadline(event)
     return { message: msg, event, publish: (options?: { allRelays?: boolean }) => protocolTask(execution, 'chat-publication', async owned => {
       const start = () => {
       owned?.check('chat-publication')
+      if (deadline !== undefined && deadline <= this.#now()) throw new Error('This message has expired.')
       if (this.#closed || this.#epoch !== epoch) {
         throw new Error(CONVERSATION_MOVED)
       }
@@ -1690,6 +1697,7 @@ export class ChatLog {
       // rate checks as history, without inventing a relay/lane attribution.
       const acknowledge = () => {
       owned?.check('chat-acknowledgement')
+      if (deadline !== undefined && deadline <= this.#now()) return
       if (this.#opts.protocol && (this.#closed || this.#epoch !== epoch)) throw new Error(CONVERSATION_MOVED)
       this.#opts.archive?.keep(event, this.#archiveMeta())
       if (!this.#closed && this.#epoch === epoch && this.#ingest(event, undefined, true)) this.#notify()
@@ -1728,7 +1736,50 @@ export class ChatLog {
     try { return this.#opts.isRemoved?.(participant) === true } catch { return true }
   }
 
+  /** One wake-up per log, only when there is an expiry to enforce. */
+  #scheduleExpiry(deadline: number): void {
+    if (this.#closed || deadline >= this.#nextDeadline) return
+    clearTimeout(this.#expiryTimer)
+    this.#nextDeadline = deadline
+    const remaining = deadline * 1000 - (this.#opts.now ? this.#now() * 1000 : this.#nowMs!())
+    this.#expiryTimer = setTimeout(() => {
+      if (this.#closed) return
+      if (this.#expireMessages(this.#now())) this.#notify()
+    }, Math.max(1, Math.min(remaining, 2_147_483_647)))
+    if (typeof this.#expiryTimer === 'object') this.#expiryTimer.unref?.()
+  }
+
+  #expireMessages(now: number): boolean {
+    clearTimeout(this.#expiryTimer)
+    this.#nextDeadline = Infinity
+    const before = this.#messages.length
+    let next = Infinity
+    this.#messages = this.#messages.filter(message => {
+      const until = this.#deadlines.get(message) ?? Infinity
+      if (until <= now) {
+        this.#seen.delete(message.id)
+        return false
+      }
+      next = Math.min(next, until)
+      return true
+    })
+    for (const [id, message] of this.#laneless) {
+      const until = this.#deadlines.get(message) ?? Infinity
+      if (until <= now) this.#laneless.delete(id)
+      else next = Math.min(next, until)
+    }
+    this.#scheduleExpiry(next)
+    return before !== this.#messages.length
+  }
+
   messages(): ChatMessage[] {
+    // A suspended browser may deliver a read before the timer callback.
+    if (this.#nextDeadline !== Infinity) {
+      const now = this.#now()
+      if (now >= this.#nextDeadline && this.#expireMessages(now)) {
+        queueMicrotask(() => { if (!this.#closed) this.#notify() })
+      }
+    }
     return this.#messages.filter(message => !this.#blocked(message.participant)
       && (!message.speaker || !this.#blocked(message.speaker)))
   }
@@ -1753,6 +1804,7 @@ export class ChatLog {
   close(): void {
     this.#finishInitialRead?.()
     this.#closed = true
+    clearTimeout(this.#expiryTimer)
     this.#unsub()
     this.#release()
     for (const d of [...this.#past.keys()]) this.#dropPast(d)
@@ -1810,6 +1862,10 @@ export class ChatLog {
       this.#senderTimes.delete(oldest)
     }
     this.#seen.add(msg.id)
+    if (item.expiresAt !== undefined) {
+      this.#deadlines.set(msg, item.expiresAt)
+      this.#scheduleExpiry(item.expiresAt)
+    }
     // Accepted by every rule the room has, the rate limit included, so worth
     // keeping whether or not this log has room to show it for long.
     if (!fromArchive) this.#opts.archive?.keep(event, this.#archiveMeta())

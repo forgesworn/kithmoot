@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { chatEventDeadline } from './chat-expiry.js'
 import { finalizeEvent, generateSecretKey, getPublicKey, verifiedSymbol, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
 import { deriveRoom } from './room.js'
@@ -32,6 +33,80 @@ import { KINDS } from './kinds.js'
 import { SimRelay, SimTransport } from '../test/sim-relay.js'
 
 const NOW = 1_800_000_000
+
+describe('chat expiry', () => {
+  it('never treats an invalid deadline as permanent', () => {
+    expect(chatEventDeadline({ tags: [['d', 'chat']] })).toBeUndefined()
+    for (const value of ['', ' 300', '-3', '1.5', 'Infinity', '2e10', '9007199254740992']) {
+      expect(chatEventDeadline({ tags: [['expiration', value]] })).toBe(0)
+    }
+    expect(chatEventDeadline({ tags: [['expiration', '5'], ['expiration', '9']] })).toBe(0)
+  })
+
+  it('removes messages on their own deadline, refreshes the view and leaves permanent neighbours', async () => {
+    const f = await fixture()
+    const relay = new SimRelay()
+    vi.useFakeTimers({ now: NOW * 1000 })
+    const log = new ChatLog({ ...f, transport: new SimTransport(relay) })
+    try {
+      const visible: number[] = []
+      log.onChange(messages => visible.push(messages.length))
+      for (const ttl of [10, 2, 0]) {
+        relay.publish(encodeChatEvent({ ...f.msg, id: 'message-' + ttl }, { ...f, ...(ttl ? { expiresAt: NOW + ttl } : {}) }))
+      }
+      expect(log.messages()).toHaveLength(3)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(visible.at(-1)).toBe(2)
+      expect(log.messages().map(m => m.id)).not.toContain('message-2')
+      // Simulate a suspended app reading before the next timer has run.
+      vi.setSystemTime((NOW + 11) * 1000)
+      expect(log.messages().map(m => m.id)).toEqual(['message-0'])
+      await Promise.resolve()
+      expect(visible.at(-1)).toBe(1)
+      vi.setSystemTime(NOW * 1000)
+      expect(log.messages()).toHaveLength(1)
+    } finally {
+      log.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not archive an acknowledgement that arrives at the deadline without a relay echo', async () => {
+    const f = await fixture()
+    const transport = new SimTransport(new SimRelay())
+    const keep = vi.fn(), onAccepted = vi.fn()
+    let now = NOW
+    const publish = vi.spyOn(transport, 'publish').mockImplementation(async () => { now++ })
+    const log = new ChatLog({ ...f, transport, now: () => now, expiresAt: NOW + 1,
+      archive: { keep, read: async () => [] }, onAccepted })
+    try {
+      await log.prepare('In flight').publish()
+      expect(publish).toHaveBeenCalledOnce()
+      expect(log.messages()).toEqual([])
+      expect(keep).not.toHaveBeenCalled()
+      expect(onAccepted).not.toHaveBeenCalled()
+    } finally { log.close() }
+  })
+
+  it('refuses expired relay history, late retries and archive imports before acceptance', async () => {
+    const f = await fixture()
+    const relay = new SimRelay()
+    const keep = vi.fn(), onAccepted = vi.fn()
+    let now = NOW
+    const log = new ChatLog({ ...f, transport: new SimTransport(relay), now: () => now, expiresAt: NOW + 1,
+      archive: { keep, read: async () => [] }, onAccepted })
+    try {
+      const prepared = log.prepare('Expired before Send')
+      now++
+      await expect(prepared.publish()).rejects.toThrow('expired')
+      relay.publish(prepared.event)
+      expect(log.messages()).toEqual([])
+      expect(log.acceptsRetainedEvent(prepared.event)).toBe(false)
+      expect(keep).not.toHaveBeenCalled()
+      expect(onAccepted).not.toHaveBeenCalled()
+    } finally { log.close() }
+  })
+})
 
 async function fixture() {
   const secret = new Uint8Array(32).fill(7)

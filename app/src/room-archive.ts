@@ -26,6 +26,8 @@ import { getEventHash, type Event } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
 import { archiveTag, compareArchived, olderThan, reseedCandidates, MAX_RESEED_EVENTS, type ArchiveMeta, type ArchiveQuery, type EventArchive, type RetainedArchiveSnapshot } from '../../src/archive.js'
 import { verifyEventUncached } from '../../src/verify.js'
+import { KINDS } from '../../src/kinds.js'
+import { chatEventDeadline } from '../../src/chat-expiry.js'
 import type { RelayConfig } from '../../src/relay-pool.js'
 
 import { ArchivePageChanged, BrowserArchivePages } from './room-archive-pages.js'
@@ -79,6 +81,8 @@ const SESSION_STREAMS = 64
 const SESSION_EVENTS = 500
 
 interface ArchiveOptions {
+  /** Unix seconds, for chat expiry. */
+  now?: () => number
   perStream?: number
   sessionBytes?: number
   sessionStreams?: number
@@ -112,7 +116,7 @@ export class RoomArchive implements EventArchive {
 
   keep(event: Event, meta?: ArchiveMeta): void {
     try {
-      if (!wellFormed(event)) return
+      if (!wellFormed(event) || !this.#eligible(event)) return
       const name = streamName(event.kind, archiveTag(event)!)
       if (this.#forgetting.has(name)) return
       const kept: Sealed = { event: copyEvent(event), ...(meta?.quiet ? { quiet: true as const } : {}) }
@@ -141,19 +145,28 @@ export class RoomArchive implements EventArchive {
     try {
       if (this.storage.pages) {
         const stream = await this.#streamHandle(query.kind, d), { seal } = await this.#deviceKeys()
-        const page = async () => {
+        const page = async (pageQuery: ArchiveQuery) => {
           const pages = this.storage.pages!
           const dir = await pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream)
-          return pages.read(dir, stream, seal, query, id => this.#eventHandle(id))
+          return pages.read(dir, stream, seal, pageQuery, id => this.#eventHandle(id))
         }
-        let records: ArchivedRecord[]
-        try { records = await page() }
-        catch (error) { if (!(error instanceof ArchivePageChanged)) throw error; records = await page() }
-        for (const record of records) {
-          const kept = await this.#unseal(record, stream, seal)
-          if (kept && kept.event.kind === query.kind && archiveTag(kept.event) === d) stored.set(kept.event.id, kept)
-          else if (query.checked) throw Error('Some saved messages could not be opened.')
-          else query.onIncomplete?.()
+        let pageQuery = query
+        while (true) {
+          let records: ArchivedRecord[]
+          try { records = await page(pageQuery) }
+          catch (error) { if (!(error instanceof ArchivePageChanged)) throw error; records = await page(pageQuery) }
+          let last: Event | undefined
+          for (const record of records) {
+            const kept = await this.#unseal(record, stream, seal)
+            if (kept && kept.event.kind === query.kind && archiveTag(kept.event) === d) {
+              last = kept.event
+              if (this.#eligible(kept.event)) stored.set(kept.event.id, kept)
+            } else if (query.checked) throw Error('Some saved messages could not be opened.')
+            else query.onIncomplete?.()
+          }
+          // Expired chat rows must not conceal older live rows on a page.
+          if (query.kind !== KINDS.CHAT || stored.size >= query.limit || records.length < query.limit || !last) break
+          pageQuery = { ...query, before: { at: last.created_at, id: last.id } }
         }
       } else stored = await this.#load(query.kind, d)
     } catch (error) {
@@ -172,7 +185,7 @@ export class RoomArchive implements EventArchive {
       }
     }
     return [...events.values()]
-      .filter(kept => !(query.reseedable && kept.quiet))
+      .filter(kept => this.#eligible(kept.event) && !(query.reseedable && kept.quiet))
       .map(kept => kept.event)
       .filter(e => (query.since === undefined || e.created_at >= query.since) && (!query.before || olderThan(e, query.before)))
       .sort(compareArchived)
@@ -275,6 +288,12 @@ export class RoomArchive implements EventArchive {
     this.#session.delete(name)
   }
 
+  #eligible(event: Event): boolean {
+    if (event.kind !== KINDS.CHAT) return true
+    const deadline = chatEventDeadline(event)
+    return deadline === undefined || deadline > (this.limits.now?.() ?? Math.floor(Date.now() / 1000))
+  }
+
   #storageFailed(error: unknown): void {
     if (this.#warned) return
     this.#warned = true
@@ -291,6 +310,7 @@ export class RoomArchive implements EventArchive {
         if (this.storage.pages) {
           const groups = new Map<string, Sealed[]>()
           for (const kept of batch) {
+            if (!this.#eligible(kept.event)) continue
             const name = streamName(kept.event.kind, archiveTag(kept.event)!)
             const group = groups.get(name) ?? []
             group.push(kept)
@@ -300,23 +320,29 @@ export class RoomArchive implements EventArchive {
             const { kind } = group[0]!.event, d = archiveTag(group[0]!.event)!
             const stream = await this.#streamHandle(kind, d), { seal } = await this.#deviceKeys()
             const incoming = await Promise.all(group.map(async kept => ({
+              event: kept.event,
               entry: [kept.event.created_at, kept.event.id, kept.quiet === true] as [number, string, boolean],
               record: await this.#seal(kept, d),
             })))
-            await this.storage.pages.update(stream, seal, incoming, record => this.#indexRecord(record, stream, seal, kind, d), id => this.#eventHandle(id), this.#perStream)
+            await this.storage.pages.update(stream, seal, incoming.filter(item => this.#eligible(item.event)), record => this.#indexRecord(record, stream, seal, kind, d), id => this.#eventHandle(id), this.#perStream)
           }
           continue
         }
         const records: ArchivedRecord[] = []
+        const recordEvents = new Map<string, Event>()
         for (const kept of batch) {
           const { event } = kept
+          if (!this.#eligible(event)) continue
           const d = archiveTag(event)!
           const events = await this.#load(event.kind, d)
           if (events.has(event.id)) continue
           events.set(event.id, kept)
           added.push([events, event.id])
           touched.add(events)
-          records.push(await this.#seal(kept, d))
+          const record = await this.#seal(kept, d)
+          if (!this.#eligible(event)) { events.delete(event.id); continue }
+          records.push(record)
+          recordEvents.set(record.key, event)
         }
         // Past the cap, the oldest go: a room that keeps talking keeps its
         // newest history rather than freezing on the day it filled up.
@@ -332,7 +358,12 @@ export class RoomArchive implements EventArchive {
             else remove.push(key)
           }
         }
-        if (records.length || remove.length) await this.storage.put(records, remove)
+        const live = records.filter(record => this.#eligible(recordEvents.get(record.key)!))
+        for (const [events, id] of added) {
+          const event = events.get(id)?.event
+          if (event && !this.#eligible(event)) events.delete(id)
+        }
+        if (live.length || remove.length) await this.storage.put(live, remove)
       } catch (error) {
         // Not on disk, so not remembered as kept: a later copy tries again.
         for (const [events, id] of added) events.delete(id)
@@ -643,6 +674,10 @@ export async function reseedRelays(pool: ReseedPool, archive: EventArchive, targ
       const sent: string[] = []
       for (const event of candidates) {
         if (!opts.alive()) return report
+        if (event.kind === KINDS.CHAT) {
+          const deadline = chatEventDeadline(event)
+          if (deadline !== undefined && deadline <= Math.floor(now() / 1000)) continue
+        }
         budget--
         try {
           await pool.publishQuietly(url, event)
