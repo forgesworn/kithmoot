@@ -1,8 +1,8 @@
-name: Desktop 0.1.256 packaged poll verification
+name: Desktop 0.1.258 packaged poll verification
 
 on:
   push:
-    branches: [test/desktop-0.1.256-packaged-polls]
+    branches: [test/desktop-0.1.258-packaged-polls]
 
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.zip"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            https://kithmoot.app/apk/desktop/0.1.256/KithMoot-0.1.256-windows-x64.zip -o "$archive"
-          sha256sum --check <<< "517615ecb0a1c7991bc79a85d752bb79d87a2a09b41ee7367a451c947fc19480  $archive"
+            https://kithmoot.app/apk/desktop/0.1.258/KithMoot-0.1.258-windows-x64.zip -o "$archive"
+          sha256sum --check <<< "941c1fcdf6b5901deb09b05a77b5c278f48ee7874ed2e365a75e6f0191d05f65  $archive"
       - name: Extract the Windows installer
         shell: pwsh
         run: |
@@ -59,10 +59,10 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
-            sha256: '34106bf52cb4a3bc0fd6a29b2771c51663e10d13835a1f9ec653c2eb0b439ad6'
+            sha256: 'a00a278a367eb6a217fec114099d338b2ed366af9db20df7cb6afb54a0b93a39'
           - arch: arm64
             runner: ubuntu-24.04-arm
-            sha256: 'a2eb4cacb63a0f18bec2413c2cfab38358164b6788ef49a54e96f2bd603cad97'
+            sha256: '9d197e77ea1738ea35094be264f7a7ac440ef4c88e0bc26c8a9ffc377a7d9ea4'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.tar.gz"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            "https://kithmoot.app/apk/desktop/0.1.256/KithMoot-0.1.256-linux-$TARGET_ARCH.tar.gz" -o "$archive"
+            "https://kithmoot.app/apk/desktop/0.1.258/KithMoot-0.1.258-linux-$TARGET_ARCH.tar.gz" -o "$archive"
           sha256sum --check <<< "$PACKAGE_SHA256  $archive"
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           executable="$RUNNER_TEMP/KithMoot-linux-$TARGET_ARCH/kithmoot"

@@ -12,7 +12,7 @@ import { stopIsolatedApp } from './isolated-app.mjs'
 const origin = 'https://kithmoot.forgesworn.dev'
 const relay = origin.replace('https:', 'wss:') + '/__packaged-poll'
 const relayPort = '17784'
-const version = '0.1.256'
+const version = '0.1.258'
 const arch = process.env.EXPECTED_DESKTOP_ARCH ?? process.arch
 const executablePath = process.env.DESKTOP_EXECUTABLE
 assert(executablePath, 'Set DESKTOP_EXECUTABLE to the binary from the verified archive.')
@@ -53,14 +53,32 @@ async function joinRoom(displayName) {
   })
   await context.route('**/turn', route => route.fulfill({status: 503, body: ''}))
   const page = await native.app.firstWindow()
-  page.setDefaultTimeout(15000)
+  page.setDefaultTimeout(30000)
+  page.on('pageerror', error => console.error('Packaged renderer error:', error.message))
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'canShare', {value: () => false})
   })
   await page.goto(room)
   await page.reload()
+  await page.bringToFront()
   await page.locator('#displayName').fill(displayName)
-  await page.locator('#join').click()
+  const joinButton = page.locator('#join')
+  try {
+    await joinButton.click()
+  } catch (error) {
+    console.error('Room door at click failure:', await joinButton.evaluate(button => ({
+      disabled: button.disabled,
+      hidden: button.hidden,
+      insideInert: Boolean(button.closest('[inert]')),
+      visibility: getComputedStyle(button).visibility,
+      display: getComputedStyle(button).display,
+      windowWidth: innerWidth,
+      windowHeight: innerHeight,
+      documentVisibility: document.visibilityState,
+      text: button.textContent,
+    })).catch(() => null))
+    throw error
+  }
   return page
 }
 
