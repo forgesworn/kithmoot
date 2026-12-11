@@ -425,7 +425,7 @@ test('the draft privacy benchmark presents setup-specific scores and evidence on
     const privateInvitations = rows.filter({ hasText: 'Private invitations, selected Bothy and file permission' })
     await expect(privateInvitations.locator('summary')).toContainText('Messages 66/100')
     await privateInvitations.locator('summary').click()
-    await expect(privateInvitations.getByText(/delivery target is 96\/100 for private messaging/)).toBeVisible()
+    await expect(privateInvitations.getByText(/delivery goal is 100\/100 overall for private invitations, including calls/)).toBeVisible()
     const anagram = rows.filter({ hasText: 'LNbits private chats and Iroh calls' })
     await anagram.locator('summary').click()
     await expect(anagram).toContainText('Calls 12/15')

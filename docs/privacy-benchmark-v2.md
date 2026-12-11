@@ -190,13 +190,16 @@ properties to verify for a particular setup. A paired node or a server
 hostname cannot prove the whole route on its own. Account discovery, relay
 logging and retained copies are still relevant.
 
-## Target 96 for private messaging
+## Delivery goal of 100 overall for private invitations
 
-The delivery target is **96/100 for messaging through KithMoot’s ordinary
-private invitation flow**. The protected setup keeps the released private
-route’s existing protections. The milestones below are cumulative.
-Award points only when the supported clients verify the effective room route
-and its permitted fallbacks.
+The delivery goal is **100/100 overall through KithMoot’s ordinary private
+invitation flow**, with all 85 messaging points and all 15 calling points
+earned by one supported setup. **96/100 for messaging** is an intermediate
+milestone. The protected setup keeps the released private route’s existing
+protections. Award points when the supported clients verify the effective
+room route and its permitted fallbacks.
+
+### Messaging milestones
 
 | Protection to deliver and verify | Added raw points | Raw messaging points /85 | Messages /100 |
 | --- | ---: | ---: | ---: |
@@ -221,13 +224,13 @@ to have their own transport, relay and peer-IP checks. [Vennel delivery and evid
 
 ### What earns 100
 
-The 96 target earns 82 of the 85 raw messaging points. It assumes
+The 96 milestone earns 82 of the 85 raw messaging points. It assumes
 participant-run delivery and encrypted Wildbloom storage, MLS member
 exclusion, direct forward secrecy, protected discovery, origin IP masking
 and envelopes that hide the stable sender. Two changes earn the final
 three raw points.
 
-| Remaining check | Credit at the 96 target | Full credit | Conditions for full credit |
+| Remaining check | Credit at the 96 milestone | Full credit | Conditions for full credit |
 | --- | ---: | ---: | --- |
 | Active encrypted file route | 4/5 | 5/5 | Deliver encrypted attachments between participant devices over the protected route. Keep any pending copy on a participant device and avoid persistent copies on delivery infrastructure. When the recipient is offline, a participant device must hold the file until delivery. |
 | Conversation relationships | 3/5 | 5/5 | Prevent any single ordinary delivery intermediary from learning the stable sender–recipient pair. Keep envelopes unlinkable across hops and verify that authentication, mailbox identifiers, address information, timing and logs do not reveal the pair to one operator. Apply the same checks to invitations, attachments, retries and revocation. |
@@ -254,6 +257,13 @@ hold the call if the relay is unavailable. The TURN operator can still see
 addresses, allocations and call traffic patterns. The 82-point messaging
 route paired with full calling credit would score **97 overall**.
 [TURN protocol and IP-location privacy](https://www.rfc-editor.org/rfc/rfc8656.html#section-1)
+
+Verify full credit from a fresh private invitation on the supported clients.
+The same setup must keep its protections through device removal, restart,
+offline attachment delivery and call reconnect. During a private service
+outage, messages and files wait for the protected route, and calls wait or
+end if a qualifying relay cannot be reached. Record the exact client builds
+and observed routes before awarding the score.
 
 ## Interpret and maintain the benchmark
 
