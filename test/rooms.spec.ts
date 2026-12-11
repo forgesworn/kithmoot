@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { openRoomUrl, pinToTestRelays, testRelays } from './relays.js'
 import { newDeviceContext, openNewRoomForm, leaveToChats, nameCreator } from './browser.js'
 
@@ -253,4 +255,78 @@ test('rows do not reorder while focus is inside the list', async ({ browser, bas
   } finally {
     await Promise.all([principal.close(), visitor.close()])
   }
+})
+
+// Opt-in because every sample opens the complete application. This measures
+// local restoration, including the first editable draft, without posting it.
+if (process.env.PERF_RESTORE_RUNS) test('profile a saved chat from navigation to typing', async ({ browser, baseURL }, info) => {
+  const count = Number(process.env.PERF_RESTORE_RUNS)
+  if (!Number.isInteger(count) || count < 1 || count > 100) throw Error('Choose 1 to 100 runs')
+  if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname) ||
+    (process.env.E2E_RELAYS && process.env.E2E_RELAYS !== 'local')) throw Error('Local relay only')
+  test.setTimeout(60_000 + 30_000 * count)
+  const context = await newDeviceContext(browser, baseURL, { serviceWorkers: 'block', ignoreHTTPSErrors: true })
+  try {
+    await context.routeWebSocket(url => !['localhost', '127.0.0.1'].includes(url.hostname), route => route.close())
+    const text = 'Local startup fixture'
+    const title = 'Startup example'
+    const seed = await context.newPage()
+    await startNamedRoom(seed, baseURL, title)
+    await seed.locator('#chatInput').fill(text)
+    await seed.locator('#chatInput').press('Enter')
+    await expect(seed.locator('#chatLog')).toContainText(text)
+    await leaveToChats(seed)
+    await expect(seed.locator('#roomList .roomPreview').filter({ hasText: text })).toBeVisible()
+    await seed.close()
+    const runs: { listMs: number; chatMs: number; typingMs: number; bytes: number; longTasks?: number; longestMs?: number }[] = []
+    for (let i = 0; i < count; i++) {
+      const page = await context.newPage()
+      try {
+        await page.addInitScript(() => {
+          const metrics = { longTasks: 0, longestMs: 0 }
+          Object.assign(window, { startupMetrics: metrics })
+          new PerformanceObserver(entries => {
+            for (const entry of entries.getEntries()) {
+              metrics.longTasks++
+              metrics.longestMs = Math.max(metrics.longestMs, entry.duration)
+            }
+          }).observe({ type: 'longtask', buffered: true })
+        })
+        await page.goto(baseURL, { waitUntil: 'commit' })
+        const row = page.locator('#roomList .roomRow').filter({ hasText: title }).locator('button.open')
+        await row.waitFor({ state: 'visible' })
+        const listMs = await row.evaluate(() => performance.now())
+        await row.click({ timeout: 10_000 })
+        await page.locator('#chatLog').getByText(text, { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 })
+        const chatMs = await page.evaluate(() => new Promise<number>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now())))))
+        const input = page.locator('#chatInput')
+        await input.fill('a', { timeout: 10_000 })
+        await expect(input).toHaveValue('a')
+        const ready = await page.evaluate(() => {
+          const { startupMetrics } = window as Window & { startupMetrics?: { longTasks: number; longestMs: number } }
+          const resources = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')] as PerformanceResourceTiming[]
+          return { typingMs: performance.now(), bytes: resources.reduce((total, value) => total + value.transferSize, 0), ...startupMetrics }
+        })
+        runs.push({ listMs, chatMs, ...ready })
+        await input.fill('')
+        await leaveToChats(page)
+      } finally { await page.close() }
+    }
+    const percentiles = (field: 'listMs' | 'chatMs' | 'typingMs' | 'bytes') => {
+      const values = runs.map(row => row[field]).sort((a, b) => a - b)
+      return { p50: Math.round(values[Math.ceil(count * 0.5) - 1]!), p95: Math.round(values[Math.ceil(count * 0.95) - 1]!) }
+    }
+    const summary = { count, listMs: percentiles('listMs'), chatMs: percentiles('chatMs'),
+      typingMs: percentiles('typingMs'), bytes: percentiles('bytes') }
+    console.log(JSON.stringify(summary))
+    const path = info.outputPath('warm-profile.json')
+    await writeFile(path, JSON.stringify({
+      scenario: 'new tab, warm browser profile, one saved room, loopback, service worker blocked',
+      revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+      dirty: !!execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim(),
+      browser: browser.version(), summary, runs,
+    }, null, 2) + '\n', { mode: 0o600 })
+    await info.attach('warm-profile', { contentType: 'application/json', path })
+  } finally { await context.close() }
 })
