@@ -11,6 +11,7 @@ import { encodeCallBellEvent } from '../../src/call-bell.js'
 import { generateSecretKey } from 'nostr-tools/pure'
 import { Relay } from 'nostr-tools/relay'
 import { openRoomUrl } from '../../test/relays.js'
+import { stopIsolatedApp } from './isolated-app.mjs'
 import { HOME } from '../policy.mjs'
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relay = 'ws://127.0.0.1:17777'
@@ -39,7 +40,7 @@ test('a saved room rings with the window hidden and the same window can reopen',
     })
     await app.context().routeWebSocket(relay, socket => { socket.connectToServer() })
     const page = await app.firstWindow()
-    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.show() })
+    await app.evaluate(({ app }) => { app.emit('activate') })
     await page.addInitScript(({ room, relay }) => {
       localStorage.setItem('kithmoot.room.' + room.roomId, JSON.stringify({ ...room, openedAt: Date.now() / 1000, readAt: 0 }))
       localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: [{ url: relay, read: true, write: true }] }))
@@ -75,10 +76,14 @@ test('a saved room rings with the window hidden and the same window can reopen',
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
       return BrowserWindow.getAllWindows().map(window => ({ id: window.id, visible: window.isVisible() }))
     })).toEqual([{ id: hidden.id, visible: true }])
+    await expect.poll(() => app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()?.items.find(item => item.label === 'File')?.submenu?.items
+        .find(item => item.label === 'Keep listening for calls')?.enabled,
+    )).toBe(true)
     await expect(page.locator('#roomTitle')).toHaveText(open.name)
   } finally {
     sender?.close()
-    await app.close().catch(() => {})
+    await stopIsolatedApp(app, profile)
     await rm(profile, { recursive: true, force: true })
   }
 })

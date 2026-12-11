@@ -256,6 +256,77 @@ test('a screen share with no captured audio still shares video, with a note by t
   }
 })
 
+test('Linux app sound is opt-in and can stop without ending the picture', async ({ browser, baseURL }) => {
+  const sender = await newDeviceContext(browser, baseURL!)
+  const receiver = await newDeviceContext(browser, baseURL!)
+  await sender.addInitScript(() => {
+    let receive: ((pcm: Uint8Array | null) => void) | undefined
+    let timer: ReturnType<typeof setInterval> | undefined
+    const pcm = new Uint8Array(960 * 4)
+    const view = new DataView(pcm.buffer)
+    for (let frame = 0; frame < 960; frame++) {
+      const sample = Math.round(6400 * Math.sin(frame * Math.PI / 30))
+      view.setInt16(frame * 4, sample, true)
+      view.setInt16(frame * 4 + 2, sample, true)
+    }
+    Object.assign(window, {
+      endLinuxSound: () => receive?.(null),
+      kithmootDesktop: {
+        platform: 'linux',
+        linuxAppAudio: {
+          open: async () => {
+            timer = setInterval(() => receive?.(pcm), 20)
+            return 'Media player'
+          },
+          stop: () => clearInterval(timer),
+          subscribe: (_lease: string, onData: (packet: Uint8Array | null) => void) => {
+            receive = onData
+            return () => { receive = undefined }
+          },
+        },
+        shareAreaAction: () => {},
+        setCallActive: () => {}, setUnread: () => {}, notify: () => {}, onOpenRoom: () => () => {},
+      },
+    })
+  })
+  try {
+    const presenter = await sender.newPage(), viewer = await receiver.newPage()
+    const link = await createRoom(presenter, baseURL!)
+    await open(presenter, link, 'Ada'); await join(presenter); await openCall(presenter)
+    await open(viewer, link, 'Rowan'); await join(viewer); await openCall(viewer)
+
+    const share = presenter.locator('#toggleScreen')
+    const appSound = presenter.locator('#shareLinuxAppAudio')
+    const sound = viewer.locator('#room .participant:not(:has-text("(you)")) audio')
+    const picture = viewer.getByRole('button', { name: 'Expand screen share from Ada' })
+    await expect(appSound).toBeHidden()
+    await share.click()
+    await expect(picture).toBeVisible({ timeout: 60_000 })
+    await expect(sound).toHaveCount(0)
+    await expect(appSound).toHaveText('Share app sound')
+    await appSound.click()
+    await expect(presenter.locator('#screenAudioNote')).toHaveText('Sharing sound from Media player.')
+    await expect(sound).toHaveCount(1)
+    await expect.poll(() => viewer.evaluate(inbound).then(stats => stats.audioEnergy)).toBeGreaterThan(0)
+
+    await presenter.evaluate(() => (window as unknown as { endLinuxSound(): void }).endLinuxSound())
+    await expect(appSound).toHaveText('Share app sound')
+    await expect(sound).toHaveCount(0)
+    await expect(picture).toBeVisible()
+
+    await appSound.click()
+    await expect(sound).toHaveCount(1)
+    await appSound.click()
+    await expect(sound).toHaveCount(0)
+    await expect(picture).toBeVisible()
+    await share.click()
+    await expect(appSound).toBeHidden()
+    await expect(picture).toBeHidden()
+  } finally {
+    await Promise.all([sender.close(), receiver.close()])
+  }
+})
+
 test('a desktop sharing area sends only its crop and covers invalid bounds', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
   await context.addInitScript(() => {

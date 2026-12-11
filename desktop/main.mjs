@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { DesktopNotices } from './notifications.mjs'
 import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
 import { PROTECTED_SHARE_URL, SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
+import { createLinuxAppAudio } from './linux-app-audio.mjs'
 import platformFeatures from './platform-features.cjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -152,7 +153,26 @@ const networkPermissions = new Set(['local-network', 'loopback-network', 'local-
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' }
 const trusted = (contents) => contents && contents === win?.webContents && isAppUrl(contents.getURL())
 
+let linuxShareFrame
+const linuxAudio = process.platform === 'linux' ? createLinuxAppAudio({
+  ownPids: () => app.getAppMetrics().map(({ pid }) => pid),
+  choose: options => new Promise(resolve => {
+    Menu.buildFromTemplate([
+      { label: 'Choose an app to share its sound', enabled: false },
+      ...options.map(option => ({ label: option.label, click: () => resolve(option) })),
+      { type: 'separator' },
+      { label: 'Cancel', click: () => resolve(null) },
+    ]).popup({ window: win, callback: () => setTimeout(() => resolve(null), 250) })
+  }),
+  send: (lease, pcm) => {
+    if (trusted(win?.webContents) && win.webContents.mainFrame === linuxShareFrame)
+      win.webContents.send('desktop:linux-app-audio:data', lease, pcm)
+  },
+}) : undefined
+
 function releaseCall() {
+  linuxShareFrame = undefined
+  linuxAudio?.stop()
   shareArea.close()
   redaction?.closeAll()
   marksOverlay?.close()
@@ -243,14 +263,22 @@ function runMenuCommand(command) {
 }
 function revealMainWindow() {
   if (!win || win.isDestroyed()) return
+  const hidden = !win.isVisible()
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
+  // A restored Mac window can be visible before Electron emits "show".
+  if (hidden && win.isVisible()) mainWindowShown()
   return win
 }
 function clearBackgroundTray() {
   backgroundTray?.destroy()
   backgroundTray = undefined
+}
+function mainWindowShown() {
+  clearBackgroundTray()
+  applyUnreadBadge()
+  applyAppMenu()
 }
 function canKeepListening(relayState) {
   return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.webContents.isCrashed()
@@ -385,6 +413,8 @@ async function createWindow() {
       const protectedFrame = protectedShareWindow && request.frame === protectedShareWindow.webContents.mainFrame
         && protectedShareContents(protectedShareWindow.webContents)
       if (!request.frame || !(areaFrame || mainFrame || protectedFrame) || !request.userGesture) return refuse(callback)
+      linuxShareFrame = undefined
+      linuxAudio?.stop()
       if (windowPick) {
         if (!mainFrame) return refuse(callback)
         configureDisplayCapture()
@@ -412,7 +442,10 @@ async function createWindow() {
             && !BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && window.getMediaSourceId() === source.id)
         } : undefined,
         windowOnly: !!windowPick,
-        onSelection: windowPick ? id => { windowPick.selected = id } : undefined,
+        onSelection: id => {
+          if (windowPick) windowPick.selected = id
+          else if (linuxAudio && mainFrame && !protectedFrame) linuxShareFrame = request.frame
+        },
         screenAccessGranted: hasScreenAccess,
         listSources: () => desktopCapturer.getSources({ types: protectedFrame || windowPick ? ['window'] : ['screen', 'window'], thumbnailSize: { width: 120, height: 75 } }),
         showMenu: (items, cancel) => Menu.buildFromTemplate([
@@ -592,7 +625,7 @@ async function createWindow() {
     try { writeFileSync(windowStateFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })) } catch { /* the next launch opens at the default size */ }
   })
   win.on('focus', applyUnreadBadge)
-  win.on('show', () => { clearBackgroundTray(); applyUnreadBadge(); applyAppMenu() })
+  win.on('show', mainWindowShown)
   win.on('closed', () => {
     clearBackgroundTray()
     protectedShareWindow?.destroy()
@@ -608,6 +641,10 @@ async function createWindow() {
     if (backgroundTray) revealMainWindow()
     applyAppMenu()
     void hosting.stop()
+  })
+  win.webContents.on('dom-ready', () => {
+    linuxShareFrame = undefined
+    linuxAudio?.stop()
   })
   applyAppMenu()
   const start = pendingInvitation ?? HOME
@@ -639,6 +676,17 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // First, before any window: no spelling dictionaries from Google.
     for (const ses of [session.defaultSession, session.fromPartition(DESKTOP_PARTITION)]) keepSpellingLocal(ses)
     const trustedMainFrame = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    if (linuxAudio) {
+      const fromShare = event => trustedMainFrame(event) && callActive && event.senderFrame === linuxShareFrame
+      ipcMain.handle('desktop:linux-app-audio:open', (event, lease) =>
+        fromShare(event) && marksLease(lease) ? linuxAudio.open(lease, () => fromShare(event)) : null)
+      ipcMain.on('desktop:linux-app-audio:stop', (event, lease) => {
+        if (trustedMainFrame(event) && marksLease(lease)) linuxAudio.stop(lease)
+      })
+      ipcMain.on('desktop:linux-app-audio:ack', (event, lease) => {
+        if (fromShare(event) && marksLease(lease)) linuxAudio.ack(lease)
+      })
+    }
     ipcMain.handle('desktop:attachment-begin', (event, metadata) => trustedMainFrame(event) ? attachments.begin(event.sender, metadata) : null)
     ipcMain.handle('desktop:attachment-write', (event, id, chunk, finish) => trustedMainFrame(event) && attachments.write(event.sender, id, chunk, finish))
     ipcMain.on('desktop:attachment-close', (event, id) => { if (trustedMainFrame(event)) attachments.close(event.sender, id) })

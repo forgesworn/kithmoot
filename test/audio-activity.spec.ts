@@ -1,10 +1,24 @@
 import { test, expect, type Page } from '@playwright/test'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN } from './browser.js'
+import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMicrophone } from './browser.js'
 import { nativeMicrophoneBrowser } from './native-microphone.js'
 import { generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
 import { testRelaysFor } from './relays.js'
+
+/** Join the call with the microphone on and no camera. The desktop app draws
+ *  a camera caller's trace inside their picture, so the strip's own specs
+ *  put nobody on camera there. */
+async function joinWithMicrophone(page: Page, url: string, name: string): Promise<void> {
+  await open(page, url, name)
+  await join(page)
+  await openCall(page)
+  await turnOnMicrophone(page)
+}
+
+/** The microphone card for this device, in the strip or, on desktop with the
+ *  camera on, inside this device's own picture. */
+const OWN_METER = ':is(#room, #callAudioActivity) [data-audio-signal="mic"]'
 
 test('quiet microphone input moves the live trace without labelling it as speech', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
@@ -13,7 +27,7 @@ test('quiet microphone input moves the live trace without labelling it as speech
     const page = await context.newPage()
     const url = await createRoom(page, baseURL!)
     await joinWithMedia(page, url, 'Ada')
-    const ownMeter = page.locator('#callAudioActivity [data-audio-signal="mic"]')
+    const ownMeter = page.locator(OWN_METER)
     const state = ownMeter.locator('.audioSignalState')
     const trace = ownMeter.locator('.audioEnvelope')
     const setInput = (amplitude: number) => page.evaluate(value => {
@@ -77,6 +91,8 @@ test('the noise gate meters local input while the call microphone is off or mute
 
 test('measured audio stays visible without cameras, with playback muted and with reduced motion', async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000)
+  const cameras = info.project.name !== 'chromium-desktop'
+  const joinCall = cameras ? joinWithMedia : joinWithMicrophone
   const a = await newDeviceContext(browser, baseURL!)
   const b = await newDeviceContext(browser, baseURL!)
   await a.addInitScript(SYNTHETIC_MIC)
@@ -85,8 +101,8 @@ test('measured audio stays visible without cameras, with playback muted and with
     const ada = await a.newPage()
     const bob = await b.newPage()
     const url = await createRoom(ada, baseURL!)
-    await joinWithMedia(ada, url, 'Ada')
-    await joinWithMedia(bob, url, 'Bob')
+    await joinCall(ada, url, 'Ada')
+    await joinCall(bob, url, 'Bob')
     await expect.poll(() => bob.evaluate(inbound).then(stats => stats.audioEnergy), { timeout: 90_000 }).toBeGreaterThan(0)
     const activity = bob.locator('#callAudioActivity')
     const adaMeter = activity.locator('.audioSignal', { has: bob.getByText('Ada', { exact: true }) })
@@ -105,7 +121,7 @@ test('measured audio stays visible without cameras, with playback muted and with
     const activeInk = await micTrace.evaluate(el => getComputedStyle(el).color)
     expect(activeInk).not.toBe('rgb(255, 255, 255)')
     const activityHeight = (await activity.boundingBox())!.height
-    await bob.locator('#toggleCamera').evaluate(el => (el as HTMLButtonElement).click())
+    if (cameras) await bob.locator('#toggleCamera').evaluate(el => (el as HTMLButtonElement).click())
     await expect(activity).toBeVisible()
     await bob.locator('#toggleCompanion').evaluate(el => (el as HTMLButtonElement).click())
     await expect(bob.locator('#toggleCompanion')).toHaveAttribute('data-on', 'true')
@@ -134,14 +150,15 @@ test('measured audio stays visible without cameras, with playback muted and with
   } finally { await a.close(); await b.close() }
 })
 
-test('scrolled-away mic cards keep their speaking state without drawing a waveform', async ({ browser, baseURL }) => {
+test('scrolled-away mic cards keep their speaking state without drawing a waveform', async ({ browser, baseURL }, info) => {
+  const joinCall = info.project.name === 'chromium-desktop' ? joinWithMicrophone : joinWithMedia
   const [listener, caller] = await Promise.all([newDeviceContext(browser, baseURL!), newDeviceContext(browser, baseURL!)])
   try {
     await Promise.all([listener.addInitScript(SYNTHETIC_MIC), caller.addInitScript(SYNTHETIC_MIC)])
     const [ada, bob] = await Promise.all([listener.newPage(), caller.newPage()])
     const url = await createRoom(ada, baseURL!)
-    await joinWithMedia(ada, url, 'Ada')
-    await joinWithMedia(bob, url, 'Bob')
+    await joinCall(ada, url, 'Ada')
+    await joinCall(bob, url, 'Bob')
 
     const strip = ada.locator('#callAudioActivity')
     const own = strip.locator('[data-audio-signal="mic"]')
