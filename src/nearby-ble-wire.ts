@@ -15,11 +15,15 @@ export const NEARBY_MAX_FRAME_BYTES = 20 * 1024
 export const NEARBY_WRITE_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b37f'
 export const NEARBY_INBOX_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b380'
 
+const SCOPE_DOMAIN = 'kithmoot/nearby/scope/v1'
+const SERVICE_DOMAIN = 'kithmoot/nearby/service/v1'
+export const NEARBY_DISCOVERY_LABELS = [SCOPE_DOMAIN, SERVICE_DOMAIN] as const
+
 export function nearbyRoomDiscovery(rootRoomId: string): { scope: string; serviceUuid: string } {
   if (!/^[0-9a-f]{64}$/.test(rootRoomId)) throw new Error('A valid root room ID is required.')
   const derive = (domain: string, bytes: Uint8Array) => sha256.create().update(encoder.encode(domain + '\0')).update(bytes).digest()
-  const scope = derive('kithmoot/nearby/scope/v1', hexToBytes(rootRoomId))
-  const uuid = derive('kithmoot/nearby/service/v1', scope).subarray(0, 16)
+  const scope = derive(SCOPE_DOMAIN, hexToBytes(rootRoomId))
+  const uuid = derive(SERVICE_DOMAIN, scope).subarray(0, 16)
   uuid[6] = (uuid[6]! & 0x0f) | 0x80
   uuid[8] = (uuid[8]! & 0x3f) | 0x80
   const hex = bytesToHex(uuid)

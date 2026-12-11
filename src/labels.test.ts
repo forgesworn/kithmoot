@@ -36,6 +36,7 @@ import { INVITATION_LABELS } from './invitation.js'
 import { MEDIA_CRYPTO_LABELS } from './media-crypto.js'
 import { MEETING_LABELS } from './meeting.js'
 import { MEMBER_EPOCH_LABELS } from './member-epoch.js'
+import { NEARBY_DISCOVERY_LABELS } from './nearby-ble-wire.js'
 import { OWNERSHIP_LABELS } from './ownership.js'
 import { PEER_ASSIST_LABELS } from './peer-assist.js'
 import { PAIRING_LABELS } from './pairing.js'
@@ -81,6 +82,8 @@ function findLabels(): Set<string> {
  */
 const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/assignment/v1',
+  'kithmoot/nearby/scope/v1',
+  'kithmoot/nearby/service/v1',
   // The bare namespace prefix: used on its own inside `den-client.ts`'s
   // `den/kithmoot/v1/${purpose}` HKDF info string (the den's own root,
   // salted by "den/" ahead of it), and referred to in prose elsewhere as
@@ -179,12 +182,11 @@ describe('kithmoot/ wire-format labels', () => {
     expect(found).toEqual([...FROZEN_LOCAL_LABELS].sort())
   })
 
-  it('every label starts with a version segment, so a future unversioned string cannot slip in unnoticed', () => {
+  it('every label uses a version segment, so a future unversioned string cannot slip in unnoticed', () => {
     for (const label of FROZEN_LABELS) {
-      // The Vennel section 7.1 member-grant reference and the assignment
-      // protocol predate this repository's prefix-version convention; both
-      // carry their frozen version at the end instead.
-      expect(label).toMatch(/^kithmoot\/(v[0-9]+\/|assignment\/v[0-9]+$|vmls-member-grant\/v[0-9]+$)/)
+      // The existing assignment, Android VMLS and Android Nearby wire
+      // formats carry their frozen version at the end.
+      expect(label).toMatch(/^kithmoot\/(v[0-9]+\/|(?:assignment|vmls-member-grant|nearby\/(?:scope|service))\/v[0-9]+$)/)
     }
   })
 
@@ -222,6 +224,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['forwarder.ts', FORWARDER_LABELS],
   ['media-crypto.ts', MEDIA_CRYPTO_LABELS],
   ['meeting.ts', MEETING_LABELS],
+  ['nearby-ble-wire.ts', NEARBY_DISCOVERY_LABELS],
   ['ownership.ts', OWNERSHIP_LABELS],
   ['peer-assist.ts', PEER_ASSIST_LABELS],
   ['pairing.ts', PAIRING_LABELS],
