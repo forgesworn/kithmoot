@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.256",
+  "currentRelease": "0.1.258",
   "releases": [
     {
-      "version": "0.1.256",
+      "version": "0.1.258",
       "updateTo": {
-        "version": "0.1.256",
-        "name": "0.1.256",
-        "pub_date": "2026-12-11T15:49:23Z",
-        "notes": "In a narrow window or on a phone, the room header stays on one line. Mic setup, Share screen and Board move into the room’s ⋯ menu.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.256/KithMoot-0.1.256-mac-arm64.zip",
-        "sha256": "867b3d3279c20f04a5ecf9f66670c0d51670b577906bb953156b2005810746b8",
-        "size": 213275307
+        "version": "0.1.258",
+        "name": "0.1.258",
+        "pub_date": "2026-12-11T17:34:20Z",
+        "notes": "Turn privacy up to 11 with separate device and room dials. See what is configured, preview later levels and get help with your next step.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.258/KithMoot-0.1.258-mac-arm64.zip",
+        "sha256": "9e89a2a6531b5f356951dbec5c74d4152356765408a505a94ef177ae66690389",
+        "size": 213305115
       }
     }
   ]

@@ -22715,8 +22715,9 @@ function renderRoomMenu(): void {
   const groups: Array<(menu: HTMLElement) => void> = [
     menu => {
       // Under 600 px the bar keeps one line: back, the room, the call, its
-      // privacy score and this menu. Mic setup, Share screen, Board and
-      // Search are items here instead.
+      // privacy score and this menu. Mic setup, Share screen, Board, Search
+      // and Diagnostics are items here instead; Diagnostics stays in the bar
+      // while the room's detailed statistics are on, so everyone sees that.
       const narrow = window.matchMedia(NARROW_ROOM_BAR).matches
       if (callActionsInMenu()) {
         const callLabel = $('callToggle').getAttribute('aria-label')
@@ -22728,6 +22729,7 @@ function renderRoomMenu(): void {
       if (narrow) {
         if (!$('roomBoardButton').hidden) menuItem(menu, $('roomBoardView').hidden ? 'Board' : 'Back to chat', () => $('roomBoardButton').click(), { icon: 'board', action: 'board' })
         menuItem(menu, 'Search in room', () => conversationSearch.open($('roomMenu')), { icon: 'search', action: 'search' })
+        if (!$('roomDiagnostics').classList.contains('statsOn')) menuItem(menu, 'Diagnostics…', () => requestAnimationFrame(() => diagnosticsPanel.openFor($('roomMenu'), roomDiagnosticsScope())), { icon: 'pulse', action: 'diagnostics' })
         if (!$('railPersonas').hidden) menuItem(menu, 'Switch persona…', () => openPersonas($('roomMenu')), { icon: 'people', action: 'persona' })
       }
       if (model.invite) menuItem(menu, 'Invite people…', () => openInviteDialog(false), { icon: 'personAdd', action: 'invite' })
@@ -30316,7 +30318,11 @@ diagnosticsPanel.attach($('railDiagnostics'), 'device')
 // The room bar's speaks for the call while this device is on the call in
 // the room on screen: the call bar keeps its six (call-focus.ts), and on a
 // phone More has the same panel as an item.
-diagnosticsPanel.attach($('roomDiagnostics'), () => mediaSession() === session && (onCall() || callIsLive()) ? 'call' : 'room')
+/** The room bar's Diagnostics, and its ⋯ item on a phone: the call while this device is on it, else the room. */
+function roomDiagnosticsScope(): DiagnosticsScope {
+  return mediaSession() === session && (onCall() || callIsLive()) ? 'call' : 'room'
+}
+diagnosticsPanel.attach($('roomDiagnostics'), roomDiagnosticsScope)
 $('agentDiagnosticsClose').onclick = () => ($('agentDiagnosticsDialog') as HTMLDialogElement).close()
 
 // Account-network controls live at the door as well as in Settings, before

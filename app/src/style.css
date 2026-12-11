@@ -4774,6 +4774,12 @@ input[type="search"] { font-family: inherit; }
   .roomIdentity { flex: 1 1 4.5rem; }
 }
 
+@media (max-width: 359px) {
+  /* Below 360px the room's picture gives its width to the name, which was
+     down to one letter at 320px. Room info still shows the picture. */
+  .roomIdentity #roomLogo { display: none; }
+}
+
 /* A room on a phone is exactly the height of the screen. The body used to
    grow with whatever was above the conversation, so the conversation's own
    floor was met by scrolling the page, and on a call the page scrolled a
