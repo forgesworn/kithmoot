@@ -701,24 +701,42 @@ for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }
     try {
       await joinRoom(page)
       const screenCapture = await page.evaluate(() => typeof navigator.mediaDevices?.getDisplayMedia === 'function')
+      const wide = size.width >= 600
       const header = [
         ...(size.width < 900 ? ['backToRooms'] : []),
+        'roomIdentity',
         // Mic setup sits beside the call control until this device is on the call.
-        'roomIdentity', 'roomMicSetup', 'callToggle',
-        ...(screenCapture ? ['shareScreenFromChat'] : []),
-        'roomBoardButton',
-        ...(size.width >= 600 ? ['chatSearch'] : []),
+        ...(wide ? ['roomMicSetup'] : []), 'callToggle',
+        ...(wide && screenCapture ? ['shareScreenFromChat'] : []),
+        ...(wide ? ['roomBoardButton', 'chatSearch'] : []),
+        // The room's privacy score, shown in every room.
+        'roomPrivacyScore',
         'roomMenu',
       ]
       await expect.poll(() => controlsAboveLog(page)).toEqual(header)
       await expect(page.locator('#callToggle')).toBeVisible()
       await expect(page.locator('#callToggle')).toHaveAccessibleName('Start call')
-      await expect(page.getByRole('button', { name: 'Room board', exact: true })).toBeVisible()
       await expect(page.locator('#roomMenu')).toHaveAccessibleName('More for this room')
       await expect(page.locator('#roomMenu')).toHaveAttribute('aria-haspopup', 'menu')
-      // Search is an icon from 600 px and a menu item below it.
-      if (size.width >= 600) await expect(page.locator('#chatSearch')).toHaveAccessibleName('Search in room')
-      else await expect(page.locator('#chatSearch')).toBeHidden()
+      if (wide) {
+        await expect(page.getByRole('button', { name: 'Room board', exact: true })).toBeVisible()
+        await expect(page.locator('#chatSearch')).toHaveAccessibleName('Search in room')
+      } else {
+        // Below 600 px the header is one line with room to read the name, and
+        // Mic setup, Share screen, Board and Search are ⋯ items.
+        const middles = await page.locator('.roomBar > :is(#backToRooms, #roomIdentity, #callToggle, #roomPrivacyScore, #roomMenu)')
+          .evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }))
+        expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(4)
+        expect((await page.locator('#roomIdentity').boundingBox())!.width).toBeGreaterThan(140)
+        await page.locator('#roomMenu').click()
+        const items = page.getByRole('menu', { name: 'More for this room' }).getByRole('menuitem')
+        await expect(items).toContainText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room'])
+        await items.filter({ hasText: 'Board' }).click()
+        await expect(page.locator('#roomBoardView')).toBeVisible()
+        await page.locator('#roomMenu').click()
+        await items.filter({ hasText: 'Back to chat' }).click()
+        await expect(page.locator('#roomBoardView')).toBeHidden()
+      }
       // None of what the header replaced is still on the screen.
       for (const gone of ['#agentActivity', '#invitePeople', '#inviteQr', '#openAssignments', '#mobileWork']) await expect(page.locator(gone)).toHaveCount(0)
       // The phone's Chat and Call switch waits until this device is on a call.
@@ -786,7 +804,9 @@ test('the menu of a room lists what a person does and leaves out what the room c
     await joinRoom(page, 2)
     await openRoomMenu(page)
     const menu = page.locator('#roomMoreMenu')
-    await expect(menu.getByRole('menuitem')).toHaveText(['Room info', 'Search in room', 'Invite people…', 'Add an agent…', 'Notifications', 'New task…', 'Pin', 'Add to project…', 'Leave room…'])
+    // The phone's bar keeps one line, so what it leaves out is here first.
+    const screenCapture = await page.evaluate(() => typeof navigator.mediaDevices?.getDisplayMedia === 'function')
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room', 'Invite people…', 'Add an agent…', 'Notifications', 'New task…', 'Pin', 'Add to project…', 'Leave room…'])
     // Two groups of separators and no stray one at an edge.
     expect(await menu.evaluate(el => [...el.children].map(child => child.tagName === 'HR' ? '-' : 'i').join('').replace(/i+/g, 'i'))).toBe('i-i-i')
     // A sheet from the bottom edge.

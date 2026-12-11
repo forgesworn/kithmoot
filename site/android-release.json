@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.241",
-  "versionCode": 264,
+  "versionName": "0.6.242",
+  "versionCode": 265,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85709597,
-  "apkSha256": "f75a704aa9aea12442818ad4956960a48d62fb96e77f37e51d27308578116db5",
+  "apkBytes": 85762903,
+  "apkSha256": "3230b7976ac4f64217a00a4240738ae7beb11f1a18e35715b33008dd7f306b0b",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.241-production.apk",
+  "downloadFilename": "kithmoot-0.6.242-production.apk",
   "releaseNotes": [
-    "Open Mixer in a moderated call and choose Prepare YouTube broadcast.",
-    "Enter your channel ID, ask guests to allow their devices, then start with your programme receiver and single-use ticket.",
-    "The broadcast stops when any approved device withdraws. The call continues."
+    "Tap the privacy score in navigation for your device, or in the room toolbar for that room.",
+    "See how call servers, message relays, storage and room settings affect the score.",
+    "Open the device Privacy page to compare messaging apps and find ways to improve your score."
   ]
 }

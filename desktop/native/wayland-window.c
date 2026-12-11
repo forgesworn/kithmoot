@@ -20,6 +20,10 @@ enum {
   bytes_per_pixel = 4,
   header_bytes = 8,
   frame_interval = G_USEC_PER_SEC / 24,
+  // Holding a frame keeps one buffer from the compositor. Some compositors
+  // make a frame only when they have a buffer free and never retry, so hold
+  // only when the pool leaves them at least two more.
+  hold_min_buffers = 4,
 };
 
 typedef struct {
@@ -39,8 +43,23 @@ typedef struct {
   gsize output_size;
   gsize written;
   gint64 last_frame;
+  // Pacing: when the next frame may be sent, and the newest frame skipped
+  // for it, kept so a window's final picture is not lost; buffers counts the
+  // stream's pool, which decides whether a frame may be held.
+  gint64 next_due;
+  struct pw_buffer *held;
+  gint64 held_at;
+  guint buffers;
+  guint held_watch;
   gint status;
 } Capture;
+
+typedef struct {
+  const guint8 *origin;
+  gsize stride;
+  guint width;
+  guint height;
+} Picture;
 
 static gboolean stop_capture(gpointer data) {
   Capture *capture = data;
@@ -66,6 +85,8 @@ static void session_closed(XdpSession *session, gpointer data) {
   stop_capture(data);
 }
 
+static void output_idle(Capture *capture);
+
 static gboolean write_frame(gint fd, GIOCondition condition, gpointer data) {
   Capture *capture = data;
   while (!(condition & (G_IO_HUP | G_IO_ERR | G_IO_NVAL))
@@ -85,6 +106,8 @@ static gboolean write_frame(gint fd, GIOCondition condition, gpointer data) {
   capture->output_watch = 0;
   if (capture->written < capture->output_size)
     stop_capture(capture);
+  else
+    output_idle(capture);
   return G_SOURCE_REMOVE;
 }
 
@@ -105,19 +128,22 @@ static gboolean frame_region(const struct spa_buffer *buffer, const struct spa_r
     && (guint)origin.y <= size.height && bounds.height <= size.height - (guint)origin.y;
 }
 
-static void pack_frame(Capture *capture, const struct spa_buffer *buffer) {
+// Locates a buffer's picture, or refuses a buffer that would not produce one:
+// empty, corrupt, or with a crop or stride that does not fit its memory.
+static gboolean frame_picture(const Capture *capture, const struct spa_buffer *buffer,
+                              Picture *picture) {
   if (buffer->n_datas != 1 || !capture->format.size.width || !capture->format.size.height)
-    return;
+    return FALSE;
   const struct spa_data *plane = &buffer->datas[0];
   const struct spa_chunk *chunk = plane->chunk;
   if (!plane->data || !plane->maxsize || !chunk || !chunk->size
       || chunk->flags & (SPA_CHUNK_FLAG_CORRUPTED | SPA_CHUNK_FLAG_EMPTY)
       || chunk->stride < (gint)capture->format.size.width * bytes_per_pixel)
-    return;
+    return FALSE;
 
   struct spa_region region;
   if (!frame_region(buffer, capture->format.size, &region))
-    return;
+    return FALSE;
   const guint offset = chunk->offset % plane->maxsize;
   const gsize stride = chunk->stride;
   const guint source_width = region.size.width;
@@ -125,8 +151,20 @@ static void pack_frame(Capture *capture, const struct spa_buffer *buffer) {
   const gsize byte_end = (region.position.y + source_height - 1) * stride
                          + (region.position.x + source_width) * bytes_per_pixel;
   if (byte_end > MIN(chunk->size, plane->maxsize - offset))
-    return;
+    return FALSE;
+  *picture = (Picture){
+    .origin = (const guint8 *)plane->data + offset + region.position.y * stride
+              + region.position.x * bytes_per_pixel,
+    .stride = stride, .width = source_width, .height = source_height,
+  };
+  return TRUE;
+}
 
+static void pack_frame(Capture *capture, const Picture *picture) {
+  const guint8 *origin = picture->origin;
+  const gsize stride = picture->stride;
+  const guint source_width = picture->width;
+  const guint source_height = picture->height;
   guint width = source_width;
   guint height = source_height;
   if (width > max_width || height > max_height) {
@@ -138,8 +176,6 @@ static void pack_frame(Capture *capture, const struct spa_buffer *buffer) {
       height = max_height;
     }
   }
-  const guint8 *origin = (guint8 *)plane->data + offset + region.position.y * stride
-                         + region.position.x * bytes_per_pixel;
   const gboolean blue_first = capture->format.format == SPA_VIDEO_FORMAT_BGRx
                               || capture->format.format == SPA_VIDEO_FORMAT_BGRA;
   const gboolean has_alpha = capture->format.format == SPA_VIDEO_FORMAT_RGBA
@@ -162,6 +198,79 @@ static void pack_frame(Capture *capture, const struct spa_buffer *buffer) {
   capture->last_frame = g_get_monotonic_time();
 }
 
+static void send_output(Capture *capture) {
+  if (!capture->output_watch && capture->written < capture->output_size
+      && write_frame(STDOUT_FILENO, G_IO_OUT, capture) == G_SOURCE_CONTINUE)
+    capture->output_watch = g_unix_fd_add(STDOUT_FILENO, G_IO_OUT, write_frame, capture);
+}
+
+// Due times advance by a fixed step, so the average rate holds whatever the
+// window's own cadence. A slot is never due at once after a late send, so a
+// stall never turns into a burst.
+static void take_slot(Capture *capture, gint64 now) {
+  capture->next_due += frame_interval;
+  if (capture->next_due <= now)
+    capture->next_due = now + frame_interval;
+}
+
+// Returns the held buffer to its pool, which still exists.
+static void release_held(Capture *capture) {
+  g_clear_handle_id(&capture->held_watch, g_source_remove);
+  if (capture->held) {
+    pw_stream_queue_buffer(capture->stream, capture->held);
+    capture->held = NULL;
+  }
+}
+
+// Lets go of the held buffer without touching it: its pool is going or gone.
+static void forget_held(Capture *capture) {
+  g_clear_handle_id(&capture->held_watch, g_source_remove);
+  capture->held = NULL;
+}
+
+// While the window keeps changing, frames go as they arrive once a slot is
+// due, so what is sent is fresh. A held frame goes only after the window has
+// been quiet for an interval: by then it is the window's final picture.
+static gint64 held_due(const Capture *capture) {
+  return MAX(capture->next_due, capture->held_at + frame_interval);
+}
+
+static gboolean send_held(gpointer data);
+
+static void schedule_held(Capture *capture) {
+  // While a frame is being written, output_idle schedules this afterwards.
+  if (!capture->held || capture->held_watch || capture->output_watch)
+    return;
+  const gint64 wait = held_due(capture) - g_get_monotonic_time();
+  capture->held_watch = g_timeout_add(MAX(1, (wait + 999) / 1000), send_held, capture);
+}
+
+static gboolean send_held(gpointer data) {
+  Capture *capture = data;
+  capture->held_watch = 0;
+  if (!capture->held || capture->output_watch)
+    return G_SOURCE_REMOVE;
+  const gint64 now = g_get_monotonic_time();
+  if (now < held_due(capture)) {
+    schedule_held(capture);
+    return G_SOURCE_REMOVE;
+  }
+  struct pw_buffer *held = capture->held;
+  capture->held = NULL;
+  Picture picture;
+  if (frame_picture(capture, held->buffer, &picture)) {
+    pack_frame(capture, &picture);
+    take_slot(capture, now);
+  }
+  pw_stream_queue_buffer(capture->stream, held);
+  send_output(capture);
+  return G_SOURCE_REMOVE;
+}
+
+static void output_idle(Capture *capture) {
+  schedule_held(capture);
+}
+
 static void process_frame(void *data) {
   Capture *capture = data;
   struct pw_buffer *buffer = pw_stream_dequeue_buffer(capture->stream);
@@ -174,19 +283,52 @@ static void process_frame(void *data) {
     pw_stream_queue_buffer(capture->stream, buffer);
     buffer = next;
   }
-  if (!capture->output_watch && g_get_monotonic_time() - capture->last_frame >= frame_interval)
-    pack_frame(capture, buffer->buffer);
-  pw_stream_queue_buffer(capture->stream, buffer);
-  if (!capture->output_watch && capture->written < capture->output_size) {
-    if (write_frame(STDOUT_FILENO, G_IO_OUT, capture) == G_SOURCE_CONTINUE)
-      capture->output_watch = g_unix_fd_add(STDOUT_FILENO, G_IO_OUT, write_frame, capture);
+  // A frame that would not produce a picture never displaces a held one.
+  Picture picture;
+  if (!frame_picture(capture, buffer->buffer, &picture)) {
+    pw_stream_queue_buffer(capture->stream, buffer);
+    return;
   }
+  release_held(capture);
+  const gint64 now = g_get_monotonic_time();
+  if (!capture->output_watch && now >= capture->next_due) {
+    pack_frame(capture, &picture);
+    take_slot(capture, now);
+    pw_stream_queue_buffer(capture->stream, buffer);
+    send_output(capture);
+    return;
+  }
+  if (capture->buffers < hold_min_buffers) {
+    pw_stream_queue_buffer(capture->stream, buffer);
+    return;
+  }
+  // Too soon, or the previous frame is still being written: hold this one
+  // rather than dropping it, in case it is the last before the window stops.
+  capture->held = buffer;
+  capture->held_at = now;
+  schedule_held(capture);
+}
+
+static void buffer_added(void *data, struct pw_buffer *buffer) {
+  (void)buffer;
+  Capture *capture = data;
+  capture->buffers++;
+}
+
+static void buffer_removed(void *data, struct pw_buffer *buffer) {
+  Capture *capture = data;
+  if (capture->buffers)
+    capture->buffers--;
+  if (capture->held == buffer)
+    forget_held(capture);
 }
 
 static void format_changed(void *data, uint32_t id, const struct spa_pod *param) {
   Capture *capture = data;
   if (id != SPA_PARAM_Format)
     return;
+  // A held frame belongs to the previous format's buffers.
+  release_held(capture);
   capture->format = (struct spa_video_info_raw){0};
   if (!param)
     return;
@@ -206,7 +348,11 @@ static void format_changed(void *data, uint32_t id, const struct spa_pod *param)
   guint8 storage[512];
   struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof storage);
   const struct spa_pod *params[] = {
+    // Room to hold a frame (see hold_min_buffers). Every compositor checked
+    // offers a range that meets this one; with fewer than four, nothing is
+    // held.
     spa_pod_builder_add_object(&builder, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
+      SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(4, 3, 16),
       SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1u << SPA_DATA_MemFd) | (1u << SPA_DATA_MemPtr))),
     spa_pod_builder_add_object(&builder, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
       SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
@@ -219,6 +365,8 @@ static void format_changed(void *data, uint32_t id, const struct spa_pod *param)
 static void stream_state(void *data, enum pw_stream_state previous, enum pw_stream_state state,
                          const char *error) {
   Capture *capture = data;
+  if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED)
+    forget_held(capture);
   if (state == PW_STREAM_STATE_ERROR) {
     // The compositor can remove the node before the portal announces that
     // the window closed. After a frame, end the track on either event.
@@ -250,7 +398,8 @@ static gboolean dispatch_pipewire(gint fd, GIOCondition condition, gpointer data
 static gboolean open_stream(Capture *capture, guint node, guint64 serial) {
   static const struct pw_core_events core_events = { PW_VERSION_CORE_EVENTS, .error = core_error };
   static const struct pw_stream_events stream_events = { PW_VERSION_STREAM_EVENTS,
-    .state_changed = stream_state, .param_changed = format_changed, .process = process_frame };
+    .state_changed = stream_state, .param_changed = format_changed, .process = process_frame,
+    .add_buffer = buffer_added, .remove_buffer = buffer_removed };
   capture->pipewire_loop = pw_loop_new(NULL);
   if (!capture->pipewire_loop)
     return FALSE;
@@ -363,6 +512,7 @@ int main(void) {
   g_cancellable_cancel(request);
   g_clear_handle_id(&capture.output_watch, g_source_remove);
   g_clear_handle_id(&capture.pipewire_watch, g_source_remove);
+  forget_held(&capture);
   if (capture.stream)
     pw_stream_destroy(capture.stream);
   if (capture.core)
