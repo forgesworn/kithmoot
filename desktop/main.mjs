@@ -312,10 +312,26 @@ function showAbout() {
     message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Debian and Ubuntu, updates arrive with your system updates and wait for the same restart; other Linux installs update by hand. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
   })
 }
+async function openTorOnly() {
+  if (callActive || ['starting', 'running', 'stopping'].includes(hosting.state().status)) {
+    await dialog.showMessageBox(win, { message: 'Finish the call and stop the call relay before switching to Tor-only.' })
+    return
+  }
+  const { response } = await dialog.showMessageBox(win, {
+    message: 'Switch to a Tor-only room?',
+    detail: 'KithMoot will restart with a temporary room identity. Start a local Tor SOCKS service first.',
+    buttons: ['Switch to Tor-only', 'Cancel'], defaultId: 1, cancelId: 1,
+  })
+  if (response !== 0 || callActive || ['starting', 'running', 'stopping'].includes(hosting.state().status)) return
+  app.relaunch({ args: [...process.argv.slice(1), '--tor-only'] })
+  app.quit()
+}
+
 function applyAppMenu() {
   const relayState = hosting.state()
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenuTemplate({
     platform: process.platform, appName: app.name, state: roomMenuState, run: runMenuCommand,
+    openTorOnly: () => { void openTorOnly() },
     backgroundCalls: { enabled: canKeepListening(relayState), hide: keepListening },
     ...(relayState.available ? {
       hostingState: relayState,

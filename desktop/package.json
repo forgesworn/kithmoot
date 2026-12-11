@@ -7,7 +7,7 @@
   "author": "ForgeSworn",
   "license": "MIT",
   "type": "module",
-  "main": "main.mjs",
+  "main": "start.mjs",
   "scripts": {
     "start": "electron .",
     "build": "node scripts/build.mjs",

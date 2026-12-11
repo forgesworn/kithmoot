@@ -1,3 +1,14 @@
+## Tor-only rooms
+
+Start Tor with a local SOCKS listener, then choose **File → Tor-only room…**
+in KithMoot Desktop. Start a text room with v3 onion relays, or paste an
+invitation from another Tor-only room. The default local SOCKS port is 9050.
+Change the port if your Tor service uses a different one.
+
+KithMoot restarts with a temporary identity and keeps its local chat history
+in memory. Use **KithMoot → Return to KithMoot** to switch back to your regular
+profile.
+
 ## Desktop 0.1.168
 
 People shows unread encrypted Nostr messages and requests from new senders.

@@ -1,6 +1,9 @@
 import { sha3_256 } from '@noble/hashes/sha3.js'
 import { describe, expect, it } from 'vitest'
+import { SimRelay, SimTransport } from '../test/sim-relay.js'
+import { RoomAgent } from './agent.js'
 import { assertTorRoomTransport, assertV3OnionHostname, normaliseTorRelayUrl, requireFreshAnonymousPersona } from './anonymous.js'
+import { parseRoomLink } from './link.js'
 import { NostrRelayPool, normaliseRelayConfig } from './relay-pool.js'
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
@@ -70,9 +73,39 @@ describe('anonymous Tor transport boundary', () => {
   it('makes the shared relay pool enforce the same boundary', () => {
     expect(normaliseRelayConfig([`ws://${validOnion}`], 'tor')[0]?.url).toBe(`ws://${validOnion}/`)
     expect(() => normaliseRelayConfig(['wss://relay.example'], 'tor')).toThrow(/onion/u)
+    expect(() => new NostrRelayPool([`ws://${validOnion}`], undefined, { profile: 'tor' })).toThrow(/explicit onion/u)
     expect(() => new NostrRelayPool([`ws://${validOnion}`], undefined, {
       profile: 'tor',
       authentication: [{ url: `ws://${validOnion}`, identity: null }],
     })).toThrow(/does not use relay authentication/u)
+  })
+
+  it('creates and joins a Tor room without passing any ordinary relay to its transport', async () => {
+    const relayUrl = `ws://${validOnion}/`
+    const sim = new SimRelay({ replay: true })
+    const dials: string[][] = []
+    const transport = (urls: string[]) => {
+      dials.push(urls)
+      return new SimTransport(sim)
+    }
+    const options = { profile: 'tor' as const, transport, agent: false, announceJitterMs: 0 }
+    const base = 'https://example.test/j/'
+    const keeper = await RoomAgent.create({ ...options, base, name: 'Keeper', relays: [relayUrl] })
+    try {
+      expect(() => parseRoomLink(keeper.url)).toThrow(/Tor-only room/u)
+      expect(parseRoomLink(keeper.url, options).relays).toEqual([relayUrl])
+      const member = await RoomAgent.join({ ...options, link: keeper.url, name: 'Guest' })
+      try {
+        await member.chat.send('Hello over Tor')
+        expect(keeper.chat.messages().map(message => message.text)).toContain('Hello over Tor')
+        expect(dials.length).toBeGreaterThan(1)
+        expect(dials.every(urls => urls.length === 1 && urls[0] === relayUrl)).toBe(true)
+        await expect(RoomAgent.create({ ...options, base, name: 'No relay' })).rejects.toThrow(/at least one onion/u)
+      } finally {
+        await member.leave()
+      }
+    } finally {
+      await keeper.leave()
+    }
   })
 })
