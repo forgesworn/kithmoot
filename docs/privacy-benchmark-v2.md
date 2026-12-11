@@ -118,16 +118,37 @@ are in the [assessment data](../data/privacy-benchmark-v2.json).
 | Bitchat private internet | Mailbox relays and encrypted Blossom media. The reviewed 2.2.1 iOS/macOS build uses Tor by default on the internet path. | Recipient routing keys, event timing and size remain. Direct envelopes use static recipient keys. Switching Tor off drops five raw messaging points. Android has its own release and protocol evidence. [Bitchat 2.2.1 policy](https://github.com/permissionlesstech/bitchat/blob/v2.2.1/PRIVACY_POLICY.md), [Android client](https://github.com/permissionlesstech/bitchat-android) |
 | Briar over Tor | Encrypted endpoint-to-endpoint synchronisation, no required application delivery service or storage operator. Images are available in private one-to-one chats. | Tor can hide peer IP and the application social graph from a single ordinary intermediary. Tor entry and local observers retain timing information. Group image support is outside the credited one-to-one media check. The creator can dissolve a private group. Removal in a continuing group is not credited. [Briar manual](https://briarproject.org/manual/), [Transport architecture](https://briarproject.org/how-it-works/), [Private image support](https://www.briarproject.org/news/2021-briar-1.3-released/) |
 
+### KithMoot’s Vennel/MLS preview
+
+KithMoot already has an OpenMLS-based Vennel implementation for the browser
+and Android, with Bothy supporting private delivery and witnessed device
+state. The browser interoperability suite passed in Chromium, Firefox and
+WebKit. Scoped native checks also passed on a physical Pixel. The live
+Private invitations row above covers the released Bothy room route. The
+separate MLS Invitation Preview is still gated. [Browser interoperability](https://github.com/forgesworn/kithmoot/blob/d3e04807ca4176c26513633010c1e9b14fe81f9d/docs/2026-11-07-browser-vmls-interop.md),
+[Android interoperability](https://github.com/forgesworn/kithmoot-android/blob/eadc34bbb6eef53c63eefc2e1b37e956348de6cb/docs/2026-11-07-android-vmls-interop.md),
+[Vennel status](https://github.com/forgesworn/vennel/blob/75f2c694f6d8520ee642da47edbee252921d1753/STATUS.md#19-november-invitation-preview-checkpoint)
+
+The two-Android lab demonstrated trusted restart, removal and a fresh rejoin
+with a new device session. It also demonstrated that the old session refused
+an exact later record that the surviving session could read. That test
+exercised the removed-session guard. The cryptographic check still needs to
+show that retained old keys cannot decrypt that later ciphertext. Lost-Welcome
+recovery and mixed-client qualification also remain open. The preview has no
+released score. [Preview evidence and outstanding checks](https://github.com/forgesworn/vennel/blob/75f2c694f6d8520ee642da47edbee252921d1753/docs/2026-11-10-invitation-preview-m1b-preflight.md#9-resumed-b4-development--19-november-2026)
+
 ## How KithMoot earns more
 
 - **Keys.** Ordinary rooms rekey on removal, but a working link can admit the
   removed participant under a new identity. Count exclusion for a specific
   approved or members-only route after testing exclusion through reconnection
   and recovery. A room epoch does not confer per-conversation forward secrecy.
-  Vennel's MLS work can earn these two checks independently when the released
-  clients demonstrate them on the evaluated route. The release must show what
-  current keys can decrypt, that a removed device cannot open later traffic,
-  and that supported clients do not silently downgrade when a Welcome is lost.
+  Vennel’s MLS work can earn five raw points for exclusion in a continuing
+  group after the built clients prove it across recovery and rejoin. The
+  separate five points for forward secrecy require evidence on the evaluated
+  direct-conversation route. Verify what current keys can decrypt and that
+  supported clients hold the room or recover it without silently downgrading
+  when a Welcome is lost.
   MLS leaves operator-visible IP, event traffic, profiles, file storage, STUN and TURN
   as separate checks. [KithMoot security model](security-model.md),
   [Vennel delivery plan](https://github.com/forgesworn/vennel/blob/main/docs/DELIVERY-PLAN.md),
@@ -168,6 +189,34 @@ passes group removal adds another five, to **79**. These are examples of
 properties to verify for a particular setup. A paired node or a server
 hostname cannot prove the whole route on its own. Account discovery, relay
 logging and retained copies are still relevant.
+
+## Messaging targets against White Noise, Bitchat and Briar
+
+The following targets apply to a protected KithMoot messaging setup that
+keeps the released private route’s existing protections. They are cumulative
+examples under this edition’s weights. Each step requires a supported route
+and its own evidence before it earns points.
+
+| Protection to deliver and verify | Added raw points | Raw messaging points /85 | Messages /100 |
+| --- | ---: | ---: | ---: |
+| Released Private invitations with selected Bothy and encrypted files | — | 56 | **66** |
+| Vennel/MLS excludes removed members and devices, including through restart and rejoin | +5 | 61 | **72** |
+| Verify participant-run Bothy and encrypted Wildbloom with public fallback disabled | +5 | 66 | **78** |
+| Verify forward secrecy on the supported direct-conversation path | +5 | 71 | **84** |
+| Hide the originating address from the delivery operator and recipient throughout the covered path | +5 | 76 | **89** |
+| Protect contact, profile and group discovery and hide the stable sender at the envelope layer | +6 | 82 | **96** |
+
+**78** is in White Noise’s range. **84** is in Bitchat’s live private mesh
+range. Those steps still leave address and relationship metadata. To reach
+Briar’s range, test what each observer can link across invites, messages,
+attachment transfers, revocation and recovery. Record both sides of matched
+journeys and include traffic controls that prove the observers could detect
+a leak. Test outages and reconnects to catch direct or public fallback. A
+Tor or I2P route can support the address check if enrolment, discovery and
+file transfer also meet it. The group authority and routing design must
+separately satisfy the discovery and sender-linkage checks. Calls continue
+to have their own transport, relay and peer-IP checks. [Vennel delivery and evidence plan](https://github.com/forgesworn/vennel/blob/75f2c694f6d8520ee642da47edbee252921d1753/docs/DELIVERY-PLAN.md),
+[Briar delivery architecture](https://briarproject.org/how-it-works/)
 
 ## Interpret and maintain the benchmark
 
