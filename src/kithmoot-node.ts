@@ -469,7 +469,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const pendingRestarts = new Map<RTCPeerConnection, () => void>()
   const protocolRestarts = new WeakMap<RTCPeerConnection, () => void>()
   const selectedRoutes = new WeakMap<RTCPeerConnection, string>()
-  const pendingRoutes = new Map<RTCPeerConnection, string>()
+  // A route switch is evidence about the route, not the pair: the other
+  // device can replace the pair before the new login arrives.
+  const pendingRoutes = new Map<RTCPeerConnection, { from: string; to: string }>()
   let retryCurrentRoute = false
   const stopGathering = new WeakMap<RTCPeerConnection, () => void>()
   const prepareRepair = new WeakMap<RTCPeerConnection, () => void>()
@@ -579,11 +581,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       // retry the current URL with the newly authorised login. Otherwise commit
       // at most one shared advance after access succeeds, coalescing old peers.
       const routeIsLive = [...peers].some(peer => peer.connectionState === 'connected' && selectedRoutes.get(peer) === preferredRoute)
-      if (!retryCurrentRoute && !routeIsLive) for (const [peer, nextRoute] of pendingRoutes) {
-        if (peers.has(peer) && !retiring.has(peer) && peer.signalingState !== 'closed'
-          && selectedRoutes.get(peer) === preferredRoute && nextRoute !== preferredRoute && credential.urls.includes(nextRoute)) {
-          preferredRoute = nextRoute; break
-        }
+      if (!retryCurrentRoute && !routeIsLive) for (const { from, to } of pendingRoutes.values()) {
+        if (from === preferredRoute && to !== preferredRoute && credential.urls.includes(to)) { preferredRoute = to; break }
       }
       pendingRoutes.clear(); retryCurrentRoute = false
       if (all) {
@@ -665,7 +664,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       prepareRepair.set(peer, () => {
         cancelGathering(); gathered = false; gotRelay = false; refused = false; switching = false; connected = false; recovering = false
       })
-      peer.close = () => { cancelGathering(); clearTimeout(retiringTimers.get(peer)); retiringTimers.delete(peer); peers.delete(peer); pendingRestarts.delete(peer); pendingRoutes.delete(peer); end() }
+      peer.close = () => { cancelGathering(); clearTimeout(retiringTimers.get(peer)); retiringTimers.delete(peer); peers.delete(peer); pendingRestarts.delete(peer); end() }
       contexts.set(peer, context)
       const tryNextRoute = (failed = false) => {
         cancelGathering()
@@ -678,7 +677,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
           && !retiring.has(other) && other.connectionState === 'connected' && selectedRoutes.get(other) === current)
         const next = routeIsLive ? current : preferredRoute !== current ? preferredRoute : ordered[ordered.indexOf(current!) + 1]
         if (!next) return
-        pendingRoutes.set(peer, next); switching = true
+        pendingRoutes.set(peer, { from: current!, to: next }); switching = true
         // Trying the next TURN endpoint does not imply the room relay moved.
         // Established media loss and physical-network changes handle that.
         void renew(false, peer, context)
@@ -730,7 +729,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   factory.onRetiring = value => {
     const peer = value as unknown as RTCPeerConnection
     if (peers.has(peer) && !retiring.has(peer)) {
-      retiring.add(peer); pendingRestarts.delete(peer); pendingRoutes.delete(peer); stopGathering.get(peer)?.()
+      retiring.add(peer); pendingRestarts.delete(peer); stopGathering.get(peer)?.()
       // Only a connected transport can preserve media during a handoff. Free
       // the other handles before their replacements request TURN allocations.
       if (peer.connectionState !== 'connected') { peer.close(); return }
