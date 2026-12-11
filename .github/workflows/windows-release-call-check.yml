@@ -1,0 +1,44 @@
+name: Desktop 0.1.251 Windows x64 call verification
+
+on:
+  push:
+    branches: [test/desktop-0.1.251-windows-x64]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-windows-x64-package:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Verify the published Windows x64 ZIP
+        shell: pwsh
+        run: |
+          if (-not [Environment]::Is64BitOperatingSystem) { throw 'Expected a 64-bit Windows runner' }
+          $archive = Join-Path $env:RUNNER_TEMP 'KithMoot-0.1.251-windows-x64.zip'
+          $package = Join-Path $env:RUNNER_TEMP 'kithmoot-package'
+          $download = 'https://github.com/forgesworn/kithmoot/releases/download/v0.1.251/KithMoot-0.1.251-windows-x64.zip'
+          curl.exe --fail --silent --show-error --location --retry 3 --max-time 150 $download -o $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release download failed' }
+          $expected = 'c2fdbb45679cc4caa18fe95b59cad8de0c8f29f20603988bd3c89930e36dc9f3'
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Windows ZIP digest mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $package
+          $executable = @(Get-ChildItem -LiteralPath $package -Recurse -Filter 'KithMoot.exe')
+          if ($executable.Length -ne 1) { throw 'Expected one KithMoot.exe in the release' }
+          $bytes = [IO.File]::ReadAllBytes($executable[0].FullName)
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0x8664) { throw 'Expected a Windows x64 executable' }
+          "DESKTOP_EXECUTABLE=$($executable[0].FullName)" >> $env:GITHUB_ENV
+      - name: Install fixture dependencies
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+      - name: Measure live microphone routes through reconnect and device departure
+        run: npx playwright test -c desktop/windows-release.config.ts windows-desktop-reconnect-evidence.spec.ts windows-microphone-departure-evidence.spec.ts

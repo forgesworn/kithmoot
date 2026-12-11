@@ -1,6 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { basename, isAbsolute } from 'node:path'
 
+/** Accept the live-call confirmation in the fixture's test profile. */
+export async function confirmFixtureCallClose(app) {
+  await app.evaluate(({ dialog }) => {
+    const show = dialog.showMessageBoxSync
+    dialog.showMessageBoxSync = (...args) => {
+      const options = args.at(-1)
+      if (options?.message === 'Leave the call and close KithMoot?' && options.buttons?.[1] === 'Close KithMoot') return 1
+      return show.apply(dialog, args)
+    }
+  })
+}
+
 /** Stop only the app and helpers using this fixture's disposable profile. */
 export async function stopIsolatedApp(app, profile) {
   if (!app) return
@@ -10,7 +22,13 @@ export async function stopIsolatedApp(app, profile) {
   let timer
   await Promise.race([closing, new Promise(resolve => { timer = setTimeout(resolve, 5000) })])
   clearTimeout(timer)
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  if (child.exitCode === null && child.signalCode === null) {
+    if (process.platform === 'win32' && child.pid) {
+      try { execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', timeout: 5000 }) } catch {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }
+    } else child.kill('SIGKILL')
+  }
   // A network helper can retain Playwright's pipes after its parent exits.
   // Recheck the unique profile in live arguments before terminating helpers.
   if (process.platform !== 'win32') {
