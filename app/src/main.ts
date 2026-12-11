@@ -5678,6 +5678,7 @@ function focusDoor(mode: DoorMode): void {
 
 function renderDoorMode(): void {
   applyHideIpDefault()
+  $('quietEntry').hidden = docked() || roomUsesBothy
   // The knock door keeps its own controls (Request to join).
   if (guestAdmissionPreview) {
     const persona = activeSavedPersona()
@@ -6031,6 +6032,20 @@ let shareMayShowItself = false
 let camera: CameraPipeline | undefined
 let mic: MicPipeline | undefined
 const pendingMedia = new Set<CameraPipeline | MicPipeline>()
+// A call can stay live while a newer choice cancels a microphone request.
+// Permission prompts, recording consent and module loads can all outlast it.
+let micRevision = 0
+let voicePreviewRequest: AbortController | undefined
+
+function cancelMicRequests(): void {
+  ++micRevision
+  for (const pending of pendingMedia) {
+    if (!('setPreset' in pending)) continue
+    pendingMedia.delete(pending)
+    pending.stop()
+  }
+  stopVoicePreview()
+}
 let backgroundId = BACKGROUNDS[0]?.id ?? ''
 
 /** Whether the shoal swims over the chosen sea. Off to start with - motion
@@ -7393,7 +7408,8 @@ function showRingBanner(caller: string): void {
   const banner = $('ringBanner')
   $('ringBannerTitle').textContent = `${caller} is calling`
   // The call does not say whether it is voice or video, so it is a "Call".
-  $('ringBannerKind').textContent = 'Call'
+  $('ringBannerKind').textContent = besideAnotherDevice ? 'Mic and speaker off' : 'Call'
+  $('ringSilent').hidden = besideAnotherDevice
   const wasOpen = banner.matches(':popover-open')
   if (!wasOpen) banner.showPopover()
   $('ringAnswer').focus({ preventScroll: true })
@@ -7424,11 +7440,12 @@ $('ringAnswer').addEventListener('click', () => {
   stopCallRing()
   hideRingBanner()
   void (async () => {
+    const revision = micRevision
     await joinCall()
     // Straight in with the microphone live and the camera off, like Signal,
     // unless another of this person's devices already has the call.
     const owner = mediaSession()
-    if (!micTrack && onCall() && !ownDeviceElsewhereOnCall(owner?.participants() ?? [], owner?.call?.id)) await toggleMic()
+    if (revision === micRevision && !besideAnotherDevice && !micTrack && onCall() && !ownDeviceElsewhereOnCall(owner?.participants() ?? [], owner?.call?.id)) await toggleMic()
   })().catch(err => onCall() ? noteMediaBlocked('Microphone', err) : showCallDiagnosticFailure(err))
 })
 
@@ -7626,6 +7643,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
     return confirmLapsedPass()
   }
   const generation = callGeneration
+  const revision = micRevision
   // Open audio while this call still has the tap's browser activation.
   // Relay preparation and presence can take seconds; Safari may refuse a
   // context first resumed after those awaits.
@@ -7733,7 +7751,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   // silent calls, never asked for the microphone, unable to find the button.
   // A refusal leaves them in the call with the blocked-microphone notice.
   // Not beside another of their own devices: that one has the microphone.
-  if (!screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
+  if (revision === micRevision && !besideAnotherDevice && !screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
     await toggleMic().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
   }
 }
@@ -7741,6 +7759,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
 /** Everything of this device's that was live, off, and the previews with it.
  *  Shared by leaving a call and closing the room. */
 function stopLocalMedia(): void {
+  cancelMicRequests()
   desktopShareArea.stop(); browserShare.stop()
   waylandPicker?.abort()
   for (const track of pendingScreenStream?.getTracks() ?? []) track.stop()
@@ -8053,7 +8072,7 @@ function renderCallState(views: ParticipantView[]): void {
     }
     // A room that is muted, for a while or set to Nothing, keeps its ring
     // quiet here (sound and system alert); the banner above is not gated.
-    if (ringFor > 0 && settings.enabled && roomId && roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId))) {
+    if (!besideAnotherDevice && ringFor > 0 && settings.enabled && roomId && roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId))) {
       void startCallRing()
       const caller = shownAs(callChange.call.caller, starter?.name)
       ringingAlertTag = `kithmoot:${roomId}:call:${callChange.call.id}`
@@ -8094,6 +8113,8 @@ function renderCallState(views: ParticipantView[]): void {
   if ($('callStripText').textContent !== strip) $('callStripText').textContent = strip
 
   const banner = $('callBanner')
+  $('joinSilent').hidden = besideAnotherDevice
+  for (const button of document.querySelectorAll<HTMLElement>('[data-restore-sound]')) button.hidden = !besideAnotherDevice
   const doorShut = !joinDoorOpen(state)
   if (banner.hidden !== doorShut) banner.hidden = doorShut
   if (current && !banner.hidden) {
@@ -8889,8 +8910,10 @@ function adoptMicTrack(): void {
 async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
   if (mediaUsesBothy()) throw new Error('Microphone sharing is unavailable on this text-only Bothy route.')
   const generation = callGeneration
+  const revision = micRevision
+  const cancelled = () => generation !== callGeneration || revision !== micRevision
   if (switchingRoom) return
-  if (!micTrack && (meetingRefuses() || !await consentToRecordedCall())) return
+  if (!micTrack && (meetingRefuses() || !await consentToRecordedCall() || cancelled())) return
   if (!micTrack) callWanted = true
   if ([...pendingMedia].some(pipeline => 'setPreset' in pipeline)) return
   // An ended output cannot be unmuted. A deliberate press reopens capture.
@@ -8904,12 +8927,13 @@ async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
   }
   if (!micTrack) {
     const { MicPipeline: MicPipelineCtor } = await import('./voice-pipeline.js')
+    if (cancelled() || micTrack || [...pendingMedia].some(pipeline => 'setPreset' in pipeline)) return
     const pipeline = new MicPipelineCtor({
       preset: savedVoicePreset,
       noiseGate: savedNoiseGate,
       onSourceEnded: () => { if (generation === callGeneration) void recoverCallMedia() },
       onStateChange: (state) => {
-        if (generation !== callGeneration) return
+        if (generation !== callGeneration || (mic !== pipeline && revision !== micRevision)) return
         renderVoiceState(state)
         adoptMicTrack()
         microphoneSettings.refresh()
@@ -8919,11 +8943,11 @@ async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
     pendingMedia.add(pipeline)
     try {
       const track = await pipeline.start({ deviceId: loadMicDeviceId(deviceStore) })
-      if (generation !== callGeneration) { pipeline.stop(); return }
+      if (cancelled()) { pipeline.stop(); return }
       micTrack = track
     } catch (err) {
       pipeline.stop()
-      if (generation !== callGeneration) return
+      if (cancelled()) return
       throw err
     } finally {
       pendingMedia.delete(pipeline)
@@ -9027,6 +9051,7 @@ function giveUpMic(): void {
     givingUpMic = false
     const mine = mediaSession()?.participants().find(view => view.participant === mediaMe())
     if (!mustGiveUpMic(mine?.mic, myDeviceId, !!micTrack)) return
+    cancelMicRequests()
     micTrack?.removeEventListener('ended', onMicEnded)
     mic?.stop()
     micTrack?.stop()
@@ -9971,6 +9996,7 @@ function currentClaims(): Partial<Record<SingularRole, number>> {
 function toggleCompanionMode(): void {
   besideAnotherDevice = !besideAnotherDevice
   if (besideAnotherDevice) {
+    cancelMicRequests()
     if (micTrack) micTrack.enabled = false
     micClaimedAt = monitorClaimedAt = undefined
   } else if (micTrack) {
@@ -10195,7 +10221,7 @@ function updateUi(): void {
   revealEffects('cameraEffects', !!camera)
   renderFacePrivacyState()
   revealEffects('voiceEffects', true)
-  ;($('voicePreview') as HTMLButtonElement).disabled = !mic || mic.state.blocked
+  updateVoicePreviewButton()
   if (camera) renderBackgroundChoices()
   if (session || dockedCall) {
     repaint()
@@ -12331,6 +12357,7 @@ function describeStopped(stopped: string[]): string {
 /** Everything this device sends to the call, off: microphone, camera and
  *  screen. Says which were on. Shared by an admin's mute and meeting mode. */
 function stopSending(): string[] {
+  cancelMicRequests()
   const stopped: string[] = []
   // Also cancel a protected preview whose permission/confirmation is pending.
   browserShare.stop()
@@ -17310,7 +17337,7 @@ function remoteAudioWithheld(key: string): boolean {
 function callAudioMuted(key: string): boolean {
   const device = tileDevice(key)
   return remoteAudioWithheld(key) || remotePlaybackMuted({
-    soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
+    soundHere: !besideAnotherDevice && cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
   })
 }
 
@@ -18360,12 +18387,14 @@ if (import.meta.env.VITE_TEST_DIAGNOSTICS === 'true') {
 interface EntryMediaChoice {
   mic: boolean
   camera: boolean
+  silent: boolean
 }
 
 function entryMediaChoice(): EntryMediaChoice {
   return {
     mic: ($('joinMic') as HTMLInputElement).checked,
     camera: ($('joinCamera') as HTMLInputElement).checked,
+    silent: ($('joinWithoutAudio') as HTMLInputElement).checked,
   }
 }
 
@@ -18374,6 +18403,7 @@ function entryMediaChoice(): EntryMediaChoice {
  *  it leaves that device off and says which permission or device failed. */
 async function enableEntryMedia(choice: EntryMediaChoice): Promise<void> {
   if (!choice.mic && !choice.camera) return
+  const revision = micRevision
   const failures: string[] = []
   try {
     await joinCall()
@@ -18382,7 +18412,7 @@ async function enableEntryMedia(choice: EntryMediaChoice): Promise<void> {
     return
   }
 
-  if (choice.mic && !micTrack?.enabled) {
+  if (revision === micRevision && !besideAnotherDevice && choice.mic && !micTrack?.enabled) {
     try { await toggleMic() } catch (error) { failures.push(`microphone: ${describeError(error)}`) }
   }
   if (choice.camera && !cameraTrack) {
@@ -19047,6 +19077,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     }
     session = s
     created = s
+    // Room audio can arrive before Join call. Silence the first track too.
+    if (!chatOnly) besideAnotherDevice = requestedMedia.silent
     if (nodeRuntime) { nodeRuntimes.set(s, nodeRuntime); nodeRuntime.attach(s); openingNodeRuntime = undefined }
     // A knock for this room waiting over the last page comes down to it.
     renderApprovals()
@@ -19425,6 +19457,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         if (session === s) showCallDiagnosticFailure(error)
       }
     } else if (!chatOnly) await enableEntryMedia(requestedMedia)
+    if (session === s) ($('joinWithoutAudio') as HTMLInputElement).checked = false
   } catch (err) {
     const failed = session
     openingNodeRuntime?.close(); openingNodeRuntime = undefined
@@ -21410,11 +21443,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
     tileLiveness.retain([])
     $('agentsRow').replaceChildren()
   }
-  const preview = $('voicePreviewAudio') as HTMLAudioElement
-  preview.pause()
-  if (preview.src) URL.revokeObjectURL(preview.src)
-  preview.removeAttribute('src')
-  preview.hidden = true
+  if (keepCall) stopVoicePreview()
   if (!keepCall) peerAssist.relay.close()
   setCallOpen(false)
   updateUi()
@@ -21441,6 +21470,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
 }
 
 function resetRoomState(): void {
+  ;($('joinWithoutAudio') as HTMLInputElement).checked = false
   nodeRoom = undefined
   openingNodeRuntime?.close(); openingNodeRuntime = undefined
   $('guestNameStatus').textContent = ''
@@ -23124,9 +23154,10 @@ async function openPrivateChat(person: Person, note?: () => Promise<void>): Prom
 async function callPerson(person: Person, video: boolean): Promise<string | undefined> {
   const failed = await openPrivateChat(person)
   if (failed) return failed
+  const revision = micRevision
   await joinCall()
   if (!onCall()) return undefined
-  if (!micTrack) await toggleMic()
+  if (revision === micRevision && !besideAnotherDevice && !micTrack) await toggleMic()
   if (video && !cameraTrack) await toggleCamera()
   return undefined
 }
@@ -24213,6 +24244,23 @@ $('callToggle').addEventListener('click', () => {
 $('joinCall').addEventListener('click', () => {
   joinCall().catch(showCallDiagnosticFailure)
 })
+for (const id of ['joinSilent', 'ringSilent']) {
+  $(id).addEventListener('click', () => {
+    if (!session || docked() || onCall()) return
+    stopCallRing()
+    hideRingBanner()
+    closeIncomingCallAlert()
+    // Mute existing tracks before any relay or consent wait, even if joining fails.
+    if (!besideAnotherDevice) toggleCompanionMode()
+    joinCall().catch(showCallDiagnosticFailure)
+  })
+}
+for (const button of document.querySelectorAll('[data-restore-sound]')) {
+  button.addEventListener('click', () => {
+    playSoundOnlyHere()
+    resumeBlockedAudio()
+  })
+}
 $('stopOpening').addEventListener('click', async () => {
   if (dockedCall && !await confirmRoomAction({ title: 'Leave your call?', message: `Going back to your rooms ends your call in ${dockedCall.label}.`, confirmLabel: 'Leave call' })) return
   admissionController?.abort()
@@ -26507,27 +26555,44 @@ $('voicePresets').addEventListener('click', (event) => {
   else renderVoiceState({ preset, status: 'idle', blocked: false, addedLatencyMs: 0, baseLatencyMs: 0 })
 })
 
-$('voicePreview').addEventListener('click', () => {
-  const generation = roomGeneration
+function updateVoicePreviewButton(): void {
   const button = $('voicePreview') as HTMLButtonElement
+  button.disabled = !!voicePreviewRequest || besideAnotherDevice || !mic || mic.state.blocked
+  const label = voicePreviewRequest ? 'Listening…' : 'Hear yourself'
+  if (button.textContent !== label) button.textContent = label
+}
+
+function stopVoicePreview(): void {
+  voicePreviewRequest?.abort()
+  voicePreviewRequest = undefined
   const player = $('voicePreviewAudio') as HTMLAudioElement
-  if (!mic) return
-  button.disabled = true
-  button.textContent = 'Listening…'
-  mic
-    .preview()
-    .then((blob) => {
-      if (generation !== roomGeneration) return
-      if (player.src) URL.revokeObjectURL(player.src)
-      player.src = URL.createObjectURL(blob)
-      player.hidden = false
-      return player.play()
-    })
-    .catch((err) => setStatus(describeError(err)))
-    .finally(() => {
-      button.disabled = false
-      button.textContent = 'Hear yourself'
-    })
+  player.pause()
+  if (player.src) URL.revokeObjectURL(player.src)
+  player.removeAttribute('src')
+  player.hidden = true
+  updateVoicePreviewButton()
+}
+
+$('voicePreview').addEventListener('click', async () => {
+  if (!mic || besideAnotherDevice || voicePreviewRequest) return
+  stopVoicePreview()
+  const player = $('voicePreviewAudio') as HTMLAudioElement
+  const request = voicePreviewRequest = new AbortController()
+  updateVoicePreviewButton()
+  try {
+    const blob = await mic.preview(undefined, request.signal)
+    if (request.signal.aborted) return
+    player.src = URL.createObjectURL(blob)
+    player.hidden = false
+    await player.play()
+  } catch (error) {
+    if (!request.signal.aborted) setStatus(describeError(error))
+  } finally {
+    if (voicePreviewRequest === request) {
+      voicePreviewRequest = undefined
+      updateVoicePreviewButton()
+    }
+  }
 })
 
 $('joinVisitor').addEventListener('click', async () => {

@@ -587,6 +587,7 @@
         </div>
         <div class="ringBannerActions">
           <button id="ringDecline" type="button">Decline</button>
+          <button id="ringSilent" type="button">Join without audio</button>
           <button id="ringAnswer" type="button" class="primary">Answer</button>
         </div>
       </div>
@@ -681,7 +682,7 @@
                  toggle made from the keyboard: a click already carries its
                  own feedback through focus and `aria-pressed`. -->
             <div id="callShortcutAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-            <p id="companionNote" class="indicator" hidden>This device’s microphone and speaker are off. Its camera and screen share still work.</p>
+            <p id="companionNote" class="indicator" hidden>Mic and speaker off. <button type="button" data-restore-sound>Turn sound on</button></p>
             <!-- Agents hear nothing unless the person says so. Asked once per
                  call, at the first unmute with an agent on it, above the bar
                  and not in the way of it. Filled and shown by
@@ -1026,6 +1027,8 @@
              `renderCallState` in app/src/main.ts. -->
         <div id="callBanner" class="callBanner" role="status" hidden>
           <span id="callBannerText"></span>
+          <button id="joinSilent" type="button">Join without audio</button>
+          <button type="button" data-restore-sound hidden>Turn sound on</button>
           <button id="joinCall" type="button" class="primary" aria-label="Join call">Join</button>
         </div>
         <!-- Somebody has drawn on this device's own screen share and the
@@ -1319,6 +1322,10 @@
             />
             <p id="displayNameHint" class="note" hidden>Just a name, not your Nostr account.</p>
           </div>
+          <label id="quietEntry" hidden>
+            <input id="joinWithoutAudio" type="checkbox" autocomplete="off" />
+            <span>Join without audio <span class="note">Keep mic and speaker off near another device.</span></span>
+          </label>
           <fieldset id="admissionPreview" class="admissionPreview" hidden>
             <legend>Before you request to join</legend>
             <p id="admissionPreviewStatus" class="note" role="status"></p>

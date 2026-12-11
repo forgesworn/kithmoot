@@ -766,8 +766,13 @@ html[data-call-chat-dragging] * { user-select: none; }
 }
 .ringBannerText { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .ringBannerText > span { color: var(--muted); font-size: var(--fs-1); }
-.ringBannerActions { display: flex; gap: .5rem; }
+.ringBannerActions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .ringBannerActions button { margin: 0; min-height: 44px; min-width: 5.5rem; }
+@media (max-width: 30rem) {
+  .ringBannerActions { width: 100%; }
+  .ringBannerActions button { flex: 1; }
+  #ringSilent { order: 1; flex-basis: 100%; }
+}
 
 /* Leave is the one red control, in the docked bar and over the conversation too. */
 #callDockLeave, #callChatBarLeave {
