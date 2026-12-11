@@ -6,8 +6,8 @@
   "versionCode": 265,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85730077,
-  "apkSha256": "2e933a61c5eef5e49b56289da9ef6f358843c09c6132bb3e111d4c9a94fc11b8",
+  "apkBytes": 85734173,
+  "apkSha256": "f7db20a9a1b3d15e8404177a3e3ce189d016edbb494c70096ffbc641dc7bd28a",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -28,6 +28,6 @@
   "releaseNotes": [
     "Tap the privacy score in navigation for your device, or in the room toolbar for that room.",
     "See how call servers, message relays, storage and room settings affect the score.",
-    "Open the device Privacy page for settings shortcuts and a copyable guidance prompt."
+    "Open the device Privacy page to compare messaging apps and find ways to improve your score."
   ]
 }
