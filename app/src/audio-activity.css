@@ -149,6 +149,12 @@ button.audioSignalAvatar:is(:hover, :focus-visible) { border-color: currentColor
   padding: .15rem .25rem;
   pointer-events: none;
 }
+/* A featured picture's trace stops short of a floating preview over its
+   bottom edge, which call-stage.ts measures; see placeFeaturedName. */
+#room[data-layout="solo"] > .participant[data-featured] > .audioSignalInTile {
+  inset-inline-start: var(--featured-trace-left, calc(var(--portrait-inset, 0px) + 4px));
+  width: var(--featured-trace-width, calc(var(--portrait-width, 100%) - 8px));
+}
 #room[data-layout] .audioSignalInTile :is(.audioSignalAvatar, .audioSignalLabel) { display: none; }
 #room[data-layout] .audioSignalInTile .audioSignalState { grid-area: 1 / 2; color: inherit; }
 #room[data-layout] .audioSignalInTile :is(.audioTrace, .audioLevel) { grid-area: 1 / 1; }
