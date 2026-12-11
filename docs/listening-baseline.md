@@ -35,3 +35,11 @@ These measurements cover synthetic microphone audio at Chromium's digital output
 **Eight clients, earlier share and late-join attempt.** The earlier RTP-only run on `aa76831c` started two Chromium processes on the Mac with eight logical CPUs. The one-minute load average rose from 73 to 463. At the pre-late-join readiness check, client seven reported zero inbound audio and video after about 51 seconds. The late join and timed collection were never reached. The overloaded run leaves the first cause of that client's media failure open. The aggregate receipt is under `eight-share` in the private run artifacts.
 
 **Four- and eight-client listening follow-up.** Both share runs were deferred at host preflight. Over the final monitoring window, the one-minute load average ranged from 16 to 22, several samples showed 1–5% CPU idle, and swap usage reached 10.3 GiB. Preflight stopped before either workload started. The larger listening results remain open.
+
+**Two clients, 45 seconds.** A clean checkout of `158b4a99` passed with
+29 complete remote slots per tab, zero missed or repeated slots and no
+unexpected local markers. Onset p95 was 186 ms and 174 ms including digital
+capture. The controls measured 1, 0, 2 and 1 markers respectively and the
+duplicate arrived 620 ms after the first. The private aggregate is in
+`two-listen45`. This is a local digital playback check. It cannot establish
+acoustic echo cancellation or a delay budget for mobile networks.
