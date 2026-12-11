@@ -40,7 +40,7 @@ test('a saved room rings with the window hidden and the same window can reopen',
     })
     await app.context().routeWebSocket(relay, socket => { socket.connectToServer() })
     const page = await app.firstWindow()
-    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.show() })
+    await app.evaluate(({ app }) => { app.emit('activate') })
     await page.addInitScript(({ room, relay }) => {
       localStorage.setItem('kithmoot.room.' + room.roomId, JSON.stringify({ ...room, openedAt: Date.now() / 1000, readAt: 0 }))
       localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: [{ url: relay, read: true, write: true }] }))

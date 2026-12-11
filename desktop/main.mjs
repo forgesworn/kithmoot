@@ -243,11 +243,12 @@ function runMenuCommand(command) {
 }
 function revealMainWindow() {
   if (!win || win.isDestroyed()) return
+  const hidden = !win.isVisible()
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
   // A restored Mac window can be visible before Electron emits "show".
-  if (backgroundTray && win.isVisible()) mainWindowShown()
+  if (hidden && win.isVisible()) mainWindowShown()
   return win
 }
 function clearBackgroundTray() {
