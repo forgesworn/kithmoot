@@ -1,4 +1,7 @@
 import type { ExpirationDeadline } from './expiration.js'
+import type { RoomMessageTimers } from './room-message-timer.js'
+import { roomStreamName } from './channel-names.js'
+import { RESERVED_CHANNELS } from './epoch.js'
 import { chatEventDeadline } from './chat-expiry.js'
 import { privateAttachmentLocation } from './private-attachment.js'
 import { finalizeEvent, getPublicKey, type Event } from 'nostr-tools/pure'
@@ -106,6 +109,8 @@ export interface ChatMessage {
   poll?: ChatPoll
   /** Encrypted reaction update; text is a readable fallback for older clients. */
   reaction?: ChatReaction
+  /** Unix seconds. The signed outer expiration must match this encrypted field. */
+  disappearsAt?: number
   sentAt: number
   /**
    * The same moment in milliseconds, for order only: two messages in one
@@ -429,6 +434,17 @@ function rootOf(opts: { roomId: string; roomKey: Uint8Array; epoch?: EpochRoot }
   return opts.epoch ?? { id: opts.roomId, key: opts.roomKey }
 }
 
+function mayDisappear(channel?: string): boolean {
+  return channel === undefined || (!roomStreamName(channel) && !RESERVED_CHANNELS.includes(channel.trim().toLowerCase()))
+}
+
+function validDisappearance(msg: ChatMessage, channel?: string): boolean {
+  return msg.disappearsAt !== undefined && Number.isSafeInteger(msg.disappearsAt)
+    && msg.disappearsAt > msg.sentAt && msg.disappearsAt - msg.sentAt <= 2592000
+    && mayDisappear(channel) && msg.attachments === undefined && msg.artwork === undefined
+    && msg.roomLogo === undefined && msg.invite === undefined && msg.poll === undefined
+}
+
 /**
  * Encode a chat message as an event encrypted to the room key.
  *
@@ -493,6 +509,11 @@ export function encodeChatEvent(msg: ChatMessage, opts: EncodeChatOptions): Even
   const root = rootOf(opts)
   const { id, key } = deriveChannel(root.id, root.key, opts.channel)
   const tags = withExpiration([['d', id]], opts.expiresAt)
+  if (msg.disappearsAt !== undefined) {
+    if (!validDisappearance(msg, opts.channel) || chatEventDeadline({ tags }) !== msg.disappearsAt) {
+      throw Error('Invalid disappearing message or unsupported content')
+    }
+  }
   if (opts.envelope !== 2) {
     return finalizeEvent({ kind: KINDS.CHAT, created_at: msg.sentAt, tags, content: nip44.v2.encrypt(plaintext, key) }, opts.deviceSk)
   }
@@ -584,6 +605,8 @@ function openEnvelope2(parsed: unknown): { body: string; sig: string } | null {
 export interface DecodeChatOptions {
   roomId: string
   roomKey: Uint8Array
+  /** Readers without synchronised controls must never import a timed body as ordinary chat. */
+  messageTimers?: RoomMessageTimers
   /** Unix seconds. Bounds how far into the future a message may claim to
    *  have been sent - see `MAX_CLOCK_SKEW_SECONDS`. */
   now: number
@@ -649,6 +672,10 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
     if (msg.id.length === 0 || msg.id.length > 128) return null
     if (msg.text.length === 0 || msg.text.length > MAX_CHAT_TEXT_LENGTH) return null
     if (!Number.isSafeInteger(msg.sentAt)) return null
+    if (opts.messageTimers && !opts.messageTimers.accepts(opts.roomId, msg.sentAt, msg.disappearsAt)) return null
+    if (msg.disappearsAt !== undefined && (!opts.messageTimers || !validDisappearance(msg, opts.channel)
+      || msg.sentAt !== event.created_at || chatEventDeadline(event) !== msg.disappearsAt
+      || msg.disappearsAt <= opts.now)) return null
     // Order only, so a bad one costs the message nothing.
     if (msg.sentAtMs !== undefined && !(Number.isSafeInteger(msg.sentAtMs) && Math.floor(msg.sentAtMs / 1000) === msg.sentAt)) {
       delete msg.sentAtMs
@@ -903,6 +930,8 @@ export interface ChatLogOptions {
    * are. See `archive.ts`.
    */
   archive?: EventArchive
+  /** Only for conversations whose owner-signed timer state has been synchronised. */
+  messageTimers?: RoomMessageTimers
   /** A conference room's end: every message, reaction, edit and retraction
    *  this log sends carries it as an expiration. See `withExpiration`. */
   expiresAt?: ExpirationDeadline
@@ -1065,6 +1094,7 @@ export class ChatLog {
 
   constructor(opts: ChatLogOptions) {
     opts.protocol?.check('chat-construction')
+    if (opts.messageTimers && !mayDisappear(opts.channel)) throw Error('The room timer applies only to conversation')
     this.#opts = opts
     this.#credential = opts.credential
     this.#epoch = opts.epoch
@@ -1099,8 +1129,9 @@ export class ChatLog {
       const past = d === this.#stream ? undefined : this.#past.get(d)
       const root = past ? past.root : this.#epoch
       const message = decodeChatEvent(event, { roomId: this.#opts.roomId, roomKey: this.#opts.roomKey,
-        now: this.#now(), policy: this.#opts.policy, channel: this.#opts.channel, ...(root ? { epoch: root } : {}) })
-      return message !== null && message.board === undefined
+        now: this.#now(), policy: this.#opts.policy, channel: this.#opts.channel, messageTimers: this.#opts.messageTimers,
+        ...(root ? { epoch: root } : {}) })
+      return message !== null && message.board === undefined && message.disappearsAt === undefined
     } catch { return false }
   }
 
@@ -1428,6 +1459,7 @@ export class ChatLog {
     const msg = decodeChatEvent(event, {
       roomId: this.#opts.roomId,
       roomKey: this.#opts.roomKey,
+      messageTimers: this.#opts.messageTimers,
       now: this.#now(),
       policy: this.#opts.policy,
       channel: this.#opts.channel,
@@ -1667,19 +1699,38 @@ export class ChatLog {
       ...(mentions ? { mentions } : {}),
       ...(invite ? { invite } : {}),
     }
+    const timers = this.#opts.messageTimers
+    const timer = timers?.forSend(this.#opts.roomId, msg.sentAt)
+    let deadlineForSend = timer?.seconds ? msg.sentAt + timer.seconds : Infinity
+    // A later change, including Off, cannot lengthen a reference's life.
+    // A missing target in a timer-enabled conversation has unknown retention.
+    for (const ref of [reply, thread, reaction,
+      ...(msg.replaces || msg.retracts ? [{ messageId: msg.replaces ?? msg.retracts, participant: msg.participant }] : [])]) {
+      if (!ref) continue
+      const target = this.#messages.find(m => m.id === ref.messageId && m.participant === ref.participant)
+      if (!target && timers) throw Error('The original message is unavailable')
+      if (target?.disappearsAt !== undefined) deadlineForSend = Math.min(deadlineForSend, target.disappearsAt)
+    }
+    if (deadlineForSend !== Infinity) {
+      const end = this.#opts.expiresAt
+      msg.disappearsAt = Math.min(deadlineForSend, typeof end === 'function' ? end() : end ?? Infinity)
+      if (msg.disappearsAt <= msg.sentAt) throw Error('The original message or room has expired')
+    }
     const event = encodeChatEvent(msg, {
       roomId: this.#opts.roomId,
       roomKey: this.#opts.roomKey,
       deviceSk,
       channel: this.#opts.channel,
       ...(this.#epoch ? { epoch: this.#epoch } : {}),
-      expiresAt: this.#opts.expiresAt,
+      expiresAt: msg.disappearsAt ?? this.#opts.expiresAt,
     })
+    const disappearing = msg.disappearsAt !== undefined
     const epoch = this.#epoch
     const deadline = chatEventDeadline(event)
     return { message: msg, event, publish: (options?: { allRelays?: boolean }) => protocolTask(execution, 'chat-publication', async owned => {
       const start = () => {
       owned?.check('chat-publication')
+      if (timers?.forSend(this.#opts.roomId, this.#now()) !== timer) throw Error('The room message timer changed. Prepare this message again.')
       if (deadline !== undefined && deadline <= this.#now()) throw new Error('This message has expired.')
       if (this.#closed || this.#epoch !== epoch) {
         throw new Error(CONVERSATION_MOVED)
@@ -1699,7 +1750,9 @@ export class ChatLog {
       owned?.check('chat-acknowledgement')
       if (deadline !== undefined && deadline <= this.#now()) return
       if (this.#opts.protocol && (this.#closed || this.#epoch !== epoch)) throw new Error(CONVERSATION_MOVED)
-      this.#opts.archive?.keep(event, this.#archiveMeta())
+      if (!disappearing && (!timers || timers.accepts(this.#opts.roomId, sentAt.sentAt, undefined))) {
+        this.#opts.archive?.keep(event, this.#archiveMeta())
+      }
       if (!this.#closed && this.#epoch === epoch && this.#ingest(event, undefined, true)) this.#notify()
       }
       if (owned) await owned.run('chat-acknowledgement', acknowledge); else acknowledge()
@@ -1868,8 +1921,9 @@ export class ChatLog {
     }
     // Accepted by every rule the room has, the rate limit included, so worth
     // keeping whether or not this log has room to show it for long.
-    if (!fromArchive) this.#opts.archive?.keep(event, this.#archiveMeta())
-    else {
+    if (!fromArchive) {
+      if (msg.disappearsAt === undefined) this.#opts.archive?.keep(event, this.#archiveMeta())
+    } else {
       this.#laneless.set(event.id, msg)
       if (this.#laneless.size > this.#window) this.#laneless.delete(this.#laneless.keys().next().value!)
     }

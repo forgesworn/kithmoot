@@ -1,5 +1,6 @@
 import { MAX_CHAT_TEXT_LENGTH } from './chat.js'
 import { canonicalChannels } from './epoch.js'
+import { isRoomMessageTimer, type RoomMessageTimer } from './room-message-timer.js'
 import { MAX_ROOM_RELAYS } from './room-relays.js'
 import { MAX_ROOM_STORAGE_NODES } from './room-storage.js'
 import { validateAssignmentActions, type AssignmentAction } from './assignments.js'
@@ -20,7 +21,7 @@ import type { Event } from 'nostr-tools/pure'
  * what it can run, a person asking it to run one, the host saying it did.
  * Text, because the chat is text; bounded, because the chat is bounded.
  */
-export const CONTROL_CHANNEL = 'control'
+export { CONTROL_CHANNEL } from './channel-names.js'
 
 /** One agent a host can start. */
 export interface CatalogueEntry {
@@ -108,6 +109,8 @@ export type ControlMessage =
    * counts, so it has no `host`.
    */
   | { op: 'relays'; relays: string[]; version: number; sig: string }
+  /** Check the authority signature before applying this to new chat. */
+  | RoomMessageTimer
   /**
    * The room's group storage nodes, in order of preference: the nodes its
    * keeper grants at, signed by the authority over the room id, `version` and
@@ -392,6 +395,7 @@ export function decodeControl(text: string): ControlMessage | null {
       }
       return { op: 'channels', host: host!, channels, epoch: m.epoch as number, sig: m.sig.toLowerCase() }
     }
+    case 'message-timer': return isRoomMessageTimer(m) ? m : null
     case 'relays': {
       if (!Array.isArray(m.relays) || m.relays.length === 0 || m.relays.length > MAX_ROOM_RELAYS) return null
       if (!m.relays.every((url) => typeof url === 'string' && url.length <= 256)) return null

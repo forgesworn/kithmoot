@@ -89,6 +89,7 @@ export {
   type StatsNotice, type StatsScope, type SharedFacts, type SharedRelay, type SharedPeer, type SharedConnection, type StatsMessage, type SharedWordSet,
 } from './stats-sharing.js'
 export { readLiveRecordingState, verifyLiveRecordingState, recordingProfile, type LiveRecordingState } from './live-recording.js'
+export { signRoomMessageTimer, verifyRoomMessageTimer, RoomMessageTimers, MESSAGE_TIMER_SECONDS, type RoomMessageTimer, type MessageTimerSeconds } from './room-message-timer.js'
 export { signRoomStorage, verifyRoomStorage, MAX_ROOM_STORAGE_NODES, type SignRoomStorageOptions, type VerifyRoomStorageOptions } from './room-storage.js'
 export {
   GroupStorage, GroupStorageError, buildGroupToken, deleteGroupBlob, GROUP_STORAGE_WAITING, GROUP_STORAGE_MESSAGES,
