@@ -32,7 +32,10 @@ and mark calling unavailable. Push-to-talk and voice notes count as separate
 features. An unknown individual check is recorded as unverified and earns
 zero provisionally. An unavailable protection earns zero where relevant to
 the workload, such as private groups on SMS. Scores never draw on optional
-settings from another row.
+settings from another row. Unverified points are the sum of the ceilings of
+open checks on that route. This is an arithmetic upper bound on additional
+credit if every open check passed at its maximum tier. A supported estimate
+of the chance of passing would require measurements.
 
 **0** means no credited protections on the evaluated path. Carrier SMS is the
 anchor. **100** means the setup earns every point for the evaluated workload.
@@ -84,21 +87,21 @@ Each category cell shows raw points. A dash means the evaluated messaging
 route has no ordinary two-way call score. Exact component credit and unknowns
 are in the [assessment data](../data/privacy-benchmark-v2.json).
 
-| App and evaluated setup | Content /30 | Keys /10 | Identity /15 | Control /15 | Metadata /15 | Messages /100 | Calls /15 | Overall /100 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SMS/MMS over a carrier | 0 | 0 | 0 | 0 | 0 | **0** | — | — |
-| Telegram cloud chats and ordinary calls | 0 | 0 | 0 | 0 | 0 | **0** | 7 | **7** |
-| Telegram optional Secret Chat | 20 | 5 | 0 | 0 | 0 | **29** | 7 | **32** |
-| WhatsApp personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** |
-| Messenger personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** |
-| Signal | 30 | 10 | 0 | 0 | 8 | **56** | 8 | **56** |
-| KithMoot standard link room, public defaults | 30 | 0 | 15 | 5 | 0 | **59** | 7 | **57** |
-| KithMoot Private invitations, selected Bothy, encrypted files allowed | 30 | 0 | 15 | 9 | 2 | **66** | — | — |
-| LNbits Anagram, private chat and Iroh calls | 25 | 5 | 15 | 5 | 3 | **62** | 12 | **65** |
-| White Noise, Marmot and default services | 30 | 10 | 15 | 5 | 5 | **76** | — | — |
-| Bitchat 2.2.1, live private mesh | 30 | 10 | 15 | 15 | 0 | **82** | — | — |
-| Bitchat 2.2.1, private internet route with Tor | 30 | 5 | 15 | 5 | 8 | **74** | — | — |
-| Briar Android, private conversations over Tor | 30 | 5 | 15 | 15 | 15 | **94** | — | — |
+| App and evaluated setup | Content /30 | Keys /10 | Identity /15 | Control /15 | Metadata /15 | Messages /100 | Calls /15 | Overall /100 | Unverified raw points |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SMS/MMS over a carrier | 0 | 0 | 0 | 0 | 0 | **0** | — | — | 0 |
+| Telegram cloud chats and ordinary calls | 0 | 0 | 0 | 0 | 0 | **0** | 7 | **7** | 5 |
+| Telegram optional Secret Chat | 20 | 5 | 0 | 0 | 0 | **29** | 7 | **32** | 5 |
+| WhatsApp personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** | 4 |
+| Messenger personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** | 12 |
+| Signal | 30 | 10 | 0 | 0 | 8 | **56** | 8 | **56** | 2 |
+| KithMoot standard link room, public defaults | 30 | 0 | 15 | 5 | 0 | **59** | 7 | **57** | 0 |
+| KithMoot Private invitations, selected Bothy, encrypted files allowed | 30 | 0 | 15 | 9 | 2 | **66** | — | — | 0 |
+| LNbits Anagram, private chat and Iroh calls | 25 | 5 | 15 | 5 | 3 | **62** | 12 | **65** | 0 |
+| White Noise, Marmot and default services | 30 | 10 | 15 | 5 | 5 | **76** | — | — | 0 |
+| Bitchat 2.2.1, live private mesh | 30 | 10 | 15 | 15 | 0 | **82** | — | — | 0 |
+| Bitchat 2.2.1, private internet route with Tor | 30 | 5 | 15 | 5 | 8 | **74** | — | — | 0 |
+| Briar Android, private conversations over Tor | 30 | 5 | 15 | 15 | 15 | **94** | — | — | 0 |
 
 | App and mode | Message and file delivery | What remains visible or differs by mode |
 | --- | --- | --- |
@@ -168,12 +171,15 @@ logging and retained copies are still relevant.
 
 ## Interpret and maintain the benchmark
 
-The **57 versus 56** default result for KithMoot and Signal is close enough
-that a small weighting change can reverse it. For example, moving five
-points from user-held identity to direct forward secrecy changes KithMoot to
-52 and Signal to 61. KithMoot starts ahead on independence and account
-ownership. Signal starts ahead on key lifecycle and private metadata. The
-details explain more than the order of those two scores.
+The **57 versus 56** default result for KithMoot and Signal is sensitive
+to weights and evidence. KithMoot earns more on independence and account
+ownership. Signal earns more on key lifecycle and private metadata.
+
+| Overall-score scenario | KithMoot standard | Signal |
+| --- | ---: | ---: |
+| Published draft weights and awarded credit | 57 | 56 |
+| Move five points from user-held identity to direct forward secrecy | 52 | 61 |
+| Keep the draft weights and confirm that Signal's active call paths meet the public discovery check | 57 | 58 |
 
 For the released device circle, the checks need local configuration and
 provenance. For the room circle, they also need room admission, effective

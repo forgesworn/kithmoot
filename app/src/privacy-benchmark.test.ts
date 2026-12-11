@@ -33,4 +33,13 @@ describe('privacy benchmark edition 2', () => {
     expect(scorePrivacyProfile(whatsapp).callChecks?.map(check => check.points)).toEqual([5, null, 0, 0, null])
     expect(scorePrivacyProfile(briar).callChecks).toBeNull()
   })
+
+  it('reports the maximum unresolved credit without adding it to the score', () => {
+    const messenger = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'messenger')!
+    const signal = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'signal')!
+    const briar = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'briar')!
+    expect(scorePrivacyProfile(messenger)).toMatchObject({ unverifiedPoints: 12, total: 45 })
+    expect(scorePrivacyProfile(signal)).toMatchObject({ unverifiedPoints: 2, total: 56 })
+    expect(scorePrivacyProfile(briar)).toMatchObject({ unverifiedPoints: 0, total: null })
+  })
 })

@@ -30,6 +30,8 @@ export function scorePrivacyProfile(profile: BenchmarkProfile) {
   const messagePoints = messaging.reduce((sum, group) => sum + group.points, 0)
   const callChecks = profile.calling === null ? null : scoreChecks(benchmark.calling, profile.calling)
   const callPoints = callChecks?.reduce((sum, check) => sum + (check.points ?? 0), 0) ?? null
+  const checks = [...messaging.flatMap(group => group.checks), ...(callChecks ?? [])]
+  const unverifiedPoints = checks.reduce((sum, check) => sum + (check.points === null ? check.max : 0), 0)
   return {
     messaging,
     messageScore: Math.round(messagePoints * 100 / messagingMax),
@@ -37,5 +39,6 @@ export function scorePrivacyProfile(profile: BenchmarkProfile) {
     callPoints,
     callingMax,
     total: callPoints === null ? null : messagePoints + callPoints,
+    unverifiedPoints,
   }
 }

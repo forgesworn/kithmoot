@@ -115,7 +115,7 @@
       "id": "bitchat-internet", "app": "Bitchat", "mode": "2.2.1 private internet delivery over Tor",
       "messaging": { "content": {"direct": 15, "group": 10, "media": 5}, "keys": {"forwardSecrecy": 0, "removal": 5}, "identity": {"phoneFree": 5, "userIdentity": 10}, "control": {"replaceableDelivery": 5, "messageRoute": 0, "fileRoute": 0}, "metadata": {"discovery": 0, "relationships": 3, "network": 5} },
       "calling": null,
-      "finding": "Nostr gift wraps hide the stable sender in the envelope. Recipient tags remain visible, and static recipient keys limit forward secrecy. Private files are encrypted before public Blossom upload. Tor is the documented default for this build’s internet traffic. Switching it off drops five points. This row covers the internet route only.",
+      "finding": "Nostr gift wraps hide the stable sender in the envelope. Recipient tags remain visible, and static recipient keys limit forward secrecy. Private files are encrypted before public Blossom upload. Tor is the documented default for this build’s internet traffic. Switching it off changes the messaging score from 74 to 68. This row covers the internet route only.",
       "sources": { "Version 2.2.1 whitepaper": "https://github.com/permissionlesstech/bitchat/blob/v2.2.1/WHITEPAPER.md", "Tor and public Blossom defaults": "https://github.com/permissionlesstech/bitchat/blob/v2.2.1/PRIVACY_POLICY.md" }
     },
     {
