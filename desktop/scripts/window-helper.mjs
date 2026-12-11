@@ -15,7 +15,7 @@ export async function stageWindowHelper(platform = process.platform, arch = proc
   const targets = { darwin: 'macos', linux: 'linux-gnu', win32: 'windows-gnu' }
   const cpu = arch === 'x64' ? 'x86_64' : 'aarch64'
   const args = [...(compiler === 'cc' ? [] : ['cc', '-target', `${cpu}-${targets[platform]}`]), '-O2', source, '-o', file,
-    ...(platform === 'darwin' ? ['-framework', 'ApplicationServices'] : platform === 'win32' ? ['-ldwmapi', '-luser32', '-s'] : ['-ldl'])]
+    ...(platform === 'darwin' ? ['-framework', 'ApplicationServices'] : platform === 'win32' ? ['-ldwmapi', '-luser32', '-s'] : ['-ldl', '-s'])]
   const result = spawnSync(compiler, args, { stdio: 'inherit' })
   if (result.status !== 0) throw new Error(`Window geometry helper build failed for ${platform}-${arch}: ${result.error?.message ?? result.status}`)
   return { dir, file }

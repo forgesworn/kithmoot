@@ -1,4 +1,5 @@
 import { stageWindowHelper } from './window-helper.mjs'
+import { assertNoBuilderPaths } from './builder-paths.mjs'
 import { packager } from '@electron/packager'
 import { sign } from '@electron/osx-sign'
 import { macSigningConfig, notarySubmissionArgs, notaryCommand } from './mac-signing.mjs'
@@ -53,6 +54,7 @@ const paths = await packager({
 })
 for (const path of paths) {
   const bundle = resolve(path, 'KithMoot.app')
+  await assertNoBuilderPaths(bundle)
   const bundledHelper = resolve(bundle, 'Contents/Resources/spry/spry-node')
   if (signing.localPreview) {
     await sign({ app: bundle, identity: '-', identityValidation: false, platform: 'darwin', ignore: isHelper,
