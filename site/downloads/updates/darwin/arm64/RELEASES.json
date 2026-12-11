@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.256",
+  "currentRelease": "0.1.257",
   "releases": [
     {
-      "version": "0.1.256",
+      "version": "0.1.257",
       "updateTo": {
-        "version": "0.1.256",
-        "name": "0.1.256",
-        "pub_date": "2026-12-11T15:49:23Z",
-        "notes": "In a narrow window or on a phone, the room header stays on one line. Mic setup, Share screen and Board move into the room’s ⋯ menu.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.256/KithMoot-0.1.256-mac-arm64.zip",
-        "sha256": "867b3d3279c20f04a5ecf9f66670c0d51670b577906bb953156b2005810746b8",
-        "size": 213275307
+        "version": "0.1.257",
+        "name": "0.1.257",
+        "pub_date": "2026-12-11T17:10:11Z",
+        "notes": "A Diagnostics icon in the rail, the room header and a call’s More menu copies one paste you can give an agent. A room’s owner can switch on detailed statistics, so one copy gathers every device in the room.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.257/KithMoot-0.1.257-mac-arm64.zip",
+        "sha256": "35174cb1641148e0fd2d1bc15969009ad006086e66d944b70c1bf59dea8c149e",
+        "size": 213285234
       }
     }
   ]
