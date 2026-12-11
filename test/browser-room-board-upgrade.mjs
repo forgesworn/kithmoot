@@ -72,7 +72,7 @@ const setup=async key=>{
   await page.evaluate(async()=>{await navigator.serviceWorker.ready})
   return {context,page}
 }
-const routing=async page=>{await page.locator('#roomIdentity').click();await page.locator('#infoRowPrivacy').click();await page.locator('#roomBothySettings').click();await page.locator('#bothyRoomRoute option').first().waitFor({state:'attached',timeout:15000})}
+const routing=async page=>{await page.locator('#roomIdentity').click();await page.locator('#infoRowPrivacy').click();await page.locator('#privacyRoomDetails > summary').click();await page.locator('#roomBothySettings').click();await page.locator('#bothyRoomRoute option').first().waitFor({state:'attached',timeout:15000})}
 const routed=async(page,button,words)=>{
   await routing(page);await page.locator(button).click()
   await page.locator('#bothyRoomStatus').filter({hasText:words}).waitFor({timeout:120000})

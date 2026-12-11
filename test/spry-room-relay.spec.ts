@@ -399,6 +399,7 @@ test('in a room they did not make, paired members call through their own relays,
     expect(await maker.page.evaluate(() => localStorage.getItem('kithmoot.spry-rooms.v1'))).toBeNull()
 
     await openRoomInfoPage(paired.page, 'Privacy and connection')
+    await paired.page.locator('#privacyRoomDetails > summary').click()
     const row = paired.page.locator('#spryShareRow')
     await expect(row).toBeVisible()
     const toggle = row.getByRole('button', { name: 'Share my call relay here' })
@@ -504,6 +505,7 @@ test('with a relay server saved beside Spry, a room made by someone else still g
     const link = await createRoom(maker.page, baseURL!)
     await open(paired.page, link, 'Rowan'); await join(paired.page)
     await openRoomInfoPage(paired.page, 'Privacy and connection')
+    await paired.page.locator('#privacyRoomDetails > summary').click()
     const toggle = paired.page.locator('#spryShareRow').getByRole('button', { name: 'Share my call relay here' })
     await expect(toggle).toBeVisible()
     await toggle.click()

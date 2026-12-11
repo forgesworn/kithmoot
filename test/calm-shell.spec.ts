@@ -2453,6 +2453,7 @@ test('Hide my IP address on calls is a checkbox on Settings › Calls kept as on
   try {
     await page.goto(baseURL!)
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     const row = page.locator('#privacyHideIpRow')
     await expect(row.locator('.infoRowTitle')).toHaveText('Hide my IP address on calls')
     await expect(page.locator('#privacyHideIpState')).toHaveText('Off')
@@ -2743,6 +2744,7 @@ for (const width of [390, 1440]) {
     try {
       await joinRoom(page)
       await openRoomInfoPage(page, 'Privacy and connection')
+      await page.locator('#privacyRoomDetails > summary').click()
       await expect(page.locator('#infoSubPrivacy')).toHaveText('Encrypted · public relays')
       await page.getByRole('button', { name: 'Bothy routing', exact: true }).click()
       await expect(page.locator('#bothyRoomSettings')).toHaveJSProperty('open', true)
