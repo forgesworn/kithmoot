@@ -5506,6 +5506,12 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .privacyComparisons strong { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s1); }
 .privacyComparisons .privacyScoreTrack { margin-block: var(--s1); }
 .privacyComparisons .note { margin-block: var(--s1); }
+.privacyBenchmarkRows { margin: var(--s3) 0; padding: 0; list-style: none; }
+.privacyBenchmarkRows > li { padding-block: var(--s1); border-block-end: 1px solid var(--border); }
+.privacyBenchmarkRows summary > span { display: block; margin-inline-start: 1rem; }
+.privacyBenchmarkRows .privacyBenchmarkScores { margin-block-start: var(--s1); font-variant-numeric: tabular-nums; }
+.privacyBenchmarkPoints,
+.privacyBenchmarkSources { margin-block: var(--s2); padding-inline-start: 1.25rem; }
 .privacyScoreChecks { margin: var(--s3) 0; padding: 0; list-style: none; }
 .privacyScoreChecks li { padding: var(--s2) 0; border-block-end: 1px solid var(--border); }
 .privacyScoreChecks strong { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }

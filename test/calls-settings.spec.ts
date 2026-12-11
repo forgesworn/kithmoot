@@ -412,3 +412,23 @@ test('room privacy reports its own rules independently of the device score', asy
     await expect(page.locator('#railPrivacyScore')).toHaveAttribute('aria-label', 'Privacy score 67 out of 100')
   } finally { await close() }
 })
+
+test('the draft privacy benchmark presents setup-specific scores and evidence on a phone', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 }, true)
+  try {
+    await openSettings(page, 'Privacy')
+    const deviceScore = await page.locator('#privacyScoreTotal').innerText()
+    await page.getByText('Review the draft app benchmark').click()
+    const rows = page.locator('#privacyBenchmarkRows > li')
+    await expect(rows).toHaveCount(13)
+    await expect(rows.filter({ hasText: 'Standard link rooms and public defaults' })).toContainText('Overall 57/100')
+    const anagram = rows.filter({ hasText: 'LNbits private chats and Iroh calls' })
+    await anagram.locator('summary').click()
+    await expect(anagram).toContainText('Calls 12/15')
+    await expect(anagram.getByRole('link', { name: 'Iroh call protocol' })).toBeVisible()
+    await expect(rows.filter({ hasText: 'Android private conversations over Tor' })).toContainText('Messages 94/100 · Calls unavailable on this route')
+    await expect(rows.filter({ hasText: '2.2.1 live private Bluetooth mesh' })).toContainText('Messages 82/100')
+    await expect(rows.filter({ hasText: '2.2.1 private internet delivery over Tor' })).toContainText('Messages 74/100')
+    await expect(page.locator('#privacyScoreTotal')).toHaveText(deviceScore)
+  } finally { await close() }
+})

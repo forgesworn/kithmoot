@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import { PRIVACY_BENCHMARK, scorePrivacyProfile } from './privacy-benchmark.js'
+
+describe('privacy benchmark edition 2', () => {
+  it('scores the evidence table using the same published weights for each setup', () => {
+    const actual = Object.fromEntries(PRIVACY_BENCHMARK.profiles.map(profile => {
+      const score = scorePrivacyProfile(profile)
+      expect(score.messaging.reduce((sum, group) => sum + group.max, 0)).toBe(85)
+      expect(score.callingMax).toBe(15)
+      expect(Object.keys(profile.sources).length).toBeGreaterThan(0)
+      return [profile.id, [score.messageScore, score.callPoints, score.total]]
+    }))
+    expect(actual).toEqual({
+      sms: [0, null, null],
+      'telegram-cloud': [0, 7, 7],
+      'telegram-secret': [29, 7, 32],
+      whatsapp: [47, 5, 45],
+      messenger: [47, 5, 45],
+      signal: [56, 8, 56],
+      'kithmoot-default': [59, 7, 57],
+      'kithmoot-private-invitations': [66, null, null],
+      anagram: [62, 12, 65],
+      'white-noise': [76, null, null],
+      'bitchat-mesh': [82, null, null],
+      'bitchat-internet': [74, null, null],
+      briar: [94, null, null],
+    })
+  })
+
+  it('keeps unverified calling checks distinct from unavailable calls', () => {
+    const whatsapp = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'whatsapp')!
+    const briar = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'briar')!
+    expect(scorePrivacyProfile(whatsapp).callChecks?.map(check => check.points)).toEqual([5, null, 0, 0, null])
+    expect(scorePrivacyProfile(briar).callChecks).toBeNull()
+  })
+})

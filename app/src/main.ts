@@ -418,6 +418,7 @@ import { checkDiagnosticDevice } from './diagnostic-devices.js'
 import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
+import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
 import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
@@ -30331,6 +30332,12 @@ $('railPrivacyScore').addEventListener('click', () => {
   showSettingsPage('privacy', $('settingsRowprivacy'))
 })
 $('privacyScorePrompt').textContent = PRIVACY_PROMPT
+$('privacyBenchmark').addEventListener('toggle', event => {
+  if (!(event.currentTarget as HTMLDetailsElement).open) return
+  const rows = $('privacyBenchmarkRows')
+  if (!rows.children.length) populatePrivacyBenchmark(rows)
+})
+
 $('copyPrivacyScorePrompt').addEventListener('click', async () => {
   let copied = false
   try {

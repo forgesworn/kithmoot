@@ -1,0 +1,198 @@
+# Privacy benchmark, edition 2 draft
+
+Reviewed 11 December 2026. This is a product rubric for ordinary private
+communication. It asks what a contact, app provider, infrastructure operator,
+or nearby observer can learn, and who controls the services involved. The
+weights are KithMoot product choices. They express neither measured probabilities
+nor a security audit of the apps.
+
+The comparison uses a specified route and setup. The default row means a
+fresh setup using services shipped or selected by default for the named path.
+Separate rows cover features that require an explicit choice or use a different
+transport. Public chats, bots, business integrations and carrier calls are
+outside the private-message and in-app calling comparison. The evidence is
+published protocol documentation, source and policies. It includes the named
+Bitchat 2.2.1 tag and pinned Anagram source. It does not represent packet
+captures of every app, OS or region.
+
+The [versioned data](../data/privacy-benchmark-v2.json) holds every awarded
+point, unverified check and source. The app's draft comparison reads those
+data locally. Existing device and room circles use the released scoring
+rules. In particular, 55 on a released fresh install and 57 in this benchmark
+are values under different rubrics.
+
+## How the points work
+
+There are **85 messaging points** and **15 calling points**. Show the
+messaging score as the nearest whole number out of 100 using
+`100 × messaging points ÷ 85`. For a route with ordinary two-way in-app
+calling, show the call score out of 15 and the overall score by adding
+the **raw** points. For a messaging-only route, show the messaging score
+and mark calling unavailable. Push-to-talk and voice notes count as separate
+features. An unknown individual check is recorded as unverified and earns
+zero provisionally. An unavailable protection earns zero where relevant to
+the workload, such as private groups on SMS. Scores never draw on optional
+settings from another row.
+
+**0** means no credited protections on the evaluated path. Carrier SMS is the
+anchor. **100** means the setup earns every point for the evaluated workload.
+A 100-point messaging path would protect content and key changes, allow
+phone-free local identity, keep delivery and media under participants'
+control, and minimise documented contact, sender and network linkage. A
+100-point messaging-and-calling path must additionally meet every call check.
+Recipients can still retain copies, and powerful observers can correlate
+traffic. Assess endpoint access, backups, people and infrastructure separately
+when the stakes require it.
+
+| Messaging check | Points | Where the points come from |
+| --- | ---: | --- |
+| Direct text | 15 | End-to-end encryption from the sender to the intended recipient devices. |
+| Private group text | 10 | End-to-end encryption for the ordinary private group. |
+| Private attachments | 5 | One-to-one private images or files are encrypted on-device before leaving it. Any readable upload in the evaluated private flow earns zero. Group-media limits are recorded separately. |
+| Direct forward secrecy | 5 | Later compromise of long-lived secrets does not unlock previously captured traffic beyond documented ratchet, ephemeral-session or rekey windows. Credit follows the actual route. Document slow rotation, static-key courier fallback and retained local history. |
+| Group exclusion | 5 | After an accepted removal in a continuing group, a former member with the old keys cannot derive the next content keys or use the same admission capability to walk straight back in. In-flight state before the removal and previously delivered history are separate. |
+| Phone-free signup | 5 | The named ordinary signup path works without a phone number. A username that hides a mandatory signup number earns zero. |
+| Identity custody | 10 | A locally held or user-directed signer supplies the identity without a mandatory account issuer. Local encryption keys inside a central service account do not satisfy this check. |
+| Replaceable message delivery | 5 | The client works with a replaceable, interoperable delivery operator, or works without an application delivery service. Hosting an incompatible fork earns zero. |
+| Active message route | 5 | Five for a route run by the participants or direct endpoints without a required application operator. Two for a deliberately selected, independently operated private service with unconfirmed user control. Zero for vendor/public defaults or routes that can fall back to them. BLE neighbours and Tor nodes can still observe traffic, which is assessed below. |
+| Active encrypted file route | 5 | Five for a direct transfer or device-only delivery. Four for participant-run encrypted remote storage, because uploads still create server-side copies and logs. Two for deliberately selected encrypted private storage with unconfirmed control. Zero for default public/required storage, a readable upload, or merely disabling a file feature. |
+| Contact and group discovery | 5 | Five for private lookup/exchange of contacts and profiles and protected group membership. Two when only some of those protections apply. Zero when directories, public discovery or ordinary room/account lookups expose contact or group associations. |
+| Conversation relationships | 5 | Five when the route keeps the stable sender–recipient pair from any one ordinary delivery intermediary, including at the network layer. Three when sealed or ephemeral envelopes hide the stable sender at the protocol layer while connection, recipient or group metadata remains. Zero when stable per-room or device identifiers directly reveal the relationship. |
+| Network linkage | 5 | Five when the documented active route conceals the originating address from the application relay and remote recipient, or equivalently avoids stable local identity linkability. Two for documented partial protection, such as masking the access address while another active leg exposes it. Zero when peers or operators can see the IP or local radios can follow persistent identifiers. |
+
+| Calling check | Points | Where the points come from |
+| --- | ---: | --- |
+| Media confidentiality | 5 | Authenticated end-to-end encrypted audio/video on the evaluated one-to-one path, including when relayed. |
+| STUN and equivalent discovery | 2 | No public address-discovery exchange on the permitted paths, or discovery stays on participant-run infrastructure. A provider's TURN-derived STUN endpoint is still a discovery exposure when it receives a request. |
+| TURN and equivalent forwarding | 3 | Media stays on direct endpoints or a participant-run forwarding service. Use the weakest permitted fallback when scoring a configured policy. A provider-operated relay receives zero here even when the media is encrypted. |
+| Other caller sees your IP | 3 | Three when enforced relay-only or equivalent routing keeps the origin address out of peer handshakes; one for verified selective protection that applies only to some callers; zero when ordinary contacts can connect directly. A relay can still see your source address. |
+| Call connection parameters | 2 | The private connection details, such as SDP and ICE candidates or their equivalents, travel end-to-end encrypted. Encrypting only the media or its keys leaves this check open. |
+
+The social graph, network linkability and operator-control checks measure
+different properties. For example, five delivery-portability points mean
+an available exit, while five active-route points require using a controlled
+or operator-free path. Neither prevents a relay from linking activity.
+Several DNS names for one operator still count as one operator. Several
+independent public relays reduce dependence on any one provider while
+exposing replicated events and traffic metadata to more than one operator.
+A private URL, access token, TLS connection or the word “private” is
+insufficient proof of operator control.
+
+## Feature and score table
+
+Each category cell shows raw points. A dash means the evaluated messaging
+route has no ordinary two-way call score. Exact component credit and unknowns
+are in the [assessment data](../data/privacy-benchmark-v2.json).
+
+| App and evaluated setup | Content /30 | Keys /10 | Identity /15 | Control /15 | Metadata /15 | Messages /100 | Calls /15 | Overall /100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SMS/MMS over a carrier | 0 | 0 | 0 | 0 | 0 | **0** | — | — |
+| Telegram cloud chats and ordinary calls | 0 | 0 | 0 | 0 | 0 | **0** | 7 | **7** |
+| Telegram optional Secret Chat | 20 | 5 | 0 | 0 | 0 | **29** | 7 | **32** |
+| WhatsApp personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** |
+| Messenger personal | 30 | 10 | 0 | 0 | 0 | **47** | 5 | **45** |
+| Signal | 30 | 10 | 0 | 0 | 8 | **56** | 8 | **56** |
+| KithMoot standard link room, public defaults | 30 | 0 | 15 | 5 | 0 | **59** | 7 | **57** |
+| KithMoot Private invitations, selected Bothy, encrypted files allowed | 30 | 0 | 15 | 9 | 2 | **66** | — | — |
+| LNbits Anagram, private chat and Iroh calls | 25 | 5 | 15 | 5 | 3 | **62** | 12 | **65** |
+| White Noise, Marmot and default services | 30 | 10 | 15 | 5 | 5 | **76** | — | — |
+| Bitchat 2.2.1, live private mesh | 30 | 10 | 15 | 15 | 0 | **82** | — | — |
+| Bitchat 2.2.1, private internet route with Tor | 30 | 5 | 15 | 5 | 8 | **74** | — | — |
+| Briar Android, private conversations over Tor | 30 | 5 | 15 | 15 | 15 | **94** | — | — |
+
+| App and mode | Message and file delivery | What remains visible or differs by mode |
+| --- | --- | --- |
+| SMS/MMS | Phone carrier has access to message content and routing. | This excludes RCS and iMessage. [Apple on the message protocols](https://support.apple.com/en-gb/104972) |
+| Telegram cloud and Secret Chats | Central delivery on both. Cloud content can be read by the service. Optional one-to-one Secret Chats encrypt content, including files, and periodically rekey. | Server routing remains. Turning off peer-to-peer calls hides your IP from the other caller through Telegram. [Technical FAQ](https://core.telegram.org/techfaq), [Secret Chats](https://core.telegram.org/api/end-to-end), [Call protocol](https://core.telegram.org/api/end-to-end/video-calls), [Peer-to-peer settings](https://translations.telegram.org/sdrv3/android/settings/PrivacyCallsP2PHelp) |
+| WhatsApp | Central Meta service. Personal text, files and calls use end-to-end encryption. Direct sessions ratchet and group membership changes can retire sender keys. | Account, device and usage data remain available to the service. The optional call IP switch relays media through Meta and earns three additional call points. Current evidence covers encrypted exchange of call keys, with full connection-parameter protection unverified. [Multi-device encryption](https://engineering.fb.com/2021/07/14/security/whatsapp-multi-device/), [Call IP protection](https://engineering.fb.com/2023/11/08/security/whatsapp-calls-enhancing-security/), [Privacy policy](https://www.whatsapp.com/legal/privacy-policy-eea) |
+| Messenger personal | Central Meta service. Encrypted personal chat supports text and attachments. Group devices replace sender keys on removal. | Email-only signup adds five raw points when available without phone verification. A central account remains necessary. Media key protection is documented. Default call address and full setup confidentiality need verification. [Personal chat rollout](https://about.fb.com/news/2023/12/default-end-to-end-encryption-on-messenger/), [Encryption specification](https://engineering.fb.com/wp-content/uploads/2023/12/MessengerEnd-to-EndEncryptionOverview_12-6-2023.pdf), [Signup paths](https://www.esafety.gov.au/key-topics/esafety-guide/facebook-messenger) |
+| Signal | Signal-operated delivery. Private contact discovery, encrypted profiles and groups, Double Ratchet and encrypted call setup. | Phone registration even with a username. Sealed Sender reduces direct sender linkage. The service can observe the connection. Calls outside the contact list receive selective relay protection. [Registration](https://support.signal.org/hc/en-us/articles/6829998083994-Phone-Number-Privacy-and-Usernames-Deeper-Dive), [Sealed Sender](https://signal.org/blog/sealed-sender/), [Call relay policy](https://signal.org/blog/signal-is-expensive/), [Call setup](https://signal.org/blog/signal-video-calls-beta/), [Current group cryptography analysis](https://opencryptology.org/2025/554/versions/20260428T172000Z.pdf) |
+| KithMoot standard | Replaceable Nostr relays with three independent public defaults. Client-encrypted file uploads to Yakihonne Blossom when the offered default is used. Direct WebRTC with encrypted signalling and TURN fallback. | Nostr relay sees connection, channel and device event metadata. File server sees IP, ciphertext size, request time, and upload authorisation identifier where required. The deployed standard build uses Cloudflare STUN or can derive STUN from its default ForgeSworn TURN service. Neither public route is under the user's control. [Security model](security-model.md), [Call privacy](2026-10-26-call-privacy-and-one-click.md), [ICE defaults](../src/ice-defaults.ts), [Public relay registry](../src/public-relays.ts) |
+| KithMoot selected Bothy | Private invitations pauses public account networking and ordinary public relay rooms. Selected Bothy carries the covered private room traffic. File uploads require separate permission. | Connection timing and volume remain observable to the chosen carriers. This specific route holds if unavailable and does not carry calls. [Room activation and file scope](browser-room-activation.md), [Application routing](../app/src/main.ts) |
+| LNbits Anagram | NIP-17 gift wraps and private-group epochs. Its Blossom host receives the readable file. Iroh relays forward encrypted media. | Recipient or group addressing and network timing remain observable. Iroh peers exchange fresh endpoint IDs and relay addresses instead of direct network addresses. Web private-key sign-in stores a readable key in browser storage. [Private groups](https://github.com/lnbits/anagram/blob/6cf9cb144572eff88ad047c81970777751a5bd4e/docs/private-groups.md), [Security review](https://github.com/lnbits/anagram/blob/6cf9cb144572eff88ad047c81970777751a5bd4e/docs/security-review.md), [Iroh calls](https://github.com/lnbits/anagram/blob/6cf9cb144572eff88ad047c81970777751a5bd4e/nips/iroh-calls.md), [Iroh exposure](https://docs.iroh.computer/deployment/security-privacy) |
+| White Noise | Replaceable Nostr delivery. Marmot uses MLS for groups, including two-member conversations. Private attachments use encrypted Blossom blobs. | Public Nostr profile, contacts and key packages can expose lookup interest and identity. A relay can see IP, timing and group event traffic. Private sender keys reduce direct identity linkage. [White Noise privacy policy](https://www.whitenoise.chat/privacy), [Marmot review](https://leastauthority.com/wp-content/uploads/2026/04/Least-Authority-White-Noise-Marmot-Protocol-Review-Summary-Report.pdf) |
+| Bitchat live private mesh | Local Noise sessions and encrypted private groups, participant devices or nearby peers carry packets. | Nearby radios can observe persistent keys and nicknames, message direction and traffic. The 82 applies to the live private mesh. Public channels, static-key courier fallback, and public push-to-talk have different protections. [Bitchat 2.2.1 whitepaper](https://github.com/permissionlesstech/bitchat/blob/v2.2.1/WHITEPAPER.md), [Removal and key rotation tests](https://github.com/permissionlesstech/bitchat/blob/v2.2.1/bitchatTests/AuditFixes/GroupKeyRotationAndLinkingTests.swift) |
+| Bitchat private internet | Mailbox relays and encrypted Blossom media. The reviewed 2.2.1 iOS/macOS build uses Tor by default on the internet path. | Recipient routing keys, event timing and size remain. Direct envelopes use static recipient keys. Switching Tor off drops five raw messaging points. Android has its own release and protocol evidence. [Bitchat 2.2.1 policy](https://github.com/permissionlesstech/bitchat/blob/v2.2.1/PRIVACY_POLICY.md), [Android client](https://github.com/permissionlesstech/bitchat-android) |
+| Briar over Tor | Encrypted endpoint-to-endpoint synchronisation, no required application delivery service or storage operator. Images are available in private one-to-one chats. | Tor can hide peer IP and the application social graph from a single ordinary intermediary. Tor entry and local observers retain timing information. Group image support is outside the credited one-to-one media check. The creator can dissolve a private group. Removal in a continuing group is not credited. [Briar manual](https://briarproject.org/manual/), [Transport architecture](https://briarproject.org/how-it-works/), [Private image support](https://www.briarproject.org/news/2021-briar-1.3-released/) |
+
+## How KithMoot earns more
+
+- **Keys.** Ordinary rooms rekey on removal, but a working link can admit the
+  removed participant under a new identity. Count exclusion for a specific
+  approved or members-only route after testing exclusion through reconnection
+  and recovery. A room epoch does not confer per-conversation forward secrecy.
+  Vennel's MLS work can earn these two checks independently when the released
+  clients demonstrate them on the evaluated route. The release must show what
+  current keys can decrypt, that a removed device cannot open later traffic,
+  and that supported clients do not silently downgrade when a Welcome is lost.
+  MLS leaves operator-visible IP, event traffic, profiles, file storage, STUN and TURN
+  as separate checks. [KithMoot security model](security-model.md),
+  [Vennel delivery plan](https://github.com/forgesworn/vennel/blob/main/docs/DELIVERY-PLAN.md),
+  [MLS RFC](https://www.rfc-editor.org/rfc/rfc9420.html#section-16.4)
+- **Relays and Wildbloom.** Show the configured and observed routes, their
+  operator, and allowed fallbacks. A verified participant-run Nostr relay can
+  add five raw points when no public fallback may carry the same traffic. A
+  participant-run Wildbloom can add four when the uploader encrypts locally
+  and the device and room both use that destination. A self-hosted Blossom
+  server receives the same treatment under the same conditions. A user-entered
+  domain alone earns the selected-operator tier. A room policy, a recipient's
+  download route, public account activity and a copy to another endpoint
+  can create separate exposures.
+- **STUN and TURN.** Model these as two services even if one address provides
+  both. STUN handles address discovery and exposes a source address and
+  timing to its operator. TURN forwards encrypted call packets and can see
+  allocations, reachable media addresses, size, timing and duration. Direct
+  routes can reveal addresses to contacts. Enforced relay-only calls through
+  a verified participant-run TURN can earn all 15 calling points if they
+  skip public STUN and fail closed when the relay is unavailable. A public
+  relay-only route with the same properties earns 12. Credentials should
+  limit who may allocate a relay and for how long. They do not conceal
+  metadata from that relay's operator. [STUN RFC 8489](https://www.rfc-editor.org/rfc/rfc8489.html),
+  [TURN RFC 8656](https://www.rfc-editor.org/rfc/rfc8656.html)
+- **Quiet communications.** Quiet mode can reduce attribution and timing for
+  the covered text traffic. Its signalling, live presence, file transfers,
+  rekeys and other application activity have separate paths. Leave the
+  overall score unchanged until the mixed-path attribution has been checked.
+  [Quiet and ordinary event exposure](security-model.md)
+
+For one configuration exercise, start with KithMoot's standard benchmark at
+57. Keep the default identity and content properties, replace the public
+message and attachment paths with a verified private relay and a
+user-run Wildbloom route, then select fail-closed user-run TURN without public
+STUN. The documented deltas would be +5 message route, +4 file route, and +8
+calling, giving **74 overall**. A continuing private room that independently
+passes group removal adds another five, to **79**. These are examples of
+properties to verify for a particular setup. A paired node or a server
+hostname cannot prove the whole route on its own. Account discovery, relay
+logging and retained copies are still relevant.
+
+## Interpret and maintain the benchmark
+
+The **57 versus 56** default result for KithMoot and Signal is close enough
+that a small weighting change can reverse it. For example, moving five
+points from user-held identity to direct forward secrecy changes KithMoot to
+52 and Signal to 61. KithMoot starts ahead on independence and account
+ownership. Signal starts ahead on key lifecycle and private metadata. The
+details explain more than the order of those two scores.
+
+For the released device circle, the checks need local configuration and
+provenance. For the room circle, they also need room admission, effective
+participant routes, file permissions and specific protection modes. A local
+device setting is insufficient evidence of what other participants did.
+Track enabled settings and the least private authorised fallback separately
+from the most recent route used. Keep room content and identity scoring
+scope visible when transport is held or unavailable.
+
+Keep an exposure record alongside the points for device storage and
+recovery, optional cloud backups, push tokens and lock-screen previews,
+retention, logging, link previews and embeds, diagnostics, read receipts,
+profile fetches, participant recording, bridges and AI integrations.
+These vary by device, usage and configuration. A readable private-file
+upload already loses content points. A readable remote copy of chat text
+on the evaluated default path must also invalidate the corresponding
+content credit. Assess local compromise and optional backups separately.
+A higher transport score cannot tell someone whether another participant
+can copy their messages or whether their unlocked device has protected keys.
+Review the status and evidence link for each affected profile when app
+defaults change. Record the client, version, region if relevant, and which
+mode was observed.
