@@ -5465,15 +5465,14 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .trustAccountList button { min-height: 36px; }
 
-/* Device privacy score in the rail and Settings › Privacy. */
-#railPrivacyScore .privacyScoreCircle {
+/* The device and room privacy scores share the same colour scale. */
+.privacyScoreCircle {
   display: grid;
   place-items: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid hsl(var(--privacy-hue) 45% 49%);
   border-radius: 50%;
-  background: linear-gradient(145deg, hsl(var(--privacy-hue) 82% 82%), hsl(var(--privacy-hue) 65% 64%));
+  background: linear-gradient(135deg, hsl(var(--privacy-from) 76% 70%), hsl(var(--privacy-to) 76% 70%));
   color: #1b2126;
   font-size: .875rem;
   font-weight: 750;

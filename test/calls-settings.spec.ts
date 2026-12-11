@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, openCall, openCallSettings, openRoomInfoPage, openSettings, showChats, startRoom } from './browser.js'
+import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { testRelays } from './relays.js'
 
@@ -316,18 +316,16 @@ test('Privacy keeps a row for Hide my IP that opens Calls with the checkbox focu
   } finally { await close() }
 })
 
-test('privacy badge opens the score above the account and tracks device settings', async ({ browser, baseURL }) => {
+test('privacy badge sits with the navigation and tracks device settings', async ({ browser, baseURL }) => {
   const context = await accountDevice(browser, baseURL!)
   try {
     const page = await context.newPage()
     await page.setViewportSize({ width: 1280, height: 860 })
     await signInAccount(page, baseURL!)
-    const badge = page.locator('#railPrivacyScore')
-    const account = page.locator('#railPersonas')
-    await expect(account).toBeVisible()
+    const badge = page.locator('#railMetadata + #railPrivacyScore')
     await expect(badge).toHaveAccessibleName('Privacy score 0 out of 100')
     await expect(badge).toBeInViewport()
-    expect((await badge.boundingBox())!.y).toBeLessThan((await account.boundingBox())!.y)
+    await expect(badge.locator('.privacyScoreCircle')).toHaveCSS('background-image', 'linear-gradient(135deg, rgb(237, 124, 120), rgb(237, 124, 120))')
     await badge.click()
     await expect(page.locator('#settingsTitle')).toHaveText('Privacy')
     await expect(page.locator('#settingsTitle')).toBeFocused()
@@ -337,6 +335,7 @@ test('privacy badge opens the score above the account and tracks device settings
     await expect(page.locator('#settingsTitle')).toHaveText('Calls')
     await page.locator('#privacyHideIp').check()
     await expect(badge).toHaveAccessibleName('Privacy score 55 out of 100')
+    await expect(badge.locator('.privacyScoreCircle')).toHaveCSS('background-image', 'linear-gradient(135deg, rgb(237, 202, 120), rgb(158, 237, 120))')
     await badge.click()
     await expect(page.locator('#privacyScoreTotal')).toHaveText('55 / 100')
     await expect(page.locator('#privacyScoreChecks')).toContainText('Relay-only calls skip separate STUN discovery.')
@@ -356,7 +355,7 @@ test('privacy badge opens the score above the account and tracks device settings
   } finally { await context.close() }
 })
 
-test('privacy badge and copyable setup guidance fit in the phone header', async ({ browser, baseURL }) => {
+test('privacy badge is in the phone navigation and opens copyable setup guidance', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {
     'kithmoot.account-network.v1': 'private-invitations',
     'kithmoot.hide-ip.v1': '1',
@@ -366,9 +365,10 @@ test('privacy badge and copyable setup guidance fit in the phone header', async 
   }, { width: 320, height: 760 }, true)
   try {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
-    const badge = page.locator('.listHead #railPrivacyScore')
+    const badge = page.locator('#railMetadata + #railPrivacyScore')
     await expect(badge).toHaveAccessibleName('Privacy score 100 out of 100')
     await expect(badge).toBeInViewport({ ratio: 1 })
+    await expect(badge.locator('.privacyScoreCircle')).toHaveCSS('background-image', 'linear-gradient(135deg, rgb(120, 237, 136), rgb(120, 237, 136))')
     await expect(page.locator('.listHead #openAppSettings')).toBeInViewport({ ratio: 1 })
     await badge.click()
     await expect(page.locator('#privacyScoreTotal')).toHaveText('100 / 100')
@@ -389,7 +389,13 @@ test('room privacy reports its own rules independently of the device score', asy
   })
   try {
     await createRoom(page, baseURL!)
-    await openRoomInfoPage(page, 'Privacy and connection')
+    const roomScore = page.locator('.roomBar #chatSearch + #roomPrivacyScore')
+    await expect(roomScore).toBeInViewport()
+    await expect(roomScore).toHaveAccessibleName('Room privacy score 0 out of 100')
+    await expect(roomScore.locator('.privacyScoreCircle')).toHaveText('0')
+    await roomScore.click()
+    await expect(page.locator('#roomSheetTitle')).toHaveText('Privacy and connection')
+    await expect(page.locator('#roomSheetTitle')).toBeFocused()
     await expect(page.locator('#roomPrivacyScoreHeading')).toHaveText('Room privacy score 0 / 100')
     await expect(page.locator('#roomPrivacyJoinDetail')).toContainText('Anyone with a valid shared link')
     await expect(page.locator('#railPrivacyScore')).toHaveAttribute('aria-label', 'Privacy score 55 out of 100')

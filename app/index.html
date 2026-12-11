@@ -45,8 +45,8 @@
       <button id="railChats" class="railItem" type="button" data-destination="chats" aria-current="page"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-chats"/></svg><span id="railChatsCount" class="railCount" hidden></span></span><span class="railLabel">Chats</span></button>
       <button id="railPeople" class="railItem" type="button" data-destination="people" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-people"/></svg><span id="railPeopleCount" class="railCount" hidden></span></span><span class="railLabel">People</span></button>
       <button id="railMetadata" class="railItem" type="button" data-destination="metadata" aria-controls="metadataPane"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg></span><span class="railLabel">Metadata</span></button>
+      <button id="railPrivacyScore" class="railItem" type="button" aria-label="Privacy score" aria-controls="settingsPane" hidden><span class="privacyScoreCircle" aria-hidden="true"></span><span class="railLabel">Privacy</span></button>
       <div id="railEnd" class="railEnd">
-        <button id="railPrivacyScore" class="railItem" type="button" aria-label="Privacy score" aria-controls="settingsPane" hidden><span class="privacyScoreCircle" id="railPrivacyScoreValue" aria-hidden="true"></span></button>
         <button id="headerSignIn" class="railItem" type="button" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-signin"/></svg></span><span class="railLabel">Sign in</span></button>
         <button id="railPersonas" class="railItem" type="button" aria-label="Personas" aria-haspopup="dialog" aria-controls="personasDialog" hidden><span id="railPersonaAvatar" class="railIcon" aria-hidden="true"></span><span id="railPersonaTip" aria-hidden="true"></span></button>
         <button id="railRelay" class="railItem" type="button" aria-label="Call relay on" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-relay"/></svg></span><span class="railLabel">Relay on</span></button>
@@ -917,6 +917,7 @@
           <!-- Below 600 px this is an item in the more menu instead. -->
           <button id="chatSearch" type="button" class="barBtn" aria-label="Search in room" aria-haspopup="dialog" aria-controls="conversationSearch"
                   data-tip="Search in room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></button>
+          <button id="roomPrivacyScore" type="button" class="barBtn" aria-label="Room privacy score" aria-haspopup="dialog" aria-controls="roomSheet" hidden><span class="privacyScoreCircle" aria-hidden="true"></span></button>
           <button id="roomMenu" type="button" class="barBtn"
                   aria-label="More for this room" data-tip="More for this room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
           <div id="roomMoreMenu" class="menuPopover"></div>

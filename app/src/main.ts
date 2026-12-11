@@ -8205,7 +8205,7 @@ function roomPrivacyAdmission(roomId: string): 'approved' | 'members' | 'link' {
 
 function renderRoomPrivacyScore(): void {
   const roomId = currentRoomId()
-  if (!roomId) return
+  if (!roomId) { $('roomPrivacyScore').hidden = true; return }
   const storage = roomStorageRecord()
   const checks = roomPrivacyChecks(
     roomPrivacyAdmission(roomId),
@@ -8218,6 +8218,7 @@ function renderRoomPrivacyScore(): void {
     setIfChanged($(`roomPrivacy${key}Points`), `${check.points} / ${check.max}`)
     setIfChanged($(`roomPrivacy${key}Detail`), check.detail)
   }
+  renderPrivacyCircle($('roomPrivacyScore'), total, 'Room privacy score')
   setIfChanged($('infoSubRoomPrivacyScore'), `Room privacy score ${total} / 100`)
   setIfChanged($('roomPrivacyScoreTotal'), `${total} / 100`)
   $('roomPrivacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
@@ -8521,6 +8522,7 @@ function renderRoomTitle(): void {
   title.textContent = ''
   title.hidden = roomId === undefined
   renderCurrentRoomLogo()
+  renderRoomPrivacyScore()
   if (!roomId) return
   const me = meParticipant || currentParticipant()
   const peer = me ? dmPeer(roomPolicy, me) : undefined
@@ -28403,7 +28405,7 @@ function renderFilesSettings(): void {
  *  the tray, the composer, Settings and Room info all follow. */
 function fileDestinationChanged(): void {
   if (!fileStorageBooted) return
-  if (infoSheet().open) renderRoomPrivacyScore()
+  renderRoomPrivacyScore()
   renderStaged()
   renderComposer()
   repaintActiveChat()
@@ -30073,12 +30075,7 @@ function renderPrivacyScore(): void {
   if (key === lastPrivacyChecks) return
   lastPrivacyChecks = key
   const total = checks.reduce((sum, check) => sum + check.points, 0)
-  const badge = $('railPrivacyScore')
-  badge.style.setProperty('--privacy-hue', String(Math.round(4 + total * 1.26)))
-  badge.setAttribute('aria-label', `Privacy score ${total} out of 100`)
-  badge.title = `Privacy score ${total} out of 100`
-  $('railPrivacyScoreValue').textContent = String(total)
-  badge.hidden = false
+  renderPrivacyCircle($('railPrivacyScore'), total, 'Privacy score')
   $('privacyScoreTotal').textContent = `${total} / 100`
   $('privacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
   const list = $('privacyScoreChecks')
@@ -30104,6 +30101,21 @@ function renderPrivacyScore(): void {
     item.querySelector('p')!.textContent = check.detail
   }
 }
+
+function renderPrivacyCircle(button: HTMLElement, score: number, label: string): void {
+  const hue = 2 + score * 1.26
+  // The endpoints are each one solid colour. Intermediate scores blend neighbouring hues.
+  const spread = .65 * Math.min(score, 100 - score)
+  button.style.setProperty('--privacy-from', String(hue - spread))
+  button.style.setProperty('--privacy-to', String(hue + spread))
+  const name = `${label} ${score} out of 100`
+  button.setAttribute('aria-label', name)
+  button.title = name
+  setIfChanged(button.querySelector<HTMLElement>('.privacyScoreCircle')!, String(score))
+  button.hidden = false
+}
+
+$('roomPrivacyScore').addEventListener('click', () => openRoomSheet('privacy', $('roomPrivacyScore')))
 
 function openPrivacyCheck(id: PrivacyCheckId, from: HTMLElement): void {
   const pages = { calls: 'calls', stun: 'callAdvanced', files: 'files', delivery: 'messages' }
