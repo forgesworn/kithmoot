@@ -1,4 +1,5 @@
 import { stageWindowHelper } from './window-helper.mjs'
+import { assertNoBuilderPaths } from './builder-paths.mjs'
 import { packager } from '@electron/packager'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -51,6 +52,8 @@ if (executable.toString('ascii', peOffset, peOffset + 4) !== 'PE\0\0') throw new
 if (executable.readUInt16LE(peOffset + 4) !== 0x8664) throw new Error('Windows executable is not x64')
 await readFile(resolve(directory, 'resources/app.asar'))
 if (await hashFile(resolve(directory, 'resources/spry/spry-node.exe')) !== helper.sha256) throw new Error('The bundled relay helper does not match its manifest')
+
+await assertNoBuilderPaths(directory)
 
 const archiveName = `KithMoot-${version}-windows-x64.zip`
 const archive = resolve(root, 'out', archiveName)
