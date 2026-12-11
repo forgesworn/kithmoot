@@ -233,7 +233,9 @@ static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
   const gboolean blue_first = bitmap.format == SPA_VIDEO_FORMAT_BGRA;
   guint8 *next = capture->pointer_pixels;
   for (guint64 y = 0; y < height; y++) {
-    const guint8 *row = pixels + y * (guint64)stride;
+    // Each row is copied before it is read, so every value is read once.
+    guint8 row[pointer_max * 4];
+    memcpy(row, pixels + y * (guint64)stride, width * 4);
     for (guint64 x = 0; x < width; x++) {
       const guint8 *pixel = row + x * 4;
       const guint8 alpha = pixel[3];
@@ -293,25 +295,47 @@ static void restore_under(Capture *capture) {
   capture->under_width = capture->under_height = 0;
 }
 
+typedef struct {
+  gint64 left, top, width, height;
+  gint64 x0, y0, x1, y1;
+} PointerArea;
+
+// Where the pointer goes on the picture in output, scaled with it; FALSE
+// when no part of it would be drawn.
+static gboolean pointer_area(const Capture *capture, PointerArea *area) {
+  if (!capture->draw_pointer || !capture->pointer_visible || !capture->pointer_width
+      || !capture->picture_placeable || !capture->source_width || !capture->source_height)
+    return FALSE;
+  const gint64 out_width = capture->output_width;
+  const gint64 out_height = capture->output_height;
+  area->left = ((gint64)capture->pointer_x - capture->hotspot_x) * out_width / capture->source_width;
+  area->top = ((gint64)capture->pointer_y - capture->hotspot_y) * out_height / capture->source_height;
+  area->width = MAX(1, (gint64)capture->pointer_width * out_width / capture->source_width);
+  area->height = MAX(1, (gint64)capture->pointer_height * out_height / capture->source_height);
+  area->x0 = MAX(area->left, 0);
+  area->x1 = MIN(area->left + area->width, out_width);
+  area->y0 = MAX(area->top, 0);
+  area->y1 = MIN(area->top + area->height, out_height);
+  return area->x0 < area->x1 && area->y0 < area->y1;
+}
+
+// Whether a pointer change alters the picture: only then is a picture sent
+// for it, so a pointer that is not drawn (hidden by the app, or one the
+// helper cannot place) never makes the window send pictures as it moves.
+static gboolean pointer_shows_change(const Capture *capture) {
+  PointerArea area;
+  return capture->under_width || pointer_area(capture, &area);
+}
+
 // Draws the pointer on the picture in output, scaled with it, first saving
 // the pixels it covers. Never called while output is being written.
 static void draw_pointer(Capture *capture) {
   capture->under_width = capture->under_height = 0;
-  if (!capture->draw_pointer || !capture->pointer_visible || !capture->pointer_width
-      || !capture->picture_placeable || !capture->source_width || !capture->source_height)
+  PointerArea area;
+  if (!pointer_area(capture, &area))
     return;
-  const gint64 out_width = capture->output_width;
-  const gint64 out_height = capture->output_height;
-  const gint64 left = ((gint64)capture->pointer_x - capture->hotspot_x) * out_width
-                      / capture->source_width;
-  const gint64 top = ((gint64)capture->pointer_y - capture->hotspot_y) * out_height
-                     / capture->source_height;
-  const gint64 width = MAX(1, (gint64)capture->pointer_width * out_width / capture->source_width);
-  const gint64 height = MAX(1, (gint64)capture->pointer_height * out_height / capture->source_height);
-  const gint64 x0 = MAX(left, 0), x1 = MIN(left + width, out_width);
-  const gint64 y0 = MAX(top, 0), y1 = MIN(top + height, out_height);
-  if (x0 >= x1 || y0 >= y1)
-    return;
+  const gint64 left = area.left, top = area.top, width = area.width, height = area.height;
+  const gint64 x0 = area.x0, x1 = area.x1, y0 = area.y0, y1 = area.y1;
   capture->under_x = x0;
   capture->under_y = y0;
   capture->under_width = x1 - x0;
@@ -426,12 +450,13 @@ static gint64 held_due(const Capture *capture) {
 }
 
 // A pointer move is sent as the last picture with the pointer moved, paced
-// like any other picture. It never takes a slot from a held frame (which is
-// drawn with the pointer where it is now), and is not sent when the pool is
-// too small to hold frames, where a slot it took could cost a real one.
+// like any other picture, and only if the picture changes. It never takes a
+// slot from a held frame (which is drawn with the pointer where it is now),
+// and is not sent when the pool is too small to hold frames, where a slot it
+// took could cost a real one.
 static gboolean pointer_due(const Capture *capture) {
   return capture->pointer_dirty && !capture->held && capture->picture_ready
-         && capture->buffers >= hold_min_buffers;
+         && capture->buffers >= hold_min_buffers && pointer_shows_change(capture);
 }
 
 static gboolean send_due(gpointer data);
@@ -476,6 +501,9 @@ static gboolean send_due(gpointer data) {
   }
   pw_stream_queue_buffer(capture->stream, held);
   send_output(capture);
+  // A held frame that no longer gives a picture writes nothing, so nothing
+  // else would schedule a pending pointer move.
+  schedule_send(capture);
   return G_SOURCE_REMOVE;
 }
 
