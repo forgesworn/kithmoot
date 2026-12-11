@@ -30,6 +30,23 @@
   justify-content: flex-end;
 }
 
+.nearbyChatDevices {
+  max-height: 30dvh;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.nearbyChatDevices li + li {
+  margin-block-start: 0.375rem;
+}
+
+.nearbyChatDevices button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .nearbyChat [role="status"] {
   margin-block: 0.5rem;
 }

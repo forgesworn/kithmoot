@@ -10,7 +10,8 @@ type NearbyConnection = Awaited<ReturnType<typeof connectNearbyRoom>>
 
 export function nearbyChatAvailable(): boolean {
   const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy
-  return 'bluetooth' in navigator && (policy?.allowsFeature('bluetooth') ?? true)
+  const desktop = window.kithmootDesktop
+  return 'bluetooth' in navigator && (policy?.allowsFeature('bluetooth') ?? true) && (!desktop || !!desktop.nearbyBluetooth)
 }
 
 export function openNearbyChat({ title, prepare, valid, copy }: {
@@ -26,6 +27,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
   let unwatch: (() => void) | undefined
   let expiry: ReturnType<typeof setTimeout> | undefined
   const sent = new Map<string, ChatMessage>()
+  const desktopPicker = window.kithmootDesktop?.nearbyBluetooth
 
   const dialog = document.createElement('dialog')
   dialog.className = 'nearbyChat'
@@ -38,7 +40,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
   status.textContent = 'Checking saved room access…'
   const choose = document.createElement('button')
   choose.type = 'button'
-  choose.textContent = 'Choose nearby device'
+  choose.textContent = desktopPicker ? 'Scan for nearby devices' : 'Choose nearby device'
   choose.disabled = true
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
@@ -47,6 +49,10 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
   const actions = document.createElement('div')
   actions.className = 'nearbyChatActions'
   actions.append(choose, closeButton)
+  const devices = document.createElement('ul')
+  devices.className = 'nearbyChatDevices'
+  devices.setAttribute('aria-label', 'Nearby Bluetooth devices')
+  devices.hidden = true
   const log = document.createElement('div')
   log.className = 'nearbyChatLog'
   log.setAttribute('role', 'log')
@@ -132,13 +138,61 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
     log.replaceChildren()
     status.textContent = 'Nearby Bluetooth disconnected. Close this view and open it again to reconnect.'
   }
+  async function connect(access: NearbyRoom) {
+    const options = { room: { ...access, onRemoved: disconnected, onClosed: disconnected }, signal, onDisconnect: disconnected }
+    const picker = desktopPicker
+    if (!picker) return connectNearbyRoom(options)
+
+    const scan = crypto.randomUUID()
+    const buttons = new Map<string, HTMLButtonElement>()
+    const cancel = () => { void picker.choose(scan, '') }
+    const unsubscribe = picker.subscribe(scan, candidates => {
+      for (const [id, button] of buttons) {
+        if (candidates.some(candidate => candidate.id === id)) continue
+        button.parentElement?.remove()
+        buttons.delete(id)
+      }
+      for (const { id, name } of candidates) {
+        let button = buttons.get(id)
+        if (!button) {
+          button = document.createElement('button')
+          button.type = 'button'
+          button.onclick = async () => {
+            if (await picker.choose(scan, id) && !signal.aborted) {
+              devices.hidden = true
+              status.textContent = 'Opening the room over Bluetooth…'
+            }
+          }
+          const row = document.createElement('li')
+          row.append(button)
+          devices.append(row)
+          buttons.set(id, button)
+        }
+        button.textContent = name
+      }
+      devices.hidden = buttons.size === 0
+      status.textContent = buttons.size ? 'Choose a device to connect.' : 'Looking for nearby devices…'
+    })
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      status.textContent = 'Looking for nearby devices…'
+      if (!await picker.arm(scan)) throw new Error('Could not start Bluetooth discovery.')
+      signal.throwIfAborted()
+      return await connectNearbyRoom(options)
+    } finally {
+      unsubscribe()
+      signal.removeEventListener('abort', cancel)
+      cancel()
+      devices.hidden = true
+      devices.replaceChildren()
+    }
+  }
   choose.onclick = () => {
     if (!room || !valid()) return close()
     choose.disabled = true
     status.textContent = 'Opening the room over Bluetooth…'
     const access = room
-    void connectNearbyRoom({ room: { ...access, onRemoved: disconnected, onClosed: disconnected }, signal,
-      onDisconnect: disconnected }).then(opened => {
+    void connect(access).then(opened => {
       if (signal.aborted || !valid()) {
         void opened.close().catch(() => {})
         if (!signal.aborted) close()
@@ -168,7 +222,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
   window.addEventListener('pagehide', close, { signal })
   window.addEventListener('storage', () => { if (!valid()) close() }, { signal })
   document.addEventListener('visibilitychange', () => { if (document.hidden) close() }, { signal })
-  dialog.append(heading, status, log, form, actions)
+  dialog.append(heading, status, devices, log, form, actions)
   document.body.append(dialog)
   dialog.showModal()
   void prepare().then(options => {

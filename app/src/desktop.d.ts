@@ -25,6 +25,11 @@ declare global {
       screenAccess?(): Promise<string>
       openDeviceSettings?(kind: 'camera' | 'microphone' | 'sound'): Promise<boolean>
       platform?: string
+      nearbyBluetooth?: {
+        arm(id: string): Promise<boolean>
+        choose(id: string, deviceId: string): Promise<boolean>
+        subscribe(id: string, receive: (devices: ReadonlyArray<{ id: string; name: string }>) => void): () => void
+      }
       linuxAppAudio?: LinuxAppAudioBridge
       /** The capture id (`window:<id>:0`) of every window of this app. */
       ownCaptureIds?(): Promise<string[]>
