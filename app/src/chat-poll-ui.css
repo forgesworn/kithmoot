@@ -1,15 +1,40 @@
 .chatPollDialog {
+  --poll-dialog-height: calc(var(--poll-viewport-height, 100dvh) - 2rem);
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto 0;
+  inset-block-start: calc(var(--poll-viewport-top, 0px) + var(--poll-viewport-height, 100dvh) / 2);
   width: min(30rem, calc(100% - 2rem));
-  max-height: calc(100% - 2rem);
+  max-height: var(--poll-dialog-height);
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  color: var(--text);
+  transform: translateY(-50%);
 }
 
-.chatPollDialog form,
+.chatPollDialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--poll-dialog-height);
+}
+
+.chatPollEditor,
 .chatPollFields {
   display: grid;
   gap: 0.5rem;
 }
 
-.chatPollDialog form > :is(h2, p) {
+.chatPollEditor {
+  padding: 0.9rem 1rem 0.65rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chatPollEditor > :is(h2, p) {
   margin: 0;
 }
 
@@ -27,8 +52,15 @@
 
 .chatPollActions {
   display: flex;
+  flex-shrink: 0;
   justify-content: flex-end;
   gap: 0.5rem;
+  padding: 0.65rem 1rem 0.9rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.chatPollActions button.primary {
+  margin: 0;
 }
 
 .bubble:has(> .chatPollCard) {
