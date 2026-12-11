@@ -672,8 +672,12 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
   function placeFeaturedName(preview?: HTMLElement): void {
     const main = last?.mode === 'solo' && last.featured !== undefined ? last.people.get(last.featured) : undefined
+    // On desktop the featured picture can carry its own live trace along its
+    // bottom (audio-activity.css), and then its name sits at the top.
+    const nameOnTop = !!room.querySelector(':scope > .participant[data-featured] > .audioSignalInTile')
     let nameAtTop = false
     let nameWidth = ''
+    let nameLeft = ''
     if (main && preview) {
       const left = parseFloat(preview.style.left)
       const top = parseFloat(preview.style.top)
@@ -681,16 +685,29 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       const bottom = top + parseFloat(preview.style.height)
       const spaceAbove = top - main.y
       const spaceBelow = main.y + main.height - bottom
-      if (right > main.x && left < main.x + main.width && spaceAbove < main.height
-        && spaceBelow < FEATURED_NAME_CLEARANCE_EM * rootFontSize && spaceAbove > spaceBelow) {
-        // Allow for the caption's inset and the preview's outline and ring.
-        const spaceOnLeft = left - main.x - 12
+      const clearance = FEATURED_NAME_CLEARANCE_EM * rootFontSize
+      // Allow for the caption's inset and the preview's outline and ring.
+      const spaceOnLeft = left - main.x - 12
+      const across = right > main.x && left < main.x + main.width
+      if (nameOnTop) {
+        // The preview over the top edge: shorten the name to the space on its
+        // left, or start it just past the preview's right edge.
+        if (across && spaceBelow < main.height && spaceAbove < clearance && spaceBelow > spaceAbove) {
+          if (spaceOnLeft >= NARROW_LABEL_EM * rootFontSize) nameWidth = `${spaceOnLeft}px`
+          else {
+            const start = right - main.x + 12
+            nameLeft = `${start}px`
+            nameWidth = `${Math.max(0, main.width - start - 8)}px`
+          }
+        }
+      } else if (across && spaceAbove < main.height && spaceBelow < clearance && spaceAbove > spaceBelow) {
         nameAtTop = spaceOnLeft < NARROW_LABEL_EM * rootFontSize
         if (!nameAtTop) nameWidth = `${spaceOnLeft}px`
       }
     }
     setAttr(room, 'data-featured-name-top', nameAtTop ? '' : null)
     setStyle(room, '--featured-name-width', nameWidth)
+    setStyle(room, '--featured-name-left', nameLeft)
   }
 
   const onPointerDown = (event: PointerEvent): void => {

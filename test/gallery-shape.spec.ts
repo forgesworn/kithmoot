@@ -535,7 +535,9 @@ test('a mixed three-person gallery gives Ada and the two phone cameras room', as
     expect(tall.shape).toBe('square')
     expect(tall.pagerHidden).toBe(true)
     expect(naturalCameraCards(tall.tiles)).toBe(true)
-    expect(first.height).toBe(self.height)
+    // Spare height goes to the row of portrait cameras (call-layout.ts), so
+    // the phones' row can be a pixel or so taller than Ada's.
+    expect(first.height).toBeGreaterThanOrEqual(self.height)
     expect(first.y).toBe(second.y)
     expect(first.y - self.y - self.height).toBeCloseTo(TILE_GAP)
     expect(second.x - first.x - first.width).toBeCloseTo(TILE_GAP)
@@ -836,7 +838,10 @@ test('a call of two has a larger self-view in its camera shape and keeps (you) v
     expect(Math.abs(self.width / self.height - camera.vw / camera.vh)).toBeLessThan(.02)
     expect(verdict(14, 'solo floating label keeps (you)', (m.self?.you?.width ?? 0) > 20, `you ${round(m.self?.you?.width ?? 0)}`)).toBe(true)
     const name = ada.locator('#room > .participant[data-floating] > h3 .name')
-    expect((await name.boundingBox())?.width).toBe(1)
+    // The desktop app puts the live trace inside the picture and the name
+    // above it; elsewhere the small preview keeps only "(you)".
+    if (test.info().project.name === 'chromium-desktop') expect((await name.boundingBox())?.width).toBeGreaterThan(1)
+    else expect((await name.boundingBox())?.width).toBe(1)
     await expect(ada.locator('#room > .participant[data-floating]').getByRole('button', { name: 'My microphone settings' })).toBeVisible()
     await mkdir(SHOTS, { recursive: true })
     await shot(ada, 'two-person-larger-self-view')

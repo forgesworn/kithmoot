@@ -510,6 +510,13 @@ html[data-call-bar] #deviceControls #callChatToggle > :is(.callChatUnread, .call
   html[data-call-bar] #deviceControls #toggleScreen,
   html[data-call-bar] #deviceControls #callFullscreen { display: none; }
 }
+/* So is Mic setup, as My microphone…: beside Mute it pushed Leave onto a
+   second row, and the short landscape column off the bottom of the screen.
+   The conversation's one-line call bar leaves it out for the same reason. */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 499px) and (max-width: 1024px) {
+  html[data-call-bar] #deviceControls .toggles > #callMicSetup,
+  #callChatBar #chatMicSetup { display: none; }
+}
 html[data-call-bar] #deviceControls .agentsHearChip {
   align-items: center;
   align-self: center;
