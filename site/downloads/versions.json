@@ -1,6 +1,66 @@
 {
   "desktop": [
     {
+      "version": "0.1.256",
+      "published": "2026-12-11",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.256-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.256/KithMoot-0.1.256-mac-arm64.zip",
+          "bytes": 213275307,
+          "sha256": "867b3d3279c20f04a5ecf9f66670c0d51670b577906bb953156b2005810746b8"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.256-windows-x64.zip",
+          "url": "/apk/desktop/0.1.256/KithMoot-0.1.256-windows-x64.zip",
+          "bytes": 241836953,
+          "sha256": "517615ecb0a1c7991bc79a85d752bb79d87a2a09b41ee7367a451c947fc19480"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.256_arm64.deb",
+          "url": "/apk/desktop/0.1.256/kithmoot_0.1.256_arm64.deb",
+          "bytes": 163128308,
+          "sha256": "cef62424f29ceaf45090c82b0c0cc6a01976ba58ef4354f0771435e6124ef767"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.256_amd64.deb",
+          "url": "/apk/desktop/0.1.256/kithmoot_0.1.256_amd64.deb",
+          "bytes": 168283572,
+          "sha256": "614602d50f8df0707a299d06a2e37bf79a957c5f0f7764b35f61b120de83ff5f"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.256-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.256/KithMoot-0.1.256-linux-arm64.tar.gz",
+          "bytes": 207613740,
+          "sha256": "a2eb4cacb63a0f18bec2413c2cfab38358164b6788ef49a54e96f2bd603cad97"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.256-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.256/KithMoot-0.1.256-linux-x64.tar.gz",
+          "bytes": 206619467,
+          "sha256": "34106bf52cb4a3bc0fd6a29b2771c51663e10d13835a1f9ec653c2eb0b439ad6"
+        }
+      ]
+    },
+    {
       "version": "0.1.255",
       "published": "2026-12-11",
       "files": [
@@ -297,7 +357,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.245-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.245/KithMoot-0.1.245-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.245/KithMoot-0.1.245-mac-arm64.zip",
           "bytes": 212362711,
           "sha256": "eaac8dd9bde8cb73c7c4f68f8fd537064bbd0ed98731bb87eca19efb6e8a71d8"
         },
@@ -306,7 +366,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.245-windows-x64.zip",
-          "url": "/apk/desktop/0.1.245/KithMoot-0.1.245-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.245/KithMoot-0.1.245-windows-x64.zip",
           "bytes": 240925799,
           "sha256": "076f20f36daea887d3e4eb952c512197ce10021a628e4beb13e2b72db269cd16"
         }
@@ -321,7 +381,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.244-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.244/KithMoot-0.1.244-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.244/KithMoot-0.1.244-mac-arm64.zip",
           "bytes": 212361492,
           "sha256": "13f859c9410353b77363e30157c9d610a6fcba6502b549d95f1a52ff5a9109e6"
         },
@@ -330,7 +390,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.244-windows-x64.zip",
-          "url": "/apk/desktop/0.1.244/KithMoot-0.1.244-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.244/KithMoot-0.1.244-windows-x64.zip",
           "bytes": 240923201,
           "sha256": "18ae7f71fd61a51070ebc483ecca44f14935051f89a129e08113bc1160edf8b7"
         }
@@ -345,7 +405,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.243-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.243/KithMoot-0.1.243-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.243/KithMoot-0.1.243-mac-arm64.zip",
           "bytes": 212347401,
           "sha256": "a008ffaeb48105b2d8bbb4613471edda352dced140a8715601d0f528bc14c497"
         },
@@ -354,7 +414,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.243-windows-x64.zip",
-          "url": "/apk/desktop/0.1.243/KithMoot-0.1.243-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.243/KithMoot-0.1.243-windows-x64.zip",
           "bytes": 240912818,
           "sha256": "170ff803ccb4fcee15e5451b3bba3457c45ad03426b191816863a016967c7980"
         }
@@ -369,7 +429,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.242-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.242/KithMoot-0.1.242-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.242/KithMoot-0.1.242-mac-arm64.zip",
           "bytes": 212348003,
           "sha256": "4a46a0211a663ff12919da18347a200c3b702fab70f3f47d4c03dd1b225dfd12"
         },
@@ -378,7 +438,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.242-windows-x64.zip",
-          "url": "/apk/desktop/0.1.242/KithMoot-0.1.242-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.242/KithMoot-0.1.242-windows-x64.zip",
           "bytes": 240912140,
           "sha256": "c4e921be950d869cafeb172ee6033b7931ccfb218fa85649ef581ecb34216e81"
         }
@@ -393,7 +453,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.241-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.241/KithMoot-0.1.241-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.241/KithMoot-0.1.241-mac-arm64.zip",
           "bytes": 212326192,
           "sha256": "81a77b3de28ea144167f1231e04f4a34df077b57f4bcbc455b5c4e016ba60828"
         },
@@ -402,7 +462,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.241-windows-x64.zip",
-          "url": "/apk/desktop/0.1.241/KithMoot-0.1.241-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.241/KithMoot-0.1.241-windows-x64.zip",
           "bytes": 240889386,
           "sha256": "85ea61ca5eb1cd3d4bb406584624e9df55c3aa639fd1e88b7aa1cae3b7bb0f93"
         }
@@ -417,7 +477,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.239-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.239/KithMoot-0.1.239-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.239/KithMoot-0.1.239-mac-arm64.zip",
           "bytes": 200680452,
           "sha256": "bec4c9dcf32b01ef2442d2c71a403dbad38954e01f7b954591ace7858f21e034"
         },
@@ -426,7 +486,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.239-windows-x64.zip",
-          "url": "/apk/desktop/0.1.239/KithMoot-0.1.239-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.239/KithMoot-0.1.239-windows-x64.zip",
           "bytes": 229245387,
           "sha256": "c7e3bef8d4e91acafb2525f0bdef1218f818f4b2f6f6cd35fcc805afcdcd9c5c"
         }
@@ -441,7 +501,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.238-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.238/KithMoot-0.1.238-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.238/KithMoot-0.1.238-mac-arm64.zip",
           "bytes": 200554791,
           "sha256": "6e78198f90a41a282e2cdd93509fa7088284b970aff4ba78feddb0e4ad491239"
         },
@@ -450,7 +510,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.238-windows-x64.zip",
-          "url": "/apk/desktop/0.1.238/KithMoot-0.1.238-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.238/KithMoot-0.1.238-windows-x64.zip",
           "bytes": 229120443,
           "sha256": "3ff0a19ff0b2d8d954350eeaf7188aa1f39899d03f606ee2e7894b18b5e0c250"
         }
@@ -465,7 +525,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.237-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.237/KithMoot-0.1.237-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.237/KithMoot-0.1.237-mac-arm64.zip",
           "bytes": 200551329,
           "sha256": "5da990055d095e52ea61364383ceab8ee9488c170942f9063c1d75e65885b1f3"
         },
@@ -474,7 +534,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.237-windows-x64.zip",
-          "url": "/apk/desktop/0.1.237/KithMoot-0.1.237-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.237/KithMoot-0.1.237-windows-x64.zip",
           "bytes": 229113332,
           "sha256": "ce13cfacfc53b15f350a4568d27845ac54c8dbd297d475f0a0ebe1993ad7e412"
         }
@@ -489,7 +549,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.236-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.236/KithMoot-0.1.236-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.236/KithMoot-0.1.236-mac-arm64.zip",
           "bytes": 200546877,
           "sha256": "a201f8dfe7614913da4ed7199d87fef648fa0e928dade4b57945da2fd48472f3"
         },
@@ -498,7 +558,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.236-windows-x64.zip",
-          "url": "/apk/desktop/0.1.236/KithMoot-0.1.236-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.236/KithMoot-0.1.236-windows-x64.zip",
           "bytes": 229110912,
           "sha256": "131c073360d3144331d1737bcd8216c3302f71314c7c089d9b4f9bd5e5a42b6a"
         }
@@ -513,7 +573,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.234-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.234/KithMoot-0.1.234-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.234/KithMoot-0.1.234-mac-arm64.zip",
           "bytes": 200545878,
           "sha256": "a82d66355742d53f88a85bcf22555be20c9f16f542167d861ce6ba9ecd8ad783"
         },
@@ -522,7 +582,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.234-windows-x64.zip",
-          "url": "/apk/desktop/0.1.234/KithMoot-0.1.234-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.234/KithMoot-0.1.234-windows-x64.zip",
           "bytes": 229109125,
           "sha256": "d05620f10992d0bf9a50cc7f00f5e5029c7c046e00d66ba4d54b295d962b8341"
         }
@@ -537,7 +597,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.233-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.233/KithMoot-0.1.233-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.233/KithMoot-0.1.233-mac-arm64.zip",
           "bytes": 200544605,
           "sha256": "3b0efbb7c786f50d564123c8e7f663050252661b2e8fe44547078aaec279f803"
         },
@@ -546,7 +606,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.233-windows-x64.zip",
-          "url": "/apk/desktop/0.1.233/KithMoot-0.1.233-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.233/KithMoot-0.1.233-windows-x64.zip",
           "bytes": 229107892,
           "sha256": "a8ba27f28134151775119c44c7482ddff4a9ac5077270cdfd1e6bb651b5d7f7b"
         }
@@ -561,7 +621,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.232-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.232/KithMoot-0.1.232-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.232/KithMoot-0.1.232-mac-arm64.zip",
           "bytes": 200544740,
           "sha256": "ef83043a28cba556ab853aece1683a733bfe06e6ab1b815f07de54c583ebabc9"
         },
@@ -570,7 +630,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.232-windows-x64.zip",
-          "url": "/apk/desktop/0.1.232/KithMoot-0.1.232-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.232/KithMoot-0.1.232-windows-x64.zip",
           "bytes": 229109060,
           "sha256": "eaeb73f3d4d2a00893ef515394c9511d8722ddb6dfc4fd825639de8ac5298f45"
         }
@@ -585,7 +645,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.231-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.231/KithMoot-0.1.231-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.231/KithMoot-0.1.231-mac-arm64.zip",
           "bytes": 200545979,
           "sha256": "e90f143dfce8479a7ca883069246e230018d5276042e0c3a7d8c21bc9110586f"
         },
@@ -594,7 +654,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.231-windows-x64.zip",
-          "url": "/apk/desktop/0.1.231/KithMoot-0.1.231-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.231/KithMoot-0.1.231-windows-x64.zip",
           "bytes": 229108895,
           "sha256": "587922e3fda7bb0ab94077dd69ce1567bd0d8c63d2c830422cea5cd1835a193d"
         }
@@ -609,7 +669,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.230-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.230/KithMoot-0.1.230-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.230/KithMoot-0.1.230-mac-arm64.zip",
           "bytes": 200545753,
           "sha256": "6d1dbceeac37b3a71b1fb2928f73044832cc94adec0a9d02772e20297dc07a36"
         },
@@ -618,7 +678,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.230-windows-x64.zip",
-          "url": "/apk/desktop/0.1.230/KithMoot-0.1.230-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.230/KithMoot-0.1.230-windows-x64.zip",
           "bytes": 229107081,
           "sha256": "56d98b678d0a7682fa4290ac8c1ccfa808db7caf1164cd3bfd6cf0ec3b69d85e"
         }
@@ -633,7 +693,7 @@
           "arch": "arm64",
           "kind": "app",
           "filename": "KithMoot-0.1.229-mac-arm64.zip",
-          "url": "/apk/desktop/0.1.229/KithMoot-0.1.229-mac-arm64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.229/KithMoot-0.1.229-mac-arm64.zip",
           "bytes": 200546139,
           "sha256": "50deb33e7fb698eed1808c0005c537391562baa839bf949f4441e9936720bf8c"
         },
@@ -642,7 +702,7 @@
           "arch": "x64",
           "kind": "portable",
           "filename": "KithMoot-0.1.229-windows-x64.zip",
-          "url": "/apk/desktop/0.1.229/KithMoot-0.1.229-windows-x64.zip",
+          "url": "https://github.com/forgesworn/kithmoot/releases/download/v0.1.229/KithMoot-0.1.229-windows-x64.zip",
           "bytes": 229107385,
           "sha256": "aebf1aabe6052ba2b241652414bdcad592dabd496ccefde1d539f8b45ca0900e"
         }
@@ -4997,7 +5057,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.226-production.apk",
-          "url": "/apk/kithmoot-0.6.226-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.226/kithmoot-0.6.226-production.apk",
           "bytes": 80728806,
           "sha256": "5b347926062db9093688a5d92f27dbd61db9d1b0f61943ee56f9855a09f65263"
         }
@@ -5012,7 +5072,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.225-production.apk",
-          "url": "/apk/kithmoot-0.6.225-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.225/kithmoot-0.6.225-production.apk",
           "bytes": 80728806,
           "sha256": "e13fbe70da6a8d2dc580194688f36ffe18465ee8c82e8a059881cc936488eb4c"
         }
@@ -5027,7 +5087,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.224-production.apk",
-          "url": "/apk/kithmoot-0.6.224-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.224/kithmoot-0.6.224-production.apk",
           "bytes": 80728806,
           "sha256": "d1fcdb8824412c36a1d8f0a5fb62ff863a334c736f6e3bca648427d9f80ea0ca"
         }
@@ -5042,7 +5102,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.223-production.apk",
-          "url": "/apk/kithmoot-0.6.223-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.223/kithmoot-0.6.223-production.apk",
           "bytes": 80667366,
           "sha256": "4a284cb25034111bb4b4cc1113bd677f447f5a5274eb4482869719fdc072e903"
         }
@@ -5057,7 +5117,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.222-production.apk",
-          "url": "/apk/kithmoot-0.6.222-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.222/kithmoot-0.6.222-production.apk",
           "bytes": 72799772,
           "sha256": "8493fcdf1d9fd3d70b93ff48638b7396a0191509d37f271a33066d5dacdb2045"
         }
@@ -5072,7 +5132,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.220-production.apk",
-          "url": "/apk/kithmoot-0.6.220-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.220/kithmoot-0.6.220-production.apk",
           "bytes": 72767004,
           "sha256": "d2e8f60da5a1081bcb096c37aa75236e7c22bfdb437c8e4f5061a2fce8dc2e8f"
         }
@@ -5087,7 +5147,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.219-production.apk",
-          "url": "/apk/kithmoot-0.6.219-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.219/kithmoot-0.6.219-production.apk",
           "bytes": 72750620,
           "sha256": "aff7ec087574e36463c4bf312850a1d97e162b027de481d86adbefd79ea4743c"
         }
@@ -5102,7 +5162,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.218-production.apk",
-          "url": "/apk/kithmoot-0.6.218-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.218/kithmoot-0.6.218-production.apk",
           "bytes": 72750620,
           "sha256": "91aca63b754d32d46091571756308d369557bd27b6f187c766f1cf207286d868"
         }
@@ -5117,7 +5177,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.217-production.apk",
-          "url": "/apk/kithmoot-0.6.217-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.217/kithmoot-0.6.217-production.apk",
           "bytes": 72750620,
           "sha256": "8f88a6412cc56eb28fcd247ae02fa28cb2f8918c0cf11d9591190dff51c70479"
         }
@@ -5132,7 +5192,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.216-production.apk",
-          "url": "/apk/kithmoot-0.6.216-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.216/kithmoot-0.6.216-production.apk",
           "bytes": 72734236,
           "sha256": "e4ce0cdd646f383e00b923ffd8b7665927b3b9a3f46cbe234e63ba1bfe0c8532"
         }
@@ -5147,7 +5207,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.215-production.apk",
-          "url": "/apk/kithmoot-0.6.215-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.215/kithmoot-0.6.215-production.apk",
           "bytes": 72693276,
           "sha256": "8692037361866dfa45ab90e54c2e516453fa705cc73c345095f3f420034919e8"
         }
@@ -5162,7 +5222,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.214-production.apk",
-          "url": "/apk/kithmoot-0.6.214-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.214/kithmoot-0.6.214-production.apk",
           "bytes": 72693276,
           "sha256": "2ba1ee9d05b6cc5e097f61fc33ca7b67d72620528d303be2fd6c665dbd878358"
         }
@@ -5177,7 +5237,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.213-production.apk",
-          "url": "/apk/kithmoot-0.6.213-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.213/kithmoot-0.6.213-production.apk",
           "bytes": 72689180,
           "sha256": "c66ebe089fdd9b6d7015d73feb16c587498c5c474fe7752fd2a5a79373047f00"
         }
@@ -5192,7 +5252,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.212-production.apk",
-          "url": "/apk/kithmoot-0.6.212-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.212/kithmoot-0.6.212-production.apk",
           "bytes": 72680988,
           "sha256": "b85aaf26e0ca7a626184184bf5425626baeb84fd3890af0c17d3ab70cc698d1c"
         }
