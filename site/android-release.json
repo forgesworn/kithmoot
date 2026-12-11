@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.240",
-  "versionCode": 263,
+  "versionName": "0.6.241",
+  "versionCode": 264,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85635869,
-  "apkSha256": "454c178086ad028b5249e5ab8a8817d9ad8b75db26ede086a4fd64087b13c800",
+  "apkBytes": 85709597,
+  "apkSha256": "3d3777b9bc80cad315c5cf3043143122e303294eb3655411f3001410a6d6e977",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.240-production.apk",
+  "downloadFilename": "kithmoot-0.6.241-production.apk",
   "releaseNotes": [
-    "Open Share in a call and turn on Redact part of the picture.",
-    "Your audience sees a cover while you draw the areas to hide. Select Show my share to reveal the approved picture.",
-    "Protected shares keep device audio off. Your microphone remains available."
+    "Open Mixer in a moderated call and choose Prepare YouTube broadcast.",
+    "Enter your channel ID, ask guests to allow their devices, then start with your programme receiver and single-use ticket.",
+    "The broadcast stops when any approved device withdraws. The call continues."
   ]
 }
