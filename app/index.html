@@ -45,11 +45,12 @@
       <button id="railChats" class="railItem" type="button" data-destination="chats" aria-current="page"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-chats"/></svg><span id="railChatsCount" class="railCount" hidden></span></span><span class="railLabel">Chats</span></button>
       <button id="railPeople" class="railItem" type="button" data-destination="people" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-people"/></svg><span id="railPeopleCount" class="railCount" hidden></span></span><span class="railLabel">People</span></button>
       <button id="railMetadata" class="railItem" type="button" data-destination="metadata" aria-controls="metadataPane"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg></span><span class="railLabel">Metadata</span></button>
-      <button id="railPrivacyScore" class="railItem" type="button" aria-label="Privacy score" aria-controls="settingsPane" hidden><span class="privacyScoreCircle" aria-hidden="true"></span><span class="railLabel">Privacy</span></button>
+      <button id="railPrivacyScore" class="railItem" type="button" aria-label="Privacy dial" aria-controls="settingsPane" hidden><span class="privacyScoreCircle" aria-hidden="true"></span><span class="railLabel">Privacy</span></button>
       <div id="railEnd" class="railEnd">
         <button id="headerSignIn" class="railItem" type="button" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-signin"/></svg></span><span class="railLabel">Sign in</span></button>
         <button id="railPersonas" class="railItem" type="button" aria-label="Personas" aria-haspopup="dialog" aria-controls="personasDialog" hidden><span id="railPersonaAvatar" class="railIcon" aria-hidden="true"></span><span id="railPersonaTip" aria-hidden="true"></span></button>
         <button id="railRelay" class="railItem" type="button" aria-label="Call relay on" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-relay"/></svg></span><span class="railLabel">Relay on</span></button>
+        <button id="railDiagnostics" class="railItem diagnosticsOpener" type="button" aria-label="Diagnostics for this device" aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="device"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg></span><span class="railLabel">Stats</span></button>
         <button id="openAppSettings" class="railItem" type="button" data-destination="settings" aria-controls="settingsPane"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></span><span class="railLabel">Settings</span></button>
       </div>
     </nav>
@@ -239,49 +240,59 @@
         <p class="note">Light, dark and contrast follow your system settings.</p>
         </section>
         <section class="settingsPage" data-settings-page="privacy" data-settings-title="Privacy" hidden>
-        <section class="privacyScorePanel" aria-labelledby="privacyScoreHeading">
-          <h3 id="privacyScoreHeading">Privacy score <span id="privacyScoreTotal"></span></h3>
-          <div class="privacyScoreTrack" id="privacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">Encrypted messages, encrypted calls and phone-free setup come built in. Reducing exposure through your settings earns more points.</p>
-          <details class="privacyScoreHelp" id="privacyComparison">
-            <summary>Compare messaging apps</summary>
-            <p class="note">The same scale credits documented protections for everyday personal chats. KithMoot shows your current device. Other apps show their published defaults, with unverified protections left unscored.</p>
-            <ul class="privacyComparisons" id="privacyComparisonRows"></ul>
-            <p class="note">The scale awards 30 points for encrypted chats, 10 for encrypted calls, 15 for phone-free setup, 10 for rotating message keys and 35 for limiting metadata. A score of 100 covers every check on this scale.</p>
-          </details>
-          <ul id="privacyScoreChecks" class="privacyScoreChecks"></ul>
-          <details class="privacyScoreHelp">
-            <summary>Ask an AI for help with privacy</summary>
-            <p id="privacyScorePrompt" class="note"></p>
-            <button id="copyPrivacyScorePrompt" type="button" class="quiet">Copy prompt</button>
-            <span id="privacyScoreCopyStatus" class="note" role="status"></span>
-          </details>
-        </section>
-        <p class="note">Profile pictures and names are looked up from public relays only if you allow it.</p>
-        <div class="infoRows">
-          <button id="privacyProfiles" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="profileSettings">
-            <span class="infoRowText"><span class="infoRowTitle">Show public profile pictures and names</span><span class="infoRowSub" id="privacyProfilesState"></span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-        </div>
-        <div class="infoRows">
-          <button id="privacyFiles" type="button" class="infoRow" data-settings-open="files">
-            <span class="infoRowText"><span class="infoRowTitle">Where files go</span><span class="infoRowSub" id="privacyFilesState"></span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-        </div>
-        <div class="infoRows">
-          <button id="privacyHideIpRow" type="button" class="infoRow">
-            <span class="infoRowText"><span class="infoRowTitle">Hide my IP address on calls</span><span class="infoRowSub" id="privacyHideIpState"></span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-        </div>
-        <section id="blockedSection" class="blockedSection" aria-labelledby="blockedHeading" hidden>
-          <h3 id="blockedHeading">Blocked on this device</h3>
-          <p class="note">They can’t invite you or ask to join your rooms on this device. They aren’t told, and nothing is published. A private chat already open with them stays until you leave it.</p>
-          <ul id="blockedList" class="blockedList"></ul>
-          <p id="blockedNone" class="note">Nobody. Block somebody from an invitation’s ⋯ or from People.</p>
-        </section>
+        <div id="devicePrivacyDial"></div>
+        <details class="privacyScoreHelp privacyDialDetails" id="privacyDeviceDetails">
+          <summary>Privacy details and settings</summary>
+          <section class="privacyScorePanel" aria-labelledby="privacyScoreHeading">
+            <h3 id="privacyScoreHeading">Device configuration score <span id="privacyScoreTotal"></span></h3>
+            <div class="privacyScoreTrack" id="privacyScoreTrack" aria-hidden="true"><span></span></div>
+            <p class="note">Encrypted messages, encrypted calls and phone-free setup come built in. These device checks show which services and settings affect your setup.</p>
+            <details class="privacyScoreHelp" id="privacyComparison">
+              <summary>Compare messaging apps</summary>
+              <p class="note">The same scale credits documented protections for everyday personal chats. KithMoot shows your current device. Other apps show their published defaults, with unverified protections left unscored.</p>
+              <ul class="privacyComparisons" id="privacyComparisonRows"></ul>
+              <p class="note">The scale awards 30 points for encrypted chats, 10 for encrypted calls, 15 for phone-free setup, 10 for rotating message keys and 35 for limiting metadata. A score of 100 covers every check on this scale.</p>
+            </details>
+            <ul id="privacyScoreChecks" class="privacyScoreChecks"></ul>
+            <details class="privacyScoreHelp">
+              <summary>Ask an AI for help with privacy</summary>
+              <p id="privacyScorePrompt" class="note"></p>
+              <button id="copyPrivacyScorePrompt" type="button" class="quiet">Copy prompt</button>
+              <span id="privacyScoreCopyStatus" class="note" role="status"></span>
+            </details>
+          </section>
+          <p class="note">Profile pictures and names are looked up from public relays only if you allow it.</p>
+          <div class="infoRows">
+            <button id="privacyProfiles" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="profileSettings">
+              <span class="infoRowText"><span class="infoRowTitle">Show public profile pictures and names</span><span class="infoRowSub" id="privacyProfilesState"></span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
+          <div class="infoRows">
+            <button id="privacyFiles" type="button" class="infoRow" data-settings-open="files">
+              <span class="infoRowText"><span class="infoRowTitle">Where files go</span><span class="infoRowSub" id="privacyFilesState"></span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
+          <div class="infoRows">
+            <button id="privacyHideIpRow" type="button" class="infoRow">
+              <span class="infoRowText"><span class="infoRowTitle">Hide my IP address on calls</span><span class="infoRowSub" id="privacyHideIpState"></span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+          </div>
+          <section id="blockedSection" class="blockedSection" aria-labelledby="blockedHeading" hidden>
+            <h3 id="blockedHeading">Blocked on this device</h3>
+            <p class="note">They can’t invite you or ask to join your rooms on this device. They aren’t told, and nothing is published. A private chat already open with them stays until you leave it.</p>
+            <ul id="blockedList" class="blockedList"></ul>
+            <p id="blockedNone" class="note">Nobody. Block somebody from an invitation’s ⋯ or from People.</p>
+          </section>
+        </details>
+        <details class="privacyScoreHelp" id="privacyBenchmark">
+          <summary>Review the draft app benchmark</summary>
+          <p class="note">The December 2026 draft benchmark compares everyday setups. Level 11 is the 100/100 goal on this scale.</p>
+          <p class="note">Messaging uses 85 points, shown out of 100. Calls add up to 15 points to the original messaging points for an overall score. Unverified protections receive zero credit. Expand a row to see what can be verified about the client, the distributed build and the service.</p>
+          <ul class="privacyBenchmarkRows" id="privacyBenchmarkRows"></ul>
+        </details>
         </section>
         <!-- Where files go: the one place the destination is chosen or changed
              (design-files-public-first, 5.3). Filled in and wired by
@@ -538,6 +549,8 @@
         </section>
         <section class="settingsPage" data-settings-page="about" data-settings-title="About and help" hidden>
         <button id="runDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
+        <button id="copyAgentDiagnostics" type="button" aria-describedby="copyAgentDiagnosticsStatus">Copy detailed diagnostics</button>
+        <p id="copyAgentDiagnosticsStatus" class="note" role="status" aria-atomic="true"></p>
         <p class="note">
           Something unsafe or illegal?
           <a href="https://kithmoot.forgesworn.dev/report/" target="_blank" rel="noopener noreferrer">Report abuse</a>
@@ -923,7 +936,9 @@
           <!-- Below 600 px this is an item in the more menu instead. -->
           <button id="chatSearch" type="button" class="barBtn" aria-label="Search in room" aria-haspopup="dialog" aria-controls="conversationSearch"
                   data-tip="Search in room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></button>
-          <button id="roomPrivacyScore" type="button" class="barBtn" aria-label="Room privacy score" aria-haspopup="dialog" aria-controls="roomSheet" hidden><span class="privacyScoreCircle" aria-hidden="true"></span></button>
+          <button id="roomPrivacyScore" type="button" class="barBtn" aria-label="Room privacy dial" aria-haspopup="dialog" aria-controls="roomSheet" hidden><span class="privacyScoreCircle" aria-hidden="true"></span></button>
+          <button id="roomDiagnostics" type="button" class="barBtn diagnosticsOpener" aria-label="Diagnostics" data-tip="Diagnostics"
+                  aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg><span class="statsOnWord" aria-hidden="true" hidden>Stats on</span></button>
           <button id="roomMenu" type="button" class="barBtn"
                   aria-label="More for this room" data-tip="More for this room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
           <div id="roomMoreMenu" class="menuPopover"></div>
@@ -2538,71 +2553,75 @@
       </section>
 
       <section class="infoPage" data-info-page="privacy" data-info-title="Privacy and connection" hidden>
-        <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
-          <h3 id="roomPrivacyScoreHeading">Room privacy score <span id="roomPrivacyScoreTotal"></span></h3>
-          <div class="privacyScoreTrack" id="roomPrivacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">This room starts with credit for encrypted messages. Who can join, what activity is visible and where room traffic goes affect the rest of its score.</p>
-          <ul id="roomPrivacyChecks" class="privacyScoreChecks"></ul>
-        </section>
-        <p id="sheetRoomId" class="roomIdLine"></p>
-        <p id="roomLockState" class="note" hidden></p>
-        <!-- A self-destructing room says once what that can and cannot do. -->
-        <p id="roomDestructState" class="note" hidden></p>
-        <p id="quietState" class="note" hidden></p>
-        <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
-        <p id="roomFilesLine" class="note"></p>
-        <section id="assist" hidden>
-          <div class="toggles">
-            <button id="toggleAssist" class="toggle" data-on="false" aria-pressed="false" hidden>
-              Help other people connect
+        <div id="roomPrivacyDial"></div>
+        <details class="privacyScoreHelp privacyDialDetails" id="privacyRoomDetails">
+          <summary>Room privacy details and settings</summary>
+          <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
+            <h3 id="roomPrivacyScoreHeading">Room configuration score <span id="roomPrivacyScoreTotal"></span></h3>
+            <div class="privacyScoreTrack" id="roomPrivacyScoreTrack" aria-hidden="true"><span></span></div>
+            <p class="note">This room starts with credit for encrypted messages. Who can join, what activity is visible and where room traffic goes affect the rest of its score.</p>
+            <ul id="roomPrivacyChecks" class="privacyScoreChecks"></ul>
+          </section>
+          <p id="sheetRoomId" class="roomIdLine"></p>
+          <p id="roomLockState" class="note" hidden></p>
+          <!-- A self-destructing room says once what that can and cannot do. -->
+          <p id="roomDestructState" class="note" hidden></p>
+          <p id="quietState" class="note" hidden></p>
+          <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
+          <p id="roomFilesLine" class="note"></p>
+          <section id="assist" hidden>
+            <div class="toggles">
+              <button id="toggleAssist" class="toggle" data-on="false" aria-pressed="false" hidden>
+                Help other people connect
+              </button>
+            </div>
+            <p id="assistIndicator" class="indicator" aria-live="polite"></p>
+            <details id="assistCost">
+              <summary>What helping costs you</summary>
+              <p class="note" id="assistCostNote"></p>
+              <p class="note">
+                Two people who cannot reach each other directly are one pair.
+                This device will help three pairs at most, and stops being asked
+                once it is full.
+              </p>
+              <p class="note warn">
+                The people you would be helping are already in the room with you.
+                You can see and hear them now, and passing their video along
+                gives you nothing you did not already have. What it does not let
+                you do is pass one person off as another: every picture and voice
+                is signed by whoever sent it, and a relabelled one is thrown out
+                at the other end.
+              </p>
+              <p class="note">
+                Turn it off whenever you like, even in the middle of a call.
+                Anybody you were helping finds another way round on their own,
+                and neither your call nor theirs stops.
+              </p>
+            </details>
+          </section>
+          <!-- Only on a device paired with its own Spry (public or private),
+               in a room it did not make: rooms it made share its call relay
+               already, and its own calls use it everywhere. Filled in by
+               `renderSpryShareChoice` in app/src/main.ts. -->
+          <div id="spryShareRow" class="toggles switchRow" hidden>
+            <button id="toggleSpryShare" type="button" class="toggle" data-on="false" aria-pressed="false" aria-describedby="spryShareNote">Share my call relay here</button>
+            <span id="spryShareNote" class="note inline"></span>
+          </div>
+          <div class="infoRows">
+            <button id="moveRoomToNode" type="button" class="infoRow" hidden>
+              <span class="infoRowText"><span class="infoRowTitle">Move room to your node</span><span id="moveRoomToNodeNote" class="note"></span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+            <button id="roomRelaySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="relaySettings">
+              <span class="infoRowText"><span class="infoRowTitle">Relays for this room</span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+            <button id="roomBothySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="bothyRoomSettings">
+              <span class="infoRowText"><span class="infoRowTitle">Bothy routing</span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
             </button>
           </div>
-          <p id="assistIndicator" class="indicator" aria-live="polite"></p>
-          <details id="assistCost">
-            <summary>What helping costs you</summary>
-            <p class="note" id="assistCostNote"></p>
-            <p class="note">
-              Two people who cannot reach each other directly are one pair.
-              This device will help three pairs at most, and stops being asked
-              once it is full.
-            </p>
-            <p class="note warn">
-              The people you would be helping are already in the room with you.
-              You can see and hear them now, and passing their video along
-              gives you nothing you did not already have. What it does not let
-              you do is pass one person off as another: every picture and voice
-              is signed by whoever sent it, and a relabelled one is thrown out
-              at the other end.
-            </p>
-            <p class="note">
-              Turn it off whenever you like, even in the middle of a call.
-              Anybody you were helping finds another way round on their own,
-              and neither your call nor theirs stops.
-            </p>
-          </details>
-        </section>
-        <!-- Only on a device paired with its own Spry (public or private),
-             in a room it did not make: rooms it made share its call relay
-             already, and its own calls use it everywhere. Filled in by
-             `renderSpryShareChoice` in app/src/main.ts. -->
-        <div id="spryShareRow" class="toggles switchRow" hidden>
-          <button id="toggleSpryShare" type="button" class="toggle" data-on="false" aria-pressed="false" aria-describedby="spryShareNote">Share my call relay here</button>
-          <span id="spryShareNote" class="note inline"></span>
-        </div>
-        <div class="infoRows">
-          <button id="moveRoomToNode" type="button" class="infoRow" hidden>
-            <span class="infoRowText"><span class="infoRowTitle">Move room to your node</span><span id="moveRoomToNodeNote" class="note"></span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-          <button id="roomRelaySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="relaySettings">
-            <span class="infoRowText"><span class="infoRowTitle">Relays for this room</span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-          <button id="roomBothySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="bothyRoomSettings">
-            <span class="infoRowText"><span class="infoRowTitle">Bothy routing</span></span>
-            <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
-          </button>
-        </div>
+        </details>
       </section>
 
       <section class="infoPage" data-info-page="name" data-info-title="Name and picture" hidden>
@@ -2896,6 +2915,31 @@
       </div>
       <p class="note" role="status" aria-atomic="true"></p>
       <div class="diagnosticsBody"></div>
+      <div class="diagnosticsDetailed">
+        <button id="diagnosticsCopyDetailed" type="button">Copy detailed diagnostics</button>
+      </div>
+    </dialog>
+
+    <!-- One panel for the three diagnostics buttons: the rail's (this
+         device), the room bar's (this room) and the call bar's (this call).
+         Filled and placed by app/src/diagnostics-panel.ts. -->
+    <div id="diagnosticsPanel" class="diagnosticsPanel" popover="auto" role="dialog" aria-labelledby="diagnosticsPanelTitle" aria-describedby="diagnosticsPanelScope">
+      <h2 id="diagnosticsPanelTitle" tabindex="-1">Diagnostics</h2>
+      <p id="diagnosticsPanelScope" class="note"></p>
+      <p id="diagnosticsPanelSharing" class="note"></p>
+      <label id="diagnosticsPanelSwitchRow" class="checkboxRow" hidden><input id="diagnosticsPanelSwitch" type="checkbox" role="switch" aria-describedby="diagnosticsPanelSharing" /> <span>Detailed statistics in this room</span></label>
+      <button id="diagnosticsPanelCopy" type="button" class="primary">Copy diagnostics</button>
+      <p id="diagnosticsPanelStatus" class="note" role="status" aria-atomic="true"></p>
+      <button id="diagnosticsPanelChecks" type="button" class="quiet" aria-haspopup="dialog">Run checks</button>
+    </div>
+
+    <dialog id="agentDiagnosticsDialog" class="profileSettings" aria-labelledby="agentDiagnosticsTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="agentDiagnosticsTitle" tabindex="-1">Detailed diagnostics</h2>
+        <button id="agentDiagnosticsClose" type="button">Close</button>
+      </div>
+      <p class="note">Copying didn’t work here. The text below is selected: use your device’s Copy command.</p>
+      <textarea id="agentDiagnosticsText" readonly rows="14" aria-label="Detailed diagnostics"></textarea>
     </dialog>
 
     <dialog id="dmRelaySettings" class="profileSettings" aria-labelledby="dmRelaySettingsTitle">
@@ -2941,5 +2985,43 @@
       <div id="assignmentCards"></div>
     </dialog>
     <script type="module" src="/src/ordinary-startup-entry.ts"></script>
-  </body>
+    <template id="privacyDialTemplate">
+      <section class="privacyDial">
+        <div class="privacyDialInstrument">
+          <div class="privacyDialHeader">
+            <h3 data-dial-title></h3>
+            <span class="privacyDialReadout"><span>Current level</span> <strong data-dial-current></strong></span>
+          </div>
+          <div class="privacyDialFace" aria-hidden="true">
+            <div class="privacyDialMarks" data-dial-marks></div>
+            <div class="privacyDialKnob"><span></span></div>
+          </div>
+          <label class="privacyDialControl">
+            <span>Explore levels</span>
+            <input type="range" min="1" max="11" value="1" step="1" data-dial-range />
+          </label>
+          <p class="privacyDialLegend"><span aria-hidden="true">✓</span> Green levels are configured</p>
+        </div>
+        <div class="privacyDialGuide">
+          <div data-dial-guidance aria-live="polite">
+            <p class="privacyDialStatus" data-dial-status></p>
+            <h4 data-dial-heading></h4>
+            <p class="privacyDialWhy" data-dial-why></p>
+            <p class="privacyDialHow" data-dial-how></p>
+            <ul class="privacyDialRequirements" data-dial-requirements hidden></ul>
+          </div>
+          <div class="privacyDialActions">
+            <button class="privacyDialOpen" type="button" data-dial-action hidden></button>
+            <button class="quiet" type="button" data-dial-reset hidden>Back to my next step</button>
+          </div>
+          <details class="privacyDialAgent" data-dial-agent hidden>
+            <summary>Get help from an agent</summary>
+            <p data-dial-prompt></p>
+            <button class="quiet" type="button" data-dial-copy>Copy prompt</button>
+            <span class="note" role="status" data-dial-clipboard></span>
+          </details>
+        </div>
+      </section>
+    </template>
+</body>
 </html>

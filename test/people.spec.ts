@@ -493,6 +493,7 @@ test('Decline and block clears an invitation, lists the sender under Privacy, an
 
     // Listed on this device only, by the key the invitation showed, never looked up.
     await openSettings(bob, 'Privacy')
+    await bob.locator('#privacyDeviceDetails > summary').click()
     const blocked = bob.locator('#blockedList li')
     await expect(blocked).toHaveCount(1)
     await expect(blocked).toContainText(shortNpub(a))
@@ -549,6 +550,7 @@ test('a person blocked from People leaves it, their invitations are dropped, and
     await expect(bob.locator('#chatInvitations li[data-invitation]')).toHaveCount(0)
     await bob.locator('#nostrInboxClose').click()
     await openSettings(bob, 'Privacy')
+    await bob.locator('#privacyDeviceDetails > summary').click()
     await bob.locator('#blockedList').getByRole('button', { name: 'Unblock Alice on Nostr' }).click()
     await expect(bob.locator('#blockedNone')).toBeVisible()
     // Back in People, with Block offered again.

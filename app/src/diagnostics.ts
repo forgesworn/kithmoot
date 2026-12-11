@@ -123,6 +123,9 @@ export class Diagnostics {
     window.addEventListener('pagehide', () => this.stop())
   }
 
+  /** The last checks run, for "Copy detailed diagnostics". */
+  get lastResults(): readonly Finding[] { return this.results }
+
   open(from: HTMLElement, symptom?: Symptom, target?: DiagnosticTarget): void {
     this.stop()
     const resume = document.querySelector<HTMLButtonElement>('#returnToDiagnostics')
