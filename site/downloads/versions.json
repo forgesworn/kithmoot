@@ -9003,6 +9003,21 @@
   ],
   "android": [
     {
+      "version": "0.6.242",
+      "published": "2026-12-11",
+      "files": [
+        {
+          "os": "android",
+          "arch": "any",
+          "kind": "production",
+          "filename": "kithmoot-0.6.242-production.apk",
+          "url": "/apk/kithmoot-0.6.242-production.apk",
+          "bytes": 85730077,
+          "sha256": "2e933a61c5eef5e49b56289da9ef6f358843c09c6132bb3e111d4c9a94fc11b8"
+        }
+      ]
+    },
+    {
       "version": "0.6.241",
       "published": "2026-12-11",
       "files": [
