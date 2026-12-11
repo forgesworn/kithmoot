@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
+import { generateSecretKey, getPublicKey, type Event as NostrEvent } from 'nostr-tools/pure'
+import { matchFilters, type Filter } from 'nostr-tools/filter'
+import { SimRelay, SimTransport } from '../test/sim-relay.js'
+import { stateAfter } from '../app/src/pending-sends.js'
+import { chatPollResults, chatPollResultText } from './chat-polls.js'
+import { encodeEpochGrant, encodeRekeyEvent } from './epoch.js'
+import { localIdentity } from './identity.js'
+import { KINDS } from './kinds.js'
+import { refKey, refOf } from './messages.js'
 import { connectNearbyBle } from './nearby-ble.js'
+import { connectNearbyRoom, NearbyPublicationUnconfirmed } from './nearby-room.js'
+import { deriveRoom } from './room.js'
+import { RoomSession } from './session.js'
 import {
   encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
   NearbyEnvelopeReader, nearbyRoomDiscovery,
@@ -42,6 +54,124 @@ function fixture() {
   }
   return { bluetooth, gatt, inbox, notify, requests, sender, written, writeValueWithResponse }
 }
+
+type RoomWireFrame = { k: 'kithmoot-lab/event/v1'; p: { scope: string; event: NostrEvent } } |
+  { k: 'kithmoot-lab/query/v1'; p: { scope: string; filters: Filter[] } }
+
+function roomFixture(secret: Uint8Array) {
+  const gatt = fixture()
+  const roomScope = nearbyRoomDiscovery(deriveRoom(secret).roomId).scope
+  const android = new NearbyEnvelopeReader(roomScope, androidId)
+  const frames: RoomWireFrame[] = []
+  const relay = new SimRelay()
+  let counter = 0
+  const push = (event: NostrEvent, scope = roomScope) => {
+    const body = new TextEncoder().encode(JSON.stringify({ k: 'kithmoot-lab/event/v1', p: { scope, event } }))
+    const bytes = new Uint8Array(body.length + 4)
+    new DataView(bytes.buffer).setUint32(0, body.length)
+    bytes.set(body, 4)
+    const envelope = encodeNearbyEnvelope(bytes, roomScope, androidId, `android-${counter}`)
+    for (const packet of fragmentNearbyEnvelope(envelope, counter++, 167)) gatt.notify(packet)
+  }
+  gatt.writeValueWithResponse.mockImplementation(async packet => {
+    const frame = android.receive(new DataView(packet.buffer, packet.byteOffset, packet.byteLength))
+    if (!frame) return
+    expect(new DataView(frame.bytes.buffer).getUint32(0)).toBe(frame.bytes.length - 4)
+    const decoded: RoomWireFrame = JSON.parse(new TextDecoder().decode(frame.bytes.subarray(4)))
+    frames.push(decoded)
+    expect(decoded.p.scope).toBe(roomScope)
+    if (decoded.k === 'kithmoot-lab/event/v1') relay.publish(decoded.p.event)
+    else for (const event of relay.published) {
+      if (event.kind === KINDS.CHAT && matchFilters(decoded.p.filters, event)) push(event)
+    }
+  })
+  class AndroidTransport extends SimTransport {
+    override async publish(event: NostrEvent) {
+      await super.publish(event)
+      push(event)
+    }
+  }
+  return { ...gatt, relay, frames, push, androidTransport: new AndroidTransport(relay) }
+}
+
+describe('Bluetooth room traffic', () => {
+  const secret = new Uint8Array(32).fill(19)
+  const room = () => ({
+    secret, now: () => 1_800_000_000, deviceSk: generateSecretKey(),
+    identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
+  })
+
+  it('posts an ordinary ballot over the real packet format and keeps an echo from confirming a send', async () => {
+    const radio = roomFixture(secret)
+    const peer = new RoomSession({ ...room(), transport: radio.androidTransport })
+    await peer.join([], {})
+    const remotePoll = { kind: 'open' as const, question: 'Food?', options: ['Soup', 'Salad', 'Both'] }
+    await peer.chat.send('', { poll: remotePoll })
+    const browser = await connectNearbyRoom({ room: room(), bluetooth: radio.bluetooth })
+    try {
+      await vi.waitFor(() => expect(browser.session.chat.messages().at(-1)?.poll).toEqual(remotePoll))
+      const poll = { kind: 'open' as const, question: 'Meet today?', options: ['Yes', 'No'] }
+      const prepared = browser.session.chat.prepare('', { poll })
+      const attempt = prepared.publish().catch(error => error)
+      await expect(attempt).resolves.toBeInstanceOf(NearbyPublicationUnconfirmed)
+      expect(stateAfter(await attempt)).toBe('unknown')
+      expect(peer.chat.messages().find(message => message.id === prepared.message.id)?.poll).toEqual(poll)
+      radio.push(prepared.event)
+      expect(browser.session.chat.messages().map(message => message.poll)).toEqual([remotePoll])
+
+      const ballot = refOf(browser.session.chat.messages()[0]!)
+      const vote = peer.chat.prepare('', { poll: { kind: 'vote', poll: ballot, option: 2 } })
+      radio.push({ ...vote.event, sig: '0'.repeat(128) })
+      radio.push(vote.event, 'ff'.repeat(32))
+      expect(chatPollResults(browser.session.chat.messages(), browser.session.participant).get(refKey(ballot))?.counts).toEqual([0, 0, 0])
+      await vote.publish()
+      radio.push(vote.event)
+      const result = chatPollResults(browser.session.chat.messages(), browser.session.participant).get(refKey(ballot))!
+      expect(result.counts).toEqual([0, 0, 1])
+      expect(chatPollResultText(result)).toContain('Both: 1')
+    } finally {
+      await browser.close()
+      await peer.leave()
+      radio.relay.close()
+    }
+  })
+
+  it('never releases a pinned-authority room on Bluetooth packet success alone', async () => {
+    const radio = roomFixture(secret)
+    await expect(connectNearbyRoom({ room: { ...room(), authority: getPublicKey(generateSecretKey()), epochRequestTimeoutMs: 100 },
+      bluetooth: radio.bluetooth })).rejects.toThrow()
+    expect(radio.frames.length).toBeGreaterThan(0)
+    expect(radio.frames.every(frame => frame.k === 'kithmoot-lab/event/v1' && frame.p.event.kind === KINDS.EPOCH_REQUEST)).toBe(true)
+    expect(radio.gatt.connected).toBe(false)
+    radio.relay.close()
+  })
+
+  it('opens with a fresh authority grant and discards the old route when the room rekeys', async () => {
+    const radio = roomFixture(secret)
+    const authoritySk = generateSecretKey()
+    const roomId = deriveRoom(secret).roomId
+    const now = room().now()
+    const onDisconnect = vi.fn()
+    radio.relay.subscribe([{ kinds: [KINDS.EPOCH_REQUEST] }], request => {
+      radio.push(encodeEpochGrant({ roomId, authoritySk, device: request.pubkey, request: request.id,
+        epoch: { epoch: 0, secret }, removed: [], now }))
+    })
+    const browser = await connectNearbyRoom({ room: { ...room(), authority: getPublicKey(authoritySk) },
+      bluetooth: radio.bluetooth, onDisconnect })
+    try {
+      const prepared = browser.session.chat.prepare('Still in the old epoch')
+      radio.push(encodeRekeyEvent({ roomId, authoritySk, current: browser.session.epochKeys(),
+        next: { epoch: 1, secret: generateSecretKey() }, recipients: [browser.session.device], removed: [], now }))
+      await vi.waitFor(() => expect(onDisconnect).toHaveBeenCalledOnce())
+      expect(radio.gatt.connected).toBe(false)
+      await expect(prepared.publish()).rejects.toThrow()
+      expect(radio.relay.published.some(event => event.id === prepared.event.id)).toBe(false)
+    } finally {
+      await browser.close()
+      radio.relay.close()
+    }
+  })
+})
 
 describe('Android Nearby link in a browser', () => {
   it('discovers exactly the service in the Android fixture', () => {
