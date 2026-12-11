@@ -73,13 +73,14 @@ export function sanitiseRoomMenuState(value) {
  *   run: (command: string) => void,
  *   about: () => void,
  *   reportAbuse: () => void,
+ *   openTorOnly?: () => void,
  *   hostingState?: { available: boolean, status: string, wanted?: boolean },
  *   hostingStop?: () => void,
  *   backgroundCalls?: { enabled: boolean, hide: () => void },
  * }} options
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
-export function buildAppMenuTemplate({ platform, appName, state, run, about, reportAbuse, hostingState, hostingStop, backgroundCalls }) {
+export function buildAppMenuTemplate({ platform, appName, state, run, about, reportAbuse, openTorOnly, hostingState, hostingStop, backgroundCalls }) {
   const mac = platform === 'darwin'
   // Access keys are a Windows habit; elsewhere an ampersand would show.
   const name = (text, key) => platform === 'win32' ? text.replace(key, `&${key}`) : text
@@ -112,6 +113,7 @@ export function buildAppMenuTemplate({ platform, appName, state, run, about, rep
         item('New room', 'new-room', { accelerator: 'CmdOrCtrl+N' }),
         item('Open an invite link…', 'open-link'),
         item('Join with a code…', 'join-code'),
+        ...(openTorOnly ? [{ label: 'Tor-only room…', click: openTorOnly }] : []),
         // The built-in call relay: its page is the page's own business (a closed
         // command); Stop is the main process's, so it works on any page.
         ...(hostingState?.available === true ? [item('Call relay on this computer…', 'call-relay')] : []),

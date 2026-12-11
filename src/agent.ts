@@ -13,6 +13,7 @@ import type { RelayTransport } from './relay-pool.js'
 import { NostrRelayPool, normaliseRelayConfig, MAX_POOL_RELAYS } from './relay-pool.js'
 import { invitationRelaysFrom, verifyRoomRelays, withRoomRelays } from './room-relays.js'
 import { isQuietPolicy, quietRoomTransport, type QuietRoomOptions, type QuietRoomTransport } from './quiet.js'
+import { assertTorRoomTransport, normaliseTorRelayUrl, requireFreshAnonymousPersona, type NetworkProfile } from './anonymous.js'
 import { parseRoomLink, encodeRoomLink } from './link.js'
 import type { RoomLink } from './link.js'
 import { decodePersistentInvitation, encodePersistentInvitation, requestPersistentRoomAdmission } from './persistent-invitation.js'
@@ -67,10 +68,20 @@ const liveKeeperOwners = new WeakSet<LiveKeeperJournal>()
  * agent's own, up to `MAX_POOL_RELAYS`, the same order the app uses. The
  * room's are never cut. An agent with neither falls back to the defaults.
  */
-export function agentRelayPool(room: readonly string[], own: readonly string[]): string[] {
-  const ownConfigs = [...new Set(own)].slice(0, MAX_POOL_RELAYS).map((url) => normaliseRelayConfig([url])[0]!)
+export function agentRelayPool(room: readonly string[], own: readonly string[], profile?: NetworkProfile): string[] {
+  const ownConfigs = [...new Set(own)].slice(0, MAX_POOL_RELAYS).map((url) => normaliseRelayConfig([url], profile)[0]!)
   const pool = withRoomRelays(room, ownConfigs).map((relay) => relay.url)
+  if (profile === 'tor') return assertTorRoomTransport(pool, [])
   return pool.length ? pool : [...DEFAULT_RELAYS]
+}
+
+function acceptedRoomRelays(relays: readonly string[], profile?: NetworkProfile): string[] {
+  if (profile !== 'tor') return invitationRelaysFrom(relays)
+  const accepted = new Set<string>()
+  for (const url of relays) {
+    try { accepted.add(normaliseTorRelayUrl(url)) } catch { /* The signed list cannot change the room's route. */ }
+  }
+  return [...accepted]
 }
 
 /**
@@ -198,6 +209,8 @@ export type AgentQuietOptions = Partial<Pick<QuietRoomOptions, 'slot' | 'used' |
 
 interface CommonAgentOptions {
   quiet?: AgentQuietOptions
+  /** Tor rooms require a separately owned transport and an in-memory persona. */
+  profile?: NetworkProfile
   /** What the room calls this agent. */
   name: string
   /** The participant. A fresh local key when omitted, which is a perfectly
@@ -242,6 +255,14 @@ interface CommonAgentOptions {
    *  theirs, carried on every roster entry and message. See
    *  `docs/agents.md`, "Whose agent is this". */
   owner?: AgentOwnership
+}
+
+function requireTorAgentOptions(opts: CommonAgentOptions): void {
+  if (opts.profile !== 'tor') return
+  requireFreshAnonymousPersona('tor', !!(opts.identity || opts.identityForRoom || opts.deviceSk || opts.deviceKeyForRoom || opts.owner))
+  if (!opts.transport || opts.factory || opts.tracks?.length || opts.zap) {
+    throw new Error('Tor-only rooms require a dedicated relay transport and text chat.')
+  }
 }
 
 /** What an agent asks a person to decide. */
@@ -515,6 +536,7 @@ export class RoomAgent {
   #endTimer?: ReturnType<typeof setTimeout>
   readonly #deviceSk: Uint8Array
   readonly #makeTransport: (relays: string[]) => RelayTransport
+  readonly #profile?: NetworkProfile
   #leaving?: Promise<void>
   readonly #removedListeners = new Set<(notice: { epoch: number; by?: string }) => void>()
   #left = false
@@ -552,6 +574,7 @@ export class RoomAgent {
     destruct?: boolean
     deviceSk: Uint8Array
     makeTransport: (relays: string[]) => RelayTransport
+    profile?: NetworkProfile
     storage?: { nodes: string[]; version: number }
     storageLog?: (line: string) => void
   }) {
@@ -560,6 +583,7 @@ export class RoomAgent {
     this.#destruct = fields.destruct === true
     this.#deviceSk = fields.deviceSk
     this.#makeTransport = fields.makeTransport
+    this.#profile = fields.profile
     this.#rekeyEvery = fields.rekeyEverySeconds ?? 0
     this.#forwarders = fields.forwarders ?? []
     this.session = fields.session
@@ -584,8 +608,10 @@ export class RoomAgent {
 
   /** Join the room behind `link`. */
   static async join(opts: JoinRoomOptions): Promise<RoomAgent> {
+    requireTorAgentOptions(opts)
     const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
     const hosted = inspectNodeRoomLink(opts.link, now())
+    if (hosted && opts.profile === 'tor') throw new Error('Tor-only rooms use onion relay invitations.')
     if (hosted?.state === 'open') return RoomAgent.#joinNode(opts, hosted.node, now)
     if (hosted?.state === 'ended') {
       const previous = inspectNodeRoomLink(opts.link, hosted.endsAt - 1)
@@ -593,12 +619,12 @@ export class RoomAgent {
       throw Object.assign(new Error(CONFERENCE_ENDED_MESSAGE), destruct ? { destruct: true as const } : {})
     }
     if (hosted?.state === 'early') throw new Error('This meeting link was signed ahead of this device’s clock.')
-    const link = parseRoomLink(opts.link)
+    const link = parseRoomLink(opts.link, { profile: opts.profile })
     if (link.pairingCode) {
       throw new Error('this is a pairing link for somebody’s second device, not an invitation to the room')
     }
     const own = opts.relays ?? []
-    let room = invitationRelaysFrom(link.relays)
+    let room = acceptedRoomRelays(link.relays, opts.profile)
     const makeTransport = opts.transport ?? ((r: string[]) => new NostrRelayPool(r))
 
     let secret: Uint8Array
@@ -613,7 +639,7 @@ export class RoomAgent {
     // room is, so that request goes unnamed and a member is asked instead.
     const identity = opts.identityForRoom ? undefined : (opts.identity ?? localIdentity(generateSecretKey()))
     if (link.invitation) {
-      const transport = makeTransport(agentRelayPool(room, own))
+      const transport = makeTransport(agentRelayPool(room, own, opts.profile))
       try {
         const admission = link.invitation.persistent
           ? await requestPersistentRoomAdmission({ transport, invitation: link.invitation })
@@ -636,7 +662,10 @@ export class RoomAgent {
         if ('delegate' in admission) authority = { inviterSk: admission.delegate.delegateSk, delegation: admission.delegate.chain }
         expectedEpoch = admission.epoch
         // The relays the room's inviter signed beat the link's unsigned hints.
-        if ('relays' in admission && admission.relays?.length) room = invitationRelaysFrom(admission.relays)
+        if ('relays' in admission && admission.relays?.length) {
+          const admitted = acceptedRoomRelays(admission.relays, opts.profile)
+          if (opts.profile !== 'tor' || admitted.length > 0) room = admitted
+        }
         // The group storage nodes the room's authority last signed, with the copy's time as their version.
         if ('storage' in admission && admission.storage && admission.storageAt !== undefined) storage = { nodes: [...admission.storage], version: admission.storageAt }
       } finally {
@@ -718,6 +747,7 @@ export class RoomAgent {
 
   /** Fresh persistent admission on an explicitly selected route, then a pinned-root epoch gate. */
   static async joinLive(opts: JoinLiveRoomOptions): Promise<RoomAgent> {
+    if (opts.profile === 'tor') throw new Error('Tor-only rooms use a temporary room identity.')
     const link = parseRoomLink(opts.link)
     if (!opts.transport || !opts.deviceSk || !link.invitation?.persistent || link.pairingCode) throw new Error('live admission needs a persistent invitation, device and explicit route')
     const context = decodeLivePersistentDescriptor(opts.descriptor, link.invitation)
@@ -786,6 +816,11 @@ export class RoomAgent {
   }
 
   static async #create(opts: CreateRoomOptions): Promise<RoomAgent> {
+    requireTorAgentOptions(opts)
+    const tor = opts.profile === 'tor'
+    if (tor && (opts.state || opts.onState || opts.liveKeeper || opts.groupGrants || opts.groupWithdraw || opts.forwarders?.length)) {
+      throw new Error('Tor-only rooms require a temporary keeper with onion relays.')
+    }
     const journal = opts.liveKeeper
     let groupLedger: PreparedLedger | undefined
     let groupGrants = opts.groupGrants
@@ -832,9 +867,10 @@ export class RoomAgent {
       }
       if (journal.status !== 'active' && journal.status !== 'retired') throw new Error('live keeper is not available for a room')
     }
-    const relays = journal ? journal.relayPolicy() : opts.relays ?? DEFAULT_RELAYS
+    const relays = tor ? assertTorRoomTransport(opts.relays ?? [], opts.iceUrls ?? []) :
+      journal ? journal.relayPolicy() : opts.relays ?? DEFAULT_RELAYS
     // What the room is made on is fixed, and signed into its invitation.
-    const room = invitationRelaysFrom(relays)
+    const room = tor ? [] : invitationRelaysFrom(relays)
     const makeTransport = opts.transport ?? ((r: string[]) => new NostrRelayPool(r))
     const now = opts.now ?? (() => Math.floor(Date.now() / 1000))
 
@@ -870,7 +906,7 @@ export class RoomAgent {
     const link: RoomLink = { invitation, relays, iceUrls: opts.iceUrls ?? [] }
     if (opts.policy) link.policy = opts.policy
     if (opts.roomName !== undefined) link.name = opts.roomName
-    const url = encodeRoomLink(opts.base, link)
+    const url = encodeRoomLink(opts.base, link, { profile: opts.profile })
     if (epochNumber > 0 && !state.epochSecret) throw new Error('keeper state names an epoch above 0 without its secret')
     // Refused here, before a relay is dialled: a keeper in a room with a
     // descriptor it cannot publish is a forwarder nobody will ever reach.
@@ -938,7 +974,7 @@ export class RoomAgent {
     const identity = opts.identity ?? localIdentity(generateSecretKey())
     const deviceSk = opts.deviceSk ?? generateSecretKey()
     const destruct = opts.destruct === true || opts.keeper?.destruct === true
-    const pool = opts.node || opts.liveKeeper || opts.requireFreshEpoch ? [...opts.room] : agentRelayPool(opts.room, opts.own)
+    const pool = opts.node || opts.liveKeeper || opts.requireFreshEpoch ? [...opts.room] : agentRelayPool(opts.room, opts.own, opts.profile)
     const plain = opts.makeTransport(pool)
     // A quiet room's chat rides in drops; the session tells the wrapper
     // the epoch key. Everything else the agent does stays in the open.
@@ -1020,6 +1056,7 @@ export class RoomAgent {
       destruct,
       deviceSk,
       makeTransport: opts.makeTransport,
+      profile: opts.profile,
       ...(opts.storage ? { storage: opts.storage } : {}),
       ...(opts.groupGrants?.log ? { storageLog: opts.groupGrants.log } : {}),
     })
@@ -1453,8 +1490,8 @@ export class RoomAgent {
     if (control.version <= this.#relaysVersion) return
     if (!verifyRoomRelays({ roomId: this.roomId, version: control.version, relays: control.relays, sig: control.sig, authority })) return
     this.#relaysVersion = control.version
-    this.#addedRoomRelays = invitationRelaysFrom(control.relays)
-    const next = agentRelayPool([...new Set([...this.#fixedRoomRelays, ...this.#addedRoomRelays])], this.#ownRelays)
+    this.#addedRoomRelays = acceptedRoomRelays(control.relays, this.#profile)
+    const next = agentRelayPool([...new Set([...this.#fixedRoomRelays, ...this.#addedRoomRelays])], this.#ownRelays, this.#profile)
     if (next.join(' ') === this.#pool.join(' ')) return
     this.#pool = next
     for (const transport of this.#pools) {
