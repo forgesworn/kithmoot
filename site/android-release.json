@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.239",
-  "versionCode": 262,
+  "versionName": "0.6.240",
+  "versionCode": 263,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85619485,
-  "apkSha256": "77f10c83ac91996124c110e983a2f1e491dbf27924f23998ac5103fe4f5b201b",
+  "apkBytes": 85635869,
+  "apkSha256": "454c178086ad028b5249e5ab8a8817d9ad8b75db26ede086a4fd64087b13c800",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.239-production.apk",
+  "downloadFilename": "kithmoot-0.6.240-production.apk",
   "releaseNotes": [
-    "Open Room Board beside chat using Android split screen. The new Neurodiversity collection has 51 emoji.",
-    "Change the pitch of your microphone under More → Effects in a call.",
-    "If you are an admin of an invitation room, choose Close room for everyone while its keeper is present."
+    "Open Share in a call and turn on Redact part of the picture.",
+    "Your audience sees a cover while you draw the areas to hide. Select Show my share to reveal the approved picture.",
+    "Protected shares keep device audio off. Your microphone remains available."
   ]
 }
