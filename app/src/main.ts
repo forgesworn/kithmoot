@@ -125,6 +125,9 @@ import './style.css'
 import { installArtworkDownload } from './offline-artwork-download.js'
 import { installUpdates } from './updates.js'
 import { Outbox } from './outbox.js'
+import { chatPollResults, type ChatPoll } from '../../src/chat-polls.js'
+import { refOf } from '../../src/messages.js'
+import { createPoll, pollCard } from './chat-poll-ui.js'
 import { PendingSends, StorageStuckError, NODE_MOVE_WAITING, PENDING_SEND_PREFIX, renewOptions, type PendingSend, type RenewSend } from './pending-sends.js'
 import { DeliveryTicks, deliveryWords, isTickMessage, type DeliveryState } from './delivery-state.js'
 import { DeliveredLedger, DELIVERY_RECEIPTS_SETTING, DELIVERED_FOOTNOTE, DELIVERED_LINK_ROOM_NOTE, deliveredView, deliveredWords, deliveryLine, sendsDeliveryReceipts, type DeliveredBy, type DeliveredView } from './delivery-receipts.js'
@@ -393,7 +396,7 @@ import { deliverGuardedProjectInbox } from './project-inbox-delivery.js'
 import { inheritedRoomLogo, projectAdmissionBrand } from './room-logo-inheritance.js'
 import { followRoomLogo, compareRoomLogos, type RoomLogoRecord, type RoomLogoFollower } from '../../src/room-logo.js'
 import { roomStreamName } from '../../src/channel-names.js'
-import { DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
+import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
@@ -4417,6 +4420,10 @@ function unsentRenewer(s: RoomSession): RenewSend {
     const { roomKey } = deriveRoom(roomSecret)
     const msg = decodeChatEvent(old.event, { roomId: old.roomId, roomKey, now: nowSeconds(), policy: roomPolicy, ...(root.epoch > 0 ? { epoch: { id: root.id, key: root.key } } : {}) })
     const sendOpts = msg && msg.id === old.id && msg.participant === s.participant ? renewOptions(msg) : undefined
+    if (msg?.poll) {
+      setStatus(msg.poll.kind === 'open' ? 'This queued poll has expired. Create it again in chat.' : 'This queued vote has expired. Vote again in the poll.')
+      return undefined
+    }
     if (!msg || !sendOpts) {
       setStatus('This message cannot be sent again from here. Copy it into the conversation to send it.')
       return undefined
@@ -14807,7 +14814,7 @@ function updateConversationSearch(): void {
 function repaintSearchContext(): void {
   if (savedReader) {
     const live = savedReader.log.messages()
-    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, savedReader.participant)
+    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, savedReader.participant, copyMessageText)
   } else repaintActiveChat()
 }
 
@@ -15490,6 +15497,21 @@ function introLines(): DocumentFragment {
  *  something down, and a box under them said otherwise. */
 const WRITTEN_BY_AGENTS: readonly string[] = [TRANSCRIPT_CHANNEL, MINUTES_CHANNEL]
 
+async function sendRoomPoll(owner: RoomSession, poll: ChatPoll): Promise<void> {
+  const available = () => session === owner && !savedReader && currentChannel === undefined
+  if (!available()) throw new Error(CONVERSATION_MOVED)
+  const prepared = await prepareFresh(owner, () => owner.chat.prepare('', { poll }))
+  if (!available()) throw new Error(CONVERSATION_MOVED)
+  await queueSend(prepared, 'Chat', { durable: !quietTransport })
+}
+
+$('chatPollCreate').onclick = () => {
+  const owner = session
+  if (owner && !savedReader && currentChannel === undefined) {
+    createPoll(poll => sendRoomPoll(owner, poll))
+  }
+}
+
 /**
  * The box to write in, and whether this conversation has one.
  *
@@ -15504,6 +15526,9 @@ function renderComposer(): void {
   const closed = !channelAvailable(currentChannel)
   const draft = drafts.get(currentChannel)
   $('chatForm').hidden = readOnly
+  const pollButton = $('chatPollCreate') as HTMLButtonElement
+  pollButton.hidden = currentChannel !== undefined || !session
+  pollButton.disabled = closed
   ;($('chatInput') as HTMLTextAreaElement).readOnly = closed
   ;($('emojiToggle') as HTMLButtonElement).disabled = readOnly || closed
   if (readOnly || closed) chatArtPicker?.close()
@@ -16144,6 +16169,8 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     if (session) log.append(introLines())
   }
   const reactionIndex = createReactionIndex(messages)
+  const pollResults = chatPollResults(messages, meParticipant)
+  const pollSession = writable && currentChannel === undefined ? session : undefined
 
   // System lines sit in the log where they happened, and look like nothing
   // anybody sent: no name, no key, because nobody did.
@@ -16325,7 +16352,8 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     const messageText = artworkMessageText(m.text, m.artwork)
     // A table pasted in is drawn as one (message-tables.ts); the text itself
     // is untouched, so Copy, Edit and every other device get it as typed.
-    const blocks = messageBlocks(messageText)
+    const poll = pollResults.get(refKey(refOf(original)))
+    const blocks = messageBlocks(poll ? '' : messageText)
     const { long, folded } = foldMessage(blocks)
     const paintText = () => {
       text.replaceChildren()
@@ -16344,7 +16372,12 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     }
     paintText()
     text.hidden = !messageText
-    bubble.append(text)
+    if (poll) {
+      bubble.append(pollCard(poll, pollSession ? option =>
+        sendRoomPoll(pollSession, { kind: 'vote', poll: refOf(original), option }) : undefined, copyMessageText))
+    } else {
+      bubble.append(text)
+    }
     if (long) {
       bubble.classList.add('longMessage')
       const tools = document.createElement('div'); tools.className = 'longMessageTools'
@@ -16461,6 +16494,8 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         if (zap) actions.push({ label: `Zap whoever runs ${senderLabel(original)}`, text: 'Zap', run: () => { void openZapDialog(zap, m.participant, maker?.name ?? m.name) } })
         if (editableBy(r, meParticipant)) actions.push(
           { label: 'Edit this message', text: 'Edit message', run: () => setComposing({ editing: original }, resolveConversation(activeChat()?.messages() ?? []).byKey.get(refKey({ messageId: original.id, participant: original.participant }))?.shown ?? m) },
+        )
+        if (editableBy(r, meParticipant) || (mine && original.poll?.kind === 'open')) actions.push(
           { label: 'Retract this message', text: 'Retract message', danger: true, run: () => { void retractMessage(original) } },
         )
         return actions
@@ -18309,7 +18344,7 @@ async function openRememberedRoom(): Promise<void> {
     updateConversationSearch()
     const live = log.messages()
     refreshComposerQuote(live)
-    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, participant)
+    renderSavedMessages($('chatLog'), conversationSearch.visibleContext(undefined, live) ?? live, participant, copyMessageText)
     restore()
     if ((!live.length || chatScroll.waitingForMessage) && log.hasOlder) requestAnimationFrame(() => { if (savedReader?.log === log) void log.loadOlder() })
   }
@@ -30169,9 +30204,13 @@ function privacyCalls(inRoom = false): CallPrivacy {
     : roomIce ?? originStunGuess(location))
   const stunUrls = original.filter(url => /^stuns?:/i.test(url))
   const hosts = privacyIceHosts(stunUrls)
-  const publicHosts = ['stun.cloudflare.com', 'stun.l.google.com']
-  const anyPublic = hosts.some(host => publicHosts.includes(host))
-  const label = hosts.map(host => host === 'stun.cloudflare.com' ? `Cloudflare (${host})` : host === 'stun.l.google.com' ? `Google (${host})` : host).join(', ')
+  const publicProviders = new Map([['stun.cloudflare.com', 'Cloudflare']])
+  for (const host of privacyIceHosts(LEGACY_DEFAULT_ICE_URLS)) publicProviders.set(host, 'Google')
+  const anyPublic = hosts.some(host => publicProviders.has(host))
+  const label = hosts.map(host => {
+    const provider = publicProviders.get(host)
+    return provider ? `${provider} (${host})` : host
+  }).join(', ')
   const additionalDiscovery = !custom && !deviceRelay && !roomIce && input.defaultRelay && accountNetwork.nostr
     ? ' The default call relay may also supply a STUN address.' : ''
   const stun: PrivacyRoute = hosts.length
