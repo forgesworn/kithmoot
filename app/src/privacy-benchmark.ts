@@ -21,7 +21,7 @@ function scoreChecks(checks: readonly BenchmarkCheck[], credits: Readonly<Record
   })
 }
 
-export function scorePrivacyProfile(profile: BenchmarkProfile) {
+export function scorePrivacyProfile(profile: Pick<BenchmarkProfile, 'messaging' | 'calling'>) {
   const messaging = benchmark.messaging.map(group => {
     const checks = scoreChecks(group.checks, profile.messaging[group.id as MessagingGroup])
     const points = checks.reduce((sum, check) => sum + (check.points ?? 0), 0)

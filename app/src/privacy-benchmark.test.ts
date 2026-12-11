@@ -42,4 +42,24 @@ describe('privacy benchmark edition 2', () => {
     expect(scorePrivacyProfile(signal)).toMatchObject({ unverifiedPoints: 2, total: 56 })
     expect(scorePrivacyProfile(briar)).toMatchObject({ unverifiedPoints: 0, total: null })
   })
+
+  it('requires full file, relationship and calling credit for 100 overall', () => {
+    const privateInvitations = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'kithmoot-private-invitations')!
+    const targetMessaging = {
+      ...privateInvitations.messaging,
+      keys: { forwardSecrecy: 5, removal: 5 },
+      control: { replaceableDelivery: 5, messageRoute: 5, fileRoute: 4 },
+      metadata: { discovery: 5, relationships: 3, network: 5 },
+    }
+    const fullCalling = { callMedia: 5, discoveryOperator: 2, mediaOperator: 3, peerIp: 3, signalling: 2 }
+    const target = { ...privateInvitations, messaging: targetMessaging, calling: fullCalling }
+    expect(scorePrivacyProfile(target)).toMatchObject({ messageScore: 96, callPoints: 15, total: 97 })
+
+    const deviceFiles = { ...targetMessaging, control: { ...targetMessaging.control, fileRoute: 5 } }
+    expect(scorePrivacyProfile({ ...target, messaging: deviceFiles })).toMatchObject({ messageScore: 98, total: 98 })
+
+    const fullMessaging = { ...deviceFiles, metadata: { ...deviceFiles.metadata, relationships: 5 } }
+    expect(scorePrivacyProfile({ ...target, messaging: fullMessaging, calling: null })).toMatchObject({ messageScore: 100, total: null })
+    expect(scorePrivacyProfile({ ...target, messaging: fullMessaging })).toMatchObject({ messageScore: 100, callPoints: 15, total: 100 })
+  })
 })

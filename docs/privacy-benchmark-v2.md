@@ -190,12 +190,13 @@ properties to verify for a particular setup. A paired node or a server
 hostname cannot prove the whole route on its own. Account discovery, relay
 logging and retained copies are still relevant.
 
-## Messaging targets against White Noise, Bitchat and Briar
+## Target 96 for private messaging
 
-The following targets apply to a protected KithMoot messaging setup that
-keeps the released private route’s existing protections. They are cumulative
-examples under this edition’s weights. Each step requires a supported route
-and its own evidence before it earns points.
+The delivery target is **96/100 for messaging through KithMoot’s ordinary
+private invitation flow**. The protected setup keeps the released private
+route’s existing protections. The milestones below are cumulative.
+Award points only when the supported clients verify the effective room route
+and its permitted fallbacks.
 
 | Protection to deliver and verify | Added raw points | Raw messaging points /85 | Messages /100 |
 | --- | ---: | ---: | ---: |
@@ -217,6 +218,42 @@ file transfer also meet it. The group authority and routing design must
 separately satisfy the discovery and sender-linkage checks. Calls continue
 to have their own transport, relay and peer-IP checks. [Vennel delivery and evidence plan](https://github.com/forgesworn/vennel/blob/75f2c694f6d8520ee642da47edbee252921d1753/docs/DELIVERY-PLAN.md),
 [Briar delivery architecture](https://briarproject.org/how-it-works/)
+
+### What earns 100
+
+The 96 target earns 82 of the 85 raw messaging points. It assumes
+participant-run delivery and encrypted Wildbloom storage, MLS member
+exclusion, direct forward secrecy, protected discovery, origin IP masking
+and envelopes that hide the stable sender. Two changes earn the final
+three raw points.
+
+| Remaining check | Credit at the 96 target | Full credit | Conditions for full credit |
+| --- | ---: | ---: | --- |
+| Active encrypted file route | 4/5 | 5/5 | Deliver encrypted attachments between participant devices over the protected route. Keep any pending copy on a participant device and avoid persistent copies on delivery infrastructure. When the recipient is offline, a participant device must hold the file until delivery. |
+| Conversation relationships | 3/5 | 5/5 | Prevent any single ordinary delivery intermediary from learning the stable sender–recipient pair. Keep envelopes unlinkable across hops and verify that authentication, mailbox identifiers, address information, timing and logs do not reveal the pair to one operator. Apply the same checks to invitations, attachments, retries and revocation. |
+
+Verify the file path in both directions, including offline queueing,
+interruption and retry, and inspect the allowed carriers for persisted blobs
+and public fallback. For relationship privacy, collect the view available to
+each operator separately. Shared ownership, logs or stable identifiers can
+join two views even when traffic crosses separate hostnames. Independently
+operated ingress and delivery, unlinkable credentials and, where needed,
+padding or batching are mechanisms to evaluate. Test linkable controls on the
+same paths and document the remaining timing exposure. The rubric evaluates
+each ordinary intermediary’s view. Colluding operators, network-wide observers
+and participants with access to their own messages have additional visibility.
+[IETF privacy partitioning](https://www.rfc-editor.org/rfc/rfc9614.html),
+[IETF traffic analysis considerations](https://www.rfc-editor.org/rfc/rfc9458.html#section-6.2.3)
+
+**100 overall** requires all 85 messaging points and all 15 calling points
+in the same supported setup. One candidate call policy is authenticated
+end-to-end encryption for media and connection details, no public STUN,
+and relay-only calls through a verified participant-run TURN service. Every
+permitted path must keep originating IPs away from the other caller and
+hold the call if the relay is unavailable. The TURN operator can still see
+addresses, allocations and call traffic patterns. The 82-point messaging
+route paired with full calling credit would score **97 overall**.
+[TURN protocol and IP-location privacy](https://www.rfc-editor.org/rfc/rfc8656.html#section-1)
 
 ## Interpret and maintain the benchmark
 
