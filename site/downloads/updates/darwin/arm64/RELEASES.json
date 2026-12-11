@@ -6,11 +6,11 @@
       "updateTo": {
         "version": "0.1.251",
         "name": "0.1.251",
-        "pub_date": "2026-12-11T00:39:33Z",
+        "pub_date": "2026-12-11T01:18:53Z",
         "notes": "On Mac, Keep listening for calls is available again after you reopen the window from the tray.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.251/KithMoot-0.1.251-mac-arm64.zip",
-        "sha256": "18f0c0f6696649138052fcd8924f532dd9a2189c0a08ad7c4f7101e93af3eb5d",
-        "size": 212595215
+        "sha256": "c6531ec0f81adb8735e25fb2ad42d01c1dd6c4787b304a4310cc3f0a3800b0ca",
+        "size": 212595175
       }
     }
   ]
