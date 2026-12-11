@@ -260,6 +260,7 @@ test('rows do not reorder while focus is inside the list', async ({ browser, bas
 // Opt-in because every sample opens the complete application. This measures
 // local restoration, including the first editable draft, without posting it.
 if (process.env.PERF_RESTORE_RUNS) test('profile a saved chat from navigation to typing', async ({ browser, baseURL }, info) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'The startup profiler uses Chromium performance counters')
   const count = Number(process.env.PERF_RESTORE_RUNS)
   if (!Number.isInteger(count) || count < 1 || count > 100) throw Error('Choose 1 to 100 runs')
   if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname) ||
@@ -278,10 +279,15 @@ if (process.env.PERF_RESTORE_RUNS) test('profile a saved chat from navigation to
     await leaveToChats(seed)
     await expect(seed.locator('#roomList .roomPreview').filter({ hasText: text })).toBeVisible()
     await seed.close()
-    const runs: { listMs: number; chatMs: number; typingMs: number; bytes: number; longTasks?: number; longestMs?: number }[] = []
+    const runs: {
+      listMs: number; chatMs: number; typingMs: number; bytes: number
+      longTasks: number; longestMs: number; taskMs: number; heapAtTypingBytes: number
+    }[] = []
     for (let i = 0; i < count; i++) {
       const page = await context.newPage()
       try {
+        const counters = await context.newCDPSession(page)
+        await counters.send('Performance.enable')
         await page.addInitScript(() => {
           const metrics = { longTasks: 0, longestMs: 0 }
           Object.assign(window, { startupMetrics: metrics })
@@ -305,20 +311,26 @@ if (process.env.PERF_RESTORE_RUNS) test('profile a saved chat from navigation to
         await expect(input).toHaveValue('a')
         const ready = await page.evaluate(() => {
           const { startupMetrics } = window as Window & { startupMetrics?: { longTasks: number; longestMs: number } }
+          if (!startupMetrics) throw Error('Missing startup observer')
           const resources = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')] as PerformanceResourceTiming[]
           return { typingMs: performance.now(), bytes: resources.reduce((total, value) => total + value.transferSize, 0), ...startupMetrics }
         })
-        runs.push({ listMs, chatMs, ...ready })
+        const { metrics } = await counters.send('Performance.getMetrics')
+        const seconds = metrics.find(metric => metric.name === 'TaskDuration')?.value
+        const heapAtTypingBytes = metrics.find(metric => metric.name === 'JSHeapUsedSize')?.value
+        if (seconds === undefined || heapAtTypingBytes === undefined) throw Error('Missing Chromium startup counters')
+        runs.push({ listMs, chatMs, ...ready, taskMs: Math.round(seconds * 1000), heapAtTypingBytes })
         await input.fill('')
         await leaveToChats(page)
       } finally { await page.close() }
     }
-    const percentiles = (field: 'listMs' | 'chatMs' | 'typingMs' | 'bytes') => {
+    const percentiles = (field: keyof typeof runs[number]) => {
       const values = runs.map(row => row[field]).sort((a, b) => a - b)
       return { p50: Math.round(values[Math.ceil(count * 0.5) - 1]!), p95: Math.round(values[Math.ceil(count * 0.95) - 1]!) }
     }
     const summary = { count, listMs: percentiles('listMs'), chatMs: percentiles('chatMs'),
-      typingMs: percentiles('typingMs'), bytes: percentiles('bytes') }
+      typingMs: percentiles('typingMs'), bytes: percentiles('bytes'), taskMs: percentiles('taskMs'),
+      heapAtTypingBytes: percentiles('heapAtTypingBytes'), longestMs: percentiles('longestMs') }
     console.log(JSON.stringify(summary))
     const path = info.outputPath('warm-profile.json')
     await writeFile(path, JSON.stringify({

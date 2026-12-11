@@ -17,7 +17,10 @@ saved message and two animation frames before filling the composer and
 checking the draft. Nothing is sent during measured launches. Timings
 include browser automation. The output directory contains `warm-profile.json`
 with durations, navigation and resource transfer sizes, long tasks, browser
-version and source revision. It excludes chat contents, links and keys.
+version and source revision. Chromium also reports cumulative renderer
+task duration and JavaScript heap use at the end of the sample. Peak
+process memory and whole-device CPU require separate measurement. The
+receipt excludes chat contents, links and keys.
 
 ## First observation on 11 December 2026
 
