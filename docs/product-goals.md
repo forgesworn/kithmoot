@@ -5,6 +5,10 @@ adds G19–G30 below. First priority is clear, reliable conferences with screen
 sharing, scaling to 16 on stage and 2,000 additional live viewers. Start with
 G19a. These goals are open. The G1–G18 acceptance and physical checks still apply.
 
+The [11 December follow-up](#g31--send-a-voice-note-instead-of-typing) adds
+voice notes, disappearing messages and faster startup. Run the G10 idle power
+checks from the start. Keep live audio, video and screen sharing first.
+
 Recorded 2026-09-09. These are accepted product goals; all remain open.
 Individual foundations already exist, but none of the complete journeys below
 is declared finished by this document.
@@ -904,6 +908,97 @@ independent build and privacy review, and repeatable evidence after updates.
 The [delivery plan](experience-and-level-11.md) gives the acceptance tests,
 dependencies and agent assignments for each of G19–G30. Its targets are proposals
 for this series. The dated delivery records below cover the earlier work.
+
+## G31 — Send a voice note instead of typing
+
+1. **Record locally.** Open the mic beside Send, deliberately start and stop,
+   listen, discard or add to the draft. No recording on opening, no upload
+   during preview, no camera, no call audio, no silent bypass of voice masking.
+   Bound length and memory. Release capture on denial, interruption, app
+   backgrounding, room change and late permissions.
+2. **Deliver as encrypted audio.** Use the existing file path, room storage
+   policy, metadata cleaning, retry and safety checks. Show who stores the
+   file before upload. Test Android ↔ web ↔ desktop with real recorded audio,
+   including the first word, seeking and playback after reconnect. Supply
+   a cross-client fixture for Kinclude. Keep ordinary audio-file readers working.
+3. **Make it easy to listen.** One explicit playback action, duration, progress,
+   pause, speed and accessible controls. Preserve existing consent before
+   downloading. No autoplay. Stop playback on device handover or call entry.
+   Enforce G32 for the note, its previews and any future transcript.
+
+## G32 — Let a room choose disappearing messages
+
+The room owner chooses Off (default), 5 minutes, 1 hour, 1 day, 7 days or
+30 days. These intervals are proposed. Show the setting to everyone before
+they join and beside the composer. Show a message's expiry time on demand.
+Suggested copy for a one-day room follows.
+
+> New messages disappear after 24 hours on supported devices. People can
+> keep copies. We cannot verify removal from other devices or services.
+
+1. **Agree the policy first.** The owner signs a versioned policy with an
+   effective time. Changes apply to new sends only. Time starts on sending,
+   including for offline readers. Retries, edits and restores never extend
+   the original deadline. Earlier room expiry wins. Define clock uncertainty,
+   stale policy and delayed offline sends in shared web and Android vectors.
+   Refuse incompatible history, clients or storage in a strict room. Do not
+   offer a guarantee on routes whose retention cannot be controlled.
+2. **Erase controlled copies.** Enforce before display, push, archive, search,
+   export, background sync, reseed and restore. Erase plaintext, ciphertext,
+   file keys, indexes, quotes, edits, reactions, previews, voice notes, local
+   notifications and queued work. Redact notification bodies from the start.
+   Skip durable history, backups, agent mirroring and recording in strict
+   rooms unless they can enforce the deadline too. Offline devices must
+   purge before use on waking. No reliance on a running foreground timer.
+3. **Verify the limits.** Use the earlier expiry on outgoing events. Track
+   deletion requests to controlled relays, Wildbloom, Bothy, group storage and
+   caches. Distinguish confirmed removals, failed requests and unknowns.
+   [NIP-40](https://github.com/nostr-protocol/nips/blob/master/40.md)
+   permits retention, and [NIP-09](https://github.com/nostr-protocol/nips/blob/master/09.md)
+   is a request. A copied message, an independent screenshot or a recipient's
+   backup is outside the sender's control. Never label an expired item
+   universally erased or award dial points for an unverified deletion.
+
+Test expiry during a call, while suspended, on an offline phone, after a
+clock change, with an old client, after reinstall and from a pre-expiry
+backup. A retained relay record must never make a message reappear. Review
+recoverable keys and ciphertext separately before claiming cryptographic
+erasure. [Conference expiry](protocol.md) and a finite history query alone
+do not meet this goal.
+
+## G33 — Open the app and return to a conversation quickly
+
+1. **Baseline.** Instrument launch → usable room list → selected conversation
+   painted → composer responds, plus notification → Answer → first speech.
+   Separate warm, cold, fresh install, offline and a large restored account.
+   Report p50 and p95 across 30 launches per case with device, build, initial
+   bytes, CPU time, peak memory and long tasks. Use local aggregate timings.
+2. **Shorten the critical path.** Remove duplicate startup work and defer
+   unused capture, effects, file and studio code. Paint authorised cached data
+   early. Keep ownership, migration, signer, expiry and account isolation
+   checks ahead of protected content. Test deep links and cancelled openings.
+3. **Hold the gain.** Proposed p95 on the reference phone is under 1 s warm
+   and 2.5 s cold to a usable cached conversation. Gate on repeated A/B runs,
+   not a splash screen. Report network waits separately. No regression to
+   ringing, first speech or the G10 energy budget.
+
+### G10 follow-up — Power with the screen off and between calls
+
+Park metering, stats collection, effects and unused video work when idle.
+Keep active background audio, incoming calls, expiry enforcement and delivery
+working. Run paired 60-minute screen-off chat, foreground chat, background
+voice, camera, sharing and audience trials on GrapheneOS without Google Play
+and stock Android. Compare wakeups, CPU, radio traffic, temperature and
+energy per hour at fixed brightness and network, with repeated runs in both
+orders. Measure desktop idle CPU and wakeups too. A timer count proves the
+work removed. It cannot establish battery life.
+
+**Assignment.** Run G31 UI and accessibility at medium effort, G31 media
+interop, G33 profiling and G10 lifecycle work at high effort. Give G32 policy,
+storage and recovery separate high-effort implementation and independent
+review, with the lead resolving cross-client contracts before enabling a
+room setting. Use the [same handoff and evidence rules](experience-and-level-11.md#running-a-goal)
+as the conference goals.
 
 ## Delivery and evidence
 
