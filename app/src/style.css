@@ -5466,3 +5466,47 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustDialog .trustAccountList { list-style: none; padding: 0; margin: var(--s2) 0; }
 .trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .trustAccountList button { min-height: 36px; }
+
+/* The device and room privacy scores share the same colour scale. */
+.privacyScoreCircle {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, hsl(var(--privacy-from) 76% 70%), hsl(var(--privacy-to) 76% 70%));
+  color: #1b2126;
+  font-size: .875rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.privacyScorePanel { margin-block: var(--s3) var(--s5); }
+.privacyScorePanel h3 { margin-block: 0 var(--s2); }
+.privacyScorePanel h3 span { font-variant-numeric: tabular-nums; }
+.privacyScoreTrack {
+  position: relative;
+  height: .625rem;
+  margin-block: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: 100vw;
+  background: linear-gradient(90deg, #dd6257, #dba343, #66ad70);
+}
+.privacyScoreTrack span {
+  position: absolute;
+  inset-block: -.1875rem;
+  inset-inline-start: clamp(.125rem, var(--privacy-score), calc(100% - .125rem));
+  width: .25rem;
+  transform: translateX(-50%);
+  border: 1px solid white;
+  border-radius: 100vw;
+  background: #1b2126;
+}
+.privacyScoreChecks { margin: var(--s3) 0; padding: 0; list-style: none; }
+.privacyScoreChecks li { padding: var(--s2) 0; border-block-end: 1px solid var(--border); }
+.privacyScoreChecks strong { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
+.privacyScoreChecks .note { margin-block: var(--s1); }
+.privacyScorePanel button { min-height: 44px; }
+.privacyScoreHelp summary { min-height: 44px; align-content: center; cursor: pointer; }
+@media (forced-colors: active) {
+  .privacyScoreTrack span { background: CanvasText; }
+}
