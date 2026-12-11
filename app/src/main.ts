@@ -1,3 +1,4 @@
+import { prepareLinuxAppAudio } from './linux-app-audio.js'
 import { WindowShares } from './window-shares.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
@@ -5986,6 +5987,9 @@ let screenTrack: MediaStreamTrack | undefined
  *  when the person unticked the box - a share still works with no audio, it
  *  is simply silent, which is what the note near the toggle says. */
 let screenAudioTrack: MediaStreamTrack | undefined
+let linuxAppAudio: ReturnType<typeof prepareLinuxAppAudio> | undefined
+let linuxAudioCanStart = false
+let linuxAudioName: string | undefined
 let pendingScreenStream: MediaStream | undefined
 /** Whether this device's own share may be capturing KithMoot itself right
  *  now - a full-screen area, a whole screen, or a window that may be ours -
@@ -7325,7 +7329,7 @@ function resetIncomingCall(): void {
 // ---------------------------------------------------------------------------
 
 let displayedRing: { room: RoomSession; call: string } | undefined
-const shownDeclines = new WeakMap<RoomSession, { call: string; people: Set<string>; notice: string }>()
+const shownDeclines = new WeakMap<RoomSession, { call: string; people: Set<string>; notice: string; from?: string }>()
 let ringTimer: ReturnType<typeof setTimeout> | undefined
 /** The system notification of the call ringing now, so the ring stopping
  *  takes it away too: a "Priya is calling" left in the tray after the call
@@ -7727,7 +7731,8 @@ function stopLocalMedia(): void {
   if (nodeCall) nodeRuntimes.get(nodeCall)?.forgetCallRefusal()
   nodeCallJoinedAt = undefined; nodeCallReached.clear(); clearTimeout(nodeCallsFullTimer)
   $('nodeCallsFullNote').hidden = true
-  micTrack = cameraTrack = screenTrack = screenAudioTrack = undefined
+  stopScreenAudio()
+  micTrack = cameraTrack = screenTrack = undefined
   windowShares = undefined
   shareMayShowItself = false
   clearShareError()
@@ -9138,7 +9143,8 @@ const microphoneSettings = installMicrophoneSettings({
 })
 for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
   const opener = $(id)
-  opener.addEventListener('click', () => microphoneSettings.open(opener))
+  // On a phone the bar's Mic setup is not drawn and More clicks it: Done goes back to More.
+  opener.addEventListener('click', () => microphoneSettings.open(opener.getClientRects().length ? opener : $('callExtras')))
 }
 
 function renderVoiceState(state: MicState): void {
@@ -9326,8 +9332,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     windowShares = undefined
     shareMayShowItself = false
     desktopRedaction.setHidden(false)
-    screenAudioTrack?.stop()
-    screenAudioTrack = undefined
+    stopScreenAudio()
     localPreviewEls.get('screen')?.remove()
     localPreviewEls.delete('screen')
     // Nothing left to show a mark on: close the floating window and drop
@@ -9424,6 +9429,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
       screenTrack = picture
       windowShares = selectedWindows
       screenAudioTrack = stream.getAudioTracks().find(track => track.readyState === 'live')
+      linuxAudioCanStart = !area && !protectedShare && !windows
       adopted = true
     } catch (error) {
       if (captureIsCurrent()) throw error
@@ -9458,8 +9464,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
       windowShares = undefined
       shareMayShowItself = false
       desktopRedaction.setHidden(false)
-      screenAudioTrack?.stop()
-      screenAudioTrack = undefined
+      stopScreenAudio()
       localPreviewEls.get('screen')?.remove()
       localPreviewEls.delete('screen')
       floatingSharePreview.close()
@@ -9860,15 +9865,72 @@ function setToggle(id: string, on: boolean): void {
   $(id).setAttribute('aria-pressed', String(on))
 }
 
-/** "No sound is shared", next to the share toggle - only while a share is
- *  live and the browser handed over no audio track: Firefox, Safari, a
- *  window share, or the box left unticked. The share still goes ahead, so
- *  this says why nobody can hear it rather than stopping it. Hidden the
- *  moment the share ends, so it never outlives the share it is about. */
+function stopScreenAudio(): void {
+  linuxAudioCanStart = false
+  linuxAppAudio?.stop()
+  linuxAppAudio = undefined
+  linuxAudioName = undefined
+  screenAudioTrack?.stop()
+  screenAudioTrack = undefined
+}
+
+async function toggleLinuxAppAudio(): Promise<void> {
+  const bridge = window.kithmootDesktop?.linuxAppAudio
+  const share = screenTrack
+  if (!bridge || !share || !linuxAudioCanStart || !meetingLetsMeSend()) return
+  if (linuxAppAudio) {
+    if (!linuxAudioName) return
+    linuxAppAudio.stop()
+    linuxAppAudio = undefined
+    linuxAudioName = undefined
+    screenAudioTrack = undefined
+    publishActiveTracks()
+    updateUi()
+    return
+  }
+  const capture = prepareLinuxAppAudio(bridge, () => {
+    if (capture !== linuxAppAudio) return
+    linuxAppAudio = undefined
+    linuxAudioName = undefined
+    if (screenAudioTrack !== capture.track) return
+    screenAudioTrack = undefined
+    publishActiveTracks()
+    updateUi()
+  })
+  linuxAppAudio = capture
+  updateScreenAudioNote()
+  try {
+    const name = await capture.open()
+    if (linuxAppAudio !== capture || screenTrack !== share || share.readyState !== 'live' ||
+        !meetingLetsMeSend() || !name) return
+    linuxAudioName = name
+    screenAudioTrack = capture.track
+    capture.track.enabled = !desktopRedaction.hidden
+    clearShareError()
+    publishActiveTracks()
+  } catch (error) {
+    if (linuxAppAudio === capture && screenTrack === share) throw error
+  } finally {
+    if (screenAudioTrack !== capture.track) {
+      capture.stop()
+      if (linuxAppAudio === capture) linuxAppAudio = undefined
+    }
+    updateUi()
+  }
+}
+
 function updateScreenAudioNote(): void {
-  $('screenAudioNote').hidden = !screenTrack || !!screenAudioTrack
-  $('screenAudioNote').textContent = windowShares?.track === screenTrack && screenTrack
-    ? 'Your selected windows are shared without sound.' : window.kithmootDesktop
+  const shareSound = document.getElementById('shareLinuxAppAudio') as HTMLButtonElement | null
+  if (shareSound) {
+    shareSound.hidden = !screenTrack || !linuxAudioCanStart || (!!screenAudioTrack && !linuxAppAudio)
+    shareSound.disabled = (!!linuxAppAudio && !linuxAudioName) || !meetingLetsMeSend()
+    shareSound.textContent = linuxAudioName ? 'Stop sharing app sound' : 'Share app sound'
+  }
+  $('screenAudioNote').hidden = !screenTrack || (!!screenAudioTrack && !linuxAudioName)
+  $('screenAudioNote').textContent = linuxAudioName ? `Sharing sound from ${linuxAudioName}.`
+    : windowShares?.track === screenTrack && screenTrack
+    ? 'Your selected windows are shared without sound.' : window.kithmootDesktop?.platform === 'linux'
+    ? 'No sound is being shared.' : window.kithmootDesktop
     ? 'No sound was captured. Check screen and system audio recording permissions, then restart sharing.'
     : 'No sound is shared. To share sound, share a browser tab and tick Share tab audio.'
 }
@@ -10091,7 +10153,13 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
         if (participant === me || view?.call?.id === ownCall.id || contactIsBlocked(participant) || shown.people.has(participant)) continue
         shown.people.add(participant)
         shown.notice = `${shownAs(participant, view?.name).name ?? 'Somebody'} declined the call.`
+        shown.from = participant
       }
+    }
+    // Whoever declined has joined after all: the notice is no longer true.
+    if (shown.from !== undefined && views.some(view => view.participant === shown.from && view.call?.id === ownCall.id)) {
+      shown.notice = ''
+      shown.from = undefined
     }
     declineNotice = shown.notice
   }
@@ -12146,8 +12214,7 @@ function stopSending(): string[] {
     windowShares = undefined
     shareMayShowItself = false
     desktopRedaction.setHidden(false)
-    screenAudioTrack?.stop()
-    screenAudioTrack = undefined
+    stopScreenAudio()
     localPreviewEls.get('screen')?.remove()
     localPreviewEls.delete('screen')
     stopped.push('screen share')
@@ -25937,6 +26004,16 @@ $('toggleMic').addEventListener('click', () => {
 $('toggleCamera').addEventListener('click', () => {
   toggleCamera().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Camera', err))
 })
+if (window.kithmootDesktop?.linuxAppAudio) {
+  const shareSound = document.createElement('button')
+  shareSound.id = 'shareLinuxAppAudio'
+  shareSound.type = 'button'
+  shareSound.className = 'quiet'
+  shareSound.textContent = 'Share app sound'
+  shareSound.hidden = true
+  shareSound.onclick = () => void toggleLinuxAppAudio().catch(showShareError)
+  $('screenAudioNote').after(shareSound)
+}
 if (window.kithmootDesktop?.supportsShareArea || (!window.kithmootDesktop && typeof navigator.mediaDevices?.getDisplayMedia === 'function')) {
   const area = document.createElement('button')
   area.id = 'shareArea'

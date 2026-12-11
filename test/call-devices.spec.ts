@@ -277,7 +277,7 @@ function listen(filters: Record<string, unknown>[]): { events: Event[]; close: (
   return { events, close: () => socket.close(), ready }
 }
 
-test('the caller sees who declined and stays in the call', async ({ browser, baseURL }) => {
+test('the caller sees who declined and stays in the call, until they join after all', async ({ browser, baseURL }) => {
   test.skip(!testRelaysFor(baseURL!)?.length, 'needs the local test relay')
   const { url } = roomLink(baseURL!)
   const caller = await person(browser, baseURL!, url, 'Bob')
@@ -292,6 +292,9 @@ test('the caller sees who declined and stays in the call', async ({ browser, bas
       await expect(notice).toBeVisible()
       await expect(notice).toHaveText('Cy declined the call.')
       await expect(caller.page.locator('#deviceControls')).toBeVisible()
+      // Cy changes their mind and joins: the notice is no longer true.
+      await openCall(recipient.page)
+      await expect(notice).toBeHidden()
     } finally {
       await recipient.context.close()
     }

@@ -119,6 +119,12 @@ button.audioSignalAvatar:is(:hover, :focus-visible) { border-color: currentColor
   bottom: auto;
   max-width: calc(var(--portrait-width, 100%) - 2 * var(--label-inset, 8px));
 }
+/* A featured picture's name steps aside from the floating preview, which
+   call-stage.ts measures; see placeFeaturedName. */
+#room[data-layout="solo"] > .participant[data-featured]:has(> .audioSignalInTile) > h3 {
+  left: var(--featured-name-left, calc(var(--portrait-inset, 0px) + var(--label-inset, 8px)));
+  max-width: min(calc(100% - 16px), var(--featured-name-width, 100%));
+}
 #room[data-layout] > .participant:has(> .audioSignalInTile) > .tilePin {
   top: calc(var(--pic-y, 0px) + 4px);
   left: auto;

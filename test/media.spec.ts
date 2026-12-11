@@ -71,11 +71,13 @@ test('two people in a room can see and hear each other', async ({ browser, baseU
     await expectToSeeAndHear(pageA, 'Ada')
     await expectToSeeAndHear(pageB, 'Bob')
 
-    // Web cameras send a tall frame, including the no-effects fast path.
-    // Assert decoded dimensions at the receiving end, not preview styling.
+    // A desktop browser sends its camera's own shape, here the 4:3 test
+    // camera, including the no-effects fast path; only a phone held upright
+    // crops to portrait (call-layout.spec.ts). Assert decoded dimensions at
+    // the receiving end, not preview styling.
     for (const page of [pageA, pageB]) {
       const video = page.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
-      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth / v.videoHeight)).toBeCloseTo(9 / 16, 3)
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth / v.videoHeight)).toBeCloseTo(4 / 3, 3)
     }
 
     await openCallEffects(pageA, 'Background')
@@ -83,7 +85,7 @@ test('two people in a room can see and hear each other', async ({ browser, baseU
     await expect(pageA.locator('#effectMode')).toHaveText('off')
     await pageA.keyboard.press('Escape')
     await expect.poll(() => pageB.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
-      .evaluate((v: HTMLVideoElement) => v.videoWidth / v.videoHeight)).toBeCloseTo(9 / 16, 3)
+      .evaluate((v: HTMLVideoElement) => v.videoWidth / v.videoHeight)).toBeCloseTo(4 / 3, 3)
     await expectToSeeAndHear(pageB, 'Bob')
 
     // Laptop faces must be readable and the chat tools must remain separate.
