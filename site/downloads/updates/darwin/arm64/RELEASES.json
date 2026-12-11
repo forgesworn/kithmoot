@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.250",
+  "currentRelease": "0.1.251",
   "releases": [
     {
-      "version": "0.1.250",
+      "version": "0.1.251",
       "updateTo": {
-        "version": "0.1.250",
-        "name": "0.1.250",
-        "pub_date": "2026-12-10T22:46:32Z",
-        "notes": "Fixes a Linux crash when opening or quitting from the tray. Choose File → Keep listening for calls to keep receiving calls from saved rooms while the window is hidden.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.250/KithMoot-0.1.250-mac-arm64.zip",
-        "sha256": "e69ec04492d62c1702a63b94b5104250273f04c9b68a168342ce9c37d58b80a7",
-        "size": 212592394
+        "version": "0.1.251",
+        "name": "0.1.251",
+        "pub_date": "2026-12-11T01:18:53Z",
+        "notes": "On Mac, Keep listening for calls is available again after you reopen the window from the tray.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.251/KithMoot-0.1.251-mac-arm64.zip",
+        "sha256": "c6531ec0f81adb8735e25fb2ad42d01c1dd6c4787b304a4310cc3f0a3800b0ca",
+        "size": 212595175
       }
     }
   ]
