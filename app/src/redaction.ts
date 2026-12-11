@@ -66,7 +66,7 @@ function samePicturePlan(previous: RedactionPlan | undefined, next: RedactionPla
  * screen, each drawn here and placed by the main process, whose areas are
  * covered in every outgoing screen or area share (`redact` below and
  * `DesktopShareArea`). The same canvas hides a whole share on purpose.
- * Nothing here exists in a browser tab.
+ * The browser's composed window share also uses the whole-share cover.
  */
 export class DesktopRedaction {
   #state: RedactionState = EMPTY_STATE
