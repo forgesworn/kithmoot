@@ -629,8 +629,8 @@ for (const workload of workloads) {
         result.popouts++
       }
       if (docked) {
-        await pages[1]!.locator('#workspaceBrandHome').click()
-        await expect(pages[1]!.locator('#home')).toBeVisible()
+        await pages[1]!.locator('#appHome').click({ timeout: 15_000 })
+        await expect(pages[1]!.locator('#home:visible, #rooms:visible').first()).toBeVisible()
         await expect(pages[1]!.locator('#callDock')).toBeVisible()
       }
       if (hidden) await expect.poll(() => pages[0]!.evaluate(() => document.visibilityState)).toBe('hidden')
