@@ -1,0 +1,21 @@
+[
+  {
+    "desktopVersion": "0.1.259",
+    "date": "11 December 2026",
+    "title": "Clearer calls in small windows",
+    "changes": [
+      "When a screen share ends, the voice line returns to the bottom of the caller’s picture, clear of your own.",
+      "The room header fits on one line in narrow windows. Find Diagnostics in the room’s ⋯ menu.",
+      "On Linux with Wayland, a shared window keeps its last picture while the contents are still."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.258",
+    "date": "11 December 2026",
+    "title": "Privacy dials for your device and rooms",
+    "changes": [
+      "Open Privacy on your device or in a room to see which steps you’ve completed.",
+      "Select any level to see what it takes to get there. Follow the link to the setting or copy the instructions for your AI assistant."
+    ]
+  }
+]

@@ -1,18 +1,36 @@
-import bundled from './release-notes.json'
+import { desktopNotesFor, webNotesFor, type ReleaseNotes } from './release-notes-data.js'
 import './release-notes.css'
 
-export interface ReleaseNotes { id: string; date: string; title: string; changes: string[]; desktopVersion?: string }
-export function parseReleaseNotes(value: unknown): ReleaseNotes | undefined {
-  if (!value || typeof value !== 'object') return
-  const v = value as Record<string, unknown>
-  const short = (s: unknown, max: number): s is string => typeof s === 'string' && s.length > 0 && s.length <= max
-  if (!short(v.id, 100) || !short(v.title, 200) || !short(v.date, 80) || !Array.isArray(v.changes) || !v.changes.length || v.changes.length > 20 || !v.changes.every(c => short(c, 1000))) return
-  if (v.desktopVersion !== undefined && !short(v.desktopVersion, 80)) return
-  return { id: v.id, date: v.date, title: v.title, changes: v.changes as string[], ...(v.desktopVersion ? { desktopVersion: v.desktopVersion as string } : {}) }
+declare const __BUNDLED_RELEASE_NOTES__: ReleaseNotes
+
+// The worker may have been waiting for days. Ask that worker directly,
+// since the server may already be offering a later release.
+async function waitingNotes(): Promise<ReleaseNotes | undefined> {
+  const registration = await navigator.serviceWorker.getRegistration()
+  const worker = registration?.waiting ?? registration?.active
+  if (!registration || !worker) return
+  const channel = new MessageChannel()
+  try {
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const timeout = setTimeout(() => resolve(undefined), 3000)
+      channel.port1.onmessage = event => { clearTimeout(timeout); resolve(event.data) }
+      try { worker.postMessage({ type: 'KITHMOOT_RELEASE_NOTES' }, [channel.port2]) }
+      catch (error) { clearTimeout(timeout); reject(error) }
+    })
+    if (worker === (registration.waiting ?? registration.active)) return webNotesFor(value)
+  } finally { channel.port1.close() }
+}
+
+async function desktopPreview(version?: string): Promise<ReleaseNotes | undefined> {
+  if (!version) return
+  const url = new URL(`whats-new.json?update=${Date.now()}`, new URL(import.meta.env.BASE_URL, location.href))
+  const response = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000) })
+  if (response.ok) return desktopNotesFor((await response.json())?.desktop, version)
 }
 
 /** Text-only notes. Reading them never activates an update or leaves a call. */
 export function installReleaseNotes(): { offer: (version?: string) => void } {
+  const bundled = __BUNDLED_RELEASE_NOTES__
   let offered = false, version: string | undefined, generation = 0
   const offer = (nextVersion?: string) => { offered = true; version = nextVersion }
   const dialog = document.createElement('dialog')
@@ -28,7 +46,8 @@ export function installReleaseNotes(): { offer: (version?: string) => void } {
     if (message) { const p = document.createElement('p'); p.textContent = message; body.append(p) }
     if (!notes) return
     const h = document.createElement('h3'), date = document.createElement('p'), list = document.createElement('ul')
-    h.textContent = notes.title; date.textContent = notes.date
+    h.textContent = notes.title
+    date.textContent = `${notes.desktopVersion ? 'Desktop ' + notes.desktopVersion : 'Web'} · ${notes.date}`
     for (const change of notes.changes) { const li = document.createElement('li'); li.textContent = change; list.append(li) }
     body.append(h, date, list)
   }
@@ -38,15 +57,16 @@ export function installReleaseNotes(): { offer: (version?: string) => void } {
     if (!upcoming) { render(bundled); return }
     render(undefined, 'Loading the changes in the offered update…')
     try {
-      // JSON is deliberately outside the worker precache. The current app
-      // needs the notes for the offered release, not its own cached notes.
-      const response = await fetch(new URL(`whats-new.json?update=${Date.now()}`, new URL(import.meta.env.BASE_URL, location.href)), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000) })
-      const notes = response.ok ? parseReleaseNotes(await response.json()) : undefined
+      const target = version
+      const notes = import.meta.env.VITE_DESKTOP === 'true' ? await desktopPreview(target) : await waitingNotes()
       if (current !== generation || !dialog.open) return
-      if (!notes || import.meta.env.VITE_DESKTOP === 'true' && (!version || notes.desktopVersion !== version.replace(/^v/, ''))) {
+      if (!notes || target !== version) {
         render(undefined, 'Notes for this offered update are unavailable. You can close this window and update when ready.'); return
       }
-      render(notes, version ? `Offered update: ${version}` : 'Changes in the available web update')
+      if (notes.id === bundled.id) {
+        render(undefined, 'This update has no new release notes.'); return
+      }
+      render(notes, version ? 'Changes in the available desktop update' : 'Changes in the available web update')
     } catch {
       if (current === generation && dialog.open) render(undefined, 'Update notes could not be loaded. Your current app keeps working. Try again when online.')
     }

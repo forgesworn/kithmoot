@@ -1,5 +1,7 @@
 import { admin2ProductCandidate } from './admin2-product-candidate.js'
 import { accountNetworkDefault } from './src/account-network.js'
+import { desktopNotesFor, webNotesFor } from './src/release-notes-data.js'
+import { createHash } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,15 +16,35 @@ import { VitePWA } from 'vite-plugin-pwa'
 const here = dirname(fileURLToPath(import.meta.url))
 const BASE = '/j/'
 const desktop = process.env.VITE_DESKTOP === 'true'
-const releaseNotes = JSON.parse(readFileSync(join(here, 'src/release-notes.json'), 'utf8'))
+const releaseNotes = webNotesFor(JSON.parse(readFileSync(join(here, 'src/release-notes.json'), 'utf8')))
+if (!releaseNotes) throw new Error('Check the web summary in app/src/release-notes.json')
+const desktopNotes = JSON.parse(readFileSync(join(here, 'src/desktop-release-notes.json'), 'utf8'))
 const desktopVersion = JSON.parse(readFileSync(join(here, '../desktop/package.json'), 'utf8')).version
-const notesSource = JSON.stringify({ ...releaseNotes, desktopVersion })
-const whatsNew = (): Plugin => ({ name: 'kithmoot-release-notes', generateBundle() { this.emitFile({ type: 'asset', fileName: 'whats-new.json', source: notesSource }) }, configureServer(server) {
-  server.middlewares.use((req, res, next) => {
-    if (req.url?.split('?')[0] !== `${BASE}whats-new.json`) return next()
-    res.setHeader('content-type', 'application/json'); res.setHeader('cache-control', 'no-store'); res.end(notesSource)
-  })
-} })
+const bundledNotes = desktop ? desktopNotesFor(desktopNotes, desktopVersion) : releaseNotes
+if (!bundledNotes) throw new Error(`Add one summary for Desktop ${desktopVersion} to app/src/desktop-release-notes.json`)
+// Older web clients read the top-level fields. Never label those as a desktop release.
+const notesSource = JSON.stringify(desktop ? bundledNotes : { ...releaseNotes, desktop: desktopNotes })
+const notesWorker = `self.addEventListener('message', event => {
+  if (event.data?.type === 'KITHMOOT_RELEASE_NOTES') event.ports[0]?.postMessage(${JSON.stringify(releaseNotes)})
+})`
+const notesScript = `release-notes-${createHash('sha256').update(notesWorker).digest('hex').slice(0, 16)}.js`
+const whatsNew = (): Plugin => ({
+  name: 'kithmoot-release-notes',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'whats-new.json', source: notesSource })
+    if (!desktop) this.emitFile({ type: 'asset', fileName: notesScript, source: notesWorker })
+  },
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const path = req.url?.split('?')[0]
+      const worker = !desktop && path === BASE + notesScript
+      if (!worker && path !== BASE + 'whats-new.json') return next()
+      res.setHeader('content-type', worker ? 'text/javascript' : 'application/json')
+      res.setHeader('cache-control', 'no-store')
+      res.end(worker ? notesWorker : notesSource)
+    })
+  },
+})
 // The acceptance companion's port (test/ws-relay.mjs). playwright.config.ts
 // passes E2E_RELAY_PORT to the `vite preview` command it spawns so this
 // proxy always targets the same relay the specs were told to use; unset
@@ -97,7 +119,10 @@ export default defineConfig({
   // as much as the assets, because a service worker registered at `/` would
   // otherwise answer navigations to the marketing page out of its own cache.
   base: BASE,
-  define: { __DIAGNOSTICS_VERSION__: JSON.stringify(desktop ? desktopVersion : releaseNotes.id) },
+  define: {
+    __DIAGNOSTICS_VERSION__: JSON.stringify(desktop ? desktopVersion : releaseNotes.id),
+    __BUNDLED_RELEASE_NOTES__: JSON.stringify(bundledNotes),
+  },
   // Browser acceptance runs on HTTPS. WebKit correctly refuses an insecure
   // ws:// relay from that page, even on loopback. Terminate test TLS at the
   // preview server and proxy to the same local relay used by the other tests.
@@ -144,7 +169,7 @@ export default defineConfig({
         globIgnores: ['camera-vision/runtime/**', 'camera-vision/vision_wasm_*', 'camera-runtime-sw.js', 'artwork-pack-sw.js', '**/link-web/**', '**/vmls-wasm/**', '**/vmls-wasm-admin2-candidate/**', 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js'],
         // Plain public scripts arrive with the worker rather than entering
         // the precache. Original-artwork migration runs before activation.
-        importScripts: ['notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js', 'camera-runtime-sw.js', 'artwork-pack-sw.js'],
+        importScripts: [notesScript, 'notify-sw.js', 'ordinary-state-sw.js', 'original-artwork-sw.js', 'camera-runtime-sw.js', 'artwork-pack-sw.js'],
         runtimeCaching: [{
           urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/j\/camera-vision\/runtime\/[0-9a-f]{64}\/vision_wasm_(?:nosimd_)?internal\.(?:wasm|js)$/.test(url.pathname) && !url.search,
           handler: 'CacheFirst',
