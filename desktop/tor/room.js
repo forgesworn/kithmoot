@@ -56,7 +56,7 @@ entry.addEventListener('submit', async event => {
   event.preventDefault()
   const attempt = ++opening
   const input = { mode: entry.elements.mode.value, invite: invite.value, relays: relays.value,
-    name: get('name').value, port: get('port').valueAsNumber }
+    name: get('name').value, port: get('port')?.valueAsNumber }
   report(error, '')
   report(status, 'Connecting through Tor…')
   pending(true)
@@ -118,7 +118,7 @@ get('send').addEventListener('submit', async event => {
   }
 })
 
-window.torRoom.onUpdate(update => {
+window.torRoom?.onUpdate(update => {
   if (update.type === 'closed') {
     ++opening
     report(status, 'The room has closed.')

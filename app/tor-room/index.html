@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src ws://*.onion:* wss://*.onion:*; base-uri 'none'; form-action 'none'">
+  <title>KithMoot · Tor-only room</title>
+  <link rel="stylesheet" href="room.css">
+  <script defer src="browser.js"></script>
+  <script defer src="room.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Tor-only room</h1>
+      <button id="leave" type="button" hidden>Leave room</button>
+    </header>
+    <p id="unavailable">Open this page at its onion address in Tor Browser with JavaScript enabled.</p>
+    <p id="status" role="status" hidden></p>
+    <form id="entry" hidden>
+      <p>Join for text chat with a temporary identity.</p>
+      <fieldset>
+        <legend>Room</legend>
+        <div class="choices">
+          <label><input name="mode" type="radio" value="join" checked> Open invitation</label>
+          <label><input name="mode" type="radio" value="start"> Start a room</label>
+        </div>
+      </fieldset>
+      <label for="invite">Room invitation</label>
+      <textarea id="invite" rows="3" maxlength="18432" spellcheck="false" required></textarea>
+      <label for="relays" hidden>Onion relay addresses</label>
+      <textarea id="relays" rows="3" maxlength="16384" spellcheck="false" required disabled hidden></textarea>
+      <label for="name">Display name</label>
+      <input id="name" maxlength="80" autocomplete="off" required>
+      <p id="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="open" type="submit">Open room</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
+      </div>
+    </form>
+    <section id="room" aria-label="Room chat" hidden>
+      <label for="share">Share room invitation</label>
+      <input id="share" readonly spellcheck="false">
+      <ol id="messages" aria-label="Messages" role="log" tabindex="0"></ol>
+      <form id="send">
+        <label for="message">Message</label>
+        <textarea id="message" rows="2" maxlength="2000" required></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
