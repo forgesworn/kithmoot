@@ -46,6 +46,7 @@ test('file storage writes no consent until a person acts, and remembers a typed 
   try {
     expect(await readConsent(page)).toBeNull()
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     await page.locator('#privacyFiles').click()
     // Nothing is suggested in the field: not the app's own origin, not any ForgeSworn host.
     await page.getByRole('radio', { name: 'My own server' }).check()
@@ -83,6 +84,7 @@ test('a consent made by the old pre-filled ForgeSworn suggestion is retired once
     expect(seen).toEqual([])
     // Typing the host is refused: KithMoot no longer sends files there.
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     await page.locator('#privacyFiles').click()
     await page.getByRole('radio', { name: 'My own server' }).check()
     await page.locator('#attachServer').fill('https://kithmoot.forgesworn.dev')

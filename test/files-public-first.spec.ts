@@ -211,6 +211,7 @@ test('Nowhere holds the file with the 9.1 line, and Turn on file uploads opens t
   const { page, context, gate } = await setup(browser, baseURL!)
   try {
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     await expect(page.locator('#privacyFilesState')).toHaveText('A public server · blossom.yakihonne.com')
     await page.locator('#privacyFiles').click()
     await page.getByRole('radio', { name: 'Nowhere' }).check()
@@ -243,6 +244,7 @@ test('a typed server is committed by Use this server, with no checkbox', async (
   try {
     await routeTestBlossom(context, own)
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     await page.locator('#privacyFiles').click()
     await expect(page.getByRole('checkbox')).toHaveCount(0)
     await page.getByRole('radio', { name: 'My own server' }).check()
@@ -285,6 +287,7 @@ test('Settings shows the Where files go row, its radios take arrow keys, and axe
   const { page, context } = await setup(browser, baseURL!, { width: 1280, height: 860 })
   try {
     await openSettings(page, 'Privacy')
+    await page.locator('#privacyDeviceDetails > summary').click()
     await expect(page.getByText('Where files go is chosen the first time')).toHaveCount(0)
     await page.locator('#privacyFiles').click()
     await expect(page.locator('#fileWherePublicDetail')).toHaveText('blossom.yakihonne.com, run by Yakihonne LLC. Files up to 200 MB.')
@@ -358,6 +361,8 @@ test('leaving and tidying up after switching server once deletes from both origi
     // Switch to the public server (choosing it is the act), and send another.
     gate.mode = 'serve'
     await openSettings(page, 'Privacy')
+    const details = page.locator('#privacyDeviceDetails')
+    if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').first().click()
     await page.locator('#privacyFiles').click()
     await page.getByRole('radio', { name: 'A public server' }).check()
     await closeSettings(page)

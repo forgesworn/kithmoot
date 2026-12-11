@@ -29,6 +29,7 @@ import { KINDS } from './kinds.js'
 import { recordingProfile, readLiveRecordingState, verifyLiveRecordingState, type LiveRecordingState } from './live-recording.js'
 import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
 import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
+import { STATS_CHANNEL, STATS_CHANNEL_SECONDS } from './stats-sharing.js'
 import { evaluateAccess, evaluateAgentAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import { Mesh } from './mesh.js'
@@ -3945,7 +3946,9 @@ export class RoomSession {
     const existing = this.#channels.get(name)
     if (existing) return existing
     const broadcastLifetime = name === BROADCAST_CHANNEL ? BROADCAST_PREPARATION_SECONDS
-      : name === BROADCAST_LIVE_CHANNEL ? BROADCAST_LEASE_SECONDS : undefined
+      : name === BROADCAST_LIVE_CHANNEL ? BROADCAST_LEASE_SECONDS
+        // Diagnostics asks and reports: minutes, never archived or counted.
+        : name === STATS_CHANNEL ? STATS_CHANNEL_SECONDS : undefined
     const expiresAt = broadcastLifetime !== undefined
       ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
       : this.#eventExpiration()

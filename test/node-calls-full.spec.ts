@@ -31,6 +31,13 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
   const ownerKey = generateSecretKey(), owner = localIdentity(ownerKey)
   const fetcher = ((url: string, init: RequestInit) => fetch((new URL(url).pathname === '/v1/credentials' ? fixture.calls : fixture.desk) + new URL(url).pathname, init)) as typeof fetch
   const iceErrors = (page: Page) => page.evaluate(() => (window as unknown as { __iceErrors: unknown[] }).__iceErrors)
+  // A call joins with the microphone off, and a pair opens its connection
+  // only once one side has something to send (src/slot-peer.ts), so both
+  // devices speak up before anything can meet the node's relay.
+  async function micOn(page: Page) {
+    await page.locator('#toggleMic:visible').click()
+    await expect(page.locator('#toggleMic:visible')).toHaveAttribute('aria-pressed', 'true')
+  }
   try {
     // The scratch room and its device take ports exactly as a second call would.
     const at = Math.floor(Date.now() / 1000)
@@ -78,6 +85,10 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
+      // Keeps the Diagnostics panel's copy for step 3.
+      await context.addInitScript(() => Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async (items: ClipboardItem[]) => {
+        (window as unknown as { copied?: string }).copied = await (await items[0]!.getType('text/plain')).text()
+      } }))
       if (index === 0) {
         await context.exposeFunction('fullPublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('fullSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -127,8 +138,9 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
     // says so at once rather than after the grace a bystander waits.
     await hold(7)
     await keeper.locator('#callToggle:visible').click(); await expect(keeper.locator('#deviceControls')).toBeVisible()
-    const joined = Date.now()
     await guest.locator('#callToggle:visible').click(); await expect(guest.locator('#deviceControls')).toBeVisible()
+    for (const page of [keeper, guest]) await micOn(page)
+    const joined = Date.now()
     const shown: number[] = []
     await Promise.all([keeper, guest].map(async (page, index) => {
       await expect(page.locator('#nodeCallsFullNote')).toBeVisible({ timeout: 30000 })
@@ -162,10 +174,51 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
     await expect.poll(() => fixture.supervisor!.callCapacity()?.full, { timeout: 30000 }).toBe(false)
     await guest.waitForTimeout(6000)
     for (const page of [keeper, guest]) { await page.locator('#callToggle:visible').click(); await expect(page.locator('#deviceControls')).toBeVisible() }
+    for (const page of [keeper, guest]) await micOn(page)
     for (const page of [keeper, guest]) await expect.poll(() => page.evaluate(() =>
       (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.some(pc => pc.connectionState === 'connected')), { timeout: 60000 }).toBe(true)
     await guest.waitForTimeout(6000)
     for (const page of [keeper, guest]) await expect(page.locator('#nodeCallsFullNote')).toBeHidden()
+
+    // The detailed diagnostics read this device's real node call relay login.
+    await guest.locator('#callExtras').click()
+    await guest.getByRole('menuitem', { name: 'Diagnostics…' }).click()
+    await guest.getByRole('dialog', { name: 'Diagnostics · This call' }).getByRole('button', { name: 'Copy diagnostics' }).click()
+    await expect.poll(() => guest.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
+    const pasted = await guest.evaluate(() => (window as unknown as { copied: string }).copied)
+    const facts = JSON.parse(pasted.slice(pasted.indexOf('```json\n') + 8, pasted.lastIndexOf('\n```')))
+    expect(facts.room.route).toBe('node')
+    expect(facts.node).toMatchObject({ host: 'node.example', calls: 'relay-only', access: { state: 'active' }, login: { expired: false, stopped: false } })
+    expect(facts.node.login.route).toMatch(/^turns?:.*node\.example:\d+/)
+    expect(facts.node.login.secondsLeft).toBeGreaterThan(0)
+    expect(facts.connections.some((c: { current: boolean; policy?: string; connection: string }) => c.current && c.policy === 'relay' && c.connection === 'connected')).toBe(true)
+    expect(pasted).not.toMatch(/[0-9a-f]{64}/)
+    evidence.push({ step: 'diagnostics paste', head: pasted.slice(0, pasted.indexOf('How to read it')) })
+    await guest.keyboard.press('Escape')
+
+    // 4. Detailed statistics through the node: the room's maker turns them
+    // on, the guest sees it, and one copy brings back the maker's own node
+    // call relay login and relay-only connection as its report.
+    await keeper.locator('#roomDiagnostics').click()
+    const sharing = keeper.getByRole('dialog', { name: 'Diagnostics · This call' }).getByRole('switch', { name: 'Detailed statistics in this room' })
+    await sharing.check()
+    await expect(keeper.locator('#diagnosticsPanelStatus')).toHaveText('Detailed statistics are on for everyone in this room.')
+    await keeper.keyboard.press('Escape')
+    await expect(guest.locator('#roomDiagnostics')).toHaveAccessibleName('Diagnostics, detailed statistics on', { timeout: 20000 })
+    await guest.evaluate(() => { delete (window as unknown as { copied?: string }).copied })
+    await guest.locator('#callExtras').click()
+    await guest.getByRole('menuitem', { name: 'Diagnostics · stats on…' }).click()
+    await guest.getByRole('dialog', { name: 'Diagnostics · This call' }).getByRole('button', { name: 'Copy diagnostics' }).click()
+    await expect.poll(() => guest.evaluate(() => (window as unknown as { copied?: string }).copied ?? ''), { timeout: 15000 }).toContain('```json')
+    const shared = await guest.evaluate(() => (window as unknown as { copied: string }).copied)
+    const merged = JSON.parse(shared.slice(shared.indexOf('```json\n') + 8, shared.lastIndexOf('\n```')))
+    const maker = merged.others.find((other: { report?: unknown }) => other.report)
+    expect(maker, 'the room maker answered').toBeTruthy()
+    expect(maker.report).toMatchObject({ route: 'node', node: { access: 'active', login: { expired: false } }, call: { onCall: true } })
+    expect(maker.report.connections.some((c: { relayOnly: boolean; connection: string }) => c.relayOnly && c.connection === 'connected')).toBe(true)
+    expect(shared).toMatch(/ · this call, from this device and 1 of \d+ others?$/m)
+    expect(shared).not.toMatch(/[0-9a-f]{64}|Creator/)
+    evidence.push({ step: 'shared statistics paste', others: merged.others })
     evidence.push({ step: 'released', capacity: fixture.supervisor!.callCapacity(), relay: await fixture.relayMetrics() })
     expect(errors).toEqual([])
   } finally {

@@ -29,6 +29,7 @@ async function fakeRelay(context: BrowserContext, frames: unknown[][]): Promise<
 
 async function openRelaySettings(page: Page): Promise<void> {
   await openRoomInfoPage(page, 'Privacy and connection')
+  await page.locator('#privacyRoomDetails > summary').click()
   await page.locator('#roomRelaySettings').click()
   await expect(page.locator('#relaySettings')).toBeVisible()
 }

@@ -183,8 +183,18 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
     if (value.state === 'closed' || value.state === 'removed' || value.state === 'ended' || value.state === 'reset') options.withdrawn(value.state)
     return value
   }
+  // In memory only, for diagnostics: the node's last answer about this
+  // device's access, and the last coded failure to get one.
+  let lastAccess: { state: NodeDeviceAccess['state']; at: number } | undefined
+  let lastAccessFailure: { reason: string; status: number; at: number } | undefined
   const refresh = async () => {
-    const next = notify(await access!.refresh())
+    let next: NodeDeviceAccess
+    try { next = notify(await access!.refresh()) } catch (error) {
+      lastAccessFailure = error instanceof KithmootNodeError ? { reason: error.reason, status: error.status, at: Math.floor(Date.now() / 1000) }
+        : { reason: 'error', status: 0, at: Math.floor(Date.now() / 1000) }
+      throw error
+    }
+    lastAccess = { state: next.state, at: Math.floor(Date.now() / 1000) }
     if (next.state === 'active' && live()) {
       try { options.bellPolicy?.(next.secondBellWatch === true) } catch { /* A bell hint must not interrupt room access. */ }
     }
@@ -302,6 +312,9 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
     return {
       state, pool, factory: calls.factory, allowed: () => live() && access!.allowed(), close,
       currentIceServers: () => calls?.currentIceServers() ?? [],
+      /** In memory only: access, keeper and call relay login state. */
+      diagnostics: () => ({ access: lastAccess, accessFailure: lastAccessFailure, connectionLost, callsFull, callRefusal,
+        keeper: !!keeper, calls: calls?.diagnostics() }),
       observe: (event: unknown) => access!.observe(event),
       /** What is known about this node's calls, without asking it again. */
       callCapacity: (): { full?: boolean; refusal?: { code: 486 | 508; at: number } } => ({ full: callsFull, refusal: callRefusal }),

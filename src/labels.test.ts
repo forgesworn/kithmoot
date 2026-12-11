@@ -47,6 +47,7 @@ import { ROOM_LABELS } from './room.js'
 import { ROOM_BOARD_LABELS } from './room-board-wire.js'
 import { ROOM_RELAYS_LABELS } from './room-relays.js'
 import { ROOM_STORAGE_LABELS } from './room-storage.js'
+import { STATS_SHARING_LABELS } from './stats-sharing.js'
 import { ROSTER_ENVELOPE_2 } from './roster.js'
 import { VERIFICATION_LABELS } from './verification.js'
 import { VMLS_REVOCATION_LABELS } from './vmls-revocation-request.js'
@@ -121,6 +122,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/room-id',
   'kithmoot/v1/room-key',
   'kithmoot/v1/roster-envelope-2',
+  'kithmoot/v1/stats-sharing:',
   'kithmoot/v1/storage:',
   'kithmoot/v1/verify',
   'kithmoot/v2/project-journal-delta',
@@ -233,6 +235,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['room-board-wire.ts', ROOM_BOARD_LABELS],
   ['room-relays.ts', ROOM_RELAYS_LABELS],
   ['room-storage.ts', ROOM_STORAGE_LABELS],
+  ['stats-sharing.ts', STATS_SHARING_LABELS],
   // Roster exports its single versioned marker directly.
   ['roster.ts', [ROSTER_ENVELOPE_2]],
   ['verification.ts', VERIFICATION_LABELS],

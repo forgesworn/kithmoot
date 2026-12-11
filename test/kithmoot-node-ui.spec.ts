@@ -778,6 +778,7 @@ test('three concurrent account devices and a peer move an existing room onto its
       await expect(keeper.locator('#chatLog')).toContainText('Android before move', { timeout: 60_000 })
     }
     await openRoomInfoPage(keeper, 'Privacy and connection')
+    await keeper.locator('#privacyRoomDetails > summary').click()
     await expect(keeper.locator('#moveRoomToNode')).toBeEnabled()
     await keeper.screenshot({ path: info.outputPath('existing-room-node-control.png') })
     await keeper.locator('#moveRoomToNode').click()
@@ -900,6 +901,7 @@ test('a member device closed during a move follows on its own while the owner on
     await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
     await closeSettings(keeper)
     await openRoomInfoPage(keeper, 'Privacy and connection')
+    await keeper.locator('#privacyRoomDetails > summary').click()
     await expect(keeper.locator('#moveRoomToNode')).toBeEnabled()
     await keeper.locator('#moveRoomToNode').click()
     await expect.poll(() => fixture.ledger.rooms().length).toBe(1)
@@ -1008,6 +1010,7 @@ async function sharedOwnerStraggler(baseURL: string, makerStays: boolean): Promi
     await expect(maker.locator('#nodeHost')).toHaveText('node.example')
     await closeSettings(maker)
     await openRoomInfoPage(maker, 'Privacy and connection')
+    await maker.locator('#privacyRoomDetails > summary').click()
     await maker.locator('#moveRoomToNode').click()
     await expect.poll(() => fixture.ledger.rooms().length).toBe(1)
     const room = fixture.ledger.rooms()[0]!
