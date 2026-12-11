@@ -18,16 +18,16 @@ jobs:
         include:
           - platform: Windows x64
             runner: windows-latest
-            asset: 864952239
-            sha256: 5fd5a80dcd3644d2cc74ae204409e5409c5c355e9c4609965bd880421fd72145
+            asset: 865027494
+            sha256: c001c4b9a63233adb22722e4d0dd1d8a72f44d591c6e99a05faffb991a011e09
           - platform: Linux x64
             runner: ubuntu-24.04
-            asset: 864952238
-            sha256: 69a1926bba4bc512670cff12e34e443cb548a02522912bed81ff81655d1ca7d6
+            asset: 865037466
+            sha256: 5f2194e9a596183f2def649a857bb8a60d7e94b5e1c5a470fa7a2cf3ba6ca86e
           - platform: Linux arm64
             runner: ubuntu-24.04-arm
-            asset: 864952232
-            sha256: a1c65be6dd191ecf7b1606cf615829b184dbc6078fefb51fb82b4e6fbb2f4a7d
+            asset: 865037487
+            sha256: 45029304a3214cea22639fdd9464dca4eeb648eba32a156dd00418bea3828ef7
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -51,10 +51,15 @@ jobs:
             tar -xf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
             executable=$(find "$RUNNER_TEMP/kithmoot-package" -name KithMoot.exe -type f)
           else
-            tar -xzf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
+            test "$(dpkg-deb -f "$archive" Version)" = 0.1.254
+            test "$(dpkg-deb -f "$archive" Architecture)" = "$(dpkg --print-architecture)"
+            dpkg-deb -x "$archive" "$RUNNER_TEMP/kithmoot-package"
             executable=$(find "$RUNNER_TEMP/kithmoot-package" -name kithmoot -type f)
           fi
           test -f "$executable"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            executable=$(cygpath -m "$executable")
+          fi
           echo "DESKTOP_EXECUTABLE=$executable" >> "$GITHUB_ENV"
       - name: Install fixture dependencies
         shell: bash
