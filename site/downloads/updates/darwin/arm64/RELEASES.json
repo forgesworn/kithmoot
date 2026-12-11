@@ -6,7 +6,7 @@
       "updateTo": {
         "version": "0.1.252",
         "name": "0.1.252",
-        "pub_date": "2026-12-11T05:09:17Z",
+        "pub_date": "2026-12-11T05:13:31Z",
         "notes": "To open an encrypted text room over Tor, choose File → Tor-only room… and enter the port of your local Tor SOCKS service.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.252/KithMoot-0.1.252-mac-arm64.zip",
         "sha256": "2891d2950eb9b7c631731c2962163cfd9768747b0d3651a04440511a5e968867",
