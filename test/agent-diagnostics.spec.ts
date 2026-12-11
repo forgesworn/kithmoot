@@ -127,6 +127,79 @@ test('in a room the room bar button copies the room, without connections or medi
   }
 })
 
+test('the room owner turns detailed statistics on, everyone sees it, and one copy gathers every device', async ({ browser, baseURL }, info) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!, { viewport: { width: 390, height: 844 } })
+  try {
+    await b.addInitScript(CAPTURE_CLIPBOARD)
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+    }
+
+    // Off by default; a guest is told who can turn it on, and has no switch.
+    await bob.locator('#roomDiagnostics').click()
+    const bobPanel = bob.getByRole('dialog', { name: 'Diagnostics · This room' })
+    await expect(bobPanel).toContainText('Detailed statistics are off, so Copy holds this device\'s view only. The person who made this room can turn them on.')
+    await expect(bobPanel.getByRole('switch')).toBeHidden()
+    await bob.keyboard.press('Escape')
+
+    // The owner's switch is in the same panel.
+    await ada.locator('#roomDiagnostics').click()
+    const adaPanel = ada.getByRole('dialog', { name: 'Diagnostics · This room' })
+    const sharing = adaPanel.getByRole('switch', { name: 'Detailed statistics in this room' })
+    await expect(sharing).not.toBeChecked()
+    await sharing.check()
+    await expect(adaPanel.getByRole('status')).toHaveText('Detailed statistics are on for everyone in this room.')
+    await expect(adaPanel).toContainText(/Detailed statistics are on in this room until \d/)
+    const scan = await new AxeBuilder({ page: ada }).include('#diagnosticsPanel').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+    expect(scan.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
+    await ada.screenshot({ path: info.outputPath('owner-switch-on-1280.png') })
+    await ada.keyboard.press('Escape')
+    await expect(ada.locator('#roomDiagnostics')).toHaveAccessibleName('Diagnostics, detailed statistics on')
+
+    // Everyone sees it on the room's icon, in words, on a phone too.
+    const icon = bob.locator('#roomDiagnostics')
+    await expect(icon).toHaveAccessibleName('Diagnostics, detailed statistics on', { timeout: 15_000 })
+    await expect(icon.getByText('Stats on')).toBeVisible()
+    expect(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await bob.screenshot({ path: info.outputPath('guest-sees-on-390.png') })
+
+    // One press copies this device's view and every other device's report.
+    await icon.click()
+    await expect(bobPanel).toContainText('Detailed statistics are on in this room')
+    await bobPanel.getByRole('button', { name: 'Copy diagnostics' }).click()
+    const text = await copied(bob)
+    expect(text.split('\n')[1]).toMatch(/ · this room, from this device and 1 of 1 other$/)
+    expect(text).toMatch(/Other devices in this room \(each answered for itself\):\n- [0-9a-f]{8} · Web · /)
+    expect(text).not.toMatch(/\bAda\b|\bBob\b/)
+    const facts = body(text)
+    expect(facts.others).toHaveLength(1)
+    expect(facts.others[0]).toMatchObject({ device: expect.stringMatching(/^[0-9a-f]{8}$/), report: { platform: 'Web', route: 'relays' } })
+    // Only relays the room itself lists travel; the local test relay is not
+    // one an invitation may carry, so this may be empty here.
+    expect(Array.isArray(facts.others[0].report.relays)).toBe(true)
+    await bob.keyboard.press('Escape')
+
+    // On a phone in the call, More says it too.
+    await openCall(bob)
+    await bob.locator('#callExtras').click()
+    await bob.getByRole('menuitem', { name: 'Diagnostics · stats on…' }).click()
+    const callPanel = bob.getByRole('dialog', { name: 'Diagnostics · This call' })
+    await expect(callPanel).toContainText('Detailed statistics are on in this room')
+    await bob.screenshot({ path: info.outputPath('guest-call-more-390.png') })
+    await bob.keyboard.press('Escape')
+
+    // Off again, for everyone.
+    await ada.locator('#roomDiagnostics').click()
+    await sharing.uncheck()
+    await expect(adaPanel.getByRole('status')).toHaveText('Detailed statistics are off.')
+    await expect(icon).toHaveAccessibleName('Diagnostics', { timeout: 15_000 })
+    await expect(icon.getByText('Stats on')).toBeHidden()
+  } finally { await a.close(); await b.close() }
+})
+
 test('Settings and the diagnostics dialog copy too, with no room open', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!)
   try {

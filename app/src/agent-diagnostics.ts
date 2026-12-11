@@ -10,6 +10,8 @@
  * keeps its own, stricter contract.
  */
 
+import { SHARED_WORDS, type SharedConnection, type SharedFacts, type SharedPeer, type SharedRelay, type SharedWordSet, type StatsScope } from '../../src/stats-sharing.js'
+
 export const AGENT_DIAGNOSTICS_FORMAT = 'kithmoot-diagnostics/1'
 
 export interface RelayFacts {
@@ -305,10 +307,166 @@ function ago(seconds: number): string {
   return `${Math.round(seconds / 86400)} days ago`
 }
 
+const OTHERS_GUIDE = '- others[] are the other devices in this room. Detailed statistics are on, so each answered this device\'s ask with its own short report: relays the room uses, the room node, the call and its connections, never names or messages. A report is that device\'s word, not checked by this one. noReport means no answer within 4 s: an older app, Android, an agent, a device that is offline, or one with another room on screen. An agent member cannot ask the room itself yet; a person presses Copy.'
+
+function othersLines(others: readonly OtherDevice[], nowMs: number): string[] {
+  if (!others.length) return ['Other devices in this room: none.']
+  return ['Other devices in this room (each answered for itself):', ...others.map(other => {
+    const id = shortId(other.device) ?? '?'
+    if (!other.facts) return `- ${id}${other.agent ? ' (agent)' : ''}: no report. An older app, Android, an agent, offline, or another room on its screen.`
+    const hints = diagnosticHints(inputFromShared(other.facts, other.device, nowMs)).map(hint => hint.replace(/\bThis device\b/g, 'It').replace(/\bthis device\b/g, 'it'))
+    return `- ${id} · ${other.facts.p} · ${other.facts.v}: ${hints.length ? hints.join(' ') : 'nothing stands out.'}`
+  })]
+}
+
 const SCOPE_LINE = { device: 'this device only', room: 'this room, from this device', call: 'this call, from this device' } as const
 
-/** The text that goes on the clipboard. */
-export function buildAgentDiagnostics(input: AgentDiagnosticsInput): string {
+function reachWithOthers(scope: 'room' | 'call', others: readonly OtherDevice[]): string {
+  const answered = others.filter(other => other.facts).length
+  return `this ${scope}, from this device and ${answered} of ${others.length} other${others.length === 1 ? '' : 's'}`
+}
+
+// ---------------------------------------------------------------------------
+// Detailed statistics shared in a room (src/stats-sharing.ts)
+// ---------------------------------------------------------------------------
+
+const SHARED_HOST = /^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?(:\d{1,5})?$/
+/** An address, not a name: a relay at one may be someone's own machine. */
+const IPV4_HOST = /^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/
+/** One of the fixed words a report may carry, or "other". */
+const sharedWord = (set: SharedWordSet, value: unknown): string =>
+  typeof value === 'string' && (SHARED_WORDS[set] as readonly string[]).includes(value) ? value : 'other'
+const sharedTier = (value: unknown): string | null =>
+  typeof value === 'string' && (SHARED_WORDS.tier as readonly string[]).includes(value) ? value : null
+const whole = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.min(Math.floor(value), 2 ** 40) : undefined
+
+/** What this device tells the room: narrower than its own paste. This room
+ *  only; no problem text, no call relay of its own, no checks, no account.
+ *  With `roomRelayHosts`, only relays the room itself uses, never the ones
+ *  this device added for itself. */
+export function sharedFactsFrom(input: AgentDiagnosticsInput, scope: StatsScope, roomRelayHosts?: ReadonlySet<string>): SharedFacts {
+  const platform = /^(Desktop|Web)( on (macOS|Windows|Linux|Android))?$/.test(input.app.platform) ? input.app.platform : input.app.platform.startsWith('Desktop') ? 'Desktop' : 'Web'
+  const browser = input.app.browser && /^((Electron|Firefox|Edg|Chrome|Safari)( \d{1,4})?|other)$/.test(input.app.browser) ? input.app.browser : undefined
+  const relays: SharedRelay[] = (input.room?.relays ?? []).flatMap(relay => {
+    const host = hostOf(relay.url).toLowerCase()
+    const error = relayErrorWords(relay.lastError)
+    if (roomRelayHosts && !roomRelayHosts.has(host)) return []
+    return SHARED_HOST.test(host) && !IPV4_HOST.test(host) ? [[host, sharedWord('relay', relay.state), error ? sharedWord('relayError', error) : null] as SharedRelay] : []
+  })
+  const login = input.node?.login
+  const peers: SharedPeer[] = (input.call?.people ?? []).filter(person => !person.self).flatMap(person => person.devices).flatMap(device => {
+    const id = shortId(device.device)
+    return id && id !== '?' ? [[id, device.inCall, sharedTier(device.route?.tier), device.route?.connected === true, device.route?.exhausted === true] as SharedPeer] : []
+  })
+  const connections: SharedConnection[] = input.connections.filter(c => c.current).flatMap(c => {
+    const to = shortId(c.remote)
+    if (!to || to === '?') return []
+    const inbound = c.stats?.inbound ?? []
+    const bytes = (kind: string) => whole(inbound.filter(row => row.kind === kind).reduce((sum, row) => sum + row.bytes, 0)) ?? 0
+    const relayCandidates = Math.min(64, (c.gathered.relay ?? 0) + (c.stats?.localCandidates.relay ?? 0))
+    const errors = [...new Set(c.errors.map(e => e.code).filter(code => Number.isSafeInteger(code) && code >= 0 && code <= 999))].slice(0, 4)
+    return [[to, sharedTier(c.tier), sharedWord('connection', c.connection), sharedWord('ice', c.ice), sharedWord('signalling', c.signalling), c.policy === 'relay', relayCandidates, errors,
+      whole(c.stats?.selected?.roundTripMs) ?? null, bytes('audio'), bytes('video'), whole((c.stats?.outbound ?? []).reduce((sum, row) => sum + row.bytes, 0)) ?? 0,
+      whole((input.app.now - c.madeAt) / 1000) ?? 0] as SharedConnection]
+  })
+  return {
+    v: input.app.version.replace(/[^\w.+-]+/g, '-').slice(0, 40) || 'unknown',
+    p: platform,
+    ...(browser && { b: browser }),
+    up: whole(input.app.uptimeSeconds) ?? 0,
+    ...(input.app.online !== undefined && { on: input.app.online }),
+    rt: input.room?.route ?? 'unknown',
+    rel: relays,
+    ...(input.node && { nd: {
+      ...(input.node.access && { acc: sharedWord('access', input.node.access.state) }),
+      ...(input.node.connectionLost !== undefined && { lost: input.node.connectionLost }),
+      ...(input.node.callsFull !== undefined && { full: input.node.callsFull }),
+      ...(login && { lg: {
+        x: login.expired,
+        ...(whole(login.expiredAt) !== undefined && { ea: whole(login.expiredAt) }),
+        ...(whole(login.secondsLeft) !== undefined && { left: whole(login.secondsLeft) }),
+        ...(whole(login.lastRenewedAt) !== undefined && { rn: whole(login.lastRenewedAt) }),
+        busy: login.renewing || login.retryPending,
+        ...(login.lastFailure && { lf: [sharedWord('failure', login.lastFailure.reason), Math.min(999, whole(login.lastFailure.status) ?? 0), whole(login.lastFailure.at) ?? 0] as [string, number, number] }),
+      } }),
+    } }),
+    ...(input.call && { cl: {
+      on: input.call.onCall,
+      ...(shortId(input.call.id) && shortId(input.call.id) !== '?' && { id: shortId(input.call.id) }),
+      ...(whole(input.call.joinedAt) !== undefined && { j: whole(input.call.joinedAt) }),
+      rr: input.call.relayReady,
+      d: peers,
+    } }),
+    ...(scope === 'call' && { cx: connections }),
+  }
+}
+
+/** Another device's report, read back into the shape the hints read. Only
+ *  what the report holds; everything else is left empty, never guessed. */
+export function inputFromShared(facts: SharedFacts, device: string, nowMs: number): AgentDiagnosticsInput {
+  const login = facts.nd?.lg
+  return {
+    app: { version: facts.v, platform: facts.p, browser: facts.b, uptimeSeconds: facts.up, online: facts.on, now: nowMs },
+    account: { signedIn: false },
+    room: { id: '', route: facts.rt, open: true, relays: facts.rel.map(([host, state, error]) => ({ url: `wss://${host}`, state, lastError: error ?? undefined })) },
+    node: facts.nd && {
+      host: '', calls: 'relay-only', access: facts.nd.acc ? { state: facts.nd.acc, at: nowMs / 1000 } : undefined,
+      connectionLost: facts.nd.lost, callsFull: facts.nd.full,
+      login: login && {
+        // Not in a report: zero, which no hint reads as a time.
+        stopped: false, expired: login.x, expiredAt: login.ea, secondsLeft: login.left, loginExpiresAt: 0, accessExpiresAt: 0,
+        renewing: login.busy, retryPending: false, retryWaitsForAccess: false, routes: 0, peers: 0, lastRenewedAt: login.rn,
+        lastFailure: login.lf && { reason: login.lf[0], status: login.lf[1], at: login.lf[2] },
+      },
+    },
+    call: facts.cl && {
+      onCall: facts.cl.on, ownDevice: device, joinedAt: facts.cl.j, relayReady: facts.cl.rr ?? false, relayMissingShown: false, iceServers: [],
+      people: [{ participant: '', self: false, devices: facts.cl.d.map(([id, inCall, tier, connected, exhausted]) => ({
+        device: id, inCall, tracks: [], ...(tier !== null && { route: { tier, connected, exhausted } }),
+      })) }],
+    },
+    connections: (facts.cx ?? []).map(([to, tier, connection, ice, signalling, relayOnly, relayCandidates, errors, roundTripMs, inAudio, inVideo, out, age]) => ({
+      tier: tier ?? 'direct', remote: to, madeAt: nowMs - age * 1000, current: true, connection, ice, gathering: relayCandidates ? 'complete' : 'unknown', signalling,
+      policy: relayOnly ? 'relay' : 'all', servers: [], timeline: [], gathered: { relay: relayCandidates }, errors: errors.map(code => ({ at: '', code })),
+      // Nothing measured reads as "not known", never as "nothing arrived".
+      stats: roundTripMs === null && inAudio + inVideo + out === 0 ? undefined : { pairs: {}, localCandidates: { relay: relayCandidates }, remoteCandidates: {},
+        selected: roundTripMs === null ? undefined : { local: '', remote: '', roundTripMs },
+        inbound: [{ kind: 'audio', bytes: inAudio, packets: 0, lost: 0 }, { kind: 'video', bytes: inVideo, packets: 0, lost: 0 }],
+        outbound: [{ kind: 'all', bytes: out, packets: 0 }] },
+    })),
+    callRelay: {}, recentProblems: [], checks: [], unavailable: [],
+  }
+}
+
+/** A report in words, for the paste's JSON. */
+function sharedJson(facts: SharedFacts) {
+  const login = facts.nd?.lg
+  return {
+    version: facts.v, platform: facts.p, browser: facts.b, uptimeSeconds: facts.up, online: facts.on, route: facts.rt,
+    relays: facts.rel.map(([host, state, error]) => ({ host, state, error: error ?? undefined })),
+    node: facts.nd && { access: facts.nd.acc, connectionLost: facts.nd.lost, callsFull: facts.nd.full, login: login && {
+      expired: login.x, expiredAt: utc(login.ea), secondsLeft: login.left, lastRenewedAt: utc(login.rn), renewing: login.busy,
+      lastFailure: login.lf && { reason: login.lf[0], status: login.lf[1] || undefined, at: utc(login.lf[2]) },
+    } },
+    call: facts.cl && { onCall: facts.cl.on, id: facts.cl.id, joinedAt: utc(facts.cl.j), relayReady: facts.cl.rr,
+      devices: facts.cl.d.map(([device, inCall, tier, connected, exhausted]) => ({ device, inCall, tier: tier ?? undefined, connected, exhausted })) },
+    connections: facts.cx?.map(([to, tier, connection, ice, signalling, relayOnly, relayCandidates, errors, roundTripMs, inAudioBytes, inVideoBytes, outBytes, ageSeconds]) => ({
+      to, tier: tier ?? undefined, connection, ice, signalling, relayOnly, relayCandidates, errors, roundTripMs: roundTripMs ?? undefined, inAudioBytes, inVideoBytes, outBytes, ageSeconds })),
+    truncated: facts.tr,
+  }
+}
+
+/** Another device in the room: what it reported, or that it did not. */
+export interface OtherDevice {
+  device: string
+  participant: string
+  agent?: boolean
+  facts?: SharedFacts
+}
+
+/** The text that goes on the clipboard. `others` is set when detailed
+ *  statistics are on and this device asked the room. */
+export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: readonly OtherDevice[]): string {
   const hints = diagnosticHints(input)
   const body = {
     format: AGENT_DIAGNOSTICS_FORMAT,
@@ -375,16 +533,21 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput): string {
   }
   return [
     'KithMoot detailed diagnostics',
-    `${input.app.version} · ${input.app.platform} · ${utcMs(input.app.now)}${input.scope ? ` · ${SCOPE_LINE[input.scope]}` : ''}`,
+    `${input.app.version} · ${input.app.platform} · ${utcMs(input.app.now)}${input.scope ? ` · ${others && input.scope !== 'device' ? reachWithOthers(input.scope, others) : SCOPE_LINE[input.scope]}` : ''}`,
     'This holds no keys, passwords, links or message text. Ids are cut to 8 characters, names this device knows are replaced with <name>, and device IP addresses are left out. Server hostnames (relays, call relays, the room node) are kept, because a fault is often there.',
     '',
     'What stands out:',
-    ...(hints.length ? hints.map(hint => `- ${hint}`) : ['- Nothing stands out on this device. Compare with a paste from the other device.']),
+    ...(hints.length ? hints.map(hint => `- ${hint}`) : [others?.length ? '- Nothing stands out on this device.' : '- Nothing stands out on this device. Compare with a paste from the other device.']),
+    ...(others ? ['', ...othersLines(others, input.app.now)] : []),
     '',
     ...GUIDE,
+    ...(others ? [OTHERS_GUIDE] : []),
     '',
     '```json',
-    JSON.stringify(body, (_key, value) => value === undefined ? undefined : value, 1),
+    JSON.stringify(others ? { ...body, others: others.map(other => ({
+      device: shortId(other.device), account: shortId(other.participant), agent: other.agent || undefined,
+      report: other.facts ? sharedJson(other.facts) : undefined, noReport: other.facts ? undefined : true,
+    })) } : body, (_key, value) => value === undefined ? undefined : value, 1),
     '```',
   ].join('\n')
 }

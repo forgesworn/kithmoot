@@ -399,9 +399,13 @@ import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
-import { buildAgentDiagnostics, hostOf, redactNames, scrub, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts } from './agent-diagnostics.js'
+import { buildAgentDiagnostics, hostOf, redactNames, scrub, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
+import {
+  STATS_ANSWER_SPACING_MS, STATS_ANSWERS_PER_MINUTE, STATS_ASK_WAIT_MS, STATS_CHANNEL, STATS_RENEW_SECONDS, decodeStatsMessage, encodeStatsAsk, encodeStatsReport,
+  newAskId, newerStatsNotice, nextStatsNotice, signStatsNotice, statsSharingOn, verifyStatsNotice, type SharedFacts, type StatsNotice, type StatsScope,
+} from '../../src/stats-sharing.js'
 import { recentConnections, recordConnection } from './connection-recorder.js'
-import { installDiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
+import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
@@ -12890,6 +12894,130 @@ window.addEventListener('offline', broadcastChanged)
 
 const meetings = new Map<string, SignedMeeting>()
 const recordings = new Map<string, HeardRecording>()
+
+// Detailed statistics (src/stats-sharing.ts): the room authority's signed
+// switch, the newest verified per room. Off unless a verified "on" runs.
+const statsNotices = new Map<string, StatsNotice & { sig: string }>()
+let statsBinding: { session: RoomSession; log: ReturnType<RoomSession['channel']>; stop(): void } | undefined
+/** Send times this last minute, and the report asks within ten seconds share. */
+let statsAnswers: number[] = []
+let statsFacts: { roomId: string; scope: StatsScope; at: number; facts: Promise<SharedFacts> } | undefined
+/** Set once the panel is installed, further down; a room can render first. */
+let statsPanel: DiagnosticsPanel | undefined
+
+function statsOnIn(s: RoomSession | undefined): boolean {
+  return !!s && statsSharingOn(statsNotices.get(s.roomId), nowSeconds())
+}
+
+function adoptStats(s: RoomSession, heard: StatsNotice & { sig: string }): void {
+  const held = statsNotices.get(s.roomId)
+  const next = newerStatsNotice(held, heard)
+  if (next === held) return
+  statsNotices.set(s.roomId, next)
+  renderStatsState()
+}
+
+/** The room's icon says whether detailed statistics are on, to everyone. */
+function renderStatsState(): void {
+  const on = statsOnIn(session)
+  const button = $('roomDiagnostics')
+  button.classList.toggle('statsOn', on)
+  button.setAttribute('aria-label', on ? 'Diagnostics, detailed statistics on' : 'Diagnostics')
+  button.dataset.tip = on ? 'Detailed statistics on' : 'Diagnostics'
+  button.querySelector<HTMLElement>('.statsOnWord')!.hidden = !on
+  statsPanel?.refresh()
+  bindStats()
+}
+
+async function setStatsSharing(on: boolean): Promise<void> {
+  const s = session, authoritySk = nodeRoom?.authoritySk ?? invitationAuthoritySk
+  if (!s || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can turn detailed statistics on or off.')
+  const notice = nextStatsNotice(on, statsNotices.get(s.roomId), Date.now())
+  const signed = { ...notice, sig: signStatsNotice({ roomId: s.roomId, notice, authoritySk }) }
+  await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'stats', ...signed }))
+  if (session === s && !s.closed) adoptStats(s, signed)
+}
+
+/** Listens for asks only while detailed statistics are on in the room on
+ *  screen, and answers each from this device's own verified notice. */
+function bindStats(): void {
+  const s = session
+  const on = statsOnIn(s)
+  if (on && statsBinding?.session === s) return
+  statsBinding?.stop()
+  statsBinding = undefined
+  if (!on || !s) return
+  try {
+    const log = s.channel(STATS_CHANNEL)
+    // Only asks from now on: one already in the channel was someone else's.
+    const seen = new Set(log.currentMessages().map(m => m.id))
+    const stop = log.onChange(messages => {
+      for (const m of messages) {
+        if (seen.has(m.id)) continue
+        seen.add(m.id)
+        const ask = decodeStatsMessage(m.text)
+        if (ask?.t !== 'ask' || m.device === s.device || session !== s || !statsOnIn(s)) continue
+        const now = Date.now()
+        statsAnswers = statsAnswers.filter(at => now - at < 60_000)
+        if (m.sentAt < nowSeconds() - 60 || statsAnswers.length >= STATS_ANSWERS_PER_MINUTE) continue
+        statsAnswers.push(now)
+        const fresh = statsFacts?.roomId === s.roomId && statsFacts.scope === ask.scope && now - statsFacts.at < STATS_ANSWER_SPACING_MS ? statsFacts : undefined
+        // Only the relays the room itself uses (its own list, else its link's):
+        // the ones this device added for itself are its own business. A node
+        // room's transport is the node.
+        const roomList = relayConnections.sharedRelays(s.roomId)
+        const roomRelayHosts = nodeRuntimes.get(s) ? undefined : new Set((roomList.length ? roomList : s === session ? roomRelayHints : []).map(hostOf))
+        const facts = fresh?.facts ?? gatherDiagnosticsInput(ask.scope, s).then(input => sharedFactsFrom(input, ask.scope, roomRelayHosts))
+        if (!fresh) statsFacts = { roomId: s.roomId, scope: ask.scope, at: now, facts }
+        void facts.then(report => log.send(encodeStatsReport(ask.id, ask.scope, report))).catch(() => {})
+      }
+    })
+    statsBinding = { session: s, log, stop }
+  } catch {
+    // The room still works without its diagnostics channel.
+  }
+}
+
+/** Asks the room and gathers what comes back within a few seconds. Every
+ *  other device on the roster is listed, answered or not; a report is
+ *  labelled by the device the channel authenticated, never by its contents. */
+async function askRoomForStats(s: RoomSession, scope: StatsScope): Promise<OtherDevice[]> {
+  const log = s.channel(STATS_CHANNEL)
+  const id = newAskId(randomBytes)
+  const replies = new Map<string, { participant: string; facts: SharedFacts }>()
+  const others = () => s.participants().flatMap(view => view.devices.filter(device => device !== s.device))
+  if (!others().length) return []
+  let finish!: () => void
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  const collect = (messages: ChatMessage[]) => {
+    for (const m of messages) {
+      if (m.device === s.device || replies.has(m.device)) continue
+      const report = decodeStatsMessage(m.text)
+      if (report?.t === 'rep' && report.id === id) replies.set(m.device, { participant: m.participant, facts: report.r })
+    }
+    if (others().every(device => replies.has(device))) finish()
+  }
+  const stop = log.onChange(collect)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await log.send(encodeStatsAsk(id, scope))
+    timer = setTimeout(finish, STATS_ASK_WAIT_MS)
+    await finished
+    collect(log.currentMessages())
+  } finally { stop(); clearTimeout(timer) }
+  const listed: OtherDevice[] = s.participants().flatMap(view => view.devices.filter(device => device !== s.device)
+    .map(device => ({ device, participant: view.participant, agent: view.agent || undefined, facts: replies.get(device)?.facts })))
+  for (const [device, reply] of replies) if (!listed.some(other => other.device === device)) listed.push({ device, participant: reply.participant, facts: reply.facts })
+  return listed
+}
+
+// An "on" runs out by itself; the authority's device renews it while open.
+setInterval(() => {
+  const s = session
+  renderStatsState()
+  const held = s && statsNotices.get(s.roomId)
+  if (s && held && statsOnIn(s) && isRoomAuthority() && Date.now() - held.version > STATS_RENEW_SECONDS * 1000) void setStatsSharing(true).catch(() => {})
+}, 30_000)
 const recordingCaptures = new Map<string, RecordingCaptureNotice & { sig: string }>()
 const memberRecordings = new Map<string, Map<string, { state: LiveRecordingState; since: number; heardAt: number }>>()
 /** Raised hands in the room on screen: participant -> unix seconds raised. */
@@ -14058,6 +14186,7 @@ function renderApprovals(): void {
 
 /** The Host panel: shown only to a participant on the announced list. */
 function renderHost(): void {
+  renderStatsState()
   renderEndRoom()
   renderMeeting()
   renderRecording()
@@ -14242,6 +14371,14 @@ function ingestControl(messages: ChatMessage[]): void {
       case 'recording':
         ingestRecording(control, m.sentAt)
         break
+      case 'stats': {
+        // Only the room authority's signature turns it on, never a member's word.
+        const authority = roomAuthority()
+        if (!authority || !session) break
+        const notice = { on: control.on, version: control.version, until: control.until }
+        if (verifyStatsNotice({ roomId: session.roomId, notice, sig: control.sig, authority })) adoptStats(session, { ...notice, sig: control.sig })
+        break
+      }
       case 'recording-capture':
         ingestRecordingCapture(control)
         break
@@ -22565,6 +22702,7 @@ const callMore = installCallMore({
   connectionsChanged: open => callConnections.setOpen(open),
   // After the menu has closed and handed focus back to More.
   openDiagnostics: () => requestAnimationFrame(() => diagnosticsPanel.openFor($('callExtras'), 'call')),
+  diagnosticsLabel: () => statsOnIn(mediaSession() ?? session) ? 'Diagnostics · stats on…' : 'Diagnostics…',
 })
 $('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
@@ -29902,12 +30040,29 @@ function diagnosticsScopeHere(): DiagnosticsScope {
   return mediaSession() && (onCall() || callIsLive()) ? 'call' : session ? 'room' : 'device'
 }
 
+/** The room a reach speaks for: the call's for a call, else the one on screen. */
+function diagnosticsRoom(scope: DiagnosticsScope): RoomSession | undefined {
+  return scope === 'device' ? undefined : scope === 'call' ? mediaSession() ?? session : session ?? mediaSession()
+}
+
+/** With detailed statistics on, the room's and call's copy ask the room
+ *  too, while this device gathers its own. */
 async function gatherAgentDiagnostics(scope: DiagnosticsScope = diagnosticsScopeHere()): Promise<string> {
+  const room = diagnosticsRoom(scope)
+  const [input, others] = await Promise.all([
+    gatherDiagnosticsInput(scope, room),
+    room && scope !== 'device' && statsOnIn(room) ? askRoomForStats(room, scope).catch(() => 'failed' as const) : undefined,
+  ])
+  if (others === 'failed') input.unavailable.push('other devices (asking the room failed)')
+  return buildAgentDiagnostics(input, others === 'failed' ? undefined : others)
+}
+
+async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnosticsRoom(scope)): Promise<AgentDiagnosticsInput> {
   const unavailable: string[] = []
   const read = <T>(name: string, run: () => T): T | undefined => {
     try { return run() } catch { unavailable.push(name); return undefined }
   }
-  const live = mediaSession() ?? session
+  const live = room ?? mediaSession() ?? session
   const runtime = live ? nodeRuntimes.get(live) : undefined
   const knownNames = read('names', () => {
     const names = [localStorage.getItem(NAME_STORAGE_KEY) ?? '']
@@ -29990,10 +30145,12 @@ async function gatherAgentDiagnostics(scope: DiagnosticsScope = diagnosticsScope
   } catch { unavailable.push('connections') }
   // Each button has its own reach: the device's says nothing about a room,
   // the room's nothing about connections.
+  // Connections are this device's, whichever room they serve: only a call
+  // copy for the call they belong to carries them.
   input.scope = scope
-  if (scope !== 'call') { input.connections = []; delete input.media }
+  if (scope !== 'call' || live !== mediaSession()) { input.connections = []; delete input.media }
   if (scope === 'device') { delete input.room; delete input.node; delete input.call }
-  return buildAgentDiagnostics(input)
+  return input
 }
 
 function showAgentDiagnosticsText(text: string): void {
@@ -30035,16 +30192,29 @@ async function copyAgentDiagnostics(button: HTMLButtonElement, status: HTMLEleme
   inDialog.onclick = () => { void copyAgentDiagnostics(inDialog, $('diagnostics').querySelector<HTMLElement>('[role="status"]')!) }
 }
 
-// The three diagnostics buttons: the rail's for this device, the room bar's
-// for the room, the call bar's for the call. One panel serves all three.
+// The diagnostics buttons: the rail's for this device, the room bar's for
+// the room (or its call), More's in a call. One panel serves them all.
 const diagnosticsPanel = installDiagnosticsPanel({
   copy: (scope, button, status) => copyAgentDiagnostics(button, status, scope),
+  // The room the reach speaks for, which in a docked call is not the one on
+  // screen: only that one's authority can be signed for here.
+  sharing: scope => {
+    const s = diagnosticsRoom(scope)
+    if (!s) return undefined
+    const notice = statsNotices.get(s.roomId)
+    return { on: statsOnIn(s), until: notice?.on ? notice.until : undefined, canSwitch: s === session && isRoomAuthority() }
+  },
+  setSharing: async (on, scope) => {
+    if (diagnosticsRoom(scope) !== session) throw new Error('Open this room to turn its detailed statistics on or off.')
+    await setStatsSharing(on)
+  },
   runChecks: (scope, opener) => {
     if (scope === 'call') diagnostics.open(opener, 'call', diagnosticTarget())
     else if (scope === 'room') diagnostics.open(opener, 'room', diagnosticTarget())
     else diagnostics.open(opener, undefined, diagnosticTarget(!session))
   },
 })
+statsPanel = diagnosticsPanel
 diagnosticsPanel.attach($('railDiagnostics'), 'device')
 // The room bar's speaks for the call while this device is on the call in
 // the room on screen: the call bar keeps its six (call-focus.ts), and on a

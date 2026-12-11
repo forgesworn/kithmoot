@@ -78,7 +78,7 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
-      // Keeps "Copy detailed diagnostics" output for step 3.
+      // Keeps the Diagnostics panel's copy for step 3.
       await context.addInitScript(() => Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async (items: ClipboardItem[]) => {
         (window as unknown as { copied?: string }).copied = await (await items[0]!.getType('text/plain')).text()
       } }))
@@ -173,8 +173,8 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
 
     // The detailed diagnostics read this device's real node call relay login.
     await guest.locator('#callExtras').click()
-    await guest.getByRole('menuitem', { name: 'Connection details…' }).click()
-    await guest.getByRole('dialog', { name: 'Connection details' }).getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+    await guest.getByRole('menuitem', { name: 'Diagnostics…' }).click()
+    await guest.getByRole('dialog', { name: 'Diagnostics · This call' }).getByRole('button', { name: 'Copy diagnostics' }).click()
     await expect.poll(() => guest.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
     const pasted = await guest.evaluate(() => (window as unknown as { copied: string }).copied)
     const facts = JSON.parse(pasted.slice(pasted.indexOf('```json\n') + 8, pasted.lastIndexOf('\n```')))

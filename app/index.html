@@ -928,7 +928,7 @@
                   data-tip="Search in room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></button>
           <button id="roomPrivacyScore" type="button" class="barBtn" aria-label="Room privacy score" aria-haspopup="dialog" aria-controls="roomSheet" hidden><span class="privacyScoreCircle" aria-hidden="true"></span></button>
           <button id="roomDiagnostics" type="button" class="barBtn diagnosticsOpener" aria-label="Diagnostics" data-tip="Diagnostics"
-                  aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg></button>
+                  aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg><span class="statsOnWord" aria-hidden="true" hidden>Stats on</span></button>
           <button id="roomMenu" type="button" class="barBtn"
                   aria-label="More for this room" data-tip="More for this room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
           <div id="roomMoreMenu" class="menuPopover"></div>
@@ -2912,6 +2912,8 @@
     <div id="diagnosticsPanel" class="diagnosticsPanel" popover="auto" role="dialog" aria-labelledby="diagnosticsPanelTitle" aria-describedby="diagnosticsPanelScope">
       <h2 id="diagnosticsPanelTitle" tabindex="-1">Diagnostics</h2>
       <p id="diagnosticsPanelScope" class="note"></p>
+      <p id="diagnosticsPanelSharing" class="note"></p>
+      <label id="diagnosticsPanelSwitchRow" class="checkboxRow" hidden><input id="diagnosticsPanelSwitch" type="checkbox" role="switch" aria-describedby="diagnosticsPanelSharing" /> <span>Detailed statistics in this room</span></label>
       <button id="diagnosticsPanelCopy" type="button" class="primary">Copy diagnostics</button>
       <p id="diagnosticsPanelStatus" class="note" role="status" aria-atomic="true"></p>
       <button id="diagnosticsPanelChecks" type="button" class="quiet" aria-haspopup="dialog">Run checks</button>

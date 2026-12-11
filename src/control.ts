@@ -132,6 +132,11 @@ export type ControlMessage =
    * as long as it stands. An honest client records only after posting one.
    */
   | { op: 'recording'; on: boolean; id: string; version: number; sig: string }
+  /** The room's authority: detailed statistics are shared in this room, or
+   *  not. Signed (`signStatsNotice` in stats-sharing.ts); an "on" lasts
+   *  until `until` and the authority signs a fresh one while present, so a
+   *  replayed old one runs out. Missing, expired or unverifiable is off. */
+  | { op: 'stats'; on: boolean; version: number; until: number; sig: string }
   /** Authenticated capture/recorder details for the same id and version.
    * Does not start or stop a recording, and never replaces its legacy notice. */
   | ({ op: 'recording-capture'; sig: string } & RecordingCaptureNotice)
@@ -429,6 +434,12 @@ export function decodeControl(text: string): ControlMessage | null {
       if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
       if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
       return { op: 'recording', on: m.on, id: m.id, version: m.version as number, sig: m.sig.toLowerCase() }
+    }
+    case 'stats': {
+      if (typeof m.on !== 'boolean' || !Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (!Number.isSafeInteger(m.until) || (m.until as number) < 0) return null
+      if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
+      return { op: 'stats', on: m.on, version: m.version as number, until: m.until as number, sig: m.sig.toLowerCase() }
     }
     case 'recording-capture': {
       if (typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id) || !isRecordingCapture(m.capture)) return null
