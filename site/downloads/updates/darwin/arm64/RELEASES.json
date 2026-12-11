@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.255",
+  "currentRelease": "0.1.256",
   "releases": [
     {
-      "version": "0.1.255",
+      "version": "0.1.256",
       "updateTo": {
-        "version": "0.1.255",
-        "name": "0.1.255",
-        "pub_date": "2026-12-11T15:04:44Z",
-        "notes": "Chat polls show more of the question, highlight your choice and display live result bars. Share the question and tally directly from chat.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.255/KithMoot-0.1.255-mac-arm64.zip",
-        "sha256": "90a3c300463309b3c68f31403b585fb8e9c41ac934aa550b561106e2a99669dc",
-        "size": 213275195
+        "version": "0.1.256",
+        "name": "0.1.256",
+        "pub_date": "2026-12-11T15:49:23Z",
+        "notes": "In a narrow window or on a phone, the room header stays on one line. Mic setup, Share screen and Board move into the room’s ⋯ menu.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.256/KithMoot-0.1.256-mac-arm64.zip",
+        "sha256": "867b3d3279c20f04a5ecf9f66670c0d51670b577906bb953156b2005810746b8",
+        "size": 213275307
       }
     }
   ]
