@@ -5678,6 +5678,7 @@ function focusDoor(mode: DoorMode): void {
 
 function renderDoorMode(): void {
   applyHideIpDefault()
+  $('quietEntry').hidden = docked() || roomUsesBothy
   // The knock door keeps its own controls (Request to join).
   if (guestAdmissionPreview) {
     const persona = activeSavedPersona()
@@ -7407,7 +7408,8 @@ function showRingBanner(caller: string): void {
   const banner = $('ringBanner')
   $('ringBannerTitle').textContent = `${caller} is calling`
   // The call does not say whether it is voice or video, so it is a "Call".
-  $('ringBannerKind').textContent = 'Call'
+  $('ringBannerKind').textContent = besideAnotherDevice ? 'Mic and speaker off' : 'Call'
+  $('ringSilent').hidden = besideAnotherDevice
   const wasOpen = banner.matches(':popover-open')
   if (!wasOpen) banner.showPopover()
   $('ringAnswer').focus({ preventScroll: true })
@@ -8070,7 +8072,7 @@ function renderCallState(views: ParticipantView[]): void {
     }
     // A room that is muted, for a while or set to Nothing, keeps its ring
     // quiet here (sound and system alert); the banner above is not gated.
-    if (ringFor > 0 && settings.enabled && roomId && roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId))) {
+    if (!besideAnotherDevice && ringFor > 0 && settings.enabled && roomId && roomNotificationsEnabled(deviceStore, nostrSession?.pubkey, roomId, notificationProjectsForRoom(roomId))) {
       void startCallRing()
       const caller = shownAs(callChange.call.caller, starter?.name)
       ringingAlertTag = `kithmoot:${roomId}:call:${callChange.call.id}`
@@ -8111,6 +8113,8 @@ function renderCallState(views: ParticipantView[]): void {
   if ($('callStripText').textContent !== strip) $('callStripText').textContent = strip
 
   const banner = $('callBanner')
+  $('joinSilent').hidden = besideAnotherDevice
+  for (const button of document.querySelectorAll<HTMLElement>('[data-restore-sound]')) button.hidden = !besideAnotherDevice
   const doorShut = !joinDoorOpen(state)
   if (banner.hidden !== doorShut) banner.hidden = doorShut
   if (current && !banner.hidden) {
@@ -17333,7 +17337,7 @@ function remoteAudioWithheld(key: string): boolean {
 function callAudioMuted(key: string): boolean {
   const device = tileDevice(key)
   return remoteAudioWithheld(key) || remotePlaybackMuted({
-    soundHere: cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
+    soundHere: !besideAnotherDevice && cachedMonitorHere, leftCall, ownDevice: cachedOwnDevices.has(device), gated: meetingGated(device),
   })
 }
 
@@ -18383,12 +18387,14 @@ if (import.meta.env.VITE_TEST_DIAGNOSTICS === 'true') {
 interface EntryMediaChoice {
   mic: boolean
   camera: boolean
+  silent: boolean
 }
 
 function entryMediaChoice(): EntryMediaChoice {
   return {
     mic: ($('joinMic') as HTMLInputElement).checked,
     camera: ($('joinCamera') as HTMLInputElement).checked,
+    silent: ($('joinWithoutAudio') as HTMLInputElement).checked,
   }
 }
 
@@ -19071,6 +19077,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     }
     session = s
     created = s
+    // Room audio can arrive before Join call. Silence the first track too.
+    if (!chatOnly) besideAnotherDevice = requestedMedia.silent
     if (nodeRuntime) { nodeRuntimes.set(s, nodeRuntime); nodeRuntime.attach(s); openingNodeRuntime = undefined }
     // A knock for this room waiting over the last page comes down to it.
     renderApprovals()
@@ -19449,6 +19457,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         if (session === s) showCallDiagnosticFailure(error)
       }
     } else if (!chatOnly) await enableEntryMedia(requestedMedia)
+    if (session === s) ($('joinWithoutAudio') as HTMLInputElement).checked = false
   } catch (err) {
     const failed = session
     openingNodeRuntime?.close(); openingNodeRuntime = undefined
@@ -21461,6 +21470,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
 }
 
 function resetRoomState(): void {
+  ;($('joinWithoutAudio') as HTMLInputElement).checked = false
   nodeRoom = undefined
   openingNodeRuntime?.close(); openingNodeRuntime = undefined
   $('guestNameStatus').textContent = ''
@@ -24234,6 +24244,23 @@ $('callToggle').addEventListener('click', () => {
 $('joinCall').addEventListener('click', () => {
   joinCall().catch(showCallDiagnosticFailure)
 })
+for (const id of ['joinSilent', 'ringSilent']) {
+  $(id).addEventListener('click', () => {
+    if (!session || docked() || onCall()) return
+    stopCallRing()
+    hideRingBanner()
+    closeIncomingCallAlert()
+    // Mute existing tracks before any relay or consent wait, even if joining fails.
+    if (!besideAnotherDevice) toggleCompanionMode()
+    joinCall().catch(showCallDiagnosticFailure)
+  })
+}
+for (const button of document.querySelectorAll('[data-restore-sound]')) {
+  button.addEventListener('click', () => {
+    playSoundOnlyHere()
+    resumeBlockedAudio()
+  })
+}
 $('stopOpening').addEventListener('click', async () => {
   if (dockedCall && !await confirmRoomAction({ title: 'Leave your call?', message: `Going back to your rooms ends your call in ${dockedCall.label}.`, confirmLabel: 'Leave call' })) return
   admissionController?.abort()

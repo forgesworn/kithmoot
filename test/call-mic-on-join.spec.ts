@@ -72,6 +72,57 @@ test('starting a call switches the microphone on', async ({ browser, baseURL }) 
   }
 })
 
+test('Join without audio keeps the first remote track quiet until sound is requested', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const devices = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })))
+  try {
+    const [host, phone] = await Promise.all([devices[0]!.newPage(), devices[1]!.newPage()])
+    const url = await createRoom(host, baseURL!)
+    await join(host)
+    await openCall(host)
+    await expect(host.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await phone.setViewportSize({ width: 390, height: 844 })
+    await open(phone, url, 'Rowan')
+    await phone.locator('#joinWithoutAudio').check()
+    await phone.evaluate(() => {
+      const media = navigator.mediaDevices
+      const capture = media.getUserMedia.bind(media)
+      media.getUserMedia = async options => {
+        if (options?.audio) document.documentElement.dataset.requestedMic = 'true'
+        return capture(options)
+      }
+      document.addEventListener('playing', event => {
+        const audio = event.target
+        if (audio instanceof HTMLAudioElement && audio.srcObject && !audio.muted) {
+          document.documentElement.dataset.audible = 'true'
+        }
+      }, true)
+    })
+    await join(phone)
+    const remote = phone.locator('#room audio').first()
+    await expect(remote).toHaveJSProperty('muted', true, { timeout: 30_000 })
+    await openCall(phone)
+    await expect(phone.locator('#companionNote')).toBeVisible()
+    await expect(phone.locator('html')).not.toHaveAttribute('data-audible', 'true')
+    await expect(remote).toHaveJSProperty('muted', true)
+    await phone.locator('#companionNote button').click()
+    await expect(remote).toHaveJSProperty('muted', false)
+    await expect(remote).toHaveJSProperty('paused', false)
+    await expect(phone.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect(phone.locator('html')).not.toHaveAttribute('data-requested-mic', 'true')
+    await phone.locator('#leaveCall').click()
+    await phone.locator('#joinSilent').click()
+    await expect(phone.locator('#companionNote')).toBeVisible()
+    await expect(remote).toHaveJSProperty('muted', true)
+    await expect(phone.locator('html')).not.toHaveAttribute('data-requested-mic', 'true')
+    await phone.locator('#toggleMic').click()
+    await expect(phone.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect(remote).toHaveJSProperty('muted', false)
+  } finally {
+    await Promise.all(devices.map(device => device.close()))
+  }
+})
+
 test('choosing a quiet device while microphone permission is pending keeps it quiet', async ({ browser, baseURL }) => {
   const context = await newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })
   try {
