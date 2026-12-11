@@ -20753,7 +20753,7 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
   if (room.roomId !== currentRoomId()) menuItem(menu, 'Open in a new tab', () => {
     window.open(joinLinkBase() + new URL(room.link, location.href).hash, '_blank', 'noopener,noreferrer')
   }, { action: 'new-tab' })
-  if (room.joinedAt !== undefined && !roomIsEnded(room) && import.meta.env.VITE_DESKTOP !== 'true' && nearbyChatAvailable()) {
+  if (room.joinedAt !== undefined && !roomIsEnded(room) && nearbyChatAvailable()) {
     menuItem(menu, 'Open over Nearby Bluetooth', () => openKnownRoomNearby(room, label), { action: 'nearby-chat' })
   }
   notificationsSubmenu(menu, room.roomId)

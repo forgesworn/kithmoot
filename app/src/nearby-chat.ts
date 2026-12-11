@@ -158,7 +158,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
           button = document.createElement('button')
           button.type = 'button'
           button.onclick = async () => {
-            if (await picker.choose(scan, id) && !signal.aborted) {
+            if (await picker.choose(scan, id) && !signal.aborted && !devices.hidden) {
               devices.hidden = true
               status.textContent = 'Opening the room over Bluetooth…'
             }
