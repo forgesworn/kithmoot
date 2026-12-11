@@ -399,6 +399,9 @@ import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
+import { buildAgentDiagnostics, hostOf, redactNames, scrub, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts } from './agent-diagnostics.js'
+import { recentConnections, recordConnection } from './connection-recorder.js'
+import { installDiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
@@ -1426,13 +1429,21 @@ let shownShareError: string | undefined
  * working while the button beside it said go. A reader cannot be asked to
  * decide which of those to believe.
  */
+/** The last few problems this device said, for "Copy detailed diagnostics".
+ *  In memory only; scrubbed again when written out. */
+const recentProblems: Array<{ at: string; message: string }> = []
+
 function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem', diagnostic?: { symptom: Symptom; failed?: Finding }): void {
   const el = $('status')
   el.textContent = message
   el.title = ''
   el.classList.toggle('progress', tone === 'progress')
   el.classList.toggle('done', tone === 'done')
-  if (message && tone === 'problem') console.error(message)
+  if (message && tone === 'problem') {
+    console.error(message)
+    recentProblems.push({ at: new Date().toISOString().slice(0, 19) + 'Z', message })
+    if (recentProblems.length > 10) recentProblems.shift()
+  }
   if (diagnostic) offerDiagnostics(diagnostic.symptom, diagnostic.failed)
   else { $('failureDiagnostics').hidden = true; diagnosticFailure = undefined }
 }
@@ -18438,6 +18449,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // registry. Pinned node factories must register their peers here too.
     const registerConnection = (pc: RTCPeerConnection, context?: PeerContext) => {
       const key = peerAssist.connectionKey(context?.tier ?? 'direct', context?.remoteDevice ?? 'unknown')
+      recordConnection(pc, { tier: context?.tier, remote: context?.remoteDevice })
       if (context?.remoteDevice) connectionDevices.set(pc, context.remoteDevice)
       latestConnections.set(key, pc)
       if (!roomNode || openConnections.get(key)?.connectionState !== 'connected') openConnections.set(key, pc)
@@ -22551,6 +22563,8 @@ const callMore = installCallMore({
   invitePeople: () => roomMenuModel().invite ? () => openInviteDialog(false, $('callExtras')) : undefined,
   ipHidden: () => { const s = mediaSession(); return !!s && sessionRelayOnly.get(s) === true },
   connectionsChanged: open => callConnections.setOpen(open),
+  // After the menu has closed and handed focus back to More.
+  openDiagnostics: () => requestAnimationFrame(() => diagnosticsPanel.openFor($('callExtras'), 'call')),
 })
 $('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
@@ -29819,13 +29833,14 @@ function checkRoomList(target: DiagnosticTarget): Finding {
 }
 
 const diagnosticConfirmedCalls = new WeakMap<RoomSession, string>()
+const diagnosticsPlatform = window.kithmootDesktop
+  ? ({ darwin: 'Desktop on macOS', win32: 'Desktop on Windows', linux: 'Desktop on Linux' } as Record<string, string>)[window.kithmootDesktop.platform ?? ''] ?? 'Desktop'
+  : /Android/i.test(navigator.userAgent) ? 'Web on Android' : 'Web'
 const diagnostics = new Diagnostics({
   target: diagnosticTarget,
   check: checkDiagnostics,
   version: __DIAGNOSTICS_VERSION__,
-  platform: window.kithmootDesktop
-    ? ({ darwin: 'Desktop on macOS', win32: 'Desktop on Windows', linux: 'Desktop on Linux' } as Record<string, string>)[window.kithmootDesktop.platform ?? ''] ?? 'Desktop'
-    : /Android/i.test(navigator.userAgent) ? 'Web on Android' : 'Web',
+  platform: diagnosticsPlatform,
   device: (kind, view) => {
     const desktop = window.kithmootDesktop
     const permissionHelp = desktop?.platform === 'linux'
@@ -29855,6 +29870,187 @@ $('relayDiagnostics').onclick = () => {
 $('nodeWaitingDiagnostics').onclick = () => diagnostics.open($('nodeWaitingDiagnostics'), 'room', diagnosticTarget(true))
 $('linkDiagnostics').onclick = () => diagnostics.open($('linkDiagnostics'), 'room', { attempt: roomGeneration,
   failed: finding('invitation', 'problem', 'INVITE_FIELD_INCOMPLETE', 'The invite link didn’t open.', 'Go back to the invite field and paste the whole link, including the part after #.') })
+
+// "Copy detailed diagnostics" (agent-diagnostics.ts): one paste for an AI
+// agent or whoever is helping, saying what this device sees. Each section is
+// read on its own, so a broken part of the app reports itself as unavailable
+// instead of stopping the copy. Gathered by allowlist; nothing is stored.
+async function connectionStats(pc: RTCPeerConnection): Promise<Record<string, unknown>[] | undefined> {
+  let timer: number | undefined
+  try {
+    const report = await Promise.race([pc.getStats(), new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, 1500) })])
+    if (!report) return undefined
+    const rows: Record<string, unknown>[] = []
+    report.forEach(row => rows.push(row as unknown as Record<string, unknown>))
+    return rows
+  } catch { return undefined } finally { clearTimeout(timer) }
+}
+
+function browserWords(): string {
+  const ua = navigator.userAgent
+  const match = /(Electron|Firefox|Edg|Chrome)\/(\d+)/.exec(ua)
+  return match ? `${match[1]} ${match[2]}` : /Safari\//.test(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)?.[1] ?? ''}`.trim() : 'other'
+}
+
+async function permissionWord(name: string): Promise<string | undefined> {
+  try { return (await navigator.permissions.query({ name: name as PermissionName })).state } catch { return undefined }
+}
+
+/** The reach a copy has when no button said: the call if this device is on
+ *  one, else the room on screen, else the device. */
+function diagnosticsScopeHere(): DiagnosticsScope {
+  return mediaSession() && (onCall() || callIsLive()) ? 'call' : session ? 'room' : 'device'
+}
+
+async function gatherAgentDiagnostics(scope: DiagnosticsScope = diagnosticsScopeHere()): Promise<string> {
+  const unavailable: string[] = []
+  const read = <T>(name: string, run: () => T): T | undefined => {
+    try { return run() } catch { unavailable.push(name); return undefined }
+  }
+  const live = mediaSession() ?? session
+  const runtime = live ? nodeRuntimes.get(live) : undefined
+  const knownNames = read('names', () => {
+    const names = [localStorage.getItem(NAME_STORAGE_KEY) ?? '']
+    for (const each of new Set([session, mediaSession(), dockedCall?.session])) {
+      for (const view of each?.participants() ?? []) names.push(view.name ?? '', personLabel(view.participant))
+    }
+    for (const room of navigationRooms()) names.push(knownRoomLabel(room), room.name ?? '')
+    return names
+  })
+  const transport = live && dockedCall?.session === live ? dockedCall.transport : sessionTransport
+  const input: AgentDiagnosticsInput = {
+    app: { version: __DIAGNOSTICS_VERSION__, platform: diagnosticsPlatform, browser: read('browser', browserWords),
+      uptimeSeconds: performance.now() / 1000, online: navigator.onLine, visible: document.visibilityState === 'visible', now: Date.now() },
+    account: read('account', () => ({ signedIn: !!nostrSession, pubkey: nostrSession?.pubkey,
+      signerConnected: nostrSession ? !accountDisconnected() : undefined, network: accountNetwork.mode })) ?? { signedIn: false },
+    room: read('room', (): AgentDiagnosticsInput['room'] => {
+      if (!live) {
+        const id = currentRoomId()
+        return id ? { id, route: 'unknown', open: false, joining, relays: [] } : undefined
+      }
+      return {
+        id: live.roomId, route: runtime ? 'node' : roomUsesBothy && live === session ? 'bothy' : 'relays', open: true, joining,
+        epoch: live.epoch, people: live.participants().length,
+        relays: (transport?.health() ?? []).map(relay => ({ url: relay.url, state: relay.state, authentication: relay.authentication,
+          readEvidence: relay.readEvidence, lastError: relay.lastError, lastConnectedAt: relay.lastConnectedAt, lastPublishedAt: relay.lastPublishedAt })),
+      }
+    }),
+    node: runtime && read('node', () => {
+      const facts = runtime.diagnostics()
+      return { host: hostOf(runtime.state.node.origin), calls: 'relay-only', access: facts.access, accessFailure: facts.accessFailure,
+        connectionLost: facts.connectionLost, callsFull: facts.callsFull, callRefusal: facts.callRefusal, keeper: facts.keeper, login: facts.calls }
+    }),
+    call: live && read('call', () => {
+      const routes = live.routes
+      return {
+        onCall: mediaSession() === live && (onCall() || callIsLive()), id: live.call?.id, ownDevice: myDeviceId || undefined,
+        joinedAt: live.participants().find(view => view.participant === live.participant)?.call?.since,
+        docked: dockedCall?.session === live, relayRequired: sessionRelayBlocked.get(live) || undefined,
+        relayReady: runtime ? runtime.currentIceServers().length > 0 : turnRelayConfigured,
+        relayMissingShown: !$('relayMissingNote').hidden,
+        iceServers: (diagnosticIceServers.get(live)?.() ?? []).map(server => ({ urls: ([] as string[]).concat(server.urls ?? []), login: !!server.username })),
+        people: live.participants().map(view => ({
+          participant: view.participant, self: view.participant === live.participant, agent: view.agent, away: view.callAway,
+          devices: view.devices.map(device => {
+            const route = routes.get(device)
+            return { device, inCall: view.call?.devices.includes(device) === true,
+              route: route && { tier: route.tier, endpoint: route.endpoint, connected: route.connected, exhausted: route.exhausted },
+              tracks: view.tracks.filter(track => track.device === device).map(track => `${track.role}${track.muted ? ' muted' : ''}`) }
+          }),
+        })),
+      }
+    }),
+    connections: [],
+    callRelay: read('call relay', () => {
+      const manual = loadCallRelay(localStorage)
+      const spry = nostrSession ? loadSpryPairing(localStorage, nostrSession.pubkey) : undefined
+      return { manual: manual && { urls: manual.urls, standby: !!manual.standby }, spryHost: spry ? hostOf(spry.endpoint) : undefined, relayLost: !!callRelayLostNotice }
+    }) ?? {},
+    media: { microphone: await permissionWord('microphone'), camera: await permissionWord('camera'),
+      localTracks: [micTrack, cameraTrack].filter((track): track is MediaStreamTrack => !!track)
+        .map(track => ({ kind: track.kind, readyState: track.readyState, muted: track.muted, enabled: track.enabled })) },
+    // Status lines carry the names of people and rooms; scrub cannot know a
+    // name, so every one this device knows goes before the text is copied.
+    recentProblems: knownNames ? recentProblems.map(problem => ({ at: problem.at, message: redactNames(problem.message, knownNames) })) : [],
+    checks: diagnostics.lastResults.map(result => ({ stage: result.stage, outcome: result.outcome, code: result.code })),
+    unavailable,
+  }
+  try {
+    const open = new Set(openConnections.values())
+    input.connections = await Promise.all(recentConnections().slice(-12).map(async (record): Promise<ConnectionFacts> => {
+      const pc = record.pc.deref()
+      const rows = pc && pc.connectionState !== 'closed' ? await connectionStats(pc) : undefined
+      return {
+        tier: record.tier, remote: record.remote, madeAt: record.madeAt, closedAt: record.closedAt, current: !!pc && open.has(pc),
+        connection: pc?.connectionState ?? 'gone', ice: pc?.iceConnectionState ?? 'gone', gathering: pc?.iceGatheringState ?? 'gone',
+        signalling: pc?.signalingState ?? 'gone', policy: record.policy, servers: record.servers, timeline: record.timeline,
+        gathered: record.gathered, errors: record.errors, stats: rows ? summariseStats(rows) : undefined,
+      }
+    }))
+  } catch { unavailable.push('connections') }
+  // Each button has its own reach: the device's says nothing about a room,
+  // the room's nothing about connections.
+  input.scope = scope
+  if (scope !== 'call') { input.connections = []; delete input.media }
+  if (scope === 'device') { delete input.room; delete input.node; delete input.call }
+  return buildAgentDiagnostics(input)
+}
+
+function showAgentDiagnosticsText(text: string): void {
+  const dialog = $('agentDiagnosticsDialog') as HTMLDialogElement
+  const area = $('agentDiagnosticsText') as HTMLTextAreaElement
+  area.value = text
+  if (!dialog.open) dialog.showModal()
+  area.focus()
+  area.select()
+}
+
+/** Gathers and copies in one press. The clipboard write starts at once,
+ *  while the press still counts as the person's, and waits for the text. */
+async function copyAgentDiagnostics(button: HTMLButtonElement, status: HTMLElement, scope?: DiagnosticsScope): Promise<void> {
+  if (button.disabled) return
+  button.disabled = true
+  status.textContent = 'Gathering diagnostics…'
+  const text = gatherAgentDiagnostics(scope).catch(error => `KithMoot detailed diagnostics\nGathering failed: ${scrub(String(error))}`)
+  const copied = 'Copied. Paste it into your agent, or send it to whoever is helping.'
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('no ClipboardItem')
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(value => new Blob([value], { type: 'text/plain' })) })])
+    status.textContent = copied
+  } catch {
+    const value = await text
+    try { await navigator.clipboard.writeText(value); status.textContent = copied } catch {
+      showAgentDiagnosticsText(value)
+      status.textContent = 'Copying didn’t work here, so the text is open to copy by hand.'
+    }
+  } finally { button.disabled = false }
+}
+
+// In the diagnostics dialog the copy reports through the dialog's own status
+// line, so the dialog keeps one place that speaks.
+{
+  const about = $('copyAgentDiagnostics') as HTMLButtonElement
+  about.onclick = () => { void copyAgentDiagnostics(about, $('copyAgentDiagnosticsStatus'), 'device') }
+  const inDialog = $('diagnosticsCopyDetailed') as HTMLButtonElement
+  inDialog.onclick = () => { void copyAgentDiagnostics(inDialog, $('diagnostics').querySelector<HTMLElement>('[role="status"]')!) }
+}
+
+// The three diagnostics buttons: the rail's for this device, the room bar's
+// for the room, the call bar's for the call. One panel serves all three.
+const diagnosticsPanel = installDiagnosticsPanel({
+  copy: (scope, button, status) => copyAgentDiagnostics(button, status, scope),
+  runChecks: (scope, opener) => {
+    if (scope === 'call') diagnostics.open(opener, 'call', diagnosticTarget())
+    else if (scope === 'room') diagnostics.open(opener, 'room', diagnosticTarget())
+    else diagnostics.open(opener, undefined, diagnosticTarget(!session))
+  },
+})
+diagnosticsPanel.attach($('railDiagnostics'), 'device')
+// The room bar's speaks for the call while this device is on the call in
+// the room on screen: the call bar keeps its six (call-focus.ts), and on a
+// phone More has the same panel as an item.
+diagnosticsPanel.attach($('roomDiagnostics'), () => mediaSession() === session && (onCall() || callIsLive()) ? 'call' : 'room')
+$('agentDiagnosticsClose').onclick = () => ($('agentDiagnosticsDialog') as HTMLDialogElement).close()
 
 // Account-network controls live at the door as well as in Settings, before
 // sign-in. A URL or an ordinary feature can explain the required mode but

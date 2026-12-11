@@ -19,3 +19,29 @@
 .diagnosticsResults { margin: 0; padding: 0; list-style: none; }
 .diagnosticsResults button { width: 100%; text-align: start; }
 .diagnosticsResults [aria-current="step"] { font-weight: bold; }
+/* "Copy detailed diagnostics": below every step, set apart from its choices. */
+.diagnosticsDetailed { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .75rem; }
+#agentDiagnosticsDialog { width: min(40rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
+#agentDiagnosticsText { box-sizing: border-box; width: 100%; font: var(--fs-1, .85rem)/1.4 ui-monospace, monospace; resize: vertical; }
+
+/* The panel behind the three Diagnostics buttons (app/src/diagnostics-panel.ts). */
+#diagnosticsPanel {
+  margin: 0;
+  padding: var(--s3, 1rem);
+  width: min(22rem, calc(100vw - 16px));
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+#diagnosticsPanel:popover-open { display: grid; gap: .6rem; }
+#diagnosticsPanel h2 { margin: 0; font-size: var(--fs-3, 1.05rem); }
+#diagnosticsPanel h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#diagnosticsPanel p { margin: 0; }
+#diagnosticsPanel p:empty { display: none; }
+#diagnosticsPanel button { min-height: 44px; margin: 0; white-space: normal; }
+/* A phone: a sheet from the bottom edge, where a thumb is. */
+@media (max-width: 599px) {
+  #diagnosticsPanel { inset: auto 0 0 0; width: auto; max-width: none; border-radius: var(--r-l, 16px) var(--r-l, 16px) 0 0; padding-bottom: max(var(--s3, 1rem), env(safe-area-inset-bottom)); }
+}

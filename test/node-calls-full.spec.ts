@@ -78,6 +78,10 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
+      // Keeps "Copy detailed diagnostics" output for step 3.
+      await context.addInitScript(() => Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async (items: ClipboardItem[]) => {
+        (window as unknown as { copied?: string }).copied = await (await items[0]!.getType('text/plain')).text()
+      } }))
       if (index === 0) {
         await context.exposeFunction('fullPublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('fullSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -166,6 +170,21 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
       (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.some(pc => pc.connectionState === 'connected')), { timeout: 60000 }).toBe(true)
     await guest.waitForTimeout(6000)
     for (const page of [keeper, guest]) await expect(page.locator('#nodeCallsFullNote')).toBeHidden()
+
+    // The detailed diagnostics read this device's real node call relay login.
+    await guest.locator('#callExtras').click()
+    await guest.getByRole('menuitem', { name: 'Connection details…' }).click()
+    await guest.getByRole('dialog', { name: 'Connection details' }).getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+    await expect.poll(() => guest.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
+    const pasted = await guest.evaluate(() => (window as unknown as { copied: string }).copied)
+    const facts = JSON.parse(pasted.slice(pasted.indexOf('```json\n') + 8, pasted.lastIndexOf('\n```')))
+    expect(facts.room.route).toBe('node')
+    expect(facts.node).toMatchObject({ host: 'node.example', calls: 'relay-only', access: { state: 'active' }, login: { expired: false, stopped: false } })
+    expect(facts.node.login.route).toMatch(/^turns?:.*node\.example:\d+/)
+    expect(facts.node.login.secondsLeft).toBeGreaterThan(0)
+    expect(facts.connections.some((c: { current: boolean; policy?: string; connection: string }) => c.current && c.policy === 'relay' && c.connection === 'connected')).toBe(true)
+    expect(pasted).not.toMatch(/[0-9a-f]{64}/)
+    evidence.push({ step: 'diagnostics paste', head: pasted.slice(0, pasted.indexOf('How to read it')) })
     evidence.push({ step: 'released', capacity: fixture.supervisor!.callCapacity(), relay: await fixture.relayMetrics() })
     expect(errors).toEqual([])
   } finally {

@@ -517,6 +517,7 @@
     "Named",
     "NetworkProfile",
     "NodeCallCapacity",
+    "NodeCallDiagnostics",
     "NodeClientOptions",
     "NodeCloseInstruction",
     "NodeClosePhase",

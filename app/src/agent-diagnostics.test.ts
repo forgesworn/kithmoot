@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest'
+import { buildAgentDiagnostics, diagnosticHints, iceServerAddress, redactNames, relayErrorWords, scrub, shortId, summariseStats, type AgentDiagnosticsInput } from './agent-diagnostics.js'
+
+const ROOM = 'f'.repeat(8) + '0123456789abcdef'.repeat(3) + 'abcdef0123456789'
+const DEVICE = 'a1b2c3d4' + '9'.repeat(56)
+const ACCOUNT = 'c0ffee00' + '1'.repeat(56)
+const SECRET_HEX = 'deadbeef' + '7'.repeat(56)
+const NSEC = 'nsec1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzrc0p8'
+const TURN_PASSWORD = 'U2VjcmV0VHVyblBhc3N3b3JkMTIzNA='
+const LINK = 'https://kithmoot.example/j/#eyJ2Ijo2LCJzZWNyZXQiOiJ0b3Atc2VjcmV0LXJvb20ta2V5LWluLWZyYWdtZW50In0'
+
+function input(overrides: Partial<AgentDiagnosticsInput> = {}): AgentDiagnosticsInput {
+  const now = Date.UTC(2026, 11, 11, 11, 0, 0)
+  return {
+    app: { version: '0.1.253', platform: 'Desktop on Linux', browser: 'Electron 39', uptimeSeconds: 3600, online: true, visible: true, now },
+    account: { signedIn: true, pubkey: ACCOUNT, signerConnected: true, network: 'nostr' },
+    room: {
+      id: ROOM, route: 'node', open: true, epoch: 0, people: 2,
+      relays: [{ url: 'wss://node.example:8443/events?token=abc', state: 'connected', lastError: `auth-required: sign in ${LINK}` }],
+    },
+    node: {
+      host: 'node.example', calls: 'relay-only', access: { state: 'active', at: now / 1000 - 3 },
+      login: {
+        stopped: false, expired: false, secondsLeft: 200, loginExpiresAt: now / 1000 + 200, accessExpiresAt: now / 1000 + 86400,
+        renewing: false, retryPending: false, retryWaitsForAccess: false, route: 'turn:node.example:3478?transport=udp', routes: 2, peers: 1,
+        lastRenewedAt: now / 1000 - 100,
+      },
+    },
+    call: {
+      onCall: true, id: '0123456789abcdef0123456789abcdef', ownDevice: DEVICE, relayReady: true, relayMissingShown: false,
+      iceServers: [{ urls: ['turn:node.example:3478?transport=udp'], login: true }],
+      people: [{ participant: ACCOUNT, self: false, devices: [{ device: DEVICE, inCall: true, route: { tier: 'turn', endpoint: DEVICE, connected: false, exhausted: false }, tracks: ['mic', 'camera muted'] }] }],
+    },
+    connections: [{
+      tier: 'turn', remote: DEVICE, madeAt: now - 60_000, current: true, connection: 'connecting', ice: 'checking', gathering: 'complete', signalling: 'stable',
+      policy: 'relay', servers: [{ urls: ['turn:node.example:3478?transport=udp'], login: true }],
+      timeline: ['10:59:00 recorded (connection new, ice new, gathering new)', '10:59:01 gathering complete'], gathered: {}, errors: [],
+    }],
+    callRelay: { manual: { urls: ['turn:relay.example:49300'], standby: false } },
+    media: { microphone: 'granted', camera: 'granted', localTracks: [{ kind: 'audio', readyState: 'live', muted: false, enabled: true }] },
+    recentProblems: [{ at: '10:58:00', message: `Could not open ${LINK} with ${NSEC} and key ${SECRET_HEX} from 192.168.1.20 password ${TURN_PASSWORD}` }],
+    checks: [{ stage: 'turn', outcome: 'problem', code: 'CALL_RELAY_NO_ALLOCATION' }, { stage: 'turn', outcome: 'problem', code: 'free text here' }],
+    unavailable: [],
+    ...overrides,
+  }
+}
+
+describe('detailed diagnostics', () => {
+  it('keeps keys, links, passwords and addresses out of the paste', () => {
+    const text = buildAgentDiagnostics(input())
+    for (const secret of [NSEC, SECRET_HEX, TURN_PASSWORD, LINK, ROOM, DEVICE, ACCOUNT, '192.168.1.20', 'token=abc', '/events', 'eyJ2Ijo2']) {
+      expect(text).not.toContain(secret)
+    }
+    expect(text).toContain('"id": "ffffffff"')
+    expect(text).toContain('"host": "node.example:8443"')
+    expect(text).toContain('"lastError": "auth-required"')
+    expect(text).toContain('192.168.x.x')
+    expect(text).toContain('CALL_RELAY_NO_ALLOCATION')
+    expect(text).not.toContain('free text here')
+  })
+
+  it('reads as a header an agent can act on, then JSON', () => {
+    const text = buildAgentDiagnostics(input())
+    expect(text.startsWith('KithMoot detailed diagnostics\n0.1.253 · Desktop on Linux · 2026-12-11T11:00:00Z')).toBe(true)
+    const json = text.slice(text.indexOf('```json\n') + 8, text.lastIndexOf('\n```'))
+    const body = JSON.parse(json)
+    expect(body.format).toBe('kithmoot-diagnostics/1')
+    expect(body.connections[0]).toMatchObject({ to: 'a1b2c3d4', policy: 'relay', connection: 'connecting' })
+    expect(body.call.people[0].devices[0]).toMatchObject({ device: 'a1b2c3d4', inCall: true, tracks: ['mic', 'camera muted'] })
+    expect(body.node.login.route).toBe('turn:node.example:3478?transport=udp')
+  })
+
+  it('says when the node call relay login expired without renewing', () => {
+    const base = input()
+    const hints = diagnosticHints({ ...base, node: { ...base.node!, login: { ...base.node!.login!, expired: true, expiredAt: base.app.now / 1000 - 30 } } })
+    expect(hints[0]).toMatch(/call relay login from the room node expired at 2026-12-11T10:59:30Z \(30 s ago\) and has not renewed/)
+    expect(hints[0]).toMatch(/Quitting KithMoot fully and opening it again gets a fresh login/)
+  })
+
+  it('says when a relay-only connection gathered no relay candidate', () => {
+    expect(diagnosticHints(input()).join('\n')).toMatch(/relay-only connection to device a1b2c3d4 gathered no relay candidate/)
+  })
+
+  it('says when a node room call has no relay login at all', () => {
+    const base = input()
+    const hints = diagnosticHints({ ...base, node: { ...base.node!, login: undefined }, call: { ...base.call!, relayReady: false } }).join('\n')
+    expect(hints).toMatch(/this device has no login for it/)
+  })
+
+  it('says when the relay refused the login', () => {
+    const base = input()
+    const connection = { ...base.connections[0]!, errors: [{ at: '10:59:02', code: 401, server: 'turn:node.example:3478?transport=udp' }] }
+    expect(diagnosticHints({ ...base, connections: [connection] }).join('\n')).toMatch(/refused this device's login \(401\)/)
+  })
+
+  it('says when a device on the call has no connection from this one', () => {
+    const base = input()
+    expect(diagnosticHints(input({ connections: [] })).join('\n')).toMatch(/no connection at all to device a1b2c3d4, which is on it too/)
+    expect(diagnosticHints(base).join('\n')).not.toMatch(/no connection at all/)
+    // Just joined: not yet.
+    expect(diagnosticHints({ ...base, connections: [], call: { ...base.call!, joinedAt: base.app.now / 1000 - 5 } }).join('\n')).not.toMatch(/no connection at all/)
+    // Reached through a forwarder: its route is connected without a connection of its own.
+    const viaForwarder = { ...base.call!, people: base.call!.people.map(person => ({ ...person, devices: person.devices.map(device => ({ ...device, route: { tier: 'forwarder', connected: true, exhausted: false } })) })) }
+    expect(diagnosticHints({ ...base, connections: [], call: viaForwarder }).join('\n')).not.toMatch(/no connection at all/)
+  })
+
+  it('points at the other device when an offer has had no answer', () => {
+    const base = input()
+    const offered = { ...base.connections[0]!, signalling: 'have-local-offer', gathered: { relay: 2 } }
+    expect(diagnosticHints({ ...base, connections: [offered] }).join('\n')).toMatch(/offered a connection to device a1b2c3d4 60 s ago and has had no answer/)
+  })
+
+  it('mentions a missing call relay only when the call is in trouble', () => {
+    const base = input({ node: undefined, call: { ...input().call!, relayReady: false } })
+    expect(diagnosticHints(base).join('\n')).toMatch(/No call relay is set up on this device/)
+    const fine = { ...base, connections: base.connections.map(c => ({ ...c, connection: 'connected' })),
+      call: { ...base.call!, people: base.call!.people.map(person => ({ ...person, devices: person.devices.map(device => ({ ...device, route: { ...device.route!, connected: true } })) })) } }
+    expect(diagnosticHints(fine).join('\n')).not.toMatch(/No call relay/)
+  })
+
+  it('says nothing stands out on a healthy device', () => {
+    const base = input()
+    const connection = { ...base.connections[0]!, connection: 'connected', ice: 'connected',
+      stats: { pairs: { succeeded: 1 }, localCandidates: { relay: 1 }, remoteCandidates: { relay: 1 }, inbound: [{ kind: 'audio', bytes: 100, packets: 5, lost: 0 }], outbound: [] } }
+    const text = buildAgentDiagnostics({ ...base, connections: [connection] })
+    expect(text).toContain('- Nothing stands out on this device.')
+  })
+})
+
+describe('diagnostics helpers', () => {
+  it('cuts ids and rejects anything that is not hex', () => {
+    expect(shortId(DEVICE)).toBe('a1b2c3d4')
+    expect(shortId('Someone')).toBe('?')
+    expect(shortId(undefined)).toBeUndefined()
+  })
+
+  it('names ICE servers by address alone', () => {
+    expect(iceServerAddress('turn:node.example:3478?transport=udp')).toBe('turn:node.example:3478?transport=udp')
+    expect(iceServerAddress('turns:Relay.Example:5349')).toBe('turns:relay.example:5349')
+    expect(iceServerAddress('turn:user:pass@relay.example')).toBeUndefined()
+  })
+
+  it('keeps a relay refusal prefix and nothing after it', () => {
+    expect(relayErrorWords('rate-limited: slow down, 192.0.2.4')).toBe('rate-limited')
+    expect(relayErrorWords(undefined)).toBeUndefined()
+  })
+
+  it('replaces known names as whole words, longest first', () => {
+    expect(redactNames('Ada asked you to mute. Renamed the room to “Ada’s den” for everyone. Adam left.', ['Ada', 'Ada’s den', 'x']))
+      .toBe('<name> asked you to mute. Renamed the room to “<name>” for everyone. Adam left.')
+    expect(redactNames('Zoë (1a2b) joined', ['Zoë (1a2b)'])).toBe('<name> joined')
+  })
+
+  it('says server hostnames stay and device addresses go', () => {
+    const base = input()
+    const text = buildAgentDiagnostics({ ...base, callRelay: { manual: { urls: ['turn:203.0.113.5:49300'], standby: false }, spryHost: 'node.203.0.113.5.sslip.io' } })
+    expect(text).toContain('Server hostnames (relays, call relays, the room node) are kept')
+    expect(text).toContain('turn:203.0.113.5:49300')
+    expect(text).toContain('node.203.0.113.5.sslip.io')
+  })
+
+  it('leaves clock times alone and masks IPv6', () => {
+    expect(scrub('at 11:04:05 from 2001:db8:85a3::8a2e:370:7334')).toBe('at 11:04:05 from <ipv6>')
+  })
+
+  it('summarises stats without addresses', () => {
+    const summary = summariseStats([
+      { type: 'transport', id: 't', selectedCandidatePairId: 'p' },
+      { type: 'candidate-pair', id: 'p', localCandidateId: 'l', remoteCandidateId: 'r', state: 'succeeded', nominated: true, currentRoundTripTime: 0.031 },
+      { type: 'local-candidate', id: 'l', candidateType: 'relay', protocol: 'udp', relayProtocol: 'udp', address: '198.51.100.7', url: 'turn:node.example:3478?transport=udp' },
+      { type: 'remote-candidate', id: 'r', candidateType: 'relay', protocol: 'udp', address: '203.0.113.9' },
+      { type: 'inbound-rtp', id: 'i', kind: 'video', bytesReceived: 9000, packetsReceived: 10, packetsLost: 1, framesDecoded: 30, jitter: 0.004 },
+      { type: 'outbound-rtp', id: 'o', kind: 'audio', bytesSent: 500, packetsSent: 25 },
+    ])
+    expect(summary.selected).toEqual({ local: 'relay udp', remote: 'relay udp', relayServer: 'turn:node.example:3478?transport=udp', relayProtocol: 'udp', roundTripMs: 31, state: 'succeeded' })
+    expect(summary.inbound).toEqual([{ kind: 'video', bytes: 9000, packets: 10, lost: 1, framesDecoded: 30, jitterMs: 4 }])
+    expect(JSON.stringify(summary)).not.toMatch(/198\.51|203\.0/)
+  })
+})

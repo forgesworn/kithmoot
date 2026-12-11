@@ -1,0 +1,183 @@
+import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { createRoom, join, newDeviceContext, open, openCall, openSettings, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
+
+/** Keeps what the app puts on the clipboard, through either API. */
+const CAPTURE_CLIPBOARD = () => {
+  const store = window as unknown as { copied?: string }
+  Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async (items: ClipboardItem[]) => {
+    store.copied = await (await items[0]!.getType('text/plain')).text()
+  } })
+  Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text: string) => { store.copied = text } })
+}
+
+const REFUSE_CLIPBOARD = () => {
+  const refuse = async () => { throw new DOMException('Denied', 'NotAllowedError') }
+  Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: refuse })
+  Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: refuse })
+}
+
+function body(text: string): any {
+  return JSON.parse(text.slice(text.indexOf('```json\n') + 8, text.lastIndexOf('\n```')))
+}
+
+async function copied(page: Page): Promise<string> {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
+  return page.evaluate(() => (window as unknown as { copied: string }).copied)
+}
+
+test('one press in a call copies what an agent needs, without keys, links or names', async ({ browser, baseURL }, info) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    await a.addInitScript(SYNTHETIC_MIC)
+    await b.addInitScript(CAPTURE_CLIPBOARD)
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await turnOnMicrophone(ada)
+    await bob.locator('#callExtras').click()
+    await bob.getByRole('menuitem', { name: 'Connection details…' }).click()
+    const details = bob.getByRole('dialog', { name: 'Connection details' })
+    await expect(details).toContainText('Received audio · 1 stream ·', { timeout: 30_000 })
+    await details.getByRole('button', { name: 'Close Connection details' }).click()
+
+    // On the call, the room bar's button speaks for the call; the call bar keeps its six.
+    await expect(bob.getByRole('toolbar', { name: 'Call controls' }).getByRole('button', { name: /Diagnostics/ })).toHaveCount(0)
+    const opener = bob.locator('#roomDiagnostics')
+    await expect(opener).toHaveAccessibleName('Diagnostics')
+    await opener.click()
+    const panel = bob.getByRole('dialog', { name: 'Diagnostics · This call' })
+    await expect(panel).toBeVisible()
+    await bob.screenshot({ path: info.outputPath('call-panel-1280.png') })
+    await expect(opener).toHaveAttribute('aria-expanded', 'true')
+    await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
+    await expect(panel.getByRole('status')).toHaveText('Copied. Paste it into your agent, or send it to whoever is helping.')
+
+    const text = await copied(bob)
+    expect(text.startsWith('KithMoot detailed diagnostics\n')).toBe(true)
+    expect(text).toContain('What stands out:\n- Nothing stands out on this device.')
+    const facts = body(text)
+    expect(facts.format).toBe('kithmoot-diagnostics/1')
+    expect(facts.scope).toBe('call')
+    expect(facts.room).toMatchObject({ route: 'relays', open: true })
+    expect(facts.room.relays.length).toBeGreaterThan(0)
+    expect(facts.call).toMatchObject({ onCall: true })
+    expect(facts.call.id).toMatch(/^[0-9a-f]{8}$/)
+    const live = facts.connections.filter((c: any) => c.current && c.connection === 'connected')
+    expect(live.length).toBeGreaterThan(0)
+    expect(live.some((c: any) => c.stats?.inbound.some((row: any) => row.kind === 'audio' && row.bytes > 0))).toBe(true)
+    expect(live[0].timeline.some((line: string) => / connection connected$/.test(line))).toBe(true)
+
+    // Nothing that opens the room, identifies a person or reaches a machine.
+    expect(text).not.toContain(url.split('#')[1]!.slice(0, 24))
+    expect(text).not.toMatch(/[0-9a-f]{64}/)
+    expect(text).not.toMatch(/\bnsec1/)
+    expect(text).not.toContain('Ada')
+    expect(text).not.toContain('Bob')
+    expect(text).not.toMatch(/"(address|ip|candidate|sdp)":/i)
+
+    await bob.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(opener).toBeFocused()
+    await expect(opener).toHaveAttribute('aria-expanded', 'false')
+
+    // More has it too, for a phone whose call hides the room bar.
+    await bob.locator('#callExtras').click()
+    await bob.getByRole('menuitem', { name: 'Diagnostics…' }).click()
+    await expect(panel).toBeVisible()
+    await expect(bob.getByRole('heading', { name: 'Diagnostics · This call' })).toBeFocused()
+  } finally { await a.close(); await b.close() }
+})
+
+test('in a room the room bar button copies the room, without connections or media', async ({ browser, baseURL }, info) => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const context = await newDeviceContext(browser, baseURL!, { viewport: size })
+    try {
+      await context.addInitScript(CAPTURE_CLIPBOARD)
+      const page = await context.newPage()
+      const url = await createRoom(page, baseURL!)
+      await open(page, url, 'Ada')
+      await join(page)
+      const opener = page.locator('#roomDiagnostics')
+      await opener.click()
+      const panel = page.getByRole('dialog', { name: 'Diagnostics · This room' })
+      await expect(panel).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Diagnostics · This room' })).toBeFocused()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      const box = (await panel.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width)
+      await page.screenshot({ path: info.outputPath(`room-panel-${size.width}.png`) })
+      const scan = await new AxeBuilder({ page }).include('#diagnosticsPanel').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+      expect(scan.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
+      await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
+      const facts = body(await copied(page))
+      expect(facts.scope).toBe('room')
+      expect(facts.room).toMatchObject({ open: true })
+      expect(facts.connections).toEqual([])
+      expect(facts.media).toBeUndefined()
+      await panel.getByRole('button', { name: 'Run checks' }).click()
+      await expect(page.locator('#diagnostics')).toBeVisible()
+      await expect(page.locator('#diagnostics')).toContainText('This device opened the room.')
+    } finally { await context.close() }
+  }
+})
+
+test('Settings and the diagnostics dialog copy too, with no room open', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    await context.addInitScript(CAPTURE_CLIPBOARD)
+    const page = await context.newPage()
+    await page.goto(baseURL!)
+    await expect(page.locator('html')).toHaveAttribute('data-ordinary-startup', 'ready')
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+    await expect(page.locator('#copyAgentDiagnosticsStatus')).toContainText('Copied.')
+    const facts = body(await copied(page))
+    expect(facts.scope).toBe('device')
+    expect(facts.account).toMatchObject({ signedIn: false })
+    expect(facts.room).toBeUndefined()
+    expect(facts.connections).toEqual([])
+
+    // The rail's button: this device.
+    await page.evaluate(() => { delete (window as unknown as { copied?: string }).copied })
+    await page.getByRole('button', { name: 'Diagnostics for this device' }).click()
+    const panel = page.getByRole('dialog', { name: 'Diagnostics · This device' })
+    await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
+    expect(body(await copied(page)).scope).toBe('device')
+    await page.keyboard.press('Escape')
+
+    await page.evaluate(() => { delete (window as unknown as { copied?: string }).copied })
+    await page.getByRole('button', { name: 'Run diagnostics' }).click()
+    const dialog = page.locator('#diagnostics')
+    await expect(dialog.getByRole('heading')).toHaveText('What’s going wrong?')
+    await dialog.getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+    await expect(dialog.getByRole('status')).toContainText('Copied.')
+    expect(body(await copied(page)).format).toBe('kithmoot-diagnostics/1')
+  } finally { await context.close() }
+})
+
+test('when the clipboard refuses, the text opens selected to copy by hand', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    await context.addInitScript(REFUSE_CLIPBOARD)
+    const page = await context.newPage()
+    await page.goto(baseURL!)
+    await expect(page.locator('html')).toHaveAttribute('data-ordinary-startup', 'ready')
+    await openSettings(page, 'About and help')
+    await page.getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Detailed diagnostics' })
+    await expect(dialog).toBeVisible()
+    const area = dialog.getByRole('textbox', { name: 'Detailed diagnostics' })
+    await expect(area).toBeFocused()
+    expect(await area.inputValue()).toContain('KithMoot detailed diagnostics')
+    expect(await area.evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart)).toBeGreaterThan(100)
+    await expect(page.locator('#copyAgentDiagnosticsStatus')).toHaveText('Copying didn’t work here, so the text is open to copy by hand.')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).not.toBeVisible()
+  } finally { await context.close() }
+})
