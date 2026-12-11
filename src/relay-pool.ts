@@ -294,6 +294,9 @@ export class NostrRelayPool implements RelayTransport {
     if (this.options.profile === 'tor' && (this.options.authentication?.length ?? 0) !== 0) {
       throw new Error('Tor-only mode does not use relay authentication; start with a fresh local persona')
     }
+    if (this.options.profile === 'tor' && !this.options.websocketImplementation) {
+      throw new Error('Tor-only mode needs an explicit onion WebSocket route')
+    }
     this.#dials = options.dialGate ?? relayDials
     this.#random = options.random ?? Math.random
     this.#reconnectJitterMs = options.reconnectJitterMs ?? RECONNECT_JITTER_MS
