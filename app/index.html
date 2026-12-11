@@ -1155,6 +1155,9 @@
                       aria-autocomplete="list" aria-controls="mentions" aria-expanded="false"></textarea>
             <button type="button" id="emojiToggle" aria-label="Emoji, GIFs and stickers" data-tip="Emoji, GIFs and stickers"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-smile"/></svg></button>
           </div>
+          <button type="button" id="voiceNoteOpen" aria-label="Voice note" data-tip="Voice note" aria-haspopup="dialog" aria-controls="voiceNoteDialog" hidden>
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
           <button type="submit" class="primary" aria-label="Send" data-tip="Send"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-send"/></svg></button>
         </form>
         <!-- What is left of the old attach panel: the Bothy room's own file
@@ -1879,6 +1882,20 @@
       <p id="roomPollStatus" class="note" role="status"></p>
     </dialog>
     <!-- The room creation form opens from the New menu on any screen. -->
+    <dialog id="voiceNoteDialog" class="profileSettings" aria-labelledby="voiceNoteTitle" aria-describedby="voiceNoteStatus">
+      <h3 id="voiceNoteTitle">Voice note</h3>
+      <p id="voiceNoteStatus" role="status"></p>
+      <div id="voiceNoteProgress" hidden>
+        <progress id="voiceNoteBar" max="120" value="0" aria-label="Recording time"></progress>
+        <span id="voiceNoteTime" role="timer">0:00 / 2:00</span>
+      </div>
+      <audio id="voiceNoteAudio" controls hidden aria-label="Listen to your voice note"></audio>
+      <div class="voiceNoteActions">
+        <button id="voiceNoteCancel" type="button">Cancel</button>
+        <button id="voiceNoteAction" type="button" class="primary">Record</button>
+      </div>
+    </dialog>
+
     <dialog id="newRoomDialog" class="profileSettings" aria-labelledby="newRoomHeading">
     <section id="setup">
       <!-- autocomplete off on the form itself: Firefox restores every control

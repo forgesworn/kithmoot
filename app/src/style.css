@@ -1651,6 +1651,7 @@ body.sharePopup main.shareViewer { width: 100%; height: 100%; margin: 0; padding
 }
 
 #attachToggle,
+#voiceNoteOpen,
 #chatPollCreate:not([hidden]),
 #emojiToggle,
 #chatForm button[type=submit] {
@@ -1669,6 +1670,7 @@ body.sharePopup main.shareViewer { width: 100%; height: 100%; margin: 0; padding
 }
 
 #attachToggle:hover,
+#voiceNoteOpen:hover,
 #chatPollCreate:hover,
 #emojiToggle:hover {
   background: var(--selected);
@@ -1678,6 +1680,14 @@ body.sharePopup main.shareViewer { width: 100%; height: 100%; margin: 0; padding
   background: var(--accent);
   color: var(--on-accent);
 }
+
+#voiceNoteDialog { box-sizing: border-box; width: min(25rem, calc(100vw - 2rem)); }
+#voiceNoteDialog h3 { margin-top: 0; }
+#voiceNoteAudio { width: 100%; }
+#voiceNoteProgress { display: flex; gap: var(--s3); align-items: center; font-variant-numeric: tabular-nums; }
+#voiceNoteBar { flex: 1; min-width: 0; accent-color: var(--accent); }
+.voiceNoteActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s4); }
+.voiceNoteActions button { margin: 0; min-height: 44px; }
 
 #attachCount:not(:empty) {
   position: absolute;

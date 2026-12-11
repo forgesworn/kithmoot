@@ -45,7 +45,10 @@ export async function cleanMedia(file: File, kind: string): Promise<Blob> {
     await Promise.all(writers.map(write => write()))
     await output.finalize()
     if (!target.buffer || target.buffer.byteLength > 64 * 1024 * 1024) throw new Error('Cleaned media is too large.')
-    return new Blob([target.buffer], { type: !video.length && kind === 'mp4' ? 'audio/mp4' : format.mimeType })
+    // The container default is video even for a microphone-only WebM.
+    const type = !video.length && format instanceof WebMOutputFormat ? 'audio/webm'
+      : !video.length && kind === 'mp4' ? 'audio/mp4' : format.mimeType
+    return new Blob([target.buffer], { type })
   } catch {
     await output.cancel().catch(() => {})
     throw new Error('This audio or video could not be cleaned safely. Nothing was uploaded. Export an MP4/WebM video or MP3/WAV audio copy and try again.')

@@ -8031,6 +8031,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
  */
 function renderCallState(views: ParticipantView[]): void {
   const calls = mediaSession()?.calls() ?? []
+  if (calls.length && voiceNoteDialog.open && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
   const state = callStanceNow(views)
   const stance = callStance(state)
   const mineOn = stance === 'leave'
@@ -15158,6 +15159,7 @@ function restoreConversation(): void {
 }
 
 function selectChannel(name: string | undefined): void {
+  if (name !== currentChannel) closeVoiceNote()
   if (name !== currentChannel) conversationSearch.clearContext()
   attachmentViewer.close()
   nativeAttachmentViewer.close()
@@ -15758,6 +15760,9 @@ function renderComposer(): void {
   ;($('emojiToggle') as HTMLButtonElement).disabled = readOnly || closed
   if (readOnly || closed) chatArtPicker?.close()
   ;($('attachToggle') as HTMLButtonElement).disabled = closed || Boolean(draft.job)
+  const voiceNote = $('voiceNoteOpen') as HTMLButtonElement
+  voiceNote.hidden = readOnly || attachHidden() || !!savedReader
+  voiceNote.disabled = closed || !!draft.job || !!draft.editing
   // A held file does not stop Send where Send is the act (the one-time
   // notice) or where the file can go now. It does where nothing can take it
   // (off, no storage, Bothy not yet allowed), and while one is refused: the
@@ -21377,6 +21382,7 @@ function tearDownCallMedia(): void {
 
 /** Stop the room completely before any other room can own the controls. */
 async function closeRoomSession(options: { backgroundFarewell?: boolean; preservePrivate?: boolean; farewell?: (finished: Promise<void>) => void } = {}): Promise<void> {
+  closeVoiceNote()
   closeSavedReader()
   closeRoomBoardView()
   roomBoardPanel?.reset()
@@ -29387,6 +29393,99 @@ $('attachFile').addEventListener('change', () => {
   const files = Array.from(input.files ?? [])
   input.value = ''
   void shareDroppedFiles(files)
+})
+
+// A local draft until Send. In particular, don't pass the recording to the
+// file picker handler, which can upload on selection for a configured server.
+const voiceNoteDialog = $('voiceNoteDialog') as HTMLDialogElement
+let voiceNoteDraft: import('./voice-note.js').VoiceNote | undefined
+let voiceNoteTimer: ReturnType<typeof setInterval> | undefined
+
+function closeVoiceNote(): void {
+  if (voiceNoteDialog.open) voiceNoteDialog.close()
+  voiceNoteDraft?.clear()
+  voiceNoteDraft = undefined
+}
+
+function voiceNoteRestriction(): string | undefined {
+  if (!session || session.closed || !channelAvailable(currentChannel) || document.hidden) return 'Open the conversation to record a voice note.'
+  if (onCall() || callIsLive() || session.calls().length || pendingCallJoin || pendingMedia.size) return 'Record a voice note when the call is over.'
+  if (besideAnotherDevice) return 'This device is set to keep its microphone and speaker off.'
+  if (savedVoicePreset !== 'off') return 'Voice notes cannot apply your voice mask yet. Your microphone is off.'
+  return undefined
+}
+
+function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void {
+  clearInterval(voiceNoteTimer)
+  const audio = $('voiceNoteAudio') as HTMLAudioElement
+  audio.hidden = state.status !== 'ready'
+  if (state.status === 'ready') audio.src = state.url
+  else if (audio.hasAttribute('src')) { audio.pause(); audio.removeAttribute('src'); audio.load() }
+  const recording = state.status === 'recording'
+  $('voiceNoteProgress').hidden = !recording
+  if (recording) {
+    const start = performance.now()
+    const tick = () => {
+      const seconds = Math.min(120, Math.floor((performance.now() - start) / 1000))
+      ;($('voiceNoteBar') as HTMLProgressElement).value = seconds
+      $('voiceNoteTime').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} / 2:00`
+    }
+    tick()
+    voiceNoteTimer = setInterval(tick, 1000)
+  }
+  const action = $('voiceNoteAction') as HTMLButtonElement
+  const restriction = state.status === 'idle' ? voiceNoteRestriction() : undefined
+  action.hidden = !!restriction
+  action.disabled = state.status === 'requesting' || state.status === 'stopping'
+  action.textContent = recording ? 'Stop' : state.status === 'ready' ? 'Add to message' : 'Record'
+  $('voiceNoteCancel').textContent = recording || state.status === 'ready' ? 'Discard' : 'Cancel'
+  $('voiceNoteStatus').textContent = restriction ?? (state.status === 'error' ? state.message : {
+    idle: 'Record up to two minutes. Listen back before you send.',
+    requesting: 'Waiting for microphone permission…',
+    recording: 'Recording on this device…',
+    stopping: 'Finishing recording…',
+    ready: bothyFiles() ? 'Only on this device. Add to your message, then upload it through Bothy.' : 'Only on this device. Add to your message, then press Send.',
+  }[state.status])
+}
+
+$('voiceNoteOpen').addEventListener('click', async () => {
+  const owner = session, channel = currentChannel
+  if (!owner || voiceNoteDialog.open) return
+  try {
+    const { VoiceNote } = await import('./voice-note.js')
+    if (session !== owner || channel !== currentChannel || voiceNoteDialog.open || document.hidden) return
+    voiceNoteDraft = new VoiceNote(renderVoiceNote)
+    renderVoiceNote(voiceNoteDraft.state)
+    openSheet(voiceNoteDialog, $('voiceNoteAction').hidden ? 'voiceNoteCancel' : 'voiceNoteAction')
+  } catch (error) { setStatus(describeError(error)) }
+})
+$('voiceNoteCancel').addEventListener('click', closeVoiceNote)
+voiceNoteDialog.addEventListener('cancel', closeVoiceNote)
+voiceNoteDialog.addEventListener('close', () => { if (!voiceNoteDialog.open) closeVoiceNote() })
+window.addEventListener('pagehide', closeVoiceNote)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !voiceNoteDialog.open) return
+  if (voiceNoteDraft?.state.status === 'recording') voiceNoteDraft.stop()
+  else if (voiceNoteDraft?.state.status === 'requesting') closeVoiceNote()
+  ;($('voiceNoteAudio') as HTMLAudioElement).pause()
+})
+$('voiceNoteAction').addEventListener('click', () => {
+  const note = voiceNoteDraft
+  if (!note || !voiceNoteDialog.open) return
+  if (note.state.status === 'recording') { note.stop(); return }
+  const restriction = voiceNoteRestriction()
+  if (restriction) { $('voiceNoteStatus').textContent = restriction; return }
+  if (note.state.status !== 'ready') { void note.start(); return }
+  const draft = captureDraft()
+  if (draft.job || draft.editing || !stageFiles(draft, [note.state.file], fileDestination())) {
+    $('voiceNoteStatus').textContent = draft.fileError?.text ?? 'Finish your current message first.'
+    return
+  }
+  if (bothyFiles()) draft.panelOpen = true
+  closeVoiceNote()
+  draftChanged(draft)
+  announceFiles('Voice note added to your message.')
+  $('chatInput').focus()
 })
 
 // Drag a file onto the chat form and it goes the same way. The class is
