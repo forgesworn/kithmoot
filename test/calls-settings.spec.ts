@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
+import { createRoom, newDeviceContext, openCall, openCallSettings, openRoomInfoPage, openSettings, showChats, startRoom } from './browser.js'
+import { accountDevice, signInAccount } from './nostr-account.js'
 import { testRelays } from './relays.js'
 
 /**
@@ -12,9 +13,10 @@ import { testRelays } from './relays.js'
 const FRESH_BODY = 'Calls try a direct connection, then use the default call relay when the network needs it. You do not need to set anything up. A relay you choose below takes priority.'
 const SERVER = { 'kithmoot.call-relay.v1': JSON.stringify({ urls: ['turn:relay.example.org:3478'], username: 'user', credential: 'password' }) }
 
-async function visit(browser: Parameters<typeof newDeviceContext>[0], baseURL: string, storage: Record<string, string> = {}, viewport = { width: 1280, height: 860 }): Promise<{ close(): Promise<void>; page: Page }> {
+async function visit(browser: Parameters<typeof newDeviceContext>[0], baseURL: string, storage: Record<string, string> = {},
+  viewport = { width: 1280, height: 860 }, hasTouch = false): Promise<{ close(): Promise<void>; page: Page }> {
   test.skip(!testRelays()?.length, 'needs the offline test relay')
-  const context = await newDeviceContext(browser, baseURL, { viewport })
+  const context = await newDeviceContext(browser, baseURL, { viewport, hasTouch })
   await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value) }, storage)
   const page = await context.newPage()
   await page.goto(baseURL)
@@ -311,5 +313,85 @@ test('Privacy keeps a row for Hide my IP that opens Calls with the checkbox focu
     await page.locator('#privacyHideIp').check()
     await expect(page.locator('#callsHead')).toHaveText('Always through your relay server')
     expect(await page.evaluate(() => localStorage.getItem('kithmoot.hide-ip.v1'))).toBe('1')
+  } finally { await close() }
+})
+
+test('privacy badge opens the score above the account and tracks device settings', async ({ browser, baseURL }) => {
+  const context = await accountDevice(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await signInAccount(page, baseURL!)
+    const badge = page.locator('#railPrivacyScore')
+    const account = page.locator('#railPersonas')
+    await expect(account).toBeVisible()
+    await expect(badge).toHaveAccessibleName('Privacy score 0 out of 100')
+    await expect(badge).toBeInViewport()
+    expect((await badge.boundingBox())!.y).toBeLessThan((await account.boundingBox())!.y)
+    await badge.click()
+    await expect(page.locator('#settingsTitle')).toHaveText('Privacy')
+    await expect(page.locator('#settingsTitle')).toBeFocused()
+    await expect(page.locator('#privacyScoreChecks li')).toHaveCount(5)
+    await expect(page.locator('#privacyScoreChecks')).toContainText('Cloudflare')
+    await page.getByRole('button', { name: 'Open call settings' }).click()
+    await expect(page.locator('#settingsTitle')).toHaveText('Calls')
+    await page.locator('#privacyHideIp').check()
+    await expect(badge).toHaveAccessibleName('Privacy score 55 out of 100')
+    await badge.click()
+    await expect(page.locator('#privacyScoreTotal')).toHaveText('55 / 100')
+    await expect(page.locator('#privacyScoreChecks')).toContainText('Relay-only calls skip separate STUN discovery.')
+    await page.getByRole('button', { name: 'Change STUN server' }).click()
+    await expect(page.locator('#callStun')).toBeVisible()
+    await badge.click()
+    await page.getByRole('button', { name: 'Open message settings' }).click()
+    await page.locator('#sendDeliveryReceipts').uncheck()
+    await expect(badge).toHaveAccessibleName('Privacy score 65 out of 100')
+    await badge.click()
+    const profiles = page.getByRole('button', { name: 'Open profile settings' })
+    await profiles.click()
+    await page.locator('#lookupProfiles').uncheck()
+    await page.locator('#profileSettingsClose').click()
+    await expect(profiles).toBeFocused()
+    await expect(badge).toHaveAccessibleName('Privacy score 85 out of 100')
+  } finally { await context.close() }
+})
+
+test('privacy badge and copyable setup guidance fit in the phone header', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, {
+    'kithmoot.account-network.v1': 'private-invitations',
+    'kithmoot.hide-ip.v1': '1',
+    'kithmoot.file-storage.v1': JSON.stringify({ mode: 'off', disclosure: 3 }),
+    'kithmoot.delivery-receipts.v1': 'off',
+    ...SERVER,
+  }, { width: 320, height: 760 }, true)
+  try {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
+    const badge = page.locator('.listHead #railPrivacyScore')
+    await expect(badge).toHaveAccessibleName('Privacy score 100 out of 100')
+    await expect(badge).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.listHead #openAppSettings')).toBeInViewport({ ratio: 1 })
+    await badge.click()
+    await expect(page.locator('#privacyScoreTotal')).toHaveText('100 / 100')
+    await page.getByText('Ask an AI for help with private calls').click()
+    await page.getByRole('button', { name: 'Copy prompt' }).click()
+    await expect(page.locator('#privacyScoreCopyStatus')).toHaveText('Prompt copied.')
+    const prompt = await page.evaluate(() => navigator.clipboard.readText())
+    expect(prompt).toContain('use relay-only calls with a TURN server I control')
+    expect(prompt).not.toContain('relay.example.org')
+    expect(prompt).not.toContain('password')
+  } finally { await close() }
+})
+
+test('room privacy reports its own rules independently of the device score', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, {
+    'kithmoot.hide-ip.v1': '1',
+    'kithmoot.account-network.v1': 'nostr',
+  })
+  try {
+    await createRoom(page, baseURL!)
+    await openRoomInfoPage(page, 'Privacy and connection')
+    await expect(page.locator('#roomPrivacyScoreHeading')).toHaveText('Room privacy score 0 / 100')
+    await expect(page.locator('#roomPrivacyJoinDetail')).toContainText('Anyone with a valid shared link')
+    await expect(page.locator('#railPrivacyScore')).toHaveAttribute('aria-label', 'Privacy score 55 out of 100')
   } finally { await close() }
 })

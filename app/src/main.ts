@@ -415,6 +415,7 @@ import { checkDiagnosticDevice } from './diagnostic-devices.js'
 import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
+import { privacyChecks, roomPrivacyChecks, PRIVACY_PROMPT, type PrivacyCheckId } from './privacy-score.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -662,6 +663,7 @@ $('sendDeliveryReceipts').addEventListener('change', () => {
     ;($('sendDeliveryReceipts') as HTMLInputElement).checked = sendsDeliveryReceipts(localStorage)
     setStatus('This browser could not save the choice, so it has not changed.')
   }
+  renderPrivacyScore()
 })
 const SEND_DELAYS = [0, 5, 10]
 function sendDelaySeconds(): number {
@@ -1114,6 +1116,7 @@ const privateFileUploadsPanel = new PrivateFileUploadsPanel(privateFileVault, pr
 let privateFileReady = false
 let privateFileRender = 0
 let fileStorageBooted = false
+let lastPrivacyChecks = ''
 /** This device's stored choice named a ForgeSworn host and was removed at
  *  start: the one-time notice says why, for this session. */
 let forgeSwornStorageClosed = false
@@ -4635,6 +4638,7 @@ function setPublicProfiles(enabled: boolean): void {
   }
   renderIdentity()
   renderPeople()
+  renderPrivacyScore()
 }
 
 ;($('verifyAddresses') as HTMLInputElement).checked = nip05Verify
@@ -8135,7 +8139,9 @@ function renderRoomInfo(): void {
   const agents = views.filter(view => view.agent).length
   const people = views.length - agents
   const who = views.length === 0 ? '' : `${people} ${people === 1 ? 'person' : 'people'}${agents ? `, ${agents} agent${agents === 1 ? '' : 's'}` : ''}`
-  const admits = nodeRoom ? 'People ask to join' : peer ? 'Only members can join' : roomPolicy?.members?.length ? 'Only members can join' : 'Anyone with the link can join'
+  const admission = roomPrivacyAdmission(roomId)
+  const admits = admission === 'approved' ? 'People ask to join'
+    : admission === 'members' ? 'Only members can join' : 'Anyone with the link can join'
   $('infoWho').textContent = peer ? (isQuietPolicy(roomPolicy) ? 'Quiet chat · Only members can join' : 'Private chat · Only members can join') : [who, admits].filter(Boolean).join(' · ')
   // "Ends in 3 days · Self-destructs", from the header's own words.
   const ends = $('infoEnds')
@@ -8173,6 +8179,7 @@ function renderRoomInfo(): void {
   $('openRoomEndorsements').hidden = !hosted
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
+  renderRoomPrivacyScore()
   renderRoomFilesLine()
   setInfoSub('infoSubName', peer ? 'Your name for this chat' : $('roomRename').hidden && $('roomLogoControls').hidden ? '' : 'Anyone here can change them')
   $('infoRowName').hidden = $('roomRename').hidden && $('roomLogoControls').hidden
@@ -8191,6 +8198,31 @@ function renderRoomInfo(): void {
   $('roomBothySettings').hidden = !!nodeRoom || !roomUsesBothy && !nostrSession
 }
 
+function roomPrivacyAdmission(roomId: string): 'approved' | 'members' | 'link' {
+  if (nodeRoom || roomInvitationCapability?.ownerApprovedRoom === roomId) return 'approved'
+  return roomPolicy?.members?.length ? 'members' : 'link'
+}
+
+function renderRoomPrivacyScore(): void {
+  const roomId = currentRoomId()
+  if (!roomId) return
+  const storage = roomStorageRecord()
+  const checks = roomPrivacyChecks(
+    roomPrivacyAdmission(roomId),
+    isQuietPolicy(roomPolicy),
+    (nodeRoom && !nodeRoom.node.existing) || storage?.nodes.length === 0 ? 'off' : storage ? 'room' : 'device',
+  )
+  let total = 0
+  for (const [key, check] of Object.entries(checks)) {
+    total += check.points
+    setIfChanged($(`roomPrivacy${key}Points`), `${check.points} / ${check.max}`)
+    setIfChanged($(`roomPrivacy${key}Detail`), check.detail)
+  }
+  setIfChanged($('infoSubRoomPrivacyScore'), `Room privacy score ${total} / 100`)
+  setIfChanged($('roomPrivacyScoreTotal'), `${total} / 100`)
+  $('roomPrivacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
+}
+
 /** Show one page of the panel. The heading is the panel's title and takes the
  *  focus, so a screen reader hears where it is; the back arrow shows below the
  *  first page. */
@@ -8205,6 +8237,7 @@ function showInfoPage(name: string, row?: HTMLElement): void {
   $('roomInfoBack').hidden = name === 'main'
   sheet.dataset.page = name
   if (name === 'main') renderRoomInfo()
+  if (name === 'privacy') renderRoomPrivacyScore()
   if (name === 'invite') {
     renderWeeklyEditor()
     $('inviteStatus').textContent = ''
@@ -24383,6 +24416,7 @@ function showSettingsPage(name: string, row?: HTMLElement, focus = true): void {
   $('settingsBack').hidden = name === 'main' && !ONE_PANE_SETTINGS.matches
   settingsPane.dataset.page = name
   settingsPane.scrollTop = 0
+  if (name === 'privacy') renderPrivacyScore()
   if (name === 'files') renderFilesSettings()
   if (name === 'calls') renderCalls()
   if (name === 'callNode') nodeSettings?.render()
@@ -24886,6 +24920,7 @@ $('callStun').addEventListener('change', () => {
   input.value = urls?.join(', ') ?? ''
   status.textContent = stunUsing(urls)
   renderCalls()
+  renderPrivacyScore()
 })
 
 function enterSettings(): void {
@@ -24947,6 +24982,7 @@ $('privacyHideIp').addEventListener('change', event => {
   try { if (on) localStorage.setItem(HIDE_IP_KEY, '1'); else localStorage.removeItem(HIDE_IP_KEY) } catch { /* Still applies to this page. */ }
   ;($('joinRelayOnly') as HTMLInputElement).checked = on
   renderCalls()
+  renderPrivacyScore()
 })
 // Privacy keeps a row of the same name; the control itself lives on Calls.
 $('privacyHideIpRow').addEventListener('click', () => {
@@ -28334,6 +28370,7 @@ let fileOwnPicked = false
 let fileOwnDirty = false
 
 function renderFilesSettings(): void {
+  renderPrivacyScore()
   const destination = deviceFileDestination()
   const fallback = defaultFileServer(deployerFileServer)
   const stored = storedFileServer(localStorage)
@@ -28366,6 +28403,7 @@ function renderFilesSettings(): void {
  *  the tray, the composer, Settings and Room info all follow. */
 function fileDestinationChanged(): void {
   if (!fileStorageBooted) return
+  if (infoSheet().open) renderRoomPrivacyScore()
   renderStaged()
   renderComposer()
   repaintActiveChat()
@@ -29727,6 +29765,7 @@ $('linkDiagnostics').onclick = () => diagnostics.open($('linkDiagnostics'), 'roo
 // sign-in. A URL or an ordinary feature can explain the required mode but
 // can never enable it. Cross-tab wakeups read authoritative storage.
 function renderAccountNetwork(): void {
+  renderPrivacyScore()
   const privateMode = !accountNetwork.nostr
   $('signIn').textContent = privateMode ? 'Connect your signer' : 'Sign in with Nostr'
   $('homeSignIn').textContent = privateMode ? 'Connect your signer' : 'Already on Nostr? Sign in'
@@ -30014,3 +30053,76 @@ if (import.meta.env.DEV && import.meta.env.VITE_MIXED_INVITATION_LAB === 'true')
       accountMatchesParticipant: !!active && !!account && active.participant === account.pubkey })
   }))
 }
+
+// The score describes device settings. It does not use room state or probe a server.
+function renderPrivacyScore(): void {
+  // Some settings render during startup, before the device's file defaults exist.
+  if (!fileStorageBooted) return
+  const destination = deviceFileDestination()
+  const urls = loadCallStun(localStorage)
+  const chosenStun = urls?.length && urls.every(url => !/^stun:(?:stun\.l\.google\.com|stun\.cloudflare\.com)\.?(?::|$)/i.test(url))
+  const checks = privacyChecks({
+    hideIp: hideIpDefault(),
+    stun: chosenStun ? 'chosen' : 'default',
+    publicProfiles: accountNetwork.nostr && profilesEnabled,
+    files: destination.kind === 'off' ? (destination.reason === 'chosen' ? 'off' : 'unset')
+      : destination.kind === 'server' && destination.via !== 'default' && !publicFileServer(destination.origin) ? 'chosen' : 'public',
+    deliveryReceipts: sendsDeliveryReceipts(localStorage),
+  })
+  const key = JSON.stringify(checks)
+  if (key === lastPrivacyChecks) return
+  lastPrivacyChecks = key
+  const total = checks.reduce((sum, check) => sum + check.points, 0)
+  const badge = $('railPrivacyScore')
+  badge.style.setProperty('--privacy-hue', String(Math.round(4 + total * 1.26)))
+  badge.setAttribute('aria-label', `Privacy score ${total} out of 100`)
+  badge.title = `Privacy score ${total} out of 100`
+  $('railPrivacyScoreValue').textContent = String(total)
+  badge.hidden = false
+  $('privacyScoreTotal').textContent = `${total} / 100`
+  $('privacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
+  const list = $('privacyScoreChecks')
+  if (!list.children.length) {
+    list.append(...checks.map(check => {
+      const item = document.createElement('li')
+      const heading = document.createElement('strong')
+      heading.append(check.label, document.createElement('span'))
+      const detail = document.createElement('p')
+      detail.className = 'note'
+      const action = document.createElement('button')
+      action.className = 'quiet'
+      action.type = 'button'
+      action.textContent = check.action
+      action.addEventListener('click', () => openPrivacyCheck(check.id, action))
+      item.append(heading, detail, action)
+      return item
+    }))
+  }
+  for (const [index, check] of checks.entries()) {
+    const item = list.children[index]!
+    item.querySelector('strong span')!.textContent = `${check.points} / ${check.max}`
+    item.querySelector('p')!.textContent = check.detail
+  }
+}
+
+function openPrivacyCheck(id: PrivacyCheckId, from: HTMLElement): void {
+  const pages = { calls: 'calls', stun: 'callAdvanced', files: 'files', delivery: 'messages' }
+  if (id === 'profiles') openProfileSettings(from)
+  else showSettingsPage(pages[id])
+}
+
+$('railPrivacyScore').addEventListener('click', () => {
+  if (currentDestination() !== 'settings') openDestination('settings')
+  showSettingsPage('privacy', $('settingsRowprivacy'))
+})
+$('privacyScorePrompt').textContent = PRIVACY_PROMPT
+$('copyPrivacyScorePrompt').addEventListener('click', async () => {
+  let copied = false
+  try {
+    await navigator.clipboard.writeText(PRIVACY_PROMPT)
+    copied = true
+  } catch { /* The prompt remains visible and selectable. */ }
+  $('privacyScoreCopyStatus').textContent = copied ? 'Prompt copied.' : 'Select the prompt to copy it manually.'
+})
+window.addEventListener('storage', renderPrivacyScore)
+renderPrivacyScore()

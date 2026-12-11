@@ -46,6 +46,7 @@
       <button id="railPeople" class="railItem" type="button" data-destination="people" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-people"/></svg><span id="railPeopleCount" class="railCount" hidden></span></span><span class="railLabel">People</span></button>
       <button id="railMetadata" class="railItem" type="button" data-destination="metadata" aria-controls="metadataPane"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg></span><span class="railLabel">Metadata</span></button>
       <div id="railEnd" class="railEnd">
+        <button id="railPrivacyScore" class="railItem" type="button" aria-label="Privacy score" aria-controls="settingsPane" hidden><span class="privacyScoreCircle" id="railPrivacyScoreValue" aria-hidden="true"></span></button>
         <button id="headerSignIn" class="railItem" type="button" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-signin"/></svg></span><span class="railLabel">Sign in</span></button>
         <button id="railPersonas" class="railItem" type="button" aria-label="Personas" aria-haspopup="dialog" aria-controls="personasDialog" hidden><span id="railPersonaAvatar" class="railIcon" aria-hidden="true"></span><span id="railPersonaTip" aria-hidden="true"></span></button>
         <button id="railRelay" class="railItem" type="button" aria-label="Call relay on" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-relay"/></svg></span><span class="railLabel">Relay on</span></button>
@@ -238,6 +239,18 @@
         <p class="note">Light, dark and contrast follow your system settings.</p>
         </section>
         <section class="settingsPage" data-settings-page="privacy" data-settings-title="Privacy" hidden>
+        <section class="privacyScorePanel" aria-labelledby="privacyScoreHeading">
+          <h3 id="privacyScoreHeading">Privacy score <span id="privacyScoreTotal"></span></h3>
+          <div class="privacyScoreTrack" id="privacyScoreTrack" aria-hidden="true"><span></span></div>
+          <p class="note">This score covers five settings on this device. At 100, all five checks are met. Room settings and network operators still matter.</p>
+          <ul id="privacyScoreChecks" class="privacyScoreChecks"></ul>
+          <details class="privacyScoreHelp">
+            <summary>Ask an AI for help with private calls</summary>
+            <p id="privacyScorePrompt" class="note"></p>
+            <button id="copyPrivacyScorePrompt" type="button" class="quiet">Copy prompt</button>
+            <span id="privacyScoreCopyStatus" class="note" role="status"></span>
+          </details>
+        </section>
         <p class="note">Profile pictures and names are looked up from public relays only if you allow it.</p>
         <div class="infoRows">
           <button id="privacyProfiles" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="profileSettings">
@@ -2315,7 +2328,7 @@
           <button id="openRoomEndorsements" type="button" class="infoRow" aria-haspopup="dialog" hidden>Moderator endorsements</button>
           <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">
-            <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span></span>
+            <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span><span class="infoRowSub" id="infoSubRoomPrivacyScore"></span></span>
             <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
           </button>
           <button type="button" class="infoRow" id="infoRowName" data-info-open="name">
@@ -2517,6 +2530,16 @@
       </section>
 
       <section class="infoPage" data-info-page="privacy" data-info-title="Privacy and connection" hidden>
+        <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
+          <h3 id="roomPrivacyScoreHeading">Room privacy score <span id="roomPrivacyScoreTotal"></span></h3>
+          <div class="privacyScoreTrack" id="roomPrivacyScoreTrack" aria-hidden="true"><span></span></div>
+          <p class="note">Room messages are encrypted. This score covers the room’s join rules, Quiet mode and shared file policy as seen by this device. Your device score is separate.</p>
+          <ul class="privacyScoreChecks">
+            <li><strong>Who can join <span id="roomPrivacyJoinPoints"></span></strong><p class="note" id="roomPrivacyJoinDetail"></p></li>
+            <li><strong>Activity signals <span id="roomPrivacyActivityPoints"></span></strong><p class="note" id="roomPrivacyActivityDetail"></p></li>
+            <li><strong>Shared file policy <span id="roomPrivacyFilesPoints"></span></strong><p class="note" id="roomPrivacyFilesDetail"></p></li>
+          </ul>
+        </section>
         <p id="sheetRoomId" class="roomIdLine"></p>
         <p id="roomLockState" class="note" hidden></p>
         <!-- A self-destructing room says once what that can and cannot do. -->
