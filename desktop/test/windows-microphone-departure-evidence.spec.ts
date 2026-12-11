@@ -25,31 +25,36 @@ async function launch(profile: string): Promise<ElectronApplication> {
       '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling'],
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
   })
-  expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.238')
-  expect(await app.evaluate(() => process.platform)).toBe('win32')
-  await confirmFixtureCallClose(app)
-  await app.context().routeWebSocket(url => url.origin === relay, socket => {
-    const backend = new WebSocket('ws://127.0.0.1:17777')
-    const pending: (string | Buffer)[] = []
-    socket.onMessage(message => {
-      if (backend.readyState === WebSocket.OPEN) backend.send(message)
-      else pending.push(message)
+  try {
+    expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.251')
+    expect(await app.evaluate(() => process.platform)).toBe('win32')
+    await confirmFixtureCallClose(app)
+    await app.context().routeWebSocket(url => url.origin === relay, socket => {
+      const backend = new WebSocket('ws://127.0.0.1:17777')
+      const pending: (string | Buffer)[] = []
+      socket.onMessage(message => {
+        if (backend.readyState === WebSocket.OPEN) backend.send(message)
+        else pending.push(message)
+      })
+      backend.on('open', () => {
+        for (const message of pending.splice(0)) backend.send(message)
+      })
+      backend.on('message', message => socket.send(message.toString()))
+      backend.on('error', () => socket.close())
+      backend.on('close', () => socket.close())
+      socket.onClose(() => backend.close())
     })
-    backend.on('open', () => {
-      for (const message of pending.splice(0)) backend.send(message)
-    })
-    backend.on('message', message => socket.send(message.toString()))
-    backend.on('error', () => socket.close())
-    backend.on('close', () => socket.close())
-    socket.onClose(() => backend.close())
-  })
-  if (!turnUrl) {
-    // Without a TURN fixture, allow the two isolated apps to meet on loopback.
-    await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0]!.webContents.setWebRTCIPHandlingPolicy('default')
-    })
+    if (!turnUrl) {
+      // Without a TURN fixture, allow the two isolated apps to meet on loopback.
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]!.webContents.setWebRTCIPHandlingPolicy('default')
+      })
+    }
+    return app
+  } catch (error) {
+    await stopIsolatedApp(app, profile).catch(cleanupError => console.error(cleanupError))
+    throw error
   }
-  return app
 }
 
 async function measureAudio(page: Page): Promise<void> {
@@ -158,7 +163,7 @@ for (const departure of ['leave', 'close'] as const) {
       }
     } finally {
       await Promise.allSettled(apps.map((app, index) => stopIsolatedApp(app, profiles[index])))
-      await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })))
+      await Promise.all(profiles.map(profile => rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 })))
     }
   })
 }
