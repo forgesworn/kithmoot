@@ -7,6 +7,7 @@
 #include <libportal/portal.h>
 #include <pipewire/pipewire.h>
 #include <signal.h>
+#include <spa/buffer/meta.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>
 #include <string.h>
@@ -24,7 +25,13 @@ enum {
   // make a frame only when they have a buffer free and never retry, so hold
   // only when the pool leaves them at least two more.
   hold_min_buffers = 4,
+  // The largest pointer image drawn, per side; GNOME's largest pointer size
+  // (96) at scale 4 fits.
+  pointer_max = 384,
 };
+
+#define POINTER_META_SIZE(w, h) \
+  (sizeof(struct spa_meta_cursor) + sizeof(struct spa_meta_bitmap) + (w) * (h) * 4)
 
 typedef struct {
   GMainLoop *loop;
@@ -45,13 +52,43 @@ typedef struct {
   gint64 last_frame;
   // Pacing: when the next frame may be sent, and the newest frame skipped
   // for it, kept so a window's final picture is not lost; buffers counts the
-  // stream's pool, which decides whether a frame may be held.
+  // stream's pool, which decides whether a frame may be held. send_watch
+  // sends the held frame, or a pointer move, when it is due.
   gint64 next_due;
   struct pw_buffer *held;
   gint64 held_at;
   guint buffers;
-  guint held_watch;
+  guint send_watch;
   gint status;
+  // The pointer, drawn here from the compositor's cursor metadata when
+  // draw_pointer is set (see pointer_wanted), so it moves for viewers even
+  // while the window is still. Its position and hotspot are in the source
+  // picture's pixels; pixels holds a private, premultiplied RGBA copy.
+  gboolean draw_pointer;
+  gboolean pointer_visible;
+  gint32 pointer_x;
+  gint32 pointer_y;
+  gint32 hotspot_x;
+  gint32 hotspot_y;
+  guint pointer_width;
+  guint pointer_height;
+  guint8 *pointer_pixels;
+  gboolean pointer_dirty;
+  gboolean pointer_meta_missing;
+  // The picture in output and what is needed to move the pointer on it:
+  // its source size, whether the pointer can be placed on it, and the
+  // output pixels under the pointer as drawn, restored before it moves.
+  gboolean picture_ready;
+  gboolean picture_placeable;
+  guint source_width;
+  guint source_height;
+  guint output_width;
+  guint output_height;
+  guint8 *under;
+  guint under_x;
+  guint under_y;
+  guint under_width;
+  guint under_height;
 } Capture;
 
 typedef struct {
@@ -59,6 +96,9 @@ typedef struct {
   gsize stride;
   guint width;
   guint height;
+  // Cursor positions are relative to the buffer; with a crop that does not
+  // start at its corner, where the pointer belongs is not known.
+  gboolean at_origin;
 } Picture;
 
 static gboolean stop_capture(gpointer data) {
@@ -156,8 +196,170 @@ static gboolean frame_picture(const Capture *capture, const struct spa_buffer *b
     .origin = (const guint8 *)plane->data + offset + region.position.y * stride
               + region.position.x * bytes_per_pixel,
     .stride = stride, .width = source_width, .height = source_height,
+    .at_origin = !region.position.x && !region.position.y,
   };
   return TRUE;
+}
+
+// Copies a new pointer image out of the cursor metadata, which lives in
+// memory the compositor controls: every field is read once and every bound
+// checked before a pixel is read. An image that cannot be used, or a 0x0
+// one (the compositor's way of saying the pointer is hidden), leaves no
+// image, so nothing is drawn rather than a stale shape. So does a wholly
+// transparent one, the way some X11 apps hide their pointer.
+static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
+                               const struct spa_meta_cursor *cursor) {
+  capture->pointer_width = capture->pointer_height = 0;
+  capture->hotspot_x = capture->hotspot_y = 0;
+  const guint64 size = meta->size;
+  const guint64 offset = cursor->bitmap_offset;
+  if (offset < sizeof(struct spa_meta_cursor) || offset % 4
+      || offset + sizeof(struct spa_meta_bitmap) > size)
+    return;
+  struct spa_meta_bitmap bitmap;
+  memcpy(&bitmap, (const guint8 *)meta->data + offset, sizeof bitmap);
+  const guint64 width = bitmap.size.width;
+  const guint64 height = bitmap.size.height;
+  if (!width || !height)
+    return;
+  const gint64 stride = bitmap.stride;
+  if ((bitmap.format != SPA_VIDEO_FORMAT_RGBA && bitmap.format != SPA_VIDEO_FORMAT_BGRA)
+      || width > pointer_max || height > pointer_max
+      || stride < (gint64)(width * 4) || bitmap.offset < sizeof(struct spa_meta_bitmap)
+      || offset + bitmap.offset + (height - 1) * (guint64)stride + width * 4 > size
+      || cursor->hotspot.x < 0 || (guint64)cursor->hotspot.x >= width
+      || cursor->hotspot.y < 0 || (guint64)cursor->hotspot.y >= height)
+    return;
+  const guint8 *pixels = (const guint8 *)meta->data + offset + bitmap.offset;
+  const gboolean blue_first = bitmap.format == SPA_VIDEO_FORMAT_BGRA;
+  guint8 *next = capture->pointer_pixels;
+  guint8 opacity = 0;
+  for (guint64 y = 0; y < height; y++) {
+    // Each row is copied before it is read, so every value is read once.
+    guint8 row[pointer_max * 4];
+    memcpy(row, pixels + y * (guint64)stride, width * 4);
+    for (guint64 x = 0; x < width; x++) {
+      const guint8 *pixel = row + x * 4;
+      const guint8 alpha = pixel[3];
+      opacity = MAX(opacity, alpha);
+      // Premultiplied: no colour above alpha, so blending cannot overflow.
+      *next++ = MIN(pixel[blue_first ? 2 : 0], alpha);
+      *next++ = MIN(pixel[1], alpha);
+      *next++ = MIN(pixel[blue_first ? 0 : 2], alpha);
+      *next++ = alpha;
+    }
+  }
+  if (!opacity)
+    return;
+  capture->pointer_width = width;
+  capture->pointer_height = height;
+  capture->hotspot_x = cursor->hotspot.x;
+  capture->hotspot_y = cursor->hotspot.y;
+}
+
+// Reads a buffer's cursor metadata, before the buffer goes back to the
+// compositor; returns whether the pointer changed. A buffer without the
+// metadata changes nothing. Pointer state is used only to draw.
+static gboolean read_pointer(Capture *capture, const struct spa_buffer *buffer) {
+  if (!capture->draw_pointer)
+    return FALSE;
+  const struct spa_meta *meta = spa_buffer_find_meta(buffer, SPA_META_Cursor);
+  if (!meta || !meta->data || meta->size < sizeof(struct spa_meta_cursor))
+    return FALSE;
+  struct spa_meta_cursor cursor;
+  memcpy(&cursor, meta->data, sizeof cursor);
+  // An invalid id: the pointer is not over the window's visible part.
+  if (cursor.id == SPA_ID_INVALID || !cursor.id) {
+    const gboolean changed = capture->pointer_visible;
+    capture->pointer_visible = FALSE;
+    return changed;
+  }
+  gboolean changed = !capture->pointer_visible || cursor.position.x != capture->pointer_x
+                     || cursor.position.y != capture->pointer_y;
+  // Without an image the last one stays; any image present replaces it.
+  if (cursor.bitmap_offset) {
+    copy_pointer_image(capture, meta, &cursor);
+    changed = TRUE;
+  }
+  capture->pointer_visible = TRUE;
+  capture->pointer_x = cursor.position.x;
+  capture->pointer_y = cursor.position.y;
+  return changed;
+}
+
+static guint8 *output_pixel(const Capture *capture, guint x, guint y) {
+  return capture->output + header_bytes + ((gsize)y * capture->output_width + x) * bytes_per_pixel;
+}
+
+// Puts back the output pixels the drawn pointer covered.
+static void restore_under(Capture *capture) {
+  for (guint y = 0; y < capture->under_height; y++)
+    memcpy(output_pixel(capture, capture->under_x, capture->under_y + y),
+           capture->under + (gsize)y * capture->under_width * bytes_per_pixel,
+           (gsize)capture->under_width * bytes_per_pixel);
+  capture->under_width = capture->under_height = 0;
+}
+
+typedef struct {
+  gint64 left, top, width, height;
+  gint64 x0, y0, x1, y1;
+} PointerArea;
+
+// Where the pointer goes on the picture in output, scaled with it; FALSE
+// when no part of it would be drawn.
+static gboolean pointer_area(const Capture *capture, PointerArea *area) {
+  if (!capture->draw_pointer || !capture->pointer_visible || !capture->pointer_width
+      || !capture->picture_placeable || !capture->source_width || !capture->source_height)
+    return FALSE;
+  const gint64 out_width = capture->output_width;
+  const gint64 out_height = capture->output_height;
+  area->left = ((gint64)capture->pointer_x - capture->hotspot_x) * out_width / capture->source_width;
+  area->top = ((gint64)capture->pointer_y - capture->hotspot_y) * out_height / capture->source_height;
+  area->width = MAX(1, (gint64)capture->pointer_width * out_width / capture->source_width);
+  area->height = MAX(1, (gint64)capture->pointer_height * out_height / capture->source_height);
+  area->x0 = MAX(area->left, 0);
+  area->x1 = MIN(area->left + area->width, out_width);
+  area->y0 = MAX(area->top, 0);
+  area->y1 = MIN(area->top + area->height, out_height);
+  return area->x0 < area->x1 && area->y0 < area->y1;
+}
+
+// Whether a pointer change alters the picture: only then is a picture sent
+// for it, so a pointer that is not drawn (hidden by the app, or one the
+// helper cannot place) never makes the window send pictures as it moves.
+static gboolean pointer_shows_change(const Capture *capture) {
+  PointerArea area;
+  return capture->under_width || pointer_area(capture, &area);
+}
+
+// Draws the pointer on the picture in output, scaled with it, first saving
+// the pixels it covers. Never called while output is being written.
+static void draw_pointer(Capture *capture) {
+  capture->under_width = capture->under_height = 0;
+  PointerArea area;
+  if (!pointer_area(capture, &area))
+    return;
+  const gint64 left = area.left, top = area.top, width = area.width, height = area.height;
+  const gint64 x0 = area.x0, x1 = area.x1, y0 = area.y0, y1 = area.y1;
+  capture->under_x = x0;
+  capture->under_y = y0;
+  capture->under_width = x1 - x0;
+  capture->under_height = y1 - y0;
+  for (gint64 y = y0; y < y1; y++) {
+    guint8 *row = output_pixel(capture, x0, y);
+    memcpy(capture->under + (gsize)(y - y0) * capture->under_width * bytes_per_pixel, row,
+           (gsize)capture->under_width * bytes_per_pixel);
+    const guint8 *image = capture->pointer_pixels
+      + (gsize)((y - top) * capture->pointer_height / height) * capture->pointer_width * 4;
+    for (gint64 x = x0; x < x1; x++, row += bytes_per_pixel) {
+      const guint8 *source = image + (gsize)((x - left) * capture->pointer_width / width) * 4;
+      const guint alpha = source[3];
+      if (!alpha)
+        continue;
+      for (guint channel = 0; channel < 4; channel++)
+        row[channel] = MIN(255u, source[channel] + row[channel] * (255u - alpha) / 255u);
+    }
+  }
 }
 
 static void pack_frame(Capture *capture, const Picture *picture) {
@@ -196,6 +398,23 @@ static void pack_frame(Capture *capture, const Picture *picture) {
   capture->written = 0;
   capture->output_size = next - capture->output;
   capture->last_frame = g_get_monotonic_time();
+  capture->picture_ready = TRUE;
+  capture->picture_placeable = picture->at_origin;
+  capture->source_width = source_width;
+  capture->source_height = source_height;
+  capture->output_width = width;
+  capture->output_height = height;
+  draw_pointer(capture);
+  capture->pointer_dirty = FALSE;
+}
+
+// Moves the pointer on the picture last sent, which output still holds.
+static void repack_pointer(Capture *capture) {
+  restore_under(capture);
+  draw_pointer(capture);
+  capture->written = 0;
+  capture->last_frame = g_get_monotonic_time();
+  capture->pointer_dirty = FALSE;
 }
 
 static void send_output(Capture *capture) {
@@ -215,7 +434,7 @@ static void take_slot(Capture *capture, gint64 now) {
 
 // Returns the held buffer to its pool, which still exists.
 static void release_held(Capture *capture) {
-  g_clear_handle_id(&capture->held_watch, g_source_remove);
+  g_clear_handle_id(&capture->send_watch, g_source_remove);
   if (capture->held) {
     pw_stream_queue_buffer(capture->stream, capture->held);
     capture->held = NULL;
@@ -224,7 +443,7 @@ static void release_held(Capture *capture) {
 
 // Lets go of the held buffer without touching it: its pool is going or gone.
 static void forget_held(Capture *capture) {
-  g_clear_handle_id(&capture->held_watch, g_source_remove);
+  g_clear_handle_id(&capture->send_watch, g_source_remove);
   capture->held = NULL;
 }
 
@@ -235,24 +454,47 @@ static gint64 held_due(const Capture *capture) {
   return MAX(capture->next_due, capture->held_at + frame_interval);
 }
 
-static gboolean send_held(gpointer data);
-
-static void schedule_held(Capture *capture) {
-  // While a frame is being written, output_idle schedules this afterwards.
-  if (!capture->held || capture->held_watch || capture->output_watch)
-    return;
-  const gint64 wait = held_due(capture) - g_get_monotonic_time();
-  capture->held_watch = g_timeout_add(MAX(1, (wait + 999) / 1000), send_held, capture);
+// A pointer move is sent as the last picture with the pointer moved, paced
+// like any other picture, and only if the picture changes. It never takes a
+// slot from a held frame (which is drawn with the pointer where it is now),
+// and is not sent when the pool is too small to hold frames, where a slot it
+// took could cost a real one.
+static gboolean pointer_due(const Capture *capture) {
+  return capture->pointer_dirty && !capture->held && capture->picture_ready
+         && capture->buffers >= hold_min_buffers && pointer_shows_change(capture);
 }
 
-static gboolean send_held(gpointer data) {
+static gboolean send_due(gpointer data);
+
+static void schedule_send(Capture *capture) {
+  // While a frame is being written, output_idle schedules this afterwards.
+  if (capture->send_watch || capture->output_watch || (!capture->held && !pointer_due(capture)))
+    return;
+  const gint64 due = capture->held ? held_due(capture) : capture->next_due;
+  const gint64 wait = due - g_get_monotonic_time();
+  capture->send_watch = g_timeout_add(MAX(1, (wait + 999) / 1000), send_due, capture);
+}
+
+static gboolean send_due(gpointer data) {
   Capture *capture = data;
-  capture->held_watch = 0;
-  if (!capture->held || capture->output_watch)
+  capture->send_watch = 0;
+  if (capture->output_watch)
     return G_SOURCE_REMOVE;
   const gint64 now = g_get_monotonic_time();
+  if (!capture->held) {
+    if (!pointer_due(capture))
+      return G_SOURCE_REMOVE;
+    if (now < capture->next_due) {
+      schedule_send(capture);
+      return G_SOURCE_REMOVE;
+    }
+    repack_pointer(capture);
+    take_slot(capture, now);
+    send_output(capture);
+    return G_SOURCE_REMOVE;
+  }
   if (now < held_due(capture)) {
-    schedule_held(capture);
+    schedule_send(capture);
     return G_SOURCE_REMOVE;
   }
   struct pw_buffer *held = capture->held;
@@ -264,29 +506,45 @@ static gboolean send_held(gpointer data) {
   }
   pw_stream_queue_buffer(capture->stream, held);
   send_output(capture);
+  // A held frame that no longer gives a picture writes nothing, so nothing
+  // else would schedule a pending pointer move.
+  schedule_send(capture);
   return G_SOURCE_REMOVE;
 }
 
 static void output_idle(Capture *capture) {
-  schedule_held(capture);
+  schedule_send(capture);
 }
 
 static void process_frame(void *data) {
   Capture *capture = data;
-  struct pw_buffer *buffer = pw_stream_dequeue_buffer(capture->stream);
-  if (!buffer)
-    return;
-  // Drain queued frames and keep the newest. A stalled renderer can hold one
-  // partial output frame without blocking the portal or the compositor.
+  // Drain queued frames, reading the pointer from each before it goes back
+  // to the compositor, and keep the newest that has a picture. A stalled
+  // renderer can hold one partial output frame without blocking the portal
+  // or the compositor. A buffer without a picture, which is what GNOME sends
+  // when only the pointer moved, never displaces one.
+  struct pw_buffer *buffer = NULL;
+  Picture picture = {0};
   struct pw_buffer *next;
+  gboolean pointer_moved = FALSE;
   while ((next = pw_stream_dequeue_buffer(capture->stream))) {
-    pw_stream_queue_buffer(capture->stream, buffer);
+    pointer_moved |= read_pointer(capture, next->buffer);
+    Picture candidate;
+    if (!frame_picture(capture, next->buffer, &candidate)) {
+      pw_stream_queue_buffer(capture->stream, next);
+      continue;
+    }
+    if (buffer)
+      pw_stream_queue_buffer(capture->stream, buffer);
     buffer = next;
+    picture = candidate;
   }
-  // A frame that would not produce a picture never displaces a held one.
-  Picture picture;
-  if (!frame_picture(capture, buffer->buffer, &picture)) {
-    pw_stream_queue_buffer(capture->stream, buffer);
+  if (pointer_moved)
+    capture->pointer_dirty = TRUE;
+  // A frame that would not produce a picture never displaces a held one; a
+  // pointer move alone is sent when due.
+  if (!buffer) {
+    schedule_send(capture);
     return;
   }
   release_held(capture);
@@ -306,13 +564,17 @@ static void process_frame(void *data) {
   // rather than dropping it, in case it is the last before the window stops.
   capture->held = buffer;
   capture->held_at = now;
-  schedule_held(capture);
+  schedule_send(capture);
 }
 
 static void buffer_added(void *data, struct pw_buffer *buffer) {
-  (void)buffer;
   Capture *capture = data;
   capture->buffers++;
+  if (capture->draw_pointer && !capture->pointer_meta_missing
+      && !spa_buffer_find_meta(buffer->buffer, SPA_META_Cursor)) {
+    capture->pointer_meta_missing = TRUE;
+    g_printerr("The desktop sends no pointer for this window\n");
+  }
 }
 
 static void buffer_removed(void *data, struct pw_buffer *buffer) {
@@ -327,9 +589,13 @@ static void format_changed(void *data, uint32_t id, const struct spa_pod *param)
   Capture *capture = data;
   if (id != SPA_PARAM_Format)
     return;
-  // A held frame belongs to the previous format's buffers.
+  // A held frame belongs to the previous format's buffers, and the pointer
+  // is never moved on a picture of another format.
   release_held(capture);
   capture->format = (struct spa_video_info_raw){0};
+  capture->picture_ready = FALSE;
+  capture->pointer_dirty = FALSE;
+  capture->under_width = capture->under_height = 0;
   if (!param)
     return;
   uint32_t type, subtype;
@@ -345,9 +611,9 @@ static void format_changed(void *data, uint32_t id, const struct spa_pod *param)
     return;
   }
   capture->format = format;
-  guint8 storage[512];
+  guint8 storage[1024];
   struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof storage);
-  const struct spa_pod *params[] = {
+  const struct spa_pod *params[3] = {
     // Room to hold a frame (see hold_min_buffers). Every compositor checked
     // offers a range that meets this one; with fewer than four, nothing is
     // held.
@@ -358,7 +624,13 @@ static void format_changed(void *data, uint32_t id, const struct spa_pod *param)
       SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
       SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_region))),
   };
-  if (pw_stream_update_params(capture->stream, params, G_N_ELEMENTS(params)) < 0)
+  guint count = 2;
+  if (capture->draw_pointer)
+    params[count++] = spa_pod_builder_add_object(&builder, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+      SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Cursor),
+      SPA_PARAM_META_size, SPA_POD_CHOICE_RANGE_Int(POINTER_META_SIZE(pointer_max, pointer_max),
+        POINTER_META_SIZE(1, 1), POINTER_META_SIZE(pointer_max, pointer_max)));
+  if (pw_stream_update_params(capture->stream, params, count) < 0)
     capture_failed(capture, "The selected window could not negotiate its video buffers");
 }
 
@@ -487,6 +759,37 @@ static void session_created(GObject *object, GAsyncResult *result, gpointer data
   xdp_session_start(capture->session, NULL, capture->request, session_started, capture);
 }
 
+// GNOME draws the pointer into a window share only when the window itself
+// repaints, so a still window shows it frozen. There the helper asks for it
+// as metadata and draws it. Other desktops keep it drawn in by the desktop
+// until their metadata can be checked.
+static gboolean pointer_wanted(void) {
+  const gchar *desktop = g_getenv("ORIGINAL_XDG_CURRENT_DESKTOP");
+  if (!desktop || !*desktop)
+    desktop = g_getenv("XDG_CURRENT_DESKTOP");
+  if (!desktop)
+    return FALSE;
+  g_auto(GStrv) names = g_strsplit(desktop, ":", -1);
+  gboolean gnome = FALSE;
+  for (guint i = 0; names[i]; i++)
+    gnome |= !g_ascii_strcasecmp(names[i], "GNOME");
+  if (!gnome)
+    return FALSE;
+  g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+  if (!bus)
+    return FALSE;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop",
+    "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get",
+    g_variant_new("(ss)", "org.freedesktop.portal.ScreenCast", "AvailableCursorModes"),
+    G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL);
+  if (!reply)
+    return FALSE;
+  g_autoptr(GVariant) modes = NULL;
+  g_variant_get(reply, "(v)", &modes);
+  return g_variant_is_of_type(modes, G_VARIANT_TYPE_UINT32)
+         && g_variant_get_uint32(modes) & XDP_CURSOR_MODE_METADATA;
+}
+
 int main(void) {
   struct stat output;
   const gint flags = fcntl(STDOUT_FILENO, F_GETFL);
@@ -503,10 +806,15 @@ int main(void) {
     return 1;
 
   g_autofree guint8 *frame = g_malloc(header_bytes + max_width * max_height * bytes_per_pixel);
-  Capture capture = { .loop = loop, .request = request, .output = frame };
+  const gboolean draw = pointer_wanted();
+  g_autofree guint8 *pointer = draw ? g_malloc(pointer_max * pointer_max * 4) : NULL;
+  g_autofree guint8 *under = draw ? g_malloc(pointer_max * pointer_max * bytes_per_pixel) : NULL;
+  Capture capture = { .loop = loop, .request = request, .output = frame, .draw_pointer = draw,
+                      .pointer_pixels = pointer, .under = under };
   g_unix_signal_add(SIGTERM, stop_capture, &capture);
   xdp_portal_create_screencast_session(portal, XDP_OUTPUT_WINDOW, XDP_SCREENCAST_FLAG_NONE,
-    XDP_CURSOR_MODE_EMBEDDED, XDP_PERSIST_MODE_NONE, NULL, request, session_created, &capture);
+    draw ? XDP_CURSOR_MODE_METADATA : XDP_CURSOR_MODE_EMBEDDED, XDP_PERSIST_MODE_NONE, NULL, request,
+    session_created, &capture);
   g_main_loop_run(loop);
 
   g_cancellable_cancel(request);
