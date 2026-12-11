@@ -12,6 +12,7 @@ Caddy site can serve the files.
 :8084 {
 	bind 127.0.0.1
 	root * /srv/kithmoot-tor
+	encode zstd gzip
 	header {
 		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ws://*.onion:* wss://*.onion:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Referrer-Policy no-referrer

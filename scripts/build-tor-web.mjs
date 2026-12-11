@@ -10,6 +10,7 @@ await Promise.all([
     entryPoints: [fileURLToPath(new URL('app/src/tor-room-page.ts', root))],
     outfile: fileURLToPath(new URL('browser.js', out)),
     bundle: true,
+    minify: true,
     platform: 'browser',
     target: 'es2022',
     format: 'iife',
