@@ -25,7 +25,7 @@ async function launch(profile: string): Promise<ElectronApplication> {
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
   })
   try {
-    expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.252')
+    expect(await app.evaluate(({ app }) => app.getVersion())).toBe('0.1.253')
     expect(await app.evaluate(() => process.platform)).toBe('win32')
     await confirmFixtureCallClose(app)
     await app.context().routeWebSocket(url => url.origin === relay, socket => {
