@@ -334,6 +334,11 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setStyle(box, '--pic-y', `${picture.y - tile.y}px`)
         setStyle(box, '--pic-w', `${picture.width}px`)
         setStyle(box, '--pic-h', `${picture.height}px`)
+      } else {
+        // A picture that is no longer fitted (it became the featured one, or
+        // gained a second camera) fills its card again: drop the old frame,
+        // or the name and the in-picture trace stay where it used to end.
+        for (const name of PICTURE_FRAME) if (box.style.getPropertyValue(name)) box.style.removeProperty(name)
       }
       const count = Math.max(1, cameraCount)
       const splitAspect = tile.height > 0 ? tile.width / tile.height * (split === 'rows' ? count : 1 / count) : 0
@@ -678,6 +683,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     let nameAtTop = false
     let nameWidth = ''
     let nameLeft = ''
+    let traceWidth = ''
+    let traceLeft = ''
     if (main && preview) {
       const left = parseFloat(preview.style.left)
       const top = parseFloat(preview.style.top)
@@ -699,6 +706,16 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
             nameLeft = `${start}px`
             nameWidth = `${Math.max(0, main.width - start - 8)}px`
           }
+        } else if (across && spaceAbove < main.height && spaceBelow < clearance && spaceAbove > spaceBelow) {
+          // The preview over the bottom edge, where the trace runs: end the
+          // trace short of it, or start it just past the preview's right
+          // edge, so the word saying who is speaking is never under it.
+          if (spaceOnLeft >= NARROW_LABEL_EM * rootFontSize) traceWidth = `${spaceOnLeft}px`
+          else {
+            const start = right - main.x + 12
+            traceLeft = `${start}px`
+            traceWidth = `${Math.max(0, main.width - start - 4)}px`
+          }
         }
       } else if (across && spaceAbove < main.height && spaceBelow < clearance && spaceAbove > spaceBelow) {
         nameAtTop = spaceOnLeft < NARROW_LABEL_EM * rootFontSize
@@ -708,6 +725,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setAttr(room, 'data-featured-name-top', nameAtTop ? '' : null)
     setStyle(room, '--featured-name-width', nameWidth)
     setStyle(room, '--featured-name-left', nameLeft)
+    setStyle(room, '--featured-trace-width', traceWidth)
+    setStyle(room, '--featured-trace-left', traceLeft)
   }
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -830,6 +849,9 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
 
 // Writes that do nothing when nothing changed, so a pass that changes
 // nothing cannot wake anything up.
+/** Where a fitted camera sits in its card; see call-layout.css and audio-activity.css. */
+const PICTURE_FRAME = ['--pic-x', '--pic-y', '--pic-w', '--pic-h'] as const
+
 function setStyle(el: HTMLElement, name: string, value: string): void {
   if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value)
 }

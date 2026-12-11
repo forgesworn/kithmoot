@@ -13,6 +13,7 @@ function button(label: string): HTMLButtonElement {
 }
 
 export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?: AbortSignal): void {
+  if (signal?.aborted) return
   const dialog = document.createElement('dialog')
   dialog.className = 'chatPollDialog'
   dialog.setAttribute('aria-labelledby', 'chatPollTitle')
@@ -61,10 +62,14 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?:
   cancel.onclick = () => dialog.close()
   const submit = button('Post poll')
   submit.type = 'submit'
+  submit.className = 'primary'
   const actions = document.createElement('div')
   actions.className = 'chatPollActions'
   actions.append(cancel, submit)
-  form.append(title, privacy, question, options, add, binary, status, actions)
+  const editor = document.createElement('div')
+  editor.className = 'chatPollEditor'
+  editor.append(title, privacy, question, options, add, binary, status)
+  form.append(editor, actions)
   form.onsubmit = event => {
     event.preventDefault()
     const poll = normaliseChatPoll({ kind: 'open', question: question.value,
@@ -84,12 +89,35 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?:
     })
   }
   dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault() })
+  const viewport = window.visualViewport
+  const viewportListeners = new AbortController()
+  const keepFocusedFieldVisible = () => {
+    const field = document.activeElement
+    if (!(field instanceof HTMLInputElement) || !editor.contains(field)) return
+    const fieldBounds = field.getBoundingClientRect()
+    const editorBounds = editor.getBoundingClientRect()
+    const top = editorBounds.top + 8
+    const bottom = editorBounds.bottom - 8
+    if (fieldBounds.top < top) editor.scrollTop += fieldBounds.top - top
+    else if (fieldBounds.bottom > bottom) editor.scrollTop += fieldBounds.bottom - bottom
+  }
+  const fitViewport = () => {
+    if (!viewport) return
+    dialog.style.setProperty('--poll-viewport-height', `${viewport.height}px`)
+    dialog.style.setProperty('--poll-viewport-top', `${viewport.offsetTop}px`)
+    keepFocusedFieldVisible()
+  }
+  editor.addEventListener('focusin', keepFocusedFieldVisible)
+  viewport?.addEventListener('resize', fitViewport, { signal: viewportListeners.signal })
+  viewport?.addEventListener('scroll', fitViewport, { signal: viewportListeners.signal })
   const close = () => dialog.close()
   signal?.addEventListener('abort', close, { once: true })
   dialog.addEventListener('close', () => {
     signal?.removeEventListener('abort', close)
+    viewportListeners.abort()
     dialog.remove()
-  })
+  }, { once: true })
+  fitViewport()
   dialog.append(form)
   document.body.append(dialog)
   dialog.showModal()
