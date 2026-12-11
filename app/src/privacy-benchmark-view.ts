@@ -1,5 +1,7 @@
 import { PRIVACY_BENCHMARK, scorePrivacyProfile } from './privacy-benchmark.js'
 
+const auditabilityByApp = new Map(Object.entries(PRIVACY_BENCHMARK.auditability))
+
 function checkItem(check: { label: string; points: number | null; max: number }): HTMLLIElement {
   const item = document.createElement('li')
   const result = check.points === null ? `Unverified, up to ${check.max} points` : `${check.points}/${check.max}`
@@ -10,6 +12,7 @@ function checkItem(check: { label: string; points: number | null; max: number })
 export function populatePrivacyBenchmark(list: HTMLElement): void {
   for (const profile of PRIVACY_BENCHMARK.profiles) {
     const score = scorePrivacyProfile(profile)
+    const auditability = auditabilityByApp.get(profile.app)
     const item = document.createElement('li')
     const details = document.createElement('details')
     const summary = document.createElement('summary')
@@ -23,11 +26,17 @@ export function populatePrivacyBenchmark(list: HTMLElement): void {
     scores.textContent = score.total === null
       ? `Messages ${score.messageScore}/100 · Calls unavailable on this route`
       : `Messages ${score.messageScore}/100 · Calls ${score.callPoints}/${score.callingMax} · Overall ${score.total}/100`
-    summary.append(name, mode, scores)
+    const sourceStatus = document.createElement('span')
+    sourceStatus.className = 'note'
+    sourceStatus.textContent = auditability?.client ?? 'Client source unverified'
+    summary.append(name, mode, scores, sourceStatus)
     const finding = document.createElement('p')
     finding.className = 'note'
     finding.textContent = profile.finding
-    details.append(summary, finding)
+    const auditabilityFinding = document.createElement('p')
+    auditabilityFinding.className = 'note'
+    auditabilityFinding.textContent = auditability?.finding ?? 'Public build and review evidence is unverified.'
+    details.append(summary, finding, auditabilityFinding)
     if (score.unverifiedPoints > 0) {
       const pending = document.createElement('p')
       pending.className = 'note'
@@ -50,7 +59,7 @@ export function populatePrivacyBenchmark(list: HTMLElement): void {
     }
     const evidence = document.createElement('ul')
     evidence.className = 'privacyBenchmarkSources'
-    for (const [title, url] of Object.entries(profile.sources)) {
+    for (const [title, url] of Object.entries({ ...profile.sources, ...auditability?.sources })) {
       const line = document.createElement('li')
       const link = document.createElement('a')
       link.href = url

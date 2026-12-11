@@ -33,6 +33,58 @@
     { "id": "peerIp", "label": "Hide your network address from the other caller", "credits": [0, 1, 3] },
     { "id": "signalling", "label": "End-to-end encrypted connection parameters", "credits": [0, 2] }
   ],
+  "auditability": {
+    "SMS": {
+      "client": "Client source varies",
+      "finding": "SMS is a standard carried by different handset apps and networks. Client code and carrier operation depend on the phone and network used.",
+      "sources": { "SMS and other carrier message types": "https://support.apple.com/en-gb/104972" }
+    },
+    "Telegram": {
+      "client": "Open-source client",
+      "finding": "Telegram publishes its clients and build verification instructions for Android and iOS. Telegram’s hosted server code is closed. Client build verification covers the client’s behaviour as implemented. The server still receives readable cloud chats.",
+      "sources": { "Client build verification": "https://core.telegram.org/reproducible-builds", "Telegram’s client and server disclosure": "https://www.telegram.org/faq" }
+    },
+    "WhatsApp": {
+      "client": "Closed-source client",
+      "finding": "Meta documents the encryption design and independent researchers have examined parts of the protocol. The official client source is unavailable for review or a reproducible rebuild. Code Verify compares the delivered web client against a published fingerprint. The native app and hosted service have their own evidence limits.",
+      "sources": { "Independent protocol research": "https://www.usenix.org/system/files/woot25-gegenhuber.pdf", "Meta’s web integrity checks": "https://engineering.fb.com/2022/03/10/security/code-verify/" }
+    },
+    "Messenger": {
+      "client": "Closed-source client",
+      "finding": "Meta publishes the encryption design. Code Verify compares Messenger’s web bundle against a published fingerprint. The official app source is unavailable for public review and there is no source-to-app comparison in this assessment.",
+      "sources": { "Meta’s Messenger encryption design": "https://engineering.fb.com/2023/12/06/security/building-end-to-end-security-for-messenger/", "Meta’s web integrity checks": "https://engineering.fb.com/2022/03/10/security/code-verify/" }
+    },
+    "Signal": {
+      "client": "Open-source client",
+      "finding": "Signal publishes client code, server source and instructions for comparing Android and desktop builds with published packages. Public server code lets readers inspect the implementation. This assessment has no match between that source and the software running on Signal’s hosted service.",
+      "sources": { "Android rebuild verification": "https://github.com/signalapp/Signal-Android/tree/main/reproducible-builds", "Desktop rebuild verification": "https://github.com/signalapp/Signal-Desktop/tree/main/reproducible-builds", "Server source": "https://github.com/signalapp/Signal-Server" }
+    },
+    "KithMoot": {
+      "client": "Open-source client",
+      "finding": "The web, desktop and Android client sources are public. Signed releases and manifests can identify the publisher and verify the download bytes. Independent source-to-distributed-build matches across all assessed channels are unverified in this benchmark. The configured relay, storage and call services have separate operator evidence.",
+      "sources": { "Web and desktop source": "https://github.com/forgesworn/kithmoot", "Android source": "https://github.com/forgesworn/kithmoot-android", "Android release verification": "https://github.com/forgesworn/kithmoot/blob/main/docs/android-production-publication.md" }
+    },
+    "Anagram": {
+      "client": "Open-source client",
+      "finding": "LNbits publishes the client code, build instructions and its security review. This route’s public services remain separately operated. An independent comparison of the assessed distributed build with the published source is unverified here.",
+      "sources": { "Client source and build instructions": "https://github.com/lnbits/anagram", "Published security review": "https://github.com/lnbits/anagram/blob/6cf9cb144572eff88ad047c81970777751a5bd4e/docs/security-review.md" }
+    },
+    "White Noise": {
+      "client": "Open-source client",
+      "finding": "The clients publish source and Least Authority reviewed Marmot and its development kit. Android has an unsigned reproducibility check for the arm64 Zapstore build. A match to the distributed signed package or other platforms requires channel-specific evidence.",
+      "sources": { "Client repositories": "https://github.com/marmot-protocol/whitenoise#clients", "Android reproducibility scope": "https://github.com/marmot-protocol/whitenoise-android/blob/master/docs/reproducible-apk-builds.md", "Independent Marmot kit audit": "https://leastauthority.com/wp-content/uploads/2026/03/Least-Authority-White-Noise-MDK-Final-Audit-Report.pdf" }
+    },
+    "Bitchat": {
+      "client": "Open-source client",
+      "finding": "The evaluated iOS and macOS release provides a source hash manifest and instructions for building from verified source. App Store signatures establish the distribution identity. Matching App Store binaries to the source is unverified here. Android has its own build and evidence.",
+      "sources": { "Bitchat 2.2.1 source and release verification": "https://github.com/permissionlesstech/bitchat/blob/v2.2.1/docs/VERIFYING-A-BUILD.md" }
+    },
+    "Briar": {
+      "client": "Open-source client",
+      "finding": "Briar publishes Android source and tooling for comparing rebuilt APKs with official ones. F-Droid publishes independent results per version. Cure53’s published assessment covers an earlier revision. The peer-to-peer route has no mandatory hosted app server.",
+      "sources": { "Official APK reproducer": "https://code.briarproject.org/briar/briar-reproducer/tree/master", "Independent F-Droid build checks": "https://verification.f-droid.org/packages/org.briarproject.briar.android/", "Historical security assessment": "https://briarproject.org/raw/BRP-01-report.pdf" }
+    }
+  },
   "profiles": [
     {
       "id": "sms", "app": "SMS", "mode": "Carrier text",

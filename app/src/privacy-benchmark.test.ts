@@ -34,6 +34,14 @@ describe('privacy benchmark edition 2', () => {
     expect(scorePrivacyProfile(briar).callChecks).toBeNull()
   })
 
+  it('provides sourced auditability evidence for every app in the comparison', () => {
+    const apps = new Set(PRIVACY_BENCHMARK.profiles.map(profile => profile.app))
+    expect(new Set(Object.keys(PRIVACY_BENCHMARK.auditability))).toEqual(apps)
+    for (const evidence of Object.values(PRIVACY_BENCHMARK.auditability)) {
+      expect(Object.keys(evidence.sources).length).toBeGreaterThan(0)
+    }
+  })
+
   it('reports the maximum unresolved credit without adding it to the score', () => {
     const messenger = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'messenger')!
     const signal = PRIVACY_BENCHMARK.profiles.find(profile => profile.id === 'signal')!

@@ -81,6 +81,41 @@ exposing replicated events and traffic metadata to more than one operator.
 A private URL, access token, TLS connection or the word “private” is
 insufficient proof of operator control.
 
+## What outsiders can verify
+
+The client handles readable messages and keys. Public source gives reviewers
+a way to inspect that code, including what it does with attachments, backups,
+telemetry and notifications. A published protocol describes the intended
+design. Independent research and runtime tests can examine parts of a
+closed-source system and provide evidence for individual checks.
+
+The app comparison shows the client’s source status on every row and links
+the available build and review evidence. An independently reproduced build
+links the reviewed source to a distributed app for a specific version,
+platform and channel. A signature identifies the publisher. A fingerprint
+can identify the delivered bytes. Both checks are useful when assessing
+update integrity. Hosted services require evidence of their own operational
+behaviour, including data visible to the operator and allowed fallbacks.
+
+| App | Client source | Build and review evidence |
+| --- | --- | --- |
+| SMS/MMS | Varies by handset | Each handset and carrier implementation has its own evidence. [Message types](https://support.apple.com/en-gb/104972) |
+| WhatsApp | Closed | Meta’s design docs, scoped independent protocol research and web bundle fingerprint checks. Full client source is unavailable. [Independent research](https://www.usenix.org/system/files/woot25-gegenhuber.pdf), [Code Verify](https://engineering.fb.com/2022/03/10/security/code-verify/) |
+| Messenger | Closed | Meta’s encryption design and Code Verify for the web client. Full client source is unavailable. [Encryption design](https://engineering.fb.com/2023/12/06/security/building-end-to-end-security-for-messenger/), [Code Verify](https://engineering.fb.com/2022/03/10/security/code-verify/) |
+| Signal | Open | Android and desktop rebuild instructions and public server source. Deployed server equivalence is unverified in this assessment. [Android verification](https://github.com/signalapp/Signal-Android/tree/main/reproducible-builds), [Desktop verification](https://github.com/signalapp/Signal-Desktop/tree/main/reproducible-builds), [Server source](https://github.com/signalapp/Signal-Server) |
+| Telegram | Open | Android and iOS build verification instructions. Telegram’s hosted server code is closed. [Build verification](https://core.telegram.org/reproducible-builds), [Telegram FAQ](https://www.telegram.org/faq) |
+| KithMoot | Open | Public client code and signed release manifests. Independent source-to-distributed-build matching for all assessed channels is unverified. [Web and desktop source](https://github.com/forgesworn/kithmoot), [Android source](https://github.com/forgesworn/kithmoot-android), [Release verification](android-production-publication.md) |
+| Anagram | Open | Source, build instructions and project security review. Independent matching of the assessed distributed build is unverified. [Source and build instructions](https://github.com/lnbits/anagram), [Security review](https://github.com/lnbits/anagram/blob/6cf9cb144572eff88ad047c81970777751a5bd4e/docs/security-review.md) |
+| White Noise | Open | Independent Marmot kit audit and an Android arm64 unsigned reproducibility check. Distributed package matching still needs evidence for each channel. [Android build scope](https://github.com/marmot-protocol/whitenoise-android/blob/master/docs/reproducible-apk-builds.md), [Independent audit](https://leastauthority.com/wp-content/uploads/2026/03/Least-Authority-White-Noise-MDK-Final-Audit-Report.pdf) |
+| Bitchat | Open | The evaluated iOS/macOS tag has a source hash manifest and build instructions. The App Store binary match is unverified here. [2.2.1 verification guide](https://github.com/permissionlesstech/bitchat/blob/v2.2.1/docs/VERIFYING-A-BUILD.md) |
+| Briar | Open | Android APK rebuild tooling, independent F-Droid reports by version and a historical Cure53 review. [APK reproducer](https://code.briarproject.org/briar/briar-reproducer/tree/master), [Independent build reports](https://verification.f-droid.org/packages/org.briarproject.briar.android/), [Historical audit](https://briarproject.org/raw/BRP-01-report.pdf) |
+
+Points express which documented protections apply to the assessed route.
+They carry the limits of the linked evidence. An open-source client can still
+expose data through its defaults, and a protocol analysis can support a
+specific check on a closed-source client. Use release-specific evidence
+before describing a scored protection as independently verified.
+
 ## Feature and score table
 
 Each category cell shows raw points. A dash means the evaluated messaging
@@ -264,6 +299,14 @@ offline attachment delivery and call reconnect. During a private service
 outage, messages and files wait for the protected route, and calls wait or
 end if a qualifying relay cannot be reached. Record the exact client builds
 and observed routes before awarding the score.
+
+For KithMoot to publish a verified 100, publish the privacy-critical client
+source and independent evidence matching it to the distributed builds for the
+claimed channels. Publish independent review of the privacy-critical paths,
+including how default services and update delivery affect those claims.
+State which build and service routes the evidence covers. A signed artifact
+identifies who published it. Verifying how that artifact was built requires
+source-to-build evidence for the actual download.
 
 ## Interpret and maintain the benchmark
 
