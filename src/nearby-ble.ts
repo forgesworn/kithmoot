@@ -2,14 +2,14 @@ import { bytesToHex } from '@noble/hashes/utils'
 import {
   encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
   NEARBY_MAX_WRITE_BYTES, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
-  NearbyEnvelopeReader, nearbyRoomDiscovery, type NearbyFrame,
+  NearbyEnvelopeReader, nearbyEnvelopeCapacity, nearbyRoomDiscovery, type NearbyFrame,
 } from './nearby-ble-wire.js'
 
 // Web Bluetooth does not expose the negotiated ATT MTU. Without a budget
 // from the peer, stay within the default 23-byte ATT MTU.
 const DEFAULT_GATT_WRITE_BYTES = 20
 const MAX_PENDING_WRITES = 8
-const WRITE_TIMEOUT_MS = 5_000
+const GATT_OPERATION_TIMEOUT_MS = 5_000
 
 interface GattCharacteristic extends EventTarget {
   value?: DataView
@@ -27,6 +27,26 @@ interface GattServer {
 
 interface NearbyDevice extends EventTarget {
   gatt?: GattServer
+}
+
+async function withGattDeadline<T>(operation: Promise<T>, timeoutMessage: string): Promise<T> {
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => reject(new Error(timeoutMessage)), GATT_OPERATION_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(deadline)
+  }
+}
+
+async function readWriteBytes(budget: GattCharacteristic): Promise<number> {
+  const value = await withGattDeadline(budget.readValue(), 'The nearby Bluetooth write size read timed out.')
+  const bytes = value.byteLength === 1 ? value.getUint8(0) : DEFAULT_GATT_WRITE_BYTES
+  return bytes >= DEFAULT_GATT_WRITE_BYTES && bytes <= NEARBY_MAX_WRITE_BYTES ? bytes : DEFAULT_GATT_WRITE_BYTES
 }
 
 export interface NearbyBluetooth {
@@ -113,35 +133,36 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
       throw error
     })
     assertOpen()
-    const value = budget && await budget.readValue()
+    let writeBytes = budget ? await readWriteBytes(budget) : DEFAULT_GATT_WRITE_BYTES
     assertOpen()
-    const expectedWriteBytes = value?.byteLength === 1 ? value.getUint8(0) : DEFAULT_GATT_WRITE_BYTES
-    const writeBytes = expectedWriteBytes >= DEFAULT_GATT_WRITE_BYTES && expectedWriteBytes <= NEARBY_MAX_WRITE_BYTES
-      ? expectedWriteBytes : DEFAULT_GATT_WRITE_BYTES
 
     return {
       write: async bytes => {
         assertOpen()
         if (pendingWrites >= MAX_PENDING_WRITES) throw new Error('The nearby Bluetooth send queue is full.')
         const envelope = encodeNearbyEnvelope(bytes, scope, selfId, crypto.randomUUID())
-        const packets = fragmentNearbyEnvelope(envelope, messageId++, writeBytes)
         pendingWrites++
         const operation = queue.then(async () => {
-          for (const packet of packets) {
-            assertOpen()
-            let deadline: ReturnType<typeof setTimeout> | undefined
+          assertOpen()
+          // Android can report the default budget before ATT negotiation completes.
+          // Refresh it within the GATT queue before rejecting a larger frame.
+          if (budget && envelope.length > nearbyEnvelopeCapacity(writeBytes)) {
             try {
-              await Promise.race([
-                write.writeValueWithResponse(packet),
-                new Promise<never>((_, reject) => {
-                  deadline = setTimeout(() => reject(new Error('The nearby Bluetooth write timed out.')), WRITE_TIMEOUT_MS)
-                }),
-              ])
+              writeBytes = await readWriteBytes(budget)
+              assertOpen()
             } catch (error) {
               disconnected()
               throw error
-            } finally {
-              clearTimeout(deadline)
+            }
+          }
+          const packets = fragmentNearbyEnvelope(envelope, messageId++, writeBytes)
+          for (const packet of packets) {
+            assertOpen()
+            try {
+              await withGattDeadline(write.writeValueWithResponse(packet), 'The nearby Bluetooth write timed out.')
+            } catch (error) {
+              disconnected()
+              throw error
             }
           }
         }).finally(() => { pendingWrites-- })

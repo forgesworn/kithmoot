@@ -39,12 +39,20 @@ export function encodeNearbyEnvelope(bytes: Uint8Array, scope: string, from: str
   return encoder.encode(JSON.stringify({ v: 1, r: scope, t: '*', f: from, id, h: 0, d: btoa(String.fromCharCode(...bytes)) }))
 }
 
+function chunkPayloadBytes(maximumWriteBytes: number): number {
+  return Math.max(0, Math.min(maximumWriteBytes - CHUNK_HEADER_BYTES, MAX_CHUNK_PAYLOAD))
+}
+
+export function nearbyEnvelopeCapacity(maximumWriteBytes: number): number {
+  return Math.min(chunkPayloadBytes(maximumWriteBytes) * MAX_CHUNKS, MAX_ENVELOPE_BYTES)
+}
+
 export function fragmentNearbyEnvelope(envelope: Uint8Array, messageId: number, maximumWriteBytes: number): Uint8Array<ArrayBuffer>[] {
-  const chunkPayload = Math.min(maximumWriteBytes - CHUNK_HEADER_BYTES, MAX_CHUNK_PAYLOAD)
-  const count = Math.ceil(envelope.length / chunkPayload)
-  if (chunkPayload < 1 || count < 1 || count > MAX_CHUNKS || envelope.length > MAX_ENVELOPE_BYTES) {
+  if (envelope.length < 1 || envelope.length > nearbyEnvelopeCapacity(maximumWriteBytes)) {
     throw new Error('The nearby frame is too large for this Bluetooth connection.')
   }
+  const chunkPayload = chunkPayloadBytes(maximumWriteBytes)
+  const count = Math.ceil(envelope.length / chunkPayload)
   return Array.from({ length: count }, (_, index) => {
     const payload = envelope.subarray(index * chunkPayload, (index + 1) * chunkPayload)
     const packet = new Uint8Array(CHUNK_HEADER_BYTES + payload.length)
