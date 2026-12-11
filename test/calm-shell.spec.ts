@@ -695,7 +695,7 @@ async function controlsAboveLog(page: Page): Promise<string[]> {
   })
 }
 
-for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }, false], ['390 by 844', { width: 390, height: 844 }, true]] as const) {
+for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }, false], ['390 by 844', { width: 390, height: 844 }, true], ['320 by 640', { width: 320, height: 640 }, true]] as const) {
   test(`at ${label} a room keeps its board in the header beside the call and room controls`, async ({ browser, baseURL }) => {
     const { context, page } = await visitor(browser, baseURL!, size, { touch })
     try {
@@ -711,6 +711,7 @@ for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }
         ...(wide ? ['roomBoardButton', 'chatSearch'] : []),
         // The room's privacy score, shown in every room.
         'roomPrivacyScore',
+        ...(wide ? ['roomDiagnostics'] : []),
         'roomMenu',
       ]
       await expect.poll(() => controlsAboveLog(page)).toEqual(header)
@@ -723,14 +724,18 @@ for (const [label, size, touch] of [['1440 by 900', { width: 1440, height: 900 }
         await expect(page.locator('#chatSearch')).toHaveAccessibleName('Search in room')
       } else {
         // Below 600 px the header is one line with room to read the name, and
-        // Mic setup, Share screen, Board and Search are ⋯ items.
+        // Mic setup, Share screen, Board, Search and Diagnostics are ⋯ items.
+        // Below 360 px the room's picture gives its width to the name.
         const middles = await page.locator('.roomBar > :is(#backToRooms, #roomIdentity, #callToggle, #roomPrivacyScore, #roomMenu)')
           .evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }))
         expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(4)
-        expect((await page.locator('#roomIdentity').boundingBox())!.width).toBeGreaterThan(140)
+        if (size.width < 360) {
+          await expect(page.locator('#roomLogo')).toBeHidden()
+          expect((await page.locator('#roomTitle').boundingBox())!.width).toBeGreaterThan(60)
+        } else expect((await page.locator('#roomIdentity').boundingBox())!.width).toBeGreaterThan(140)
         await page.locator('#roomMenu').click()
         const items = page.getByRole('menu', { name: 'More for this room' }).getByRole('menuitem')
-        await expect(items).toContainText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room'])
+        await expect(items).toContainText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room', 'Diagnostics…'])
         await items.filter({ hasText: 'Board' }).click()
         await expect(page.locator('#roomBoardView')).toBeVisible()
         await page.locator('#roomMenu').click()
@@ -806,7 +811,7 @@ test('the menu of a room lists what a person does and leaves out what the room c
     const menu = page.locator('#roomMoreMenu')
     // The phone's bar keeps one line, so what it leaves out is here first.
     const screenCapture = await page.evaluate(() => typeof navigator.mediaDevices?.getDisplayMedia === 'function')
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room', 'Invite people…', 'Add an agent…', 'Notifications', 'New task…', 'Pin', 'Add to project…', 'Leave room…'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mic setup…', ...(screenCapture ? ['Share screen'] : []), 'Room info', 'Board', 'Search in room', 'Diagnostics…', 'Invite people…', 'Add an agent…', 'Notifications', 'New task…', 'Pin', 'Add to project…', 'Leave room…'])
     // Two groups of separators and no stray one at an edge.
     expect(await menu.evaluate(el => [...el.children].map(child => child.tagName === 'HR' ? '-' : 'i').join('').replace(/i+/g, 'i'))).toBe('i-i-i')
     // A sheet from the bottom edge.

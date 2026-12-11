@@ -103,13 +103,17 @@ for (const scheme of ['light', 'dark'] as const) test(`an unusable signed room l
     await expect(page.locator('#roomLogo img')).toHaveCount(0)
     await expect(page.locator('#roomLogo')).toHaveText('W')
     await expect(page.locator('#roomTitle')).toHaveText('Workshop')
-    // The image sits beside the text: stacking it above the name consumes
-    // chat space and clips call controls in shorter windows.
+    // Below 360 pixels the header leaves the picture out so the name has room.
+    await expect(page.locator('#roomLogo')).toBeHidden()
+    // From 360 the image sits beside the text: stacking it above the name
+    // consumes chat space and clips call controls in shorter windows.
+    await page.setViewportSize({ width: 390, height: 640 })
     const logoBox = await page.locator('#roomLogo').boundingBox()
     const textBox = await page.locator('.roomIdentityText').boundingBox()
     expect(logoBox).not.toBeNull(); expect(textBox).not.toBeNull()
     expect(logoBox!.x + logoBox!.width).toBeLessThanOrEqual(textBox!.x)
     expect(Math.abs(logoBox!.y + logoBox!.height / 2 - textBox!.y - textBox!.height / 2)).toBeLessThan(2)
+    await page.setViewportSize({ width: 320, height: 640 })
     await page.locator('#backToRooms:visible, #workspaceSwitch:visible').first().click()
     await leaveToChats(page)
     const row = page.locator(`#roomList .roomRow[data-room="${keeper.roomId}"]`)
@@ -289,7 +293,12 @@ for (const scheme of ['light', 'dark'] as const) test(`the ${scheme} phone edito
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await page.screenshot({ path: info.outputPath(`room-logo-phone-${scheme}.png`), fullPage: true })
     await save.click(); await expect(page.locator('.logoEditor')).toHaveCount(0)
-    await expect(page.locator('#roomLogo img')).toBeVisible()
+    // Below 360 pixels the header leaves the picture out so the room's name
+    // has room; the room has the picture, and Room info shows it.
+    await expect(page.locator('#roomLogo img')).toHaveCount(1)
+    await expect(page.locator('#roomLogo')).toBeHidden()
+    const saved = await page.locator('#roomLogo img').getAttribute('src')
+    await expect(page.locator('#infoAvatar img')).toHaveAttribute('src', saved!)
     expect(requests.some(url => url.includes('tracker.invalid'))).toBe(false)
     expect(requests.some(url => url.includes('local-logo.png'))).toBe(false)
   } finally { await context.close() }
