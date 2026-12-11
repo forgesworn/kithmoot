@@ -63,8 +63,8 @@ export function sentState(evidence: PublishEvidence | undefined, options: { trus
 
 /** A message that renders as a row of its own: not a reaction, an edit, a
  *  retraction, an invitation, a room logo or a shared-work operation. */
-export function isTickMessage(message: Pick<ChatMessage, 'reaction' | 'replaces' | 'retracts' | 'invite' | 'roomLogo' | 'assignment'>): boolean {
-  return !message.reaction && message.replaces === undefined && message.retracts === undefined &&
+export function isTickMessage(message: Pick<ChatMessage, 'reaction' | 'replaces' | 'retracts' | 'invite' | 'roomLogo' | 'assignment' | 'poll'>): boolean {
+  return message.poll?.kind !== 'vote' && !message.reaction && message.replaces === undefined && message.retracts === undefined &&
     !message.invite && message.roomLogo === undefined && !message.assignment
 }
 

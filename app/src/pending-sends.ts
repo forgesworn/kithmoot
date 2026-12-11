@@ -207,7 +207,7 @@ export function pastAutoRetryLimit(item: { event: Pick<Event, 'created_at'>; ack
  *  than a message (an invitation, a room logo, shared work), which is not
  *  signed again from here. */
 export function renewOptions(message: ChatMessage): SendOptions | undefined {
-  if (message.invite !== undefined || message.roomLogo !== undefined || message.assignment !== undefined) return undefined
+  if (message.invite !== undefined || message.roomLogo !== undefined || message.assignment !== undefined || message.poll !== undefined) return undefined
   const opts: SendOptions = {}
   if (message.reaction) opts.reaction = message.reaction
   if (message.kind === 'transcript' && message.speaker) opts.transcriptOf = message.speaker

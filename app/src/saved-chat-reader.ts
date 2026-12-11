@@ -3,7 +3,9 @@ import { peekRekeyEvent } from '../../src/epoch.js'
 import { KINDS } from '../../src/kinds.js'
 import type { ChatMessage } from '../../src/chat.js'
 import { compareMessages } from '../../src/message-order.js'
-import { resolveConversation } from '../../src/messages.js'
+import { refKey, refOf, resolveConversation } from '../../src/messages.js'
+import { chatPollResults } from '../../src/chat-polls.js'
+import { pollCard } from './chat-poll-ui.js'
 import type { RelayTransport } from '../../src/relay-pool.js'
 
 /** ChatLog uses its normal authenticated archive decoder. A saved view has
@@ -25,8 +27,9 @@ export async function savedEpochReadable(archive: EventArchive, roomId: string, 
   } catch { return false }
 }
 
-export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], participant: string): void {
+export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], participant: string, copy: (text: string) => Promise<boolean>): void {
   const fragment = document.createDocumentFragment()
+  const polls = chatPollResults(messages, participant)
   for (const { original, shown, retracted } of [...resolveConversation(messages).byKey.values()].sort((a, b) => compareMessages(a.original, b.original))) {
     const row = document.createElement('div')
     row.className = 'msg ' + (original.participant === participant ? 'mine' : 'theirs')
@@ -38,7 +41,9 @@ export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], p
     header.textContent = (original.name || original.participant.slice(0, 12)) + ' · ' + new Date(original.sentAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const body = document.createElement('div')
     body.className = 'bubble'
-    body.textContent = retracted ? 'Message removed' : shown.text
+    const poll = retracted ? undefined : polls.get(refKey(refOf(original)))
+    if (poll) body.append(pollCard(poll, undefined, copy))
+    else body.textContent = retracted ? 'Message removed' : shown.text
     if (!retracted) for (const attachment of shown.attachments ?? []) {
       const file = document.createElement('div')
       file.textContent = attachment.name || 'Attachment'
