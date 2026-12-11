@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.258",
+  "currentRelease": "0.1.259",
   "releases": [
     {
-      "version": "0.1.258",
+      "version": "0.1.259",
       "updateTo": {
-        "version": "0.1.258",
-        "name": "0.1.258",
-        "pub_date": "2026-12-11T17:34:20Z",
-        "notes": "Turn privacy up to 11 with separate device and room dials. See what is configured, preview later levels and get help with your next step.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.258/KithMoot-0.1.258-mac-arm64.zip",
-        "sha256": "9e89a2a6531b5f356951dbec5c74d4152356765408a505a94ef177ae66690389",
-        "size": 213305115
+        "version": "0.1.259",
+        "name": "0.1.259",
+        "pub_date": "2026-12-11T21:01:02Z",
+        "notes": "After someone stops sharing their screen, the line showing their voice is back at the foot of their picture and clear of your own. In a narrow window the room header stays on one line, with Diagnostics in the room’s ⋯ menu.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.259/KithMoot-0.1.259-mac-arm64.zip",
+        "sha256": "c5f96b10cbba8fe0fa6dfdf7bafc8ffab9107a96838d436a359050802a87a75e",
+        "size": 213305385
       }
     }
   ]
