@@ -27,11 +27,17 @@ jobs:
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
             https://kithmoot.app/apk/desktop/0.1.254/KithMoot-0.1.254-windows-x64.zip -o "$archive"
           sha256sum --check <<< "c001c4b9a63233adb22722e4d0dd1d8a72f44d591c6e99a05faffb991a011e09  $archive"
-          mkdir "$RUNNER_TEMP/kithmoot-package"
-          tar -xf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
-          executable=$(find "$RUNNER_TEMP/kithmoot-package" -name KithMoot.exe -type f)
-          test -f "$executable"
-          echo "DESKTOP_EXECUTABLE=$(cygpath -m "$executable")" >> "$GITHUB_ENV"
+      - name: Extract the Windows installer
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP kithmoot.zip
+          $directory = Join-Path $env:RUNNER_TEMP kithmoot-package
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory
+          $executable = @(Get-ChildItem -LiteralPath $directory -Recurse -File -Filter KithMoot.exe)
+          if ($executable.Count -ne 1) {
+            throw "Expected exactly one KithMoot.exe"
+          }
+          "DESKTOP_EXECUTABLE=$($executable[0].FullName)" >> $env:GITHUB_ENV
       - name: Install fixture dependencies
         shell: bash
         run: |
