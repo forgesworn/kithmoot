@@ -5,7 +5,7 @@ import type { ResolvedMessage } from '../../src/messages.js'
  *  rather than one of a kind such as a transcript, and not retracted. The
  *  message menu and Up in an empty composer both ask this. */
 export function editableBy(message: Pick<ResolvedMessage, 'original' | 'retracted'>, me: string): boolean {
-  return me !== '' && message.original.participant === me && !message.original.kind && !message.retracted
+  return me !== '' && message.original.participant === me && !message.original.kind && !message.original.poll && !message.retracted
 }
 
 /** The message Up in an empty composer edits: the newest one that offers

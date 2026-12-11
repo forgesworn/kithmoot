@@ -26,11 +26,11 @@ export type ChatRenderPlan =
 const knownMessageFields: ReadonlySet<string> = new Set([
   'id', 'participant', 'device', 'credential', 'proof', 'name', 'text', 'sentAt', 'sentAtMs', 'kind', 'speaker',
   'attachments', 'artwork', 'owner', 'ownerClaim', 'mentions', 'lane', 'reaction', 'retracts', 'replaces', 'reply',
-  'thread', 'invite', 'roomLogo',
+  'thread', 'invite', 'roomLogo', 'poll',
 ])
 
 function ordinaryAddition(message: ChatMessage): boolean {
-  return message.reaction === undefined && message.retracts === undefined && message.replaces === undefined &&
+  return message.poll === undefined && message.reaction === undefined && message.retracts === undefined && message.replaces === undefined &&
     message.reply === undefined && message.thread === undefined && message.invite === undefined && message.roomLogo === undefined &&
     Object.keys(message).every(key => knownMessageFields.has(key))
 }
