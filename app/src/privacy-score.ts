@@ -22,13 +22,30 @@ interface PrivacyChoices extends CallPrivacy {
 }
 
 export interface PrivacyCheck {
-  id: PrivacyCheckId
+  id?: PrivacyCheckId
   label: string
   points: number
   max: number
   detail: string
-  action: string
+  action?: string
 }
+
+const ROOM_ENCRYPTION = { label: 'Encrypted messages', points: 30, max: 30, detail: 'Room content is encrypted on participants’ devices.' }
+const ROOM_KEY_ROTATION = { label: 'Rotating message keys', points: 0, max: 10, detail: 'The standard room protocol uses a shared key. Protected MLS rooms are still in preview.' }
+
+const PRIVACY_BASELINE = [
+  ROOM_ENCRYPTION,
+  { label: 'Encrypted calls', points: 10, max: 10, detail: 'Call relays forward encrypted media without access to its keys.' },
+  { label: 'Phone-free setup', points: 15, max: 15, detail: 'KithMoot works without registering a phone number.' },
+  ROOM_KEY_ROTATION,
+] satisfies PrivacyCheck[]
+
+export const PRIVACY_REFERENCES = [
+  { name: 'SMS', score: 0, detail: 'Carrier text messages lack end-to-end encryption.', source: 'https://support.apple.com/en-gb/104972' },
+  { name: 'Telegram', score: 10, detail: 'Encrypted calls. Ordinary cloud chats differ from optional encrypted Secret Chats.', source: 'https://core.telegram.org/techfaq' },
+  { name: 'WhatsApp', score: 50, detail: 'Encrypted personal chats and calls, with rotating message keys. A phone number is required and the service collects activity data.', source: 'https://www.whatsapp.com/security/' },
+  { name: 'Signal', score: 60, detail: 'Encrypted chats and calls, rotating keys, private contact discovery, encrypted profiles and reduced relay metadata. A phone number is required.', source: 'https://support.signal.org/hc/en-us/articles/6829998083994-Phone-Number-Privacy-and-Usernames-Deeper-Dive' },
+] as const
 
 export const PRIVACY_PROMPT = 'Help me reduce metadata exposure in KithMoot. Explain how to review public and private STUN, TURN, Nostr relays and Wildbloom or Blossom storage. Walk me through Privacy, Calls and Relay settings. Cover who sees my IP address, connection times, activity and upload sizes. Use example hostnames and credentials, and do not ask for my real credentials, invitation links or IP address.'
 
@@ -77,14 +94,15 @@ const FILE_METADATA = 'Storage can see connections, upload times and encrypted f
 export function privacyChecks(choices: PrivacyChoices): PrivacyCheck[] {
   const { relays, publicAccountNetwork, publicProfiles, files, deliveryReceipts } = choices
   return [
-    ...callChecks(choices, { peers: 15, stun: 10, turn: 15 }),
-    routeCheck('relays', 'Default message relays', relays, 20, RELAY_METADATA, 'Open relay settings'),
-    routeCheck('files', 'File uploads', files, 15, FILE_METADATA, 'Choose where files go'),
-    { id: 'network', label: 'Public account networking', points: publicAccountNetwork ? 0 : 15, max: 15,
+    ...PRIVACY_BASELINE,
+    ...callChecks(choices, { peers: 5, stun: 4, turn: 5 }),
+    routeCheck('relays', 'Default message relays', relays, 7, RELAY_METADATA, 'Open relay settings'),
+    routeCheck('files', 'File uploads', files, 6, FILE_METADATA, 'Choose where files go'),
+    { id: 'network', label: 'Public account networking', points: publicAccountNetwork ? 0 : 5, max: 5,
       detail: publicAccountNetwork ? 'Account lookups, discovery and sync can reach Nostr relays.' : 'Private invitations pauses public account discovery and sync.', action: 'Open account networking' },
-    { id: 'profiles', label: 'Public profile lookups', points: publicProfiles ? 0 : 5, max: 5, action: 'Open profile settings',
+    { id: 'profiles', label: 'Public profile lookups', points: publicProfiles ? 0 : 2, max: 2, action: 'Open profile settings',
       detail: publicProfiles ? 'Public relays and picture hosts can see lookups for other people’s profiles.' : 'Automatic lookups for other people’s public profiles are off on this device.' },
-    { id: 'delivery', label: 'Delivery confirmations', points: deliveryReceipts ? 0 : 5, max: 5, action: 'Open message settings',
+    { id: 'delivery', label: 'Delivery confirmations', points: deliveryReceipts ? 0 : 1, max: 1, action: 'Open message settings',
       detail: deliveryReceipts ? 'Senders can see when a message reaches this device.' : 'This device has delivery confirmations turned off.' },
   ]
 }
@@ -97,18 +115,20 @@ export function roomPrivacyChecks(
   call: CallPrivacy,
 ) {
   const routeRows = [
-    routeCheck('relays', 'Room message relays', relays, 25, RELAY_METADATA, ''),
-    routeCheck('files', 'Room file storage', files, 15, FILE_METADATA, ''),
-    ...callChecks(call, { peers: 10, stun: 5, turn: 5 }),
+    routeCheck('relays', 'Room message relays', relays, 15, RELAY_METADATA, ''),
+    routeCheck('files', 'Room file storage', files, 9, FILE_METADATA, ''),
+    ...callChecks(call, { peers: 6, stun: 3, turn: 3 }),
   ]
   return [
-    { label: 'Who can join', points: admission === 'link' ? 0 : 25, max: 25,
+    { label: 'Who can join', points: admission === 'link' ? 0 : 15, max: 15,
       detail: admission === 'approved' ? 'New devices need approval to join.'
         : admission === 'members' ? 'The room restricts access to listed members.'
           : 'Anyone with a valid shared link can join. Use a member-restricted room or an invitation that needs approval.' },
-    { label: 'Activity signals', points: quiet ? 15 : 0, max: 15,
+    { label: 'Activity signals', points: quiet ? 9 : 0, max: 9,
       detail: quiet ? 'Quiet mode limits the room’s live activity signals.'
         : 'This room uses normal activity signals. Use a Quiet chat for a conversation with fewer live signals.' },
+    ROOM_ENCRYPTION,
+    ROOM_KEY_ROTATION,
     ...routeRows,
   ]
 }

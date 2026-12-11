@@ -418,7 +418,7 @@ import { checkDiagnosticDevice } from './diagnostic-devices.js'
 import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
-import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
+import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -30237,6 +30237,7 @@ function renderPrivacyScore(): void {
   renderPrivacyCircle($('railPrivacyScore'), total, 'Privacy score')
   $('privacyScoreTotal').textContent = `${total} / 100`
   $('privacyScoreTrack').style.setProperty('--privacy-score', `${total}%`)
+  renderPrivacyComparison(total)
   const list = $('privacyScoreChecks')
   if (!list.children.length) {
     list.append(...checks.map(check => {
@@ -30245,12 +30246,16 @@ function renderPrivacyScore(): void {
       heading.append(check.label, document.createElement('span'))
       const detail = document.createElement('p')
       detail.className = 'note'
-      const action = document.createElement('button')
-      action.className = 'quiet'
-      action.type = 'button'
-      action.textContent = check.action
-      action.addEventListener('click', () => openPrivacyCheck(check.id, action))
-      item.append(heading, detail, action)
+      item.append(heading, detail)
+      const id = check.id
+      if (id && check.action) {
+        const action = document.createElement('button')
+        action.className = 'quiet'
+        action.type = 'button'
+        action.textContent = check.action
+        action.addEventListener('click', () => openPrivacyCheck(id, action))
+        item.append(action)
+      }
       return item
     }))
   }
@@ -30259,6 +30264,44 @@ function renderPrivacyScore(): void {
     item.querySelector('strong span')!.textContent = `${check.points} / ${check.max}`
     item.querySelector('p')!.textContent = check.detail
   }
+}
+
+function renderPrivacyComparison(total: number): void {
+  const rows = $('privacyComparisonRows')
+  if (!rows.children.length) {
+    const entries = [
+      { name: 'KithMoot on this device', score: total, detail: 'Changes here as you adjust your settings.', source: '' },
+      ...PRIVACY_REFERENCES,
+    ]
+    for (const entry of entries) {
+      const row = document.createElement('li')
+      const label = document.createElement('strong')
+      const value = document.createElement('span')
+      label.append(entry.name, value)
+      const track = document.createElement('div')
+      track.className = 'privacyScoreTrack'
+      track.setAttribute('aria-hidden', 'true')
+      track.append(document.createElement('span'))
+      track.style.setProperty('--privacy-score', `${entry.score}%`)
+      value.textContent = `${entry.score} / 100`
+      const detail = document.createElement('p')
+      detail.className = 'note'
+      detail.textContent = entry.detail
+      if (entry.source) {
+        const link = document.createElement('a')
+        link.href = entry.source
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = `${entry.name} documentation`
+        detail.append(' ', link)
+      }
+      row.append(label, track, detail)
+      rows.append(row)
+    }
+  }
+  const current = rows.firstElementChild!
+  setIfChanged(current.querySelector('strong span')!, `${total} / 100`)
+  current.querySelector<HTMLElement>('.privacyScoreTrack')!.style.setProperty('--privacy-score', `${total}%`)
 }
 
 function renderPrivacyCircle(button: HTMLElement, score: number, label: string): void {
