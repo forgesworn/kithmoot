@@ -77,12 +77,13 @@ operation, and no deadline reset or exemption is claimed for that period
   bundle's notice (line 38) and stamps `distribution: 'private-candidate'`
   into `release.json` (line 73). Whether the `rc.3` archives carry those
   words was not inspected. Recommendation: change the label at the next node
-  release; the script is not changed here. The privacy and terms pages say
-  signed candidates "are available to operators for controlled trials"
-  (`site/privacy/index.html:49`, `site/terms/index.html:53`). They are now
-  available to anyone; whether "controlled trials" still describes the
-  intent is the owner's wording `[DECISION: keep or reword "controlled
-  trials"]`. Neither page sentence is changed here.
+  release; the script is not changed here. The privacy and terms pages
+  said signed candidates "are available to operators for controlled
+  trials". On 11 December the owner chose to reword both
+  (`site/privacy/index.html:49`, `site/terms/index.html:53`): the
+  candidates "are published for testing; they are not yet a stable
+  release", which matches public prereleases with no restriction on
+  passing them on.
 - **Closed operator of the project's own test node.** The private node
   backend on an Archy upgraded on 8 November 2026, whose node TURN listener
   then still answered STUN (`docs/evidence/node-backend-archy-20261108.json`,
@@ -224,7 +225,8 @@ says otherwise.
 The privacy page at `site/privacy/index.html` (section 2.1) now describes
 node rooms as available in the web app and Android, and covers bells and
 Veil polls. Its statement that signed candidates are available now matches the
-public prereleases; "controlled trials" is the decision above. Its
+public prereleases, and since 11 December it says they are published for
+testing. Its
 event-expiry sentence (line 52) said "a rolling 30-day horizon" for all
 signed events, which `wok-roomd` `v0.8.3` does not bear out for moved rooms;
 it was corrected on 11 December to what the code does (Retention row). Node rooms do not disable unrelated
