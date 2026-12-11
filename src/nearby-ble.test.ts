@@ -13,7 +13,8 @@ import { connectNearbyRoom, NearbyPublicationUnconfirmed } from './nearby-room.j
 import { deriveRoom } from './room.js'
 import { RoomSession } from './session.js'
 import {
-  encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
+  encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_MAX_FRAME_BYTES,
+  NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
   NearbyEnvelopeReader, nearbyRoomDiscovery,
 } from './nearby-ble-wire.js'
 
@@ -22,14 +23,17 @@ const androidId = 'ab'.repeat(32)
 const { scope, serviceUuid } = nearbyRoomDiscovery(rootRoomId)
 const textFrame = Uint8Array.of(0x12, 0xa9, 0, 0xff)
 
-function fixture() {
+function fixture(budget?: number[]) {
   const requests: string[] = []
   const written: Uint8Array[] = []
   const sender = new EventTarget()
   const startNotifications = vi.fn(async () => {})
   const writeValueWithResponse = vi.fn(async (packet: Uint8Array) => { written.push(packet.slice()) })
-  const outbound = Object.assign(new EventTarget(), { startNotifications, writeValueWithResponse })
-  const inbox = Object.assign(new EventTarget(), { value: undefined as DataView | undefined, startNotifications, writeValueWithResponse })
+  const readValue = vi.fn(async () => new DataView(Uint8Array.from(budget ?? []).buffer))
+  const characteristicMethods = { readValue, startNotifications, writeValueWithResponse }
+  const outbound = Object.assign(new EventTarget(), characteristicMethods)
+  const inbox = Object.assign(new EventTarget(), { ...characteristicMethods, value: undefined as DataView | undefined })
+  const writeBudget = Object.assign(new EventTarget(), characteristicMethods)
   const gatt = {
     connected: false,
     async connect() { this.connected = true; return this },
@@ -41,6 +45,10 @@ function fixture() {
           requests.push(id)
           if (id === NEARBY_INBOX_CHARACTERISTIC) return inbox
           if (id === NEARBY_WRITE_CHARACTERISTIC) return outbound
+          if (id === NEARBY_WRITE_BUDGET_CHARACTERISTIC) {
+            if (budget !== undefined) return writeBudget
+            throw new DOMException('The Android peer has no write budget characteristic', 'NotFoundError')
+          }
           throw new Error('Unexpected characteristic')
         },
       }
@@ -185,7 +193,9 @@ describe('Android Nearby link in a browser', () => {
     const onFrame = vi.fn()
     const link = await connectNearbyBle({ rootRoomId, bluetooth: gatt.bluetooth, onFrame })
     expect(gatt.bluetooth.requestDevice).toHaveBeenCalledExactlyOnceWith({ filters: [{ services: [serviceUuid] }] })
-    expect(gatt.requests).toEqual([serviceUuid, NEARBY_WRITE_CHARACTERISTIC, NEARBY_INBOX_CHARACTERISTIC])
+    expect(gatt.requests).toEqual([
+      serviceUuid, NEARBY_WRITE_CHARACTERISTIC, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
+    ])
     expect(gatt.inbox.startNotifications).toHaveBeenCalledOnce()
 
     await Promise.all([link.write(textFrame), link.write(Uint8Array.of(1, 2, 3))])
@@ -210,6 +220,37 @@ describe('Android Nearby link in a browser', () => {
     expect(onFrame).toHaveBeenCalledOnce()
     link.close()
     expect(gatt.gatt.connected).toBe(false)
+  })
+
+  it('fits the full Android room frame within the negotiated write size', async () => {
+    // The Android MeshBleWire fixture reports 0xa8 for ATT MTU 247.
+    const gatt = fixture([0xa8])
+    const link = await connectNearbyBle({ rootRoomId, bluetooth: gatt.bluetooth, onFrame: vi.fn() })
+    const bytes = Uint8Array.from({ length: NEARBY_MAX_FRAME_BYTES }, (_, index) => index % 251)
+    try {
+      await link.write(bytes)
+      expect(gatt.written.length).toBeLessThan(255)
+      expect(Math.max(...gatt.written.map(packet => packet.byteLength))).toBe(0xa8)
+      const android = new NearbyEnvelopeReader(scope, androidId)
+      const frames = gatt.written.flatMap(packet => {
+        const frame = android.receive(new DataView(packet.buffer, packet.byteOffset, packet.byteLength))
+        return frame ? [frame.bytes] : []
+      })
+      expect(frames).toEqual([bytes])
+    } finally {
+      link.close()
+    }
+  })
+
+  it.each([[19], [169], [168, 0]])('uses the default write size for an invalid budget %s', async (...budget) => {
+    const gatt = fixture(budget)
+    const link = await connectNearbyBle({ rootRoomId, bluetooth: gatt.bluetooth, onFrame: vi.fn() })
+    try {
+      await link.write(textFrame)
+      expect(Math.max(...gatt.written.map(packet => packet.byteLength))).toBe(20)
+    } finally {
+      link.close()
+    }
   })
 
   it('refuses an oversized frame before offering any packet', async () => {

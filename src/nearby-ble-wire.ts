@@ -12,8 +12,10 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export const NEARBY_MAX_FRAME_BYTES = 20 * 1024
+export const NEARBY_MAX_WRITE_BYTES = CHUNK_HEADER_BYTES + MAX_CHUNK_PAYLOAD
 export const NEARBY_WRITE_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b37f'
 export const NEARBY_INBOX_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b380'
+export const NEARBY_WRITE_BUDGET_CHARACTERISTIC = '29b8d9f3-2c2b-4ed1-a12c-7401e5b7b381'
 
 const SCOPE_DOMAIN = 'kithmoot/nearby/scope/v1'
 const SERVICE_DOMAIN = 'kithmoot/nearby/service/v1'

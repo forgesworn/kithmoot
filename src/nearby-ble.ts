@@ -1,17 +1,19 @@
 import { bytesToHex } from '@noble/hashes/utils'
 import {
   encodeNearbyEnvelope, fragmentNearbyEnvelope, NEARBY_INBOX_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC,
+  NEARBY_MAX_WRITE_BYTES, NEARBY_WRITE_BUDGET_CHARACTERISTIC,
   NearbyEnvelopeReader, nearbyRoomDiscovery, type NearbyFrame,
 } from './nearby-ble-wire.js'
 
-// Web Bluetooth does not expose the negotiated ATT MTU. A 20-byte
-// characteristic write fits a connection using the default 23-byte ATT MTU.
-const GATT_WRITE_BYTES = 20
+// Web Bluetooth does not expose the negotiated ATT MTU. Without a budget
+// from the peer, stay within the default 23-byte ATT MTU.
+const DEFAULT_GATT_WRITE_BYTES = 20
 const MAX_PENDING_WRITES = 8
 const WRITE_TIMEOUT_MS = 5_000
 
 interface GattCharacteristic extends EventTarget {
   value?: DataView
+  readValue(): Promise<DataView>
   startNotifications(): Promise<unknown>
   writeValueWithResponse(value: Uint8Array<ArrayBuffer>): Promise<void>
 }
@@ -106,12 +108,23 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
     await inbox.startNotifications()
     assertOpen()
 
+    const budget = await service.getCharacteristic(NEARBY_WRITE_BUDGET_CHARACTERISTIC).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
+      throw error
+    })
+    assertOpen()
+    const value = budget && await budget.readValue()
+    assertOpen()
+    const expectedWriteBytes = value?.byteLength === 1 ? value.getUint8(0) : DEFAULT_GATT_WRITE_BYTES
+    const writeBytes = expectedWriteBytes >= DEFAULT_GATT_WRITE_BYTES && expectedWriteBytes <= NEARBY_MAX_WRITE_BYTES
+      ? expectedWriteBytes : DEFAULT_GATT_WRITE_BYTES
+
     return {
       write: async bytes => {
         assertOpen()
         if (pendingWrites >= MAX_PENDING_WRITES) throw new Error('The nearby Bluetooth send queue is full.')
         const envelope = encodeNearbyEnvelope(bytes, scope, selfId, crypto.randomUUID())
-        const packets = fragmentNearbyEnvelope(envelope, messageId++, GATT_WRITE_BYTES)
+        const packets = fragmentNearbyEnvelope(envelope, messageId++, writeBytes)
         pendingWrites++
         const operation = queue.then(async () => {
           for (const packet of packets) {
