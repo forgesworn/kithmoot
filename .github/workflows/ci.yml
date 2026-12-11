@@ -328,6 +328,9 @@ jobs:
       - name: Build app
         run: npm run build
 
+      - name: Build standalone Tor web client
+        run: npm run build:tor-web
+
       # npm run build already runs this as its last step; kept as its own
       # step too so a telemetry regression shows up by name in CI rather
       # than as an opaque build failure.
