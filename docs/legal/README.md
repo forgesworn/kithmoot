@@ -54,7 +54,9 @@ has read it. The law is in jurisdiction-kit's `law/gb/online-services.md`.
   node's position as of 11 December 2026, after the public call relay
   closed, then access metadata, key custody, deletion limits,
   independent-operator questions and remaining publication/UI gates, with
-  the 3 November private node candidate kept as a dated record.
+  the 3 November private node candidate kept as a dated record. A second
+  pass the same day records the public `rc.1` to `rc.3` prereleases and the
+  project's own closed test node.
 
 ## A Lightning address on an agent (7 November 2026)
 

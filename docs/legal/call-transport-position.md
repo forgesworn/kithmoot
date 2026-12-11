@@ -52,6 +52,12 @@ claimed. ForgeSworn's existing public TURN remains unchanged; an independent
 room node must be assessed against its actual operation and admission role.
 The privacy/terms drafts now distinguish that candidate from ordinary rooms.
 
+*Superseded, 11 December 2026:* node release candidates `node-v0.1.0-rc.1`
+to `rc.3` are now public GitHub prereleases on the public repository; `rc.3`
+carries a signed release manifest (owner's check; the signature was not
+verified here). ForgeSworn's public TURN closed on 8 November 2026. See the
+[node release gate](kithmoot-node-release-gate.md).
+
 ## 2 November 2026: Google removed from the web STUN fallback
 
 The shared library's automatic fallback now names only

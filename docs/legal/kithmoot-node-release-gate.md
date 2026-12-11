@@ -5,7 +5,9 @@ Draft, updated 11 December 2026 against KithMoot `main` at
 a lawyer. Evidence is the repository's code and configuration at that
 commit, with `path:line` where a line decides the point. Repository state is
 not proof of a live deployment, an installed update or a published release.
-Live services were not re-probed for this update.
+Live services were not re-probed for this update. *Second pass, 11 December
+2026:* adds the owner's release facts and test-node facts, and reads Wok's
+`wok-roomd` at tag `v0.8.3` (`0a8f41ae`), the version bundled in node `rc.3`.
 
 The law remains in jurisdiction-kit's
 [GB online-services note](https://github.com/forgesworn/jurisdiction-kit/blob/main/law/gb/online-services.md),
@@ -25,10 +27,16 @@ owner's request. The readbacks are in
 [closure-record section 10](closure-record.md#10-8-november-2026-public-stunturn-switched-off)
 and [`public-turn-closure-20261108.json`](../evidence/public-turn-closure-20261108.json).
 The web host configuration sends `/turn` to the static server, which answers
-404 (`deploy/Caddyfile.kithmoot:115`). The web client still asks its own
-origin for `/turn` by default (`app/src/main.ts:1311`; the comment at
-1309-1310 still describes the November reopening) and falls back when it
-gets no login. Closing the service does not settle any duty from its earlier
+404 (`deploy/Caddyfile.kithmoot:114-115`). The web client still asks its own
+origin for `/turn` by default (`app/src/main.ts:1316`) and, on a 404, an
+error or no answer within four seconds, uses plain STUN at
+`stun.cloudflare.com:3478` on an https origin
+(`app/src/ice-resolve.ts:11,109-117`, `src/ice-defaults.ts:55,140-143`); a
+device's own call relay and a room's own ICE servers come first. The comment
+at `app/src/main.ts:1309-1315` was corrected on 11 December to say so. The
+older comment at 1299-1301 ("There is no default") still disagrees with the
+`'/turn'` default on 1316; it is code commentary, not a legal claim, and was
+left as it is. Closing the service does not settle any duty from its earlier
 operation, and no deadline reset or exemption is claimed for that period
 (closure record, section 10).
 
@@ -45,30 +53,89 @@ operation, and no deadline reset or exemption is claimed for that period
   default node host: section 1 of the 11 December inventory lists no node
   host, and a node is reached only through a pairing or a signed room record
   (`src/kithmoot-node.ts:190`).
-- **Release status is mixed `[INPUT: whether node release candidates are
-  published, where and to whom]`.** Tags `node-v0.1.0-rc.1` and `rc.2`
-  (9 December 2026) are ancestors of `main`; `rc.3` (10 December) is on a release
-  commit that is not an ancestor of `main`, where `NODE_VERSION` is still
-  `0.1.0-rc.2` (`src/node/kithmoot-node/version.ts:2`). The release builder
-  still stamps every bundle `distribution: 'private-candidate'` and writes
-  "private engineering candidate" into its notice
-  (`deploy/node/build-release.mjs:38,73`). The install guide and the public
-  privacy and terms pages say signed candidates are offered to operators for
-  controlled trials; those are statements to test, and the GitHub releases
-  and their signatures were not checked. Note 6: the export release covers
-  software "in the public domain", defined as available without restriction
-  on further dissemination `[P]`; software that is not published, or
-  published with restrictions on passing it on, does not get it (the note's
-  reading, unmarked there).
-- **A private node on an Archy.** On 8 November 2026 a private node backend
-  on an Archy was upgraded and its node TURN listener still answered STUN
-  (`docs/evidence/node-backend-archy-20261108.json`, scope "Private Archy
-  backend upgrade"; closure record section 10, Archy row). The records call
-  it "Archy's" and "private"; they do not say who operates it, and
-  call-transport-position.md says private node rooms "retain their own
-  operator's transport and admission". Whether it still runs was not checked
-  `[INPUT: whether that node still runs, who operates it, who uses it and
-  for what]`. It is not classified here.
+- **The node software is published.** The owner checked with `gh` on
+  11 December 2026: `node-v0.1.0-rc.1`, `rc.2` and `rc.3` are public GitHub
+  prereleases, not drafts, on the public forgesworn/kithmoot repository.
+  `rc.3`, published 10 December, carries linux arm64 and x64 archives, a
+  signed `kithmoot-node-release.json` with its `.sig`, and
+  `verify-node-release.mjs`. `rc.2`'s archives were removed and it is marked
+  withdrawn in favour of `rc.3`. This check did not open the release pages,
+  archives or signatures. Tags `rc.1` and `rc.2` (9 December) are ancestors
+  of `main`; `rc.3` is on a release commit that is not, and on `main`
+  `NODE_VERSION` is still `0.1.0-rc.2` (`src/node/kithmoot-node/version.ts:2`).
+  So the software is available to anyone, with no restriction on passing it
+  on beyond the licence. Note 6: article 18(2) of the Export Control Order
+  2008 releases software "in the public domain", and article 2 defines that
+  as "available without restriction upon further dissemination (no account
+  being taken of restrictions arising solely from copyright)" `[P]`. The
+  dual-use General Software Note's equivalent release is `[U]`, read by a law
+  firm as generally exempting open source `[S]`. That these prereleases meet
+  the definition is this record's reading `[U]`; end-use controls `[P]` and
+  sanctions `[U]` still apply.
+- **The builder's label is out of step.** `deploy/node/build-release.mjs`
+  still writes "KithMoot node: private engineering candidate." into each
+  bundle's notice (line 38) and stamps `distribution: 'private-candidate'`
+  into `release.json` (line 73). Whether the `rc.3` archives carry those
+  words was not inspected. Recommendation: change the label at the next node
+  release; the script is not changed here. The privacy and terms pages say
+  signed candidates "are available to operators for controlled trials"
+  (`site/privacy/index.html:49`, `site/terms/index.html:53`). They are now
+  available to anyone; whether "controlled trials" still describes the
+  intent is the owner's wording `[DECISION: keep or reword "controlled
+  trials"]`. Neither page sentence is changed here.
+- **Closed operator of the project's own test node.** The private node
+  backend on an Archy upgraded on 8 November 2026, whose node TURN listener
+  then still answered STUN (`docs/evidence/node-backend-archy-20261108.json`,
+  scope "Private Archy backend upgrade"; closure record section 10, Archy
+  row), is, on the owner's word, the project's own test node: an Archipelago
+  host ForgeSworn runs for its own testing, used by the people who work on
+  KithMoot. That puts ForgeSworn in a second position for this subject,
+  closed operator, for that deployment only. Under note 2.10 it sits in the
+  row for "the closed group that works on a business or project". The
+  internal business exemption, Schedule 1 paragraph 7, needs all three of: an
+  internal resource or tool for a business; the person carrying on the
+  business is the provider; available only to a closed group (the provider,
+  its officers, people who work for it including volunteers, and others
+  authorised for its work). That text is `[P]`; that an unpaid open-source
+  project is a "concern" is the note's reading `[U]`; the provider's own
+  people are not users when acting for it, section 227(3) `[P]`. Whether the
+  exemption holds for this node is not decided here `[U]`. "Closed means
+  closed" `[U]`: a node shows a Veil poll's question, closing time, phase and
+  counts to anybody with the poll identifier, without sign-in
+  (`src/node/kithmoot-node/polls.ts:55-67`, `http.ts:85-92`). A poll shared,
+  or an invitation given, outside the people who work on the project is for
+  the owner to weigh against the closed-group condition `[U]`. Its ask door
+  lets any key that knows a room's id and the relay's address store sealed
+  kind 1059 asks addressed only to that room's inviter, for at most ten
+  minutes (Wok `crates/wok-roomd/README.md` "What somebody who has not been
+  admitted can do", `crates/wok-roomd/src/relay.rs:492-516`, both at
+  `v0.8.3`). That is the shape of note 2.12, an inbox strangers can write to:
+  every row there is a reading `[U]`, and it turns on whose keys receive.
+  Asks to inviters who are people acting for the project fit its first and
+  third rows; an inviter outside the project makes it somebody else's inbox
+  `[U]`. Whose keys are room inviters on the test node was not checked
+  `[INPUT: the test node's room inviters]`. For data protection,
+  a node used for the project's work is not a purely household activity
+  (3.9, text `[P]`, application `[U]`), so section 3 applies to what it
+  logs `[U]`. Whether this node still runs was not checked on 11 December.
+  Its address and host name are left out of this record.
+- **Suggested browser origins.** The installer offers
+  `https://kithmoot.app,https://kithmoot.forgesworn.dev` as the default
+  answer for allowed KithMoot sites (`src/node/kithmoot-node/operator-cli.ts:76`).
+  The node refuses a request whose `Origin` header is not on the operator's
+  list and allows listed ones cross-origin (`http.ts:33-34,59-62`); Spry gets
+  the same list (`runtime.ts:251`). Those are the two ForgeSworn web hosts.
+  In `deploy/Caddyfile.kithmoot` (lines 109-373) they serve static files,
+  410 answers for closed services and redirects, with no proxied route; the
+  live hosts were not re-probed. So an operator who keeps the suggestion lets
+  the app ForgeSworn serves as a static site talk to their node: ForgeSworn
+  supplies the code the visitor's browser runs, and the browser then talks to
+  the node directly, not through ForgeSworn's host. The operator can change
+  the list. On this reading it does not change the split: ForgeSworn stays
+  publisher with a static site (note 6.1; data protection for the site
+  itself, 3.1 and 3.2) and does not become operator of anybody else's node
+  `[U]`. It does make such a node depend on those hosts continuing to serve a
+  compatible app. The web hosts' own logs were not checked.
 - The closed project Nostr relay and the ordinary-room defaults are outside
   this gate. Their position is in closure-record sections 3 and 8 and in
   [call-transport-position.md](call-transport-position.md).
@@ -150,22 +217,25 @@ says otherwise.
 | Files | Off for node rooms: the node's info answers `files: 'off'` and the client refuses a node that says otherwise (`http.ts:72`, `src/kithmoot-node.ts:190`). The public file-server default describes ordinary rooms only. | Unchanged |
 | Room relay | The room relay is now `wok-roomd`; a node installed with `bothyd` runs `wok-roomd` beside it (`src/node/kithmoot-node/runtime.ts:129-133`, `src/node/kithmoot-node/release.ts:12-14`). | Changed, 24 November 2026 |
 | Logs | The shipped units send stdout and stderr to null (`deploy/node/kithmoot-node.service:34-35`, `deploy/node/kithmoot-node-front.service:34-35`). Child output is discarded except one line: the room relay's minute count of refused or silent connections, in fixed words, which the supervisor passes to its stderr (`runtime.ts:134-160,186`). Under the shipped unit that line also goes to null; another launcher may keep it. Archy ingress settings, provider network records, snapshots and operator modifications remain outside these settings. | Amended 29 November 2026; Archy not re-checked |
-| Retention | A room's end may be at most 30 days ahead (`ledger.ts:151`). Housekeeping drops expired grants and challenges, drops closure proofs and completed operation receipts after 30 days, and keeps salted anti-replay markers for the maximum grant horizon plus margin (`ledger.ts:338-350`). Event expiry inside `wok-roomd` is not in this repository and was not checked. Pending operations persist for recovery. | Line refs updated; relay side not re-checked |
+| Retention | A room's end may be at most 30 days ahead (`ledger.ts:151`). Housekeeping drops expired grants and challenges, drops closure proofs and completed operation receipts after 30 days, and keeps salted anti-replay markers for the maximum grant horizon plus margin (`ledger.ts:338-350`). Pending operations persist for recovery. Event expiry is decided in Wok's `wok-roomd`, read at tag `v0.8.3`: in a room opened on the node every stored event must carry one NIP-40 `expiration`, no later than the room's end or, without one, 30 days after the event's own `created_at` (`crates/wok-roomd/src/relay.rs:36,471-490`), and a sweep deletes expired events (`relay.rs:604-611`, `crates/wok-roomd/src/host.rs:833`, `crates/wok-store/src/store.rs:4322`). `created_at` is signer-chosen; the store refuses an event dated more than 600 seconds ahead (`crates/wok-store/src/store.rs:104,3446`), so the bound is about 30 days from receipt at most. That every put path goes through that check was not traced. A room moved onto a node (`existing`, sent by `backends.ts:126`) may store events with no expiry, or any expiry up to its end, on the room door (`relay.rs:76-78,469-484`); a moved room may have no end (`ledger.ts:151`), and the sweep skips events without an expiry. Those stay until the room ends or is closed, both of which purge its relay partition (`supervisor.ts:168-169,414-417`). | Relay side checked 11 December against Wok `v0.8.3`; privacy sentence corrected |
 | Removal versus closure | Removal revokes the affected devices, and a revoked grant also revokes its Veil admission (`ledger.ts:292`). Closure revokes all grants and purges the room's relay partition (`supervisor.ts:416`) and provides a signed statement for device wipe. A receipt proves the node operation, not every device or provider copy. | Unchanged in substance |
 | Device state | Account-scoped node pairing, private room and device custody, keeper state, interrupted operations, saved introductions and node groups persist locally; group backups are passphrase-encrypted files the person keeps (`app/src/node-group-backup.ts:21-36`). Call logins and their deadlines stay in memory. | Amended; Android not re-checked |
 
 The privacy page at `site/privacy/index.html` (section 2.1) now describes
 node rooms as available in the web app and Android, and covers bells and
-Veil polls. Its statement that signed candidates are available is the
-release-status question above. Node rooms do not disable unrelated
+Veil polls. Its statement that signed candidates are available now matches the
+public prereleases; "controlled trials" is the decision above. Its
+event-expiry sentence (line 52) said "a rolling 30-day horizon" for all
+signed events, which `wok-roomd` `v0.8.3` does not bear out for moved rooms;
+it was corrected on 11 December to what the code does (Retention row). Node rooms do not disable unrelated
 profile, update or account lookups; those existing disclosures still apply.
 
 ## Open release gates, in order
 
 | Gap | Evidence and action | Status, 11 December 2026 | Who decides |
 | --- | --- | --- | --- |
-| Public dependencies and notices | Bundles carry file hashes, which are not a publisher signature (`src/node/kithmoot-node/release.ts:34-36`). The builder still marks bundles private and says provenance, native dependency notices and publisher approval remain gates (`deploy/node/build-release.mjs:38,73`). The relay is now `wok-roomd`; whether Wok and Spry are public is not in this repository. | Open. Contradiction between code (private) and pages (offered) to resolve | Owner `[INPUT: publication of node candidates and of each bundled dependency]` |
-| Actual operator and hosting | Provider logs and snapshots, controller and contact details, purpose, retention and service role depend on each deployment. Note 3.2 requires the relevant privacy information `[P]`; the software publisher cannot supply another operator's facts. | Open. The private Archy node recorded on 8 November is one such deployment, operator not recorded | Each deploying operator; `[INPUT: the Archy node's operator, users and purpose]` |
+| Public dependencies and notices | The node candidates are public prereleases (owner's `gh` check, 11 December); `rc.3` carries a signed manifest, not verified here. Bundles carry file hashes (`src/node/kithmoot-node/release.ts:34-36`). The builder still labels bundles a private candidate and says provenance, native dependency notices and publisher approval remain gates (`deploy/node/build-release.mjs:38,73`): change the label at the next node release. A release must carry `bin/spry-node` and `bin/wok-roomd` (`release.ts:13`), so the public archives carry those binaries (Wok 0.8.3 for `rc.3`; archives not opened here); whether their source and notices are published is not in this repository. | Open. Node publication settled; builder label lags; dependency source and notices unchecked | Owner `[INPUT: publication of source and notices for each bundled dependency]` |
+| Actual operator and hosting | Provider logs and snapshots, controller and contact details, purpose, retention and service role depend on each deployment. Note 3.2 requires the relevant privacy information `[P]`; the software publisher cannot supply another operator's facts. | Open. The Archy node recorded on 8 November is ForgeSworn's own closed test node (above, note 2.10); whether it still runs was not checked | Each deploying operator; for the test node, the owner |
 | Classification | A room relay with application-admission records differs from a generic blind packet relay. Assess the combined service under 2.2 and 2.11; there is no public TURN position left to inherit, as that service closed on 8 November. Applicability remains `[U]`. Veil polls add a link-holder surface to weigh under 2.10 `[U]`. | Open; restated | Each operator; `[LEGAL REVIEW: only if the unresolved role changes the chosen deployment]` |
 | Network and devices | Later evidence: sustained TURN over TLS 443 with recovery in an isolated container (`docs/evidence/kithmoot-node-sustained-media-20261105.json`), a capacity run (`docs/evidence/node-room-capacity-20261114.json`) and the private Archy backend upgrade (`docs/evidence/node-backend-archy-20261108.json`). None is a test between independent networks with real people, public trust, or a physical GrapheneOS acceptance. | Open; evidence added, limits unchanged | Engineering and owner, using named test evidence |
 | UI | The node review pack (`docs/kithmoot-node-ui-review.md:3,9-12`) records "ZAT pending" and predates the bell, Veil, poll and introduction screens. No maintainer approval record was found under `docs/`. | Open; pack stale | Maintainer ZAT; owner passes on the review packs |
