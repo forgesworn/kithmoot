@@ -29,6 +29,17 @@ test('a room member can post a poll, vote in chat, change their vote and share t
       await page.locator('#join').click()
     }
 
+    // On a phone the composer row keeps room to type: Poll… is under +.
+    await expect(rowan.locator('#chatInput')).toBeVisible()
+    await expect(rowan.getByRole('button', { name: 'Create a poll' })).toBeHidden()
+    await rowan.getByRole('button', { name: 'Add a file' }).click()
+    await expect(rowan.getByRole('menuitem')).toHaveText(['Photo or file…', 'Poll…'])
+    await rowan.getByRole('menuitem', { name: 'Poll…' }).click()
+    await expect(rowan.getByRole('dialog', { name: 'Create a poll' })).toBeVisible()
+    await rowan.keyboard.press('Escape')
+    await expect(rowan.getByRole('dialog', { name: 'Create a poll' })).toBeHidden()
+    await expect(ada.getByRole('button', { name: 'Create a poll' })).toBeVisible()
+
     await ada.locator('#chatInput').fill('A separate draft')
     await ada.getByRole('button', { name: 'Create a poll' }).click()
     const dialog = ada.getByRole('dialog', { name: 'Create a poll' })
