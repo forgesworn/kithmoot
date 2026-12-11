@@ -1,8 +1,35 @@
-import { describe, expect, it } from 'vitest'
-import { FOLDABLE, RECENT_SECONDS, avatarInitial, avatarSlot, groupRooms, pinnedFirst, sectionHeading, sectionOf, type SectionFacts } from './room-sections.js'
+import { describe, expect, it, vi } from 'vitest'
+import { FOLDABLE, RECENT_SECONDS, avatarInitial, avatarSlot, groupRooms, pinnedFirst, roomMeasure, sectionHeading, sectionOf, splitRoomList, type RoomSection, type SectionFacts } from './room-sections.js'
 
 const now = 1_800_000_000
 const facts = (overrides: Partial<SectionFacts> = {}): SectionFacts => ({ pinned: false, ended: false, unread: 0, activity: now, ...overrides })
+
+describe('one room list redraw', () => {
+  const rooms = Array.from({ length: 9 }, (_, i) => ({ roomId: String(i), activity: i }))
+  it('classifies once and preserves activity order across the main chat rows', () => {
+    const classify = vi.fn((room: typeof rooms[number]): RoomSection =>
+      (['other', 'unread', 'recent', 'ended', 'older'] as const)[room.activity % 5]!)
+    const groups = splitRoomList(rooms, classify)
+    expect(classify).toHaveBeenCalledTimes(9)
+    expect(groups.chats.map(r => r.activity)).toEqual([0, 1, 2, 5, 6, 7])
+    expect(groups.older).toEqual([rooms[4]])
+    expect(groups.ended).toEqual([rooms[3], rooms[8]])
+    const incoming = { roomId: 'new', activity: 4 }
+    const held = splitRoomList([...rooms, incoming], classify, groups.sections)
+    expect(classify).toHaveBeenCalledTimes(10)
+    expect(held.older).toEqual([rooms[4], incoming])
+    expect(groups.sections.has('new')).toBe(false)
+  })
+
+  it('shares a read between sorting, counts and folds, then reads afresh next time', () => {
+    const read = vi.fn((room: typeof rooms[number]) => room.activity)
+    const measure = roomMeasure(read)
+    for (let i = 0; i < 3; i++) rooms.forEach(measure)
+    expect(read).toHaveBeenCalledTimes(9)
+    expect(roomMeasure(read)({ roomId: '0', activity: 47 })).toBe(47)
+    expect(read).toHaveBeenCalledTimes(10)
+  })
+})
 
 describe('sectionOf', () => {
   it('keeps a pinned room pinned, even unread or ended', () => {
