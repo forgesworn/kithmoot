@@ -53,6 +53,20 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaState() { return ipcRenderer.invoke('desktop:area-state') },
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
+  ...(process.platform === 'linux' ? { linuxAppAudio: {
+    open(lease) { return ipcRenderer.invoke('desktop:linux-app-audio:open', lease) },
+    stop(lease) { ipcRenderer.send('desktop:linux-app-audio:stop', lease) },
+    subscribe(lease, receive) {
+      const handler = (_event, capture, pcm) => {
+        if (capture !== lease) return
+        try { receive(pcm) } finally {
+          if (pcm) ipcRenderer.send('desktop:linux-app-audio:ack', lease)
+        }
+      }
+      ipcRenderer.on('desktop:linux-app-audio:data', handler)
+      return () => ipcRenderer.removeListener('desktop:linux-app-audio:data', handler)
+    },
+  } } : {}),
   openDeviceSettings(kind) { return ipcRenderer.invoke('desktop:device-settings', kind) },
   windowOnlyCapture(excluded) { return ipcRenderer.invoke('desktop:window-only', excluded) },
   screenAccess() { return ipcRenderer.invoke('desktop:screen-access') },

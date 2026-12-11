@@ -32,6 +32,7 @@ export function controlFile({ version, arch, installedKiB }) {
     'Maintainer: ForgeSworn <https://github.com/forgesworn/kithmoot/issues>',
     `Installed-Size: ${installedKiB}`,
     `Depends: ${DEPENDS.join(', ')}`,
+    'Recommends: pulseaudio-utils',
     'Section: net',
     'Priority: optional',
     'Homepage: https://kithmoot.forgesworn.dev',
