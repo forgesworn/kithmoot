@@ -56,12 +56,23 @@ no publisher conversion service, file-inspection endpoint or telemetry.
 
 ## Update notes
 
-`app/src/release-notes.json` is the curated release summary. Change its stable
-`id` when user-visible behaviour changes. The build emits `whats-new.json`,
-with the desktop package version, outside the service-worker precache. Update
-notices offer a text-only preview without activating the update. Settings keeps
-the installed build's summary available offline. Returning users get a
-nonmodal, dismissible notice when the summary ID changes; first visits do not.
-Desktop previews require an exact match to the offered desktop version. A
-missing/mismatched/offline summary is reported as unavailable, never replaced
-with claims about a different release. Code remains pinned to bundled assets.
+Check the changes between the previous shipped revision and the revision
+being packaged. Include only features available in that platform’s shipped
+configuration. Check the actual package commit when a release branch and
+main have diverged.
+
+- For web changes, update the date, title, changes and stable `id` in
+  `app/src/release-notes.json`. Keep the ID when there are no new highlights.
+  The waiting service worker answers preview requests from its own copy,
+  even if a newer build has been published. Reading it leaves the update waiting.
+- With each desktop version bump, add one matching entry to
+  `app/src/desktop-release-notes.json`. Keep previous entries for clients
+  with a pending update. The desktop build requires an exact match.
+  Publish the catalogue on the web alongside the update feed. The web
+  `whats-new.json` keeps web notes at the top level for older browsers and
+  desktop records under `desktop`. A missing version shows as unavailable.
+- Android uses the release notes in its own signed update manifest.
+
+Settings reads the installed summary offline. Returning users get a dismissible
+notice when the ID changes. First visits do not. Check both builds with
+`npx playwright test test/metadata.spec.ts test/updates.spec.ts --project=chromium --project=chromium-desktop -g 'changes again|reading offered|desktop preview'`.

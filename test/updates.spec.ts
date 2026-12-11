@@ -57,7 +57,10 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
           body = body.replace('self.skipWaiting()', `setTimeout(() => self.skipWaiting(), ${workerRelease.delayActivation})`)
         }
       }
-      if (relative === 'whats-new.json' && workerRelease.revision > 1) body = JSON.stringify(offeredNotes)
+      if (/^release-notes-.*\.js$/.test(relative) && workerRelease.revision > 1) {
+        body = body.toString().replace(/postMessage\(.*\)/, () => `postMessage(${JSON.stringify(offeredNotes)})`)
+      }
+      if (relative === 'whats-new.json') body = JSON.stringify({ ...offeredNotes, title: 'Later release on the server' })
       res.writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
       res.end(body)
     } catch { res.writeHead(404).end() }
@@ -444,7 +447,7 @@ test('reading offered release notes does not activate the waiting update', async
     await page.locator('#updateChanges').click()
     await expect(page.locator('#releaseNotes')).toContainText('Changes in the available web update')
     await expect(page.locator('#releaseNotes').getByRole('heading', { name: offeredNotes.title })).toBeVisible()
-    expect(release.requests.some(r => r.includes('/whats-new.json?update='))).toBe(true)
+    expect(release.requests.some(r => r.includes('/whats-new.json?update='))).toBe(false)
     const waiting = await page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))
     expect(waiting).toBe(true)
     await page.locator('#releaseNotes [data-notes-close]').click()
