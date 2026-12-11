@@ -1,8 +1,11 @@
-# Run the Tor-only web client
+# Use KithMoot in Tor Browser
 
-The Tor-only web client opens encrypted text rooms with a temporary identity.
-Open the onion address in Tor Browser and paste an invitation from Android
-or Desktop. A room you start in Tor Browser also works in those clients.
+[Open the KithMoot onion address in Tor Browser](http://irpdgj6wwmbdvk2useu57pf6iyepvl3pl7pbrhvqjq6733zdzpmc5fid.onion/).
+The client opens encrypted text rooms with a temporary identity. Paste a Tor
+room invitation from Android or Desktop, or start a room using your onion Nostr
+relay address and share its invitation.
+
+## Host your own copy
 
 Build with `npm ci` and `npm run build:tor-web`. Serve the four files in
 `app/tor-room/dist/` from a dedicated v3 onion service. A loopback-only static
