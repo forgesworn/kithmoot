@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createArchiveUpdater, sidePaths } from '../archive-updater.mjs'
 import { signedMessage } from '../update-manifest.mjs'
+import { createReleaseArchive } from '../scripts/release-archive.mjs'
 
 // A key for these tests only, from a fixed seed.
 const key = createPrivateKey({ key: Buffer.from(`302e020100300506032b657004220420${'07'.repeat(32)}`, 'hex'), format: 'der', type: 'pkcs8' })
@@ -23,7 +24,7 @@ function tarball(work, version, arch = 'x64') {
   writeFileSync(join(app, 'kithmoot'), `#!/bin/sh\necho ${version}\n`)
   writeFileSync(join(app, 'resources', 'app.asar'), version)
   const out = join(work, `KithMoot-${version}-linux-${arch}.tar.gz`)
-  assert.equal(spawnSync('tar', ['-czf', out, '-C', src, `KithMoot-linux-${arch}`], { env: { ...process.env, COPYFILE_DISABLE: '1' } }).status, 0)
+  createReleaseArchive(out, src, `KithMoot-linux-${arch}`)
   return readFileSync(out)
 }
 
