@@ -44,7 +44,7 @@ for (const size of [undefined, 'large', 'huge'] as const) {
         await expect(form).toBeVisible()
         const boxes = async () => {
           const out: Record<string, { y: number; h: number }> = {}
-          for (const [name, selector] of [['plus', '#attachToggle'], ['field', '.composerField'], ['emoji', '#emojiToggle'], ['send', 'button[type=submit]']] as const) {
+          for (const [name, selector] of [['plus', '#attachToggle'], ['field', '.composerField'], ['emoji', '#emojiToggle'], ['voice', '#voiceNoteOpen'], ['send', 'button[type=submit]']] as const) {
             await expect(form.locator(selector), `${name} is shown`).toBeVisible()
             const box = await form.locator(selector).boundingBox()
             expect(box, `${name} is on screen`).not.toBeNull()
@@ -55,9 +55,9 @@ for (const size of [undefined, 'large', 'huge'] as const) {
         const b = await boxes()
         const note = `${label}, ${size ?? 'standard'}: ${JSON.stringify(b)}`
         // One vertical centre for everything in the row.
-        for (const name of ['field', 'emoji', 'send']) expect(Math.abs(b[name]!.y - b.plus!.y), `${name} centre, ${note}`).toBeLessThanOrEqual(1)
-        // One height for the three buttons; the field is at least as tall.
-        for (const name of ['emoji', 'send']) expect(Math.abs(b[name]!.h - b.plus!.h), `${name} height, ${note}`).toBeLessThanOrEqual(1)
+        for (const name of ['field', 'emoji', 'voice', 'send']) expect(Math.abs(b[name]!.y - b.plus!.y), `${name} centre, ${note}`).toBeLessThanOrEqual(1)
+        // One height for the four buttons; the field is at least as tall.
+        for (const name of ['emoji', 'voice', 'send']) expect(Math.abs(b[name]!.h - b.plus!.h), `${name} height, ${note}`).toBeLessThanOrEqual(1)
         expect(b.plus!.h, `button height, ${note}`).toBeGreaterThanOrEqual(touch ? 44 : 36)
         expect(b.field!.h, `field height, ${note}`).toBeGreaterThanOrEqual(b.plus!.h - 1)
         // Nothing wider than the screen.
