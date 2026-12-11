@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.251",
+  "currentRelease": "0.1.252",
   "releases": [
     {
-      "version": "0.1.251",
+      "version": "0.1.252",
       "updateTo": {
-        "version": "0.1.251",
-        "name": "0.1.251",
-        "pub_date": "2026-12-11T01:18:53Z",
-        "notes": "On Mac, Keep listening for calls is available again after you reopen the window from the tray.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.251/KithMoot-0.1.251-mac-arm64.zip",
-        "sha256": "c6531ec0f81adb8735e25fb2ad42d01c1dd6c4787b304a4310cc3f0a3800b0ca",
-        "size": 212595175
+        "version": "0.1.252",
+        "name": "0.1.252",
+        "pub_date": "2026-12-11T05:13:31Z",
+        "notes": "To open an encrypted text room over Tor, choose File → Tor-only room… and enter the port of your local Tor SOCKS service.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.252/KithMoot-0.1.252-mac-arm64.zip",
+        "sha256": "2891d2950eb9b7c631731c2962163cfd9768747b0d3651a04440511a5e968867",
+        "size": 213260205
       }
     }
   ]
