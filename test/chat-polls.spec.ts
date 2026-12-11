@@ -60,6 +60,19 @@ test('a room member can post a poll, vote in chat, change their vote and share t
     await poll(rowan).getByRole('button', { name: 'Cafe 0 votes' }).click()
     await expect(poll(rowan).getByRole('button', { name: 'Cafe 1 vote' })).toHaveAttribute('aria-pressed', 'true')
     await expect(poll(ada).getByRole('button', { name: 'Cafe 1 vote' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(poll(rowan)).toContainText('1 vote total')
+    await expect(poll(rowan).getByRole('button', { name: 'Cafe 1 vote' }).locator('.chatPollMeter'))
+      .toHaveCSS('--vote-share', '100%')
+    await expect(poll(rowan).getByRole('button', { name: 'Library 0 votes' }).locator('.chatPollMeter'))
+      .toHaveCSS('--vote-share', '0%')
+    const fitsWithinChat = await poll(rowan).evaluate(card => {
+      const chat = card.closest('#chatLog')
+      if (!chat) return false
+      const { left, right } = card.getBoundingClientRect()
+      const bounds = chat.getBoundingClientRect()
+      return card.scrollWidth <= card.clientWidth && left >= bounds.left && right <= bounds.right
+    })
+    expect(fitsWithinChat).toBe(true)
     await poll(rowan).getByRole('button', { name: 'Park 0 votes' }).click()
     await expect(poll(ada).getByRole('button', { name: 'Park 1 vote' })).toBeVisible()
     await expect(poll(ada).getByRole('button', { name: 'Cafe 0 votes' })).toBeVisible()
