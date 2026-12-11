@@ -1,0 +1,78 @@
+name: Desktop 0.1.254 packaged poll verification
+
+on:
+  push:
+    branches: [test/desktop-0.1.254-packaged-polls]
+
+permissions:
+  contents: read
+
+jobs:
+  packaged-polls:
+    name: Polls on ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows x64
+            runner: windows-latest
+            asset: 864952239
+            sha256: 5fd5a80dcd3644d2cc74ae204409e5409c5c355e9c4609965bd880421fd72145
+          - platform: Linux x64
+            runner: ubuntu-24.04
+            asset: 864952238
+            sha256: 69a1926bba4bc512670cff12e34e443cb548a02522912bed81ff81655d1ca7d6
+          - platform: Linux arm64
+            runner: ubuntu-24.04-arm
+            asset: 864952232
+            sha256: a1c65be6dd191ecf7b1606cf615829b184dbc6078fefb51fb82b4e6fbb2f4a7d
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Download and verify the exact release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ASSET: ${{ matrix.asset }}
+          EXPECTED_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/kithmoot-release"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$RELEASE_ASSET" > "$archive"
+          sha256sum --check <<< "$EXPECTED_SHA256  $archive"
+          mkdir "$RUNNER_TEMP/kithmoot-package"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            tar -xf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
+            executable=$(find "$RUNNER_TEMP/kithmoot-package" -name KithMoot.exe -type f)
+          else
+            tar -xzf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
+            executable=$(find "$RUNNER_TEMP/kithmoot-package" -name kithmoot -type f)
+          fi
+          test -f "$executable"
+          echo "DESKTOP_EXECUTABLE=$executable" >> "$GITHUB_ENV"
+      - name: Install fixture dependencies
+        shell: bash
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+      - name: Prepare the Linux Electron sandbox
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sandbox="$(dirname "$DESKTOP_EXECUTABLE")/chrome-sandbox"
+          sudo chown root:root "$sandbox"
+          sudo chmod 4755 "$sandbox"
+      - name: Exchange polls and verify the shared tally
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
+          else
+            node desktop/test/packaged-poll-evidence.mjs
+          fi
