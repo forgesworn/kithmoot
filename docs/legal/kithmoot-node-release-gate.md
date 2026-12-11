@@ -114,11 +114,17 @@ operation, and no deadline reset or exemption is claimed for that period
   every row there is a reading `[U]`, and it turns on whose keys receive.
   Asks to inviters who are people acting for the project fit its first and
   third rows; an inviter outside the project makes it somebody else's inbox
-  `[U]`. Whose keys are room inviters on the test node was not checked
-  `[INPUT: the test node's room inviters]`. For data protection,
+  `[U]`. A room reaches a node only through the owner-only
+  enrol request (`src/node/kithmoot-node/http.ts:121`), and each room's
+  inviter is its own room authority key (`ledger.ts:149`). A read-only look
+  at the test node's ledger on 11 December found it paired to one owner,
+  with every active room enrolled that way, so the keys that receive asks
+  are held by the owner's keeper app. Whether every device admitted to its
+  rooms belongs to someone working on the project is for the owner
+  `[INPUT: who the admitted devices belong to]`. For data protection,
   a node used for the project's work is not a purely household activity
   (3.9, text `[P]`, application `[U]`), so section 3 applies to what it
-  logs `[U]`. Whether this node still runs was not checked on 11 December.
+  logs `[U]`. The node was running on 11 December.
   Its address and host name are left out of this record.
 - **Suggested browser origins.** The installer offers
   `https://kithmoot.app,https://kithmoot.forgesworn.dev` as the default
@@ -237,7 +243,7 @@ profile, update or account lookups; those existing disclosures still apply.
 | Gap | Evidence and action | Status, 11 December 2026 | Who decides |
 | --- | --- | --- | --- |
 | Public dependencies and notices | The node candidates are public prereleases (owner's `gh` check, 11 December); `rc.3` carries a signed manifest, not verified here. Bundles carry file hashes (`src/node/kithmoot-node/release.ts:34-36`). The builder still labels bundles a private candidate and says provenance, native dependency notices and publisher approval remain gates (`deploy/node/build-release.mjs:38,73`): change the label at the next node release. A release must carry `bin/spry-node` and `bin/wok-roomd` (`release.ts:13`), so the public archives carry those binaries (Wok 0.8.3 for `rc.3`; archives not opened here); whether their source and notices are published is not in this repository. | Open. Node publication settled; builder label lags; dependency source and notices unchecked | Owner `[INPUT: publication of source and notices for each bundled dependency]` |
-| Actual operator and hosting | Provider logs and snapshots, controller and contact details, purpose, retention and service role depend on each deployment. Note 3.2 requires the relevant privacy information `[P]`; the software publisher cannot supply another operator's facts. | Open. The Archy node recorded on 8 November is ForgeSworn's own closed test node (above, note 2.10); whether it still runs was not checked | Each deploying operator; for the test node, the owner |
+| Actual operator and hosting | Provider logs and snapshots, controller and contact details, purpose, retention and service role depend on each deployment. Note 3.2 requires the relevant privacy information `[P]`; the software publisher cannot supply another operator's facts. | Open. The Archy node recorded on 8 November is ForgeSworn's own closed test node (above, note 2.10); it was running on 11 December | Each deploying operator; for the test node, the owner |
 | Classification | A room relay with application-admission records differs from a generic blind packet relay. Assess the combined service under 2.2 and 2.11; there is no public TURN position left to inherit, as that service closed on 8 November. Applicability remains `[U]`. Veil polls add a link-holder surface to weigh under 2.10 `[U]`. | Open; restated | Each operator; `[LEGAL REVIEW: only if the unresolved role changes the chosen deployment]` |
 | Network and devices | Later evidence: sustained TURN over TLS 443 with recovery in an isolated container (`docs/evidence/kithmoot-node-sustained-media-20261105.json`), a capacity run (`docs/evidence/node-room-capacity-20261114.json`) and the private Archy backend upgrade (`docs/evidence/node-backend-archy-20261108.json`). None is a test between independent networks with real people, public trust, or a physical GrapheneOS acceptance. | Open; evidence added, limits unchanged | Engineering and owner, using named test evidence |
 | UI | The node review pack (`docs/kithmoot-node-ui-review.md:3,9-12`) records "ZAT pending" and predates the bell, Veil, poll and introduction screens. No maintainer approval record was found under `docs/`. | Open; pack stale | Maintainer ZAT; owner passes on the review packs |
