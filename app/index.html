@@ -242,7 +242,13 @@
         <section class="privacyScorePanel" aria-labelledby="privacyScoreHeading">
           <h3 id="privacyScoreHeading">Privacy score <span id="privacyScoreTotal"></span></h3>
           <div class="privacyScoreTrack" id="privacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">This score reflects the services this device is set to use and the metadata they may see. Public and unknown services earn no points. A score of 0 means none of these checks earned points. At 100, all measured protections are in place.</p>
+          <p class="note">Encrypted messages, encrypted calls and phone-free setup come built in. Reducing exposure through your settings earns more points.</p>
+          <details class="privacyScoreHelp" id="privacyComparison">
+            <summary>Compare messaging apps</summary>
+            <p class="note">The same scale credits documented protections for everyday personal chats. KithMoot shows your current device. Other apps show their published defaults, with unverified protections left unscored.</p>
+            <ul class="privacyComparisons" id="privacyComparisonRows"></ul>
+            <p class="note">The scale awards 30 points for encrypted chats, 10 for encrypted calls, 15 for phone-free setup, 10 for rotating message keys and 35 for limiting metadata. A score of 100 covers every check on this scale.</p>
+          </details>
           <ul id="privacyScoreChecks" class="privacyScoreChecks"></ul>
           <details class="privacyScoreHelp">
             <summary>Ask an AI for help with privacy</summary>
@@ -2535,7 +2541,7 @@
         <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
           <h3 id="roomPrivacyScoreHeading">Room privacy score <span id="roomPrivacyScoreTotal"></span></h3>
           <div class="privacyScoreTrack" id="roomPrivacyScoreTrack" aria-hidden="true"><span></span></div>
-          <p class="note">Room messages are encrypted. This score reflects who can join, what activity is visible and where this device expects room traffic to go.</p>
+          <p class="note">This room starts with credit for encrypted messages. Who can join, what activity is visible and where room traffic goes affect the rest of its score.</p>
           <ul id="roomPrivacyChecks" class="privacyScoreChecks"></ul>
         </section>
         <p id="sheetRoomId" class="roomIdLine"></p>
