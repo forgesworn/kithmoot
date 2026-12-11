@@ -1,4 +1,6 @@
 export { KINDS } from './kinds.js'
+export { connectNearbyBle, type ConnectNearbyBleOptions, type NearbyBleLink, type NearbyBluetooth } from './nearby-ble.js'
+export { nearbyRoomDiscovery, type NearbyFrame } from './nearby-ble-wire.js'
 export * from './kithmoot-node.js'
 export * from './node-device-access.js'
 export * from './node-admission.js'
