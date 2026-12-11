@@ -1,8 +1,8 @@
-name: Verify the published KithMoot Desktop 0.1.254 Windows package
+name: Desktop 0.1.255 packaged poll verification
 
 on:
   push:
-    branches: [test/desktop-0.1.254-packaged-polls]
+    branches: [test/desktop-0.1.255-packaged-polls]
 
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.zip"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            https://kithmoot.app/apk/desktop/0.1.254/KithMoot-0.1.254-windows-x64.zip -o "$archive"
-          sha256sum --check <<< "c001c4b9a63233adb22722e4d0dd1d8a72f44d591c6e99a05faffb991a011e09  $archive"
+            https://kithmoot.app/apk/desktop/0.1.255/KithMoot-0.1.255-windows-x64.zip -o "$archive"
+          sha256sum --check <<< "9a536f035b0b45605813412a3c05db34ace720c176bd1483a9fef6e084560430  $archive"
       - name: Extract the Windows installer
         shell: pwsh
         run: |
@@ -46,3 +46,34 @@ jobs:
       - name: Exchange polls and verify the shared tally
         shell: bash
         run: node desktop/test/packaged-poll-evidence.mjs
+
+  packaged-linux:
+    name: Polls on the published Linux x64 package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Download and verify the released archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/kithmoot.tar.gz"
+          curl --proto '=https' --retry 2 --max-time 240 -fsSL \
+            https://kithmoot.app/apk/desktop/0.1.255/KithMoot-0.1.255-linux-x64.tar.gz -o "$archive"
+          sha256sum --check <<< "a8334306023237e45b40069029aed22233ca66e622d017292e16cd36c3d5d756  $archive"
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          executable="$RUNNER_TEMP/KithMoot-linux-x64/kithmoot"
+          test -x "$executable"
+          printf 'DESKTOP_EXECUTABLE=%s\n' "$executable" >> "$GITHUB_ENV"
+      - name: Install fixture dependencies
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+      - name: Exchange polls and verify the shared tally
+        env:
+          KITHMOOT_POLL_TEST_NO_SANDBOX: '1'
+        run: xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
