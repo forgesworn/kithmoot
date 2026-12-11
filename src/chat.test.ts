@@ -71,6 +71,23 @@ describe('chat expiry', () => {
     }
   })
 
+  it('does not archive an acknowledgement that arrives at the deadline without a relay echo', async () => {
+    const f = await fixture()
+    const transport = new SimTransport(new SimRelay())
+    const keep = vi.fn(), onAccepted = vi.fn()
+    let now = NOW
+    const publish = vi.spyOn(transport, 'publish').mockImplementation(async () => { now++ })
+    const log = new ChatLog({ ...f, transport, now: () => now, expiresAt: NOW + 1,
+      archive: { keep, read: async () => [] }, onAccepted })
+    try {
+      await log.prepare('In flight').publish()
+      expect(publish).toHaveBeenCalledOnce()
+      expect(log.messages()).toEqual([])
+      expect(keep).not.toHaveBeenCalled()
+      expect(onAccepted).not.toHaveBeenCalled()
+    } finally { log.close() }
+  })
+
   it('refuses expired relay history, late retries and archive imports before acceptance', async () => {
     const f = await fixture()
     const relay = new SimRelay()
