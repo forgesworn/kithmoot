@@ -2,6 +2,7 @@ import {
   chatPollResultText, MAX_POLL_OPTIONS, MAX_POLL_OPTION, MAX_POLL_QUESTION,
   normaliseChatPoll, type ChatPollResult, type OpenChatPoll,
 } from '../../src/chat-polls.js'
+import { icon } from './icons.js'
 import './chat-poll-ui.css'
 
 function button(label: string): HTMLButtonElement {
@@ -95,26 +96,45 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
   card.className = 'chatPollCard'
   card.setAttribute('aria-label', 'Poll: ' + result.poll.question)
   const question = document.createElement('strong')
+  question.className = 'chatPollQuestion'
   question.textContent = result.poll.question
   const options = document.createElement('ul')
+  options.className = 'chatPollOptions'
   const status = document.createElement('span')
   status.setAttribute('role', 'status')
+  const total = result.counts.reduce((sum, count) => sum + count, 0)
   const controls: HTMLButtonElement[] = []
   result.poll.options.forEach((option, index) => {
     const row = document.createElement('li')
+    const choice = vote ? button('') : document.createElement('div')
+    const selected = result.selected === index
+    choice.className = 'chatPollOption'
+    choice.classList.toggle('chatPollOptionSelected', selected)
+    if (vote || selected) {
+      const marker = document.createElement('span')
+      marker.className = 'chatPollMarker'
+      marker.setAttribute('aria-hidden', 'true')
+      if (selected) marker.append(icon('check'))
+      choice.append(marker)
+    }
     const label = document.createElement('span')
+    label.className = 'chatPollOptionLabel'
     label.textContent = option
     const count = document.createElement('span')
-    const votes = result.counts[index]
+    count.className = 'chatPollCount'
+    const votes = result.counts[index] ?? 0
     count.textContent = votes + (votes === 1 ? ' vote' : ' votes')
-    if (vote) {
-      const choose = button('')
-      choose.append(label, count)
-      choose.setAttribute('aria-pressed', String(result.selected === index))
-      controls.push(choose)
-      choose.onclick = event => {
+    const meter = document.createElement('span')
+    meter.className = 'chatPollMeter'
+    meter.setAttribute('aria-hidden', 'true')
+    meter.style.setProperty('--vote-share', (total ? votes / total * 100 : 0) + '%')
+    choice.append(label, count, meter)
+    if (choice instanceof HTMLButtonElement && vote) {
+      choice.setAttribute('aria-pressed', String(selected))
+      controls.push(choice)
+      choice.onclick = event => {
         event.stopPropagation()
-        if (result.selected === index) return
+        if (selected) return
         controls.forEach(control => { control.disabled = true })
         void vote(index).then(() => {
           status.textContent = 'Vote queued.'
@@ -122,13 +142,16 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
           status.textContent = 'The vote could not be queued. Try again.'
         }).finally(() => controls.forEach(control => { control.disabled = false }))
       }
-      row.append(choose)
-    } else {
-      row.append(label, count)
     }
+    row.append(choice)
     options.append(row)
   })
+  const footer = document.createElement('div')
+  footer.className = 'chatPollFooter'
+  const summary = document.createElement('span')
+  summary.textContent = total + (total === 1 ? ' vote total' : ' votes total')
   const share = button('Share results')
+  share.prepend(icon('share'))
   share.onclick = async event => {
     event.stopPropagation()
     const text = chatPollResultText(result)
@@ -142,9 +165,11 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
   card.append(question, options)
   if (vote) {
     const privacy = document.createElement('small')
+    privacy.className = 'chatPollPrivacy'
     privacy.textContent = 'Room members can see how you vote.'
     card.append(privacy)
   }
-  card.append(share, status)
+  footer.append(summary, share)
+  card.append(footer, status)
   return card
 }
