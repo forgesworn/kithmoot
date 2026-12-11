@@ -64,6 +64,111 @@ async function openExistingCall(page: Page): Promise<void> {
   await openCall(page)
 }
 
+test('the browser combines only approved windows into a single live share', async ({ browser, baseURL }) => {
+  type Picker = {
+    captures: { track: MediaStreamTrack; surface: string }[]
+    requests: DisplayMediaStreamOptions[]
+    finish?: () => void
+  }
+  const presenterContext = await newDeviceContext(browser, baseURL!)
+  const viewerContext = await newDeviceContext(browser, baseURL!)
+  try {
+    const presenter = await presenterContext.newPage(), viewer = await viewerContext.newPage()
+    const link = await createRoom(presenter, baseURL!)
+    await open(presenter, link, 'Ada'); await join(presenter)
+    await open(viewer, link, 'Rowan'); await join(viewer)
+    await openCall(presenter); await openExistingCall(viewer)
+    await presenter.evaluate(() => {
+      const sources = [
+        { colour: 'red', surface: 'monitor' },
+        { colour: 'lime', surface: 'window' },
+        { colour: 'blue', surface: 'window' },
+        { colour: 'yellow', surface: 'window' },
+      ]
+      const picker: Picker = { captures: [], requests: [] }
+      Object.assign(window, { windowPicker: picker })
+      navigator.mediaDevices.getDisplayMedia = async options => {
+        const index = picker.requests.push(options ?? {}) - 1
+        const source = sources[index]!
+        const canvas = document.createElement('canvas')
+        canvas.width = 320; canvas.height = 180
+        const context = canvas.getContext('2d')!
+        const paint = () => {
+          context.fillStyle = source.colour
+          context.fillRect(0, 0, canvas.width, canvas.height)
+        }
+        paint()
+        const track = canvas.captureStream(16).getVideoTracks()[0]!
+        const capture = { track, surface: source.surface }
+        picker.captures.push(capture)
+        track.getSettings = () => ({ displaySurface: capture.surface })
+        const timer = setInterval(paint, 60)
+        const stop = track.stop.bind(track)
+        track.stop = () => { clearInterval(timer); stop() }
+        if (index === 3) await new Promise<void>(resolve => { picker.finish = resolve })
+        return new MediaStream([track])
+      }
+    })
+    const captureStates = () => presenter.evaluate(() =>
+      (window as unknown as { windowPicker: Picker }).windowPicker.captures.map(({ track }) => track.readyState))
+
+    await chooseCallMore(presenter, 'Share windows')
+    await expect(presenter.locator('#status')).toContainText('Choose a window in the sharing picker.')
+    await expect.poll(captureStates).toEqual(['ended'])
+    const expand = viewer.getByRole('button', { name: 'Expand screen share from Ada' })
+    await expect(expand).toBeHidden()
+
+    await chooseCallMore(presenter, 'Share windows')
+    await expect(expand).toBeVisible()
+    await expand.click()
+    const remote = viewer.locator('.shareStage > video')
+    const colours = () => remote.evaluate((video: HTMLVideoElement) => {
+      if (!video.videoWidth) return []
+      const canvas = document.createElement('canvas')
+      canvas.width = 32; canvas.height = 18
+      const context = canvas.getContext('2d')!
+      context.drawImage(video, 0, 0, 32, 18)
+      return [8, 24].map(x => {
+        const [r, g, b] = context.getImageData(x, 9, 1, 1).data
+        return g > 160 && r < 70 && b < 70 ? 'green' : b > 160 && r < 70 && g < 70 ? 'blue'
+          : r < 55 && g < 55 && b < 55 ? 'covered' : 'other'
+      })
+    })
+    await expect.poll(colours).toEqual(['green', 'green'])
+    const outgoing = await remote.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]!.id)
+
+    await chooseCallMore(presenter, 'Share another window')
+    await expect.poll(colours).toEqual(['green', 'blue'])
+    await expect(presenter.locator('#screenAudioNote')).toHaveText('Your selected windows are shared without sound.')
+
+    await presenter.getByRole('button', { name: 'Hide my share', exact: true }).click()
+    await expect.poll(colours).toEqual(['covered', 'covered'])
+    await presenter.getByRole('button', { name: 'Show my share', exact: true }).click()
+    await expect.poll(colours).toEqual(['green', 'blue'])
+    await presenter.evaluate(() => {
+      (window as unknown as { windowPicker: Picker }).windowPicker.captures[2]!.surface = 'monitor'
+    })
+    await expect.poll(colours).toEqual(['green', 'covered'])
+    await chooseCallMore(presenter, 'Stop sharing last window')
+    await expect.poll(colours).toEqual(['green', 'green'])
+    await expect.poll(captureStates).toEqual(['ended', 'live', 'ended'])
+    expect(await remote.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]!.id)).toBe(outgoing)
+
+    await chooseCallMore(presenter, 'Share another window')
+    await expect.poll(captureStates).toHaveLength(4)
+    await presenter.locator('#toggleScreen').click()
+    await presenter.evaluate(() => (window as unknown as { windowPicker: Picker }).windowPicker.finish?.())
+    await expect.poll(captureStates).toEqual(['ended', 'ended', 'ended', 'ended'])
+    await expect(expand).toBeHidden()
+    const requests = await presenter.evaluate(() => (window as unknown as { windowPicker: Picker }).windowPicker.requests)
+    expect(requests).toHaveLength(4)
+    expect(requests.every(request => request.audio === false)).toBe(true)
+  } finally {
+    await presenterContext.close()
+    await viewerContext.close()
+  }
+})
+
 test('a focused share control survives remote microphone updates and still opens its owner', async ({ browser, baseURL }) => {
   const contexts = await Promise.all([
     newDeviceContext(browser, baseURL!),

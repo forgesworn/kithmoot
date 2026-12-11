@@ -1,3 +1,5 @@
+import type { DesktopRedaction } from './redaction.js'
+
 const WIDTH = 1920
 const HEIGHT = 1080
 const LIMIT = 4
@@ -11,17 +13,23 @@ export class WindowShares {
   readonly #timer: ReturnType<typeof setInterval>
   #stopped = false
 
-  constructor(private readonly covered: () => boolean, private readonly changed: () => void) {
+  constructor(
+    private readonly redaction: Pick<DesktopRedaction, 'hidden' | 'anyOn' | 'onPaint'>,
+    private readonly changed: () => void,
+    private readonly verifyWindowSurface: boolean,
+  ) {
     this.#canvas.width = WIDTH
     this.#canvas.height = HEIGHT
     this.#context = this.#canvas.getContext('2d')!
     this.#paint()
     this.track = this.#canvas.captureStream(24).getVideoTracks()[0]!
+    const removePaintListener = this.redaction.onPaint(() => this.#paint())
     const stop = this.track.stop.bind(this.track)
     this.track.stop = () => {
       if (this.#stopped) return
       this.#stopped = true
       clearInterval(this.#timer)
+      removePaintListener()
       for (const { track, video } of this.#pictures.values()) {
         track.stop()
         video.srcObject = null
@@ -72,13 +80,14 @@ export class WindowShares {
     const ctx = this.#context
     ctx.fillStyle = '#16181d'
     ctx.fillRect(0, 0, WIDTH, HEIGHT)
-    if (this.covered()) return
+    if (this.redaction.hidden || this.redaction.anyOn()) return
     const cols = this.size > 1 ? 2 : 1
     const rows = this.size > 2 ? 2 : 1
     const cellWidth = WIDTH / cols, cellHeight = HEIGHT / rows
     let index = 0
     for (const { track, video } of this.#pictures.values()) {
       if (track.readyState === 'live' && !track.muted && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          (!this.verifyWindowSurface || track.getSettings().displaySurface === 'window') &&
           video.videoWidth > 0 && video.videoHeight > 0) {
         const scale = Math.min(cellWidth / video.videoWidth, cellHeight / video.videoHeight)
         const width = video.videoWidth * scale, height = video.videoHeight * scale

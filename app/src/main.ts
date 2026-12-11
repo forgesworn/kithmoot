@@ -9275,6 +9275,7 @@ interface ScreenCaptureOptions extends DisplayMediaStreamOptions {
   windowAudio?: 'window' | 'system' | 'exclude'
   selfBrowserSurface?: 'include' | 'exclude'
   surfaceSwitching?: 'include' | 'exclude'
+  monitorTypeSurfaces?: 'include' | 'exclude'
 }
 
 let screenStarting = false
@@ -9282,7 +9283,24 @@ let windowShares: WindowShares | undefined
 
 async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
   const desktop = window.kithmootDesktop
-  if (!desktop?.windowOnlyCapture || await desktop.windowOnlyCapture(excluded) !== true) return
+  if (!desktop) {
+    const options: ScreenCaptureOptions = {
+      video: { displaySurface: 'window' },
+      audio: false,
+      monitorTypeSurfaces: 'exclude',
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'exclude',
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia(options)
+    const [picture] = stream.getVideoTracks()
+    // The browser's picker can still offer other sources. Check the actual
+    // surface before handing a picture to the outgoing canvas.
+    const selected = picture?.getSettings().displaySurface === 'window' ? picture : undefined
+    for (const track of stream.getTracks()) if (track !== selected) track.stop()
+    if (!selected) throw new Error('Choose a window in the sharing picker.')
+    return { id: selected.id, track: selected }
+  }
+  if (!desktop.windowOnlyCapture || await desktop.windowOnlyCapture(excluded) !== true) return
   let track: MediaStreamTrack | undefined
   let selected: true | string | null
   try {
@@ -9303,7 +9321,9 @@ async function addSharedWindow(): Promise<void> {
   updateShareWindowsControl()
   try {
     const choice = await selectShareWindow(shares.ids)
-    if (choice && (windowShares !== shares || shares.track !== screenTrack || !shares.add(choice))) choice.track.stop()
+    if (!choice) return
+    if (windowShares !== shares || shares.track !== screenTrack || !shares.add(choice)) choice.track.stop()
+    else clearShareError()
   } finally {
     screenStarting = false
     updateShareWindowsControl()
@@ -9323,7 +9343,7 @@ function updateShareWindowsControl(): void {
 async function toggleScreen(area = false, protectedShare = false, windows = false): Promise<void> {
   if (mediaUsesBothy()) throw new Error('Screen sharing is unavailable on this text-only Bothy route.')
   const generation = callGeneration
-  if (switchingRoom || leavingCall || screenStarting) return
+  if (switchingRoom || leavingCall || (screenStarting && !screenTrack)) return
   if (screenTrack) {
     desktopShareArea.stop(); browserShare.stop()
     shareMarksOverlay.close()
@@ -9383,9 +9403,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
         const first = await selectShareWindow()
         if (!first) return
         try {
-          selectedWindows = new WindowShares(
-            () => desktopRedaction.hidden || desktopRedaction.anyOn(), updateShareWindowsControl,
-          )
+          selectedWindows = new WindowShares(desktopRedaction, updateShareWindowsControl, !window.kithmootDesktop)
           stream = new MediaStream([selectedWindows.track])
           if (!selectedWindows.add(first)) { first.track.stop(); return }
         } catch (error) {
@@ -9960,7 +9978,7 @@ function updateRedactionControls(): void {
   const hide = document.getElementById('hideShare')
   if (hide) {
     const hidden = desktopRedaction.hidden
-    hide.hidden = !screenTrack || usingPreview
+    hide.hidden = !screenTrack || usingPreview || (!desktopRedaction.supported && !sharingWindows)
     setToggle('hideShare', hidden)
     hide.textContent = hidden ? 'Show my share' : 'Hide my share'
     hide.title = hidden ? 'Let people see your share again' : 'Cover your whole share, and silence its sound, until you show it again'
@@ -26024,6 +26042,10 @@ if (window.kithmootDesktop?.supportsShareArea || (!window.kithmootDesktop && typ
   $('shareExtras').append(area)
   $('shareExtras').hidden = false
 }
+const browserWindowSharing = !window.kithmootDesktop
+  && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+  && navigator.mediaDevices.getSupportedConstraints().displaySurface === true
+  && typeof HTMLCanvasElement.prototype.captureStream === 'function'
 if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
   const protect = document.createElement('button')
   protect.id = 'shareProtected'
@@ -26031,7 +26053,7 @@ if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
   protect.textContent = window.kithmootDesktop ? 'Share a window with redaction' : 'Share with redaction'
   protect.onclick = () => { toggleScreen(false, true).catch(showShareError) }
   $('shareExtras').append(protect)
-  if (window.kithmootDesktop?.shareAreaMode === 'frame' && window.kithmootDesktop.windowOnlyCapture) {
+  if (browserWindowSharing || (window.kithmootDesktop?.shareAreaMode === 'frame' && window.kithmootDesktop.windowOnlyCapture)) {
     const addWindow = document.createElement('button')
     addWindow.id = 'shareWindows'
     addWindow.className = 'toggle'
@@ -26056,28 +26078,29 @@ if (desktopRedaction.supported) {
   add.textContent = 'Hide part of the screen'
   add.title = 'Add a box on your screen; whatever is inside it is black in your share and never leaves this computer. Press again for another box'
   add.onclick = () => { try { desktopRedaction.add() } catch (error) { setStatus(describeError(error)) } }
-  const hide = document.createElement('button')
-  hide.id = 'hideShare'
-  hide.className = 'toggle'
-  hide.textContent = 'Hide my share'
-  hide.hidden = true
-  hide.onclick = () => setShareHidden(!desktopRedaction.hidden)
   const all = document.createElement('button')
   all.id = 'toggleRedaction'
   all.className = 'toggle'
   all.textContent = 'Redaction on'
   all.hidden = true
   all.onclick = () => desktopRedaction.setAll(!desktopRedaction.anyOn())
+  $('shareExtras').append(add, all)
+  $('shareExtras').hidden = false
+}
+if (desktopRedaction.supported || browserWindowSharing) {
+  const hide = document.createElement('button')
+  hide.id = 'hideShare'
+  hide.className = 'toggle'
+  hide.textContent = 'Hide my share'
+  hide.hidden = true
+  hide.onclick = () => setShareHidden(!desktopRedaction.hidden)
   const note = document.createElement('p')
   note.id = 'redactionNote'
   note.className = 'indicator'
   note.setAttribute('role', 'status')
   note.hidden = true
-  // "Hide my share" is the one to reach in a hurry while a share is live,
-  // so it sits in the bar beside Share; the boxes are set up behind More.
+  // Keep this beside Share so it is within reach while the picture is live.
   $('toggleScreen').after(hide)
-  $('shareExtras').append(add, all)
-  $('shareExtras').hidden = false
   $('screenAudioNote').after(note)
   desktopRedaction.onChange(updateRedactionControls)
 }
