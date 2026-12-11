@@ -205,7 +205,8 @@ static gboolean frame_picture(const Capture *capture, const struct spa_buffer *b
 // memory the compositor controls: every field is read once and every bound
 // checked before a pixel is read. An image that cannot be used, or a 0x0
 // one (the compositor's way of saying the pointer is hidden), leaves no
-// image, so nothing is drawn rather than a stale shape.
+// image, so nothing is drawn rather than a stale shape. So does a wholly
+// transparent one, the way some X11 apps hide their pointer.
 static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
                                const struct spa_meta_cursor *cursor) {
   capture->pointer_width = capture->pointer_height = 0;
@@ -232,6 +233,7 @@ static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
   const guint8 *pixels = (const guint8 *)meta->data + offset + bitmap.offset;
   const gboolean blue_first = bitmap.format == SPA_VIDEO_FORMAT_BGRA;
   guint8 *next = capture->pointer_pixels;
+  guint8 opacity = 0;
   for (guint64 y = 0; y < height; y++) {
     // Each row is copied before it is read, so every value is read once.
     guint8 row[pointer_max * 4];
@@ -239,6 +241,7 @@ static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
     for (guint64 x = 0; x < width; x++) {
       const guint8 *pixel = row + x * 4;
       const guint8 alpha = pixel[3];
+      opacity = MAX(opacity, alpha);
       // Premultiplied: no colour above alpha, so blending cannot overflow.
       *next++ = MIN(pixel[blue_first ? 2 : 0], alpha);
       *next++ = MIN(pixel[1], alpha);
@@ -246,6 +249,8 @@ static void copy_pointer_image(Capture *capture, const struct spa_meta *meta,
       *next++ = alpha;
     }
   }
+  if (!opacity)
+    return;
   capture->pointer_width = width;
   capture->pointer_height = height;
   capture->hotspot_x = cursor->hotspot.x;
