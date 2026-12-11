@@ -393,7 +393,7 @@ import { deliverGuardedProjectInbox } from './project-inbox-delivery.js'
 import { inheritedRoomLogo, projectAdmissionBrand } from './room-logo-inheritance.js'
 import { followRoomLogo, compareRoomLogos, type RoomLogoRecord, type RoomLogoFollower } from '../../src/room-logo.js'
 import { roomStreamName } from '../../src/channel-names.js'
-import { DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
+import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
 import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
@@ -30169,9 +30169,13 @@ function privacyCalls(inRoom = false): CallPrivacy {
     : roomIce ?? originStunGuess(location))
   const stunUrls = original.filter(url => /^stuns?:/i.test(url))
   const hosts = privacyIceHosts(stunUrls)
-  const publicHosts = ['stun.cloudflare.com', 'stun.l.google.com']
-  const anyPublic = hosts.some(host => publicHosts.includes(host))
-  const label = hosts.map(host => host === 'stun.cloudflare.com' ? `Cloudflare (${host})` : host === 'stun.l.google.com' ? `Google (${host})` : host).join(', ')
+  const publicProviders = new Map([['stun.cloudflare.com', 'Cloudflare']])
+  for (const host of privacyIceHosts(LEGACY_DEFAULT_ICE_URLS)) publicProviders.set(host, 'Google')
+  const anyPublic = hosts.some(host => publicProviders.has(host))
+  const label = hosts.map(host => {
+    const provider = publicProviders.get(host)
+    return provider ? `${provider} (${host})` : host
+  }).join(', ')
   const additionalDiscovery = !custom && !deviceRelay && !roomIce && input.defaultRelay && accountNetwork.nostr
     ? ' The default call relay may also supply a STUN address.' : ''
   const stun: PrivacyRoute = hosts.length
