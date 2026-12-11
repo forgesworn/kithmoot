@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { hashFile, stageHelper, writeManifest } from './spry-helper.mjs'
 import { createReleaseArchive } from './release-archive.mjs'
+import { assertNoBuilderPaths } from './builder-paths.mjs'
 const companions = await stageCompositorCompanions()
 const root = fileURLToPath(new URL('../', import.meta.url))
 const { version } = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
@@ -32,6 +33,7 @@ for (const arch of ['x64', 'arm64']) {
   await copyFile(resolve(root, 'scripts/install-linux.py'), resolve(directory, 'install.py'))
   await chmod(resolve(directory, 'install.py'), 0o755)
   await writeFile(resolve(directory, 'README.txt'), `KithMoot ${version} - Linux ${arch}\n\nExtract this folder, then run: python3 install.py\nInstalls for your user only, without sudo, and adds KithMoot to Applications.\nRequires a current desktop Linux with glibc, GTK3, NSS, ALSA and a notification service.\nRun kithmoot directly from this folder for a portable preview.\nDo not disable Chromium's sandbox. Your distro must allow unprivileged user namespaces.\nDock counts require a launcher supporting LauncherEntry (such as KDE or Ubuntu Dock).\nThe window title also shows the count. GNOME setups may need a dock extension.\nEnable notifications in KithMoot's notification controls; previews are private by default.\nZen bell has its own switch and Preview sound button. Bells are muted during calls.\nTo hide the window and keep receiving calls, choose File → Keep listening for calls. Reopen from the tray or Applications. Quitting stops delivery.\nShare area floats a crop frame on X11. On Wayland it opens a preview: choose a screen, drag a box, share only that box.\nDirect drawings on native Wayland require the opt-in GNOME or Plasma companion. See resources/drawing/README.md; run python3 resources/drawing/install.py gnome (or plasma).\nTo share one app’s sound, start an ordinary screen or window share, then choose Share app sound. The pactl and parec tools (pulseaudio-utils on Debian and Ubuntu) are required.\nQuiet rooms are read only while open.\nKithMoot updates itself: it verifies each download against a signed manifest and asks before restarting. The Debian package updates through apt instead.\nLocal preview; packages are not repository-signed.\n`)
+  await assertNoBuilderPaths(directory)
   const archive = resolve(root, `out/KithMoot-${version}-linux-${arch}.tar.gz`)
   createReleaseArchive(archive, resolve(directory, '..'), directory.split('/').pop())
   const hash = createHash('sha256').update(await readFile(archive)).digest('hex')
