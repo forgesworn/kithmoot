@@ -1,5 +1,10 @@
 # KithMoot product goals
 
+**11 December 2026 proposal** · [Conferencing, everyday experience and Level 11](experience-and-level-11.md)
+adds G19–G30 below. First priority is clear, reliable conferences with screen
+sharing, scaling to 16 on stage and 2,000 additional live viewers. Start with
+G19a. These goals are open. The G1–G18 acceptance and physical checks still apply.
+
 Recorded 2026-09-09. These are accepted product goals; all remain open.
 Individual foundations already exist, but none of the complete journeys below
 is declared finished by this document.
@@ -819,6 +824,86 @@ Acceptance:
 The [People inbox design](ordinary-nostr-message.md#people-inbox-design)
 defines the flow and release checks. The existing Settings view and
 contact-to-room invitations are foundations for this goal.
+
+## G19 — Hear everyone clearly from the first word
+
+Make speakerphone, laptop and mixed-device calls reliable without headsets.
+Measure actual speech at the listener, keep it clear through interruptions,
+and preserve it under camera, sharing and audience load. Reproduce feedback
+at safe volume and distinguish local duplication from acoustic echo.
+
+## G20 — Make video and screen sharing the centre of the meeting
+
+Keep faces, names and controls legible from two people to sixteen. Present
+two independently controlled windows, read fine text and follow one pointer.
+Verify the protected picture, audio and source attribution at every output.
+
+## G21 — Run a moderated stage of sixteen
+
+Support sixteen simultaneous microphone and camera publishers, including the
+host, plus screen sharing. Run invitations, waiting, promotion, demotion,
+role handover and removal without interrupting the meeting or leaking backstage
+media. Measure resource ceilings on mixed clients.
+
+## G22 — Watch a moderated event from any supported client
+
+Give viewers a simple watch link, reliable sound, legible programme, captions,
+questions and a way onto the stage. Deliver one consented production through
+operator-chosen infrastructure with bounded cost at the sending devices.
+
+## G23 — Prove sixteen on stage with two thousand watching
+
+Sustain both loads together for an hour, including questions, screen changes,
+reconnects and operator failures. Publish the tested deployment size, costs,
+quality percentiles, first bottleneck, safe limits and unsupported combinations.
+
+## G24 — Make everyday navigation and setup feel effortless
+
+Keep the conversation recognisable and usable while opening settings or a call.
+An unfamiliar guest can join, reach the right people, improve privacy and return
+to the draft with keyboard, touch or assistive technology. Measure this on the
+actual layouts and repeat after fixing wrong turns.
+
+## G25 — Understand the device and room privacy dials
+
+Show the actual scope, achieved level, next useful action and supporting evidence.
+Keep progress made ahead of time. One benchmark explains every credited point.
+Accept when both clients agree across the same inputs, including unavailable
+calls, unknown routes, old settings, expiry and changes of room.
+
+## G26 — Help people choose and verify their services
+
+Let a household move messages, files and calls to services it controls in
+stages. Show every permitted fallback, who operates it and what an outage
+will do. Require the effective route to agree with the device and room controls.
+
+## G27 — Protect identity, local data and recovery
+
+Make device verification, loss, replacement and revocation understandable.
+Recover only the history explicitly covered by the chosen policy. Prove that
+notifications, diagnostics, exports and agent hand-offs respect that boundary.
+
+## G28 — Earn Level 9 with fresh message keys
+
+Complete the protected invitation and MLS lifecycle on supported clients.
+Demonstrate group exclusion and direct forward secrecy through membership
+changes, restart and recovery. Give existing rooms a deliberate migration path.
+
+## G29 — Earn Level 10 by reducing observable metadata
+
+Carry the private conversation over qualified Vennel routes. Check discovery,
+addresses and relationship exposure through failure and recovery. Target
+82/85 messaging points on the named participant-operated setup.
+
+## G30 — Earn Level 11 in a real conversation
+
+Deliver device-held attachments, relationship protection and protected calls
+together. Require 85/85 messaging and 15/15 calls on one supported setup,
+independent build and privacy review, and repeatable evidence after updates.
+
+The [delivery plan](experience-and-level-11.md) gives the acceptance tests,
+dependencies and agent assignments for each of G19–G30. Its targets are proposals
+for this series. The dated delivery records below cover the earlier work.
 
 ## Delivery and evidence
 

@@ -1,5 +1,11 @@
 # KithMoot client roadmap
 
+**11 December 2026 proposal** · [G19–G30, conferencing and Level 11](experience-and-level-11.md)
+uses the PWA as the reference journey and checks the existing desktop and
+Android clients against it. It extends P1–P4 with cross-client acceptance
+and keeps each platform’s release and physical checks. Prioritise G19–G23,
+from two clear voices and a readable share to 16 on stage with 2,000 watching.
+
 Recorded 14 September 2026; delivery state refreshed 15 September 2026. This roadmap sequences the clients; it does not
 declare any milestone complete. The immediate product is the PWA. Desktop and
 native clients follow only after the PWA has met the exit gate below.
