@@ -1,7 +1,8 @@
 import { ASSIGNMENT_CHANNEL } from './assignments.js'
-import { CONTROL_CHANNEL } from './control.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
-import { ROOM_BOARDS_CHANNEL } from './room-boards.js'
+
+export const CONTROL_CHANNEL = 'control'
+export const ROOM_BOARDS_CHANNEL = 'boards'
 
 /**
  * Streams the room already keeps under a channel name of its own: its
