@@ -91,7 +91,7 @@ test('a room member can post a poll, vote in chat, change their vote and share t
   }
 })
 
-test('a saved room opens the Bluetooth chooser and posts chat and polls with unconfirmed delivery', async ({ page, baseURL, browserName }) => {
+test('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium', 'The Nearby browser UI uses Web Bluetooth')
   const relay = new URL('/__test-relay', baseURL)
   relay.protocol = 'wss:'
@@ -170,7 +170,16 @@ test('a saved room opens the Bluetooth chooser and posts chat and polls with unc
   await poll.getByRole('button', { name: 'Post poll' }).click()
   await expect(poll).toBeHidden()
   const ballot = log.getByRole('region', { name: 'Poll: Meet nearby?' })
-  await expect(ballot.getByRole('button', { name: 'Yes 0 votes' })).toBeVisible()
+  const yes = ballot.getByRole('button', { name: 'Yes 0 votes' })
+  const no = ballot.getByRole('button', { name: 'No 0 votes' })
+  await yes.click()
+  await expect(yes).toHaveAttribute('aria-pressed', 'true')
+  await expect(ballot).toContainText('Vote for Yes awaiting confirmation.')
+  await no.click()
+  await expect(no).toHaveAttribute('aria-pressed', 'true')
+  await expect(yes).toHaveAttribute('aria-pressed', 'false')
+  await expect(ballot).toContainText('Vote for No awaiting confirmation.')
+  await expect(ballot).toContainText('0 votes total')
   await ballot.getByRole('button', { name: 'Share results' }).click()
   await expect(root).toHaveAttribute('data-shared-nearby-poll', /Meet nearby\?\nYes: 0\nNo: 0/)
   await expect(root).toHaveAttribute('data-nearby-writes', /^[1-9]\d*$/)

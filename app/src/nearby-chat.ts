@@ -1,4 +1,5 @@
 import { MAX_CHAT_TEXT_LENGTH, type ChatMessage, type SendOptions } from '../../src/chat.js'
+import { compareMessages } from '../../src/message-order.js'
 import { refKey, refOf } from '../../src/messages.js'
 import { connectNearbyRoom, NearbyPublicationUnconfirmed, type ConnectNearbyRoomOptions } from '../../src/nearby-room.js'
 import { createPoll } from './chat-poll-ui.js'
@@ -27,6 +28,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
   let unwatch: (() => void) | undefined
   let expiry: ReturnType<typeof setTimeout> | undefined
   const sent = new Map<string, ChatMessage>()
+  const pendingVotes = new Map<string, { message: ChatMessage; option: number }>()
   const desktopPicker = window.kithmootDesktop?.nearbyBluetooth
 
   const dialog = document.createElement('dialog')
@@ -81,6 +83,7 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
     connection = undefined
     room = undefined
     sent.clear()
+    pendingVotes.clear()
   }
   function close() {
     stop()
@@ -92,10 +95,17 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
     const { session } = connection
     const messages = session.chat.messages()
     const received = new Set(messages.map(message => refKey(refOf(message))))
+    for (const message of messages) {
+      if (message.participant !== session.participant || message.poll?.kind !== 'vote') continue
+      const ballot = refKey(message.poll.poll)
+      const pending = pendingVotes.get(ballot)
+      if (pending && compareMessages(message, pending.message) >= 0) pendingVotes.delete(ballot)
+    }
     renderSavedMessages(log, [...messages, ...[...sent.values()].filter(message => !received.has(refKey(refOf(message))))],
       session.participant, copy, {
         emptyText: 'No Nearby messages yet.',
         unconfirmed: key => sent.has(key) && !received.has(key),
+        pendingVote: key => pendingVotes.get(key)?.option,
         vote: (ballot, option) => publish('', { poll: { kind: 'vote', poll: ballot, option } }),
       })
   }
@@ -110,10 +120,16 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
       return 'Sent.'
     } catch (error) {
       if (!(error instanceof NearbyPublicationUnconfirmed) || signal.aborted) throw error
-      // Keep a visible copy of this pane's own texts and polls. A GATT write
-      // alone is insufficient to count our own vote or claim room delivery.
-      if (options?.poll?.kind !== 'vote') sent.set(refKey(refOf(prepared.message)), prepared.message)
-      status.textContent = 'Sent over Bluetooth. Delivery unconfirmed.'
+      // The radio acknowledgement keeps our choice visible while the tally
+      // continues to reflect the votes read from chat.
+      const vote = prepared.message.poll
+      if (vote?.kind === 'vote') {
+        pendingVotes.set(refKey(vote.poll), { message: prepared.message, option: vote.option })
+        status.textContent = 'Vote sent over Bluetooth. Delivery unconfirmed.'
+      } else {
+        sent.set(refKey(refOf(prepared.message)), prepared.message)
+        status.textContent = 'Sent over Bluetooth. Delivery unconfirmed.'
+      }
       paint()
       return status.textContent
     }

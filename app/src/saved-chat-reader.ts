@@ -31,6 +31,7 @@ export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], p
   options: {
     emptyText?: string
     unconfirmed?(key: string): boolean
+    pendingVote?(key: string): number | undefined
     vote?(ballot: MessageRef, option: number): Promise<void | string>
   } = {}): void {
   const fragment = document.createDocumentFragment()
@@ -50,7 +51,7 @@ export function renderSavedMessages(log: HTMLElement, messages: ChatMessage[], p
     const key = refKey(ref)
     const poll = retracted ? undefined : polls.get(key)
     const vote = options.vote
-    if (poll) body.append(pollCard(poll, vote ? option => vote(ref, option) : undefined, copy))
+    if (poll) body.append(pollCard(poll, vote ? option => vote(ref, option) : undefined, copy, options.pendingVote?.(key)))
     else body.textContent = retracted ? 'Message removed' : shown.text
     if (!retracted) for (const attachment of shown.attachments ?? []) {
       const file = document.createElement('div')

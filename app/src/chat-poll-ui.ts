@@ -96,7 +96,7 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?:
 }
 
 export function pollCard(result: ChatPollResult, vote: ((option: number) => Promise<void | string>) | undefined,
-  copy: (text: string) => Promise<boolean>): HTMLElement {
+  copy: (text: string) => Promise<boolean>, pendingOption?: number): HTMLElement {
   const card = document.createElement('section')
   card.className = 'chatPollCard'
   card.setAttribute('aria-label', 'Poll: ' + result.poll.question)
@@ -112,14 +112,14 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
   result.poll.options.forEach((option, index) => {
     const row = document.createElement('li')
     const choice = vote ? button('') : document.createElement('div')
-    const selected = result.selected === index
+    const selected = (pendingOption ?? result.selected) === index
     choice.className = 'chatPollOption'
     choice.classList.toggle('chatPollOptionSelected', selected)
     if (vote || selected) {
       const marker = document.createElement('span')
       marker.className = 'chatPollMarker'
       marker.setAttribute('aria-hidden', 'true')
-      if (selected) marker.append(icon('check'))
+      if (selected) marker.append(icon(pendingOption === undefined ? 'check' : 'clock'))
       choice.append(marker)
     }
     const label = document.createElement('span')
@@ -173,6 +173,12 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
     privacy.className = 'chatPollPrivacy'
     privacy.textContent = 'Room members can see how you vote.'
     card.append(privacy)
+  }
+  if (pendingOption !== undefined) {
+    const pending = document.createElement('small')
+    pending.className = 'chatPollPrivacy'
+    pending.textContent = 'Vote for ' + result.poll.options[pendingOption] + ' awaiting confirmation.'
+    card.append(pending)
   }
   footer.append(summary, share)
   card.append(footer, status)
