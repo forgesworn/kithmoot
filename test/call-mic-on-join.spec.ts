@@ -5,7 +5,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { decodeRosterEvent } from '../src/roster.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { createRoom, inbound, join, newDeviceContext, open, openCall } from './browser.js'
+import { chooseCallMore, closeCallEffects, createRoom, inbound, join, newDeviceContext, open, openCall, openCallEffects } from './browser.js'
 import { testRelaysFor } from './relays.js'
 
 test('a failed call publication leaves the room open and the call retryable', async ({ browser, baseURL }) => {
@@ -67,6 +67,73 @@ test('starting a call switches the microphone on', async ({ browser, baseURL }) 
     await join(page)
     await openCall(page)
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+  } finally {
+    await context.close()
+  }
+})
+
+test('choosing a quiet device while microphone permission is pending keeps it quiet', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!)
+    await join(page)
+    await page.evaluate(() => {
+      const media = navigator.mediaDevices
+      const capture = media.getUserMedia.bind(media)
+      const state = document.documentElement.dataset
+      media.getUserMedia = async options => {
+        if (!options?.audio) return capture(options)
+        media.getUserMedia = capture
+        const stream = await capture(options)
+        const track = stream.getAudioTracks()[0]!
+        state.micPermission = 'waiting'
+        await new Promise<void>(resolve => window.addEventListener('allow-microphone', () => resolve(), { once: true }))
+        const stop = track.stop.bind(track)
+        track.stop = () => { stop(); state.micPermission = track.readyState }
+        return stream
+      }
+    })
+    await openCall(page)
+    await expect(page.locator('html')).toHaveAttribute('data-mic-permission', 'waiting')
+    await chooseCallMore(page, 'Use beside another device')
+    await expect(page.locator('#companionNote')).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new window.Event('allow-microphone')))
+    await expect(page.locator('html')).toHaveAttribute('data-mic-permission', 'ended', { timeout: 5000 })
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect(page.locator('#companionNote')).toBeVisible()
+    await page.locator('#toggleMic').click()
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+  } finally {
+    await context.close()
+  }
+})
+
+test('quiet mode cancels a voice preview and Leave clears playback', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!)
+    await join(page)
+    await openCall(page)
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    const preview = page.locator('#voicePreview')
+    const player = page.locator('#voicePreviewAudio')
+    await openCallEffects(page, 'Voice')
+    await preview.click()
+    await expect(preview).toHaveText('Listening…')
+    await closeCallEffects(page)
+    await chooseCallMore(page, 'Use beside another device')
+    await expect(preview).toHaveText('Hear yourself')
+    await expect(player).not.toHaveAttribute('src', /blob:/)
+    await page.locator('#toggleMic').click()
+    await openCallEffects(page, 'Voice')
+    await preview.click()
+    await expect(player).toHaveAttribute('src', /blob:/, { timeout: 7000 })
+    await closeCallEffects(page)
+    await page.locator('#leaveCall').click()
+    await expect(player).not.toHaveAttribute('src', /blob:/)
+    await expect(player).toHaveJSProperty('paused', true)
   } finally {
     await context.close()
   }
