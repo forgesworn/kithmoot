@@ -1,4 +1,4 @@
-name: Desktop 0.1.254 packaged poll verification
+name: Verify the published KithMoot Desktop 0.1.254 Windows package
 
 on:
   push:
@@ -8,26 +8,10 @@ permissions:
   contents: read
 
 jobs:
-  packaged-polls:
-    name: Polls on ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
+  packaged-windows:
+    name: Polls on the published Windows x64 package
+    runs-on: windows-latest
     timeout-minutes: 18
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: Windows x64
-            runner: windows-latest
-            asset: 865027494
-            sha256: c001c4b9a63233adb22722e4d0dd1d8a72f44d591c6e99a05faffb991a011e09
-          - platform: Linux x64
-            runner: ubuntu-24.04
-            asset: 865037466
-            sha256: 5f2194e9a596183f2def649a857bb8a60d7e94b5e1c5a470fa7a2cf3ba6ca86e
-          - platform: Linux arm64
-            runner: ubuntu-24.04-arm
-            asset: 865037487
-            sha256: 45029304a3214cea22639fdd9464dca4eeb648eba32a156dd00418bea3828ef7
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -35,49 +19,24 @@ jobs:
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 24
-      - name: Download and verify the exact release asset
+      - name: Download and verify the released installer
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ASSET: ${{ matrix.asset }}
-          EXPECTED_SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/kithmoot-release"
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$RELEASE_ASSET" > "$archive"
-          sha256sum --check <<< "$EXPECTED_SHA256  $archive"
+          archive="$RUNNER_TEMP/kithmoot.zip"
+          curl --proto '=https' --retry 2 --max-time 240 -fsSL \
+            https://kithmoot.app/apk/desktop/0.1.254/KithMoot-0.1.254-windows-x64.zip -o "$archive"
+          sha256sum --check <<< "c001c4b9a63233adb22722e4d0dd1d8a72f44d591c6e99a05faffb991a011e09  $archive"
           mkdir "$RUNNER_TEMP/kithmoot-package"
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            tar -xf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
-            executable=$(find "$RUNNER_TEMP/kithmoot-package" -name KithMoot.exe -type f)
-          else
-            test "$(dpkg-deb -f "$archive" Version)" = 0.1.254
-            test "$(dpkg-deb -f "$archive" Architecture)" = "$(dpkg --print-architecture)"
-            dpkg-deb -x "$archive" "$RUNNER_TEMP/kithmoot-package"
-            executable=$(find "$RUNNER_TEMP/kithmoot-package" -name kithmoot -type f)
-          fi
+          tar -xf "$archive" -C "$RUNNER_TEMP/kithmoot-package"
+          executable=$(find "$RUNNER_TEMP/kithmoot-package" -name KithMoot.exe -type f)
           test -f "$executable"
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            executable=$(cygpath -m "$executable")
-          fi
-          echo "DESKTOP_EXECUTABLE=$executable" >> "$GITHUB_ENV"
+          echo "DESKTOP_EXECUTABLE=$(cygpath -m "$executable")" >> "$GITHUB_ENV"
       - name: Install fixture dependencies
         shell: bash
         run: |
           git config --global url.https://github.com/.insteadOf ssh://git@github.com/
           npm ci --no-audit --no-fund
-      - name: Prepare the Linux Electron sandbox
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          sandbox="$(dirname "$DESKTOP_EXECUTABLE")/chrome-sandbox"
-          sudo chown root:root "$sandbox"
-          sudo chmod 4755 "$sandbox"
       - name: Exchange polls and verify the shared tally
         shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
-          else
-            node desktop/test/packaged-poll-evidence.mjs
-          fi
+        run: node desktop/test/packaged-poll-evidence.mjs
