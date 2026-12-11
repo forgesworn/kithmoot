@@ -226,8 +226,17 @@ member epoch request (20471) and grant (20472). An event
 whose own expiration is earlier keeps it (a signal wrap's 60 seconds, a call
 bell's 120); a later one is lowered to `ends`; an event never carries two.
 Account-level events (project directory, bookmarks) are not tagged, and a
-device credential keeps its own expiry. Readers ignore the tag on decode; it
-tells relays when to let the room go, and is not an access rule.
+device credential keeps its own expiry. The tag is a retention request.
+Credential and membership checks still apply independently.
+
+The TypeScript chat log also applies the signed event's expiration to live
+display, retries and history, and the web archive checks it before keeping,
+reading or reseeding chat. A tag must have one decimal Unix timestamp in
+seconds. Malformed and duplicate deadlines fail closed. The raw decoder
+still verifies historical events independently of this display decision.
+Existing archive bytes can remain in a complete migration snapshot. No
+user-selectable disappearing-message policy or universal erasure follows
+from this check. See [G32](product-goals.md#g32--let-a-room-choose-disappearing-messages).
 
 A kind 1461 retirement's content is `{v:1}`. When the room itself was ended,
 not just the link replaced, it is `{v:1,ended:true}`. The field is additive:
