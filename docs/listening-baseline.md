@@ -43,3 +43,9 @@ capture. The controls measured 1, 0, 2 and 1 markers respectively and the
 duplicate arrived 620 ms after the first. The private aggregate is in
 `two-listen45`. This is a local digital playback check. It cannot establish
 acoustic echo cancellation or a delay budget for mobile networks.
+
+**Second client docked, 45 seconds.** On `64c36bd2`, both clients heard
+all 29 expected markers once and no local markers. Onset p95 was 193 ms in
+the regular call and 199 ms in the dock, including tab capture. The private
+aggregate is in `two-dock45-v2`. The earlier attempt stopped on an obsolete
+Home button selector before measurement.
