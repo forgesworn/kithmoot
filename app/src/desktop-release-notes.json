@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.260",
+    "date": "11 December 2026",
+    "title": "Voice notes and quieter calls",
+    "changes": [
+      "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending.",
+      "Joining a call near another device? Choose Join without audio to keep your microphone and speaker off.",
+      "In Settings, What’s new now shows the changes for your installed desktop version. You can read them offline.",
+      "KithMoot stops updating camera effect statistics when your camera is off."
+    ]
+  },
+  {
     "desktopVersion": "0.1.259",
     "date": "11 December 2026",
     "title": "Clearer calls in small windows",
