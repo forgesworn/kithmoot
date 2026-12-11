@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.254",
+  "currentRelease": "0.1.255",
   "releases": [
     {
-      "version": "0.1.254",
+      "version": "0.1.255",
       "updateTo": {
-        "version": "0.1.254",
-        "name": "0.1.254",
-        "pub_date": "2026-12-11T11:16:41Z",
-        "notes": "Open the privacy score in navigation for your device or in the room toolbar for that room. See how your settings and services affect the score.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.254/KithMoot-0.1.254-mac-arm64.zip",
-        "sha256": "d9ba8b1a84f2223ec2dfcc2fa9d0bf674fa06c306a62ac099e5c8727ea2658cf",
-        "size": 213273588
+        "version": "0.1.255",
+        "name": "0.1.255",
+        "pub_date": "2026-12-11T15:04:44Z",
+        "notes": "Chat polls show more of the question, highlight your choice and display live result bars. Share the question and tally directly from chat.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.255/KithMoot-0.1.255-mac-arm64.zip",
+        "sha256": "90a3c300463309b3c68f31403b585fb8e9c41ac934aa550b561106e2a99669dc",
+        "size": 213275195
       }
     }
   ]
