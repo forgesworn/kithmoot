@@ -33,6 +33,8 @@ describe('control messages', () => {
       { op: 'close' as const },
       { op: 'nudge' as const, on: true },
       { op: 'nudge' as const, on: false },
+      { op: 'stats' as const, on: true, version: 1_765_000_000_000, until: 1_765_028_800, sig: 'ef'.repeat(64) },
+      { op: 'stats' as const, on: false, version: 1_765_000_000_001, until: 1_765_000_000, sig: 'ef'.repeat(64) },
     ]
     for (const shape of shapes) expect(decodeControl(encodeControl(shape))).toEqual(shape)
   })
@@ -63,6 +65,13 @@ describe('control messages', () => {
     expect(decodeControl(JSON.stringify({ op: 'channels', host: HOST, channels: [], epoch: 0, sig }))).toEqual({ op: 'channels', host: HOST, channels: [], epoch: 0, sig })
     expect(decodeControl(JSON.stringify({ op: 'remove', participant: 'bob' }))).toBeNull()
     expect(decodeControl(JSON.stringify({ op: 'mute' }))).toBeNull()
+  })
+
+  it('refuses a statistics notice with a missing end, a fractional version or a short signature', () => {
+    const base = { op: 'stats', on: true, version: 1_765_000_000_000, until: 1_765_028_800, sig: 'ef'.repeat(64) }
+    for (const bad of [{ ...base, until: undefined }, { ...base, version: 1.5 }, { ...base, sig: 'ef'.repeat(32) }, { ...base, on: 'yes' }]) {
+      expect(decodeControl(JSON.stringify(bad))).toBeNull()
+    }
   })
 
   it('reads a person typing into the channel as not a control message', () => {

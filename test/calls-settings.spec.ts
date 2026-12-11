@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, showChats, startRoom } from './browser.js'
+import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, roomMenuItem, showChats, startRoom } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { testRelays } from './relays.js'
 
@@ -60,24 +60,26 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   } finally { await close() }
 })
 
-test('Mic setup is visible before joining, and in More on a phone during the call', async ({ browser, baseURL }) => {
+test('Mic setup is in the room menu on a phone before joining, and in More during the call', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, { 'kithmoot.call.micOnJoin': 'off' }, { width: 390, height: 844 })
   try {
     await createRoom(page, baseURL!)
     const roomSetup = page.locator('#roomMicSetup')
     const panel = page.getByRole('dialog', { name: 'Microphone & background noise' })
-    await expect(roomSetup).toBeInViewport()
-    await roomSetup.click()
+    // The phone's room bar keeps one line: Mic setup is an item of its ⋯.
+    await expect(roomSetup).toBeHidden()
+    await roomMenuItem(page, 'Mic setup…')
     await expect(panel.getByText('Your settings apply in every room on this device.', { exact: false })).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
     await panel.getByRole('checkbox', { name: 'Noise gate' }).check()
     await panel.getByRole('slider', { name: 'Threshold' }).fill('-42')
     await panel.getByRole('button', { name: 'Done' }).click()
-    await expect(roomSetup).toBeFocused()
+    await expect(page.locator('#roomMenu')).toBeFocused()
     await expect(page.locator('#deviceControls')).toBeHidden()
 
     await openCall(page)
-    await expect(roomSetup).toBeHidden()
+    // In the call it is the call's own, so the room no longer offers it.
+    await expect(roomSetup).toHaveJSProperty('hidden', true)
     const mic = page.locator('#toggleMic')
     const more = page.getByRole('button', { name: 'More call controls' })
     const updateNotice = page.locator('#updateNotice')
@@ -97,7 +99,7 @@ test('Mic setup is visible before joining, and in More on a phone during the cal
     await page.locator('#leaveCall').click()
     await showChats(page)
     await startRoom(page, { roomName: 'Second microphone room' })
-    await roomSetup.click()
+    await roomMenuItem(page, 'Mic setup…')
     await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
   } finally { await close() }
 })
@@ -440,6 +442,11 @@ test('room privacy reports its own rules independently of the device score', asy
     await expect(roomScore).toBeInViewport()
     await expect(roomScore).toHaveAccessibleName('Room privacy level 1 of 11')
     await expect(roomScore.locator('.privacyScoreCircle')).toHaveText('1')
+    await page.locator('#roomPrivacyScore + #roomDiagnostics').click()
+    const diagnostics = page.getByRole('dialog', { name: 'Diagnostics · This room' })
+    await expect(diagnostics).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(diagnostics).toBeHidden()
     await roomScore.click()
     await expect(page.locator('#roomSheetTitle')).toHaveText('Privacy and connection')
     await expect(page.locator('#roomSheetTitle')).toBeFocused()

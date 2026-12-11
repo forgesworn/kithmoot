@@ -53,6 +53,8 @@ async function setup(browser: Browser, baseURL: string, viewport = { width: 390,
 async function pick(page: Page, ...files: Array<{ name: string; mimeType: string; buffer: Buffer }>) {
   const chooser = page.waitForEvent('filechooser')
   await page.locator('#attachToggle').click()
+  // On a phone + is a menu, with Poll… under it beside the files.
+  if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') await page.getByRole('menuitem', { name: 'Photo or file…' }).click()
   await (await chooser).setFiles(files)
 }
 
@@ -259,9 +261,9 @@ test('a typed server is committed by Use this server, with no checkbox', async (
     // Uploads on pick, no notice: a typed server is already a choice.
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText(/\d+ B|\d+ KB/, { timeout: 30_000 })
     await expect(page.locator('#fileNotice')).toBeHidden()
-    // With their own server, + is a two-item menu.
+    // With their own server, + is a menu; on a phone it holds Poll… too.
     await page.locator('#attachToggle').click()
-    await expect(page.getByRole('menuitem')).toHaveText(['Photo or file…', 'File already on Wildbloom…'])
+    await expect(page.getByRole('menuitem')).toHaveText(['Photo or file…', 'File already on Wildbloom…', 'Poll…'])
   } finally { await context.close() }
 })
 
@@ -272,6 +274,8 @@ test('a file over the server’s known limit is refused before upload, naming 20
   try {
     const chooser = page.waitForEvent('filechooser')
     await page.locator('#attachToggle').click()
+    // On a phone + is a menu, with Poll… under it beside the files.
+    if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') await page.getByRole('menuitem', { name: 'Photo or file…' }).click()
     await (await chooser).setFiles(big)
     await expect(page.locator('#fileTrayErrorText')).toHaveText('blossom.yakihonne.com takes files up to 200 MB. huge.bin is 210.0 MB.')
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText('Too large')
@@ -357,7 +361,8 @@ test('leaving and tidying up after switching server once deletes from both origi
     // Switch to the public server (choosing it is the act), and send another.
     gate.mode = 'serve'
     await openSettings(page, 'Privacy')
-    await page.locator('#privacyDeviceDetails > summary').click()
+    const details = page.locator('#privacyDeviceDetails')
+    if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').first().click()
     await page.locator('#privacyFiles').click()
     await page.getByRole('radio', { name: 'A public server' }).check()
     await closeSettings(page)

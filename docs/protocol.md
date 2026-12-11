@@ -459,6 +459,28 @@ Capture requires an exact guarded relay acknowledgement and profile 4 on every
 device currently on the call. Presence in another room or idle device does not
 qualify or block capture. Meeting policy and room authority are unchanged.
 
+**Detailed statistics.** The authority may turn on detailed statistics for a room. It signs a `stats`
+op on the control channel, `{"op":"stats","on":<bool>,"version":<int>,"until":<int>,"sig":"<128 hex>"}`,
+over `sha256("kithmoot/v1/stats-sharing:" + roomId + ":" + version + ":" + (on ? 1 : 0)
++ ":" + until)`. `version` is milliseconds and `until` unix seconds; an On may
+run at most eight hours past `floor(version / 1000)`, and the authority signs
+a fresh one about hourly while it is present, so a replayed old On has run
+out. The newest verified version wins. Missing, unverifiable or past its
+`until` is off. Clients that do not know the op ignore it.
+
+While it is on, any member may ask the room for reports on the `diagnostics`
+channel: `{"t":"ask","id":"<16 hex>","scope":"room"|"call"}`. A device that
+holds a verified On of its own answers once, `{"t":"rep","id":…,"scope":…,"r":{…}}`,
+where `r` is a closed set of short fields (app version, platform words, uptime,
+relay hostnames and states, the room node's access and call relay login state,
+and for `call` its call peers and connections by 8-hex device prefix) checked
+field by field on receipt: states are words from a fixed list, and free text
+is refused. A report fits one message. A device gathers a fresh report at most
+every ten seconds and sends at most six a minute. The channel's messages expire
+after ten minutes and are not archived or counted. The asker labels each report
+by the message's own authenticated device, never by anything in the report.
+The vectors are in `vectors/stats-sharing-v1.json`.
+
 `{"op":"hand","up":<bool>}` raises or lowers the sender's hand and is unsigned:
 the sender is the message's credential-bound participant. See `src/meeting.ts`,
 "A meeting is moderated by the room's authority" in [decisions](decisions.md),

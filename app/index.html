@@ -50,6 +50,7 @@
         <button id="headerSignIn" class="railItem" type="button" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-signin"/></svg></span><span class="railLabel">Sign in</span></button>
         <button id="railPersonas" class="railItem" type="button" aria-label="Personas" aria-haspopup="dialog" aria-controls="personasDialog" hidden><span id="railPersonaAvatar" class="railIcon" aria-hidden="true"></span><span id="railPersonaTip" aria-hidden="true"></span></button>
         <button id="railRelay" class="railItem" type="button" aria-label="Call relay on" hidden><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-relay"/></svg></span><span class="railLabel">Relay on</span></button>
+        <button id="railDiagnostics" class="railItem diagnosticsOpener" type="button" aria-label="Diagnostics for this device" aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="device"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg></span><span class="railLabel">Stats</span></button>
         <button id="openAppSettings" class="railItem" type="button" data-destination="settings" aria-controls="settingsPane"><span class="railIcon"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></span><span class="railLabel">Settings</span></button>
       </div>
     </nav>
@@ -548,6 +549,8 @@
         </section>
         <section class="settingsPage" data-settings-page="about" data-settings-title="About and help" hidden>
         <button id="runDiagnostics" type="button" aria-haspopup="dialog">Run diagnostics</button>
+        <button id="copyAgentDiagnostics" type="button" aria-describedby="copyAgentDiagnosticsStatus">Copy detailed diagnostics</button>
+        <p id="copyAgentDiagnosticsStatus" class="note" role="status" aria-atomic="true"></p>
         <p class="note">
           Something unsafe or illegal?
           <a href="https://kithmoot.forgesworn.dev/report/" target="_blank" rel="noopener noreferrer">Report abuse</a>
@@ -934,6 +937,8 @@
           <button id="chatSearch" type="button" class="barBtn" aria-label="Search in room" aria-haspopup="dialog" aria-controls="conversationSearch"
                   data-tip="Search in room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></button>
           <button id="roomPrivacyScore" type="button" class="barBtn" aria-label="Room privacy dial" aria-haspopup="dialog" aria-controls="roomSheet" hidden><span class="privacyScoreCircle" aria-hidden="true"></span></button>
+          <button id="roomDiagnostics" type="button" class="barBtn diagnosticsOpener" aria-label="Diagnostics" data-tip="Diagnostics"
+                  aria-haspopup="dialog" aria-expanded="false" aria-controls="diagnosticsPanel" data-scope="room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg><span class="statsOnWord" aria-hidden="true" hidden>Stats on</span></button>
           <button id="roomMenu" type="button" class="barBtn"
                   aria-label="More for this room" data-tip="More for this room"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
           <div id="roomMoreMenu" class="menuPopover"></div>
@@ -2910,6 +2915,31 @@
       </div>
       <p class="note" role="status" aria-atomic="true"></p>
       <div class="diagnosticsBody"></div>
+      <div class="diagnosticsDetailed">
+        <button id="diagnosticsCopyDetailed" type="button">Copy detailed diagnostics</button>
+      </div>
+    </dialog>
+
+    <!-- One panel for the three diagnostics buttons: the rail's (this
+         device), the room bar's (this room) and the call bar's (this call).
+         Filled and placed by app/src/diagnostics-panel.ts. -->
+    <div id="diagnosticsPanel" class="diagnosticsPanel" popover="auto" role="dialog" aria-labelledby="diagnosticsPanelTitle" aria-describedby="diagnosticsPanelScope">
+      <h2 id="diagnosticsPanelTitle" tabindex="-1">Diagnostics</h2>
+      <p id="diagnosticsPanelScope" class="note"></p>
+      <p id="diagnosticsPanelSharing" class="note"></p>
+      <label id="diagnosticsPanelSwitchRow" class="checkboxRow" hidden><input id="diagnosticsPanelSwitch" type="checkbox" role="switch" aria-describedby="diagnosticsPanelSharing" /> <span>Detailed statistics in this room</span></label>
+      <button id="diagnosticsPanelCopy" type="button" class="primary">Copy diagnostics</button>
+      <p id="diagnosticsPanelStatus" class="note" role="status" aria-atomic="true"></p>
+      <button id="diagnosticsPanelChecks" type="button" class="quiet" aria-haspopup="dialog">Run checks</button>
+    </div>
+
+    <dialog id="agentDiagnosticsDialog" class="profileSettings" aria-labelledby="agentDiagnosticsTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="agentDiagnosticsTitle" tabindex="-1">Detailed diagnostics</h2>
+        <button id="agentDiagnosticsClose" type="button">Close</button>
+      </div>
+      <p class="note">Copying didn’t work here. The text below is selected: use your device’s Copy command.</p>
+      <textarea id="agentDiagnosticsText" readonly rows="14" aria-label="Detailed diagnostics"></textarea>
     </dialog>
 
     <dialog id="dmRelaySettings" class="profileSettings" aria-labelledby="dmRelaySettingsTitle">

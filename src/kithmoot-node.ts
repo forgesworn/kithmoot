@@ -458,7 +458,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    *  allocation limit (server-wide or this login's share), 508 with no port
    *  free. Never for an authentication refusal. */
   onCallRefused?: (code: 486 | 508) => void
-} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; close(): void }> {
+} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; diagnostics(): NodeCallDiagnostics; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
@@ -480,6 +480,10 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let latestFullExpiry = 0
   let credential: SpryCredential
   let expired = false
+  // In memory only, for diagnostics: when the login last renewed, when it
+  // expired without renewing, and the last coded renewal failure.
+  let lastRenewedAt: number | undefined, expiredAt: number | undefined
+  let lastFailure: NodeCallDiagnostics['lastFailure']
   let renewing: Promise<void> | undefined
   let signalling: 'probe' | 'reconnect' | undefined
   let rotateAll = false
@@ -520,6 +524,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     if (expired) return
     if (remaining() <= 0) {
       expired = true
+      expiredAt = now()
       releaseTransports()
       notify(new KithmootNodeError(0, 'expired'))
       return
@@ -569,6 +574,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       const extendsFullLogin = next.expiresAt > latestFullExpiry
       install(next, all)
       expired = false
+      lastRenewedAt = now()
       // An offline gathering round cannot select the post-outage route. First
       // retry the current URL with the newly authorised login. Otherwise commit
       // at most one shared advance after access succeeds, coalescing old peers.
@@ -604,6 +610,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     } catch (error) {
       if (!allowed()) { close(); return }
       const failure = error instanceof KithmootNodeError ? error : new KithmootNodeError(0, 'unavailable')
+      lastFailure = { reason: failure.reason, status: failure.status, at: now() }
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
       notify(failure)
       if (failure.reason === 'refused') close()
@@ -641,6 +648,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     return startRenewal()
   }
   install(await obtain(), true)
+  lastRenewedAt = now()
   if (!allowed()) { close(); throw new KithmootNodeError(403, 'refused') }
   schedule(remaining() <= 60 ? remaining() : remaining() - 60)
   options.signal?.addEventListener('abort', close, { once: true })
@@ -752,6 +760,35 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     // Resume the existing repair in its original scope. Credential-endpoint
     // failures and rate limits keep their scheduled backoff.
     recoverAfterAccess: () => retry?.accessUnavailable ? startRenewal() : recoverExpired(),
+    diagnostics: (): NodeCallDiagnostics => ({
+      stopped, expired, expiredAt,
+      secondsLeft: Number.isFinite(remaining()) ? Math.floor(remaining()) : undefined,
+      loginExpiresAt: credential.expiresAt, accessExpiresAt: credential.accessExpiresAt,
+      renewing: !!renewing, retryPending: !!retry, retryWaitsForAccess: retry?.accessUnavailable === true,
+      route: preferredRoute, routes: credential.urls.length, peers: peers.size,
+      lastRenewedAt, lastFailure,
+    }),
     close,
   }
+}
+
+/** What a room's node call relay login is doing, for diagnostics. Times are
+ *  Unix seconds; `route` is a `turn:` or `turns:` address and never carries
+ *  the login. */
+export interface NodeCallDiagnostics {
+  stopped: boolean
+  /** The login ran out without renewing: new call connections are refused. */
+  expired: boolean
+  expiredAt?: number
+  secondsLeft?: number
+  loginExpiresAt: number
+  accessExpiresAt: number
+  renewing: boolean
+  retryPending: boolean
+  retryWaitsForAccess: boolean
+  route?: string
+  routes: number
+  peers: number
+  lastRenewedAt?: number
+  lastFailure?: { reason: 'unavailable' | 'refused' | 'invalid' | 'expired'; status: number; at: number }
 }

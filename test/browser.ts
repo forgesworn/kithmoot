@@ -499,10 +499,11 @@ export async function openRoomSearch(page: Page): Promise<void> {
 
 /** Open the active room's board from its chat header. */
 export async function openRoomBoard(page: Page): Promise<void> {
-  const button = page.getByRole('button', { name: 'Room board', exact: true })
-  await button.click()
+  // Under 600 px the room's bar keeps one line and Board is an item of its ⋯.
+  if (await page.evaluate(() => matchMedia('(max-width: 599px)').matches)) await roomMenuItem(page, 'Board')
+  else await page.getByRole('button', { name: 'Room board', exact: true }).click()
   await expect(page.locator('#roomArea #roomBoardPanel')).toBeVisible()
-  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('#roomBoardButton')).toHaveAttribute('aria-expanded', 'true')
 }
 
 /** From the room's board back to the room's conversation. */
