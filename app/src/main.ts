@@ -208,7 +208,7 @@ import { autoJoinable, clearRoomJoined, destructDue, endLapsedConferences, forge
 import { showDestructEffect } from './destruct-effect.js'
 import { DESTRUCT_PROMISE, FINAL_SECONDS, WILL_NOT_BE_SENT, addTombstone, countdown, countdownClock, fuseRemaining, countdownStage, dismissTombstone, finalBannerText, headsUpText, stageAnnouncement, tombstoneText, tombstones, type CountdownStage } from './self-destruct.js'
 import { scrubStore } from './storage-scrub.js'
-import { FOLDABLE, SECTION_THRESHOLD, avatarInitial, avatarSlot, pinnedFirst, sectionHeading, sectionOf, type RoomSection } from './room-sections.js'
+import { FOLDABLE, SECTION_THRESHOLD, avatarInitial, avatarSlot, pinnedFirst, roomMeasure, sectionHeading, sectionOf, splitRoomList, type RoomSection } from './room-sections.js'
 import { CONFERENCE_ENDED_PREFIX, conferenceEnded, conferenceEndedMessage, conferenceEndsAt, conferenceEndsLine, formatConferenceEnd } from './conference.js'
 import { MEETING_CODE_UNKNOWN, MEETING_CODE_WRONG_WORDS, MeetingCodeError, MeetingCodeNetworkError, WrongPasswordError, displayMeetingCode, drainRetirements, issueSealedMeetingCode, loadMeetingCode, meetingCodeClient, meetingCodeEligible, meetingCodeExpiry, meetingCodeLink, noMeetingCodeService, openInvitation, parseMeetingCode, parsePasswordWords, readCodeArrival, retireMeetingCodes, returnedJoinFragment, storeMeetingCode, type SealedInvitation } from './meeting-codes.js'
 import { activityAt, formatActivityTime, mutedUntilText, presenceText, previewLine, sortByActivity } from './room-row.js'
@@ -6030,6 +6030,7 @@ let pendingScreenStream: MediaStream | undefined
 let shareMayShowItself = false
 
 let camera: CameraPipeline | undefined
+let effectStatsTimer: ReturnType<typeof setInterval> | undefined
 let mic: MicPipeline | undefined
 const pendingMedia = new Set<CameraPipeline | MicPipeline>()
 // A call can stay live while a newer choice cancels a microphone request.
@@ -7773,7 +7774,8 @@ function stopLocalMedia(): void {
   camera?.stop()
   for (const pipeline of pendingMedia) pipeline.stop()
   pendingMedia.clear()
-  mic = camera = undefined
+  mic = undefined
+  setCameraPipeline(undefined)
   $('mediaRecoveryNote').hidden = true
   noteMediaBlocked(undefined)
   $('voiceFailureNotice').hidden = true
@@ -9073,7 +9075,7 @@ async function toggleCamera(): Promise<void> {
   if ([...pendingMedia].some(pipeline => 'useCamera' in pipeline)) return
   if (camera) {
     camera.stop()
-    camera = undefined
+    setCameraPipeline(undefined)
     cameraTrack = undefined
     localPreviewEls.get('camera')?.remove()
     localPreviewEls.delete('camera')
@@ -9114,7 +9116,7 @@ async function toggleCamera(): Promise<void> {
     } finally {
       pendingMedia.delete(pipeline)
     }
-    camera = pipeline
+    setCameraPipeline(pipeline)
     if (pipeline.deviceId) storeCameraDeviceId(deviceStore, pipeline.deviceId)
     // A remembered "replace" choice needs its background loaded too - the
     // same two calls `setEffectMode` makes for an explicit switch, just
@@ -9405,7 +9407,13 @@ function publishEffectStats(): void {
   renderEffectFailureNotice()
 }
 
-setInterval(publishEffectStats, 500)
+function setCameraPipeline(next: CameraPipeline | undefined): void {
+  if (camera === next) return
+  clearInterval(effectStatsTimer)
+  camera = next
+  effectStatsTimer = next ? setInterval(publishEffectStats, 500) : undefined
+  if (!next) publishEffectStats()
+}
 
 /**
  * Screen Capture API fields TypeScript's bundled DOM lib does not know yet.
@@ -12372,7 +12380,7 @@ function stopSending(): string[] {
   }
   if (camera) {
     camera.stop()
-    camera = undefined
+    setCameraPipeline(undefined)
     cameraTrack = undefined
     localPreviewEls.get('camera')?.remove()
     localPreviewEls.delete('camera')
@@ -20281,8 +20289,9 @@ function renderRooms(): void {
   const projects = projectChoices(rooms)
   renderChatFilters(projects)
   const project = listFilter.startsWith('shared:') || listFilter.startsWith('project:') ? listFilter : '*'
-  const activityOf = (room: KnownRoom): number => activityAt(room, roomWatches.get(room.roomId)?.watch.messages() ?? [])
-  const unreadOf = (room: KnownRoom): number => session && room.roomId === currentRoomId() ? currentRoomUnreadSplit().people : roomUnreadPeople(room)
+  const activityOf = roomMeasure((room: KnownRoom) => activityAt(room, roomWatches.get(room.roomId)?.watch.messages() ?? []))
+  const watchedUnread = roomMeasure(roomUnreadPeople)
+  const unreadOf = (room: KnownRoom): number => session && room.roomId === currentRoomId() ? currentRoomUnreadSplit().people : watchedUnread(room)
   const passes = (room: KnownRoom): boolean =>
     listFilter === 'unread' ? unreadOf(room) > 0 : listFilter === 'mentions' ? roomHasMention(room) : true
   const matched = rooms.filter(room => matchesRoom(room, query, project) && passes(room))
@@ -20453,17 +20462,13 @@ function renderRooms(): void {
   } else {
     const now = nowSeconds()
     const freshSection = (room: KnownRoom): RoomSection =>
-      sectionOf({ pinned: false, ended: roomIsEnded(room), unread: roomUnreadPeople(room), activity: activityOf(room) }, now)
-    const kept = lastRoomSections
-    const where = (room: KnownRoom) => {
-      const section = held ? kept?.get(room.roomId) : undefined
-      return section && section !== 'pinned' ? section : freshSection(room)
-    }
-    if (!held || !kept) lastRoomSections = new Map(ungrouped.map(room => [room.roomId, freshSection(room)]))
-    const chats = ungrouped.filter(room => ['unread', 'recent', 'other'].includes(where(room)))
+      sectionOf({ pinned: false, ended: roomIsEnded(room), unread: watchedUnread(room), activity: activityOf(room) }, now)
+    const groups = splitRoomList(ungrouped, freshSection, held ? lastRoomSections : undefined)
+    if (!held || !lastRoomSections) lastRoomSections = groups.sections
+    const chats = groups.chats
     if (chats.length) { list.append(listHeading(personalGroups.length ? 'Ungrouped' : 'Chats')); chats.forEach(appendRoom) }
     for (const fold of ['older', 'ended'] as const) {
-      const members = ungrouped.filter(room => where(room) === fold)
+      const members = groups[fold]
       if (!members.length) continue
       const folded = sectionFolded(fold)
       list.append(sectionHead(fold, members.length, folded))

@@ -70,6 +70,36 @@ export function groupRooms<T>(rooms: readonly T[], section: (room: T) => RoomSec
   return SECTION_ORDER.filter(key => groups.has(key)).map(key => ({ section: key, rooms: groups.get(key)! }))
 }
 
+/** Cache a count or timestamp for one synchronous list render only. */
+export function roomMeasure<T extends { roomId: string }>(read: (room: T) => number): (room: T) => number {
+  const values = new Map<string, number>()
+  return room => {
+    const known = values.get(room.roomId)
+    if (known !== undefined) return known
+    const value = read(room)
+    values.set(room.roomId, value)
+    return value
+  }
+}
+
+/** Classify each ungrouped row once. Keep the visible order across Unread,
+ * Recent and Other. While a person is using the list, preserve held rows. */
+export function splitRoomList<T extends { roomId: string }>(
+  rooms: readonly T[], fresh: (room: T) => RoomSection, held?: ReadonlyMap<string, RoomSection>,
+) {
+  const sections = new Map<string, RoomSection>()
+  const chats: T[] = [], older: T[] = [], ended: T[] = []
+  for (const room of rooms) {
+    const previous = held?.get(room.roomId)
+    const section = previous && previous !== 'pinned' ? previous : fresh(room)
+    sections.set(room.roomId, section)
+    if (section === 'older') older.push(room)
+    else if (section === 'ended') ended.push(room)
+    else chats.push(room)
+  }
+  return { sections, chats, older, ended }
+}
+
 /** Pinned rooms first, each part keeping the order it was given. */
 export function pinnedFirst<T>(rooms: readonly T[], pinned: (room: T) => boolean): T[] {
   return [...rooms.filter(pinned), ...rooms.filter(room => !pinned(room))]

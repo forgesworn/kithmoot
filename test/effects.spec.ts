@@ -504,6 +504,30 @@ test('the sea moves, and a still picture does not', async ({ page }) => {
   await expect(page.locator('#fishRow')).toBeHidden()
 })
 
+test('camera statistics sleep between calls and restart with the camera', async ({ page }) => {
+  await goIn(page)
+  const idleWrites = () => page.evaluate(async () => {
+    let count = 0
+    const observer = new MutationObserver(records => { count += records.length })
+    observer.observe(document.getElementById('effectDegradedNotice')!, { attributes: true, childList: true })
+    observer.observe(document.getElementById('effects')!, { attributeFilter: ['data-fps'] })
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    observer.disconnect()
+    return count
+  })
+  expect(await idleWrites()).toBe(0)
+  const camera = page.locator('#toggleCamera')
+  const effects = page.locator('#effects')
+  for (let pass = 0; pass < 2; pass++) {
+    await camera.click()
+    await expect(effects).toHaveAttribute('data-fps', /\d/)
+    await camera.click()
+    await expect(effects).not.toHaveAttribute('data-fps')
+    await expect(page.locator('#effectDegradedNotice')).toBeHidden()
+    expect(await idleWrites()).toBe(0)
+  }
+})
+
 test('a failed bundled segmenter uses a full blur and says so outside the folded panel', async ({ page }) => {
   await openCamera(page)
   await settle(page)
