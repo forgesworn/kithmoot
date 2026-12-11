@@ -9207,8 +9207,10 @@ const microphoneSettings = installMicrophoneSettings({
 })
 for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
   const opener = $(id)
-  // On a phone the bar's Mic setup is not drawn and More clicks it: Done goes back to More.
-  opener.addEventListener('click', () => microphoneSettings.open(opener.getClientRects().length ? opener : $('callExtras')))
+  // On a phone the bar's Mic setup is not drawn and a menu clicks it: Done
+  // goes back to that menu's button, the room's ⋯ or the call's More.
+  const fallback = id === 'roomMicSetup' ? 'roomMenu' : 'callExtras'
+  opener.addEventListener('click', () => microphoneSettings.open(opener.getClientRects().length ? opener : $(fallback)))
 }
 
 function renderVoiceState(state: MicState): void {
@@ -22466,13 +22468,19 @@ function renderRoomMenu(): void {
   const roomId = currentRoomId()
   const groups: Array<(menu: HTMLElement) => void> = [
     menu => {
+      // Under 600 px the bar keeps one line: back, the room, the call, its
+      // privacy score and this menu. Mic setup, Share screen, Board and
+      // Search are items here instead.
+      const narrow = window.matchMedia(NARROW_ROOM_BAR).matches
       if (callActionsInMenu()) {
         const callLabel = $('callToggle').getAttribute('aria-label')
         if (callLabel) menuItem(menu, callLabel, () => $('callToggle').click(), { icon: 'phone', action: 'call' })
-        if (!$('shareScreenFromChat').hidden) menuItem(menu, 'Share screen', () => $('shareScreenFromChat').click(), { icon: 'screen', action: 'share-screen' })
       }
+      if (narrow && !$('roomMicSetup').hidden) menuItem(menu, 'Mic setup…', () => $('roomMicSetup').click(), { icon: 'mic', action: 'mic-setup' })
+      if (narrow && !$('shareScreenFromChat').hidden) menuItem(menu, 'Share screen', () => $('shareScreenFromChat').click(), { icon: 'screen', action: 'share-screen' })
       menuItem(menu, 'Room info', () => openRoomSheet('main', $('roomMenu')), { icon: 'info', shortcut: ROOM_INFO_KEYS, action: 'info' })
-      if (window.matchMedia(NARROW_ROOM_BAR).matches) {
+      if (narrow) {
+        if (!$('roomBoardButton').hidden) menuItem(menu, $('roomBoardView').hidden ? 'Board' : 'Back to chat', () => $('roomBoardButton').click(), { icon: 'board', action: 'board' })
         menuItem(menu, 'Search in room', () => conversationSearch.open($('roomMenu')), { icon: 'search', action: 'search' })
         if (!$('railPersonas').hidden) menuItem(menu, 'Switch persona…', () => openPersonas($('roomMenu')), { icon: 'people', action: 'persona' })
       }
@@ -23355,7 +23363,8 @@ function loadRoomBoardPanel(): Promise<typeof import('./room-board-panel.js')> {
   roomBoardPanelLoading ??= import('./room-board-panel.js').then(module => {
     roomBoardPanel ??= new module.RoomBoardPanel(document, {
       current: () => roomHasOwnBoard() ? session : undefined,
-      back: () => { closeRoomBoardView(); $('roomBoardButton').focus({ preventScroll: true }) },
+      // On a phone Board is a ⋯ item, so focus goes back to ⋯.
+      back: () => { closeRoomBoardView(); ($('roomBoardButton').getClientRects().length ? $('roomBoardButton') : $('roomMenu')).focus({ preventScroll: true }) },
       // As a card from a board kept outside the room is discussed: its title
       // goes into the draft for the person to finish and send, never straight
       // to the room.

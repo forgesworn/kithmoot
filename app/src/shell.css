@@ -624,11 +624,12 @@ html[data-rail-dragging] * { user-select: none; }
 
 /* ---- The room header and what stands in for the rows it replaced --------- */
 
-/* Search is an icon in the header from 600 px; below that it is a menu item.
-   At 320 px with Huge text, the call and share actions move into the menu
-   to leave room for the title (see renderRoomMenu). */
+/* Search, Mic setup, Share screen and Board are in the header from 600 px;
+   below that they are menu items, so the header stays one line and the
+   room's name can be read. At 320 px with Huge text, the call action moves
+   into the menu too, to leave room for the title (see renderRoomMenu). */
 @media (max-width: 599px) {
-  .roomBar #chatSearch { display: none; }
+  .roomBar :is(#chatSearch, #roomMicSetup, #shareScreenFromChat, #roomBoardButton) { display: none; }
 }
 @media (max-width: 359px) {
   html[data-text-size="huge"] .roomBar :is(#callToggle, #shareScreenFromChat) { display: none; }

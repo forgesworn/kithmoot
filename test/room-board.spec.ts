@@ -282,8 +282,8 @@ test('on a phone the board opens from the chat header and returns to the same co
   const context = await newDeviceContext(browser, baseURL!, { viewport: { width: 320, height: 640 }, hasTouch: true })
   const page = await context.newPage()
   await createRoom(page, baseURL!, testRelaysFor(baseURL!))
-  // The phone opens the board from this room's chat header; the bar has
-  // no Boards of its own.
+  // The phone opens the board from this room's chat header, under its ⋯;
+  // the bar has no Boards of its own.
   await openRoomBoard(page)
   await addCard(page, 'Bring the urn')
   await expect(card(page, 'Bring the urn')).toBeInViewport({ ratio: 0.5 })
@@ -311,7 +311,7 @@ test('on a phone the board opens from the chat header and returns to the same co
   // Back to chat is the conversation and its composer, not the list of chats.
   await closeRoomBoard(page)
   await expect(page.locator('#chatInput')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Room board', exact: true })).toBeFocused()
+  await expect(page.locator('#roomMenu')).toBeFocused()
   await expect(page.locator('#rooms')).toBeHidden()
 
   // So is Discuss in chat, with the card's title in the draft.
