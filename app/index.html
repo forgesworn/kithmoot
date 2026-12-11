@@ -350,7 +350,7 @@
           <p class="note">Rooms can bring their own relay, named in the room's link or shared by a member. Your calls use it when none of yours is in use, and before any public relay.</p>
           <div class="infoRows callsAdvanced">
             <button id="callsRowAdvanced" type="button" class="infoRow" data-settings-open="callAdvanced">
-              <span class="infoRowText"><span class="infoRowTitle">Advanced</span><span class="infoRowSub" id="callsSubAdvanced"></span></span>
+              <span class="infoRowText"><span class="infoRowTitle">STUN settings</span><span class="infoRowSub" id="callsSubAdvanced"></span></span>
               <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
             </button>
           </div>
@@ -491,13 +491,20 @@
           <p id="publicRelaysStatus" class="note" role="status" aria-live="polite"></p>
           </div>
         </section>
-        <section class="settingsPage callsPage" data-settings-page="callAdvanced" data-settings-title="Advanced" hidden>
+        <section class="settingsPage callsPage" data-settings-page="callAdvanced" data-settings-title="STUN settings" hidden>
+          <p class="note">STUN helps calls connect directly. The server sees your public IP address, port and when you connect to it. It carries no call audio or video.</p>
+          <p class="note">The default fallback is Cloudflare (stun.cloudflare.com:3478). A room or call relay can supply its own server.</p>
           <label for="callStun">Your STUN server</label>
-          <p class="note" id="callStunNote">STUN helps a call find a direct path. Calls use the call relay's STUN server when it supplies a login, or Cloudflare's public STUN server otherwise. Enter your own to replace these, for example stun:stun.example.org:3478. Kept on this device and never added to room links.</p>
+          <p class="note" id="callStunNote">Enter an address like stun:stun.example.org:3478 to replace all STUN servers on this device.</p>
           <input id="callStun" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="callStunNote callStunStatus" />
           <p id="callStunStatus" class="note" role="status" aria-live="polite"></p>
+          <div class="relayActions">
+            <button id="callStunOff" type="button">Turn off STUN</button>
+            <button id="callStunDefault" type="button" hidden>Use default STUN</button>
+          </div>
+          <p class="note">With STUN off, some calls may need a call relay. People on direct calls can still see your IP address. For changes to take effect, leave and reopen the room.</p>
           <label for="iceServers">STUN servers for new rooms</label>
-          <p class="note" id="iceServersNote">Rooms you start put these addresses in their link, so everyone who joins uses them. Separate addresses with commas.</p>
+          <p class="note" id="iceServersNote">Rooms you start put these addresses in their link. Members with their own STUN setting use their own choice. Separate addresses with commas.</p>
           <input id="iceServers" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="iceServersNote" />
         </section>
         <!-- The built-in call relay. Every line is written by relay-settings-page.ts from relay-words.ts. The live

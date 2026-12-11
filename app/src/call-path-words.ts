@@ -26,6 +26,7 @@ export interface CallPathInput {
   publicRelays: { enabled: boolean; chosen: boolean }
   /** The first address of the STUN server set on this device, if any. */
   stun?: string
+  stunOff?: boolean
   hideIp: boolean
   /** This deployment offers automatic TURN credentials for default rooms. */
   defaultRelay?: boolean
@@ -52,7 +53,7 @@ export const T_CALLS = {
   hideIp: 'Hide my IP address on calls',
   hideIpNote: "Calls always go through a relay, so people on the call don't see your IP address. Calls can be slower, and KithMoot asks before using a relay someone in the room runs.",
   roomsNote: "Rooms can bring their own relay, named in the room's link or shared by a member. Your calls use it when none of yours is in use, and before any public relay.",
-  advanced: 'Advanced',
+  advanced: 'STUN settings',
   rootNoRelay: 'Hide my IP is on · no relay',
 } as const
 
@@ -137,7 +138,7 @@ export function callPathView(input: CallPathInput): CallPathView {
     : own ? 'On · not used: you have your own relay'
     : publicRelays.chosen ? 'On · one chosen'
     : 'On · none chosen'
-  const advanced = `STUN server: ${input.stun ? addressHost(input.stun) || 'set' : 'Cloudflare'}`
+  const advanced = `STUN server: ${input.stunOff ? 'Off' : input.stun ? addressHost(input.stun) || 'set' : 'Cloudflare (default fallback)'}`
 
   const rows: CallPathView['rows'] = { spry: spryRow, server: serverRow, public: publicRow, advanced }
   if (builtIn) rows.builtIn = builtIn.rowSub
