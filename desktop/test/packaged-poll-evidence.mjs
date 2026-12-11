@@ -12,7 +12,8 @@ import { stopIsolatedApp } from './isolated-app.mjs'
 const origin = 'https://kithmoot.forgesworn.dev'
 const relay = origin.replace('https:', 'wss:') + '/__packaged-poll'
 const relayPort = '17784'
-const version = '0.1.255'
+const version = '0.1.256'
+const arch = process.env.EXPECTED_DESKTOP_ARCH ?? process.arch
 const executablePath = process.env.DESKTOP_EXECUTABLE
 assert(executablePath, 'Set DESKTOP_EXECUTABLE to the binary from the verified archive.')
 const testArgs = process.env.KITHMOOT_POLL_TEST_NO_SANDBOX === '1' ? ['--no-sandbox'] : []
@@ -35,7 +36,9 @@ async function joinRoom(displayName) {
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
     timeout: 30000,
   })
-  assert.equal(await native.app.evaluate(({ app }) => app.getVersion()), version)
+  assert.deepEqual(await native.app.evaluate(({ app }) => ({
+    version: app.getVersion(), platform: process.platform, arch: process.arch,
+  })), { version, platform: process.platform, arch })
   const context = native.app.context()
   await context.routeWebSocket('**/*', socket => {
     if (socket.url() !== relay) return socket.close()
@@ -97,7 +100,7 @@ try {
   await expect.poll(async () => (await clipboardApp.evaluate(({ clipboard }) => clipboard.readText()))
     .replaceAll('\r\n', '\n')).toBe(
     'Shall we meet on Friday?\nYes: 1\nSaturday instead: 0\nMonday: 0\nResults from the votes loaded in chat.')
-  console.log(`PASS: two Desktop ${version} clients on ${process.platform}/${process.arch} exchanged the poll, changed a vote and copied the exact tally.`)
+  console.log(`PASS: two Desktop ${version} clients on ${process.platform}/${arch} exchanged the poll, changed a vote and copied the exact tally.`)
 } finally {
   fixture.kill('SIGTERM')
   for (const {app, profile} of nativeApps) {

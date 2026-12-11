@@ -1,8 +1,8 @@
-name: Desktop 0.1.255 packaged poll verification
+name: Desktop 0.1.256 packaged poll verification
 
 on:
   push:
-    branches: [test/desktop-0.1.255-packaged-polls]
+    branches: [test/desktop-0.1.256-packaged-polls]
 
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.zip"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            https://kithmoot.app/apk/desktop/0.1.255/KithMoot-0.1.255-windows-x64.zip -o "$archive"
-          sha256sum --check <<< "9a536f035b0b45605813412a3c05db34ace720c176bd1483a9fef6e084560430  $archive"
+            https://kithmoot.app/apk/desktop/0.1.256/KithMoot-0.1.256-windows-x64.zip -o "$archive"
+          sha256sum --check <<< "517615ecb0a1c7991bc79a85d752bb79d87a2a09b41ee7367a451c947fc19480  $archive"
       - name: Extract the Windows installer
         shell: pwsh
         run: |
@@ -45,12 +45,24 @@ jobs:
           npm ci --no-audit --no-fund
       - name: Exchange polls and verify the shared tally
         shell: bash
+        env:
+          EXPECTED_DESKTOP_ARCH: x64
         run: node desktop/test/packaged-poll-evidence.mjs
 
   packaged-linux:
-    name: Polls on the published Linux x64 package
-    runs-on: ubuntu-24.04
+    name: Polls on the published Linux ${{ matrix.arch }} package
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            sha256: '34106bf52cb4a3bc0fd6a29b2771c51663e10d13835a1f9ec653c2eb0b439ad6'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            sha256: 'a2eb4cacb63a0f18bec2413c2cfab38358164b6788ef49a54e96f2bd603cad97'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -59,14 +71,17 @@ jobs:
         with:
           node-version: 24
       - name: Download and verify the released archive
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          PACKAGE_SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.tar.gz"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            https://kithmoot.app/apk/desktop/0.1.255/KithMoot-0.1.255-linux-x64.tar.gz -o "$archive"
-          sha256sum --check <<< "a8334306023237e45b40069029aed22233ca66e622d017292e16cd36c3d5d756  $archive"
+            "https://kithmoot.app/apk/desktop/0.1.256/KithMoot-0.1.256-linux-$TARGET_ARCH.tar.gz" -o "$archive"
+          sha256sum --check <<< "$PACKAGE_SHA256  $archive"
           tar -xzf "$archive" -C "$RUNNER_TEMP"
-          executable="$RUNNER_TEMP/KithMoot-linux-x64/kithmoot"
+          executable="$RUNNER_TEMP/KithMoot-linux-$TARGET_ARCH/kithmoot"
           test -x "$executable"
           printf 'DESKTOP_EXECUTABLE=%s\n' "$executable" >> "$GITHUB_ENV"
       - name: Install fixture dependencies
@@ -76,4 +91,5 @@ jobs:
       - name: Exchange polls and verify the shared tally
         env:
           KITHMOOT_POLL_TEST_NO_SANDBOX: '1'
+          EXPECTED_DESKTOP_ARCH: ${{ matrix.arch }}
         run: xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
