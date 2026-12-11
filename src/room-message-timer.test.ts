@@ -79,8 +79,10 @@ describe('owner-signed room timer', () => {
       const { message, event } = log.prepare('Test')
       expect(chatEventDeadline(event)).toBe(now + 20)
       expect(message.disappearsAt).toBe(now + 20)
-      const read = { roomId, roomKey, channel: 'garden', now }
+      const read = { roomId, roomKey, channel: 'garden', now, messageTimers: timers }
       expect(decodeChatEvent(event, read)?.disappearsAt).toBe(now + 20)
+      expect(decodeChatEvent(event, { ...read, messageTimers: undefined })).toBeNull()
+      expect(decodeChatEvent(event, { ...read, now: now + 20 })).toBeNull()
       const { created_at, kind, content } = event
       const tags = event.tags.filter(tag => tag[0] !== 'expiration')
       expect(decodeChatEvent(finalizeEvent({ created_at, kind, content, tags }, opts.deviceSk), read)).toBeNull()
@@ -116,7 +118,11 @@ describe('owner-signed room timer', () => {
     const peer = new ChatLog({ ...opts, transport: new SimTransport(relay), archive: peerArchive })
     try {
       const first = log.prepare('Short-lived')
-      await first.publish()
+      const unsupported = new ChatLog({ ...opts, transport: new SimTransport(relay), messageTimers: undefined })
+      try {
+        await first.publish()
+        expect(unsupported.messages()).toEqual([])
+      } finally { unsupported.close() }
       expect(peer.messages()[0]?.disappearsAt).toBe(now + 300)
       expect(peer.acceptsRetainedEvent(first.event)).toBe(false)
       expect(opts.archive.keep).not.toHaveBeenCalled()

@@ -605,6 +605,8 @@ function openEnvelope2(parsed: unknown): { body: string; sig: string } | null {
 export interface DecodeChatOptions {
   roomId: string
   roomKey: Uint8Array
+  /** Readers without synchronised controls must never import a timed body as ordinary chat. */
+  messageTimers?: RoomMessageTimers
   /** Unix seconds. Bounds how far into the future a message may claim to
    *  have been sent - see `MAX_CLOCK_SKEW_SECONDS`. */
   now: number
@@ -670,7 +672,8 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
     if (msg.id.length === 0 || msg.id.length > 128) return null
     if (msg.text.length === 0 || msg.text.length > MAX_CHAT_TEXT_LENGTH) return null
     if (!Number.isSafeInteger(msg.sentAt)) return null
-    if (msg.disappearsAt !== undefined && (!validDisappearance(msg, opts.channel)
+    if (opts.messageTimers && !opts.messageTimers.accepts(opts.roomId, msg.sentAt, msg.disappearsAt)) return null
+    if (msg.disappearsAt !== undefined && (!opts.messageTimers || !validDisappearance(msg, opts.channel)
       || msg.sentAt !== event.created_at || chatEventDeadline(event) !== msg.disappearsAt
       || msg.disappearsAt <= opts.now)) return null
     // Order only, so a bad one costs the message nothing.
@@ -1126,9 +1129,9 @@ export class ChatLog {
       const past = d === this.#stream ? undefined : this.#past.get(d)
       const root = past ? past.root : this.#epoch
       const message = decodeChatEvent(event, { roomId: this.#opts.roomId, roomKey: this.#opts.roomKey,
-        now: this.#now(), policy: this.#opts.policy, channel: this.#opts.channel, ...(root ? { epoch: root } : {}) })
+        now: this.#now(), policy: this.#opts.policy, channel: this.#opts.channel, messageTimers: this.#opts.messageTimers,
+        ...(root ? { epoch: root } : {}) })
       return message !== null && message.board === undefined && message.disappearsAt === undefined
-        && this.#allowsTimer(message)
     } catch { return false }
   }
 
@@ -1446,10 +1449,6 @@ export class ChatLog {
       && !this.#blocked(item.message.participant) && (!item.message.speaker || !this.#blocked(item.message.speaker))
   }
 
-  #allowsTimer(msg: ChatMessage): boolean {
-    return this.#opts.messageTimers?.accepts(this.#opts.roomId, msg.sentAt, msg.disappearsAt) ?? true
-  }
-
   #decodeRetained(event: Event): SavedChatMessage | undefined {
     const expiresAt = chatEventDeadline(event)
     if (expiresAt !== undefined && expiresAt <= this.#now()) return undefined
@@ -1460,12 +1459,13 @@ export class ChatLog {
     const msg = decodeChatEvent(event, {
       roomId: this.#opts.roomId,
       roomKey: this.#opts.roomKey,
+      messageTimers: this.#opts.messageTimers,
       now: this.#now(),
       policy: this.#opts.policy,
       channel: this.#opts.channel,
       ...(epoch ? { epoch } : {}),
     })
-    if (!msg || !this.#allowsTimer(msg)) return undefined
+    if (!msg) return undefined
     // A part of a change to the room's board is not conversation. It reaches
     // a chat log only in a channel named like the board's stream, which a
     // room could open before src/channel-names.ts refused it; the board

@@ -46,7 +46,8 @@ extend its original's lifetime. Refuse unknown targets in a timed log.
 A retry reuses the same event and deadline. A changed policy cancels a
 queued send so the person can review it before preparing it again.
 
-The SDK rejects expired timed messages, inconsistent deadlines and
+Readers without synchronised timer state refuse timed bodies, including
+before expiry. The SDK rejects expired timed messages, inconsistent deadlines and
 unmarked messages sent during a known timed interval. It keeps timed
 messages out of the chat archive and migration approval path. Files, voice
 notes, polls, logos, invitations and artwork are unavailable in this format.
