@@ -1,5 +1,6 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
 import { WindowShares } from './window-shares.js'
+import { selectWaylandWindow } from './wayland-window-capture.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
@@ -7711,6 +7712,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
  *  Shared by leaving a call and closing the room. */
 function stopLocalMedia(): void {
   desktopShareArea.stop(); browserShare.stop()
+  waylandPicker?.abort()
   for (const track of pendingScreenStream?.getTracks() ?? []) track.stop()
   pendingScreenStream = undefined
   shareMarksOverlay.close()
@@ -9280,9 +9282,16 @@ interface ScreenCaptureOptions extends DisplayMediaStreamOptions {
 
 let screenStarting = false
 let windowShares: WindowShares | undefined
+let waylandPicker: AbortController | undefined
 
 async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
   const desktop = window.kithmootDesktop
+  if (desktop?.waylandWindow) {
+    const picker = new AbortController()
+    waylandPicker = picker
+    try { return await selectWaylandWindow(desktop.waylandWindow, picker.signal) }
+    finally { if (waylandPicker === picker) waylandPicker = undefined }
+  }
   if (!desktop) {
     const options: ScreenCaptureOptions = {
       video: { displaySurface: 'window' },
@@ -9346,6 +9355,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
   if (switchingRoom || leavingCall || (screenStarting && !screenTrack)) return
   if (screenTrack) {
     desktopShareArea.stop(); browserShare.stop()
+    waylandPicker?.abort()
     shareMarksOverlay.close()
     screenTrack.stop()
     screenTrack = undefined
@@ -9473,10 +9483,12 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     // before any redaction canvas stood in for it, and needs checking only
     // the once, here.
     if (!area && !windows) shareMayShowItself = !(protectedShare && window.kithmootDesktop) && mayShowItself(surface, capture)
+    if (windows && window.kithmootDesktop?.waylandWindow) shareMayShowItself = true
     // Fires when the user stops sharing through the browser's own UI.
     shared.addEventListener('ended', () => {
       if (generation !== callGeneration || screenTrack !== shared) return
       desktopShareArea.stop(); browserShare.stop()
+      waylandPicker?.abort()
       shareMarksOverlay.close()
       screenTrack = undefined
       windowShares = undefined
@@ -26053,7 +26065,7 @@ if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
   protect.textContent = window.kithmootDesktop ? 'Share a window with redaction' : 'Share with redaction'
   protect.onclick = () => { toggleScreen(false, true).catch(showShareError) }
   $('shareExtras').append(protect)
-  if (browserWindowSharing || (window.kithmootDesktop?.shareAreaMode === 'frame' && window.kithmootDesktop.windowOnlyCapture)) {
+  if (browserWindowSharing || window.kithmootDesktop?.waylandWindow || (window.kithmootDesktop?.shareAreaMode === 'frame' && window.kithmootDesktop.windowOnlyCapture)) {
     const addWindow = document.createElement('button')
     addWindow.id = 'shareWindows'
     addWindow.className = 'toggle'
@@ -26087,7 +26099,7 @@ if (desktopRedaction.supported) {
   $('shareExtras').append(add, all)
   $('shareExtras').hidden = false
 }
-if (desktopRedaction.supported || browserWindowSharing) {
+if (desktopRedaction.supported || browserWindowSharing || window.kithmootDesktop?.waylandWindow) {
   const hide = document.createElement('button')
   hide.id = 'hideShare'
   hide.className = 'toggle'

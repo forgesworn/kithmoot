@@ -53,6 +53,21 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaState() { return ipcRenderer.invoke('desktop:area-state') },
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
+  ...(process.argv.includes('--kithmoot-wayland-window-capture') ? { waylandWindow: {
+    arm(lease) { return ipcRenderer.invoke('desktop:wayland-window:arm', lease) },
+    disarmIfUnused(lease) { ipcRenderer.send('desktop:wayland-window:disarm-unused', lease) },
+    stop(lease) { ipcRenderer.send('desktop:wayland-window:stop', lease) },
+    subscribe(lease, receive) {
+      const handler = (_event, capture, message) => {
+        if (capture !== lease) return
+        try { receive(message) } finally {
+          if ('rgba' in message) ipcRenderer.send('desktop:wayland-window:ack', lease)
+        }
+      }
+      ipcRenderer.on('desktop:wayland-window:data', handler)
+      return () => ipcRenderer.removeListener('desktop:wayland-window:data', handler)
+    },
+  } } : {}),
   ...(process.platform === 'linux' ? { linuxAppAudio: {
     open(lease) { return ipcRenderer.invoke('desktop:linux-app-audio:open', lease) },
     stop(lease) { ipcRenderer.send('desktop:linux-app-audio:stop', lease) },

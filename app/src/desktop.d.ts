@@ -1,4 +1,5 @@
 import type { LinuxAppAudioBridge } from './linux-app-audio.js'
+import type { WaylandWindowBridge } from './wayland-window-capture.js'
 import type { AreaCheck, AreaRect } from './share-area.js'
 import type { RedactionState } from './redaction-geometry.js'
 
@@ -12,6 +13,7 @@ declare global {
       /** Full-screen changes of the main window, sent only with an inset title bar. Absent before desktop 0.1.96. */
       onWindowState?(listener: (state: { fullScreen: boolean }) => void): () => void
       supportsShareArea?: boolean
+      waylandWindow?: WaylandWindowBridge
       shareAreaMode?: 'frame' | 'preview' | null
       armShareArea(): Promise<boolean>
       shareAreaState(): Promise<AreaRect | null>

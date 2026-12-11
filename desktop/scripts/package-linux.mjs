@@ -1,5 +1,6 @@
 import { stageCompositorCompanions } from './compositor-companions.mjs'
 import { stageWindowHelper } from './window-helper.mjs'
+import { stageWaylandWindowHelper } from './wayland-window-helper.mjs'
 import { packager } from '@electron/packager'
 import { readFile, copyFile, chmod, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -16,14 +17,16 @@ const helpers = { x64: await stageHelper('linux-x64'), arm64: await stageHelper(
 await writeManifest({ 'linux-x64': helpers.x64.sha256, 'linux-arm64': helpers.arm64.sha256 }, { version: helpers.x64.version })
 for (const arch of ['x64', 'arm64']) {
   const windowHelper = await stageWindowHelper('linux', arch)
+  const waylandHelper = await stageWaylandWindowHelper(arch)
   const [directory] = await packager({
     dir: root, out: resolve(root, 'out'), name: 'KithMoot', executableName: 'kithmoot',
     platform: 'linux', arch, electronVersion: '44.9.3', appVersion: version,
-    overwrite: true, asar: true, extraResource: [helpers[arch].dir, windowHelper.dir, companions],
+    overwrite: true, asar: true, extraResource: [helpers[arch].dir, windowHelper.dir, waylandHelper.dir, companions],
     ignore: [/^\/compositors($|\/)/, /^\/native($|\/)/, /^\/out($|\/)/, /^\/artifacts($|\/)/, /^\/icons($|\/)/, /^\/test-results($|\/)/, /^\/test($|\/)/, /^\/scripts($|\/)/, /^\/README.md$/],
   })
   const bundledHelper = resolve(directory, 'resources/spry/spry-node')
   await chmod(bundledHelper, 0o755)
+  await chmod(resolve(directory, 'resources/wayland-window-helper/wayland-window'), 0o755)
   if (await hashFile(bundledHelper) !== helpers[arch].sha256) throw new Error(`The bundled relay helper for ${arch} does not match its manifest`)
   await copyFile(resolve(root, 'icons/kithmoot-512.png'), resolve(directory, 'kithmoot.png'))
   await copyFile(resolve(root, 'scripts/install-linux.py'), resolve(directory, 'install.py'))
