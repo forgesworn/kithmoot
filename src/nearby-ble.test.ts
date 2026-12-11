@@ -301,6 +301,24 @@ describe('Android Nearby link in a browser', () => {
     expect(reader.receive(new DataView(extended[0]!.buffer), true)).toEqual({ bytes, from: androidId })
   })
 
+  it('extends the idle timeout as long frames arrive and still expires stalled or very slow frames', () => {
+    const bytes = new Uint8Array(2400).fill(0xa1)
+    const envelope = encodeNearbyEnvelope(bytes, scope, androidId, 'long-transfer')
+    const packets = fragmentNearbyEnvelope(envelope, 2, 20, true)
+    const receive = (stepMs: number, pauseMs = 0) => {
+      let now = 0
+      const reader = new NearbyEnvelopeReader(scope, 'cd'.repeat(32), () => now)
+      return packets.flatMap((packet, index) => {
+        now = index * stepMs + (index > 0 ? pauseMs : 0)
+        const frame = reader.receive(new DataView(packet.buffer), true)
+        return frame ? [frame] : []
+      })
+    }
+    expect(receive(200)).toEqual([{ bytes, from: androidId }])
+    expect(receive(200, 30_000)).toEqual([])
+    expect(receive(1000)).toEqual([])
+  })
+
   it('fits the full Android room frame within the negotiated write size', async () => {
     // The Android MeshBleWire fixture reports 0xa8 for ATT MTU 247.
     const gatt = fixture([0xa8])
