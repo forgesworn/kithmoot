@@ -58,7 +58,7 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   } finally { await close() }
 })
 
-test('Mic setup is visible before joining and beside mute on a narrow screen', async ({ browser, baseURL }) => {
+test('Mic setup is visible before joining, and in More on a phone during the call', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, { 'kithmoot.call.micOnJoin': 'off' }, { width: 390, height: 844 })
   try {
     await createRoom(page, baseURL!)
@@ -77,16 +77,18 @@ test('Mic setup is visible before joining and beside mute on a narrow screen', a
     await openCall(page)
     await expect(roomSetup).toBeHidden()
     const mic = page.locator('#toggleMic')
-    const callSetup = page.locator('#callMicSetup')
+    const more = page.getByRole('button', { name: 'More call controls' })
     const updateNotice = page.locator('#updateNotice')
     await updateNotice.evaluate(element => { (element as HTMLElement).hidden = false })
     await expect(updateNotice).toBeInViewport()
-    await expect(callSetup).toBeInViewport()
-    await callSetup.click()
+    // The phone's bar keeps one row: Mic setup is My microphone… in More.
+    await expect(page.locator('#callMicSetup')).toBeHidden()
+    await more.click()
+    await page.getByRole('menuitem', { name: 'My microphone…' }).click()
     await expect(panel.getByRole('slider', { name: 'Threshold' })).toHaveValue('-42')
     await expect(panel.getByRole('button', { name: 'Test microphone' })).toBeEnabled()
     await panel.getByRole('button', { name: 'Done' }).click()
-    await expect(callSetup).toBeFocused()
+    await expect(more).toBeFocused()
     await expect(mic).toHaveAttribute('data-on', 'false')
     await expect(page.locator('#updateApp')).toBeInViewport()
     await updateNotice.evaluate(element => { (element as HTMLElement).hidden = true })

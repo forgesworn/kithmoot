@@ -7329,7 +7329,7 @@ function resetIncomingCall(): void {
 // ---------------------------------------------------------------------------
 
 let displayedRing: { room: RoomSession; call: string } | undefined
-const shownDeclines = new WeakMap<RoomSession, { call: string; people: Set<string>; notice: string }>()
+const shownDeclines = new WeakMap<RoomSession, { call: string; people: Set<string>; notice: string; from?: string }>()
 let ringTimer: ReturnType<typeof setTimeout> | undefined
 /** The system notification of the call ringing now, so the ring stopping
  *  takes it away too: a "Priya is calling" left in the tray after the call
@@ -9143,7 +9143,8 @@ const microphoneSettings = installMicrophoneSettings({
 })
 for (const id of ['roomMicSetup', 'doorMicSetup', 'callMicSetup', 'chatMicSetup', 'dockMicSetup', 'settingsMicrophone']) {
   const opener = $(id)
-  opener.addEventListener('click', () => microphoneSettings.open(opener))
+  // On a phone the bar's Mic setup is not drawn and More clicks it: Done goes back to More.
+  opener.addEventListener('click', () => microphoneSettings.open(opener.getClientRects().length ? opener : $('callExtras')))
 }
 
 function renderVoiceState(state: MicState): void {
@@ -10152,7 +10153,13 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
         if (participant === me || view?.call?.id === ownCall.id || contactIsBlocked(participant) || shown.people.has(participant)) continue
         shown.people.add(participant)
         shown.notice = `${shownAs(participant, view?.name).name ?? 'Somebody'} declined the call.`
+        shown.from = participant
       }
+    }
+    // Whoever declined has joined after all: the notice is no longer true.
+    if (shown.from !== undefined && views.some(view => view.participant === shown.from && view.call?.id === ownCall.id)) {
+      shown.notice = ''
+      shown.from = undefined
     }
     declineNotice = shown.notice
   }

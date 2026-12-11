@@ -13,7 +13,7 @@ test.use({ actionTimeout: 30_000 })
 
 const SHOTS = process.env.AUDIO_STRIP_SHOTS ?? resolve('test-results/audio-strip-placement')
 
-async function joinCall(browser: Browser, baseURL: string, url: string, name: string, contexts: BrowserContext[]): Promise<Page> {
+async function joinCall(browser: Browser, baseURL: string, url: string, name: string, contexts: BrowserContext[], camera = true): Promise<Page> {
   const context = await newDeviceContext(browser, baseURL)
   contexts.push(context)
   const page = await context.newPage()
@@ -23,8 +23,10 @@ async function joinCall(browser: Browser, baseURL: string, url: string, name: st
   await expect(page.locator('#callToggle')).toHaveText('Join call', { timeout: 60_000 })
   await page.locator('#callToggle').click()
   await expect(page.locator('#deviceControls')).toBeVisible()
-  await page.locator('#toggleCamera').click()
-  await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
+  if (camera) {
+    await page.locator('#toggleCamera').click()
+    await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
+  }
   return page
 }
 
@@ -46,7 +48,7 @@ async function placement(page: Page) {
   })
 }
 
-test('the callers\' traces sit under the pictures on a wide call and above the call elsewhere', async ({ browser, baseURL }) => {
+test('the callers\' traces sit under the pictures on a wide call and above the call elsewhere', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved')
   test.setTimeout(240_000)
   await mkdir(SHOTS, { recursive: true })
@@ -58,7 +60,9 @@ test('the callers\' traces sit under the pictures on a wide call and above the c
     await ada.setViewportSize({ width: 1440, height: 900 })
     const url = await createRoom(ada, baseURL!)
     await joinWithMedia(ada, url, 'Ada')
-    await joinCall(browser, baseURL!, url, 'Bob', contexts)
+    // The desktop app draws a camera caller's trace inside their picture, so
+    // there Bob joins without a camera and his trace stays in the strip.
+    await joinCall(browser, baseURL!, url, 'Bob', contexts, info.project.name !== 'chromium-desktop')
     await expect.poll(() => ada.locator('#room > .participant:visible').count(), { timeout: 90_000 }).toBe(2)
     await expect(ada.locator('html')).toHaveAttribute('data-call-first', '')
     const traces = ada.locator('#callAudioActivity')
