@@ -160,6 +160,8 @@ Follow the [call data rules](research/call-independence-requirements.md).
   uplink per source, selective subscriptions, codec/transform support,
   decoder count, active audio, loss recovery, battery and cost. Prefer one
   bounded upload per quality profile with encrypted selective forwarding.
+  The [12 December direct-path measurements](stage-listening.md) cover
+  16 audio publishers and up to 12 cameras with one share on a single host.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.
