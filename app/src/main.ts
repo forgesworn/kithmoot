@@ -218,6 +218,7 @@ import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
+import { nearbyChatAvailable, openNearbyChat } from './nearby-chat.js'
 import { ChatLog } from '../../src/chat.js'
 import { evaluateAccess } from '../../src/access.js'
 import { verifyDeviceCredential } from '../../src/credential.js'
@@ -1950,6 +1951,7 @@ function keepPersonaSelection(selection: PersonaSelection, pubkey: string | null
     localStorage.removeItem(ACCOUNT_METHOD_STORAGE_KEY)
   } catch { /* The selected connection is already committed in the vault. */ }
 }
+let closeNearbyChat: (() => void) | undefined
 let nostrInboxPanel: NostrMessageInboxPanel | undefined
 let legacyMessagesPanel: LegacyMessagePanel | undefined
 let peopleNostrInbox: PeopleNostrInbox | undefined
@@ -1960,7 +1962,7 @@ let peopleNostrStatus = ''
 let peopleNostrSuspended = false
 let peopleNostrPeers = new Set<string>()
 let peopleNostrRoutes: { account: SignetSession; directory: string; until: number; statements: NostrEvent[] } | undefined
-function closeAccountMessageViews(): void { nostrInboxPanel?.close(); legacyMessagesPanel?.close(); people?.resetSearch(); people?.closeThreads(); privateFileUploadsPanel.close() }
+function closeAccountMessageViews(): void { closeNearbyChat?.(); nostrInboxPanel?.close(); legacyMessagesPanel?.close(); people?.resetSearch(); people?.closeThreads(); privateFileUploadsPanel.close() }
 function reconcileAccountMessageViews(): void {
   ;($('legacyMessagesEntry') as HTMLButtonElement).disabled = accountNetwork.nostr && !legacyMessagesPanel?.available
   ;($('nostrAccountInboxEntry') as HTMLButtonElement).disabled = accountNetwork.nostr && !nostrInboxPanel?.available
@@ -21080,6 +21082,62 @@ function markRoomRead(room: KnownRoom): void {
   renderRooms()
 }
 
+/** Read a pass bound to this device without opening the saved room on its relays. */
+function openKnownRoomNearby(room: KnownRoom, label: string): void {
+  const roomId = room.roomId
+  const store = roomDeviceStore()
+  const generation = identityGeneration
+  let preparedPass: string | undefined
+  const admission = () => {
+    if (generation !== identityGeneration) return undefined
+    const now = nowSeconds()
+    const saved = knownRoom(roomStore(), roomId)
+    if (!saved || roomIsEnded(saved)) return undefined
+    const paired = loadCredentialFor(store, roomId)
+    const pass = paired ?? loadOwnCredentialFor(store, roomId, now)
+    if (!pass) return undefined
+    const account = nostrSession?.pubkey ?? (!visitorChosen() ? expectedAccount : undefined)
+    const participant = account ?? (paired && isPairedSecondary(deviceStore) ? paired.pubkey : currentParticipant())
+    if (pass.pubkey !== participant || !autoJoinable(saved, participant)) return undefined
+    return { pass, saved }
+  }
+  closeNearbyChat?.()
+  closeNearbyChat = openNearbyChat({
+    title: label,
+    valid: () => {
+      const access = admission()
+      return !!access && (!preparedPass || access.pass.id === preparedPass)
+    },
+    copy: copyMessageText,
+    prepare: async () => {
+      const access = admission()
+      if (!access) throw new Error('This device needs current saved access to the room before it can use Nearby.')
+      if (parseNodeRoomLink(access.saved.link, nowSeconds()) || hasRoomRotation(deviceStore, roomId) ||
+          await browserRoomRoutes.selected(roomId)) throw new Error('This room uses a different connection.')
+      const link = parseRoomLink(access.saved.link)
+      if (isQuietPolicy(link.policy) || link.invitation?.ownerApprovedRoom) throw new Error('This room uses a different connection.')
+      const secret = secretForKnownRoom(link)
+      const deviceSk = loadDeviceKeyFor(store, roomId) ??
+        loadDeviceKeyFor(roomDeviceStore(browserDeviceStore(sessionStorage)), roomId)
+      const kept = loadKeptRoomEpoch(deviceStore, roomId)
+      const { pass } = access
+      const grant = verifyDeviceCredential(pass, { roomId, now: nowSeconds() })
+      if (!secret || !deviceSk || !grant.ok || grant.device !== getPublicKey(deviceSk) ||
+          kept?.removed.includes(grant.participant) || deriveRoom(secret).roomId !== roomId ||
+          admission()?.pass.id !== pass.id) {
+        throw new Error('This device needs current saved access to the room before it can use Nearby.')
+      }
+      preparedPass = pass.id
+      return {
+        secret, deviceSk, credential: pass, epoch: kept?.epoch, expectedEpoch: loadRoomEpoch(roomId)?.epoch ?? 0,
+        pastEpochs: kept?.past,
+        policy: link.policy, authority: link.invitation ? invitationAuthority(link.invitation) : undefined,
+        name: joiningName(), endsAt: access.saved.endsAt, isBlocked: contactIsBlocked,
+      }
+    },
+  })
+}
+
 /** The row's `⋯` menu, on the shared menu helper (app/src/menu.ts): a native
  *  popover with the full keyboard model. Copy invite link is here because
  *  getting a friend in is one of the five stranger-test tasks and the link
@@ -21106,6 +21164,9 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
   if (room.roomId !== currentRoomId()) menuItem(menu, 'Open in a new tab', () => {
     window.open(joinLinkBase() + new URL(room.link, location.href).hash, '_blank', 'noopener,noreferrer')
   }, { action: 'new-tab' })
+  if (room.joinedAt !== undefined && !roomIsEnded(room) && nearbyChatAvailable()) {
+    menuItem(menu, 'Open over Nearby Bluetooth', () => openKnownRoomNearby(room, label), { action: 'nearby-chat' })
+  }
   notificationsSubmenu(menu, room.roomId)
   const pinned = chatPinned(room.roomId)
   menuItem(menu, pinned ? 'Unpin' : 'Pin', () => {
@@ -21665,6 +21726,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
 }
 
 function resetRoomState(): void {
+  closeNearbyChat?.()
   ;($('joinWithoutAudio') as HTMLInputElement).checked = false
   nodeRoom = undefined
   openingNodeRuntime?.close(); openingNodeRuntime = undefined

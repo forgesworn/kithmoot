@@ -48,6 +48,7 @@ const paths = await packager({
     NSAudioCaptureUsageDescription: 'KithMoot shares system sound when you choose to include audio with your screen share.',
     NSMicrophoneUsageDescription: 'KithMoot uses your microphone when you turn it on in a call.',
     NSCameraUsageDescription: 'KithMoot uses your camera when you turn it on in a call.',
+    NSBluetoothAlwaysUsageDescription: 'KithMoot uses Bluetooth to connect to a nearby device when you choose Nearby for a room.',
     NSLocalNetworkUsageDescription: 'KithMoot connects to devices and relays on your network for calls and messages.',
     NSHighResolutionCapable: true,
   },

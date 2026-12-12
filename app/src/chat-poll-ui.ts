@@ -12,7 +12,8 @@ function button(label: string): HTMLButtonElement {
   return element
 }
 
-export function createPoll(post: (poll: OpenChatPoll) => Promise<void>): void {
+export function createPoll(post: (poll: OpenChatPoll) => Promise<void>, signal?: AbortSignal): void {
+  if (signal?.aborted) return
   const dialog = document.createElement('dialog')
   dialog.className = 'chatPollDialog'
   dialog.setAttribute('aria-labelledby', 'chatPollTitle')
@@ -109,7 +110,10 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>): void {
   editor.addEventListener('focusin', keepFocusedFieldVisible)
   viewport?.addEventListener('resize', fitViewport, { signal: viewportListeners.signal })
   viewport?.addEventListener('scroll', fitViewport, { signal: viewportListeners.signal })
+  const close = () => dialog.close()
+  signal?.addEventListener('abort', close, { once: true })
   dialog.addEventListener('close', () => {
+    signal?.removeEventListener('abort', close)
     viewportListeners.abort()
     dialog.remove()
   }, { once: true })
@@ -119,8 +123,8 @@ export function createPoll(post: (poll: OpenChatPoll) => Promise<void>): void {
   dialog.showModal()
 }
 
-export function pollCard(result: ChatPollResult, vote: ((option: number) => Promise<void>) | undefined,
-  copy: (text: string) => Promise<boolean>): HTMLElement {
+export function pollCard(result: ChatPollResult, vote: ((option: number) => Promise<void | string>) | undefined,
+  copy: (text: string) => Promise<boolean>, pendingOption?: number): HTMLElement {
   const card = document.createElement('section')
   card.className = 'chatPollCard'
   card.setAttribute('aria-label', 'Poll: ' + result.poll.question)
@@ -136,14 +140,14 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
   result.poll.options.forEach((option, index) => {
     const row = document.createElement('li')
     const choice = vote ? button('') : document.createElement('div')
-    const selected = result.selected === index
+    const selected = (pendingOption ?? result.selected) === index
     choice.className = 'chatPollOption'
     choice.classList.toggle('chatPollOptionSelected', selected)
     if (vote || selected) {
       const marker = document.createElement('span')
       marker.className = 'chatPollMarker'
       marker.setAttribute('aria-hidden', 'true')
-      if (selected) marker.append(icon('check'))
+      if (selected) marker.append(icon(pendingOption === undefined ? 'check' : 'clock'))
       choice.append(marker)
     }
     const label = document.createElement('span')
@@ -165,8 +169,8 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
         event.stopPropagation()
         if (selected) return
         controls.forEach(control => { control.disabled = true })
-        void vote(index).then(() => {
-          status.textContent = 'Vote queued.'
+        void vote(index).then(feedback => {
+          status.textContent = feedback ?? 'Vote queued.'
         }, () => {
           status.textContent = 'The vote could not be queued. Try again.'
         }).finally(() => controls.forEach(control => { control.disabled = false }))
@@ -197,6 +201,12 @@ export function pollCard(result: ChatPollResult, vote: ((option: number) => Prom
     privacy.className = 'chatPollPrivacy'
     privacy.textContent = 'Room members can see how you vote.'
     card.append(privacy)
+  }
+  if (pendingOption !== undefined) {
+    const pending = document.createElement('small')
+    pending.className = 'chatPollPrivacy'
+    pending.textContent = 'Vote for ' + result.poll.options[pendingOption] + ' awaiting confirmation.'
+    card.append(pending)
   }
   footer.append(summary, share)
   card.append(footer, status)

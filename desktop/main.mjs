@@ -27,6 +27,7 @@ import { DesktopNotices } from './notifications.mjs'
 import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
 import { PROTECTED_SHARE_URL, SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
 import { createLinuxAppAudio } from './linux-app-audio.mjs'
+import { attachNearbyBluetooth } from './nearby-bluetooth.mjs'
 import { WaylandWindowCapture } from './wayland-window-capture.mjs'
 import platformFeatures from './platform-features.cjs'
 
@@ -50,7 +51,7 @@ if (process.platform === 'linux' && areaMode === 'preview') {
 // macOS hides the title bar; only the main window is told, so the page can
 // make room for the traffic lights. Child windows keep their own frames.
 const titleBarStyle = platformFeatures.titleBarStyle()
-const mainPreloadArguments = [...preloadArguments]
+const mainPreloadArguments = [...preloadArguments, '--kithmoot-nearby-bluetooth']
 if (titleBarStyle) mainPreloadArguments.push(`${platformFeatures.TITLE_BAR_SWITCH}=inset`)
 if (waylandWindows) mainPreloadArguments.push('--kithmoot-wayland-window-capture')
 // Automation always uses a disposable profile, never the user's account.
@@ -69,6 +70,7 @@ const notices = new DesktopNotices({
   open: roomId => { revealMainWindow()?.webContents.send('desktop:open-room', roomId) },
 })
 let win
+let nearbyBluetooth
 let backgroundTray
 let suspended = false
 // The built-in call relay (docs/design/2026-10-28-built-in-relay.md). It is
@@ -508,6 +510,8 @@ async function createWindow() {
     webPreferences: {
       session: ses, preload: join(here, 'preload.cjs'), additionalArguments: mainPreloadArguments,
       nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
+      // Chromium leaves Web Bluetooth experimental on Linux.
+      ...(process.platform === 'linux' ? { enableBlinkFeatures: 'WebBluetooth' } : {}),
       backgroundThrottling: false, spellcheck: usesSystemSpellchecker(),
     },
   })
@@ -521,6 +525,7 @@ async function createWindow() {
     win = undefined
     throw error
   }
+  nearbyBluetooth = attachNearbyBluetooth(win.webContents, trusted)
   if (savedWindow?.maximized === true) win.maximize()
   // The page drops the title-bar band in full screen, where the lights hide.
   const sendWindowState = fullScreen => {
@@ -713,6 +718,10 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // First, before any window: no spelling dictionaries from Google.
     for (const ses of [session.defaultSession, session.fromPartition(DESKTOP_PARTITION)]) keepSpellingLocal(ses)
     const trustedMainFrame = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    ipcMain.handle('desktop:nearby-bluetooth:arm', (event, id) =>
+      trustedMainFrame(event) && marksLease(id) && !suspended && nearbyBluetooth.arm(id, event.senderFrame))
+    ipcMain.handle('desktop:nearby-bluetooth:choose', (event, id, deviceId) =>
+      trustedMainFrame(event) && marksLease(id) && nearbyBluetooth.choose(id, event.senderFrame, deviceId))
     if (waylandWindows) {
       ipcMain.handle('desktop:wayland-window:arm', (event, lease) => {
         if (!trustedMainFrame(event) || !marksLease(lease) || suspended) return false
@@ -916,6 +925,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     })
     powerMonitor.on('suspend', () => {
       suspended = true
+      nearbyBluetooth?.stop()
       waylandWindows?.stopAll()
       applyAppMenu()
       void hosting.stop({ block: true })
