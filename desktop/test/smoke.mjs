@@ -35,12 +35,47 @@ try {
   }))
   expect(state.secure).toBe(true)
   expect(state.node).toBe('undefined'); expect(state.process).toBe('undefined')
-  expect(state.bridge).toEqual(['onSpryPairing', 'titleBar', 'onWindowState', 'supportsShareArea', 'shareAreaMode', 'armShareArea', 'shareAreaState', 'shareAreaCheck', 'platform', ...(process.platform === 'linux' ? ['linuxAppAudio'] : []), 'openDeviceSettings', 'windowOnlyCapture', 'screenAccess', 'ownCaptureIds', 'shareAreaAction', 'supportsRedaction', 'marksAction', 'onMarksDrawing', 'supportsCompositorMarks', 'compositorMarksBegin', 'compositorMarksPaint', 'compositorMarksEnd', 'onCompositorMark', 'redactionBegin', 'redactionState', 'redactionAction', 'onRedactionState', 'onShareAreaState', 'onShareAreaCheck', 'setUnread', 'notify', 'clearRoomNotices', 'clearNotice', 'onOpenRoom', 'setRoomMenuState', 'onMenuCommand', 'setCallActive', 'setRelayContext', 'relayState', 'relayStart', 'relayStop', 'relaySetStartOnOpen', 'relayRemoveKeys', 'onRelayState', 'updateState', 'bothyRoomWindowReady', 'installUpdate', 'onUpdateState', 'beginAttachment', 'writeAttachment', 'closeAttachment', 'closeAttachments']); expect(state.workers).toBe(0)
+  expect(state.bridge).toEqual([
+    'onSpryPairing', 'titleBar', 'onWindowState', 'supportsShareArea', 'shareAreaMode',
+    'armShareArea', 'shareAreaState', 'shareAreaCheck', 'platform', 'nearbyBluetooth',
+    ...(process.platform === 'linux' ? ['linuxAppAudio'] : []), 'openDeviceSettings',
+    'windowOnlyCapture', 'screenAccess', 'ownCaptureIds', 'shareAreaAction', 'supportsRedaction',
+    'marksAction', 'onMarksDrawing', 'supportsCompositorMarks', 'compositorMarksBegin',
+    'compositorMarksPaint', 'compositorMarksEnd', 'onCompositorMark', 'redactionBegin',
+    'redactionState', 'redactionAction', 'onRedactionState', 'onShareAreaState',
+    'onShareAreaCheck', 'setUnread', 'notify', 'clearRoomNotices', 'clearNotice',
+    'onOpenRoom', 'setRoomMenuState', 'onMenuCommand', 'setCallActive', 'setRelayContext',
+    'relayState', 'relayStart', 'relayStop', 'relaySetStartOnOpen', 'relayRemoveKeys',
+    'onRelayState', 'updateState', 'bothyRoomWindowReady', 'installUpdate', 'onUpdateState',
+    'beginAttachment', 'writeAttachment', 'closeAttachment', 'closeAttachments',
+  ])
+  expect(state.workers).toBe(0)
   expect(await page.evaluate(() => window.kithmootDesktop.platform)).toBe(process.platform)
   expect(await page.evaluate(() => window.kithmootDesktop.openDeviceSettings('unknown'))).toBe(false)
   expect(state.workerStatus).toBe(404); expect(state.traversalStatus).toBe(404)
   expect(state.csp).toContain("object-src 'none'")
   expect(state.notifications).not.toBe('denied')
+  const scan = '10460b7b-4eb4-4d24-8fa3-62e527e17c56'
+  expect(await page.evaluate(id => {
+    const chooser = window.kithmootDesktop.nearbyBluetooth
+    window.stopNearbySmoke = chooser.subscribe(id, devices => { window.nearbySmokeDevices = devices })
+    return chooser.arm(id)
+  }, scan)).toBe(true)
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    globalThis.nearbySmokeSelection = null
+    contents.emit('select-bluetooth-device', { preventDefault() {} }, [
+      { deviceId: 'test-phone', deviceName: 'Test phone' },
+    ], device => { globalThis.nearbySmokeSelection = device })
+  })
+  await expect.poll(() => page.evaluate(() => window.nearbySmokeDevices)).toEqual([
+    { id: 'test-phone', name: 'Test phone' },
+  ])
+  expect(await page.evaluate(id => window.kithmootDesktop.nearbyBluetooth.choose(id, 'unlisted-phone'), scan)).toBe(false)
+  expect(await app.evaluate(() => globalThis.nearbySmokeSelection)).toBeNull()
+  expect(await page.evaluate(id => window.kithmootDesktop.nearbyBluetooth.choose(id, 'test-phone'), scan)).toBe(true)
+  expect(await app.evaluate(() => globalThis.nearbySmokeSelection)).toBe('test-phone')
+  await page.evaluate(() => { window.stopNearbySmoke() })
   const bothyWindowReady = () => page.evaluate(() => window.kithmootDesktop.bothyRoomWindowReady())
   expect(await bothyWindowReady()).toBe(true)
   const extraRoom = await app.evaluate(async ({ BrowserWindow }) => {
@@ -80,6 +115,7 @@ try {
     desktopCapturer.getSources = async () => { globalThis.__areaChooserReached = true; return [] }
   })
   const areaPage = app.windows().find(window => window !== page)
+  expect(await areaPage.evaluate(() => typeof window.kithmootDesktop?.nearbyBluetooth)).toBe('undefined')
   expect(await areaPage.evaluate(() => window.kithmootDesktop.bothyRoomWindowReady())).toBe(false)
   expect(await bothyWindowReady()).toBe(true)
   await areaPage.evaluate(() => {

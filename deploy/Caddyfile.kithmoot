@@ -252,8 +252,7 @@ kithmoot.forgesworn.dev {
 		# display-capture have to be granted to this origin or getUserMedia
 		# and getDisplayMedia fail before any of the rest of it matters -
 		# and they fail quietly, which is the worst kind.
-		# Nearby's device chooser also needs permission in the app's own origin.
-		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(self)"
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
 		# Derived from what app/src/main.ts actually does, and no wider:
 		#
 		#   script-src 'self' 'wasm-unsafe-eval' - one bundled module, no

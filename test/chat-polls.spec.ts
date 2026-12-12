@@ -130,6 +130,33 @@ test('a room member can post a poll, vote in chat, change their vote and share t
   }
 })
 
+test('a saved room leaves Nearby Bluetooth out of the web menu when the site blocks it', async ({ page, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Chromium site permission policy')
+  const app = new URL(baseURL!)
+  const relay = new URL('/__test-relay', app)
+  relay.protocol = 'wss:'
+  await page.context().routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+  await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', { value: {} })
+  })
+
+  await page.goto(encodeRoomLink(app.href, { secret: generateRoomSecret(), name: 'Policy workshop', relays: [relay.href], iceUrls: [] }))
+  await page.locator('#displayName').fill('Ada')
+  await page.locator('#join').click()
+  await expect(page.locator('#roomArea')).toBeVisible()
+  await page.route(url => url.origin === app.origin && url.pathname === app.pathname, async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'permissions-policy': 'bluetooth=()' } })
+  })
+  const response = await page.goto(app.href)
+  expect(response?.headers()['permissions-policy']).toBe('bluetooth=()')
+  await showChats(page)
+  await page.getByRole('button', { name: 'More for Policy workshop' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' })).toHaveCount(0)
+})
+
 test('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }, testInfo) => {
   test.skip(browserName !== 'chromium', 'The Nearby browser UI uses Web Bluetooth')
   const desktop = testInfo.project.name === 'chromium-desktop'

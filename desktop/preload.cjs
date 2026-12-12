@@ -4,6 +4,9 @@ const areaSwitch = process.argv.find(arg => arg.startsWith('--kithmoot-share-are
 const shareAreaMode = ['frame', 'preview'].includes(areaSwitch) ? areaSwitch : null
 // Set only on the main window when the main process applied an inset title bar.
 const titleBarSwitch = process.argv.find(arg => arg.startsWith('--kithmoot-title-bar='))?.split('=')[1]
+// The app's about:blank share windows inherit the opener's preload arguments.
+const supportsNearbyBluetooth = process.isMainFrame && location.protocol === 'https:' &&
+  process.argv.includes('--kithmoot-nearby-bluetooth')
 const attachmentWrites = new Map()
 let pendingSpryPairing, spryPairingListener
 ipcRenderer.on('desktop:pair-spry', (_event, hash) => {
@@ -53,7 +56,7 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaState() { return ipcRenderer.invoke('desktop:area-state') },
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
-  ...(process.argv.includes('--kithmoot-nearby-bluetooth') ? { nearbyBluetooth: {
+  ...(supportsNearbyBluetooth ? { nearbyBluetooth: {
     arm(id) { return ipcRenderer.invoke('desktop:nearby-bluetooth:arm', id).catch(() => false) },
     choose(id, deviceId) { return ipcRenderer.invoke('desktop:nearby-bluetooth:choose', id, deviceId).catch(() => false) },
     subscribe(id, receive) {
