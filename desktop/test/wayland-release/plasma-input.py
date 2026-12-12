@@ -1,0 +1,90 @@
+from pathlib import Path
+import re
+import subprocess
+import time
+
+import pyatspi
+
+
+def descendants(node, depth=0):
+    if depth < 16:
+        yield node
+        for child in node:
+            yield from descendants(child, depth + 1)
+
+
+def chooser_nodes():
+    for app in pyatspi.Registry.getDesktop(0):
+        if app.name == "xdg-desktop-portal-kde":
+            return list(descendants(app))
+    return []
+
+
+def visible(node):
+    return node.getState().contains(pyatspi.STATE_SHOWING)
+
+
+def card(title):
+    return next((node for node in chooser_nodes()
+                 if node.name == title and node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                 and visible(node)), None)
+
+
+def wait_for(condition, seconds, message):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = condition()
+        if value:
+            return value
+        time.sleep(0.15)
+    print("PLASMA_CHOOSER", [(node.name, node.getRoleName()) for node in chooser_nodes()], flush=True)
+    raise RuntimeError(message)
+
+
+def press(node):
+    actions = node.queryAction()
+    for index in range(actions.nActions):
+        if actions.getName(index) in ("press", "click") and actions.doAction(index):
+            return
+    raise RuntimeError(f"Cannot press chooser button {node.name}")
+
+
+def kwin_call(path, method, *args):
+    return subprocess.check_output(
+        ["gdbus", "call", "--timeout", "8", "--session", "--dest", "org.kde.KWin",
+         "--object-path", path, "--method", method, *args],
+        text=True,
+    )
+
+
+def close_chooser():
+    # This picker has no Cancel button in single-window mode. Close its
+    # identified window through the isolated test compositor's window manager.
+    script = Path("/tmp/kithmoot-close-chooser.js")
+    script.write_text("""
+const chooser = workspace.windowList().find(window =>
+    window.caption === "Screen Sharing" &&
+    [window.resourceClass, window.desktopFileName].some(name => name.includes("portal.desktop.kde")));
+if (chooser) chooser.closeWindow();
+""", encoding="utf-8")
+    output = kwin_call("/Scripting", "org.kde.kwin.Scripting.loadScript",
+                       str(script), "kithmoot-close-test-chooser")
+    match = re.fullmatch(r"\((\d+),\)\s*", output)
+    assert match, output
+    kwin_call(f"/Scripting/Script{match[1]}", "org.kde.kwin.Script.run")
+
+
+green, blue = "KithMoot Lab Green", "KithMoot Lab Blue"
+wait_for(Path("/tmp/native-fixture-ready").exists, 55, "Native window fixture did not start")
+Path("/tmp/input-fixture-ready").touch()
+for sequence, title in enumerate((green, blue), start=1):
+    node = wait_for(lambda: card(title), 20, f"Missing window {title} from chooser {sequence}")
+    press(node)
+    wait_for(lambda: card(title) is None, 6, f"Chooser {sequence} did not close")
+    print(f"NATIVE_PICKER_{sequence}: {title}", flush=True)
+
+wait_for(lambda: card(green), 25, "The cancellation picker did not open")
+close_chooser()
+wait_for(lambda: card(green) is None, 6, "The cancelled picker did not close")
+print("NATIVE_PICKER_CANCELLED", flush=True)
+Path("/tmp/third-picker-cancelled").touch()
