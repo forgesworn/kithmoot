@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.261",
+    "date": "12 December 2026",
+    "title": "Turn the privacy dial",
+    "changes": [
+      "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step.",
+      "Prepare a later level now. Return from settings to see what’s configured and which step comes next.",
+      "Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links."
+    ]
+  },
+  {
     "desktopVersion": "0.1.260",
     "date": "11 December 2026",
     "title": "Voice notes and quieter calls",
