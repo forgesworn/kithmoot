@@ -22,6 +22,7 @@ type ListeningOutput = {
 declare global {
   interface Window {
     __performanceListeningMic?: ListeningMic
+    __performanceMicRequests?: number
     __performanceListeningOutput?: ListeningOutput
     __performanceListeningDuplicate?: AudioContext
     __performanceListeningCaptureTab?: () => Promise<MediaStream>
@@ -78,7 +79,9 @@ export function installListeningMedia({ device, origin, bands, periodMs, duratio
     video.enabled = false
     return stream
   }
+  window.__performanceMicRequests = 0
   async function microphone() {
+    window.__performanceMicRequests!++
     const context = new AudioContext()
     await context.resume()
     const rate = context.sampleRate

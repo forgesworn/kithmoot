@@ -235,7 +235,7 @@ const drawListening = (page: Page, startMs: number, endMs: number, sources: numb
 // Chromium can report zero received energy on a muted output. Require
 // advancing packet and jitter-buffer counters on the quiet tab, plus a
 // simultaneous audible reference for each speaker on another tab.
-async function quietPlayout(pages: Page[], speakers: number) {
+async function quietPlayout(pages: Page[], speakers: number, joinedAt: number) {
   const page = pages.at(-1)!
   const inbound = async () => {
     const sample = await page.evaluate(performanceSample, false)
@@ -251,7 +251,7 @@ async function quietPlayout(pages: Page[], speakers: number) {
   const after = await inbound()
   // Allow the analyser to report any marker already in flight.
   await page.waitForTimeout(markerDurationMs + 200)
-  const output = await drawListening(page, start, end, [], speakers)
+  const output = await drawListening(page, joinedAt, end, [], speakers)
   const references = await Promise.all(Array.from({ length: speakers }, async (_, index) => {
     const receiver = index === 0 ? 2 : 1
     const reading = await drawListening(pages[receiver - 1]!, start, end, [index + 1], speakers)
@@ -261,7 +261,7 @@ async function quietPlayout(pages: Page[], speakers: number) {
     const current = after.get(key)
     return current && current.packets > old.packets && current.samples > old.samples
   }).length
-  return { device: pages.length, activeStreams, references, ...output }
+  return { device: pages.length, activeStreams, references, micRequests: await page.evaluate(() => window.__performanceMicRequests), ...output }
 }
 
 // The producer still hears the conversation in the primary tab. A programme
@@ -445,7 +445,7 @@ for (const workload of workloads) {
         existingSharePublishers: number; stageMs: Partial<Record<JoinStage, number>>;
       }>,
       mediaReadiness: [] as Array<{
-        receiver: number; joinedDevices: number; expectedAudio: number; expectedVideo: number;
+        receiver: number; joinedDevices: number; muted: boolean; expectedAudio: number; expectedVideo: number;
         observedAudio: number | null; observedVideo: number | null; elapsedMs: number;
       }>,
       mediaFailure: null as Awaited<ReturnType<typeof mediaFailureSnapshot>> | null,
@@ -545,11 +545,11 @@ for (const workload of workloads) {
         await seedAgent.leave()
         seedAgent = undefined
       }
-      async function expectMedia(page: Page, index: number, joinedDevices: number) {
+      async function expectMedia(page: Page, index: number, joinedDevices: number, muted = false) {
         const started = Date.now()
         const remoteSpeakers = hasCall ? Math.min(joinedDevices, speakers) - Number(isSpeaker(index)) : 0
         const check: (typeof result.mediaReadiness)[number] = {
-          receiver: index + 1, joinedDevices,
+          receiver: index + 1, joinedDevices, muted,
           expectedAudio: remoteSpeakers,
           expectedVideo: (hasCamera ? remoteSpeakers : 0) + (result.sharePublishers > 0 && index > 0 ? 1 : 0),
           observedAudio: null, observedVideo: null, elapsedMs: 0,
@@ -558,7 +558,6 @@ for (const workload of workloads) {
         await expect.poll(async () => {
           const sample = await page.evaluate(performanceSample, false)
           const streams = sample.connections.flatMap(c => c.streams)
-          const muted = quietJoin && index === devices - 1 && !result.listening?.quiet
           const audio = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'audio' &&
             Number(muted ? s.jitterBufferEmittedCount : s.totalAudioEnergy) > 0).length
           const video = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'video' && Number(s.framesDecoded) > 0).length
@@ -589,6 +588,7 @@ for (const workload of workloads) {
         await expect(pages[0]!.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
         result.sharePublishers++
       }
+      let quietJoinAt: number | undefined
       for (const [index, page] of pages.entries()) {
         if (lateJoin && index === devices - 1) {
           const started = Date.now()
@@ -617,8 +617,14 @@ for (const workload of workloads) {
         }
         try {
           await open(page, room, `Device ${index + 1}`)
+          const joiningQuietly = quietJoin && index === devices - 1
+          if (joiningQuietly) {
+            await page.locator('#joinWithoutAudio').check()
+            advance('arm-listener')
+            await armListener(page, index)
+            quietJoinAt = Date.now()
+          }
           advance('enter-room')
-          if (quietJoin && index === devices - 1) await page.locator('#joinWithoutAudio').check()
           await join(page)
           await expect(page.locator('#roomArea')).toBeVisible()
           if (requestedSeedMessages) {
@@ -635,7 +641,7 @@ for (const workload of workloads) {
           // Join the existing call after its roster entry arrives, rather than
           // starting a second call before another client's presence settles.
           if (hasCall) {
-            if (result.listening) {
+            if (result.listening && !joiningQuietly) {
               advance('arm-listener')
               await armListener(page, index)
             }
@@ -682,7 +688,9 @@ for (const workload of workloads) {
         result.joinedMs.push(attempt.elapsedMs)
       }
       if (workload === 'share' && !lateJoin) await startShare()
-      for (const [index, page] of pages.entries()) await expectMedia(page, index, devices)
+      for (const [index, page] of pages.entries()) {
+        await expectMedia(page, index, devices, quietJoin && index === devices - 1)
+      }
       if (presentationCodec && result.presentationCodec) {
         const host = pages[0]!
         const senders = await selectPresentationCodec(host, presentationCodec)
@@ -698,7 +706,9 @@ for (const workload of workloads) {
       }
       if (quietJoin && result.listening) {
         const last = pages[devices - 1]!
-        const quiet = result.listening.quiet = await quietPlayout(pages, speakers)
+        if (quietJoinAt === undefined) throw new Error('Quiet entry was not observed')
+        const quiet = result.listening.quiet = await quietPlayout(pages, speakers, quietJoinAt)
+        expect(quiet.micRequests, 'No microphone request while joining quietly').toBe(0)
         expect(quiet.captureValid, 'Quiet listener capture and clock coverage').toBe(true)
         expect(quiet.activeStreams, 'Live audio received while the speaker is off').toBe(speakers)
         for (const { captureValid, source } of quiet.references) {
@@ -709,7 +719,7 @@ for (const workload of workloads) {
         await last.locator('#companionNote').getByRole('button', { name: 'Turn sound on' }).click()
         await expect(last.locator('#companionNote')).toBeHidden()
         await expect(last.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
-        expect(await last.evaluate(listeningSourceState)).toBeNull()
+        expect(await last.evaluate(() => window.__performanceMicRequests)).toBe(0)
         await expectMedia(last, devices - 1, devices)
       }
       if (studio) await openStudioPreview(pages[0]!)
@@ -810,6 +820,7 @@ for (const workload of workloads) {
           expect(repeat, 'The extra marker has the injected output delay').not.toBeNull()
           expect(Math.abs(repeat! - duplicateDelayMs)).toBeLessThan(240)
         }
+        if (quietJoin) expect(await pages.at(-1)!.evaluate(() => window.__performanceMicRequests)).toBe(0)
         const defects = result.listening.receivers.flatMap(receiver => receiver.sources
           .filter(source => source.expected
             ? !source.scored || source.missing !== 0 || source.duplicated !== 0
