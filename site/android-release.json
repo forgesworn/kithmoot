@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.247",
-  "versionCode": 270,
+  "versionName": "0.6.248",
+  "versionCode": 271,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85832535,
-  "apkSha256": "5fc5d35d1ae7e2802e53f4ac861976c657db22175085c934dbe2a21ef26acdd0",
+  "apkBytes": 85844823,
+  "apkSha256": "116aab4457eb0b0e98f083fc8364fb0e47f9f9e75a34c6d0ea0ead47abec4901",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.247-production.apk",
+  "downloadFilename": "kithmoot-0.6.248-production.apk",
   "releaseNotes": [
-    "Combine two to four selected areas in one screen share and preview the layout before going live.",
-    "The outgoing view stays covered while you resize, rotate or approve a new layout.",
-    "Opening an older web invite can restore a missing room title in Chats."
+    "Using another device nearby? Choose Join without audio to keep this phone’s mic and sound off.",
+    "The phone stays silent if the other device leaves. Tap Listen here to hear the call without turning on the mic.",
+    "Signed in with a bunker? KithMoot renews call access while open and keeps the signer’s reason visible if you need to retry."
   ]
 }
