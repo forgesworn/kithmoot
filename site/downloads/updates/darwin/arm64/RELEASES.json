@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.263",
+  "currentRelease": "0.1.264",
   "releases": [
     {
-      "version": "0.1.263",
+      "version": "0.1.264",
       "updateTo": {
-        "version": "0.1.263",
-        "name": "0.1.263",
-        "pub_date": "2026-12-12T05:13:39Z",
-        "notes": "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view. Approved microphones stay in the mix. Shared audio follows the selected screen. If you approved a YouTube broadcast, check the channel before you share a new screen or add a window. Cancel to keep the new capture private. Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.263/KithMoot-0.1.263-mac-arm64.zip",
-        "sha256": "0257d5411f80a395724dd1729b8e07704456de166019662b96aa4eecff7175c9",
-        "size": 213314482
+        "version": "0.1.264",
+        "name": "0.1.264",
+        "pub_date": "2026-12-12T13:11:56Z",
+        "notes": "Turn on Nearby for a room in KithMoot on Android. In the Desktop saved-room menu, choose Open over Nearby Bluetooth and select your phone. Send messages, create a poll, and vote from the Nearby window. Close the window to disconnect. When the phone confirms a vote, the poll counts it in the chat tally.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.264/KithMoot-0.1.264-mac-arm64.zip",
+        "sha256": "90db62fdbf2db80b1f8ee6b12af0ceaeb2f94cbc02fd77c5995698230c7d479a",
+        "size": 213324041
       }
     }
   ]
