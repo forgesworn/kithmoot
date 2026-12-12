@@ -9,6 +9,16 @@ import {
 } from '../src/nearby-ble-wire.js'
 import { showChats } from './browser.js'
 
+const nearbyTest = test.extend({
+  launchOptions: async ({ browserName, launchOptions }, use) => {
+    // Enable the Web Bluetooth API on Linux for the simulated radio. Each
+    // page still uses Chromium's own Permissions Policy.
+    await use(browserName === 'chromium'
+      ? { ...launchOptions, args: [...(launchOptions.args ?? []), '--enable-blink-features=WebBluetooth'] }
+      : launchOptions)
+  },
+})
+
 test('a room member can post a poll, vote in chat, change their vote and share the results', async ({ browser, baseURL }) => {
   const relay = new URL('/__test-relay', baseURL)
   relay.protocol = 'wss:'
@@ -130,21 +140,22 @@ test('a room member can post a poll, vote in chat, change their vote and share t
   }
 })
 
-test('a saved room leaves Nearby Bluetooth out of the web menu when the site blocks it', async ({ page, baseURL }, testInfo) => {
+nearbyTest('a saved room leaves Nearby Bluetooth out of the web menu when the site blocks it', async ({ page, baseURL }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'Chromium site permission policy')
   const app = new URL(baseURL!)
   const relay = new URL('/__test-relay', app)
   relay.protocol = 'wss:'
   await page.context().routeWebSocket(url => url.href !== relay.href, ws => ws.close())
   await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'bluetooth', { value: {} })
-  })
 
   await page.goto(encodeRoomLink(app.href, { secret: generateRoomSecret(), name: 'Policy workshop', relays: [relay.href], iceUrls: [] }))
   await page.locator('#displayName').fill('Ada')
   await page.locator('#join').click()
   await expect(page.locator('#roomArea')).toBeVisible()
+  await showChats(page)
+  await page.getByRole('button', { name: 'More for Policy workshop' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' })).toBeVisible()
+
   await page.route(url => url.origin === app.origin && url.pathname === app.pathname, async route => {
     const response = await route.fetch()
     await route.fulfill({ response, headers: { ...response.headers(), 'permissions-policy': 'bluetooth=()' } })
@@ -157,7 +168,7 @@ test('a saved room leaves Nearby Bluetooth out of the web menu when the site blo
   await expect(page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' })).toHaveCount(0)
 })
 
-test('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }, testInfo) => {
+nearbyTest('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }, testInfo) => {
   test.skip(browserName !== 'chromium', 'The Nearby browser UI uses Web Bluetooth')
   const desktop = testInfo.project.name === 'chromium-desktop'
   const relay = new URL('/__test-relay', baseURL)
@@ -301,7 +312,7 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
   await expect(root).toHaveAttribute('data-nearby-closed', 'true')
 })
 
-test('Chromium filters a fresh Nearby advertisement and sends signed poll and vote events', async ({ browser, baseURL }, testInfo) => {
+nearbyTest('Chromium filters a fresh Nearby advertisement and sends signed poll and vote events', async ({ browser, baseURL }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'This exercises the browser’s own Web Bluetooth chooser')
   // Chrome DevTools supplies GATT peers. The page uses the real chooser and
   // navigator.bluetooth instead of the mocked API used in the desktop test.
