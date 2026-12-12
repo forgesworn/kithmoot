@@ -32,7 +32,10 @@ test('a room member can post a poll, vote in chat, change their vote and share t
     // On a phone the composer row keeps room to type: Poll… is under +.
     await expect(rowan.locator('#chatInput')).toBeVisible()
     await expect(rowan.getByRole('button', { name: 'Create a poll' })).toBeHidden()
-    await rowan.getByRole('button', { name: 'Add a file' }).click()
+    const composerMenu = rowan.getByRole('button', { name: 'Add a file or poll', exact: true })
+    await expect(composerMenu).toHaveAttribute('aria-haspopup', 'menu')
+    await expect(composerMenu).toHaveAttribute('data-tip', 'Add a file or poll')
+    await composerMenu.click()
     await expect(rowan.getByRole('menuitem')).toHaveText(['Photo or file…', 'Poll…'])
     await rowan.getByRole('menuitem', { name: 'Poll…' }).click()
     const phoneDialog = rowan.getByRole('dialog', { name: 'Create a poll' })
@@ -48,6 +51,13 @@ test('a room member can post a poll, vote in chat, change their vote and share t
       Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 104 })
       viewport.dispatchEvent(new Event('resize'))
     })
+
+    await rowan.setViewportSize({ width: 800, height: 390 })
+    await expect(rowan.getByRole('button', { name: 'Add a file', exact: true })).toBeVisible()
+    await expect(rowan.getByRole('button', { name: 'Create a poll' })).toBeVisible()
+    await rowan.setViewportSize({ width: 390, height: 844 })
+    await expect(composerMenu).toBeVisible()
+    await expect(rowan.getByRole('button', { name: 'Create a poll' })).toBeHidden()
     const phoneSubmit = phoneDialog.getByRole('button', { name: 'Post poll' })
     await expect.poll(async () => {
       const [submitBounds, fieldBounds] = await Promise.all([phoneSubmit.boundingBox(), focusedOption.boundingBox()])
