@@ -144,7 +144,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   stop on uncertain geometry. Include programme and recording output.
   [12 December 2026 recording selection](video-recording.md) covers two
   synthetic presenters in Chromium, including withdrawal before confirmation.
-  Broadcast selection and physical capture pickers remain open.
+  [Broadcast selection](call-studio.md#choose-the-broadcast-picture) now
+  covers two presenters in a local receiver. Physical pickers, switching
+  individual windows within one composite and rapid capture replacement
+  with delayed signalling remain open.
   [Capture requirements](research/call-independence-requirements.md#screen-window-and-area-sharing-with-redaction) · [Display capture](https://www.w3.org/TR/screen-capture/)
 
 ### G21 · A moderated stage for sixteen
@@ -185,6 +188,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   permissions explicit. A confidently live indicator needs downstream
   playback confirmation. On withdrawal, stop affected inputs immediately,
   bound buffered exposure and explain that already delivered media can persist.
+  [12 December 2026 programme checks](../test/meeting.spec.ts) use
+  synthetic presenters and a loopback receiver. They decode the selected
+  screen and sound, loss of a share, gallery and speaker on one delivery
+  connection, and check both mic tones in consecutive 100 ms windows.
+  Shorter gaps, external playback, captions and scale remain unqualified.
 - **G22b — Deliver through infrastructure the organiser chooses.** Prototype
   programme ingress → Sapflow → operator origins/caches → adaptive player.
   Test compatible H.264/AAC packaging, keyframe alignment, low-bandwidth and

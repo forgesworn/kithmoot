@@ -434,7 +434,22 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
 .broadcastDetails { display: grid; flex: 1 1 16rem; gap: .25rem; overflow-wrap: anywhere; }
 .broadcastDetails span:empty { display: none; }
 :is(#broadcastPreparation, #broadcastOutput) h2 { margin-block-start: 0; }
-#broadcastOutputDestination { overflow-wrap: anywhere; }
+#broadcastOutputTitle { font-size: var(--fs-4); margin-bottom: var(--s1); }
+#broadcastOutputDestination { overflow-wrap: anywhere; font-size: var(--fs-1); color: var(--muted); margin-top: 0; }
+#broadcastOutputPrivacy { overflow-wrap: anywhere; }
+.switchingPicture #broadcastOutputPrivacy {
+  padding: var(--s2) var(--s3);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--selected);
+  border-radius: var(--r-s);
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+#broadcastPictureHint { margin-block: var(--s2) var(--s4); font-size: var(--fs-1); }
+#broadcastReceiverFields { display: grid; gap: var(--s3); }
+#broadcastReceiverFields[hidden] { display: none; }
+#broadcastPictureFields .studioSourceLabel { grid-template-columns: minmax(0, 1fr); }
+#broadcastPicture { min-inline-size: 0; inline-size: 100%; min-block-size: 44px; text-overflow: ellipsis; }
 :is(#broadcastPreparationError, #broadcastOutputError):empty { display: none; }
 :is(#broadcastPreparation, #broadcastOutput) button { min-height: 44px; }
 

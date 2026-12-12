@@ -13,6 +13,8 @@ export interface RecordingPerson {
 }
 
 export interface RecordingVideoSnapshot {
+  /** Live production can cut to a new scene on the same canvas track. */
+  layout?: VideoRecordingLayout
   origin: string
   people: RecordingPerson[]
   /** The selected participant/device, never whichever share happens to lead. */
@@ -106,14 +108,15 @@ export class RecordingVideo {
     const area: Rect = { x: 16, y: 52, width: WIDTH - 32, height: HEIGHT - 72 }
     const wanted = new Set<MediaStreamTrack>()
     const people = snapshot.people
-    if (this.#layout === 'gallery') {
+    const layout = snapshot.layout ?? this.#layout
+    if (layout === 'gallery') {
       const visible = people.slice(0, MAX_GALLERY_TILES)
       const extra = people.length - visible.length
       const rects = gridRects(area, visible.length + (extra > 0 ? 1 : 0))
       visible.forEach((person, i) => this.#person(person, rects[i]!, wanted))
       if (extra > 0) this.#picture(undefined, rects.at(-1)!, `${extra} more call devices`, 'Audio only: gallery limit reached', wanted)
       if (!people.length) this.#picture(undefined, area, 'Waiting for call participants', '', wanted)
-    } else if (this.#layout === 'speaker') {
+    } else if (layout === 'speaker') {
       const selected = this.#speaker.update(new Set(people.filter(person => person.speaking).map(person => person.id)), people.map(person => person.id), performance.now()).current
       const person = people.find(person => person.id === selected)
       if (person) this.#person(person, area, wanted)

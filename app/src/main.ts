@@ -9523,8 +9523,12 @@ async function addSharedWindow(): Promise<void> {
   try {
     const choice = await selectShareWindow(shares.ids)
     if (!choice) return
-    if (windowShares !== shares || shares.track !== screenTrack || !shares.add(choice)) choice.track.stop()
-    else clearShareError()
+    let added = false
+    try {
+      if (windowShares !== shares || shares.track !== screenTrack || !await confirmBroadcastCapture()) return
+      if (windowShares === shares && shares.track === screenTrack && choice.track.readyState === 'live') added = shares.add(choice)
+      if (added) clearShareError()
+    } finally { if (!added) choice.track.stop() }
   } finally {
     screenStarting = false
     updateShareWindowsControl()
@@ -9659,6 +9663,8 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
         }, { once: true })
         await joinCall({ screenShare: picture })
       }
+      if (!captureIsCurrent() || !owner.call || leftCall || !meetingLetsMeSend() || picture.readyState !== 'live') return
+      if (!await confirmBroadcastCapture()) return
       if (!captureIsCurrent() || !owner.call || leftCall || !meetingLetsMeSend() || picture.readyState !== 'live') return
       screenTrack = picture
       windowShares = selectedWindows
@@ -12690,7 +12696,15 @@ interface BroadcastBinding {
   unsubscribe(): void
 }
 let broadcastBinding: BroadcastBinding | undefined
+interface BroadcastPicture {
+  value: string
+  label: string
+  layout: VideoRecordingLayout
+  share?: RecordingShareChoice & { sourceId: string }
+}
+
 interface LiveCallBroadcast {
+  picture?: BroadcastPicture
   held: BroadcastBinding
   expected: BroadcastLiveNotice
   producer: BroadcastEndpoint
@@ -12799,22 +12813,96 @@ function broadcastChanged(): void {
   broadcastPanel.refresh()
 }
 
+// A replacement can arrive on a reused receiver before its roster update.
+// Ask on the presenting device while the new capture is still local.
+function captureBroadcast() {
+  const current = callBroadcast()
+  if (!current) return
+  const { live, active, me } = current
+  if (live) {
+    if (!live.notice.youtubeChannel || (!live.permissionUntil(me) && broadcastApproval?.offer !== live.notice.offer)) return
+    return { offer: live.notice.offer, channel: live.notice.youtubeChannel }
+  }
+  if (active?.youtubeChannel && active.decision(me) === 'allow') return { offer: active.id, channel: active.youtubeChannel }
+}
+
+async function confirmBroadcastCapture(): Promise<boolean> {
+  const request = captureBroadcast()
+  if (!request) return true
+  const accepted = await confirmRoomAction({
+    title: 'Share during a broadcast?',
+    message: `You allowed this device on YouTube channel ${request.channel}. This picture and any shared sound could reach a public audience immediately. Cancel to keep this capture private.`,
+    confirmLabel: 'Share with broadcast',
+  })
+  const current = captureBroadcast()
+  return accepted && current?.offer === request.offer && current.channel === request.channel
+}
+
+// The mixer is shared. Only the producer can cut the outgoing picture.
+function broadcastPictures(current: NonNullable<ReturnType<typeof callBroadcast>>, run?: LiveCallBroadcast): BroadcastPicture[] {
+  const room = current.held.studio.session
+  const pictures: BroadcastPicture[] = [
+    { value: 'gallery', label: 'Gallery', layout: 'gallery' },
+    { value: 'speaker', label: 'Speaker', layout: 'speaker' },
+  ]
+  for (const endpoint of current.endpoints) {
+    const { participant, device, join } = endpoint
+    const admitted = run?.admitted.get(device)
+    if (run ? !admitted || !sameBroadcastEndpoint(admitted, endpoint) : current.active?.decision(endpoint) !== 'allow') continue
+    if (meetingGated(device)) continue
+    const source = screenSource(participant, device, room)
+    if (source?.status !== 'live' || !source.track?.enabled || source.track.muted) continue
+    const label = `Screen · ${source.owner?.name ?? shortKey(participant)} · ${device.slice(0, 6)}`
+    pictures.push({
+      value: `screen:${participant}:${device}:${join}:${source.id}`, label, layout: 'screen-camera',
+      share: { participant, device, label, sourceId: source.id },
+    })
+  }
+  return pictures
+}
+
+function requireBroadcastPicture(current: NonNullable<ReturnType<typeof callBroadcast>>, value: string, run?: LiveCallBroadcast): BroadcastPicture {
+  const picture = broadcastPictures(current, run).find(choice => choice.value === value)
+  if (!picture) throw new Error('That picture is unavailable. Choose another broadcast picture.')
+  return picture
+}
+
+function currentBroadcastShare(run: LiveCallBroadcast) {
+  const share = run.picture?.share
+  if (!share || meetingGated(share.device)) return
+  const source = screenSource(share.participant, share.device, run.held.studio.session)
+  if (source?.id === share.sourceId && source.status === 'live' && source.track?.enabled && !source.track.muted) return share
+}
+
+function switchBroadcastPicture(id: string, value: string): void {
+  const run = liveCallBroadcast
+  const current = run && scopedBroadcast(run)
+  if (!current || !run?.picture || run.expected.run !== id || run.phase !== 'sending' || !run.permission || run.abort.signal.aborted) {
+    throw new Error('This broadcast is no longer sending.')
+  }
+  run.permission.assert()
+  run.picture = requireBroadcastPicture(current, value, run)
+  feedLiveProgramme(run)
+  broadcastPanel.refresh()
+}
+
 function feedLiveProgramme(run: LiveCallBroadcast, until?: number): void {
   const state = run.held.studio.state
   const audioOnly = run.expected.xSpace !== undefined
+  const sharedDevice = currentBroadcastShare(run)?.device
   const people = new Map(run.held.studio.session.participants().map(person => [person.participant, person]))
   const tracks = new Map<MediaStreamTrack, ReturnType<typeof studioAudioSettings>>()
   for (const [key, audio] of remoteAudios) {
     const device = tileDevice(key)
     const endpoint = run.admitted.get(device)
     const role = fixedRemoteRoles.get(audio.track) ?? tileRole(key)
-    if (!endpoint || meetingGated(device) || remoteAudioWithheld(key) || (role !== 'mic' && (audioOnly || role !== 'screen-audio'))) continue
+    if (!endpoint || meetingGated(device) || remoteAudioWithheld(key) || (role !== 'mic' && (device !== sharedDevice || role !== 'screen-audio'))) continue
     if (!people.get(endpoint.participant)?.tracks.some(track => track.device === device && track.role === role && !track.muted)) continue
     tracks.set(audio.track, studioAudioSettings(state, `${endpoint.participant}:${role}`))
   }
   if (run.admitted.has(run.producer.device) && meetingLetsMeSend()) {
     if (micTrack?.enabled) tracks.set(micTrack, studioAudioSettings(state, `${run.producer.participant}:mic`))
-    if (!audioOnly && screenAudioTrack?.enabled) tracks.set(screenAudioTrack, studioAudioSettings(state, `${run.producer.participant}:screen-audio`))
+    if (sharedDevice === run.producer.device && screenAudioTrack?.enabled) tracks.set(screenAudioTrack, studioAudioSettings(state, `${run.producer.participant}:screen-audio`))
   }
   run.programme.setTracks(tracks, studioAudioSettings(state, 'room'))
   if (audioOnly && until !== undefined) run.programme.permitAudioOutput(until)
@@ -12833,6 +12921,7 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
   if (receiver && !PROGRAMME_TICKET.test(receiver.ticket)) throw new Error('Enter the receiver’s single-use ticket.')
   const admitted = new Map(current.endpoints.filter(endpoint => active.decision(endpoint) === 'allow').map(endpoint => [endpoint.device, endpoint]))
   if (!admitted.size) throw new Error('At least one device must allow its media before you go live.')
+  const picture = 'picture' in output ? requireBroadcastPicture(current, output.picture) : undefined
   const { held, me } = current
   const room = held.studio.session
   const expected: BroadcastLiveNotice = { ...held.studio.state.scope, op: 'live', join: me.join, offer,
@@ -12841,7 +12930,7 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
   }
   const abort = new AbortController()
   const programme = new LiveProgramme(reason => abort.abort(new Error(reason)), audioOnly)
-  const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, phase: 'connecting', lastAnnouncement: Infinity }
+  const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, picture, phase: 'connecting', lastAnnouncement: Infinity }
   liveCallBroadcast = run
   let video: RecordingVideo | undefined
   try {
@@ -12890,12 +12979,18 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
       abort.signal.throwIfAborted()
       return
     }
-    const scene = STUDIO_LAYOUTS[held.studio.state.get('room', 'scene')] ?? 'gallery'
-    const share = scene === 'screen-camera' ? recordingShareChoices(room).find(choice => admitted.has(choice.device)) : undefined
-    const layout = scene === 'screen-camera' && !share ? 'gallery' : scene
+    // Permission renewal may take several seconds. Revalidate before the
+    // encoder sees a frame, without silently taking another screen.
+    const ready = scopedBroadcast(run)
+    if (!ready || !picture) throw new Error('The broadcast changed. Prepare it again.')
+    run.picture = requireBroadcastPicture(ready, picture.value, run)
     const origin = callOrigin(room)
-    video = new RecordingVideo({ layout, production: true, onFailure: reason => abort.abort(new Error(reason)),
-      snapshot: () => recordingVideoSnapshot(room, expected.call, origin, share, device => admitted.has(device)),
+    video = new RecordingVideo({ layout: picture.layout, production: true, onFailure: reason => abort.abort(new Error(reason)),
+      snapshot: () => {
+        const snapshot = recordingVideoSnapshot(room, expected.call, origin, currentBroadcastShare(run), device => admitted.has(device))
+        if (snapshot) snapshot.layout = run.picture?.layout
+        return snapshot
+      },
     })
     feedLiveProgramme(run)
     await programme.send({ ...receiver, destination: broadcastDestinationId(expected), video: video.track, signal: abort.signal, permission: run.permission,
@@ -13002,10 +13097,17 @@ const broadcastPanel = installBroadcastPanel({
       sameBroadcastEndpoint(producer, broadcastApproval.producer) && broadcastDestinationId(destination) === broadcastApproval.destination &&
       (!broadcastApproval.run || broadcastApproval.run === (localRun?.expected.run ?? live?.notice.run))
     const decision = live || localRun ? allowedHere ? 'allow' : 'private' : active?.decision(me)
+    const initial = STUDIO_LAYOUTS[held.studio.state.get('room', 'scene')] ?? 'gallery'
+    const picture = localRun?.picture
     return {
       canPrepare, canRespond,
       notice: {
         id, destination, host: host.name ?? shortKey(producer.participant), own, approved, decision,
+        initialPicture: initial === 'screen-camera' ? '' : initial,
+        sending: picture && localRun?.phase === 'sending' && !localRun.abort.signal.aborted
+          ? { run: localRun.expected.run, picture: {
+            value: picture.value, label: picture.share && !currentBroadcastShare(localRun) ? 'Screen unavailable' : picture.label,
+          } } : undefined,
         phase: localRun?.phase ?? (live ? 'announced' : 'preparing'),
         expiresAt: live ? live.expiresAt / 1000 : active?.expiresAt,
         canStart: !!active && own && canRespond && !live && !localRun && held.studio.session === session && approved > 0,
@@ -13014,6 +13116,15 @@ const broadcastPanel = installBroadcastPanel({
   },
   prepare: prepareBroadcast,
   respond: answerBroadcast,
+  pictures: (offer, runId) => {
+    const current = callBroadcast()
+    if (!current) return []
+    if (!runId) return current.active?.id === offer ? broadcastPictures(current) : []
+    const run = liveCallBroadcast
+    return run && run.expected.run === runId && run.expected.offer === offer && scopedBroadcast(run, current)
+      ? broadcastPictures(current, run) : []
+  },
+  switchPicture: switchBroadcastPicture,
   start: startLiveBroadcast,
   stop: stopLiveBroadcast,
   error: describeError,
