@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.261",
+  "currentRelease": "0.1.262",
   "releases": [
     {
-      "version": "0.1.261",
+      "version": "0.1.262",
       "updateTo": {
-        "version": "0.1.261",
-        "name": "0.1.261",
-        "pub_date": "2026-12-12T01:59:58Z",
-        "notes": "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step. Prepare a later level now. Return from settings to see what’s configured and which step comes next. Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.261/KithMoot-0.1.261-mac-arm64.zip",
-        "sha256": "b8078aea47be84d3f160556958fbfbe4d9f006e68c39e2596c65b1ec07f6ce5e",
-        "size": 213310771
+        "version": "0.1.262",
+        "name": "0.1.262",
+        "pub_date": "2026-12-12T03:54:36Z",
+        "notes": "Choose Share windows under More, then open Manage windows beside the sharing status. Hide, show, rearrange or stop individual windows while the others stay live. Hidden windows keep their place. New frames can reach the call sooner. Window sharing stays silent. KithMoot removes expired chat from this device’s room history and leaves it out of room migrations. Copies elsewhere may remain.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.262/KithMoot-0.1.262-mac-arm64.zip",
+        "sha256": "acd28288f6ab76d50067d8cf00d6b0dcf950c624877fe1548c36fd5a9b5f475e",
+        "size": 213314028
       }
     }
   ]

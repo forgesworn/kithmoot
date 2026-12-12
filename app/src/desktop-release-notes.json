@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.262",
+    "date": "12 December 2026",
+    "title": "Control each shared window",
+    "changes": [
+      "Choose Share windows under More, then open Manage windows beside the sharing status.",
+      "Hide, show, rearrange or stop individual windows while the others stay live. Hidden windows keep their place.",
+      "New frames can reach the call sooner. Window sharing stays silent.",
+      "KithMoot removes expired chat from this device’s room history and leaves it out of room migrations. Copies elsewhere may remain."
+    ]
+  },
+  {
     "desktopVersion": "0.1.261",
     "date": "12 December 2026",
     "title": "Turn the privacy dial",
