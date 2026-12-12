@@ -1,4 +1,4 @@
-name: Desktop 0.1.261 packaged poll verification
+name: Desktop 0.1.263 packaged poll verification
 
 on:
   push:
@@ -25,8 +25,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.zip"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            https://kithmoot.app/apk/desktop/0.1.261/KithMoot-0.1.261-windows-x64.zip -o "$archive"
-          sha256sum --check <<< "3fb3b185872eb5a82b08163ba41a582139cb943391e3fd9b0a66bc5371948898  $archive"
+            https://kithmoot.app/apk/desktop/0.1.263/KithMoot-0.1.263-windows-x64.zip -o "$archive"
+          sha256sum --check <<< "53d29701a9a462893fb7143a725fa66050a0eb8061c1984d5893bc362b06561b  $archive"
       - name: Extract the Windows installer
         shell: pwsh
         run: |
@@ -59,10 +59,10 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-24.04
-            sha256: 'ab425031a87b5051d134b70949f037f662edb81689ca1983e9d3b461f520aed6'
+            sha256: '1c0c4339eaf8c59af8a96b3ce00f6dd6f14ea31126935ee14655b46a0affd680'
           - arch: arm64
             runner: ubuntu-24.04-arm
-            sha256: 'cd2a2c534be5eac726917c3db0e1cdb2ac883d2ce37d959879de0aee97520695'
+            sha256: '1685dc1cbe3dd007c9653a1aa15d6cab05cfe356443fd74bc193f5868187001f'
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/kithmoot.tar.gz"
           curl --proto '=https' --retry 2 --max-time 240 -fsSL \
-            "https://kithmoot.app/apk/desktop/0.1.261/KithMoot-0.1.261-linux-$TARGET_ARCH.tar.gz" -o "$archive"
+            "https://kithmoot.app/apk/desktop/0.1.263/KithMoot-0.1.263-linux-$TARGET_ARCH.tar.gz" -o "$archive"
           sha256sum --check <<< "$PACKAGE_SHA256  $archive"
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           executable="$RUNNER_TEMP/KithMoot-linux-$TARGET_ARCH/kithmoot"
