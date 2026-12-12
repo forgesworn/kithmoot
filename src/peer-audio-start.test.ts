@@ -10,11 +10,11 @@ function stalledSender() {
     onConnectionState: state => states.push(state) })
   const pc = factory.instances[0]!
   const track = fakeTrack('audio')
-  const stats = { samples: 0, packets: 0 }
+  const stats = { samples: 0, energy: 0, packets: 0 }
   const sender = {
     track: track as MediaStreamTrack | null,
     getStats: vi.fn(async () => new Map([
-      ['source', { type: 'media-source', kind: 'audio', totalSamplesDuration: stats.samples }],
+      ['source', { type: 'media-source', kind: 'audio', totalSamplesDuration: stats.samples, totalAudioEnergy: stats.energy }],
       ['out', { type: 'outbound-rtp', kind: 'audio', packetsSent: stats.packets }],
     ])),
     replaceTrack: vi.fn(async (next: MediaStreamTrack | null) => { sender.track = next }),
@@ -55,6 +55,54 @@ describe('Peer audio sender startup', () => {
         if (condition === 'closed') h.peer.close()
         await vi.advanceTimersByTimeAsync(60_000)
         expect(h.sender.replaceTrack).not.toHaveBeenCalled()
+      } finally { h.peer.close(); vi.useRealTimers() }
+    })
+  }
+
+  it('checks for a live source stranded at zero packets after relay recovery, then rebinds once', async () => {
+    vi.useFakeTimers()
+    const h = stalledSender()
+    try {
+      await h.peer.start([h.track]); h.connect()
+      Object.assign(h.stats, { samples: 5, energy: .45, packets: 240 })
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(h.sender.getStats).toHaveBeenCalledTimes(1)
+      h.pc.connectionState = 'disconnected'; h.pc.onconnectionstatechange?.()
+      h.connect()
+      Object.assign(h.stats, { samples: 48.7, energy: 4.37, packets: 0 })
+      await vi.advanceTimersByTimeAsync(6000)
+      Object.assign(h.stats, { samples: 49.29, energy: 4.42 })
+      await vi.advanceTimersByTimeAsync(499)
+      expect(h.sender.replaceTrack).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(h.sender.replaceTrack.mock.calls).toEqual([[null], [h.track]])
+      h.connect()
+      await vi.advanceTimersByTimeAsync(7000)
+      expect(h.sender.replaceTrack).toHaveBeenCalledTimes(2)
+    } finally { h.peer.close(); vi.useRealTimers() }
+  })
+
+  for (const reason of ['sending', 'quiet', 'no samples', 'muted', 'ended', 'replaced', 'receive-only', 'closed', 'missing stats'] as const) {
+    it(`leaves sampled audio alone when the second observation is ${reason}`, async () => {
+      vi.useFakeTimers()
+      const h = stalledSender()
+      try {
+        await h.peer.start([h.track]); h.connect()
+        Object.assign(h.stats, { samples: 3, energy: .3 })
+        await vi.advanceTimersByTimeAsync(6000)
+        expect(h.sender.replaceTrack).not.toHaveBeenCalled()
+        if (reason !== 'quiet') h.stats.energy += .04
+        if (reason !== 'no samples') h.stats.samples += .5
+        if (reason === 'sending') h.stats.packets = 1
+        if (reason === 'muted') h.track.enabled = false
+        if (reason === 'ended') h.track.stop()
+        if (reason === 'replaced') h.sender.track = fakeTrack('audio')
+        if (reason === 'receive-only') h.transceiver.currentDirection = 'recvonly'
+        if (reason === 'closed') h.peer.close()
+        if (reason === 'missing stats') h.sender.getStats.mockRejectedValue(new Error('unavailable'))
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(h.sender.replaceTrack).not.toHaveBeenCalled()
+        expect(h.sender.getStats.mock.calls.length).toBeLessThanOrEqual(2)
       } finally { h.peer.close(); vi.useRealTimers() }
     })
   }
