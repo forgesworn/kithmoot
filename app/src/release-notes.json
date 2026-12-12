@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-12-record-previewed-share",
+  "id": "2026-12-12-broadcast-picture",
   "date": "12 December 2026",
-  "title": "Control each shared window",
+  "title": "Choose what goes on air",
   "changes": [
-    "Choose Share windows under More, then open Manage windows beside the sharing status.",
-    "Hide, show, rearrange or stop any of your four windows while the others stay live. Hidden windows keep their place.",
+    "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view.",
+    "Approved microphones stay in the mix. Shared audio follows the selected screen.",
     "Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording."
   ]
 }

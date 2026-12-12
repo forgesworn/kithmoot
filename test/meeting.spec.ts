@@ -883,6 +883,30 @@ test('moderated Go live sends consenting media and stops when a device withdraws
     await notice(host).getByRole('button', { name: 'Go live…' }).click()
     const output = host.getByRole('dialog', { name: 'Go live' })
     expect(await output.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const picture = output.getByRole('combobox', { name: 'Broadcast picture', exact: true })
+    if (screenScene) {
+      await expect(picture).toHaveValue('')
+      await expect(picture.locator('option').filter({ hasText: 'Casey' })).toHaveCount(0)
+      const bob = picture.locator('option').filter({ hasText: 'Bob' })
+      await expect(bob).toHaveCount(1)
+      await picture.selectOption((await bob.getAttribute('value'))!)
+      // Stopping a share must clear the choice. A new share from the same
+      // device needs a new decision, even when it is the only one available.
+      await guest.locator('#toggleScreen').click()
+      await expect(bob).toHaveCount(0)
+      await expect(picture).toHaveValue('')
+      await guest.locator('#toggleScreen').click()
+      const warning = guest.getByRole('alertdialog', { name: 'Share during a broadcast?' })
+      await expect(warning).toContainText(destination)
+      await warning.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(guest.locator('#toggleScreen')).toHaveAttribute('aria-pressed', 'false')
+      await expect(bob).toHaveCount(0)
+      await guest.locator('#toggleScreen').click()
+      await warning.getByRole('button', { name: 'Share with broadcast' }).click()
+      await expect(bob).toHaveCount(1)
+      await expect(picture).toHaveValue('')
+      await picture.selectOption((await bob.getAttribute('value'))!)
+    } else await expect(picture).toHaveValue('gallery')
     await output.getByLabel('Programme receiver address').fill(receiverUrl)
     await output.getByLabel('Single-use receiver ticket').fill('mistyped-ticket')
     await output.getByRole('button', { name: 'Start broadcast' }).click()
@@ -916,6 +940,200 @@ test('moderated Go live sends consenting media and stops when a device withdraws
     await expect(notice(host)).toBeHidden()
     await expect(guest.locator('#leaveCall')).toBeVisible()
     await expect(privateGuest.locator('#leaveCall')).toBeVisible()
+  } finally {
+    await Promise.all(devices.map(device => device.close()))
+    await ingress.close()
+    await new Promise<void>(resolve => receiver.close(() => resolve()))
+  }
+})
+
+test('moderated Go live switches between two approved screens, gallery and speaker on one feed', async ({ browser, baseURL }, info) => {
+  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
+  test.skip(spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0, 'FFmpeg is needed to check the received picture and sound.')
+  const destination = 'UC' + 'y'.repeat(22)
+  const received: Buffer[] = []
+  let mimeType = ''
+  let connections = 0
+  let publications = 0
+  let finished = false
+  const ingress = createProgrammeIngress({ origin: new URL(baseURL!).origin, destination, async publish(input, mime, signal) {
+    publications++
+    mimeType = mime
+    try {
+      for await (const data of input) received.push(data)
+      finished = !signal.aborted
+    } catch (error) { if (!signal.aborted) throw error }
+  } })
+  const receiver = createServer((_, response) => response.writeHead(404).end())
+  receiver.on('upgrade', (request, socket, head) => {
+    connections++
+    ingress.upgrade(request, socket, head)
+  })
+  await once(receiver.listen(0, '127.0.0.1'), 'listening')
+  const receiverUrl = `ws://127.0.0.1:${(receiver.address() as AddressInfo).port}/programme`
+  const devices: BrowserContext[] = []
+  try {
+    for (let i = 0; i < 3; i++) devices.push(await newDeviceContext(browser, baseURL!))
+    const [host, bob, casey] = await Promise.all(devices.map(device => device.newPage())) as [Page, Page, Page]
+    if (info.project.name === 'chromium') await host.setViewportSize({ width: 390, height: 844 })
+    const presenters = [
+      { page: bob, name: 'Bob', camera: '#2020ee', mic: 440, screen: '#ee0000', colour: 'red', screenTone: 970 },
+      { page: casey, name: 'Casey', camera: '#ee20ee', mic: 660, screen: '#00ee00', colour: 'green', screenTone: 1370 },
+    ] as const
+    await Promise.all(presenters.map(({ page, camera, mic, screen, screenTone }) => useBroadcastSources(page, camera, mic, screen, screenTone)))
+    const url = await createRoom(host, baseURL!)
+    for (const [page, name] of [[host, 'Ada'], [bob, 'Bob'], [casey, 'Casey']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await openMeetingPanel(host)
+    await host.locator('#meetingModeToggle').click()
+    for (const { name } of presenters) {
+      await host.locator('#meetingPeople .hostRow', { hasText: name }).getByRole('button', { name: 'Make speaker' }).click()
+    }
+    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+    await Promise.all(presenters.map(({ page }) => turnOnMedia(page)))
+    await expect.poll(() => host.evaluate(remotePictures).then(pictures => pictures.length)).toBeGreaterThanOrEqual(2)
+    for (const { page, name } of presenters) {
+      await page.locator('#toggleScreen').click()
+      await expect(host.getByRole('button', { name: `Expand screen share from ${name}`, exact: true })).toBeVisible()
+    }
+    await expect.poll(() => host.locator('audio[data-track]').count()).toBeGreaterThanOrEqual(4)
+
+    const notice = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+    await chooseCallMore(host, 'Room mixer…')
+    await host.locator('#studioSource').selectOption('room')
+    await host.getByLabel('Programme scene', { exact: true }).selectOption({ label: 'Screen share' })
+    await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+    const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
+    await request.getByRole('textbox').fill(destination)
+    await request.getByRole('button', { name: 'Ask for permission' }).click()
+    for (const { page } of presenters) await notice(page).getByRole('button', { name: 'Allow this device' }).click()
+    await expect(notice(host)).toContainText('2 devices have agreed.')
+    await notice(host).getByRole('button', { name: 'Go live…' }).click()
+
+    const output = host.locator('#broadcastOutput')
+    await expect(output).toBeVisible()
+    expect(await output.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const picture = output.getByRole('combobox', { name: 'Broadcast picture' })
+    const screenOptions = picture.locator('option[value^="screen:"]')
+    await expect(screenOptions).toHaveCount(2)
+    const screens = (await screenOptions.evaluateAll(options => options.map(option => {
+      const { label, value } = option as HTMLOptionElement
+      return { label, value }
+    }))).map(option => {
+      const presenter = presenters.find(({ name }) => option.label.startsWith(`Screen · ${name} · `))
+      expect(presenter, option.label).toBeDefined()
+      return { ...option, presenter: presenter! }
+    })
+    expect(screens.map(({ presenter }) => presenter.name).sort()).toEqual(['Bob', 'Casey'])
+    const [first, second] = [screens[0]!, screens[1]!]
+    await output.screenshot({ path: info.outputPath('go-live-picture.png'), animations: 'disabled' })
+
+    await output.getByLabel('Programme receiver address').fill(receiverUrl)
+    await output.getByLabel('Single-use receiver ticket').fill(ingress.issueTicket())
+    const start = output.getByRole('button', { name: 'Start broadcast' })
+    await expect(picture).toHaveValue('')
+    await expect(start).toBeDisabled()
+    expect(connections).toBe(0)
+    await picture.selectOption(second.value)
+    await start.click()
+    await expect(notice(host)).toContainText('Sending programme to the receiver.')
+    await expect(notice(host)).toContainText(second.presenter.name)
+    await expect.poll(() => received.length).toBeGreaterThan(3)
+
+    const secondOfAudio = 16_000 * 4
+    let sound = Buffer.alloc(0)
+    async function checkProgramme(label: string, layout: 'screen' | 'gallery' | 'speaker' | 'unavailable', presenter?: typeof presenters[number]) {
+      const lastLength = sound.length
+      await expect(async () => {
+        const decoded = await decodeBroadcast(Buffer.concat(received), mimeType)
+        expect(decoded.sound.length).toBeGreaterThanOrEqual(lastLength + secondOfAudio)
+        const frame = decoded.pixels.subarray(-12 * 8 * 3)
+        const count = { red: 0, green: 0, blue: 0, magenta: 0 }
+        for (let offset = 0; offset < frame.length; offset += 3) {
+          const r = frame[offset]!, g = frame[offset + 1]!, b = frame[offset + 2]!
+          if (r > 110 && g < 90 && b < 90) count.red++
+          if (g > 110 && r < 90 && b < 90) count.green++
+          if (b > 110 && r < 90 && g < 90) count.blue++
+          if (r > 110 && b > 110 && g < 90) count.magenta++
+        }
+        if (layout === 'screen' && presenter) {
+          expect(count[presenter.colour], label).toBeGreaterThan(40)
+          expect(count[presenter.colour === 'red' ? 'green' : 'red'], label).toBe(0)
+        } else {
+          expect(count.red + count.green, label).toBe(0)
+          if (layout === 'unavailable') expect(count.blue + count.magenta, label).toBe(0)
+          else if (layout === 'gallery') expect(Math.min(count.blue, count.magenta), label).toBeGreaterThan(4)
+          else {
+            expect(Math.max(count.blue, count.magenta), label).toBeGreaterThan(40)
+            expect(Math.min(count.blue, count.magenta), label).toBe(0)
+          }
+        }
+        const micLevel = Math.min(...presenters.map(({ mic }) => toneLevel(decoded.sound, mic)))
+        expect(micLevel, `${label} microphones`).toBeGreaterThan(0.01)
+        for (const source of presenters) {
+          const level = toneLevel(decoded.sound, source.screenTone)
+          const description = `${label}: screen audio from ${source.name}`
+          if (source === presenter) expect(level, description).toBeGreaterThan(0.01)
+          else expect(level, description).toBeLessThan(micLevel / 12)
+        }
+        sound = decoded.sound
+      }).toPass({ intervals: [500], timeout: 12_000 })
+      expect(connections).toBe(1)
+      expect(publications).toBe(1)
+      expect(finished).toBe(false)
+    }
+    async function switchPicture(value: string, label: string) {
+      await notice(host).getByRole('button', { name: 'Switch picture…', exact: true }).click()
+      await picture.selectOption(value)
+      await output.getByRole('button', { name: 'Switch picture', exact: true }).click()
+      await expect(output).toBeHidden()
+      await expect(notice(host)).toContainText(label)
+    }
+
+    await checkProgramme(second.label, 'screen', second.presenter)
+    const continuityStart = sound.length - secondOfAudio / 2
+    await switchPicture(first.value, first.presenter.name)
+    await checkProgramme(first.label, 'screen', first.presenter)
+    // Ending a selected share must leave a slate, even with another approved
+    // screen available and a fresh capture on the original device.
+    await notice(host).getByRole('button', { name: 'Switch picture…', exact: true }).click()
+    await picture.selectOption(second.value)
+    await expect(output.locator('#broadcastOutputPrivacy')).toContainText(first.presenter.name)
+    await output.screenshot({ path: info.outputPath('switch-live-picture.png'), animations: 'disabled' })
+    await first.presenter.page.locator('#toggleScreen').click()
+    await expect(output.locator('#broadcastOutputPrivacy')).toContainText('Screen unavailable')
+    await expect(picture).toHaveValue(second.value)
+    await output.getByRole('button', { name: 'Back' }).click()
+    await expect(notice(host)).toContainText('Screen unavailable')
+    await first.presenter.page.locator('#toggleScreen').click()
+    const warning = first.presenter.page.getByRole('alertdialog', { name: 'Share during a broadcast?' })
+    await expect(warning).toContainText(destination)
+    await checkProgramme('Capture pending', 'unavailable')
+    await warning.getByRole('button', { name: 'Share with broadcast' }).click()
+    await expect(host.getByRole('button', { name: `Expand screen share from ${first.presenter.name}`, exact: true })).toBeVisible()
+    await checkProgramme('Screen ended', 'unavailable')
+    await switchPicture('gallery', 'Gallery')
+    await checkProgramme('Gallery', 'gallery')
+    await switchPicture('speaker', 'Speaker')
+    await checkProgramme('Speaker', 'speaker')
+
+    // Check the decoded samples during the switches as well as in settled scenes.
+    const audioWindow = secondOfAudio / 10
+    for (const { name, mic } of presenters) {
+      let quietest = Infinity
+      for (let offset = continuityStart; offset + audioWindow <= sound.length; offset += audioWindow) {
+        quietest = Math.min(quietest, toneLevel(sound.subarray(offset, offset + audioWindow), mic))
+      }
+      expect(quietest, `${name}'s microphone in every 100 ms window across the switches`).toBeGreaterThan(0.005)
+    }
+    await notice(host).getByRole('button', { name: 'Stop broadcast', exact: true }).click()
+    await expect.poll(() => finished).toBe(true)
+    await expect(notice(host)).toBeHidden()
+    expect(connections).toBe(1)
+    expect(publications).toBe(1)
   } finally {
     await Promise.all(devices.map(device => device.close()))
     await ingress.close()

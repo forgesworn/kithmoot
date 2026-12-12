@@ -1496,7 +1496,13 @@
       <form id="broadcastOutputForm">
         <h2 id="broadcastOutputTitle">Go live</h2>
         <p id="broadcastOutputDestination"></p>
-        <p id="broadcastOutputPrivacy">Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
+        <p id="broadcastOutputPrivacy" role="status">Only devices that have allowed their media can appear. If one withdraws or loses its connection, the feed stops.</p>
+        <div id="broadcastPictureFields" hidden>
+          <label class="studioSourceLabel" for="broadcastPicture">Broadcast picture
+            <select id="broadcastPicture" required disabled aria-describedby="broadcastPictureHint"></select>
+          </label>
+          <p id="broadcastPictureHint" class="note">Approved microphones stay in the mix. Only the selected screen can add shared audio.</p>
+        </div>
         <div id="broadcastReceiverFields">
           <label class="studioSourceLabel" for="broadcastReceiver">Programme receiver address
             <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
