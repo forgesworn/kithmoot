@@ -1,9 +1,11 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type WebSocketRoute } from '@playwright/test'
+import { decodeChatEvent, type ChatMessage } from '../src/chat.js'
+import { KINDS } from '../src/kinds.js'
 import { encodeRoomLink } from '../src/link.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import {
   NEARBY_INBOX_CHARACTERISTIC, NEARBY_WIDE_INBOX_CHARACTERISTIC, NEARBY_WIDE_WRITE_CHARACTERISTIC,
-  NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, nearbyRoomDiscovery,
+  NEARBY_WRITE_BUDGET_CHARACTERISTIC, NEARBY_WRITE_CHARACTERISTIC, NearbyEnvelopeReader, nearbyRoomDiscovery,
 } from '../src/nearby-ble-wire.js'
 import { showChats } from './browser.js'
 
@@ -260,4 +262,144 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
   await nearby.getByRole('button', { name: 'Close Nearby' }).click()
   await expect(nearby).toBeHidden()
   await expect(root).toHaveAttribute('data-nearby-closed', 'true')
+})
+
+test('Chromium filters a fresh Nearby advertisement and sends signed poll and vote events', async ({ browser, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'This exercises the browser’s own Web Bluetooth chooser')
+  // Chrome DevTools supplies GATT peers. The page uses the real chooser and
+  // navigator.bluetooth instead of the mocked API used in the desktop test.
+  test.setTimeout(48_000)
+  const radio = await browser.newBrowserCDPSession()
+  await radio.send('BluetoothEmulation.enable', { state: 'powered-on', leSupported: true })
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+  try {
+    const relay = new URL('/__test-relay', baseURL!)
+    relay.protocol = 'wss:'
+    const sockets = new Set<WebSocketRoute>()
+    let relayAllowed = true
+    await context.routeWebSocket('**/*', socket => {
+      if (socket.url() !== relay.href || !relayAllowed) { socket.close(); return }
+      sockets.add(socket)
+      socket.connectToServer()
+    })
+    await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    const secret = generateRoomSecret()
+    const room = deriveRoom(secret)
+    const { scope, serviceUuid } = nearbyRoomDiscovery(room.roomId)
+    const peer = '02:00:00:00:00:01'
+    const reader = new NearbyEnvelopeReader(scope, 'f'.repeat(64))
+    const verifiedMessages: ChatMessage[] = []
+    const candidates = new Set<string>()
+    const connected = new Set<string>()
+    const errors: string[] = []
+    let chooserId: string | undefined
+    let chosen: { id: string; deviceId: string } | undefined
+    let writeId: string
+    let budgetId: string
+
+    const chooser = await context.newCDPSession(page)
+    await chooser.send('DeviceAccess.enable')
+    chooser.on('DeviceAccess.deviceRequestPrompted', ({ id, devices }) => {
+      chooserId = id
+      for (const device of devices) {
+        candidates.add(device.id)
+        chosen = { id, deviceId: device.id }
+      }
+    })
+    const reply = (operation: Promise<unknown>) => void operation.catch(error => errors.push(error.message))
+    radio.on('BluetoothEmulation.gattOperationReceived', ({ address, type }) => {
+      connected.add(address)
+      reply(radio.send('BluetoothEmulation.simulateGATTOperationResponse', { address, type, code: 0 }))
+    })
+    radio.on('BluetoothEmulation.characteristicOperationReceived', ({ characteristicId, type, data }) => {
+      try {
+        if (type === 'write' && characteristicId === writeId && data) {
+          const packet = Buffer.from(data, 'base64')
+          const frame = reader.receive(new DataView(packet.buffer, packet.byteOffset, packet.byteLength))
+          if (frame) {
+            const bytes = Buffer.from(frame.bytes)
+            if (bytes.readUInt32BE() !== bytes.length - 4) throw new Error('Bad room frame length')
+            const envelope = JSON.parse(bytes.subarray(4).toString('utf8'))
+            const event = envelope.p?.event
+            if (event?.kind === KINDS.CHAT) {
+              if (envelope.k !== 'kithmoot-lab/event/v1' || envelope.p.scope !== scope) {
+                throw new Error('Bluetooth chat event did not use the fixture room')
+              }
+              const message = decodeChatEvent(event, { ...room, now: Math.floor(Date.now() / 1000) })
+              if (!message) throw new Error('Could not verify and decode the Bluetooth chat event')
+              verifiedMessages.push(message)
+            }
+          }
+        }
+      } catch (error) { errors.push(String(error)) }
+      const response = type === 'read' && characteristicId === budgetId
+        ? { data: Buffer.from([167]).toString('base64') } : {}
+      reply(radio.send('BluetoothEmulation.simulateCharacteristicOperationResponse', { characteristicId, type, code: 0, ...response }))
+    })
+
+    await page.goto(encodeRoomLink(baseURL!, { secret, name: 'Chrome Nearby Workshop', relays: [relay.href], iceUrls: [] }), { waitUntil: 'domcontentloaded' })
+    await page.locator('#displayName').fill('Ada')
+    await page.locator('#join').click()
+    await expect(page.locator('#roomArea')).toBeVisible()
+    await showChats(page)
+    await page.getByRole('button', { name: 'More for Chrome Nearby Workshop' }).click()
+    await page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' }).click()
+    const nearby = page.getByRole('dialog', { name: 'Chrome Nearby Workshop · Nearby Bluetooth' })
+    await expect(nearby).toContainText('Turn on Nearby for this room on the other device')
+    expect(sockets.size).toBeGreaterThan(0)
+    relayAllowed = false
+    for (const socket of sockets) socket.close()
+    const click = nearby.getByRole('button', { name: 'Choose nearby device' }).click({ noWaitAfter: true })
+    click.catch(() => {})
+    await expect.poll(() => !!chooserId, { timeout: 5500 }).toBe(true)
+
+    const announce = (deviceAddress: string, uuid: string) => radio.send('BluetoothEmulation.simulateAdvertisement', {
+      entry: { deviceAddress, rssi: -49, scanRecord: { uuids: [uuid], appearance: 0, txPower: 0, manufacturerData: [] } },
+    })
+    await announce('02:00:00:00:00:02', '0000180d-0000-1000-8000-00805f9b34fb')
+    await announce(peer, serviceUuid)
+    await expect.poll(() => candidates.size, { timeout: 5500 }).toBe(1)
+    await expect.poll(() => !!chosen, { timeout: 5500 }).toBe(true)
+    const { serviceId } = await radio.send('BluetoothEmulation.addService', { address: peer, serviceUuid })
+    const characteristic = (characteristicUuid: string, properties: Record<string, boolean>) =>
+      radio.send('BluetoothEmulation.addCharacteristic', { serviceId, characteristicUuid, properties })
+    writeId = (await characteristic(NEARBY_WRITE_CHARACTERISTIC, { write: true })).characteristicId
+    const { characteristicId } = await characteristic(NEARBY_INBOX_CHARACTERISTIC, { notify: true })
+    await radio.send('BluetoothEmulation.addDescriptor', { characteristicId, descriptorUuid: '00002902-0000-1000-8000-00805f9b34fb' })
+    budgetId = (await characteristic(NEARBY_WRITE_BUDGET_CHARACTERISTIC, { read: true })).characteristicId
+
+    await chooser.send('DeviceAccess.selectPrompt', chosen!)
+    await click
+    await expect(nearby.getByRole('status')).toHaveText('Bluetooth connected.')
+    expect([...connected]).toEqual([peer])
+    expect(candidates.size).toBe(1)
+
+    await nearby.getByRole('button', { name: 'Create a poll' }).click()
+    const editor = page.getByRole('dialog', { name: 'Create a poll' })
+    await editor.getByRole('textbox', { name: 'Question' }).fill('Meet nearby?')
+    await editor.getByRole('button', { name: 'Use Yes and No' }).click()
+    await editor.getByRole('button', { name: 'Add option' }).click()
+    await editor.getByRole('textbox', { name: 'Option 3' }).fill('Later')
+    await editor.getByRole('button', { name: 'Post poll' }).click()
+    const poll = nearby.getByRole('region', { name: 'Poll: Meet nearby?' })
+    await expect(poll.getByRole('button', { name: 'Later 0 votes' })).toBeVisible()
+    await poll.getByRole('button', { name: 'Yes 0 votes' }).click()
+    await expect(poll).toContainText('Vote for Yes awaiting confirmation.')
+    await poll.getByRole('button', { name: 'No 0 votes' }).click()
+    await expect(poll).toContainText('Vote for No awaiting confirmation.')
+    await expect.poll(() => verifiedMessages.map(message => message.poll?.kind)).toEqual(['open', 'vote', 'vote'])
+    expect(verifiedMessages[0].poll).toEqual({ kind: 'open', question: 'Meet nearby?', options: ['Yes', 'No', 'Later'] })
+    expect(verifiedMessages.slice(1).map(message => message.poll?.kind === 'vote' && message.poll.option)).toEqual([0, 1])
+    expect(errors).toEqual([])
+    await radio.send('BluetoothEmulation.simulateGATTDisconnection', { address: peer })
+    await expect(nearby.getByRole('status')).toContainText('disconnected')
+  } finally {
+    try {
+      await context.close()
+    } finally {
+      await radio.send('BluetoothEmulation.disable')
+    }
+  }
 })
