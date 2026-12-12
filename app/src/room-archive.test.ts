@@ -37,9 +37,80 @@ describe('room archive at rest', () => {
     expect(await archive.read({ kind: 1462, d: ROOM, limit: 10 })).toHaveLength(1)
     now = 101
     expect((await archive.read({ kind: 1460, d: ROOM, limit: 10, reseedable: true })).map(e => e.id)).toEqual([permanent.id])
-    // Migration retains the full original stored and session history.
-    expect((await archive.migrationSnapshot([{ kind: 1460, d: ROOM }])).entries.map(e => e.event.id)).toEqual(expect.arrayContaining([permanent.id, live.id]))
-    expect(storage.records.size).toBe(3)
+    expect(storage.records.size).toBe(2)
+    now = 100
+    // A clock rollback cannot recover a copy from disk or the session cache.
+    expect((await archive.migrationSnapshot([{ kind: 1460, d: ROOM }])).entries.map(e => e.event.id)).toEqual([permanent.id])
+    expect((await archive.read({ kind: 1460, d: ROOM, limit: 10 })).map(e => e.id)).toEqual([permanent.id])
+  })
+
+  it('purges before migration even without a read and rejects a failed deletion', async () => {
+    let now = 100
+    const storage = new MemoryStorage(), archive = new RoomArchive(storage, crypt, { now: () => now })
+    const event = finalizeEvent({ kind: 1460, created_at: 1, tags: [['d', ROOM], ['expiration', '101']], content: 'ciphertext' }, sk)
+    archive.keep(event, { quiet: true })
+    await archive.flushed()
+    const write = storage.put.bind(storage)
+    storage.put = async () => { throw Error('delete failed') }
+    const streams = [{ kind: 1460, d: ROOM }]
+    now = 101
+    await expect(archive.migrationSnapshot(streams)).rejects.toThrow('delete failed')
+    storage.put = write
+    expect((await archive.migrationSnapshot(streams)).entries).toEqual([])
+    expect(storage.records.size).toBe(0)
+    now = 100
+    expect((await archive.migrationSnapshot(streams)).entries).toEqual([])
+  })
+
+  it('uses one wake-up to delete due chat and rearms for the next deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      let now = 100
+      const storage = new MemoryStorage(), archive = new RoomArchive(storage, crypt, { now: () => now })
+      for (const at of [102, 101]) archive.keep(finalizeEvent({ kind: 1460, created_at: 1,
+        tags: [['d', ROOM], ['expiration', String(at)]], content: 'ciphertext' }, sk))
+      archive.keep(chat('permanent', 2))
+      await archive.flushed()
+      expect(vi.getTimerCount()).toBe(1)
+      for (now = 101; now <= 102; now++) {
+        const removed = new Promise<void>(resolve => {
+          const put = storage.put.bind(storage)
+          storage.put = async (records, remove) => { await put(records, remove); resolve() }
+        })
+        await vi.advanceTimersByTimeAsync(1000)
+        await removed
+        await archive.pruneExpired()
+        expect(storage.records.size).toBe(103 - now)
+        expect(vi.getTimerCount()).toBe(102 - now)
+      }
+    } finally { vi.useRealTimers() }
+  })
+
+  it('retries a transient failure without a read or another message', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let now = 100
+      const storage = new MemoryStorage(), failed = vi.fn()
+      const archive = new RoomArchive(storage, crypt, { now: () => now, onStorageFailure: failed })
+      archive.keep(finalizeEvent({ kind: 1460, created_at: 1, tags: [['d', ROOM], ['expiration', '101']], content: 'sealed' }, sk))
+      await archive.flushed()
+      const put = storage.put.bind(storage)
+      storage.put = async () => { throw Error('temporarily unavailable') }
+      now = 101
+      await archive.pruneExpired()
+      expect(storage.records.size).toBe(1)
+      expect(failed).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(1)
+      const removed = new Promise<void>(resolve => {
+        storage.put = async (records, remove) => { await put(records, remove); resolve() }
+      })
+      now = 161
+      await vi.advanceTimersByTimeAsync(60_000)
+      await removed
+      expect(storage.records.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { warn.mockRestore(); vi.useRealTimers() }
   })
 
   it('does not write a queued chat which expires before flush', async () => {
