@@ -26,6 +26,7 @@ try {
   await expect(page.getByRole('button', { name: 'Start a room', exact: true })).toBeVisible({ timeout: 30_000 })
   const state = await page.evaluate(async () => ({
     secure: isSecureContext, node: typeof window.require, process: typeof window.process,
+    bluetooth: typeof navigator.bluetooth?.requestDevice,
     bridge: Object.keys(window.kithmootDesktop ?? {}),
     workers: (await navigator.serviceWorker.getRegistrations()).length,
     workerStatus: (await fetch('/j/sw.js')).status,
@@ -35,6 +36,7 @@ try {
   }))
   expect(state.secure).toBe(true)
   expect(state.node).toBe('undefined'); expect(state.process).toBe('undefined')
+  expect(state.bluetooth).toBe('function')
   expect(state.bridge).toEqual([
     'onSpryPairing', 'titleBar', 'onWindowState', 'supportsShareArea', 'shareAreaMode',
     'armShareArea', 'shareAreaState', 'shareAreaCheck', 'platform', 'nearbyBluetooth',

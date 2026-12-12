@@ -510,6 +510,8 @@ async function createWindow() {
     webPreferences: {
       session: ses, preload: join(here, 'preload.cjs'), additionalArguments: mainPreloadArguments,
       nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
+      // Chromium leaves Web Bluetooth experimental on Linux.
+      ...(process.platform === 'linux' ? { enableBlinkFeatures: 'WebBluetooth' } : {}),
       backgroundThrottling: false, spellcheck: usesSystemSpellchecker(),
     },
   })
