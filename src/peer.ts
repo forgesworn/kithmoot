@@ -132,6 +132,12 @@ export interface StatsReportLike {
   forEach(callback: (value: Record<string, unknown>, key: string) => void): void
 }
 
+interface UnsentAudio {
+  track: MediaStreamTrack
+  samples: number
+  energy: number
+}
+
 /**
  * The subset of `RTCPeerConnection` that `Peer` actually touches. A real
  * `RTCPeerConnection` satisfies this structurally, so a browser factory
@@ -593,6 +599,7 @@ export class Peer implements NegotiatingPeer {
   #graceTimer?: ReturnType<typeof setTimeout>
   #giveUpTimer?: ReturnType<typeof setTimeout>
   #audioSenderStartTimer?: ReturnType<typeof setTimeout>
+  #audioSenderConfirmTimer?: ReturnType<typeof setTimeout>
   readonly #reboundAudioSenders = new WeakSet<object>()
   /** Owed by a rollback on a connection whose audio was already negotiated,
    *  and paid once the next exchange completes. See
@@ -817,35 +824,63 @@ export class Peer implements NegotiatingPeer {
     })
   }
 
-  /** A live track can be attached to a negotiated audio sender which never
-   * starts sampling it. Measured during group joins/rejoins: video flows,
-   * but this sender reports zero source samples and zero outbound packets
-   * indefinitely while the same microphone works on another pair. Rebinding
-   * that exact track starts it without new capture, SDP or a peer rebuild.
-   *
-   * Probe after startup grace, using sender-scoped stats. Missing stats,
-   * normal silence (which still samples), muted/ended tracks and receive-only
-   * sections are not this fault. One attempt per sender prevents a loop. */
-  async #checkAudioSenderStart(): Promise<void> {
-    if (this.#closed || this.#pc.connectionState !== 'connected' || this.#pc.signalingState !== 'stable') return
+  /** After startup or ICE recovery a negotiated sender can be stuck at
+   * zero packets. A source that never sampled can be rebound immediately.
+   * A live source needs a second observation. During standby failover we
+   * measured advancing duration and energy with no RTP while video flowed.
+   * Confirm both counters on the same track before touching a sampling
+   * sender. Silence and missing counters are inconclusive. */
+  async #checkAudioSenderStart(previous?: Map<object, UnsentAudio>): Promise<void> {
+    const connected = () => !this.#closed && this.#pc.connectionState === 'connected' && this.#pc.signalingState === 'stable'
+    if (!connected()) return
+    const confirm = new Map<object, UnsentAudio>()
     for (const sender of this.#pc.getSenders?.() ?? []) {
       const track = sender.track
-      if (track?.kind !== 'audio' || !track.enabled || track.readyState !== 'live' || !this.#addedTracks.has(track)) continue
-      if (!sender.getStats || !sender.replaceTrack || this.#reboundAudioSenders.has(sender)) continue
-      const direction = this.#pc.getTransceivers?.().find(t => t.sender === sender)?.currentDirection
-      if (direction !== 'sendrecv' && direction !== 'sendonly') continue
-      let samples: unknown, packets: unknown
+      const before = previous?.get(sender)
+      if (previous && before?.track !== track) continue
+      if (track?.kind !== 'audio' || !sender.getStats || !sender.replaceTrack || this.#reboundAudioSenders.has(sender)) continue
+      const sending = () => {
+        const direction = this.#pc.getTransceivers?.().find(t => t.sender === sender)?.currentDirection
+        return connected() && sender.track === track && track.enabled && !track.muted && track.readyState === 'live'
+          && this.#addedTracks.has(track) && (direction === 'sendrecv' || direction === 'sendonly')
+      }
+      if (!sending()) continue
+      let samples: unknown, energy: unknown, packets: unknown
+      let sources = 0, streams = 0
       try {
         ;(await sender.getStats()).forEach(stat => {
           if (stat.kind !== 'audio') return
-          if (stat.type === 'media-source') samples = stat.totalSamplesDuration
-          if (stat.type === 'outbound-rtp') packets = stat.packetsSent
+          if (stat.type === 'media-source') {
+            sources++
+            samples = stat.totalSamplesDuration
+            energy = stat.totalAudioEnergy
+          }
+          if (stat.type === 'outbound-rtp') {
+            streams++
+            packets = stat.packetsSent
+          }
         })
       } catch { continue }
-      if (samples !== 0 || packets !== 0 || this.#closed || this.#pc.connectionState !== 'connected' ||
-          sender.track !== track || !track.enabled || track.readyState !== 'live' || !this.#addedTracks.has(track)) continue
+      if (sources !== 1 || streams !== 1 || packets !== 0 || !sending()) continue
+      if (before || samples !== 0) {
+        if (typeof samples !== 'number' || !Number.isFinite(samples) || samples <= 0 ||
+            typeof energy !== 'number' || !Number.isFinite(energy) || energy < 0) continue
+        if (!before) {
+          confirm.set(sender, { track, samples, energy })
+          continue
+        }
+        if (samples <= before.samples || energy <= before.energy) continue
+      }
       this.#reboundAudioSenders.add(sender)
       if (!await this.#rebindAudioSender(sender, track)) return
+    }
+    // Release the signalling queue during the observation window. Mute,
+    // removal and replacement must take effect before any repair.
+    if (confirm.size && !this.#closed && this.#audioSenderConfirmTimer === undefined) {
+      this.#audioSenderConfirmTimer = this.#after(500, () => {
+        this.#audioSenderConfirmTimer = undefined
+        void this.#enqueue(() => this.#checkAudioSenderStart(confirm)).catch(() => {})
+      })
     }
   }
 
@@ -1730,6 +1765,8 @@ export class Peer implements NegotiatingPeer {
     this.#closed = true
     if (this.#audioSenderStartTimer !== undefined) clearTimeout(this.#audioSenderStartTimer)
     this.#audioSenderStartTimer = undefined
+    if (this.#audioSenderConfirmTimer !== undefined) clearTimeout(this.#audioSenderConfirmTimer)
+    this.#audioSenderConfirmTimer = undefined
     this.#clearRestartTimers()
     this.#clearNegotiationTimers()
     this.#gatherDone?.()

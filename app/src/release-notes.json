@@ -1,8 +1,8 @@
 {
-  "id": "2026-12-12-join-landscape",
+  "id": "2026-12-12-audio-after-relay-switch",
   "date": "12 December 2026",
-  "title": "Join with your phone sideways",
+  "title": "Getting your voice back after a relay switch",
   "changes": [
-    "On short landscape screens, your name, Join without audio and the Join button fit together. If someone nearby is already on the call, choose Join without audio to keep your mic and speaker off."
+    "If video returns but your browser is picking up your voice without sending any audio, KithMoot now tries to reconnect the same microphone. It leaves muted microphones alone."
   ]
 }
