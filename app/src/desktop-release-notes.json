@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.264",
+    "date": "12 December 2026",
+    "title": "Chat and vote over Nearby Bluetooth",
+    "changes": [
+      "Turn on Nearby for a room in KithMoot on Android. In the Desktop saved-room menu, choose Open over Nearby Bluetooth and select your phone.",
+      "Send messages, create a poll, and vote from the Nearby window. Close the window to disconnect.",
+      "When the phone confirms a vote, the poll counts it in the chat tally."
+    ]
+  },
+  {
     "desktopVersion": "0.1.263",
     "date": "12 December 2026",
     "title": "Choose what goes on air",
