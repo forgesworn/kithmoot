@@ -47,9 +47,13 @@ includes camera-off and unsupported clients by name. Up to 24 call devices
 receive gallery tiles; further devices receive an explicit audio-only overflow
 tile. This rendering limit is not a qualified call capacity. Speaker selection
 uses the existing hold interval and decodes only the selected camera. The
-screen layout remains bound to the selected participant and device through
-share replacement, and reports an ended share or departed owner instead of
-switching to another person's screen.
+screen layout starts with the presenter chosen in the open programme preview.
+With several presenters and no preview, choose one explicitly. A blank
+preview stays blank even if only one presenter remains. If the selected
+share disappears before confirmation, choose a new presenter or another
+layout. Once recording starts, the screen layout follows the selected
+participant and device through share replacement and reports an ended
+share or departed owner without switching to another person's screen.
 
 Only devices advertising recording-profile 2 can contribute video; this
 ensures their client explains video recording. An older client is excluded

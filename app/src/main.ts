@@ -12672,9 +12672,9 @@ const studioPanel = installCallStudioPanel({
       onFailure: failed,
     })
   },
-  record: async () => {
+  record: async previewShare => {
     studioPanel.close()
-    try { await startRecording(true) }
+    try { await startRecording(true, previewShare) }
     catch (error) { setStatus(describeError(error)) }
   },
 })
@@ -13594,14 +13594,14 @@ function recordingVideoSnapshot(s: RoomSession, callId: string, origin: ReturnTy
 }
 
 let recordingStartPending = false
-async function startRecording(production = false): Promise<void> {
+async function startRecording(production = false, previewShare?: string): Promise<void> {
   if (recordingStartPending) return
   recordingStartPending = true
-  try { await beginRecording(production) }
+  try { await beginRecording(production, previewShare) }
   finally { recordingStartPending = false }
 }
 
-async function beginRecording(production: boolean): Promise<void> {
+async function beginRecording(production: boolean, previewShare?: string): Promise<void> {
   const s = mediaSession(), useLive = participantRecordingReady(s)
   const authoritySk = useLive && s ? recordingDeviceKeys.get(s) : legacyRecordingReady(s) ? callRecordingAuthority() : undefined
   if (!s || !authoritySk) throw new Error(recordingPermissionHint(s))
@@ -13616,12 +13616,12 @@ async function beginRecording(production: boolean): Promise<void> {
   const legend = document.createElement('legend')
   legend.textContent = 'What to record'
   options.append(legend)
-  let shares = recordingShareChoices(s)
+  const shares = recordingShareChoices(s)
   const availableAudio = !!recordingMimeType()
   const availableVideo = !!recordingMimeType(true) && typeof HTMLCanvasElement.prototype.captureStream === 'function'
   if (!availableAudio && !availableVideo) throw new Error('This browser cannot record call audio or video.')
   const scene = mixState(s)?.get('room', 'scene') ?? 0
-  let layout: 'audio' | VideoRecordingLayout = production && availableVideo && (scene !== 2 || shares.length > 0)
+  let layout: 'audio' | VideoRecordingLayout = production && availableVideo && (scene !== 2 || shares.length > 0 || previewShare !== undefined)
     ? STUDIO_LAYOUTS[scene] ?? 'gallery' : availableAudio ? 'audio' : 'gallery'
   for (const [value, label] of [['audio', 'Audio only'], ['gallery', 'Gallery and audio'], ['speaker', 'Speaker and audio'], ['screen-camera', 'Screen share with camera and audio']] as const) {
     const row = document.createElement('label')
@@ -13637,10 +13637,16 @@ async function beginRecording(production: boolean): Promise<void> {
   sharePicker.textContent = 'Whose screen '
   const shareSelect = document.createElement('select')
   shareSelect.id = 'recordingShareSource'
+  const shareKey = (share: RecordingShareChoice) => `${share.participant}:${share.device}`
   const refreshShares = () => {
-    const before = shareSelect.value, beforeLabel = shareSelect.selectedOptions[0]?.textContent?.replace(/ — unavailable$/, '')
-    shares = recordingShareChoices(s)
-    const next = shares.map(share => ({ value: `${share.participant}:${share.device}`, label: share.label }))
+    // Only preselect a sole presenter on entry. Refreshes must preserve an
+    // explicit blank choice even if everyone but one presenter leaves.
+    const before = shareSelect.options.length ? shareSelect.value
+      : previewShare ?? (shares.length === 1 ? shareKey(shares[0]!) : '')
+    const beforeLabel = shareSelect.selectedOptions[0]?.textContent?.replace(/ — unavailable$/, '')
+    const current = recordingShareChoices(s)
+    const next = current.map(share => ({ value: shareKey(share), label: share.label }))
+    if (!before) next.unshift({ value: '', label: 'Select a screen share' })
     // A disappearing selected owner must not silently select another share.
     if (before && !next.some(share => share.value === before)) next.unshift({ value: before, label: `${beforeLabel ?? 'Selected share'} — unavailable` })
     if (JSON.stringify([...shareSelect.options].map(option => ({ value: option.value, label: option.textContent }))) !== JSON.stringify(next)) {
@@ -13652,9 +13658,12 @@ async function beginRecording(production: boolean): Promise<void> {
       if (before) shareSelect.value = before
     }
     const screenChoice = options.querySelector<HTMLInputElement>('input[value="screen-camera"]')!
-    screenChoice.disabled = !availableVideo || !shares.length
+    screenChoice.disabled = !availableVideo || !current.length
     screenChoice.parentElement!.lastChild!.textContent = 'Screen share with camera and audio' + (screenChoice.disabled ? availableVideo ? ' — no eligible screen share' : ' — unavailable in this browser' : '')
+    shareSelect.setCustomValidity(current.some(share => shareKey(share) === shareSelect.value)
+      ? '' : 'Choose an available screen share or another layout.')
   }
+  shareSelect.addEventListener('change', refreshShares)
   refreshShares()
   sharePicker.append(shareSelect); options.append(sharePicker)
   const excluded = recordingVideoPeople(s).filter(person => person.fallback.startsWith('Update'))
@@ -13675,12 +13684,18 @@ async function beginRecording(production: boolean): Promise<void> {
       + (temporary ? ' Recording creates retained history of this temporary meeting. Room destruction discards unsaved local recordings, but cannot delete copies somebody has already saved or shared.' : '')
       + (replacing ? ' Starting this recording replaces the previous local clip. Save or share that clip first if you want to keep it.' : ''),
     content: options,
+    validate: () => {
+      if (layout !== 'screen-camera') return true
+      refreshShares()
+      return shareSelect.reportValidity()
+    },
     confirmLabel: 'Start recording',
   }) } finally { clearInterval(shareTimer) }
   if (!confirmed) return
   if (mediaSession() !== s || s.call?.id !== callId || s.epoch !== epoch || s.closed || activeRecording || (production && !canRecordProgramme(s))) return
   const chosen = layout as 'audio' | VideoRecordingLayout
-  const selectedShare = shares.find(share => `${share.participant}:${share.device}` === shareSelect.value)
+  const selectedShare = chosen === 'screen-camera'
+    ? recordingShareChoices(s).find(share => shareKey(share) === shareSelect.value) : undefined
   if (chosen === 'screen-camera' && !selectedShare) throw new Error('Choose an eligible screen share before recording.')
   if (chosen !== 'audio' && document.hidden) throw new Error('Keep this app visible to start video recording.')
   const before = useLive ? memberRecordings.get(s.roomId)?.get(`${callId}:${myDeviceId}`)?.state.recording : recordings.get(s.roomId)
