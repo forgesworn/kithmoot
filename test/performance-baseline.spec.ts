@@ -232,26 +232,36 @@ type ListeningReading = ReturnType<typeof readListening>
 const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
   page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs })
 
-// Silence only counts if the tab is actually receiving live audio from
-// every speaker. The normal baseline then checks the same tab after opt-in.
-async function quietPlayout(page: Page, speakers: number) {
-  const inboundEnergy = async () => {
+// Chromium can report zero received energy on a muted output. Require
+// advancing packet and jitter-buffer counters on the quiet tab, plus a
+// simultaneous audible reference for each speaker on another tab.
+async function quietPlayout(pages: Page[], speakers: number) {
+  const page = pages.at(-1)!
+  const inbound = async () => {
     const sample = await page.evaluate(performanceSample, false)
     return new Map(sample.connections.flatMap(c => c.streams)
       .filter(row => row.direction === 'inbound-rtp' && row.kind === 'audio')
-      .map(row => [row.series, Number(row.totalAudioEnergy)]))
+      .map(row => [row.series, { packets: Number(row.packetsReceived), samples: Number(row.jitterBufferEmittedCount) }]))
   }
   await expect(page.locator('#companionNote')).toBeVisible()
-  const before = await inboundEnergy()
+  const before = await inbound()
   const start = Date.now()
   await page.waitForTimeout(4 * markerPeriodMs)
   const end = Date.now()
-  const after = await inboundEnergy()
+  const after = await inbound()
   // Allow the analyser to report any marker already in flight.
   await page.waitForTimeout(markerDurationMs + 200)
   const output = await drawListening(page, start, end, [], speakers)
-  const activeStreams = [...before].filter(([key, energy]) => (after.get(key) ?? 0) > energy).length
-  return { activeStreams, ...output }
+  const references = await Promise.all(Array.from({ length: speakers }, async (_, index) => {
+    const receiver = index === 0 ? 2 : 1
+    const reading = await drawListening(pages[receiver - 1]!, start, end, [index + 1], speakers)
+    return { receiver, captureValid: reading.captureValid, source: reading.sources[index]! }
+  }))
+  const activeStreams = [...before].filter(([key, old]) => {
+    const current = after.get(key)
+    return current && current.packets > old.packets && current.samples > old.samples
+  }).length
+  return { device: pages.length, activeStreams, references, ...output }
 }
 
 // The producer still hears the conversation in the primary tab. A programme
@@ -375,8 +385,8 @@ for (const workload of workloads) {
     if (moderated && (!hasCall || !Number.isInteger(speakers) || speakers < 1 || speakers > devices)) {
       throw new Error('PERF_SPEAKERS needs an audio, video or share workload and a count from 1 to PERF_DEVICES')
     }
-    if (quietJoin && (!listening || speakers >= devices)) {
-      throw new Error('PERF_QUIET_JOIN needs PERF_LISTENING=1 and at least one audience member')
+    if (quietJoin && (!listening || devices < 3 || speakers >= devices)) {
+      throw new Error('PERF_QUIET_JOIN needs PERF_LISTENING=1, at least three devices and a final audience member')
     }
     const isSpeaker = (index: number) => hasCall && index < speakers
     const secondary = secondaryBrowserSettings(devices)
@@ -449,7 +459,7 @@ for (const workload of workloads) {
         loopbackStunResponses: 0,
         sourceClocks: [] as Array<{ device: number; before: ReturnType<typeof listeningSourceState>; after: ReturnType<typeof listeningSourceState> }>,
         receivers: [] as Array<ListeningReading & { device: number; presentation: 'call' | 'dock' | 'studio' | 'share-popout' }>,
-        quiet: null as (Awaited<ReturnType<typeof quietPlayout>> & { device: number }) | null,
+        quiet: null as Awaited<ReturnType<typeof quietPlayout>> | null,
         controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
       } : undefined,
       samples: [] as unknown[], failure: null as string | null,
@@ -548,7 +558,9 @@ for (const workload of workloads) {
         await expect.poll(async () => {
           const sample = await page.evaluate(performanceSample, false)
           const streams = sample.connections.flatMap(c => c.streams)
-          const audio = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'audio' && Number(s.totalAudioEnergy) > 0).length
+          const muted = quietJoin && index === devices - 1 && !result.listening?.quiet
+          const audio = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'audio' &&
+            Number(muted ? s.jitterBufferEmittedCount : s.totalAudioEnergy) > 0).length
           const video = streams.filter(s => s.direction === 'inbound-rtp' && s.kind === 'video' && Number(s.framesDecoded) > 0).length
           check.observedAudio = audio
           check.observedVideo = video
@@ -686,14 +698,19 @@ for (const workload of workloads) {
       }
       if (quietJoin && result.listening) {
         const last = pages[devices - 1]!
-        const quiet = result.listening.quiet = { device: devices, ...await quietPlayout(last, speakers) }
+        const quiet = result.listening.quiet = await quietPlayout(pages, speakers)
         expect(quiet.captureValid, 'Quiet listener capture and clock coverage').toBe(true)
         expect(quiet.activeStreams, 'Live audio received while the speaker is off').toBe(speakers)
+        for (const { captureValid, source } of quiet.references) {
+          expect(captureValid && !!source.scored && source.missing === 0 && source.duplicated === 0,
+            `Audible reference for speaker ${source.source} while the final device is quiet`).toBe(true)
+        }
         expect(quiet.sources.map(source => source.unexpected), 'No call sound before opt-in').toEqual(Array(speakers).fill(0))
         await last.locator('#companionNote').getByRole('button', { name: 'Turn sound on' }).click()
         await expect(last.locator('#companionNote')).toBeHidden()
         await expect(last.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
         expect(await last.evaluate(listeningSourceState)).toBeNull()
+        await expectMedia(last, devices - 1, devices)
       }
       if (studio) await openStudioPreview(pages[0]!)
       if (popout) {
