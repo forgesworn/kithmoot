@@ -10,11 +10,11 @@ install -d -m 0700 -o lab -g lab /run/user/1000
 mkdir -p /run/dbus /tmp/kithmoot-release
 dbus-daemon --system --fork
 if [[ -d /run/systemd/seats ]]; then mv /run/systemd/seats /tmp/headless-lab-seats; fi
-archive=/stage/kithmoot_0.1.264_amd64.deb
+arch="$(dpkg --print-architecture)"
+archive="/stage/kithmoot_0.1.264_${arch}.deb"
 sha256sum -c /stage/release.sha256
-test "$(uname -m)" = x86_64
 test "$(dpkg-deb -f "$archive" Version)" = 0.1.264
-test "$(dpkg-deb -f "$archive" Architecture)" = amd64
+test "$(dpkg-deb -f "$archive" Architecture)" = "$arch"
 dpkg-deb -x "$archive" /tmp/kithmoot-release
 root=/tmp/kithmoot-release/opt/KithMoot
 cat "$root/resources/kithmoot-version"

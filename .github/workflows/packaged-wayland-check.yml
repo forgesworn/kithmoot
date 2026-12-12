@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  debian-amd64:
-    name: ${{ matrix.desktop }} picker, PipeWire and received window frames on Linux x64
+  debian:
+    name: ${{ matrix.desktop }} picker, PipeWire and received window frames on Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     strategy:
@@ -21,11 +21,20 @@ jobs:
         include:
           - desktop: gnome
             runner: ubuntu-24.04
+            arch: amd64
+          - desktop: gnome
+            runner: ubuntu-24.04-arm
+            arch: arm64
           # Plasma 6.3's libdrm recognises vgem on the older kernel's platform bus.
           - desktop: plasma
             runner: ubuntu-22.04
+            arch: amd64
+          - desktop: plasma
+            runner: ubuntu-22.04-arm
+            arch: arm64
     env:
       TEST_DESKTOP: ${{ matrix.desktop }}
+      TEST_ARCH: ${{ matrix.arch }}
     steps:
       - name: Set up the Plasma virtual render device
         if: matrix.desktop == 'plasma'
@@ -59,7 +68,14 @@ jobs:
       - name: Prepare the offline room fixtures and released Debian package
         run: |
           set -euo pipefail
-          test "$(uname -m)" = x86_64
+          if [[ "$TEST_ARCH" == arm64 ]]; then
+            test "$(uname -m)" = aarch64
+            digest=17fc153cfbfec64f1a6da6173c87c17a394dbaf3760bfc6d79b377877f1bad8d
+          else
+            test "$TEST_ARCH" = amd64
+            test "$(uname -m)" = x86_64
+            digest=f673ead32b00ea102f651803f4d6722c374859235e4ad249a42572657e42c4c9
+          fi
           stage="$RUNNER_TEMP/kithmoot-wayland"
           mkdir -p "$stage/turn"
           cp desktop/test/wayland-release/{container.sh,room-clients.sh,room-probe.cjs,widgets.py} "$stage/"
@@ -74,7 +90,7 @@ jobs:
             cd "$stage/turn"
             go mod init kithmoot-window-sharing-test
             go get github.com/pion/turn/v4@v4.1.4
-            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$stage/turn-fixture" .
+            CGO_ENABLED=0 GOOS=linux GOARCH="$TEST_ARCH" go build -o "$stage/turn-fixture" .
           )
           git config --global url.https://github.com/.insteadOf ssh://git@github.com/
           npm ci --no-audit --no-fund
@@ -88,10 +104,9 @@ jobs:
           unlink test/.wayland-relay.mjs
           openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -days 1 \
             -keyout "$stage/probe-key.pem" -out "$stage/probe-cert.pem"
-          archive=kithmoot_0.1.264_amd64.deb
+          archive="kithmoot_0.1.264_${TEST_ARCH}.deb"
           curl --proto '=https' --retry 2 --max-time 180 -fsSL \
             "https://kithmoot.app/apk/desktop/0.1.264/$archive" -o "$stage/$archive"
-          digest=f673ead32b00ea102f651803f4d6722c374859235e4ad249a42572657e42c4c9
           printf '%s  %s\n' "$digest" "$stage/$archive" | sha256sum -c -
           printf '%s  /stage/%s\n' "$digest" "$archive" > "$stage/release.sha256"
       - name: Run the published package against the native desktop portal
@@ -104,11 +119,11 @@ jobs:
             test -c "$KITHMOOT_DRM_DEVICE"
             devices+=(--device "$KITHMOOT_DRM_DEVICE")
           fi
-          docker build --platform linux/amd64 --tag "$name" \
+          docker build --platform "linux/$TEST_ARCH" --tag "$name" \
             -f "desktop/test/wayland-release/Dockerfile.$TEST_DESKTOP" desktop/test/wayland-release
           docker network create --internal "$name"
           trap 'docker network rm "$name" >/dev/null' EXIT
-          docker run --rm --platform linux/amd64 --shm-size=384m --network "$name" \
+          docker run --rm --platform "linux/$TEST_ARCH" --shm-size=384m --network "$name" \
             "${devices[@]}" \
             --mount "type=bind,source=$stage,destination=/stage,readonly" \
             "$name" /bin/bash /stage/container.sh | tee "$RUNNER_TEMP/wayland.log"
