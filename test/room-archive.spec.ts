@@ -92,6 +92,7 @@ test('offline IndexedDB archive purges expired chat after restart before reading
     const d = 'ab'.repeat(32), sk = generateSecretKey()
     let now = 190
     const storage = () => new BrowserRoomArchiveStorage('expiry-integration')
+    export const streams = () => storage().pages.streams()
     const archive = () => new RoomArchive(storage(), crypto, { now: () => now })
     const event = (at: number, expiry?: number) => finalizeEvent({kind: 1460, created_at: at, tags: [['d', d], ...(expiry === undefined ? [] : [['expiration', String(expiry)]])], content: 'ciphertext:' + at}, sk)
     export async function olderWriter() {
@@ -203,7 +204,9 @@ test('offline IndexedDB archive purges expired chat after restart before reading
     const page = await context.newPage()
     await page.goto('https://archive.test/')
     await page.addScriptTag({ content: bundle })
+    expect(await page.evaluate('ArchiveFixture.streams()')).toEqual([])
     const ids = await page.evaluate('ArchiveFixture.seed()') as string[]
+    expect(await page.evaluate('ArchiveFixture.streams()')).toHaveLength(1)
     // Reload replaces the JS archive, keys and session cache while retaining IndexedDB.
     await page.reload()
     await page.addScriptTag({ content: bundle })

@@ -581,10 +581,16 @@ test('a touch drag turns the privacy dial and a blocked clipboard selects the ma
     const box = (await dial.locator('[data-dial-face]').boundingBox())!
     const cdp = await page.context().newCDPSession(page)
     const x = box.x + box.width / 2, y = box.y + box.height / 2
+    // Model a drag that comes to rest before lifting the finger. Three
+    // back-to-back events simulate a fling, so Chromium can consume the
+    // next tap to stop it without sending a click to the Copy button.
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - box.width * .35 }] })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await expect(dial.locator('[data-dial-number]')).toHaveText('7')
+    await page.waitForTimeout(120) // Stationary part of the gesture.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(dial.locator('[data-dial-face]')).not.toHaveClass(/turning/)
+    await cdp.detach()
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
     await dial.locator('[data-dial-copy]').tap()
     await expect(dial.getByRole('status')).toContainText('Copy the selected prompt')

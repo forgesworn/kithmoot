@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-12-phone-message-space",
+  "id": "2026-12-12-phone-message-space-and-search",
   "date": "12 December 2026",
-  "title": "More room to type on a phone",
+  "title": "More typing space and clearer saved search",
   "changes": [
-    "The message box is wider on small screens. Files, emoji, voice notes and Send stay on the same row with full-size tap targets."
+    "The message box is wider on small screens. Files, emoji, voice notes and Send stay on the same row with full-size tap targets.",
+    "When you open an older archive in a WebKit browser, saved search no longer reports missing messages just because the new index starts empty."
   ]
 }
