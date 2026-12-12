@@ -13,12 +13,17 @@ permissions:
 jobs:
   debian-amd64:
     name: ${{ matrix.desktop }} picker, PipeWire and received window frames on Linux x64
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        desktop: [gnome, plasma]
+        include:
+          - desktop: gnome
+            runner: ubuntu-24.04
+          # Plasma 6.3's libdrm recognises vgem on the older kernel's platform bus.
+          - desktop: plasma
+            runner: ubuntu-22.04
     env:
       TEST_DESKTOP: ${{ matrix.desktop }}
     steps:
@@ -28,7 +33,12 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           existing_cards=(/dev/dri/card[0-9]*)
-          sudo modprobe vgem
+          uname -r
+          if ! sudo modprobe vgem; then
+            sudo apt-get update -qq
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
           sudo udevadm settle
           for node in /dev/dri/card[0-9]*; do
             sysfs_path="$(readlink -f "/sys/class/drm/${node##*/}")"
