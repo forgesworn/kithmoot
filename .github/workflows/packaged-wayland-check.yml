@@ -22,6 +22,24 @@ jobs:
     env:
       TEST_DESKTOP: ${{ matrix.desktop }}
     steps:
+      - name: Set up the Plasma virtual render device
+        if: matrix.desktop == 'plasma'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          existing_cards=(/dev/dri/card[0-9]*)
+          sudo modprobe vgem
+          sudo udevadm settle
+          for node in /dev/dri/card[0-9]*; do
+            sysfs_path="$(readlink -f "/sys/class/drm/${node##*/}")"
+            printf '%s %s\n' "$node" "$sysfs_path"
+            if [[ "$sysfs_path" == */vgem* || " ${existing_cards[*]} " != *" $node "* ]]; then
+              printf 'KITHMOOT_DRM_DEVICE=%s\n' "$node" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo 'No virtual GEM card was exposed by the hosted runner' >&2
+          exit 1
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
@@ -73,17 +91,8 @@ jobs:
           name="kithmoot-wayland-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           devices=()
           if [[ "$TEST_DESKTOP" == plasma ]]; then
-            sudo modprobe vgem
-            sudo udevadm settle
-            for card in /sys/devices/platform/vgem/drm/card[0-9]*; do
-              node="/dev/dri/${card##*/}"
-              if [[ -c "$node" ]]; then
-                devices+=(--device "$node")
-                break
-              fi
-            done
-            test "${#devices[@]}" -eq 2
-            printf 'Plasma virtual graphics device %s\n' "$node"
+            test -c "$KITHMOOT_DRM_DEVICE"
+            devices+=(--device "$KITHMOOT_DRM_DEVICE")
           fi
           docker build --platform linux/amd64 --tag "$name" \
             -f "desktop/test/wayland-release/Dockerfile.$TEST_DESKTOP" desktop/test/wayland-release
