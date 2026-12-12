@@ -66,7 +66,12 @@ export class BrowserArchivePages {
    * every history page just because the app has resumed. */
   async streams(): Promise<string[]> {
     const store = (await this.database()).transaction('pages').objectStore('pages')
-    const request = store.index('stream').openKeyCursor(null, 'nextunique')
+    const index = store.index('stream')
+    // WebKit can reject a nextunique cursor on an empty index, including
+    // during a v1 upgrade. Probe one key in this same read transaction so
+    // an empty directory is distinguished from an actual storage failure.
+    if (!(await get(index.getAllKeys(undefined, 1))).length) return []
+    const request = index.openKeyCursor(null, 'nextunique')
     const streams: string[] = []
     return new Promise((resolve, reject) => {
       request.onerror = () => reject(request.error)
