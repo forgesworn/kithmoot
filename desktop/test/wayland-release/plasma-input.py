@@ -64,19 +64,14 @@ def press(node):
     bounds = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
     if bounds.width <= 0 or bounds.height <= 0:
         raise RuntimeError(f"Cannot locate chooser button {node.name}")
-    log = Path("/tmp/kwin.log")
-    with log.open(encoding="utf-8", errors="replace") as output:
-        output.seek(0, 2)
-        run_on_chooser("""
+    origin = run_on_chooser("""
 workspace.activeWindow = chooser;
 const rect = chooser.clientGeometry;
-console.warn("KITHMOOT_CHOOSER_ORIGIN " + Math.round(rect.x) + " " + Math.round(rect.y));
+result = Math.round(rect.x) + " " + Math.round(rect.y);
 """)
-        origin = re.search(r"KITHMOOT_CHOOSER_ORIGIN (-?\d+) (-?\d+)", output.read())
-    if origin is None:
-        raise RuntimeError("KWin did not report the chooser's screen position")
-    x = int(origin[1]) + bounds.x + bounds.width // 2
-    y = int(origin[2]) + bounds.y + bounds.height // 2
+    left, top = map(int, origin.split())
+    x = left + bounds.x + bounds.width // 2
+    y = top + bounds.y + bounds.height // 2
     print(f"PLASMA_CHOOSER_POINTER {node.name} {x},{y}", flush=True)
     title = node.name
     input_event(str(x), str(y))
@@ -96,20 +91,42 @@ def kwin_call(path, method, *args):
 script_numbers = count(1)
 
 
-def run_on_chooser(action):
+def try_chooser_action(action):
     name = f"kithmoot-test-chooser-{next(script_numbers)}"
     script = Path(f"/tmp/{name}.js")
-    script.write_text("""
+    marker = f"KITHMOOT_CHOOSER_REPLY {name}: "
+    script.write_text(f"""
 const windows = Array.from(workspace.windowList()).filter(window => window.caption === "Screen Sharing");
-if (windows.length !== 1) throw new Error("Expected one Screen Sharing picker");
-const chooser = windows[0];
-""" + action, encoding="utf-8")
+let result = "retry";
+if (windows.length === 1) {{
+    const chooser = windows[0];
+    result = "done";
+    {action}
+}}
+console.warn("{marker}" + result);
+""", encoding="utf-8")
     output = kwin_call("/Scripting", "org.kde.kwin.Scripting.loadScript",
                        str(script), name)
     match = re.fullmatch(r"\((\d+),\)\s*", output)
     assert match, output
-    kwin_call(f"/Scripting/Script{match[1]}", "org.kde.kwin.Script.run")
-    kwin_call("/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
+    with Path("/tmp/kwin.log").open(encoding="utf-8", errors="replace") as log:
+        log.seek(0, 2)
+        try:
+            kwin_call(f"/Scripting/Script{match[1]}", "org.kde.kwin.Script.run")
+            reply = wait_for(lambda: next((line.split(marker, 1)[1].strip()
+                                          for line in log if marker in line), None),
+                             3, "KWin did not respond to the chooser fixture")
+        finally:
+            kwin_call("/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
+    if reply == "retry":
+        return None
+    return reply
+
+
+def run_on_chooser(action):
+    # The accessibility card can appear before KWin maps the new dialog.
+    return wait_for(lambda: try_chooser_action(action), 6,
+                    "KWin did not expose exactly one Screen Sharing chooser")
 
 
 green, blue = "KithMoot Lab Green", "KithMoot Lab Blue"
