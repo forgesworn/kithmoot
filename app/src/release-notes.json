@@ -1,10 +1,8 @@
 {
-  "id": "2026-12-12-broadcast-picture",
+  "id": "2026-12-12-phone-message-space",
   "date": "12 December 2026",
-  "title": "Choose what goes on air",
+  "title": "More room to type on a phone",
   "changes": [
-    "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view.",
-    "Approved microphones stay in the mix. Shared audio follows the selected screen.",
-    "Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording."
+    "The message box is wider on small screens. Files, emoji, voice notes and Send stay on the same row with full-size tap targets."
   ]
 }

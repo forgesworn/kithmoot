@@ -1728,6 +1728,15 @@ body.sharePopup main.shareViewer { width: 100%; height: 100%; margin: 0; padding
   border-radius: var(--r-full);
 }
 
+/* Phone chat has four 44px buttons including the emoji picker. Reclaim
+   space between them before shrinking the text field. The shell already
+   accounts for the safe area on both sides. */
+@media (max-width: 480px) {
+  main:has(#roomArea[data-mobile-view="chat"]:not([hidden])) { padding-inline: var(--s2); }
+  #chatForm { column-gap: 0; }
+  #chatForm .composerField { padding-inline-start: var(--s2); }
+}
+
 /* Past one line it is a rounded box rather than a capsule. */
 .composerField.grown {
   border-radius: var(--r-m);

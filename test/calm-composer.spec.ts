@@ -53,6 +53,13 @@ for (const size of [undefined, 'large', 'huge'] as const) {
           return out
         }
         const b = await boxes()
+        if (label === 'phone') {
+          const field = await form.locator('#chatInput').boundingBox()
+          expect(field!.width, 'room to type alongside voice notes').toBeGreaterThan(180)
+          for (const selector of ['#attachToggle', '#emojiToggle', '#voiceNoteOpen', 'button[type=submit]']) {
+            await expect(form.locator(selector)).toBeInViewport({ ratio: 1 })
+          }
+        }
         const note = `${label}, ${size ?? 'standard'}: ${JSON.stringify(b)}`
         // One vertical centre for everything in the row.
         for (const name of ['field', 'emoji', 'voice', 'send']) expect(Math.abs(b[name]!.y - b.plus!.y), `${name} centre, ${note}`).toBeLessThanOrEqual(1)
