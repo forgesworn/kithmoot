@@ -25,7 +25,5 @@ finish() {
   logs
 }
 trap finish EXIT
-picker_result=0
-python3 /tmp/room-input.py || picker_result=$?
+timeout --kill-after=5 150 python3 /tmp/room-input.py
 wait "$runner"
-test "$picker_result" = 0

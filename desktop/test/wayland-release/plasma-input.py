@@ -42,11 +42,14 @@ def wait_for(condition, seconds, message):
 
 
 def press(node):
-    actions = node.queryAction()
-    for index in range(actions.nActions):
-        if actions.getName(index) in ("press", "click") and actions.doAction(index):
-            return
-    raise RuntimeError(f"Cannot press chooser button {node.name}")
+    bounds = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    if bounds.width <= 0 or bounds.height <= 0:
+        raise RuntimeError(f"Cannot locate chooser button {node.name}")
+    x = bounds.x + bounds.width // 2
+    y = bounds.y + bounds.height // 2
+    print(f"PLASMA_CHOOSER_POINTER {node.name} {x},{y}", flush=True)
+    subprocess.run(["/usr/local/bin/kithmoot-plasma-test-click", str(x), str(y)],
+                   check=True, timeout=8)
 
 
 def kwin_call(path, method, *args):

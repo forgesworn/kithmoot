@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=KithMoot Plasma picker test
+Exec=/usr/local/bin/kithmoot-plasma-test-click
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
