@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 // Inputs are supplied locally. This command never uploads binaries or turns
-// a private candidate into a public release.
+// a release candidate into a public release.
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const options = new Map()
 for (let i = 2; i < process.argv.length; i += 2) {
@@ -25,7 +25,14 @@ function add(path, source, executable = false) {
 }
 add('runtime/bin/node', join(inputs, 'node'), true)
 add('bin/spry-node', join(inputs, 'spry-node'), true); add('bin/wok-roomd', join(inputs, 'wok-roomd'), true)
-for (const name of ['Node', 'Spry', 'Shelter']) add(`licenses/${name}-LICENSE.txt`, join(inputs, `${name}-LICENSE.txt`))
+// Each bundled program ships its own licence and third-party notices. Shelter
+// is wok-roomd. A missing or empty file fails the build rather than shipping
+// a binary without its notices.
+for (const name of ['Node-LICENSE.txt', 'Spry-LICENSE.txt', 'Spry-NOTICE.txt', 'Spry-THIRD_PARTY_LICENSES.txt', 'Shelter-LICENSE.txt', 'Shelter-THIRD_PARTY_LICENSES.txt']) {
+  const source = join(inputs, name)
+  if (!existsSync(source) || !statSync(source).isFile() || statSync(source).size === 0) throw Error(`Bundled program needs its licence notice: ${name}`)
+  add(`licenses/${name}`, source)
+}
 for (const name of ['kithmoot-node.service', 'kithmoot-node-front.service']) add(`deploy/${name}`, join(repository, 'deploy/node', name))
 mkdirSync(join(output, 'lib'), { mode: 0o755 })
 const bundled = await build({ absWorkingDir: repository, entryPoints: ['bin/kithmoot-node.mjs'], outfile: join(output, 'lib/kithmoot-node.mjs'),
@@ -35,7 +42,7 @@ const bundled = await build({ absWorkingDir: repository, entryPoints: ['bin/kith
   platform: 'node', format: 'esm', bundle: true, target: 'node24', minify: true, legalComments: 'none', metafile: true,
   define: { 'process.env.WS_NO_BUFFER_UTIL': '"1"', 'process.env.WS_NO_UTF_8_VALIDATE': '"1"' },
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' } })
-const notices = ['KithMoot node: private engineering candidate.', 'External archive provenance, complete native dependency notices and publisher approval remain release gates.', readFileSync(join(repository, 'LICENSE'), 'utf8')]
+const notices = ['KithMoot Node release candidate, published for testing.', 'Licences and third-party notices for the bundled Node.js runtime, Spry and Shelter (wok-roomd) are in this directory.', readFileSync(join(repository, 'LICENSE'), 'utf8')]
 const packages = new Map()
 for (const file of Object.keys(bundled.metafile.inputs)) {
   let directory = dirname(resolve(repository, file))

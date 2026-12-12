@@ -14,12 +14,14 @@ The bundles include Node.js, Spry and Shelter. Shelter is `wok-roomd`, the
 room relay in the public Wok repository. The release includes dependency
 provenance and redistribution notices.
 
-## Build and verify a private candidate
+## Build and verify a release candidate
 
 Use Node 24. Supply a protected local input directory containing Linux `node`,
-`spry-node`, `wok-roomd`, `Node-LICENSE.txt`, `Spry-LICENSE.txt`,
-`Shelter-LICENSE.txt` and `provenance.json`. `Shelter-LICENSE.txt` is Wok's
-licence. The provenance array has exactly three entries with `name` (`node`,
+`spry-node`, `wok-roomd`, `provenance.json` and the notices `Node-LICENSE.txt`,
+`Spry-LICENSE.txt`, `Spry-NOTICE.txt`, `Spry-THIRD_PARTY_LICENSES.txt`,
+`Shelter-LICENSE.txt` and `Shelter-THIRD_PARTY_LICENSES.txt`. The builder
+copies them to `licenses/` and fails if any is missing or empty.
+`Shelter-*` files come from Wok. The provenance array has exactly three entries with `name` (`node`,
 `spry`, `shelter`), exact `revision`, `visibility` (`public` or `private`) and
 a provenance description; the `shelter` entry records the Wok revision
 `wok-roomd` was built from. Use the merged node-profile version of Spry and
