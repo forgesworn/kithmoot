@@ -16,11 +16,13 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
   let revision = 1
   let delayActivation = 0
   let closed = false
+  let offline = false
   const root = resolve('app/dist')
   const requests: string[] = []
   const mime: Record<string, string> = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' }
   const server = createServer(async (req, res) => {
     try {
+      if (offline) { res.destroy(); return }
       const requestURL = new URL(req.url!, 'http://localhost')
       requests.push(`${req.method ?? 'GET'} ${requestURL.pathname}${requestURL.search}`)
       const pathname = requestURL.pathname
@@ -41,7 +43,10 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
         })()));`)
         return
       }
-      const file = resolve(root, relative)
+      // Production names the notes script by content. A worker fetched
+      // before publication can still request its imports afterwards.
+      const notesPath = relative.replace(/^(release-notes-[a-f0-9]+)-offered\.js$/, '$1.js')
+      const file = resolve(root, notesPath)
       if (!file.startsWith(root + '/')) { res.writeHead(404).end(); return }
       // A request already in flight belongs to the release it started on.
       // Publishing while readFile is pending must not change that response.
@@ -50,6 +55,7 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
       if (relative === 'sw.js') {
         await options.beforeWorkerResponse?.()
         body = `/* release ${workerRelease.revision} */\n${body.toString()}`
+        if (workerRelease.revision > 1) body = body.replace(/(release-notes-[a-f0-9]+)\.js/g, '$1-offered.js')
         if (workerRelease.delayActivation) {
           // A worker that receives the request but cannot finish promptly.
           // Keep the real browser lifecycle; only delay the activation call.
@@ -57,7 +63,7 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
           body = body.replace('self.skipWaiting()', `setTimeout(() => self.skipWaiting(), ${workerRelease.delayActivation})`)
         }
       }
-      if (/^release-notes-.*\.js$/.test(relative) && workerRelease.revision > 1) {
+      if (notesPath !== relative) {
         body = body.toString().replace(/postMessage\(.*\)/, () => `postMessage(${JSON.stringify(offeredNotes)})`)
       }
       if (relative === 'whats-new.json') body = JSON.stringify({ ...offeredNotes, title: 'Later release on the server' })
@@ -70,6 +76,7 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
   return {
     base: `http://127.0.0.1:${address.port}/j/`,
     requests,
+    setOffline: (value: boolean) => { offline = value },
     clearRequests: () => { requests.length = 0 },
     publish: (options: { delayActivation?: number } = {}) => {
       revision++
@@ -95,8 +102,18 @@ test('publishing during a worker read keeps that response on its original releas
     await reading
     release.publish()
     resume()
-    expect(await (await response).text()).toMatch(/^\/\* release 1 \*\//)
-    expect(await (await request.get(new URL('sw.js', release.base).href)).text()).toMatch(/^\/\* release 2 \*\//)
+    const first = await (await response).text()
+    const second = await (await request.get(new URL('sw.js', release.base).href)).text()
+    expect(first).toMatch(/^\/\* release 1 \*\//)
+    expect(second).toMatch(/^\/\* release 2 \*\//)
+    // Both imports happen after publication, just as they can in the browser.
+    const notes = async (worker: string) => {
+      const path = worker.match(/release-notes-[\w-]+\.js/)![0]
+      return (await request.get(new URL(path, release.base).href)).text()
+    }
+    const installed = JSON.parse(await readFile('app/src/release-notes.json', 'utf8'))
+    expect(await notes(first)).toContain(installed.id)
+    expect(await notes(second)).toContain(offeredNotes.id)
   } finally {
     resume()
     await release.close()
@@ -337,10 +354,15 @@ test('an open PWA finds updates automatically and checks again after reconnectin
     // interrupt those requests when testing the subsequent reconnect.
     await expect(page.locator('#home')).toBeVisible()
     await page.waitForLoadState('networkidle')
+    // Browser-managed worker updates can still reach localhost while the
+    // page is offline. Cut the test origin too, then reconnect both sides.
+    release.setOffline(true)
     await context.setOffline(true)
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
     release.publish()
     await page.clock.fastForward(60_000)
     await expect(page.locator('#updateNotice')).toBeHidden()
+    release.setOffline(false)
     await context.setOffline(false)
     await expect(page.locator('#updateNotice')).toBeVisible()
   } finally {
