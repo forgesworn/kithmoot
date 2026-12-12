@@ -22,7 +22,7 @@ interface Hooks {
   assign(participant: string, role: StudioRole | null): Promise<void>
   shares(): Array<[string, string]>
   preview(layout: VideoRecordingLayout, share: string, failed: () => void): RecordingVideo
-  record(): Promise<void>
+  record(previewShare?: string): Promise<void>
 }
 
 function controlReadout(control: MixControl, value: number): string {
@@ -344,7 +344,11 @@ export function installCallStudioPanel(hooks: Hooks) {
     roleDraft = undefined
     void run(() => hooks.assign(participant, assignment), 'Role update sent')
   }
-  record.onclick = () => void run(hooks.record, 'Recording controls are in the call')
+  record.onclick = () => {
+    // Keep an empty screen preview distinct from recording without a preview.
+    const selected = !previewArea.hidden && !previewShareLabel.hidden ? previewShare.value : undefined
+    void run(() => hooks.record(selected), 'Recording controls are in the call')
+  }
   previewButton.onclick = () => {
     if (!previewArea.hidden) { closePreview(); return }
     status.textContent = ''
@@ -357,6 +361,7 @@ export function installCallStudioPanel(hooks: Hooks) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) closePreview() })
   dialog.addEventListener('close', () => {
     closePreview()
+    previewShare.replaceChildren()
     dragging = undefined
     roleDraft = undefined
     if (anchor?.isConnected) anchor.focus({ preventScroll: true })

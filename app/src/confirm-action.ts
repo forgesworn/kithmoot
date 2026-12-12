@@ -6,6 +6,8 @@ export interface ConfirmActionOptions {
   danger?: boolean
   /** Optional local controls for choosing the action's scope before consent. */
   content?: HTMLElement
+  /** Keep the dialogue open when its controls need a fresh choice. */
+  validate?: () => boolean
   /** Do not authorise an action if its room or account changed while waiting. */
   isCurrent?: () => boolean
 }
@@ -100,7 +102,10 @@ function showConfirmation(options: ConfirmActionOptions | ChooseActionOptions): 
     }, { once: true })
     cancel.addEventListener('click', () => dialog.close('cancel'))
     alternative?.addEventListener('click', () => dialog.close('alternative'))
-    actions.addEventListener('submit', event => { event.preventDefault(); dialog.close('confirm') })
+    actions.addEventListener('submit', event => {
+      event.preventDefault()
+      if (options.validate?.() !== false) dialog.close('confirm')
+    })
     // Some browser keyboard settings skip buttons in the default tab order.
     // Keep every decision reachable inside this dialog.
     dialog.addEventListener('keydown', event => {

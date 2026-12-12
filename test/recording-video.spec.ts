@@ -121,6 +121,100 @@ async function exportedMedia(page: Page): Promise<{ duration: number; videoDurat
   })
 }
 
+async function previewTwoScreens(a: Page, b: Page, baseURL: string): Promise<void> {
+  await syntheticMedia(a, '#ed2020'); await syntheticMedia(b, '#2020ed')
+  const url = await createRoom(a, baseURL)
+  await joinWithMedia(a, url, 'Ada')
+  await open(b, url, 'Bob'); await join(b)
+  await expect(b.locator('#callToggle')).toHaveText('Join call')
+  await turnOnMedia(b)
+  await expect.poll(async () => (await a.evaluate(remotePictures)).length).toBeGreaterThan(0)
+  await b.evaluate(() => { (window as unknown as { shareColour: string }).shareColour = '#20ed20' })
+  for (const page of [a, b]) {
+    await openCall(page)
+    await page.locator('#toggleScreen').click()
+  }
+  await expect(a.getByRole('button', { name: 'Expand screen share from Bob', exact: true })).toBeVisible()
+  await chooseCallMore(a, 'Room mixer…')
+  await a.getByRole('combobox', { name: 'Programme scene' }).selectOption({ label: 'Screen share' })
+  await expect(a.getByText('Mix updated', { exact: true })).toBeVisible()
+  await a.locator('#studioPreview').click()
+  const preview = a.locator('#studioPreviewShare')
+  await expect(preview.locator('option')).toHaveCount(3)
+}
+
+test('a blank or withdrawn preview needs a fresh choice before recording', async ({ browser, baseURL }) => {
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage(), b = await guest.newPage()
+    await previewTwoScreens(a, b, baseURL!)
+    const preview = a.locator('#studioPreviewShare')
+    const source = a.locator('#recordingShareSource')
+    const confirm = a.locator('#actionConfirm')
+    await a.locator('#studioRecord').click()
+    await expect(source).toHaveValue('')
+    await b.locator('#toggleScreen').click()
+    await expect(source.locator('option')).toHaveCount(2)
+    await expect(source).toHaveValue('')
+    await confirm.click()
+    await expect(source).toBeFocused()
+    await expect(b.locator('#recordingBanner')).toBeHidden()
+    await a.locator('#actionCancel').click()
+
+    await b.locator('#toggleScreen').click()
+    await expect(a.getByRole('button', { name: 'Expand screen share from Bob', exact: true })).toBeVisible()
+    await chooseCallMore(a, 'Room mixer…')
+    await a.locator('#studioPreview').click()
+    const bob = await preview.locator('option').filter({ hasText: 'Bob' }).getAttribute('value')
+    await preview.selectOption(bob!)
+    await a.locator('#studioRecord').click()
+    await expect(source).toHaveValue(bob!)
+    await b.locator('#toggleScreen').click()
+    await expect(source.locator('option:checked')).toContainText('unavailable')
+    await expect(source).toHaveValue(bob!)
+    await confirm.click()
+    await expect(source).toBeFocused()
+    await expect(b.locator('#recordingBanner')).toBeHidden()
+    await source.selectOption({ index: 1 })
+    await confirm.click()
+    await expect(b.locator('#recordingBannerText')).toContainText('screen share with camera')
+    await a.locator('#recordingStop').click()
+  } finally { await Promise.all([host.close(), guest.close()]) }
+})
+
+test('programme recording keeps the previewed presenter when two screens are live', async ({ browser, baseURL }) => {
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage(), b = await guest.newPage()
+    await previewTwoScreens(a, b, baseURL!)
+    const preview = a.locator('#studioPreviewShare')
+    // The order of participants is not a contract. Choose the second presenter.
+    const second = preview.locator('option').nth(2)
+    const bob = (await second.innerText()).includes('Bob')
+    const [wanted] = await preview.selectOption({ index: 2 })
+    await expect.poll(() => a.locator('#studioPreviewVideo').evaluate((video: HTMLVideoElement) => {
+      if (!video.videoWidth) return ''
+      const context = document.createElement('canvas').getContext('2d')!
+      context.drawImage(video, video.videoWidth / 2, video.videoHeight / 2, 1, 1, 0, 0, 1, 1)
+      const [red, green] = context.getImageData(0, 0, 1, 1).data
+      return green! > 150 ? red! > 150 ? 'yellow' : 'green' : ''
+    })).toBe(bob ? 'green' : 'yellow')
+    await a.locator('#studioRecord').click()
+    const source = a.locator('#recordingShareSource')
+    await expect(source).toHaveValue(wanted!, { timeout: 2500 })
+    await a.locator('#actionConfirm').click()
+    await expect(b.locator('#recordingBannerText')).toContainText('screen share with camera')
+    await expect(a.locator('#recordingElapsed')).toHaveText(/0:0[2-9] recorded/)
+    await a.locator('#recordingStop').click()
+    await expect(a.locator('#recordingReady')).toBeVisible()
+    const exported = await exportedMedia(a)
+    expect(bob ? exported.green : exported.yellow).toBeGreaterThan(30_000)
+    expect(bob ? exported.yellow : exported.green).toBeLessThan(5_000)
+  } finally { await Promise.all([host.close(), guest.close()]) }
+})
+
 test('programme preview and recording use the shared scene and live master mute', async ({ browser, baseURL }) => {
   const host = await newDeviceContext(browser, baseURL!)
   const guest = await newDeviceContext(browser, baseURL!)

@@ -145,13 +145,34 @@ terminal. Copy the receiver address and the single-use ticket into
 **Go live**. The ticket expires after two minutes. Enter `quit` to close the
 receiver and end any active feed.
 
-The output uses the room mix and its selected video scene. A guest can
-review the channel and choose whether their microphone, camera and shared
-screen may be included. Devices that agree before the producer starts can
-appear in that run. Guests can stay private or withdraw permission and
-continue using the call. A screen share scene takes the first authorised
-active share when starting, with the gallery as a fallback. The output uses
-display names and a KithMoot title.
+### Choose the broadcast picture
+
+**Go live → Broadcast picture** offers **Gallery**, **Speaker** and named
+screens from approved devices. The mixer can suggest Gallery or Speaker.
+For a screen, pick the presenter explicitly, even if only one is available.
+The producer sees a device suffix to distinguish two screens with the same
+name. The outgoing picture uses display names and a KithMoot title.
+
+During transmission, use **Switch picture** on the broadcast notice.
+The current picture stays on air while you choose. Confirm to change it or
+choose **Back** to cancel. The local mixer preview stays independent.
+Approved microphones follow the room mix throughout. Only the selected
+screen contributes shared audio. Gallery and Speaker exclude shared audio.
+
+If the producer receives a screen stop or a new capture ID, the old choice
+shows as unavailable. Pick another picture to continue showing video.
+
+Permission covers the device for this broadcast. After choosing a new screen
+or adding a window on an approved device, check the channel in **Share during
+a broadcast?** before sending it. **Cancel** discards the new capture and
+leaves any existing windows alone. Changes within a running capture, such as
+changing the contents of a window, can still go straight to the audience.
+
+Media and availability updates can arrive in different orders. A fast
+replacement on the same device can reach a reused video or audio track before
+the producer sees the change. For sensitive material, withdraw permission
+and confirm the broadcast has stopped before sharing it in the call.
+Withdrawal stops the feed. Media already delivered can persist.
 
 ### X Spaces
 

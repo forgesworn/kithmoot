@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.261",
+  "currentRelease": "0.1.263",
   "releases": [
     {
-      "version": "0.1.261",
+      "version": "0.1.263",
       "updateTo": {
-        "version": "0.1.261",
-        "name": "0.1.261",
-        "pub_date": "2026-12-12T01:59:58Z",
-        "notes": "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step. Prepare a later level now. Return from settings to see what’s configured and which step comes next. Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.261/KithMoot-0.1.261-mac-arm64.zip",
-        "sha256": "b8078aea47be84d3f160556958fbfbe4d9f006e68c39e2596c65b1ec07f6ce5e",
-        "size": 213310771
+        "version": "0.1.263",
+        "name": "0.1.263",
+        "pub_date": "2026-12-12T05:13:39Z",
+        "notes": "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view. Approved microphones stay in the mix. Shared audio follows the selected screen. If you approved a YouTube broadcast, check the channel before you share a new screen or add a window. Cancel to keep the new capture private. Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.263/KithMoot-0.1.263-mac-arm64.zip",
+        "sha256": "0257d5411f80a395724dd1729b8e07704456de166019662b96aa4eecff7175c9",
+        "size": 213314482
       }
     }
   ]
