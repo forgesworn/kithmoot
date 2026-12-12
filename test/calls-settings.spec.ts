@@ -528,8 +528,14 @@ test('turning the privacy dial previews a step, then a real saved setting lights
     const moveTo = async (angle: number) => page.mouse.move(
       centre.x + box.width * .23 * Math.sin(angle * Math.PI / 180),
       centre.y - box.height * .23 * Math.cos(angle * Math.PI / 180))
+    // A plain press between the numbers must work before the first move.
+    // The surrounding navigation also has a non-numeric data-level.
+    const errors: Error[] = []
+    page.on('pageerror', error => errors.push(error))
     await moveTo(-90)
     await page.mouse.down()
+    await expect(dial.locator('[data-dial-number]')).toHaveText('3')
+    expect(errors).toEqual([])
     await moveTo(0)
     await expect(dial.locator('[data-dial-number]')).toHaveText('6')
     await moveTo(90)

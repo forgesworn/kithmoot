@@ -24,7 +24,7 @@ export function connectDialInput(face: HTMLElement, range: HTMLInputElement, sel
   face.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary || drag) return
     const { x, y, radius } = point(event)
-    const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-level]')
+    const mark = (event.target as HTMLElement).closest<HTMLElement>('.privacyDialMark[data-level]')
     if (!mark && Math.hypot(x, y) > radius) return
     event.preventDefault()
     range.focus({ preventScroll: true })
