@@ -167,7 +167,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   41% of incoming traffic. The two-host test still stalled with four.
   With two cameras, [audio priority](stage-listening.md#audio-priority-under-load)
   paused and restored a camera for one listener while both shares kept
-  moving. The split run still discarded audio at playout.
+  moving. Preserving [capture times](stage-listening.md#capture-gaps-and-opus-time)
+  kept all 270 audio paths advancing with the full gallery on two hosts.
+  The split run still discarded audio at playout.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.

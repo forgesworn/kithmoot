@@ -266,6 +266,45 @@ describe('realtime compressed publication', () => {
     expect(audio.stop).not.toHaveBeenCalled()
     encoder.close()
   })
+  it('preserves real capture gaps when Opus returns a continuous sample clock', async () => {
+    const b = browser(), onFrame = vi.fn()
+    const encoder = await createRealtimeEncoder(new Stream([new Track('audio')]) as unknown as MediaStream, onFrame)
+    const codec = b.encoders[0], encode = codec.encode.getMockImplementation()!
+    let opusTime = 1_000_000
+    codec.encode.mockImplementation(() => {
+      encode({ timestamp: opusTime })
+      opusTime += 20_000
+    })
+    const block = () => b.worklets[0].port.onmessage!({ data: { pcm: new ArrayBuffer(960 * 4), frame: 0 } })
+    block()
+    b.advanceMs(540)
+    block()
+    b.advanceMs(760)
+    block()
+    const times = onFrame.mock.calls.map(([frame]) => frame.timestampUs)
+    expect(times).toEqual(codec.encode.mock.calls.map(([input]) => input.timestamp))
+    expect(times[2] - times[0]).toBeGreaterThanOrEqual(1_300_000)
+    encoder.close()
+  })
+
+  it('bounds outstanding capture times even if the codec input queue drains without output', async () => {
+    const b = browser(), onFrame = vi.fn()
+    const encoder = await createRealtimeEncoder(new Stream([new Track('audio')]) as unknown as MediaStream, onFrame)
+    const codec = b.encoders[0], encode = codec.encode.getMockImplementation()!
+    codec.encode.mockImplementation(() => {})
+    const block = () => b.worklets[0].port.onmessage!({ data: { pcm: new ArrayBuffer(960 * 4), frame: 0 } })
+    for (let i = 0; i < 10; i++) block()
+    expect(codec.encode).toHaveBeenCalledTimes(3)
+    b.advanceMs(250)
+    for (let i = 0; i < 3; i++) encode({ timestamp: 1_000_000 + i * 20_000 })
+    expect(onFrame).not.toHaveBeenCalled()
+    expect(encoder.stats().droppedAudio).toBe(10)
+    codec.encode.mockImplementation(encode)
+    block()
+    expect(onFrame).toHaveBeenCalledOnce()
+    encoder.close()
+  })
+
   it('drops a worklet block delayed by a stalled main thread instead of publishing stale sound', async () => {
     const b = browser(), onFrame = vi.fn()
     const encoder = await createRealtimeEncoder(new Stream([new Track('audio')]) as unknown as MediaStream, onFrame)

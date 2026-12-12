@@ -127,6 +127,10 @@ function videoConfig(config: RealtimeCodecConfig) {
 function audioConfig(config: RealtimeCodecConfig) {
   return { codec: 'opus', sampleRate: AUDIO_RATE, numberOfChannels: 1, bitrate: config.audioBitrate }
 }
+function audioEncoderConfig(config: RealtimeCodecConfig) {
+  // One ordered Opus packet per 960-sample worklet block, including silence.
+  return { ...audioConfig(config), opus: { frameDuration: 20_000, usedtx: false } }
+}
 function runtime(): CodecRuntime { return globalThis as unknown as CodecRuntime }
 function freshStats(): RealtimeCodecStats { return { videoFrames: 0, audioFrames: 0, droppedVideo: 0, droppedAudio: 0 } }
 function closeCodec(codec: Encoder | Decoder | undefined) { if (codec && codec.state !== 'closed') codec.close() }
@@ -138,7 +142,7 @@ export async function probeRealtimeCodecs(config?: RealtimeCodecConfig): Promise
     if (typeof document === 'undefined' || typeof AudioContext === 'undefined' || typeof AudioWorkletNode === 'undefined' ||
         !r.VideoFrame || !r.AudioData || !r.EncodedVideoChunk || !r.EncodedAudioChunk) throw new Error()
     const results = await Promise.all([
-      r.VideoEncoder.isConfigSupported(videoConfig(c)), r.AudioEncoder.isConfigSupported(audioConfig(c)),
+      r.VideoEncoder.isConfigSupported(videoConfig(c)), r.AudioEncoder.isConfigSupported(audioEncoderConfig(c)),
       r.VideoDecoder.isConfigSupported({ codec: 'vp8', codedWidth: c.width, codedHeight: c.height }),
       r.AudioDecoder.isConfigSupported(audioConfig(c)),
     ])
@@ -167,9 +171,12 @@ export async function createRealtimeEncoder(
   let video: HTMLVideoElement | undefined, context: AudioContext | undefined
   let worklet: AudioWorkletNode | undefined, source: MediaStreamAudioSourceNode | undefined, mute: GainNode | undefined
   let timer: ReturnType<typeof setInterval> | undefined, lastKeyUs = -Infinity
+  const captureTimes: number[] = []
+  let lastCaptureUs = -1
   const close = () => {
     if (closed) return
     closed = true; clearInterval(timer)
+    captureTimes.length = 0
     closeCodec(videoEncoder); closeCodec(audioEncoder)
     if (video) { video.pause(); video.srcObject = null }
     if (worklet) { worklet.port.onmessage = null; worklet.port.postMessage('stop'); worklet.port.close(); worklet.disconnect() }
@@ -184,7 +191,13 @@ export async function createRealtimeEncoder(
   }
   const publish = (kind: 'video' | 'audio', chunk: CodecChunk) => {
     if (closed) return
-    if (pending >= MAX_PUBLICATIONS || !Number.isSafeInteger(chunk.timestamp) || chunk.timestamp < 0 ||
+    // Chromium can advance the Opus clock by sample count across a gap
+    // in capture. Carry the corresponding input time through encoding so
+    // fresh speech after a gap does not look stale to every listener.
+    const timestampUs = kind === 'audio' ? captureTimes.shift() : chunk.timestamp
+    if (timestampUs === undefined || !Number.isSafeInteger(timestampUs) || timestampUs < 0 ||
+        (kind === 'audio' && performance.now() - timestampUs / 1000 > MAX_LATE_AUDIO_MS) ||
+        pending >= MAX_PUBLICATIONS ||
         !Number.isSafeInteger(chunk.byteLength) || chunk.byteLength < 1 || chunk.byteLength > MAX_REALTIME_FRAME_BYTES ||
         (kind === 'video' && needsOutputKey && chunk.type !== 'key')) { drop(kind); return }
     const data = new Uint8Array(chunk.byteLength)
@@ -194,7 +207,7 @@ export async function createRealtimeEncoder(
     if (kind === 'video') { stats.videoFrames++; needsOutputKey = false } else stats.audioFrames++
     pending++
     try {
-      Promise.resolve(onFrame({ kind, type: chunk.type, timestampUs: chunk.timestamp, durationUs: duration, data }))
+      Promise.resolve(onFrame({ kind, type: chunk.type, timestampUs, durationUs: duration, data }))
         .catch(fail).finally(() => { pending-- })
     } catch { pending--; fail() }
   }
@@ -232,7 +245,7 @@ export async function createRealtimeEncoder(
       context = createRealtimeProcessingAudioContext()
       if (context.sampleRate !== AUDIO_RATE || !context.audioWorklet) throw new Error()
       audioEncoder = new r.AudioEncoder({ output: chunk => publish('audio', chunk), error: fail })
-      audioEncoder.configure(audioConfig(config))
+      audioEncoder.configure(audioEncoderConfig(config))
       const url = URL.createObjectURL(new Blob([REALTIME_PCM_WORKLET_SOURCE], { type: 'text/javascript' }))
       try { await context.audioWorklet.addModule(url) } finally { URL.revokeObjectURL(url) }
       const audioContext = context
@@ -250,10 +263,14 @@ export async function createRealtimeEncoder(
           // Compare against the audio clock before sending it into encryption.
           const ageSeconds = audioContext.currentTime - frame / AUDIO_RATE
           if (ageSeconds > .15 || ageSeconds < -.02) { drop('audio'); return }
-          if (audioEncoder.encodeQueueSize >= MAX_CODEC_QUEUE || pending >= MAX_PUBLICATIONS) { drop('audio'); return }
+          if (audioEncoder.encodeQueueSize >= MAX_CODEC_QUEUE || captureTimes.length >= MAX_CODEC_QUEUE ||
+              pending >= MAX_PUBLICATIONS) { drop('audio'); return }
+          const timestamp = Math.max(lastCaptureUs + 1, Math.round(performance.now() * 1000 - ageSeconds * 1_000_000))
           const audio = new r.AudioData({ format: 'f32-planar', sampleRate: AUDIO_RATE,
             numberOfFrames: AUDIO_BLOCK_FRAMES, numberOfChannels: 1,
-            timestamp: Math.round(performance.now() * 1000 - ageSeconds * 1_000_000), data: new Float32Array(pcm) })
+            timestamp, data: new Float32Array(pcm) })
+          captureTimes.push(timestamp)
+          lastCaptureUs = timestamp
           try { audioEncoder.encode(audio) } finally { audio.close() }
         } catch { fail() } finally { worklet?.port.postMessage('ack') }
       }
