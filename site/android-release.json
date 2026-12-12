@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.246",
-  "versionCode": 269,
+  "versionName": "0.6.247",
+  "versionCode": 270,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85820247,
-  "apkSha256": "39a02035771bbfa1471d8588573fc1f48e66a6d2fde2aa9450e910bdd88d1e3c",
+  "apkBytes": 85832535,
+  "apkSha256": "5fc5d35d1ae7e2802e53f4ac861976c657db22175085c934dbe2a21ef26acdd0",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.246-production.apk",
+  "downloadFilename": "kithmoot-0.6.247-production.apk",
   "releaseNotes": [
-    "Inline polls have clearer questions, aligned result bars and vote counts, and a checkmark next to your choice.",
-    "Create a poll from the chat composer, add your own options or start with Yes and No, and share the tally from the chat card.",
-    "Pasted tables keep their columns in chat. Settings shows what’s new in the installed version, even offline."
+    "Combine two to four selected areas in one screen share and preview the layout before going live.",
+    "The outgoing view stays covered while you resize, rotate or approve a new layout.",
+    "Opening an older web invite can restore a missing room title in Chats."
   ]
 }
