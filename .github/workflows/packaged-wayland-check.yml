@@ -1,0 +1,73 @@
+name: Desktop 0.1.264 packaged Wayland verification
+
+on:
+  push:
+    branches: [test/desktop-0.1.260-packaged-polls]
+    paths:
+      - .github/workflows/packaged-wayland-check.yml
+      - desktop/test/wayland-release/**
+
+permissions:
+  contents: read
+
+jobs:
+  debian-amd64-gnome:
+    name: GNOME picker, PipeWire and received window frames on Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Prepare the offline room fixtures and released Debian package
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          stage="$RUNNER_TEMP/kithmoot-wayland"
+          mkdir -p "$stage/turn"
+          cp desktop/test/wayland-release/{container.sh,room-session.sh,room-probe.cjs,room-input.py,widgets.py} "$stage/"
+          cp desktop/test/wayland-release/turn.go "$stage/turn/main.go"
+          (
+            cd "$stage/turn"
+            go mod init kithmoot-window-sharing-test
+            go get github.com/pion/turn/v4@v4.1.4
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$stage/turn-fixture" .
+          )
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+          grep -Fq "import { createServer } from 'node:http'" test/ws-relay.mjs
+          grep -Fq 'const http = createServer((req, res) => {' test/ws-relay.mjs
+          sed \
+            -e "s|import { createServer } from 'node:http'|import { createServer } from 'node:https'; import { readFileSync } from 'node:fs'|" \
+            -e "s|const http = createServer((req, res) => {|const http = createServer({ cert: readFileSync('/tmp/probe-cert.pem'), key: readFileSync('/tmp/probe-key.pem') }, (req, res) => {|" \
+            test/ws-relay.mjs > test/.wayland-relay.mjs
+          npx --no-install esbuild test/.wayland-relay.mjs --platform=node --format=cjs --bundle --outfile="$stage/room-relay.cjs"
+          unlink test/.wayland-relay.mjs
+          openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -days 1 \
+            -keyout "$stage/probe-key.pem" -out "$stage/probe-cert.pem"
+          archive=kithmoot_0.1.264_amd64.deb
+          curl --proto '=https' --retry 2 --max-time 180 -fsSL \
+            "https://kithmoot.app/apk/desktop/0.1.264/$archive" -o "$stage/$archive"
+          digest=f673ead32b00ea102f651803f4d6722c374859235e4ad249a42572657e42c4c9
+          printf '%s  %s\n' "$digest" "$stage/$archive" | sha256sum -c -
+          printf '%s  /stage/%s\n' "$digest" "$archive" > "$stage/release.sha256"
+      - name: Run the published package against a real GNOME portal
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/kithmoot-wayland"
+          name="kithmoot-wayland-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build --platform linux/amd64 --tag "$name" \
+            -f desktop/test/wayland-release/Dockerfile.gnome desktop/test/wayland-release
+          docker network create --internal "$name"
+          trap 'docker network rm "$name" >/dev/null' EXIT
+          docker run --rm --platform linux/amd64 --shm-size=384m --network "$name" \
+            --mount "type=bind,source=$stage,destination=/stage,readonly" \
+            "$name" /bin/bash /stage/container.sh | tee "$RUNNER_TEMP/wayland.log"
+          for marker in NATIVE_PICKER_1 NATIVE_PICKER_2 NATIVE_PICKER_CANCELLED \
+            ROOM_RECEIVER_SINGLE ROOM_RECEIVER_PAIR ROOM_RECEIVER_HIDDEN \
+            ROOM_RECEIVER_AFTER_REMOVAL ROOM_RECEIVER_AFTER_CANCEL ROOM_RECEIVER_SHARE_ENDED; do
+            grep -q "^$marker" "$RUNNER_TEMP/wayland.log"
+          done

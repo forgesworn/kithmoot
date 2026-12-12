@@ -1,0 +1,2 @@
+FROM debian:trixie-slim
+RUN DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gnome-shell xdg-desktop-portal-gnome xdg-desktop-portal-gtk dbus-x11 pipewire wireplumber python3-gi python3-gi-cairo gir1.2-gtk-4.0 libgl1-mesa-dri at-spi2-core python3-pyatspi xvfb xdotool x11-utils gcc libc6-dev pkgconf libportal-dev libpipewire-0.3-dev && rm -rf /var/lib/apt/lists/*
