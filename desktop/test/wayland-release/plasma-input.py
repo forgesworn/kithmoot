@@ -42,6 +42,24 @@ def wait_for(condition, seconds, message):
     raise RuntimeError(message)
 
 
+def input_event(*args):
+    subprocess.run(["/usr/local/bin/kithmoot-plasma-test-click", *args], check=True, timeout=8)
+
+
+def choose_with_keyboard(title):
+    for _ in range(18):
+        node = card(title)
+        if node is None:
+            return
+        if node.getState().contains(pyatspi.STATE_FOCUSED):
+            print(f"PLASMA_CHOOSER_FOCUS {title}", flush=True)
+            input_event("space")
+            return
+        input_event("tab")
+    focus = [node.name for node in chooser_nodes() if node.getState().contains(pyatspi.STATE_FOCUSED)]
+    raise RuntimeError(f"Could not focus {title}. Current chooser focus {focus}")
+
+
 def press(node):
     bounds = node.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
     if bounds.width <= 0 or bounds.height <= 0:
@@ -60,8 +78,11 @@ console.warn("KITHMOOT_CHOOSER_ORIGIN " + Math.round(rect.x) + " " + Math.round(
     x = int(origin[1]) + bounds.x + bounds.width // 2
     y = int(origin[2]) + bounds.y + bounds.height // 2
     print(f"PLASMA_CHOOSER_POINTER {node.name} {x},{y}", flush=True)
-    subprocess.run(["/usr/local/bin/kithmoot-plasma-test-click", str(x), str(y)],
-                   check=True, timeout=8)
+    title = node.name
+    input_event(str(x), str(y))
+    time.sleep(0.4)
+    if card(title) is not None:
+        choose_with_keyboard(title)
 
 
 def kwin_call(path, method, *args):

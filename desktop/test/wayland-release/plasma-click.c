@@ -1,7 +1,10 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <linux/input-event-codes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <wayland-client.h>
 
 #include "fake-input-client.h"
@@ -10,8 +13,8 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
                       const char *interface, uint32_t version)
 {
     struct org_kde_kwin_fake_input **input = data;
-    if (version >= 3 && strcmp(interface, org_kde_kwin_fake_input_interface.name) == 0) {
-        *input = wl_registry_bind(registry, name, &org_kde_kwin_fake_input_interface, 3);
+    if (version >= 4 && strcmp(interface, org_kde_kwin_fake_input_interface.name) == 0) {
+        *input = wl_registry_bind(registry, name, &org_kde_kwin_fake_input_interface, 4);
     }
 }
 
@@ -22,14 +25,28 @@ static void on_global_remove(void *data, struct wl_registry *registry, uint32_t 
     (void)name;
 }
 
+static int settle(struct wl_display *display)
+{
+    const struct timespec interval = {.tv_nsec = 80000000};
+    if (wl_display_roundtrip(display) < 0) {
+        return -1;
+    }
+    return nanosleep(&interval, NULL);
+}
+
 int main(int argc, char **argv)
 {
-    int x, y;
+    int x = 0, y = 0;
     char excess;
-    if (argc != 3 || sscanf(argv[1], "%d%c", &x, &excess) != 1
+    uint32_t key = 0;
+    if (argc == 2 && strcmp(argv[1], "tab") == 0) {
+        key = KEY_TAB;
+    } else if (argc == 2 && strcmp(argv[1], "space") == 0) {
+        key = KEY_SPACE;
+    } else if (argc != 3 || sscanf(argv[1], "%d%c", &x, &excess) != 1
         || sscanf(argv[2], "%d%c", &y, &excess) != 1
         || x < 0 || x >= 1024 || y < 0 || y >= 768) {
-        fputs("Expected a point within the virtual test display\n", stderr);
+        fputs("Expected a point, Tab or Space within the virtual test display\n", stderr);
         return 1;
     }
 
@@ -51,10 +68,23 @@ int main(int argc, char **argv)
         return 1;
     }
     org_kde_kwin_fake_input_authenticate(input, "KithMoot picker test", "Exercise the native window picker");
-    org_kde_kwin_fake_input_pointer_motion_absolute(input, wl_fixed_from_int(x), wl_fixed_from_int(y));
-    org_kde_kwin_fake_input_button(input, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
-    org_kde_kwin_fake_input_button(input, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
-    const int result = wl_display_roundtrip(display);
+    int result;
+    if (key != 0) {
+        org_kde_kwin_fake_input_keyboard_key(input, key, WL_KEYBOARD_KEY_STATE_PRESSED);
+        result = settle(display);
+        org_kde_kwin_fake_input_keyboard_key(input, key, WL_KEYBOARD_KEY_STATE_RELEASED);
+    } else {
+        org_kde_kwin_fake_input_pointer_motion_absolute(input, wl_fixed_from_int(x), wl_fixed_from_int(y));
+        result = settle(display);
+        if (result == 0) {
+            org_kde_kwin_fake_input_button(input, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+            result = settle(display);
+            org_kde_kwin_fake_input_button(input, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+        }
+    }
+    if (result == 0) {
+        result = wl_display_roundtrip(display);
+    }
     wl_display_disconnect(display);
     return result < 0;
 }
