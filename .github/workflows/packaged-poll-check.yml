@@ -93,3 +93,35 @@ jobs:
           KITHMOOT_POLL_TEST_NO_SANDBOX: '1'
           EXPECTED_DESKTOP_ARCH: ${{ matrix.arch }}
         run: xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
+
+  packaged-debian-amd64:
+    name: Polls on the published Linux x64 Debian installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - name: Verify and install the public Debian package
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/kithmoot_0.1.263_amd64.deb"
+          curl --proto '=https' --retry 2 --max-time 240 -fsSL \
+            https://kithmoot.app/apk/desktop/0.1.263/kithmoot_0.1.263_amd64.deb -o "$package"
+          sha256sum --check <<< "e18dc0e3e62932b0469ae49c3e0d2dc9017d117d7271564a171d66ec7928fe74  $package"
+          sudo apt-get install -y --no-install-recommends "$package"
+          test "$(dpkg --print-architecture)" = amd64
+          test "$(dpkg-query -W -f '${Version} ${Architecture}' kithmoot)" = '0.1.263 amd64'
+          test "$(readlink -f /usr/bin/kithmoot)" = /opt/KithMoot/kithmoot
+      - name: Install fixture dependencies
+        run: |
+          git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+          npm ci --no-audit --no-fund
+      - name: Exchange polls and verify the shared tally through the installed launcher
+        env:
+          DESKTOP_EXECUTABLE: /usr/bin/kithmoot
+          EXPECTED_DESKTOP_ARCH: x64
+        run: xvfb-run -a node desktop/test/packaged-poll-evidence.mjs
