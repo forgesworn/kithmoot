@@ -30,7 +30,7 @@ import { KINDS } from '../../src/kinds.js'
 import { chatEventDeadline } from '../../src/chat-expiry.js'
 import type { RelayConfig } from '../../src/relay-pool.js'
 
-import { ArchivePageChanged, BrowserArchivePages } from './room-archive-pages.js'
+import { ArchivePageChanged, BrowserArchivePages, nextArchiveExpiry, type ArchiveEntry } from './room-archive-pages.js'
 
 const DATABASE_VERSION = 2
 const RECORD_VERSION = 1
@@ -61,6 +61,7 @@ export interface ArchiveKeys {
 
 export interface RoomArchiveStorage {
   pages?: BrowserArchivePages
+  exists?(): Promise<boolean>
   keys(): Promise<ArchiveKeys | undefined>
   /** Store `candidate` unless keys already exist, and return whichever
    *  pair is stored: two tabs opening a fresh archive agree on one. */
@@ -88,6 +89,7 @@ interface ArchiveOptions {
   sessionStreams?: number
   sessionEvents?: number
   onStorageFailure?: () => void
+  onEarlierDeadline?: (stream: string) => void
 }
 
 export class RoomArchive implements EventArchive {
@@ -106,6 +108,12 @@ export class RoomArchive implements EventArchive {
   readonly #forgetting = new Set<string>()
   #sessionBytes = 0
   #warned = false
+  readonly #deadlines = new Map<string, number>()
+  #expiryTimer?: ReturnType<typeof setTimeout>
+  #nextDeadline = Infinity
+  #sweeping?: Promise<void>
+  #retryAt = Infinity
+  #retries = 0
 
   readonly #perStream: number
 
@@ -121,6 +129,7 @@ export class RoomArchive implements EventArchive {
       if (this.#forgetting.has(name)) return
       const kept: Sealed = { event: copyEvent(event), ...(meta?.quiet ? { quiet: true as const } : {}) }
       this.#remember(name, kept)
+      if (event.kind === KINDS.CHAT) this.#schedule(chatEventDeadline(event) ?? Infinity)
       this.#pending.set(name, (this.#pending.get(name) ?? 0) + 1)
       this.#queue.push(kept)
       this.#flushing ??= Promise.resolve().then(() => this.#flush()).finally(() => { this.#flushing = undefined })
@@ -145,34 +154,44 @@ export class RoomArchive implements EventArchive {
     try {
       if (this.storage.pages) {
         const stream = await this.#streamHandle(query.kind, d), { seal } = await this.#deviceKeys()
+        const untracked = new Set<string>()
         const page = async (pageQuery: ArchiveQuery) => {
           const pages = this.storage.pages!
-          const dir = await pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream)
-          return pages.read(dir, stream, seal, pageQuery, id => this.#eventHandle(id))
+          const dir = await pages.update(stream, seal, [], record => this.#indexRecord(record, stream, seal, query.kind, d), id => this.#eventHandle(id), this.#perStream, this.#now())
+          this.#track(stream, nextArchiveExpiry(dir))
+          return pages.read(dir, stream, seal, pageQuery, id => this.#eventHandle(id), untracked)
         }
         let pageQuery = query
         while (true) {
           let records: ArchivedRecord[]
           try { records = await page(pageQuery) }
           catch (error) { if (!(error instanceof ArchivePageChanged)) throw error; records = await page(pageQuery) }
+          const observed: ArchiveEntry[] = []
           let last: Event | undefined
           for (const record of records) {
             const kept = await this.#unseal(record, stream, seal)
             if (kept && kept.event.kind === query.kind && archiveTag(kept.event) === d) {
               last = kept.event
+              if (query.kind === KINDS.CHAT && untracked.has(last.id) && chatEventDeadline(last) !== undefined)
+                observed.push(archiveEntry(kept))
               if (this.#eligible(kept.event)) stored.set(kept.event.id, kept)
             } else if (query.checked) throw Error('Some saved messages could not be opened.')
             else query.onIncomplete?.()
           }
+          if (observed.length) await this.#sweepStream(stream, seal, observed)
           // Expired chat rows must not conceal older live rows on a page.
           if (query.kind !== KINDS.CHAT || stored.size >= query.limit || records.length < query.limit || !last) break
           pageQuery = { ...query, before: { at: last.created_at, id: last.id } }
         }
-      } else stored = await this.#load(query.kind, d)
+      } else {
+        stored = await this.#load(query.kind, d)
+        if (query.kind === KINDS.CHAT) await this.#pruneMap(stored)
+      }
     } catch (error) {
       if (query.checked) throw error
       this.#storageFailed(error)
     }
+    if (query.kind === KINDS.CHAT) this.#pruneSession(name)
     if (this.#warned) query.onIncomplete?.()
     if (this.#forgetting.has(name)) return []
     const events = new Map(stored)
@@ -211,20 +230,34 @@ export class RoomArchive implements EventArchive {
       if (this.#forgetting.has(name)) throw Error('Archive is being forgotten')
       if (keys) {
         const stream = await this.#streamHandle(query.kind, query.d)
+        const observed: ArchiveEntry[] = []
         for (const record of await this.storage.stream(stream)) {
           const kept = await this.#unseal(record, stream, keys.seal)
           if (!kept || kept.event.kind !== query.kind || archiveTag(kept.event) !== query.d) throw Error('Migration archive record cannot be read')
+          if (query.kind === KINDS.CHAT && chatEventDeadline(kept.event) !== undefined) {
+            if (record.key !== await this.#eventHandle(kept.event.id)) throw Error('Migration archive record cannot be read')
+            observed.push(archiveEntry(kept))
+          }
           const previous = entries.get(kept.event.id)
           entries.set(kept.event.id, previous?.quiet ? previous : kept)
         }
+        if (observed.length) {
+          if (this.storage.pages) await this.#sweepStream(stream, keys.seal, observed)
+          else {
+            const expired = observed.filter(row => row[3]! <= this.#now())
+            if (expired.length) await this.storage.put([], await Promise.all(expired.map(row => this.#eventHandle(row[1]))))
+            this.#streams.delete(name)
+          }
+        }
       }
+      if (query.kind === KINDS.CHAT) this.#pruneSession(name)
       for (const { kept } of this.#session.get(name)?.values() ?? []) {
         const previous = entries.get(kept.event.id)
         entries.set(kept.event.id, previous?.quiet ? previous : kept)
       }
       if (this.#forgetting.has(name) || this.#warned) throw Error('Archive changed during migration')
     }
-    return { complete: true, entries: [...entries.values()].map(kept => ({ event: copyEvent(kept.event), ...(kept.quiet ? { quiet: true } : {}) })) }
+    return { complete: true, entries: [...entries.values()].filter(kept => this.#eligible(kept.event)).map(kept => ({ event: copyEvent(kept.event), ...(kept.quiet ? { quiet: true } : {}) })) }
   }
 
   release(query: Pick<ArchiveQuery, 'kind' | 'd'>): void {
@@ -245,6 +278,7 @@ export class RoomArchive implements EventArchive {
       // No keys yet means nothing was ever kept: never mint a pair to forget nothing.
       if (!await this.storage.keys()) return
       const stream = await this.#streamHandle(query.kind, query.d.toLowerCase())
+      this.#deadlines.delete(stream)
       if (this.storage.pages) return await this.storage.pages.forget(stream)
       const records = await this.storage.stream(stream)
       if (records.length) await this.storage.put([], records.map(record => record.key))
@@ -288,10 +322,139 @@ export class RoomArchive implements EventArchive {
     this.#session.delete(name)
   }
 
+  #now(): number { return this.limits.now?.() ?? Math.floor(Date.now() / 1000) }
+
+  #track(stream: string, at: number): void {
+    if (Number.isFinite(at)) this.#deadlines.set(stream, at)
+    else this.#deadlines.delete(stream)
+    this.#schedule(at)
+  }
+
+  // A single wake-up for the archive. The read and export paths enforce the
+  // deadline independently, including when a browser has frozen the timer.
+  #schedule(at: number): void {
+    if (at >= this.#nextDeadline) return
+    clearTimeout(this.#expiryTimer)
+    this.#nextDeadline = at
+    this.#expiryTimer = setTimeout(() => {
+      // A different stream can become due during a long directory pass.
+      if (this.#sweeping) void this.#sweeping.then(() => this.resumeExpiry())
+      else void this.#runSweep(false)
+    },
+      Math.min(2_147_483_647, Math.max(0, at - this.#now()) * 1000))
+    if (typeof this.#expiryTimer === 'object') this.#expiryTimer.unref?.()
+  }
+
+  #pruneSession(name: string): void {
+    const events = this.#session.get(name)
+    if (!events) return
+    for (const [id, { kept, bytes }] of events) {
+      const at = chatEventDeadline(kept.event)
+      if (at === undefined) continue
+      if (at > this.#now()) this.#schedule(at)
+      else {
+        events.delete(id)
+        this.#sessionBytes -= bytes
+      }
+    }
+    if (!events.size) this.#session.delete(name)
+  }
+
+  async #pruneMap(events: Map<string, Sealed>): Promise<void> {
+    const remove: string[] = []
+    for (const [id, { event }] of events) {
+      const at = chatEventDeadline(event)
+      if (at === undefined) continue
+      if (at > this.#now()) this.#schedule(at)
+      else remove.push(id)
+    }
+    if (!remove.length) return
+    await this.storage.put([], await Promise.all(remove.map(id => this.#eventHandle(id))))
+    for (const id of remove) events.delete(id)
+  }
+
+  async #sweepStream(stream: string, seal: CryptoKey, observed?: ArchiveEntry[]): Promise<void> {
+    const directory = await this.storage.pages!.update(stream, seal, [], undefined, id => this.#eventHandle(id),
+      this.#perStream, this.#now(), observed)
+    this.#track(stream, nextArchiveExpiry(directory))
+  }
+
+  /** A sibling tab committed a new deadline. Consult the sealed directory
+   * itself rather than taking a deletion instruction from another tab. */
+  async refreshExpiry(stream: unknown): Promise<void> {
+    if (!this.storage.pages || typeof stream !== 'string' || !/^[a-f0-9]{64}$/.test(stream)) return
+    try {
+      const keys = await this.storage.keys()
+      if (keys) await this.#sweepStream(stream, keys.seal)
+    } catch (error) { this.#cleanupFailed(error) }
+  }
+
+  /** A suspended timer may be late. No disk reads on ordinary tab switches. */
+  resumeExpiry(): void {
+    if (this.#nextDeadline <= this.#now()) void this.#runSweep(false)
+  }
+
+  /** Rescan encrypted directory headers on restart. No new device
+   * key is minted, and only pages with due records need to be opened. */
+  pruneExpired(): Promise<void> {
+    return this.#sweeping ? this.#sweeping.then(() => this.#runSweep(true)) : this.#runSweep(true)
+  }
+
+  #cleanupFailed(error: unknown): void {
+    this.#storageFailed(error)
+    // Retry transient failures without polling permanently unavailable storage.
+    if (Number.isFinite(this.#retryAt) || this.#retries >= 3) return
+    this.#retryAt = this.#now() + 60 * 2 ** this.#retries++
+    this.#schedule(this.#retryAt)
+  }
+
+  #runSweep(restore: boolean): Promise<void> {
+    return this.#sweeping ??= this.#sweep(restore).then(() => {
+      if (!Number.isFinite(this.#retryAt)) this.#retries = 0
+    }).catch(error => this.#cleanupFailed(error))
+      .finally(() => { this.#sweeping = undefined })
+  }
+
+  async #sweep(restore: boolean): Promise<void> {
+    clearTimeout(this.#expiryTimer)
+    this.#nextDeadline = Infinity
+    if (this.#retryAt <= this.#now()) {
+      restore = true
+      this.#retryAt = Infinity
+    } else this.#schedule(this.#retryAt)
+    await this.flushed()
+    for (const name of this.#session.keys()) {
+      if (name.startsWith(KINDS.CHAT + ':')) this.#pruneSession(name)
+    }
+    if (this.storage.pages) {
+      // Only startup scans directories. A deadline in one chat should
+      // never need to open every other room on the device.
+      const due: string[] = []
+      for (const [stream, at] of this.#deadlines) {
+        if (at > this.#now()) this.#schedule(at)
+        else due.push(stream)
+      }
+      if (!restore && !due.length) return
+      if (!this.#keys && this.storage.exists && !await this.storage.exists()) return
+      const keys = await this.storage.keys()
+      if (!keys) return
+      let failure: unknown
+      for (const stream of restore ? await this.storage.pages.streams() : due) {
+        try { await this.#sweepStream(stream, keys.seal) }
+        catch (error) { failure = error }
+      }
+      if (failure) throw failure
+    } else {
+      for (const [name, loading] of this.#streams) {
+        if (name.startsWith(KINDS.CHAT + ':')) await this.#pruneMap(await loading)
+      }
+    }
+  }
+
   #eligible(event: Event): boolean {
     if (event.kind !== KINDS.CHAT) return true
     const deadline = chatEventDeadline(event)
-    return deadline === undefined || deadline > (this.limits.now?.() ?? Math.floor(Date.now() / 1000))
+    return deadline === undefined || deadline > this.#now()
   }
 
   #storageFailed(error: unknown): void {
@@ -321,10 +484,15 @@ export class RoomArchive implements EventArchive {
             const stream = await this.#streamHandle(kind, d), { seal } = await this.#deviceKeys()
             const incoming = await Promise.all(group.map(async kept => ({
               event: kept.event,
-              entry: [kept.event.created_at, kept.event.id, kept.quiet === true] as [number, string, boolean],
+              entry: archiveEntry(kept),
               record: await this.#seal(kept, d),
             })))
-            await this.storage.pages.update(stream, seal, incoming.filter(item => this.#eligible(item.event)), record => this.#indexRecord(record, stream, seal, kind, d), id => this.#eventHandle(id), this.#perStream)
+            const directory = await this.storage.pages.update(stream, seal, incoming.filter(item => this.#eligible(item.event)), record => this.#indexRecord(record, stream, seal, kind, d), id => this.#eventHandle(id), this.#perStream, this.#now())
+            const at = nextArchiveExpiry(directory)
+            if (at < (this.#deadlines.get(stream) ?? Infinity)) {
+              try { this.limits.onEarlierDeadline?.(stream) } catch { /* A closing tab cannot interrupt saving. */ }
+            }
+            this.#track(stream, at)
           }
           continue
         }
@@ -431,10 +599,10 @@ export class RoomArchive implements EventArchive {
     return { key: await this.#hash(`event\n${kept.event.id}`), stream, version: RECORD_VERSION, nonce: nonce.slice().buffer, ciphertext }
   }
 
-  async #indexRecord(record: ArchivedRecord, stream: string, seal: CryptoKey, kind: number, d: string): Promise<[number, string, boolean] | undefined> {
+  async #indexRecord(record: ArchivedRecord, stream: string, seal: CryptoKey, kind: number, d: string): Promise<ArchiveEntry | undefined> {
     const kept = await this.#unseal(record, stream, seal)
     if (kept && kept.event.kind === kind && archiveTag(kept.event) === d && record.key === await this.#eventHandle(kept.event.id))
-      return [kept.event.created_at, kept.event.id, kept.quiet === true]
+      return archiveEntry(kept)
     return undefined
   }
 
@@ -466,6 +634,15 @@ export class RoomArchive implements EventArchive {
   }
 }
 
+function archiveEntry({ event, quiet }: Sealed): ArchiveEntry {
+  const row: ArchiveEntry = [event.created_at, event.id, quiet === true]
+  if (event.kind === KINDS.CHAT) {
+    const at = chatEventDeadline(event)
+    if (at !== undefined) row[3] = at
+  }
+  return row
+}
+
 function streamName(kind: number, d: string): string { return `${kind}:${d}` }
 
 function aad(stream: string): ArrayBuffer { return new TextEncoder().encode(EVENT_AAD + stream).slice().buffer }
@@ -492,6 +669,11 @@ export class BrowserRoomArchiveStorage implements RoomArchiveStorage {
   #db: Promise<IDBDatabase> | undefined
   constructor(private readonly dbName = ROOM_ARCHIVE_DATABASE, private readonly factory: IDBFactory = globalThis.indexedDB) {
     if (!factory) throw new Error('This browser does not provide storage for a room archive.')
+  }
+  async exists(): Promise<boolean> {
+    // Avoid creating an empty archive just to discover no timer is due.
+    if (this.#db || !this.factory.databases) return true
+    return (await this.factory.databases()).some(entry => entry.name === this.dbName)
   }
   async keys(): Promise<ArchiveKeys | undefined> {
     return (await request((await this.#transaction('keys', 'readonly')).objectStore('keys').get('device'))) as ArchiveKeys | undefined

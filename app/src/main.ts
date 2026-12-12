@@ -793,9 +793,26 @@ function archiveStorageUnavailable(): void {
   $('roomMenu').setAttribute('aria-describedby', 'archiveStorageNotice')
 }
 const roomArchive = (() => {
-  try { return new RoomArchive(new BrowserRoomArchiveStorage(), globalThis.crypto, { onStorageFailure: archiveStorageUnavailable }) }
-  catch { archiveStorageUnavailable(); return undefined }
+  let deadlines: BroadcastChannel | undefined
+  try { deadlines = new BroadcastChannel('kithmoot.archive-deadlines.v1') } catch { /* Single-tab storage still works. */ }
+  try {
+    const archive = new RoomArchive(new BrowserRoomArchiveStorage(), globalThis.crypto, {
+      onStorageFailure: archiveStorageUnavailable,
+      onEarlierDeadline: stream => deadlines?.postMessage(stream),
+    })
+    if (deadlines) deadlines.onmessage = event => { void archive.refreshExpiry(event.data) }
+    return archive
+  } catch { deadlines?.close(); archiveStorageUnavailable(); return undefined }
 })()
+if (roomArchive) {
+  // Restore any pending archive deadlines outside the first paint. Every
+  // read still checks its own deadline if a tab wakes before this runs.
+  const restore = () => { void roomArchive.pruneExpired() }
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(restore, { timeout: 3000 })
+  else window.setTimeout(restore, 0)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) roomArchive.resumeExpiry() })
+  window.addEventListener('pageshow', event => { if (event.persisted) roomArchive.resumeExpiry() })
+}
 const conversationSearch = new ConversationSearch(document, selectChannel, repaintSearchContext)
 /** Tells the desktop window's application menu what the room on screen allows.
  *  Does nothing in a browser; the desktop block near `joinCodeSheet` sets it. */

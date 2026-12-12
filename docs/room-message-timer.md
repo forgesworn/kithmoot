@@ -53,6 +53,11 @@ messages out of the chat archive and migration approval path. Files, voice
 notes, polls, logos, invitations and artwork are unavailable in this format.
 The timer never expires room governance or board operations.
 
+Existing conference chat already carries a signed expiry. The web archive
+[removes expired chat from local history](protocol.md) when it learns the
+deadline. This also covers migration snapshots. Opt-in timed messages above
+still bypass that archive entirely.
+
 The signed deadline is visible to relays. A relay or a person can keep
 copies. There is no evidence of deletion from remote services, independent
 clients, backups, notifications or agent logs. This work provides no dial
