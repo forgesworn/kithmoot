@@ -141,6 +141,24 @@ role and separate fresh audio/video publications. It must be authenticated
 with the room's existing admission rules, not copied from an operator's
 advertisement. Codec configuration must likewise be participant-authorised.
 
+For a smaller initial gallery, give `planRealtimeSubscriptions` only the
+remote sources already authorised for this listener. Pass a set of **video
+publication IDs** for the cameras on screen. An empty set keeps just audio
+and approved presentations. Stale IDs cannot add a source. Use both outputs
+from the same plan so the decoders match the operator request.
+
+```ts
+const { remote, subscriptions } = planRealtimeSubscriptions(
+  approvedRemoteSources, new Set(visibleCameraVideoIds),
+)
+const adapter = await RealtimeCallAdapter.create({ ...mediaOptions, remote })
+const connection = await connectRealtimeService({ ...serviceOptions, subscriptions })
+```
+
+This selects the gallery at connection time. Changing the set afterwards
+has no effect on a live connection. Enforce permissions and membership
+changes separately, including when a presenter leaves.
+
 1. Use existing camera/privacy controls and protected screen/window/area
    sharing to produce local `MediaStream`s. The adapter accepts their
    processed output and never chooses a raw capture source on their behalf.
@@ -237,6 +255,43 @@ comparison keeps codecs, encryption and datagrams constant. Reported upload
 counts application datagram bytes, excluding IP/DTLS/TURN overhead; frame-age
 measurements use checksummed synthetic pixel timestamps and same-host clocks.
 Invalid markers are missing observations, not latency values.
+
+### Forwarded cameras and two protected presentations
+
+```sh
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=all REALTIME_STAGE_SECONDS=45 npm run test:realtime
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=45 npm run test:realtime
+```
+
+Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
+positive number of remote cameras below the participant count. Each listener
+sees the next cameras in a circular order. The first and last participants
+each add a protected share with audio. After setup, every requested video
+and every audio decoder must advance in each sampling window. Check the
+covered centre and visible edge of each share and reject delivery of any
+unrequested publication. Then hide and restore one presentation while
+checking picture and audio on the other. CI exercises four participants
+and two remote cameras each. Loss and replacement run in the original suite.
+
+To split the load, use a second disposable Playwright Chromium server on
+loopback with the matching build, headless, `--enable-automation`,
+`--autoplay-policy=no-user-gesture-required` and `--disable-audio-output`.
+Set `REALTIME_STAGE_PORT` and `REALTIME_RELAY_PORT` to free ports. Privately
+forward both loopback ports from the second machine back to the runner
+using the same port numbers. Forward the browser control socket in the
+opposite direction, also on loopback. Set `REALTIME_SECOND_BROWSER_WS` to
+its private `ws://127.0.0.1` endpoint on the runner and
+`REALTIME_SECOND_BROWSER_DEVICES` to the number of trailing participants
+on that browser. Close the browser server and tunnels afterwards.
+
+The split run uses direct ICE with generated participants. Media travels
+through the operator independently of the control tunnels. Frame age uses
+only cameras in the same browser process as the listener. The audio report
+groups stalls and decoder drops by sender and receiver process. A path
+between two participants on the second browser still visits the first
+machine's operator.
+
+### Forwarded audio
 
 The forwarded audio-only profile generates one Opus source per client.
 It checks every speaker-to-listener path for audible playback, progress in
