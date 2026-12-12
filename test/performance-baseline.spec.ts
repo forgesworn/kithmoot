@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
+import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import {
   duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
@@ -22,6 +22,7 @@ if (new Set(workloads).size !== workloads.length || workloads.some(value => !['i
   throw new Error('PERF_WORKLOADS must list distinct idle, chat, audio, video or share workloads')
 }
 const docked = process.env.PERF_DOCKED === '1'
+const studio = process.env.PERF_STUDIO === '1'
 const popout = process.env.PERF_POPOUT === '1'
 const hidden = process.env.PERF_HIDDEN === '1'
 const lateJoin = process.env.PERF_LATE_JOIN === '1'
@@ -55,6 +56,9 @@ if (listening) {
   })
 }
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
+if (studio && (!listening || workloads.some(value => value !== 'share'))) {
+  throw new Error('PERF_STUDIO needs PERF_LISTENING=1 and the share workload')
+}
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
 if (hidden && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A hidden workload needs cameras')
@@ -227,6 +231,42 @@ type ListeningReading = ReturnType<typeof readListening>
 const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
   page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs })
 
+// The producer still hears the conversation in the primary tab. A programme
+// preview must add neither the producer's own mic nor a second remote copy.
+async function openStudioPreview(host: Page) {
+  await chooseCallMore(host, 'Room mixer…')
+  await host.getByRole('combobox', { name: 'Programme scene' }).selectOption({ label: 'Screen share' })
+  await expect(host.getByText('Mix updated', { exact: true })).toBeVisible()
+  await host.getByRole('button', { name: 'Preview programme' }).click()
+  const share = host.locator('#studioPreviewShare')
+  await expect(share.locator('option')).toHaveCount(2)
+  await share.selectOption({ index: 1 })
+  await expect(share).not.toHaveValue('')
+  await expect(host.locator('#studioPreviewVideo')).toBeVisible()
+}
+
+// Check for a newly presented frame at each observation. A video element
+// can keep its dimensions after its stream has stopped.
+async function studioFrame(host: Page) {
+  return host.locator('#studioPreviewVideo').evaluate((video: HTMLVideoElement) => {
+    if (!video.checkVisibility() || !video.muted || !(video.srcObject instanceof MediaStream) ||
+      video.srcObject.getAudioTracks().length || video.srcObject.getVideoTracks()[0]?.readyState !== 'live' ||
+      !document.querySelector<HTMLSelectElement>('#studioPreviewShare')?.value) {
+      throw new Error('Expected a visible, video-only Studio preview of the selected share')
+    }
+    return new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        video.cancelVideoFrameCallback(id)
+        reject(new Error('No new programme preview frame within two seconds'))
+      }, 2000)
+      const id = video.requestVideoFrameCallback((_, frame) => {
+        clearTimeout(timer)
+        resolve(frame.presentedFrames)
+      })
+    })
+  })
+}
+
 async function runListeningControls(sender: Page, listener: Page) {
   const firstSlotMs = Math.ceil((Date.now() + 1_000) / markerPeriodMs) * markerPeriodMs
   const gapSlotMs = firstSlotMs + markerPeriodMs
@@ -351,7 +391,7 @@ for (const workload of workloads) {
       clientPlacement: [] as Array<'coordinator' | 'secondary'>,
       clientBrowserProcess: [] as number[],
       requestedDevices: devices, requestedSeconds: seconds, requestedSeedMessages, seededMessages: 0,
-      workload: { kind: workload, moderated, docked, hidden, lateJoin, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
+      workload: { kind: workload, moderated, docked, hidden, lateJoin, studio, requestedPopouts: popout ? 1 : 0, chatStrategy: workload === 'chat' ? 'one round-robin message per collection step' : null },
       presentationCodec: presentationCodec ? { requested: presentationCodec, senders: 0 } : null,
       presentationPause: presentationPauseMs > 0 ? {
         requestedMs: presentationPauseMs, startedAtMs: null as number | null, resumedAtMs: null as number | null,
@@ -382,7 +422,7 @@ for (const workload of workloads) {
         periodMs: markerPeriodMs, durationMs: markerDurationMs,
         loopbackStunResponses: 0,
         sourceClocks: [] as Array<{ device: number; before: ReturnType<typeof listeningSourceState>; after: ReturnType<typeof listeningSourceState> }>,
-        receivers: [] as Array<ListeningReading & { device: number; presentation: 'call' | 'dock' | 'share-popout' }>,
+        receivers: [] as Array<ListeningReading & { device: number; presentation: 'call' | 'dock' | 'studio' | 'share-popout' }>,
         controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
       } : undefined,
       samples: [] as unknown[], failure: null as string | null,
@@ -616,6 +656,7 @@ for (const workload of workloads) {
           })).length
         }, { message: `Synthetic presentation links sending ${presentationCodec}` }).toBe(senders)
       }
+      if (studio) await openStudioPreview(pages[0]!)
       if (popout) {
         const viewer = pages[1]!
         await viewer.getByRole('button', { name: 'Expand screen share from Device 1', exact: true }).click()
@@ -648,6 +689,7 @@ for (const workload of workloads) {
           device: index + 1, before: await page.evaluate(listeningSourceState), after: null,
         })))
       }
+      if (studio) await studioFrame(pages[0]!)
       measurementStarted = Date.now()
       result.measurementStartedAt = new Date(measurementStarted).toISOString()
       while (Date.now() - measurementStarted < seconds * 1000) {
@@ -662,10 +704,11 @@ for (const workload of workloads) {
           result.chatDeliveryMs.push(Date.now() - started)
         }
         const clients = await Promise.all(targets.map(async ({ page, device, presentation, monitor }) => {
+          const previewFrames = studio && device === 0 ? await studioFrame(page) : undefined
           const media = await page.evaluate(performanceSample, false)
           const { metrics } = await monitor.session.send('Performance.getMetrics')
           const allowed = new Set(['Timestamp', 'TaskDuration', 'ScriptDuration', 'LayoutDuration', 'JSHeapUsedSize', 'JSHeapTotalSize', 'Nodes'])
-          return { device, presentation, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
+          return { device, presentation, previewFrames, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
         if (result.presentationPause) {
@@ -690,7 +733,9 @@ for (const workload of workloads) {
         await pages[0]!.waitForTimeout(400)
         result.listening.receivers = await Promise.all(targets.map(async ({ page, device, presentation }) => ({
           device: device + 1,
-          presentation: presentation === 'share-popout' ? presentation : docked && device === 1 ? 'dock' as const : 'call' as const,
+          presentation: presentation === 'share-popout' ? presentation
+            : studio && device === 0 ? 'studio' as const
+              : docked && device === 1 ? 'dock' as const : 'call' as const,
           ...await drawListening(page, startMs, endMs,
             presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers),
         })))
