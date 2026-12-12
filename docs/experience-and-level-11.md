@@ -91,6 +91,8 @@ Follow the [call data rules](research/call-independence-requirements.md).
   or doubled playback. Trace capture → processing → network → decode → output.
   Compare the regular call, dock, popout and studio monitor. Deliver a ranked
   list of audible defects with their first observable cause or remaining unknown.
+  [12 December 2026 listening results](listening-baseline.md#12-december-2026--two-speakers-and-a-late-listener)
+  cover two and eight local clients on `e3338214`. Speakerphone checks remain open.
 - **G19b — Fix the worst audible defect first.** Check a single playback path
   per source, microphone routing, echo cancellation, gain, gate attack, noise
   suppression, clipping and the return mix. Start with the existing soundcheck
@@ -140,6 +142,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   GNOME/Wayland, macOS and Windows. Verify resize, minimise, source closure,
   rotation and withdrawal by inspecting decoded pixels and sound. Cover or
   stop on uncertain geometry. Include programme and recording output.
+  [12 December 2026 recording selection](video-recording.md) covers two
+  synthetic presenters in Chromium, including withdrawal before confirmation.
+  Broadcast selection and physical capture pickers remain open.
   [Capture requirements](research/call-independence-requirements.md#screen-window-and-area-sharing-with-redaction) · [Display capture](https://www.w3.org/TR/screen-capture/)
 
 ### G21 · A moderated stage for sixteen

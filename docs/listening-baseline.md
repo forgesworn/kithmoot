@@ -49,3 +49,25 @@ all 29 expected markers once and no local markers. Onset p95 was 193 ms in
 the regular call and 199 ms in the dock, including tab capture. The private
 aggregate is in `two-dock45-v2`. The earlier attempt stopped on an obsolete
 Home button selector before measurement.
+
+### 12 December 2026 · Two speakers and a late listener
+
+Both 45-second runs used clean revision `e3338214`, Chromium 151.0.7922.34
+and synthetic media on one Mac. All observed paths were direct host-to-host
+UDP. Every tab passed the capture checks. Onset includes digital tab capture.
+
+| Workload | Scored remote markers | Missed | Repeated | Unexpected local | Onset p95 per path |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two speakers, audio only | 58 | 0 | 0 | 0 | 145 and 161 ms |
+| Two speakers, six listeners, two cameras and one silent share | 406 | 0 | 0 | 0 | 147–164 ms |
+
+The audio control detected one marker before the 500 ms gap, zero during it,
+two with the delayed duplicate and one after recovery. The repeat was 620 ms
+late. In the moderated run, the last listener joined while both cameras
+and the share were already live. That client received both speakers and
+all three pictures. Each of the 14 remote audio paths scored 29 full slots.
+
+Scoring started after media readiness. It leaves the join transition, short
+gaps within speech, speakerphone echo and real network changes open. Next,
+compare the popout and the studio monitor with the same listening check.
+Private aggregate receipts are `g19-m4-control.json` and `g19-m4-late-eight.json`.
