@@ -1,9 +1,8 @@
 {
-  "id": "2026-12-12-phone-message-space-and-search",
+  "id": "2026-12-12-join-landscape",
   "date": "12 December 2026",
-  "title": "More typing space and clearer saved search",
+  "title": "Join with your phone sideways",
   "changes": [
-    "The message box is wider on small screens. Files, emoji, voice notes and Send stay on the same row with full-size tap targets.",
-    "When you open an older archive in a WebKit browser, saved search no longer reports missing messages just because the new index starts empty."
+    "On short landscape screens, your name, Join without audio and the Join button fit together. If someone nearby is already on the call, choose Join without audio to keep your mic and speaker off."
   ]
 }

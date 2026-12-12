@@ -2025,17 +2025,22 @@ test('at 390 by 844 every control at the door is at least 44 px tall and wide', 
   }
 })
 
-test('a short landscape phone keeps the name and Join on screen with the name focused', async ({ browser, baseURL }) => {
-  const { context, page } = await door(browser, baseURL!, { width: 844, height: 390 }, { touch: true })
-  try {
-    await page.locator('#displayName').focus()
-    for (const id of ['displayName', 'join']) {
-      const box = (await page.locator(`#${id}`).boundingBox())!
-      expect(box.y + box.height, id).toBeLessThanOrEqual(390)
-      expect(box.y, id).toBeGreaterThanOrEqual(0)
-    }
-  } finally { await context.close() }
-})
+for (const [width, height] of [[844, 390], [640, 360]] as const) {
+  test(`a short landscape phone keeps the name, quiet entry and Join on screen at ${width} × ${height}`, async ({ browser, baseURL }, info) => {
+    const { context, page } = await door(browser, baseURL!, { width, height }, { touch: true })
+    try {
+      await page.locator('#displayName').focus()
+      await page.screenshot({ path: info.outputPath('landscape.png') })
+      for (const id of ['displayName', 'quietEntry', 'join']) {
+        const control = page.locator(`#${id}`)
+        await expect(control).toBeInViewport({ ratio: 1 })
+        expect((await control.boundingBox())!.height, id).toBeGreaterThanOrEqual(44)
+      }
+      await page.locator('#quietEntry').tap()
+      await expect(page.locator('#joinWithoutAudio')).toBeChecked()
+    } finally { await context.close() }
+  })
+}
 
 test('Settings › Account still holds the account block after a visit to the door', async ({ browser, baseURL }) => {
   const { context, page } = await door(browser, baseURL!, { width: 1440, height: 900 })
