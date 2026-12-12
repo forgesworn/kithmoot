@@ -136,6 +136,7 @@
           <h2 id="settingsTitle" tabindex="-1">Settings</h2>
         </div>
         <div class="settingsBody">
+        <button type="button" class="quiet" id="backToPrivacyDial" hidden></button>
         <div class="settingsPage" data-settings-page="main">
           <div class="infoRows">
           <button type="button" class="infoRow" id="settingsRowaccount" data-settings-open="account">
@@ -3016,15 +3017,17 @@
             <h3 data-dial-title></h3>
             <span class="privacyDialReadout"><span>Current level</span> <strong data-dial-current></strong></span>
           </div>
-          <div class="privacyDialFace" aria-hidden="true">
-            <div class="privacyDialMarks" data-dial-marks></div>
-            <div class="privacyDialKnob"><span></span></div>
+          <div class="privacyDialFace" data-dial-face>
+            <input type="range" min="1" max="11" value="1" step="1" aria-label="Explore levels" data-dial-range />
+            <div class="privacyDialMarks" data-dial-marks aria-hidden="true"></div>
+            <div class="privacyDialKnob" aria-hidden="true"><span><b data-dial-number></b></span></div>
           </div>
-          <label class="privacyDialControl">
-            <span>Explore levels</span>
-            <input type="range" min="1" max="11" value="1" step="1" data-dial-range />
-          </label>
-          <p class="privacyDialLegend"><span aria-hidden="true">✓</span> Green levels are configured</p>
+          <div class="privacyDialControl">
+            <button type="button" aria-label="Previous level" data-dial-down>−</button>
+            <span>Turn or tap to preview</span>
+            <button type="button" aria-label="Next level" data-dial-up>+</button>
+          </div>
+          <p class="privacyDialLegend"><span aria-hidden="true">✓</span> Green means configured</p>
         </div>
         <div class="privacyDialGuide">
           <div data-dial-guidance aria-live="polite">
@@ -3032,18 +3035,19 @@
             <h4 data-dial-heading></h4>
             <p class="privacyDialWhy" data-dial-why></p>
             <p class="privacyDialHow" data-dial-how></p>
+            <p class="privacyDialEvidence" data-dial-evidence hidden></p>
             <ul class="privacyDialRequirements" data-dial-requirements hidden></ul>
           </div>
           <div class="privacyDialActions">
             <button class="privacyDialOpen" type="button" data-dial-action hidden></button>
-            <button class="quiet" type="button" data-dial-reset hidden>Back to my next step</button>
+            <button class="quiet" type="button" data-dial-copy hidden>Copy AI prompt</button>
           </div>
+          <span class="note privacyDialFeedback" role="status" data-dial-clipboard></span>
           <details class="privacyDialAgent" data-dial-agent hidden>
-            <summary>Get help from an agent</summary>
-            <p data-dial-prompt></p>
-            <button class="quiet" type="button" data-dial-copy>Copy prompt</button>
-            <span class="note" role="status" data-dial-clipboard></span>
+            <summary>Preview AI prompt</summary>
+            <p data-dial-prompt tabindex="-1"></p>
           </details>
+          <button class="quiet privacyDialReset" type="button" data-dial-reset hidden>Back to my next step</button>
         </div>
       </section>
     </template>

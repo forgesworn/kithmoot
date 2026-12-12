@@ -1,12 +1,10 @@
 {
-  "id": "2026-12-11-voice-notes-and-quiet-join",
-  "date": "11 December 2026",
-  "title": "Voice notes and quieter calls",
+  "id": "2026-12-12-rotary-privacy",
+  "date": "12 December 2026",
+  "title": "Turn the privacy dial",
   "changes": [
-    "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending.",
-    "Near another device on the same call? Choose Join without audio to keep your microphone and speaker off.",
-    "Open Privacy on your device or in a room. Each dial shows what’s already working and how to reach the next level.",
-    "When a screen share ends, the voice line returns to the bottom of the caller’s picture, clear of your own.",
-    "On a phone, the poll editor keeps its buttons above the keyboard."
+    "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step.",
+    "Prepare a later level now. Return from settings to see what’s configured and which step comes next.",
+    "Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links."
   ]
 }
