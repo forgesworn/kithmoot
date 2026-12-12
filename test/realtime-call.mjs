@@ -12,6 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
+import { stageProfile, stageSources, stageMeasurement, stageAudioPaths } from './realtime-stage.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -32,11 +33,12 @@ const listenerSubscriptions = audioSubscriptions === 'listener';
 const receiveAudioBatches = !meshBaseline && process.env.REALTIME_AUDIO_BATCHING !== '0';
 const lightPeersPerPage = 4;
 const audioOnly = media !== 'audio-video';
-const diagnoseForwardedAudio = audioOnly && !meshBaseline;
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
+const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
+const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
-assert(counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
+assert(stage || counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
 const audioBurstSize = Number(process.env.REALTIME_AUDIO_BURST ?? 0);
 assert(audioBurstSize === 0 || audioBurstSize === 6 && media === 'audio' && !meshBaseline && counts.length === 1 && counts[0] === 2,
   'The six-packet audio burst requires the two-participant forwarded playback profile');
@@ -48,13 +50,14 @@ assert(audioDelayMs === 0 || audioDelayMs === 650 && media === 'audio' && !meshB
 // closes measured 4.254 s; allow that finite cleanup plus process overhead.
 const shutdownGraceMs = Math.max(6000, Math.max(...counts) * 500 + 2000);
 assert(!profiles || !meshBaseline, 'The mesh baseline uses explicit direct loopback ICE');
+assert(!profiles || !stage?.second, 'Use direct ICE for the two-browser fixture');
 if (profiles) assert(((await stat(profiles)).mode & 0o077) === 0, 'Private profiles directory required');
 const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-realtime-'));
 const children = new Set();
-let browser, server;
+let browser, secondBrowser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host', publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -90,11 +93,11 @@ async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
   await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
     maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
-  const child = diagnoseForwardedAudio
+  const child = diagnoseOperator
     ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
     : start('dist/realtime-forwarder.mjs', [config]);
   child.periodicSamples = [];
-  if (diagnoseForwardedAudio) child.on('message', message => {
+  if (diagnoseOperator) child.on('message', message => {
     if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < 24) child.periodicSamples.push(message);
   });
   let ready = false, failed = false;
@@ -157,10 +160,10 @@ async function healthy(pages, expected, timeout = 60000) {
     if (rows.some(row => row.errors.length || row.adapter?.closed || row.transport?.closed || !row.transport?.ready))
       throw new Error('A realtime endpoint failed closed');
     if (rows.every((row, i) => row.wireAudioFrames
-      ? row.wireAudioFrames.length === expected[i] && row.wireAudioFrames.every(n => n > 2)
-      : row.media.length === expected[i] && row.media.every(v => v.rms > .003 && v.audioTime > .2 && v.audible
-        && (audioOnly || v.width > 0 && v.videoTime > .2))
-        && row.adapter?.decoders.every(d => d.audioFrames > 2 && (audioOnly || d.videoFrames > 2)))) return rows;
+      ? row.wireAudioFrames.length === expected[i].length && row.wireAudioFrames.every(n => n > 2)
+      : row.media.length === expected[i].length && row.media.every((v,j) => v.rms > .003 && v.audioTime > .2 && v.audible
+        && (!expected[i][j].video || v.width > 0 && v.videoTime > .2))
+        && row.adapter?.decoders.every((d,j) => d.audioFrames > 2 && (!expected[i][j].video || d.videoFrames > 2)))) return rows;
     return false;
   }, timeout);
 }
@@ -206,7 +209,7 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
-  if (diagnoseForwardedAudio) {
+  if (diagnoseOperator) {
     await build({ entryPoints: [join(root, 'test/realtime-audio-operator.ts')], bundle: true, platform: 'node', format: 'esm',
       outfile: diagnosticOperator });
     results.artifacts.audioOperatorSha256 = await digest(diagnosticOperator);
@@ -221,18 +224,34 @@ try {
       res.setHeader('content-type', extname(pathname) === '.wasm' ? 'application/wasm' : 'text/javascript'); res.end(await readFile(files[pathname]));
     } catch { res.writeHead(500); res.end(); }
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await new Promise(resolve => server.listen(stage?.port ?? 0, '127.0.0.1', resolve));
   const port = server.address().port, base = `http://127.0.0.1:${port}`;
   const relayPort = Number(process.env.REALTIME_RELAY_PORT ?? 62974);
   const relay = start('test/ws-relay.mjs', [], { RELAY_PORT: String(relayPort) });
   await until(async () => { if (relay.exitCode !== null) throw new Error('Local relay did not start'); try { return (await fetch(`http://127.0.0.1:${relayPort}`)).ok; } catch { return false; } }, 10000);
   browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
+  if (stage?.second) {
+    secondBrowser = await chromium.connect(stage.endpoint);
+    const control = await secondBrowser.newBrowserCDPSession();
+    let flags;
+    try { flags = (await control.send('Browser.getBrowserCommandLine')).arguments; }
+    finally { await control.detach(); }
+    assert(flags.includes('--disable-audio-output') && flags.some(flag => flag.startsWith('--headless')),
+      'The second fixture browser must be headless with hardware playback disabled');
+    assert.equal(secondBrowser.version(), browser.version(), 'Match the two Chromium builds');
+  }
   results.runtime = { node: process.version, chromium: browser.version(), platform: process.platform, arch: process.arch };
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
-    let first, second, protectedPopup;
+    let first, second;
+    const protectedPopups = [];
+    const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
+    const shareCount = presenters.length;
+    const cameras = stage?.cameras ?? count - 1;
+    const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      protectedShare: count === 4 && !audioOnly, forwarderReplacement: false };
+      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second } }),
+      protectedShare: !!shareCount, forwarderReplacement: false };
     try {
       let host;
       if (oneListener) {
@@ -242,7 +261,7 @@ try {
       for (let i = 0; i < count; i++) {
         const shareHost = oneListener && i > 0 && (i - 1) % lightPeersPerPage !== 0;
         if (!shareHost) {
-          const context = await browser.newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
+          const context = await (secondary(i) ? secondBrowser : browser).newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
           host = await context.newPage();
           host.on('pageerror', () => { group.browserError = true; });
         }
@@ -250,12 +269,13 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, deferOutbound: diagnoseForwardedAudio, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
-          audioPlayout, maxSources: count - 1 + Number(group.protectedShare),
+          namespace, index: i, audioOnly, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
       }
-      if (group.protectedShare) {
-        const popupEvent = pages[0].waitForEvent('popup'); await pages[0].locator('#share').click(); const popup = await popupEvent; protectedPopup = popup;
+      for (const presenter of presenters) {
+        const page = pages[presenter];
+        const popupEvent = page.waitForEvent('popup'); await page.locator('#share').click(); const popup = await popupEvent; protectedPopups.push(popup);
         // The exact generated input used by the product protected-share gate.
         const { syntheticSource } = await import(pathToFileURL(join(prepared, 'protected-source.mjs')).href);
         await syntheticSource(popup);
@@ -263,15 +283,19 @@ try {
         await popup.getByRole('button', { name: 'Hide a region', exact: true }).click();
         await popup.getByRole('button', { name: 'Resize shared area', exact: true }).press('ArrowLeft');
         await popup.getByRole('button', { name: 'Start protected sharing' }).click();
-        await until(async () => (await call(pages[0], 'describe')).length === 2);
-        descriptions[0] = await call(pages[0], 'describe');
+        await until(async () => (await call(page, 'describe')).length === 2);
+        descriptions[presenter] = await call(page, 'describe');
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
-      const sourcesFor = i => descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat();
+      const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras)
+        : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
-      const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey, remote: sourcesFor(i) });
-      if (diagnoseForwardedAudio) {
+      const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
+        remote: stage ? descriptions.filter((_, j) => i !== j).flat() : expected[i],
+        otherClock: stage?.second ? clients.filter((_, j) => secondary(i) !== secondary(j)) : undefined,
+        visibleCameraIds: stage ? expected[i].flatMap(s => s.role === 'camera' && s.video ? [s.video.id] : []) : undefined });
+      if (diagnoseOperator) {
         // Keep the single-host burst of browser and ICE initialisation separate
         // from measuring all established links under simultaneous media load.
         for (let i = 0; i < pages.length; i += 4) {
@@ -279,12 +303,11 @@ try {
         }
       } else await Promise.all(pages.map(begin));
       if (meshBaseline) await Promise.all(pages.map(page => call(page, 'startMesh')));
-      if (diagnoseForwardedAudio) {
+      if (diagnoseOperator) {
         group.operatorSamples = { periodic: first.periodicSamples };
         await captureOperatorSample(first, group.operatorSamples, 'connected');
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
-      const expected = pages.map((_, i) => sourcesFor(i).length);
       group.initial = await healthy(pages, expected);
       assert(group.initial.every(row => row.transport.delivery === 'finite-lifetime' && row.transport.maxPacketLifeTimeMs === 250), 'The negotiated finite lifetime must be exactly250ms');
       await new Promise(resolve => setTimeout(resolve, 1500));
@@ -302,17 +325,23 @@ try {
         assert(released >= 20 && rejectedLate >= 10, 'Recovered playback must discard stale frames from a delayed burst');
       }
       if (group.operatorSamples) await captureOperatorSample(first, group.operatorSamples, 'measurementStart');
+      const windows = (stage?.seconds ?? 4) * 2;
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < windows; i++) {
         await new Promise(resolve => setTimeout(resolve, 500));
         samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
       }
       const durationMs = performance.now() - startedMeasurement;
       const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
-      const final = samples.at(-1), markers = samples.flatMap(rows => rows.flatMap(r => r.media.filter(m => m.role === 'camera')));
+      const final = samples.at(-1);
+      // Never compare timestamps across hosts. Keep only visible camera
+      // pictures whose sender and receiver use the same browser process.
+      const side = new Map(clients.map((id, i) => [id, secondary(i)]));
+      const markers = samples.flatMap(rows => rows.flatMap((r, i) => r.media.filter((m, j) =>
+        m.role === 'camera' && expected[i][j].video && side.get(expected[i][j].sender) === secondary(i))));
       const latency = markers.filter(m => m.markerValid && Number.isFinite(m.latencyMs)).map(m => m.latencyMs).sort((a,b) => a-b);
-      group.measurement = { durationMs, requestedDurationMs: 4000,
+      group.measurement = { durationMs, requestedDurationMs: windows * 500,
         uploadBytes: final.map((r,i) => r.transport.sentBytes - baseline[i].transport.sentBytes),
         publishedFrames: final.map((r,i) => publishedCount(r) - publishedCount(baseline[i])),
         receivedFrames: final.map((r,i) => receivedCount(r) - receivedCount(baseline[i])),
@@ -324,19 +353,34 @@ try {
         connectionCopies: meshBaseline ? count-1 : 1, latencySamples: latency.length, invalidMarkerSamples: markers.length - latency.length,
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
-      if (audioOnly) {
+      if (stage) {
+        group.measurement.audioPaths = stageAudioPaths(expected, clients, secondary, baseline, samples);
+        group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
+        group.measurement.video = stageMeasurement(expected, group.measurement.decodedVideoFrames, baseline, samples, durationMs);
+      }
+      if (audioOnly || stage) {
         group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts);
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
       assert(group.measurement.receivedFrames.every(n => n > 0));
       assert(group.measurement.decodedAudioFrames.every(row => row.every(n => n > 2))
-        && (audioOnly || group.measurement.decodedVideoFrames.every(row => row.every(n => n > 2))),
+        && (audioOnly || group.measurement.decodedVideoFrames.every((row,i) => row.every((n,j) => expected[i][j].video ? n > 2 : n === 0))),
       'Every remote source must keep decoding fresh media');
       assert(final.every((row,i) => row.media.every((m,j) => m.audioTime > baseline[i].media[j].audioTime + 1
-        && (audioOnly || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
-      if (audioOnly) {
-        assertCadence(group.measurement.audio, group.playbackEndpoints * (count - 1), 'browser playback');
+        && (!expected[i][j].video || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
+      if (stage) {
+        const v = group.measurement.video;
+        assert(samples.every(rows => rows.every(row => row.sourceTracksLive && !row.errors.length
+          && !row.adapter.closed && row.transport.ready && !row.transport.closed)), 'A stage endpoint stopped during measurement');
+        assert(final.every(row => row.unrequestedDatagrams === 0), 'Received media outside the selected subscriptions');
+        assert.equal(v.cameras, cameras * count);
+        assert.equal(v.hidden, count * (count - 1 - cameras));
+        assert.equal(v.screens, shareCount * (count - 1));
+        assert.equal(v.unexpected + v.redCentre + v.missingEdge + v.frozen, 0, 'Unexpected, uncovered, missing or frozen stage video');
+      }
+      if (audioOnly || stage) {
+        assertCadence(group.measurement.audio, (group.playbackEndpoints + shareCount) * (count - 1), 'browser playback');
         if (oneListener) assertCadence(group.measurement.wireAudio, (count - 1) * (listenerSubscriptions ? 1 : count - 1),
           'data channel delivery');
       }
@@ -346,7 +390,25 @@ try {
         const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
         return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
       }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
-      if (group.protectedShare && !meshBaseline) {
+      if (stage) {
+        // Hide only the first presenter. Every receiver must still see the
+        // other share and hear its audio while the first is covered and silent.
+        const sharesVisible = hidden => until(async () => {
+          const rows = await Promise.all(pages.map(page => call(page, 'metrics')));
+          return rows.every((row, i) => row.media.every((m, j) => {
+            if (m.role !== 'screen') return true;
+            const covered = hidden && expected[i][j].sender === clients[0];
+            return m.pixels[0] < 80 && (covered ? m.pixels[5] < 80 && m.rms < .003 : m.pixels[5] > 130 && m.rms > .003);
+          }));
+        }, 15000, 'Protected shares did not change independently');
+        await protectedPopups[0].getByRole('button', { name: 'Hide my share', exact: true }).click();
+        await sharesVisible(true);
+        await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
+        await sharesVisible(false);
+        group.independentShareHideResume = true;
+      }
+      if (group.protectedShare && !meshBaseline && !stage) {
+        const [protectedPopup] = protectedPopups;
         for (const row of group.continued.slice(1)) {
           const screen = row.media.find(m => m.role === 'screen'); assert(screen.pixels[0] < 80 && screen.pixels[5] > 130, 'Protected pixels did not survive forwarding');
         }
@@ -390,7 +452,7 @@ try {
     } catch (error) {
       group.passed = false; group.failure = error.message;
       group.final = await Promise.all(pages.map(page => call(page, 'metrics').catch(() => ({ unavailable: true }))));
-      if (diagnoseForwardedAudio && first?.connected) {
+      if (diagnoseOperator && first?.connected) {
         group.operatorSamples ??= { periodic: first.periodicSamples };
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', true).catch(() => {})));
         group.operatorSamples.afterPausingPublishers = await operatorSnapshot(first).catch(() => null);
@@ -412,6 +474,7 @@ try {
   }
 } catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
 finally {
+  if (secondBrowser) await secondBrowser.close();
   if (browser) await browser.close();
   await Promise.all([...children].map(stop));
   if (server) await new Promise(resolve => server.close(resolve));
