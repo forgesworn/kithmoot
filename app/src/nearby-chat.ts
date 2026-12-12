@@ -1,4 +1,5 @@
 import { MAX_CHAT_TEXT_LENGTH, type ChatMessage, type SendOptions } from '../../src/chat.js'
+import { EpochRefusedError } from '../../src/epoch.js'
 import { compareMessages } from '../../src/message-order.js'
 import { refKey, refOf } from '../../src/messages.js'
 import { connectNearbyRoom, NearbyPublicationUnconfirmed, type ConnectNearbyRoomOptions } from '../../src/nearby-room.js'
@@ -154,15 +155,18 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
     log.replaceChildren()
     status.textContent = 'Nearby Bluetooth disconnected. Close this view and open it again to reconnect.'
   }
-  async function connect(access: NearbyRoom) {
+  async function connect(access: NearbyRoom, canRetryDiscovery = true): Promise<NearbyConnection> {
     const options = { room: { ...access, onRemoved: disconnected, onClosed: disconnected }, signal, onDisconnect: disconnected }
     const picker = desktopPicker
     if (!picker) return connectNearbyRoom(options)
 
+    signal.throwIfAborted()
     const scan = crypto.randomUUID()
     const buttons = new Map<string, HTMLButtonElement>()
+    let showedDevice = false
     const cancel = () => { void picker.choose(scan, '') }
     const unsubscribe = picker.subscribe(scan, candidates => {
+      showedDevice ||= candidates.length > 0
       for (const [id, button] of buttons) {
         if (candidates.some(candidate => candidate.id === id)) continue
         button.parentElement?.remove()
@@ -190,18 +194,30 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
       status.textContent = buttons.size ? 'Choose a device to connect.' : 'Looking for nearby devices…'
     })
     signal.addEventListener('abort', cancel, { once: true })
+    let discoveryError: DOMException
     try {
       status.textContent = 'Looking for nearby devices…'
       if (!await picker.arm(scan)) throw new Error('Could not start Bluetooth discovery.')
       signal.throwIfAborted()
       return await connectNearbyRoom(options)
+    } catch (error) {
+      // Electron can cancel the first chooser while the Bluetooth adapter starts.
+      // Retry only within the original click and before showing any devices.
+      if (!canRetryDiscovery || showedDevice || signal.aborted || !navigator.userActivation?.isActive ||
+          !(error instanceof DOMException) || error.name !== 'NotFoundError') throw error
+      discoveryError = error
     } finally {
       unsubscribe()
       signal.removeEventListener('abort', cancel)
-      cancel()
+      await picker.choose(scan, '')
       devices.hidden = true
       devices.replaceChildren()
     }
+    // Give the native adapter time to settle before opening another chooser.
+    await new Promise<void>(resolve => setTimeout(resolve, 750))
+    signal.throwIfAborted()
+    if (!navigator.userActivation?.isActive) throw discoveryError
+    return connect(access, false)
   }
   choose.onclick = () => {
     if (!room || !valid()) return close()
@@ -228,9 +244,15 @@ export function openNearbyChat({ title, prepare, valid, copy }: {
     }, error => {
       if (signal.aborted) return
       choose.disabled = false
-      status.textContent = error instanceof DOMException && error.name === 'NotFoundError'
-        ? 'Choose a device with Nearby enabled for this room.'
-        : 'Could not open the room over Bluetooth. Check Nearby on the other device and try again.'
+      if (error instanceof EpochRefusedError && error.refused === 'unknown') {
+        status.textContent = 'Ask the room host to let you in, then try again.'
+      } else if (error instanceof DOMException && error.name === 'NotFoundError') {
+        status.textContent = desktopPicker
+          ? 'Bluetooth scan ended. Check that Nearby is on for this room, then scan again.'
+          : 'Choose a device with Nearby enabled for this room.'
+      } else {
+        status.textContent = 'Could not open the room over Bluetooth. Check Nearby on the other device and try again.'
+      }
     })
   }
 

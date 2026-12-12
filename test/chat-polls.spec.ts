@@ -118,16 +118,42 @@ test('a room member can post a poll, vote in chat, change their vote and share t
   }
 })
 
-test('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }) => {
+test('a saved room can post chat, create a poll and change a pending Bluetooth vote', async ({ page, baseURL, browserName }, testInfo) => {
   test.skip(browserName !== 'chromium', 'The Nearby browser UI uses Web Bluetooth')
+  const desktop = testInfo.project.name === 'chromium-desktop'
   const relay = new URL('/__test-relay', baseURL)
   relay.protocol = 'wss:'
   await page.context().routeWebSocket(url => url.href !== relay.href, ws => ws.close())
   await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   const secret = generateRoomSecret()
   const discovery = nearbyRoomDiscovery(deriveRoom(secret).roomId)
-  await page.addInitScript(({ serviceUuid, write, inbox, budget, wideWrite, wideInbox }) => {
+  await page.addInitScript(({ desktop, serviceUuid, write, inbox, budget, wideWrite, wideInbox }) => {
     const socket = new EventTarget()
+    let discoveryCalls = 0
+    let activeScan: string | undefined
+    let showDevices: ((devices: { id: string; name: string }[]) => void) | undefined
+    let selectDevice: ((id: string) => void) | undefined
+    if (desktop) Object.assign(window, { kithmootDesktop: {
+      platform: 'darwin', onOpenRoom() {}, setUnread() {}, setCallActive() {}, notify() {},
+      nearbyBluetooth: {
+        async arm(scan: string) {
+          if (activeScan) return false
+          activeScan = scan
+          return true
+        },
+        async choose(scan: string, device: string) {
+          if (activeScan !== scan) return false
+          activeScan = undefined
+          selectDevice?.(device)
+          selectDevice = undefined
+          return true
+        },
+        subscribe(_scan: string, listener: typeof showDevices) {
+          showDevices = listener
+          return () => { showDevices = undefined }
+        },
+      },
+    } })
     const outgoing = {
       writeValueWithResponse: async () => {
         const root = document.documentElement
@@ -159,6 +185,14 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
         if (!navigator.userActivation.isActive || JSON.stringify(filters) !== JSON.stringify([{ services: [serviceUuid] }])) {
           throw new Error('Expected an activated, room-scoped chooser')
         }
+        if (desktop) {
+          document.documentElement.dataset.nearbyScans = String(++discoveryCalls)
+          if (discoveryCalls === 1) throw new DOMException('Cold macOS adapter', 'NotFoundError')
+          await new Promise<void>((resolve, reject) => {
+            selectDevice = id => id === 'test-phone' ? resolve() : reject(new DOMException('Cancelled', 'NotFoundError'))
+            showDevices?.([{ id: 'test-phone', name: 'Test phone' }])
+          })
+        }
         document.documentElement.dataset.nearbyChosen = 'true'
         return Object.assign(socket, { gatt })
       },
@@ -168,7 +202,7 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
       document.documentElement.dataset.sharedNearbyPoll = text
     } })
   }, {
-    serviceUuid: discovery.serviceUuid, write: NEARBY_WRITE_CHARACTERISTIC,
+    desktop, serviceUuid: discovery.serviceUuid, write: NEARBY_WRITE_CHARACTERISTIC,
     inbox: NEARBY_INBOX_CHARACTERISTIC, budget: NEARBY_WRITE_BUDGET_CHARACTERISTIC,
     wideWrite: NEARBY_WIDE_WRITE_CHARACTERISTIC, wideInbox: NEARBY_WIDE_INBOX_CHARACTERISTIC,
   })
@@ -184,7 +218,14 @@ test('a saved room can post chat, create a poll and change a pending Bluetooth v
   const root = page.locator('html')
   await expect(nearby).toContainText('Turn on Nearby for this room on the other device')
   await expect(root).not.toHaveAttribute('data-nearby-chosen', 'true')
-  await nearby.getByRole('button', { name: 'Choose nearby device' }).click()
+  await nearby.getByRole('button', { name: desktop ? 'Scan for nearby devices' : 'Choose nearby device' }).click()
+  if (desktop) {
+    const phone = nearby.getByRole('button', { name: 'Test phone' })
+    await expect(phone).toBeVisible()
+    await expect(root).toHaveAttribute('data-nearby-scans', '2')
+    await expect(root).not.toHaveAttribute('data-nearby-chosen', 'true')
+    await phone.click()
+  }
   await expect(root).toHaveAttribute('data-nearby-chosen', 'true')
   await expect(nearby.getByRole('status')).toHaveText('Bluetooth connected.')
 
