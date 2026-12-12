@@ -1,0 +1,91 @@
+// Optional full-browser stage exercise. Keep all microphone and presentation
+// subscriptions. Only off-page camera video can be omitted from the offer.
+import { strict as assert } from 'node:assert';
+
+export function stageProfile(env, counts, forwardedVideo) {
+  const limit = env.REALTIME_STAGE_CAMERAS;
+  const seconds = Number(env.REALTIME_STAGE_SECONDS ?? 4);
+  const second = Number(env.REALTIME_SECOND_BROWSER_DEVICES ?? 0);
+  const endpoint = env.REALTIME_SECOND_BROWSER_WS;
+  const port = Number(env.REALTIME_STAGE_PORT ?? 0);
+  if (limit === undefined) {
+    assert(!endpoint && second === 0 && port === 0 && !env.REALTIME_STAGE_SECONDS, 'Choose REALTIME_STAGE_CAMERAS first');
+    return;
+  }
+  assert(forwardedVideo && counts.every(n => [4, 8, 12, 16].includes(n)), 'Select forwarded audio-video at 4, 8, 12 or 16 clients');
+  assert(limit === 'all' || (Number.isInteger(+limit) && +limit >= 1 && counts.every(n => +limit < n)), 'Invalid remote camera count');
+  assert(Number.isInteger(seconds) && seconds >= 4 && seconds <= 120, 'Choose 4 to 120 stage seconds');
+  assert(Number.isInteger(port) && Number.isInteger(second) && second >= 0 && counts.every(n => second < n)
+    && Boolean(second) === Boolean(endpoint) && Boolean(second) === Boolean(port), 'Choose a second browser, device count and loopback fixture port together');
+  if (second) {
+    const url = new URL(endpoint);
+    assert(url.hostname === '127.0.0.1' && url.protocol === 'ws:' && !url.username && !url.password, 'Use a private loopback browser connection');
+    assert(Number.isInteger(port) && port >= 1024 && port <= 65535, 'Choose a loopback fixture port');
+  }
+  return { cameras: limit === 'all' ? undefined : +limit, seconds, second, endpoint, port };
+}
+
+export function stageSources(descriptions, listener, cameras) {
+  // Each camera has the same number of subscribers, including across the
+  // end of the gallery. Neither publisher receives its own presentation.
+  const n = descriptions.length;
+  return descriptions.flatMap((sources, sender) => sender === listener ? [] : sources.map(source =>
+    source.role === 'screen' || (sender - listener + n) % n <= cameras
+      ? source : { ...source, video: undefined }));
+}
+
+export function stageMeasurement(plan, frames, baseline, samples, durationMs) {
+  let cameras = 0, hidden = 0, screens = 0, slowest = Infinity;
+  let frozen = 0, unexpected = 0, redCentre = 0, missingEdge = 0;
+  for (const [i, sources] of plan.entries()) {
+    for (const [j, source] of sources.entries()) {
+      const delta = frames[i][j];
+      if (!source.video) {
+        hidden++;
+        if (delta !== 0 || samples.some(rows => rows[i].media[j].width !== 0)) unexpected++;
+        continue;
+      }
+      if (source.role === 'screen') {
+        screens++;
+        // Private red centre must be covered while the green edge stays visible.
+        for (const rows of samples) {
+          const { pixels } = rows[i].media[j];
+          if (pixels[0] >= 80) redCentre++;
+          if (!(pixels[5] > 130)) missingEdge++;
+        }
+      } else cameras++;
+      slowest = Math.min(slowest, delta * 1000 / durationMs);
+      if (samples.some((rows, k) => {
+        const previous = (k === 0 ? baseline : samples[k - 1])[i];
+        return rows[i].adapter.decoders[j].videoFrames <= previous.adapter.decoders[j].videoFrames
+          || rows[i].media[j].videoTime <= previous.media[j].videoTime;
+      })) frozen++;
+    }
+  }
+  return { cameras, hidden, screens, minFramesPerSecond: slowest, frozen, unexpected, redCentre, missingEdge };
+}
+
+// Only return aggregate counters. Never include transport or room identities.
+// Both endpoints on the second browser still go through the first operator.
+export function stageAudioPaths(plan, clients, secondary, baseline, samples) {
+  const paths = {};
+  const side = second => second ? 'second' : 'first';
+  const final = samples.at(-1);
+  for (const [i, sources] of plan.entries()) {
+    for (const [j, source] of sources.entries()) {
+      const sender = clients.indexOf(source.sender);
+      assert(sender >= 0 && sender !== i, 'Missing or local stage sender');
+      const route = side(secondary(sender)) + '-' + side(secondary(i));
+      const path = paths[route] ??= { directions: 0, stalledWindows: 0, late: 0, playoutQueue: 0 };
+      path.directions++;
+      const decode = rows => rows[i].adapter.decoders[j];
+      for (const [k, rows] of samples.entries()) {
+        if (decode(rows).audioFrames === decode(k ? samples[k - 1] : baseline).audioFrames) path.stalledWindows++;
+      }
+      for (const reason of ['late', 'playoutQueue']) {
+        path[reason] += decode(final).audioDecodeDrops[reason] - decode(baseline).audioDecodeDrops[reason];
+      }
+    }
+  }
+  return paths;
+}

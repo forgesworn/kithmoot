@@ -74,12 +74,21 @@ jobs:
           npm run build:realtime
           npm run build:lib
           npm run test:realtime:unit
-          npx vitest run test/realtime-build.test.ts --maxWorkers=1
+          npx vitest run test/realtime-build.test.ts test/realtime-stage.test.ts --maxWorkers=1
       - run: npx playwright install --with-deps chromium
       - name: Forwarded generated media, protected sharing, loss and replacement
         run: npm run test:realtime
         env:
           REALTIME_RESULTS_DIR: test-results/realtime-forwarded
+      - name: Select visible cameras while keeping all voices and two protected shares
+        run: npm run test:realtime
+        env:
+          REALTIME_PREBUILT: '1'
+          REALTIME_PREPARED_DIR: test-results/realtime-forwarded
+          REALTIME_RESULTS_DIR: test-results/realtime-stage
+          REALTIME_AUDIO_PLAYOUT: pcm
+          REALTIME_PARTICIPANTS: '4'
+          REALTIME_STAGE_CAMERAS: '2'
       - name: Same-codec mesh comparison
         run: npm run test:realtime
         env:
@@ -99,5 +108,6 @@ jobs:
             kithmoot/dist/realtime-runtime/
             kithmoot/test-results/realtime-forwarded/results.json
             kithmoot/test-results/realtime-mesh/results.json
+            kithmoot/test-results/realtime-stage/results.json
           if-no-files-found: warn
           retention-days: 14

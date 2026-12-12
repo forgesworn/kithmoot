@@ -3,8 +3,8 @@
 Sixteen audio publishers passed the local direct-path listening test.
 At twelve cameras and a screen share the machine running all clients
 had only 3.6% median CPU idle. This is the first observed headroom failure
-in this series. We need a distributed comparison before choosing a media
-path for the full event.
+in this series. The [forwarded comparison](#forwarded-gallery) below also
+found stalls with two machines. The full event remains unqualified.
 
 ## What ran
 
@@ -49,17 +49,84 @@ The slowest stream averaged 11.6 decoded frames/s against a synthetic
 alone had zero concealment events. This comparison cannot isolate camera
 encoding, decoding, screen sharing, composition or scheduler delays.
 
-## Decision for the next test
+## Direct-path decision
 
 Keep direct calls as the small-room reference. Compare the same scenes on
 separate hosts with selective forwarding, including the realtime SDK.
 Measure sender upload and visible and hidden video decoders separately.
 Keep the speech checks during layer changes. A shared fixture already
 below the 25% headroom target at twelve cameras cannot fairly qualify
-sixteen cameras. The full 16-camera run, two simultaneous shares, physical
+sixteen cameras. Direct calls with 16 cameras, two simultaneous shares, physical
 phones, protected routes, interruption recovery, sustained operation and
 2,000 concurrent viewers are still open.
 
 The private G19 playout receipts are `m4-stage-two`, `m4-stage-four-sampled`,
 `m4-stage-eight`, `m4-stage-twelve`, `m4-twelve-audio` and `m4-sixteen-audio`.
 Each contains the anonymised browser report and the host samples.
+
+## Forwarded gallery
+
+The [experimental SDK](realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
+at `8808e93e` used Chromium 151.0.7922.34, Node 24.21.0, RelaySwarm
+`de2cbd6f` and Sapflow `27cea3d2`. Every participant sent a generated
+microphone and camera to one operator on the M4 Max. Two participants
+also sent independently protected presentations with audio. The encoder
+used VP8 at 320 × 180, 12 fps and a 200 kbit/s target, and Opus at
+24 kbit/s. Each participant received every other microphone and share.
+The smaller gallery selected four other cameras at connection time.
+
+| Hosts | Cameras per listener | Camera paths | Share paths | Slowest video (fps) | Slowest audio (frames/s) | Total received (Mbit/s) | Stalled audio windows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M4 | 15 | 240 | 30 | 12.03 | 49.94 | 35.862 | 0 |
+| M4 | 4 | 64 | 30 | 12.04 | 49.96 | 21.186 | 0 |
+| M4 + M1 | 4 | 64 | 30 | 11.40 | 45.33 | 21.133 | 37 |
+
+Each row covers 90 half-second sampling windows plus collection time
+(48.9, 47.5 and 47.6 seconds). Rates use changes in application datagram
+bytes over the measured duration, excluding transport overhead. The
+slowest rates are the lowest per-path averages. Each stalled window
+counts one audio path with zero progress during one interval. Audio
+progress measures scheduled frames on the PCM graph. The direct-path
+speech measurements above use a different workload and capture method.
+
+On the M4, limiting the gallery saved 176 camera decodes and 40.9% of
+incoming traffic. Median send rates were 0.138 and 0.139 Mbit/s. Neither
+run delivered off-page video or stalled any of the 270 audio paths.
+The sampled private centres stayed covered and the allowed edges stayed
+visible. Hiding one presentation silenced it and left the other visible
+and audible. Showing it again restored both picture and sound. Same-host synthetic camera frame age
+p95 was 165 ms with all cameras and 161 ms with four.
+
+The split placed 14 participants on the M4 and two on an M1 Mac mini,
+with one presenter on each. All 37 audio stalls affected M1 listeners.
+Of these, 30 came from M4 senders and seven from the other M1 participant
+through the M4 operator. Even in the reverse direction, M4 listeners
+discarded 4,228 late audio frames from the M1. Paths entirely on the M4
+had zero late or playout queue drops. The operator counted zero rejected
+or dropped datagrams. This leaves network delay and endpoint scheduling
+open. Nineteen video paths stalled and 16 samples missed the visible
+edge. No sample exposed the red centre. This run failed before the
+independent hide check.
+
+A smaller control kept two participants on the M1. Four participants
+with two cameras per listener passed the progress and hide checks,
+although 910 late audio frames were discarded across the 18 paths.
+Eight participants with four cameras per listener already failed.
+There were 13 stalled audio windows, again all on M1 listeners, three
+frozen video paths and eight missing edge samples. Eight is the first
+observed failure in this series. The camera count changed between tests,
+so this does not establish a capacity limit.
+
+With just one participant on the M1 and 15 on the M4, four cameras per
+listener passed the same progress and hide checks. The 46 paths involving
+the M1 still lost 5,248 frames to lateness and 1,828 to the playout queue
+in 48.8 seconds. The slowest path averaged 46.22 frames/s. Keep the SDK
+experimental. Measure receive gaps before decode alongside the local
+playout clock and repeat with the same camera count and a different
+route before changing queue or latency limits.
+
+Private receipts in `kithmoot-stage-forward-20261212` are `final16-full`,
+`final16-page`, `split16-audit`, `split4-control`, `split8-control` and
+`split16-single`. These are short generated-media checks. Physical
+speakerphone sound, live gallery changes, moderation, long calls and
+audience capacity need separate qualification.

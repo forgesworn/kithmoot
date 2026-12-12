@@ -1,6 +1,7 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
-import { RealtimeCallAdapter, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
+import { datagramPublication } from '../src/realtime/wire.js'
+import { RealtimeCallAdapter, planRealtimeSubscriptions, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
   createRealtimeAudioMixer, type RealtimePcmAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
 import { BrowserShare } from '../app/src/browser-share.js'
 import { createMeshTransport } from './realtime-mesh.js'
@@ -19,7 +20,8 @@ let mesh: Awaited<ReturnType<typeof createMeshTransport>> | undefined
 let lightPeerIndex: number | undefined
 let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
 let receiveAudioBatches: boolean | undefined
-let audioBurstSize = 0
+let audioBurstSize = 0, unrequestedDatagrams = 0
+let otherClock = new Set<string>()
 let delayedAudio: Uint8Array[] | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
@@ -95,8 +97,9 @@ async function protectedShare(): Promise<void> {
   const stream = await share.start(true)
   local.push({ ...binding('screen'), stream })
 }
-async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string }) {
+async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
+  otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
     const publication = local[0]?.audio
     const subscriptions = options.remote.flatMap(source => source.audio ? [source.audio] : [])
@@ -106,7 +109,8 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
       subscriptions: subscriptions.map(source => source.id), ice, receiveAudioBatches, onDatagram: opusLoad.receive, timeoutMs: 30_000 })
     return
   }
-  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: options.remote,
+  const plan = options.visibleCameraIds && planRealtimeSubscriptions(options.remote, new Set(options.visibleCameraIds))
+  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: plan?.remote ?? options.remote,
     audioMixer: usePcmPlayout ? mixer : undefined,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
@@ -119,17 +123,19 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
       if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
       received.push({ source, video })
     } })
-  if (options.operator) await replace(options.operator)
+  if (options.operator) await replace(options.operator, plan?.subscriptions)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
     ice: { iceServers: [], iceTransportPolicy: 'all' }, onDatagram: bytes => adapter!.receive(bytes) })
 }
 async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh!) }
-async function replace(operator: string) {
+async function replace(operator: string, planned?: string[]) {
   const publications = local.flatMap(publicationIds)
-  const subscriptions = received.flatMap(v => publicationIds(v.source))
+  const subscriptions = planned ?? received.flatMap(v => publicationIds(v.source))
+  const requested = planned && new Set(planned)
   const held: Uint8Array[] = []
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
     onDatagram: bytes => {
+      if (requested && !requested.has(datagramPublication(bytes) ?? '')) unrequestedDatagrams++
       if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }
       if (delayedAudio) {
         if (delayedAudio.length < 64) delayedAudio.push(bytes.slice())
@@ -165,12 +171,16 @@ async function metrics(includeIce = false) {
       const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
       const ctx = canvas.getContext('2d')!; ctx.drawImage(row.video, 0, 0, 320, 180)
       pixels = [...ctx.getImageData(160, 90, 1, 1).data, ...ctx.getImageData(20, 20, 1, 1).data]
-      if (row.source.role === 'camera') {
+      if (row.source.role === 'camera' && !otherClock.has(row.source.sender)) {
         let marker = 0, clearBits = true
+        // One readback for the full timestamp stripe, even on a 16-way grid.
+        const stripe = ctx.getImageData(4, 164, 288, 3).data
         for (let bit = 0; bit < 24; bit++) {
-          const sample = ctx.getImageData(bit * 12 + 4, 164, 3, 3).data
           let brightness = 0
-          for (let pixel = 0; pixel < sample.length; pixel += 4) brightness += sample[pixel]! + sample[pixel + 1]! + sample[pixel + 2]!
+          for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+            const pixel = (y * 288 + bit * 12 + x) * 4
+            brightness += stripe[pixel]! + stripe[pixel + 1]! + stripe[pixel + 2]!
+          }
           brightness /= 27
           if (brightness > 170) marker |= 1 << bit
           else if (brightness >= 85) clearBits = false
@@ -193,7 +203,7 @@ async function metrics(includeIce = false) {
   const selectedId = stats.find(v => v.type === 'transport' && v.selectedCandidatePairId)?.selectedCandidatePairId
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
-  return { adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops,
+  return { adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
     wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },

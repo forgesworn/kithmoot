@@ -162,6 +162,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   bounded upload per quality profile with encrypted selective forwarding.
   The [12 December direct-path measurements](stage-listening.md) cover
   16 audio publishers and up to 12 cameras with one share on a single host.
+  The [forwarded gallery](stage-listening.md#forwarded-gallery) kept 16
+  cameras and two shares moving on one host. Four visible cameras saved
+  41% of incoming traffic. The two-host test still stalled.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.
