@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.263",
+    "date": "12 December 2026",
+    "title": "Choose what goes on air",
+    "changes": [
+      "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view.",
+      "Approved microphones stay in the mix. Shared audio follows the selected screen.",
+      "If you approved a YouTube broadcast, check the channel before you share a new screen or add a window. Cancel to keep the new capture private.",
+      "Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording."
+    ]
+  },
+  {
     "desktopVersion": "0.1.262",
     "date": "12 December 2026",
     "title": "Control each shared window",
