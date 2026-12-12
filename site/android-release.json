@@ -6,8 +6,8 @@
   "versionCode": 269,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85799767,
-  "apkSha256": "9824ca3f62812766f6ae2a83e28f61e2ce9ae8e2a3e65dfc5c0e3433fe187152",
+  "apkBytes": 85820247,
+  "apkSha256": "39a02035771bbfa1471d8588573fc1f48e66a6d2fde2aa9450e910bdd88d1e3c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -27,6 +27,7 @@
   "downloadFilename": "kithmoot-0.6.246-production.apk",
   "releaseNotes": [
     "Inline polls have clearer questions, aligned result bars and vote counts, and a checkmark next to your choice.",
-    "Create a poll from the chat composer, add your own options or start with Yes and No, and share the tally from the chat card."
+    "Create a poll from the chat composer, add your own options or start with Yes and No, and share the tally from the chat card.",
+    "Pasted tables keep their columns in chat. Settings shows what’s new in the installed version, even offline."
   ]
 }
