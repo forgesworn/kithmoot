@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.260",
+  "currentRelease": "0.1.261",
   "releases": [
     {
-      "version": "0.1.260",
+      "version": "0.1.261",
       "updateTo": {
-        "version": "0.1.260",
-        "name": "0.1.260",
-        "pub_date": "2026-12-11T23:13:24Z",
-        "notes": "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending. Joining a call near another device? Choose Join without audio to keep your microphone and speaker off. In Settings, What’s new now shows the changes for your installed desktop version. You can read them offline. KithMoot stops updating camera effect statistics when your camera is off.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.260/KithMoot-0.1.260-mac-arm64.zip",
-        "sha256": "89b0db32fe5badb323c27ab8212b5da7018bbca9b838fe38bd3913d4f738be79",
-        "size": 213309120
+        "version": "0.1.261",
+        "name": "0.1.261",
+        "pub_date": "2026-12-12T01:59:58Z",
+        "notes": "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step. Prepare a later level now. Return from settings to see what’s configured and which step comes next. Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.261/KithMoot-0.1.261-mac-arm64.zip",
+        "sha256": "b8078aea47be84d3f160556958fbfbe4d9f006e68c39e2596c65b1ec07f6ce5e",
+        "size": 213310771
       }
     }
   ]
