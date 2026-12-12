@@ -45,6 +45,7 @@ export interface CallMore {
   openEffects(): void
   /** Open the meeting panel, as Run as a meeting… does. */
   openMeeting(anchor?: HTMLElement): void
+  openWindows(anchor?: HTMLElement): void
   closePanels(): void
 }
 
@@ -62,6 +63,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     { el: byId('effects')!, title: 'Effects' },
     { el: byId('meetingPanel')!, title: 'Run as a meeting' },
     { el: byId('callConnections')!, title: 'Connection details' },
+    { el: byId('sharedWindows')!, title: 'Shared windows' },
   ]
   let openPanel: Panel | undefined
   let panelAnchor = opener
@@ -207,6 +209,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
           if (shown(button)) menuItem(menu, label, () => button.click(), { icon: 'devices', action: id })
         }
         if (shown(floating)) menuItem(menu, 'Show drawings in a floating window', () => floating.click(), { checked: isOn(floating), toggle: true, action: 'floating' })
+        if (shown(byId('manageWindows'))) menuItem(menu, 'Manage windows…', () => showPanel(panels[3]), { icon: 'screen', action: 'manage-windows' })
         for (const button of extras) menuItem(menu, button.textContent?.trim() ?? '', () => button.click(), { action: `share-${button.id}` })
         if (shown(byId('callMicSetup'))) menuItem(menu, 'My microphone…', click('callMicSetup'), { action: 'my-mic' })
         if (!byId('mediaRecoveryNote')?.hidden) menuItem(menu, 'Resume call media', click('resumeCallMedia'), { action: 'resume' })
@@ -247,6 +250,7 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     menu,
     openEffects: () => showPanel(panels[0]),
     openMeeting: anchor => showPanel(panels[1], anchor),
+    openWindows: anchor => showPanel(panels[3], anchor),
     closePanels: () => closePanels(false),
   }
 }
