@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.262",
+  "currentRelease": "0.1.263",
   "releases": [
     {
-      "version": "0.1.262",
+      "version": "0.1.263",
       "updateTo": {
-        "version": "0.1.262",
-        "name": "0.1.262",
-        "pub_date": "2026-12-12T03:54:36Z",
-        "notes": "Choose Share windows under More, then open Manage windows beside the sharing status. Hide, show, rearrange or stop individual windows while the others stay live. Hidden windows keep their place. New frames can reach the call sooner. Window sharing stays silent. KithMoot removes expired chat from this device’s room history and leaves it out of room migrations. Copies elsewhere may remain.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.262/KithMoot-0.1.262-mac-arm64.zip",
-        "sha256": "acd28288f6ab76d50067d8cf00d6b0dcf950c624877fe1548c36fd5a9b5f475e",
-        "size": 213314028
+        "version": "0.1.263",
+        "name": "0.1.263",
+        "pub_date": "2026-12-12T05:13:39Z",
+        "notes": "In Go live, choose Gallery, Speaker or an approved screen by name. Use Switch picture during the broadcast to change the view. Approved microphones stay in the mix. Shared audio follows the selected screen. If you approved a YouTube broadcast, check the channel before you share a new screen or add a window. Cancel to keep the new capture private. Record programme keeps the screen you chose in the mixer preview. If it disappears, choose another screen or layout before recording.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.263/KithMoot-0.1.263-mac-arm64.zip",
+        "sha256": "0257d5411f80a395724dd1729b8e07704456de166019662b96aa4eecff7175c9",
+        "size": 213314482
       }
     }
   ]
