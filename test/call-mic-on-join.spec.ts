@@ -5,7 +5,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { decodeRosterEvent } from '../src/roster.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { createRoom, inbound, join, newDeviceContext, open, openCall } from './browser.js'
+import { chooseCallMore, closeCallEffects, createRoom, inbound, join, newDeviceContext, open, openCall, openCallEffects } from './browser.js'
 import { testRelaysFor } from './relays.js'
 
 test('a failed call publication leaves the room open and the call retryable', async ({ browser, baseURL }) => {
@@ -67,6 +67,124 @@ test('starting a call switches the microphone on', async ({ browser, baseURL }) 
     await join(page)
     await openCall(page)
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+  } finally {
+    await context.close()
+  }
+})
+
+test('Join without audio keeps the first remote track quiet until sound is requested', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const devices = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })))
+  try {
+    const [host, phone] = await Promise.all([devices[0]!.newPage(), devices[1]!.newPage()])
+    const url = await createRoom(host, baseURL!)
+    await join(host)
+    await openCall(host)
+    await expect(host.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await phone.setViewportSize({ width: 390, height: 844 })
+    await open(phone, url, 'Rowan')
+    await phone.locator('#joinWithoutAudio').check()
+    await phone.evaluate(() => {
+      const media = navigator.mediaDevices
+      const capture = media.getUserMedia.bind(media)
+      media.getUserMedia = async options => {
+        if (options?.audio) document.documentElement.dataset.requestedMic = 'true'
+        return capture(options)
+      }
+      document.addEventListener('playing', event => {
+        const audio = event.target
+        if (audio instanceof HTMLAudioElement && audio.srcObject && !audio.muted) {
+          document.documentElement.dataset.audible = 'true'
+        }
+      }, true)
+    })
+    await join(phone)
+    const remote = phone.locator('#room audio').first()
+    await expect(remote).toHaveJSProperty('muted', true, { timeout: 30_000 })
+    await openCall(phone)
+    await expect(phone.locator('#companionNote')).toBeVisible()
+    await expect(phone.locator('html')).not.toHaveAttribute('data-audible', 'true')
+    await expect(remote).toHaveJSProperty('muted', true)
+    await phone.locator('#companionNote button').click()
+    await expect(remote).toHaveJSProperty('muted', false)
+    await expect(remote).toHaveJSProperty('paused', false)
+    await expect(phone.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect(phone.locator('html')).not.toHaveAttribute('data-requested-mic', 'true')
+    await phone.locator('#leaveCall').click()
+    await phone.locator('#joinSilent').click()
+    await expect(phone.locator('#companionNote')).toBeVisible()
+    await expect(remote).toHaveJSProperty('muted', true)
+    await expect(phone.locator('html')).not.toHaveAttribute('data-requested-mic', 'true')
+    await phone.locator('#toggleMic').click()
+    await expect(phone.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect(remote).toHaveJSProperty('muted', false)
+  } finally {
+    await Promise.all(devices.map(device => device.close()))
+  }
+})
+
+test('choosing a quiet device while microphone permission is pending keeps it quiet', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!)
+    await join(page)
+    await page.evaluate(() => {
+      const media = navigator.mediaDevices
+      const capture = media.getUserMedia.bind(media)
+      const state = document.documentElement.dataset
+      media.getUserMedia = async options => {
+        if (!options?.audio) return capture(options)
+        media.getUserMedia = capture
+        const stream = await capture(options)
+        const track = stream.getAudioTracks()[0]!
+        state.micPermission = 'waiting'
+        await new Promise<void>(resolve => window.addEventListener('allow-microphone', () => resolve(), { once: true }))
+        const stop = track.stop.bind(track)
+        track.stop = () => { stop(); state.micPermission = track.readyState }
+        return stream
+      }
+    })
+    await openCall(page)
+    await expect(page.locator('html')).toHaveAttribute('data-mic-permission', 'waiting')
+    await chooseCallMore(page, 'Use beside another device')
+    await expect(page.locator('#companionNote')).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new window.Event('allow-microphone')))
+    await expect(page.locator('html')).toHaveAttribute('data-mic-permission', 'ended', { timeout: 5000 })
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect(page.locator('#companionNote')).toBeVisible()
+    await page.locator('#toggleMic').click()
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+  } finally {
+    await context.close()
+  }
+})
+
+test('quiet mode cancels a voice preview and Leave clears playback', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!, { storageState: { cookies: [], origins: [] } })
+  try {
+    const page = await context.newPage()
+    await createRoom(page, baseURL!)
+    await join(page)
+    await openCall(page)
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    const preview = page.locator('#voicePreview')
+    const player = page.locator('#voicePreviewAudio')
+    await openCallEffects(page, 'Voice')
+    await preview.click()
+    await expect(preview).toHaveText('Listening…')
+    await closeCallEffects(page)
+    await chooseCallMore(page, 'Use beside another device')
+    await expect(preview).toHaveText('Hear yourself')
+    await expect(player).not.toHaveAttribute('src', /blob:/)
+    await page.locator('#toggleMic').click()
+    await openCallEffects(page, 'Voice')
+    await preview.click()
+    await expect(player).toHaveAttribute('src', /blob:/, { timeout: 7000 })
+    await closeCallEffects(page)
+    await page.locator('#leaveCall').click()
+    await expect(player).not.toHaveAttribute('src', /blob:/)
+    await expect(player).toHaveJSProperty('paused', true)
   } finally {
     await context.close()
   }

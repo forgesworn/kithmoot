@@ -72,6 +72,11 @@ vectors/        protocol test vectors
 
 ## Common Pitfalls
 
+- Check What’s new against the packaged revision before shipping. Update
+  `app/src/release-notes.json` and its ID for user-visible web changes. Each
+  desktop version needs its own entry in `app/src/desktop-release-notes.json`.
+  See `docs/file-metadata.md` for the release checks.
+
 - Do not read `dist/` as source; it is a build output and not committed.
 - `test:e2e` runs against a deterministic offline relay by default; a red run
   under `E2E_RELAYS=live` can be relay weather, not a regression.

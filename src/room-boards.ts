@@ -4,7 +4,7 @@ import { MAX_CHAT_TEXT_LENGTH } from './chat.js'
 /** Authenticated, room-encrypted catalogue. Its invitations confer board
  * membership, so never place them in public URLs or navigation storage. Agents
  * may read this channel on the same terms as other admitted room members. */
-export const ROOM_BOARDS_CHANNEL = 'boards'
+export { ROOM_BOARDS_CHANNEL } from './channel-names.js'
 export interface RoomBoard { boardId: string; name: string; invitation: string }
 export type RoomBoardMessage = {type: 'kithmoot.boards.v1'; op: 'list'} |
   {type: 'kithmoot.boards.v1'; op: 'share'; board: RoomBoard}

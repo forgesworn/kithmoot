@@ -253,8 +253,12 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
   let failNextCredential = false
   let initialGuestFailures = 0
   try {
+    // WebRTC's UDP TURN lookup ignores the host rules and this fixture serves
+    // no TLS on 443, so TURN over TLS on the profile's port must trust the
+    // fixture's self-signed certificate. Otherwise every call here crosses
+    // three dead routes before media, which a real node does not.
     const mediaBrowser = browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
-      '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1'] })
+      '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1', '--ignore-certificate-errors'] })
     async function device(owner = false) {
       const context = await newDeviceContext(mediaBrowser, baseURL!, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 860 } }); contexts.push(context)
       await context.addInitScript(SYNTHETIC_MIC)

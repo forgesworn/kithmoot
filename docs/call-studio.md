@@ -1,5 +1,18 @@
 # Call studio
 
+## Using two devices nearby
+
+Keep sound on just one device. On the other, choose **Join without audio**
+on the invitation before entering the room. This keeps the speaker off even
+if a call is already playing and skips the usual microphone request when
+joining. The camera and screen share are still available. You can also choose
+**Join without audio** when a call rings or from the ongoing call banner.
+
+During a call, **More → Use beside another device** silences both directions
+and stops any voice preview. **Turn sound on** restores listening alone.
+Turning on the microphone brings the speaker back too. Leave resets the
+choice for the next call. These controls apply to the web and desktop apps.
+
 ## Mic setup
 
 Open **Mic setup** before joining or beside mute during a call. Select

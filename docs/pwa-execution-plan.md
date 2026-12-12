@@ -1,5 +1,9 @@
 # KithMoot PWA execution plan
 
+For the proposed December work, use the [G19–G30 delivery queue](experience-and-level-11.md#delivery-order)
+and its [subagent assignments](experience-and-level-11.md#running-a-goal).
+The P0–P4 checks below still apply to the affected journeys.
+
 Recorded 14 September 2026; delivery state refreshed 15 September 2026. This
 is the working order for the PWA phases in the [client roadmap](client-roadmap.md).
 It is an execution checklist, not a claim that a phase is complete. The

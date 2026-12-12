@@ -7,6 +7,23 @@ import { compareVersions } from '../update-manifest.mjs'
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const readJson = async relative => JSON.parse(await readFile(new URL(relative, import.meta.url), 'utf8'))
 
+test('the updater and downloads page use the same changes as the packaged desktop app', async () => {
+  const [notes, feed, release, page] = await Promise.all([
+    readJson('../../app/src/desktop-release-notes.json'),
+    readJson('../../site/downloads/updates/darwin/arm64/RELEASES.json'),
+    readJson('../../site/downloads/release.json'),
+    readFile(new URL('../../site/downloads/index.html', import.meta.url), 'utf8'),
+  ])
+  const summary = version => {
+    const records = notes.filter(item => item.desktopVersion === version)
+    assert.equal(records.length, 1, `Expected one desktop summary for ${version}`)
+    return records[0].changes.join(' ')
+  }
+  assert.equal(feed.releases[0].updateTo.notes, summary(feed.currentRelease))
+  const text = summary(release.version).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  assert.ok(page.includes(`<strong>New in desktop ${release.version}.</strong> ${text}</p>`))
+})
+
 test('the static Mac update feed exactly identifies the published signed archive', async () => {
   const [release, feed, versions] = await Promise.all([
     readJson('../../site/downloads/release.json'),

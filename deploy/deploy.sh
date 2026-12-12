@@ -122,6 +122,14 @@ revision() {
 echo "==> checking the signed update manifests"
 node scripts/update-signing.mjs check
 
+# Web deployments can also be feed-only or maintenance releases. Surface
+# changes since the last summary without announcing an update on every deploy.
+node -e 'const n = require("./app/src/release-notes.json"); console.log("==> Web notes: " + n.title + " (" + n.date + ")")'
+notes_revision="$(git log -1 --format=%H -- app/src/release-notes.json 2>/dev/null || true)"
+if [[ -n "$notes_revision" ]] && ! git diff --quiet "$notes_revision" -- app/index.html app/src src ':!*.test.ts' ':!app/src/desktop-release-notes.json'; then
+  echo "Web code has changed since these notes. Check user-visible changes against app/src/release-notes.json." >&2
+fi
+
 # --- build ------------------------------------------------------------------
 
 echo "==> building app/dist"
@@ -162,7 +170,7 @@ cp -R app/dist/. "$staging"/j/
 mkdir -p "$staging"/n
 cp -R app/short-link/dist/. "$staging"/n/
 
-for required in index.html style.css .well-known/assetlinks.json j/index.html j/sw.js j/manifest.webmanifest n/index.html n/open.js n/weekly.html n/weekly-calendar.html n/weekly.js n/weekly.css; do
+for required in index.html style.css .well-known/assetlinks.json j/index.html j/sw.js j/whats-new.json j/manifest.webmanifest n/index.html n/open.js n/weekly.html n/weekly-calendar.html n/weekly.js n/weekly.css; do
   [[ -s "$staging/$required" ]] || { echo "deploy.sh: assembled tree is missing $required" >&2; exit 1; }
 done
 

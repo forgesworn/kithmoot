@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.258",
+  "currentRelease": "0.1.260",
   "releases": [
     {
-      "version": "0.1.258",
+      "version": "0.1.260",
       "updateTo": {
-        "version": "0.1.258",
-        "name": "0.1.258",
-        "pub_date": "2026-12-11T17:34:20Z",
-        "notes": "Turn privacy up to 11 with separate device and room dials. See what is configured, preview later levels and get help with your next step.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.258/KithMoot-0.1.258-mac-arm64.zip",
-        "sha256": "9e89a2a6531b5f356951dbec5c74d4152356765408a505a94ef177ae66690389",
-        "size": 213305115
+        "version": "0.1.260",
+        "name": "0.1.260",
+        "pub_date": "2026-12-11T23:13:24Z",
+        "notes": "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending. Joining a call near another device? Choose Join without audio to keep your microphone and speaker off. In Settings, What’s new now shows the changes for your installed desktop version. You can read them offline. KithMoot stops updating camera effect statistics when your camera is off.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.260/KithMoot-0.1.260-mac-arm64.zip",
+        "sha256": "89b0db32fe5badb323c27ab8212b5da7018bbca9b838fe38bd3913d4f738be79",
+        "size": 213309120
       }
     }
   ]

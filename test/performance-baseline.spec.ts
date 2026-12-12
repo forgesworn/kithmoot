@@ -1,13 +1,21 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { createSocket } from 'node:dgram'
+import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
+import {
+  duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
+  markerDurationMs, markerOffsetMs, markerPeriodMs, readListening, scheduleListeningDuplicate,
+  scheduleListeningGap, startListening,
+} from './performance-listening.js'
 import { TEST_RELAY_HTTP, TEST_RELAY_WS, testRelays } from './relays.js'
 import { RoomAgent } from '../src/agent.js'
 import { KINDS } from '../src/kinds.js'
+import { CALL_STUN_KEY } from '../app/src/call-stun.js'
 
 const workloads = (process.env.PERF_WORKLOADS ?? process.env.PERF_WORKLOAD ?? 'video').split(',').map(value => value.trim())
 if (new Set(workloads).size !== workloads.length || workloads.some(value => !['idle', 'chat', 'audio', 'video', 'share'].includes(value))) {
@@ -21,8 +29,31 @@ const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
+const listening = process.env.PERF_LISTENING === '1'
 const requestedRelays = testRelays()
 const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST_RELAY_WS
+if (listening) {
+  if (!fixtureOnly || hidden || workloads.some(value => !['audio', 'video', 'share'].includes(value))) {
+    throw new Error('PERF_LISTENING needs a visible call workload and the offline test relay')
+  }
+  test.use({
+    // Full Chromium headless supports native self-tab capture. Keep the fixture's
+    // disabled hardware output while allowing Chromium to render the tab mix.
+    channel: 'chromium',
+    launchOptions: async ({ launchOptions }, use) => {
+      // The fake media device supplies its own audio even to native tab
+      // capture. This workload supplies its camera and microphone in-page.
+      const args = (launchOptions.args ?? []).filter(arg =>
+        !/^--(?:use-fake-device-for-media-stream|use-fake-ui-for-media-stream|disable-audio-output|enable-automation)(?:=|$)/.test(arg))
+      await use({
+        ...launchOptions,
+        args: [...args, '--disable-audio-output', '--auto-accept-this-tab-capture', '--enable-automation'],
+        ignoreDefaultArgs: launchOptions.ignoreDefaultArgs === true
+          ? true : [...(launchOptions.ignoreDefaultArgs || []), '--mute-audio'],
+      })
+    },
+  })
+}
 if (docked && workloads.some(value => ['idle', 'chat'].includes(value))) throw new Error('A docked workload needs a call')
 if (popout && workloads.some(value => value !== 'share')) throw new Error('A popout workload needs screen sharing')
 if (lateJoin && workloads.some(value => !['video', 'share'].includes(value))) throw new Error('A late-join workload needs cameras')
@@ -191,7 +222,66 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
   return { session, network, invitationReads: invitationReads?.reads }
 }
 
-type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
+type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'arm-listener' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
+type ListeningReading = ReturnType<typeof readListening>
+const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
+  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs })
+
+async function runListeningControls(sender: Page, listener: Page) {
+  const firstSlotMs = Math.ceil((Date.now() + 1_000) / markerPeriodMs) * markerPeriodMs
+  const gapSlotMs = firstSlotMs + markerPeriodMs
+  const duplicateSlotMs = gapSlotMs + markerPeriodMs
+  const lastSlotMs = duplicateSlotMs + markerPeriodMs
+  const earlyMs = markerPeriodMs / 10
+  await Promise.all([
+    sender.evaluate(scheduleListeningGap, { markerAtMs: gapSlotMs, durationMs: markerDurationMs }),
+    listener.evaluate(scheduleListeningDuplicate, { markerAtMs: duplicateSlotMs, delayMs: duplicateDelayMs, periodMs: markerPeriodMs }),
+  ])
+  await listener.waitForTimeout(Math.max(0, lastSlotMs + markerPeriodMs - earlyMs + 400 - Date.now()))
+  const cases = ['before', 'interruption', 'delayed-copy', 'after'] as const
+  const readings = await Promise.all(cases.map(async (kind, index) => {
+    const slotMs = firstSlotMs + index * markerPeriodMs
+    const reading = await drawListening(listener, slotMs - earlyMs, slotMs + markerPeriodMs - earlyMs, [1], 2)
+    return { kind, captureValid: reading.captureValid, source: reading.sources[0]! }
+  }))
+  return { sender: 1, listener: 2, gapMs: markerDurationMs + 200, duplicateDelayMs, readings }
+}
+
+/** Give ICE a reflexive loopback candidate while camera and mic stay denied.
+ * The socket only responds to local STUN binding requests and carries no media. */
+async function startListeningStun() {
+  const socket = createSocket('udp4')
+  const cookie = 0x2112a442
+  const address = '127.0.0.1'
+  let responses = 0
+  socket.on('message', (request, sender) => {
+    if (sender.address !== address || request.length < 20 || request.readUInt16BE(0) !== 0x0001 ||
+      request.readUInt16BE(2) !== request.length - 20 || request.readUInt32BE(4) !== cookie) return
+    const response = Buffer.alloc(32)
+    response.writeUInt16BE(0x0101, 0) // Binding Success Response
+    response.writeUInt16BE(12, 2)
+    request.copy(response, 4, 4, 20)
+    response.writeUInt16BE(0x0020, 20) // XOR-MAPPED-ADDRESS
+    response.writeUInt16BE(8, 22)
+    response.writeUInt8(0x01, 25) // IPv4
+    response.writeUInt16BE(sender.port ^ (cookie >>> 16), 26)
+    response.writeUInt32BE((0x7f000001 ^ cookie) >>> 0, 28)
+    socket.send(response, sender.port, address, error => { if (!error) responses++ })
+  })
+  try {
+    const listening = once(socket, 'listening')
+    socket.bind(0, address)
+    await listening
+  } catch (error) {
+    socket.close()
+    throw error
+  }
+  return {
+    url: `stun:${address}:${socket.address().port}`,
+    responses: () => responses,
+    close: () => new Promise<void>(resolve => socket.close(resolve)),
+  }
+}
 
 function secondaryBrowserSettings(devices: number) {
   const endpoint = process.env.PERF_SECOND_BROWSER_WS
@@ -224,6 +314,10 @@ for (const workload of workloads) {
     }
     const isSpeaker = (index: number) => hasCall && index < speakers
     const secondary = secondaryBrowserSettings(devices)
+    if (listening && (!headless || secondary || speakers > markerBands.length || !baseURL ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname))) {
+      throw new Error('PERF_LISTENING needs headless Chromium on one local host, a loopback app and at most two synthetic speakers')
+    }
     const localBrowserProcesses = Number(process.env.PERF_LOCAL_BROWSER_PROCESSES ?? 1)
     if (!Number.isInteger(localBrowserProcesses) || localBrowserProcesses < 1 || localBrowserProcesses > devices) {
       throw new Error('PERF_LOCAL_BROWSER_PROCESSES must be between 1 and PERF_DEVICES')
@@ -239,8 +333,10 @@ for (const workload of workloads) {
     const fixtureRelays = new Set([new URL(TEST_RELAY_WS).href, proxyRelay.href])
     const targets: Array<{ page: Page; device: number; presentation: 'primary' | 'share-popout'; monitor: Awaited<ReturnType<typeof monitorPage>> }> = []
     let measurementStarted: number | undefined
+    let measurementEnded: number | undefined
     let seedAgent: RoomAgent | undefined
     let joinPage: Page | undefined
+    let listeningStun: Awaited<ReturnType<typeof startListeningStun>> | undefined
     const result = {
       schemaVersion: 8, qualified: false,
       evidence: secondary ? 'synthetic workload across two browser processes'
@@ -280,9 +376,19 @@ for (const workload of workloads) {
       lateJoinReadyMs: null as number | null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       fixtureInvitationCountOnFailure: null as number | null,
+      listening: listening ? {
+        observation: 'Chromium self-tab digital audio mix',
+        source: 'synthetic microphone syllables with source-specific spectral markers',
+        periodMs: markerPeriodMs, durationMs: markerDurationMs,
+        loopbackStunResponses: 0,
+        sourceClocks: [] as Array<{ device: number; before: ReturnType<typeof listeningSourceState>; after: ReturnType<typeof listeningSourceState> }>,
+        receivers: [] as Array<ListeningReading & { device: number; presentation: 'call' | 'dock' | 'share-popout' }>,
+        controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
+      } : undefined,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
+      if (listening) listeningStun = await startListeningStun()
       if (secondary) {
         const secondBrowser = await browser.browserType().connect(secondary.endpoint, { timeout: 20_000 }).catch(() => {
           throw new Error('Could not connect to the second Chromium process. Check the local tunnel and Playwright versions.')
@@ -296,22 +402,59 @@ for (const workload of workloads) {
         browsers.push(local)
         result.browserProcessVersions.push(local.version())
       }
+      if (listening) {
+        for (const local of browsers) {
+          const session = await local.newBrowserCDPSession()
+          try {
+            const { arguments: args } = await session.send('Browser.getBrowserCommandLine')
+            if (!args.includes('--disable-audio-output') || !args.includes('--auto-accept-this-tab-capture') ||
+              args.some(arg => /^--(?:use-fake-device-for-media-stream|use-fake-ui-for-media-stream|mute-audio)(?:=|$)/.test(arg))) {
+              throw new Error('Chromium did not launch with the isolated listening fixture flags')
+            }
+          } finally { await session.detach() }
+        }
+      }
+      async function armListener(page: Page, device: number) {
+        await page.bringToFront()
+        await page.evaluate(startListening, { bands: markerBands, worklet: listeningWorklet }).catch((cause: unknown) => {
+          throw new Error(`Device ${device + 1} tab-output reference check failed`, { cause })
+        })
+      }
       for (let device = 0; device < devices; device++) {
         const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
         const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
+        if (listening) await context.clearPermissions()
         if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
         result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
         result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
-        await context.addInitScript(SYNTHETIC_MIC)
+        if (listeningStun) {
+          const origin = new URL(baseURL!).origin
+          await context.addInitScript(({ origin, key, url }) => {
+            if (window.origin === origin) localStorage.setItem(key, JSON.stringify([url]))
+          }, { origin, key: CALL_STUN_KEY, url: listeningStun.url })
+          await context.addInitScript(installListeningMedia, {
+            device: device + 1, origin, bands: markerBands,
+            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs: markerOffsetMs,
+          })
+        } else await context.addInitScript(SYNTHETIC_MIC)
         // Once promoted, a guest starts capture with the button in the call bar.
         if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()
         page.on('pageerror', err => { if (process.env.PERF_DEBUG === '1') console.log(`[pageerror] device ${device}: ${err.message}`) })
         page.on('console', msg => { if (process.env.PERF_DEBUG === '1' && msg.type() === 'error') console.log(`[console.error] device ${device}: ${msg.text()}`) })
         pages.push(page)
-        targets.push({ page, device, presentation: 'primary', monitor: await monitorPage(context, page, hidden && device === 0) })
+        const monitor = await monitorPage(context, page, hidden && device === 0)
+        if (listening) {
+          const { targetInfo: { browserContextId } } = await monitor.session.send('Target.getTargetInfo')
+          if (!browserContextId) throw new Error('Listening capture requires an isolated browser context')
+          const origin = new URL(baseURL!).origin
+          await Promise.all(['camera', 'microphone'].map(name => monitor.session.send('Browser.setPermission', {
+            permission: { name }, setting: 'denied', origin, browserContextId,
+          })))
+        }
+        targets.push({ page, device, presentation: 'primary', monitor })
       }
       const room = await createRoom(pages[0]!, baseURL!, undefined, 'Device 1', { moderated })
       if (requestedSeedMessages) {
@@ -412,6 +555,10 @@ for (const workload of workloads) {
           // Join the existing call after its roster entry arrives, rather than
           // starting a second call before another client's presence settles.
           if (hasCall) {
+            if (result.listening) {
+              advance('arm-listener')
+              await armListener(page, index)
+            }
             if (index > 0) {
               advance('find-call')
               await expect(page.locator('#callToggle')).toHaveText('Join call')
@@ -482,11 +629,25 @@ for (const workload of workloads) {
         result.popouts++
       }
       if (docked) {
-        await pages[1]!.locator('#workspaceBrandHome').click()
-        await expect(pages[1]!.locator('#home')).toBeVisible()
+        await pages[1]!.locator('#appHome').click({ timeout: 15_000 })
+        await expect(pages[1]!.locator('#home:visible, #rooms:visible').first()).toBeVisible()
         await expect(pages[1]!.locator('#callDock')).toBeVisible()
       }
       if (hidden) await expect.poll(() => pages[0]!.evaluate(() => document.visibilityState)).toBe('hidden')
+      if (result.listening) {
+        for (const { page, device, presentation } of targets) {
+          if (presentation !== 'share-popout') continue
+          // The popout is an inherited-origin about:blank document.
+          await page.evaluate(installListeningMedia, {
+            device: device + 1, origin: new URL(baseURL!).origin, bands: markerBands,
+            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs: markerOffsetMs,
+          })
+          await armListener(page, device)
+        }
+        result.listening.sourceClocks = await Promise.all(pages.slice(0, speakers).map(async (page, index) => ({
+          device: index + 1, before: await page.evaluate(listeningSourceState), after: null,
+        })))
+      }
       measurementStarted = Date.now()
       result.measurementStartedAt = new Date(measurementStarted).toISOString()
       while (Date.now() - measurementStarted < seconds * 1000) {
@@ -521,6 +682,40 @@ for (const workload of workloads) {
         }
         await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
       }
+      measurementEnded = Date.now()
+      if (result.listening) {
+        const endMs = measurementEnded
+        const startMs = measurementStarted
+        // Let the audio analyser finish its final window and post the counters.
+        await pages[0]!.waitForTimeout(400)
+        result.listening.receivers = await Promise.all(targets.map(async ({ page, device, presentation }) => ({
+          device: device + 1,
+          presentation: presentation === 'share-popout' ? presentation : docked && device === 1 ? 'dock' as const : 'call' as const,
+          ...await drawListening(page, startMs, endMs,
+            presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers),
+        })))
+        await Promise.all(result.listening.sourceClocks.map(async source => {
+          source.after = await pages[source.device - 1]!.evaluate(listeningSourceState)
+        }))
+        expect(result.listening.sourceClocks.filter(({ before, after }) => [before, after].some(source =>
+          source?.state !== 'running' || Math.abs(source.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
+        expect(result.listening.receivers.filter(receiver => !receiver.captureValid), 'Tab-output analyser clock and capture coverage').toEqual([])
+        if (devices === 2 && speakers === 2 && workload === 'audio' && !docked) {
+          const controls = result.listening.controls = await runListeningControls(pages[0]!, pages[1]!)
+          expect(controls.readings.map(({ captureValid, source }) => [captureValid, source.scored, source.missing, source.duplicated]),
+            'Listener detects one missing marker and one delayed copy, with ordinary playback before and after')
+            .toEqual([[true, 1, 0, 0], [true, 1, 1, 0], [true, 1, 0, 1], [true, 1, 0, 0]])
+          const repeat = controls.readings[2]!.source.maxRepeatDelayMs
+          expect(repeat, 'The extra marker has the injected output delay').not.toBeNull()
+          expect(Math.abs(repeat! - duplicateDelayMs)).toBeLessThan(240)
+        }
+        const defects = result.listening.receivers.flatMap(receiver => receiver.sources
+          .filter(source => source.expected
+            ? !source.scored || source.missing !== 0 || source.duplicated !== 0
+            : source.unexpected !== 0)
+          .map(source => ({ device: receiver.device, surface: receiver.presentation, ...source })))
+        expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+      }
       if (result.presentationPause) {
         const { startedAtMs, resumedAtMs } = result.presentationPause
         expect(startedAtMs, 'Synthetic presentation pause started').not.toBeNull()
@@ -547,13 +742,14 @@ for (const workload of workloads) {
       throw error
     } finally {
       try {
+        if (result.listening) result.listening.loopbackStunResponses = listeningStun?.responses() ?? 0
         const directory = info.outputPath('performance')
         await mkdir(directory, { recursive: true, mode: 0o700 })
         const file = path.join(directory, 'baseline.json')
         const invitationReads = traceInvitations ? targets.filter(target => target.presentation === 'primary')
           .map(({ device, monitor }) => ({ device: device + 1, reads: monitor.invitationReads })) : undefined
         await writeFile(file, JSON.stringify({ ...result, invitationReads, endedAt: new Date().toISOString(),
-          measurementElapsedMs: measurementStarted === undefined ? null : Date.now() - measurementStarted,
+          measurementElapsedMs: measurementStarted === undefined ? null : (measurementEnded ?? Date.now()) - measurementStarted,
           loadAverageAtEnd: os.loadavg(),
         }, null, 2) + '\n', { mode: 0o600 })
         await info.attach('performance-baseline', { path: file, contentType: 'application/json' })
@@ -561,6 +757,7 @@ for (const workload of workloads) {
         await seedAgent?.leave().catch(() => {})
         await Promise.allSettled(contexts.map(context => context.close()))
         await Promise.allSettled(browsers.slice(1).map(local => local.close()))
+        await listeningStun?.close()
       }
     }
   })

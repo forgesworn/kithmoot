@@ -2,9 +2,12 @@ import { test, expect } from '@playwright/test'
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
 
-const notes: { title: string; changes: string[] } = JSON.parse(
+const webNotes: { title: string; changes: string[] } = JSON.parse(
   await readFile(new URL('../app/src/release-notes.json', import.meta.url), 'utf8'),
 )
+const desktopVersion = JSON.parse(await readFile('desktop/package.json', 'utf8')).version
+const desktopNotes = JSON.parse(await readFile('app/src/desktop-release-notes.json', 'utf8'))
+  .find((record: { desktopVersion: string }) => record.desktopVersion === desktopVersion)
 
 let api: string
 test.beforeAll(async () => { api = (await build({ entryPoints: ['test/fixtures/metadata-api.ts'], bundle: true, write: false, format: 'iife', globalName: 'MetadataTest', target: 'es2022' })).outputFiles![0]!.text })
@@ -36,7 +39,9 @@ test('Metadata navigation explains disclosures without making an IP lookup', asy
 for (const profile of [
   { name: 'existing pre-notes', key: 'kithmoot.participant', value: 'a'.repeat(64) },
   { name: 'previously updated', key: 'kithmoot.release-notes-seen', value: 'older-version' },
-]) test(`${profile.name} profiles can read changes again without activating an update`, async ({ page, baseURL }) => {
+]) test(`${profile.name} profiles can read changes again without activating an update`, async ({ page, baseURL }, testInfo) => {
+  const desktop = testInfo.project.name === 'chromium-desktop'
+  const notes = desktop ? desktopNotes : webNotes
   await page.addInitScript(({ key, value }) => localStorage.setItem(key, value), profile)
   await page.goto(baseURL!)
   const summary = page.locator('#releaseSummary')
@@ -51,11 +56,37 @@ for (const profile of [
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { name: notes.title, exact: true })).toBeVisible()
   await expect(dialog.getByRole('listitem')).toHaveText(notes.changes)
+  await expect(dialog).toContainText(desktop ? `Desktop ${desktopVersion} ·` : 'Web ·')
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('#openAppSettings').click()
+  await page.context().setOffline(true)
   await page.locator('#appWhatsNew').click()
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('listitem')).toHaveText(notes.changes)
   await expect(page.locator('#updateNotice')).toBeHidden()
+})
+
+test('desktop preview uses only the offered package even when the server is further ahead', async ({ page, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium-desktop')
+  await page.addInitScript(() => {
+    Object.assign(window, { kithmootDesktop: {
+      onOpenRoom: () => {}, setCallActive: () => {}, setUnread: () => {}, notify: () => {},
+      updateState: async () => ({ phase: 'ready', version: 'v1.2.3' }),
+      onUpdateState: () => {}, installUpdate: () => { throw new Error('Unexpected activation') },
+    } })
+  })
+  const offer = { ...webNotes, desktopVersion: '1.2.3', title: 'Your desktop release' }
+  let desktop = [{ ...offer, desktopVersion: '1.2.4', title: 'A later desktop release' }, offer]
+  await page.route('**/whats-new.json?*', route => route.fulfill({ json: { ...webNotes, desktop } }))
+  await page.goto(baseURL!)
+  await expect(page.locator('#updateNotice')).toBeVisible()
+  await page.locator('#updateChanges').click()
+  await expect(page.locator('#releaseNotes')).toContainText(offer.title)
+  await page.locator('#releaseNotes [data-notes-close]').click()
+  desktop = desktop.slice(0, 1)
+  await page.locator('#updateChanges').click()
+  await expect(page.locator('#releaseNotes')).toContainText('unavailable')
+  await expect(page.locator('#releaseNotes h3')).toHaveCount(0)
 })
 
 test('photos and office documents lose hidden metadata while keeping readable content', async ({ page, baseURL }) => {
