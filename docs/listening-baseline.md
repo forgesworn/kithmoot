@@ -8,9 +8,31 @@ PERF_LISTENING=1 PERF_DEVICES=2 PERF_WORKLOAD=audio PERF_SECONDS=45 \
 
 PERF_LISTENING=1 PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JOIN=1 PERF_SECONDS=45 \
   npx playwright test -c playwright.performance.config.ts
+
+PERF_LISTENING=1 PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JOIN=1 \
+  PERF_STUDIO=1 PERF_POPOUT=1 PERF_QUIET_JOIN=1 PERF_SECONDS=300 \
+  npx playwright test -c playwright.performance.config.ts
 ```
 
 Use `PERF_DOCKED=1` to observe the second device with its call docked. Use `PERF_POPOUT=1` with the share workload to observe the regular viewer and its video popout separately. The popout and each publishing device have zero expected markers from sources they should never hear. The existing share fixture provides silent video. The late-join test records join stages and scores the new listener once the media readiness checks have passed.
+
+### Studio and quiet entry
+
+`PERF_STUDIO=1` opens **Room mixer → Screen share → Preview programme** on
+the producer. It selects the live share. Each sample requires a new frame
+from a visible, muted, video-only preview. The producer should still hear
+the other speaker exactly once in the call. The second device can open the
+share popout at the same time.
+
+`PERF_QUIET_JOIN=1` requires at least three clients, with the last client
+in the audience. Its analyser starts before Join. The last client chooses
+**Join without audio** and stays quiet for four additional marker periods
+after media readiness. Look under `listening.quiet` for advancing packet
+and jitter-buffer counters, simultaneous audible references on other tabs
+and zero detected speaker markers on the quiet tab. Chromium can report
+zero received audio energy during deliberate mute. After **Turn sound on**,
+the normal energy and single-playback checks must pass on that same tab.
+The listener must never request a microphone.
 
 ## Evidence gates
 
@@ -26,7 +48,7 @@ The run fails if an expected source has no complete slots, if a marker is missin
 
 Look under `listening` in the fixture's `performance/baseline.json`. Each receiver has a surface, clock coverage, reference marker duration, and per-source counts for scored slots, missing markers, repeated markers or unexpected playback. The capture signal aggregate also covers the reference marker. A missing marker with growing inbound energy and jitter-buffer samples leaves the post-decode route and marker detection for investigation. It takes a valid capture and positive control to make this distinction. The controls establish the detector's response on the ordinary loopback path.
 
-These measurements cover synthetic microphone audio at Chromium's digital output. Onset time includes tab-capture delay. A 300 ms marked syllable every 1.5 seconds measures marker delivery and repeats. Loss between syllables and brief gaps within a detected syllable remain open. Acoustic output, echo cancellation with live microphones, shared audio, Studio monitoring, device interruptions and real networks need their respective acceptance runs.
+These measurements cover synthetic microphone audio at Chromium's digital output. Onset time includes tab-capture delay. A 300 ms marked syllable every 1.5 seconds measures marker delivery and repeats. Loss between syllables and brief gaps within a detected syllable remain open. Acoustic output, echo cancellation with live microphones, screen-share audio, live programme distribution, device interruptions and real networks need their respective acceptance runs.
 
 ## 11 December 2026 observations
 
@@ -68,6 +90,51 @@ and the share were already live. That client received both speakers and
 all three pictures. Each of the 14 remote audio paths scored 29 full slots.
 
 Scoring started after media readiness. It leaves the join transition, short
-gaps within speech, speakerphone echo and real network changes open. Next,
-compare the popout and the studio monitor with the same listening check.
+gaps within speech, speakerphone echo and real network changes open.
 Private aggregate receipts are `g19-m4-control.json` and `g19-m4-late-eight.json`.
+
+
+### 12 December 2026 · Studio, popout and quiet entry
+
+Chromium 151.0.7922.34 on clean revision `bdd133b1`. The three-client
+and eight-client runs each had two publishers with cameras, one silent
+screen share, a Studio preview on the producer, a separate share popout
+on the second speaker and a late audience member joining without audio.
+Each run used a single host and local UDP. The eight-client run used
+a 16-core Mac. Timings include the tab analyser.
+
+| Run | Complete remote slots | Missed or repeated | Unexpected local or popout | Onset p95 across paths | Concealment events |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two callers, audio only, 45 s | 58 | 0 | 0 | 160–163 ms | 0 |
+| Three clients, 45 s after opt-in | 116 | 0 | 0 | 192–205 ms | 8 |
+| Eight clients, 300 s after opt-in | 2,786 | 0 | 0 | 141–169 ms | 0 |
+
+Both quiet listeners received packets and emitted jitter-buffer samples
+from both sources. Each reference heard three complete markers per speaker.
+The quiet tabs heard none during 6.97 and 6.72 seconds respectively and
+made no microphone requests. After opt-in the eight-client run scored 199
+slots on each of 14 paths. All nine capture checks passed. All 146 Studio
+observations received a new frame. The two-client control detected the
+injected gap and the repeated syllable 620 ms after the first.
+
+Private aggregate receipts are `control`, `quiet-final` and `m4-quiet-eight`
+in the 12 December G19 playout evidence. Counter deltas cover the first
+through last samples on the same inbound streams.
+
+### Listening issues in priority order
+
+1. **Loud feedback on nearby devices.** The physical report remains open.
+   The test isolates digital playback. It found no separate delayed copy
+   in the dock, Studio preview or share popout. It cannot rule out an
+   acoustic loop or two copies overlapping within one detected marker.
+   Compare the two phones in separate spaces first. Use low volume for a
+   controlled nearby check and stop at the first sign of feedback.
+2. **Brief gaps during overlapping speech.** The three-client run had
+   4,089 concealed samples across the four inbound paths with zero reported
+   packet loss. Six of eight events occurred in the same sampling interval
+   ending 4.24 seconds into the run. The cause and audibility are unknown.
+   Compare continuous speech and renderer timing on the same host before
+   changing microphone processing.
+3. **Recovery after an interruption.** The injected gap demonstrated
+   detector sensitivity. Test an actual network switch and Android audio
+   focus change separately, including time to the first intelligible word.

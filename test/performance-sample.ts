@@ -21,7 +21,9 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
         if (row.type === 'inbound-rtp' || row.type === 'outbound-rtp') {
           const stream: Record<string, unknown> = { series: `${connection}:${row.type}:${row.id}`, direction: row.type, kind: row.kind }
           if (includeDiagnosticDetails && row.mid !== undefined) stream.mid = row.mid
-          for (const key of ['bytesReceived', 'bytesSent', 'packetsReceived', 'packetsSent', 'packetsLost', 'framesDecoded', 'framesEncoded', 'framesPerSecond', 'frameWidth', 'frameHeight', 'jitter', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalAudioEnergy', 'totalSamplesDuration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason']) {
+          for (const key of ['bytesReceived', 'bytesSent', 'packetsReceived', 'packetsSent', 'packetsLost', 'framesDecoded', 'framesEncoded', 'framesPerSecond', 'frameWidth', 'frameHeight', 'jitter', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalAudioEnergy', 'totalSamplesDuration',
+            'totalSamplesReceived', 'concealedSamples', 'silentConcealedSamples', 'concealmentEvents',
+            'insertedSamplesForDeceleration', 'removedSamplesForAcceleration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason']) {
             if (typeof row[key] === 'number' || typeof row[key] === 'string') stream[key] = row[key]
           }
           const codec = byId.get(row.codecId)
