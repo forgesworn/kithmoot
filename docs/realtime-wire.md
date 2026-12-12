@@ -112,6 +112,27 @@ a bounded, expiring map to reject replay during the signalling replay window.
 Subscribing does not confer decryption or room membership. Clients reject
 unbound publications irrespective of what the operator forwards.
 
+### Temporary video pauses
+
+A listener can offer `videoPause:1` in `live-bind`. A supporting operator
+echoes that value in `live-bound`. After readiness, an authenticated
+`live-video-pause` for this link carries a positive, strictly increasing
+safe integer `sequence` and a `paused` array. Each array replaces the
+previous one. Accept only distinct IDs from the initial subscription set
+(up to 64). Reject an invalid update as a whole, without consuming its
+sequence. Suppress only video to the requesting link. An empty array
+restores all its original routes. Ignore earlier sequences even after
+expiry. Discard the state and timer on replacement or closure.
+
+The listener sends a full update on change and refreshes a pause every
+four active samples. Each accepted pause expires after 12 seconds without
+renewal. Updates are best effort. A lost restore can delay recovery until
+expiry. The operator sees which opaque video IDs relate to each pause,
+its timing and the affected transport link. It may infer network pressure
+or viewing priority. The listener keeps audio statistics, source roles,
+room membership and keys local. Only the listener selects camera video
+from its approved bindings. The operator cannot classify screen content.
+
 ### Optional audio batching
 
 A receiver can include `audioBatch:1` in `live-bind`. The operator can echo

@@ -146,6 +146,22 @@ describe('realtime adapter publication and transport lifetime', () => {
     expect(f.options.onError).not.toHaveBeenCalled()
   })
 
+  it('does not burst unrelated keyframes when audio or one camera cannot send', async () => {
+    const f = fixture(), link = linkFixture()
+    f.options.local = [f.local, { ...source(), role: 'screen', video: publication('5'), audio: publication('6') }]
+    const adapter = await create(f.options)
+    adapter.replaceForwarder(link)
+    for (const encoder of f.encoders) encoder.requestKeyFrame.mockClear()
+    link.send.mockReturnValue(false)
+    f.outputs[0](compressed('audio'))
+    await vi.advanceTimersByTimeAsync(5)
+    for (const encoder of f.encoders) expect(encoder.requestKeyFrame).not.toHaveBeenCalled()
+    f.outputs[1](compressed('video'))
+    await vi.advanceTimersByTimeAsync(5)
+    expect(f.encoders[0].requestKeyFrame).not.toHaveBeenCalled()
+    expect(f.encoders[1].requestKeyFrame).toHaveBeenCalledOnce()
+  })
+
   it('drains the previous path on replacement and preserves publication salt and sequence', async () => {
     const f = fixture(), adapter = await create(f.options), first = linkFixture(), second = linkFixture()
     adapter.replaceForwarder(first)

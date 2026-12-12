@@ -434,3 +434,75 @@ describe('pinned expiring service discovery', () => {
     discovery.close()
   })
 })
+
+describe('temporary video pauses', () => {
+  it('requires negotiation, readiness, the current binding and an increasing sequence, then expires even after lost resume', () => {
+    vi.useFakeTimers()
+    const { session, service } = host()
+    const apply = vi.spyOn(service.router, 'pauseVideo')
+    const start = (id: number, videoPause = 1) => session.receive(CLIENT, 'live-bind', identifier(id),
+      { videoPause, subscriptions: [PUBLICATION], publications: [] })
+    const update = (sequence: number, paused = [PUBLICATION], id = 1, from = CLIENT) =>
+      session.receive(from, 'live-video-pause', identifier(id), { sequence, paused })
+    start(1)
+    expect(session.sendSignal.mock.calls[0][1].payload).toEqual({ ...BOUND_POLICY, videoPause: 1 })
+    update(1)
+    session.receive(CLIENT, 'live-ready', identifier(1), {})
+    update(1, [PUBLICATION], 2)
+    update(1, [PUBLICATION], 1, OTHER)
+    update(1, [PUBLICATION, PUBLICATION])
+    update(0)
+    update(1.5)
+    expect(apply).not.toHaveBeenCalled()
+    update(99, [SECOND])
+    expect(apply).toHaveReturnedWith(false)
+    update(2)
+    update(2, [])
+    update(1, [])
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(apply).toHaveBeenLastCalledWith(CLIENT, [PUBLICATION])
+    vi.advanceTimersByTime(8000)
+    update(3)
+    vi.advanceTimersByTime(11999)
+    expect(apply).toHaveBeenCalledTimes(3)
+    vi.advanceTimersByTime(1)
+    expect(apply).toHaveBeenLastCalledWith(CLIENT, [])
+    update(3)
+    expect(apply).toHaveBeenCalledTimes(4)
+    update(4)
+    update(5, [])
+    expect(vi.getTimerCount()).toBe(0)
+    update(6)
+    start(2, 99)
+    session.receive(CLIENT, 'live-ready', identifier(2), {})
+    update(7)
+    update(1, [PUBLICATION], 2)
+    expect(apply).toHaveBeenCalledTimes(7)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([true, false])('limits pauses to visible cameras and stops on close (negotiated %s)', async accepted => {
+    vi.useFakeTimers()
+    const session = new Session()
+    const source = (id: string, role: 'camera' | 'screen' = 'camera') => ({
+      sender: CLIENT, role, video: { sender: CLIENT, id },
+    })
+    let late = 0
+    const sample = vi.fn(() => ({ decoders: [{ audioFrames: 0, videoFrames: 0, droppedVideo: 0, droppedAudio: late,
+      audioDecodeDrops: { order: 0, decoderQueue: 0, late, decoderError: 0, outputFormat: 0, playoutQueue: 0 } }] }))
+    const pending = connectRealtimeService({ runtime, session, operator: OTHER, ice, publications: [],
+      subscriptions: [PUBLICATION, SECOND], onDatagram() {},
+      audioPriority: { remote: [source(PUBLICATION), source(SECOND, 'screen'), source(identifier(88))], sample } })
+    const bind = session.sendSignal.mock.calls[0][1]
+    expect(bind.payload.videoPause).toBe(1)
+    session.receive(OTHER, 'live-bound', bind.requestId, { ...BOUND_POLICY, ...(accepted && { videoPause: 1 }) })
+    const link = await pending
+    for (let i = 0; i < 2; i++) { late += 10; vi.advanceTimersByTime(1000) }
+    const updates = session.sendSignal.mock.calls.filter(([, s]) => s.type === 'live-video-pause')
+    if (accepted) expect(updates).toEqual([[OTHER, { type: 'live-video-pause', requestId: bind.requestId,
+      transport: TRANSPORT, payload: { sequence: 1, paused: [PUBLICATION] } }]])
+    else { expect(updates).toHaveLength(0); expect(sample).not.toHaveBeenCalled() }
+    link.close()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

@@ -152,12 +152,32 @@ const { remote, subscriptions } = planRealtimeSubscriptions(
   approvedRemoteSources, new Set(visibleCameraVideoIds),
 )
 const adapter = await RealtimeCallAdapter.create({ ...mediaOptions, remote })
-const connection = await connectRealtimeService({ ...serviceOptions, subscriptions })
+const connection = await connectRealtimeService({
+  ...serviceOptions, subscriptions,
+  audioPriority: { remote, sample: () => adapter.snapshot() },
+})
 ```
 
-This selects the gallery at connection time. Changing the set afterwards
-has no effect on a live connection. Enforce permissions and membership
-changes separately, including when a presenter leaves.
+The initial set caps the gallery for this connection. Enforce permissions
+and membership changes separately, including when a presenter leaves.
+
+The optional `audioPriority` setting lets one listener temporarily receive
+fewer cameras without reconnecting. Order the approved sources with the
+most important camera first. The listener checks its local decoder totals
+once a second. If at least three audio frames and at least 5% of played
+plus late frames miss their deadline for two consecutive samples, keep
+only that first camera. Two more bad samples can pause it too. A single
+camera pauses after the first pair of bad samples. Microphones and
+presentations remain subscribed throughout.
+
+Bring back one camera after five samples with audio progress, at most
+2% late frames across those samples and no current pressure. The existing
+keyframe and picture ordering rules handle the gap. These are experimental
+thresholds. They do not diagnose the cause of delay or measure audible
+quality. A long outage without arrivals provides no lateness signal.
+Without the option or a matching operator the initial gallery stays fixed.
+See the [temporary video pause protocol](realtime-wire.md#temporary-video-pauses)
+for expiry and the metadata visible to the operator.
 
 1. Use existing camera/privacy controls and protected screen/window/area
    sharing to produce local `MediaStream`s. The adapter accepts their
@@ -272,6 +292,15 @@ covered centre and visible edge of each share and reject delivery of any
 unrequested publication. Then hide and restore one presentation while
 checking picture and audio on the other. CI exercises four participants
 and two remote cameras each. Loss and replacement run in the original suite.
+
+With two cameras per listener, one non-presenter opts into audio priority.
+After the ordinary checks, release only that listener's generated audio in
+440 ms bursts. Verify actual late discards, zero additional packets on the
+paused video for 1.25 seconds after removing the delay, progress on every
+audio decoder, the leading camera and both shares, and continued decoding
+of the paused camera at another listener. Require fresh video on the
+original link within ten seconds of that check. Keep these observations
+separate from baseline rates. No physical playback is involved.
 
 To split the load, use a second disposable Playwright Chromium server on
 loopback with the matching build, headless, `--enable-automation`,

@@ -130,3 +130,39 @@ Private receipts in `kithmoot-stage-forward-20261212` are `final16-full`,
 `split16-single`. These are short generated-media checks. Physical
 speakerphone sound, live gallery changes, moderation, long calls and
 audience capacity need separate qualification.
+
+## Audio priority under load
+
+The [optional SDK setting](realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
+was tested with two remote cameras per listener, all microphones and two
+protected shares with audio. One non-presenter opted in. The split runs
+placed two clients including that listener on the M1. The operator and
+remaining clients ran on the M4. The same generated codecs and half-second
+windows as above were used. These figures precede the artificial delay.
+
+| Participants | Hosts | Seconds | Audio paths | Slowest audio (frames/s) | Stalled windows | Late frames | Playout queue drops | Frozen video paths |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | M4 + M1 | 47.0 | 18 | 49.87 | 0 | 0 | 6 | 0 |
+| 16 | M4 | 47.3 | 270 | 49.97 | 0 | 0 | 0 | 0 |
+| 16 | M4 + M1 | 47.4 | 270 | 49.88 | 0 | 0 | 85 | 0 |
+
+Both 16-person runs checked 32 camera and 30 presentation paths. The
+208 off-page camera paths received no video. Each presentation could be
+hidden and restored independently. The split run still discarded some
+audio at playout on the M1. These short samples do not establish audible
+quality, long-call stability or improvement caused by adaptation.
+
+After those checks, the fixture held one listener's incoming audio and
+released it every 440 ms. The operator stopped forwarding that listener's
+second camera. After removing the delay, the camera received zero packets
+for the measured 1.25 seconds. The leading camera, both shares and all
+five or 17 audio decoders advanced. A second listener continued decoding
+the same camera. Fresh video resumed on the original connection in all
+three runs. The delay was applied after transport, so this exercises
+detection and recovery independently of available network capacity.
+
+An earlier four-person split run missed the recovery deadline when the
+policy required five perfect seconds. A deterministic test now covers
+occasional late frames during recovery. The private receipts under
+`kithmoot-voice-priority-20261212` are `split4` for that failure and
+`split4recovery`, `final16` and `split16` for the table.
