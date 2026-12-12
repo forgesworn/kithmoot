@@ -1,6 +1,6 @@
 # G19a listening baseline
 
-Run the listening collector against the offline Chromium performance fixture. It measures the digital sound rendered by each synthetic test tab, alongside the existing WebRTC RTP, jitter-buffer and decoded audio counters. It uses generated syllables with two spectral markers per microphone. A listener can distinguish the two speakers even when their syllables overlap.
+Run the listening collector against the offline Chromium performance fixture. It measures the digital sound rendered by each synthetic test tab, alongside the existing WebRTC RTP, jitter-buffer and decoded audio counters. It uses generated syllables with two spectral markers per microphone. Each of up to 16 publishers has a different pair of tones. The detector scores each voice separately when syllables overlap.
 
 ```sh
 PERF_LISTENING=1 PERF_DEVICES=2 PERF_WORKLOAD=audio PERF_SECONDS=45 \
@@ -15,6 +15,27 @@ PERF_LISTENING=1 PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JO
 ```
 
 Use `PERF_DOCKED=1` to observe the second device with its call docked. Use `PERF_POPOUT=1` with the share workload to observe the regular viewer and its video popout separately. The popout and each publishing device have zero expected markers from sources they should never hear. The existing share fixture provides silent video. The late-join test records join stages and scores the new listener once the media readiness checks have passed.
+
+### Moderated stage
+
+Set the device and speaker counts equal. Keep the number of browser processes,
+media profile, hardware and collection time fixed when comparing stage sizes.
+Start small and check CPU and memory between runs. The
+[stage measurements](stage-listening.md) include the first observed host limit.
+
+```sh
+PERF_LISTENING=1 PERF_DEVICES=4 PERF_SPEAKERS=4 PERF_WORKLOAD=share \
+  PERF_LOCAL_BROWSER_PROCESSES=2 PERF_SECONDS=45 \
+  npx playwright test -c playwright.performance.config.ts
+```
+
+The first two microphones keep their original markers. Each publisher
+sends a 300 ms syllable every 1.5 seconds. Starts are 100 ms apart up
+to 15 publishers and 93.75 ms apart at 16. The receipt records the
+frequencies and spacing. Sixteen publishers generate 240 directed paths.
+Each receiver must detect every other voice and none of its own. This
+staggered workload exercises overlapping speech with up to four syllables
+at once. All microphones remain on.
 
 ### Studio and quiet entry
 
@@ -36,7 +57,7 @@ The listener must never request a microphone.
 
 ## Evidence gates
 
-- The run requires headless Chromium on one host, loopback app and relay fixtures, and at most two speakers. Browser camera and microphone permissions are denied. The fixture supplies microphone, camera and screen sources in the page. KithMoot's device STUN setting points to a loopback-only responder so ICE can find a direct same-host path with capture permissions denied. The receipt records STUN response counts and selected candidate types.
+- The run requires headless Chromium on one host, loopback app and relay fixtures, and at most 16 speakers. Browser camera and microphone permissions are denied. The fixture supplies microphone, camera and screen sources in the page. KithMoot's device STUN setting points to a loopback-only responder so ICE can find a direct same-host path with capture permissions denied. The receipt records STUN response counts and selected candidate types.
 - Chromium hardware audio output is disabled at launch and the collector checks the actual browser flags before opening a room. The collector requests only the current test tab, excludes system audio and monitor capture, and verifies the tab's private capture handle and local playback suppression before connecting the analyser. A separate synthetic reference marker must arrive through an ordinary HTML audio element on every observed tab, including a popout where the workload expects silence. The primary tabs verify this path before joining the call. Their receipts record the check as a separate join stage.
 - The analyser keeps only marker presence, timing and bounded signal aggregates. It connects to Chromium's silent `none` sink. The receipt contains device numbers rather than participant identifiers and has no audio, video or per-marker recordings.
 - The analyser aligns its render clock to the host monotonic clock through Chromium output timestamp pairs. Pairs more than 500 ms apart, timestamp ages above 100 ms, local clock steps above 100 ms, insufficient interval coverage or an ended capture invalidate the reading. Accumulated drift across a valid window is reported alongside local alignment quality. The source clocks must be running and stay within 100 ms of their scheduled origin. Incomplete slots are excluded.

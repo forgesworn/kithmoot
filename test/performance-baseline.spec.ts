@@ -230,7 +230,7 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'arm-listener' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 type ListeningReading = ReturnType<typeof readListening>
 const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
-  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs })
+  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount) })
 
 // Chromium can report zero received energy on a muted output. Require
 // advancing packet and jitter-buffer counters on the quiet tab, plus a
@@ -392,8 +392,10 @@ for (const workload of workloads) {
     const secondary = secondaryBrowserSettings(devices)
     if (listening && (!headless || secondary || speakers > markerBands.length || !baseURL ||
       !['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname))) {
-      throw new Error('PERF_LISTENING needs headless Chromium on one local host, a loopback app and at most two synthetic speakers')
+      throw new Error('PERF_LISTENING needs headless Chromium on one local host, a loopback app and at most 16 synthetic speakers')
     }
+    const bands = markerBands.slice(0, speakers)
+    const offsetMs = markerOffsetMs(speakers)
     const localBrowserProcesses = Number(process.env.PERF_LOCAL_BROWSER_PROCESSES ?? 1)
     if (!Number.isInteger(localBrowserProcesses) || localBrowserProcesses < 1 || localBrowserProcesses > devices) {
       throw new Error('PERF_LOCAL_BROWSER_PROCESSES must be between 1 and PERF_DEVICES')
@@ -456,7 +458,7 @@ for (const workload of workloads) {
         observation: 'Chromium self-tab digital audio mix',
         source: 'synthetic microphone syllables with source-specific spectral markers',
         periodMs: markerPeriodMs, durationMs: markerDurationMs,
-        loopbackStunResponses: 0,
+        offsetMs, bands, loopbackStunResponses: 0,
         sourceClocks: [] as Array<{ device: number; before: ReturnType<typeof listeningSourceState>; after: ReturnType<typeof listeningSourceState> }>,
         receivers: [] as Array<ListeningReading & { device: number; presentation: 'call' | 'dock' | 'studio' | 'share-popout' }>,
         quiet: null as Awaited<ReturnType<typeof quietPlayout>> | null,
@@ -493,7 +495,7 @@ for (const workload of workloads) {
       }
       async function armListener(page: Page, device: number) {
         await page.bringToFront()
-        await page.evaluate(startListening, { bands: markerBands, worklet: listeningWorklet }).catch((cause: unknown) => {
+        await page.evaluate(startListening, { bands, worklet: listeningWorklet }).catch((cause: unknown) => {
           throw new Error(`Device ${device + 1} tab-output reference check failed`, { cause })
         })
       }
@@ -512,8 +514,8 @@ for (const workload of workloads) {
             if (window.origin === origin) localStorage.setItem(key, JSON.stringify([url]))
           }, { origin, key: CALL_STUN_KEY, url: listeningStun.url })
           await context.addInitScript(installListeningMedia, {
-            device: device + 1, origin, bands: markerBands,
-            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs: markerOffsetMs,
+            device: device + 1, origin, bands,
+            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs,
           })
         } else await context.addInitScript(SYNTHETIC_MIC)
         // Once promoted, a guest starts capture with the button in the call bar.
@@ -746,8 +748,8 @@ for (const workload of workloads) {
           if (presentation !== 'share-popout') continue
           // The popout is an inherited-origin about:blank document.
           await page.evaluate(installListeningMedia, {
-            device: device + 1, origin: new URL(baseURL!).origin, bands: markerBands,
-            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs: markerOffsetMs,
+            device: device + 1, origin: new URL(baseURL!).origin, bands,
+            periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs,
           })
           await armListener(page, device)
         }

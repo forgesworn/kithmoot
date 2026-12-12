@@ -1,7 +1,15 @@
 export const markerPeriodMs = 1_500
 export const markerDurationMs = 300
-export const markerBands = [[950, 1_750], [1_150, 2_150]]
-export const markerOffsetMs = 100
+// Two distinct bins per source on the worklet's 20 ms grid. Preserve the
+// original pair and reserve 1350/2550 for the independent output check.
+export const markerBands = [
+  [950, 1_750], [1_150, 2_150], [1_450, 3_050], [1_550, 3_150],
+  [1_650, 3_250], [1_850, 3_350], [1_950, 3_450], [2_050, 3_550],
+  [2_250, 3_650], [2_350, 3_750], [2_450, 3_850], [2_650, 3_950],
+  [2_750, 4_050], [2_850, 4_150], [2_950, 4_250], [1_050, 4_350],
+]
+// Keep adjacent syllables overlapping without wrapping source 16 onto 1.
+export const markerOffsetMs = (speakers: number) => Math.min(100, markerPeriodMs / speakers)
 export const duplicateDelayMs = 620
 
 type ListeningMic = { context: AudioContext; gain: GainNode; clockOriginMs: number }
@@ -13,6 +21,7 @@ type ListeningOutput = {
   stream: MediaStream
   anchors: ClockAnchor[]
   markers: Marker[]
+  markerLimit: number
   firstFrameMs: number | null
   processedThroughMs: number | null
   signalWindows: number
@@ -88,12 +97,14 @@ export function installListeningMedia({ device, origin, bands, periodMs, duratio
     const buffer = context.createBuffer(1, Math.round(rate * periodMs / 1000), rate)
     const samples = buffer.getChannelData(0)
     const frequencies = bands[device - 1] ?? []
+    // Cycle the voice pitch independently of its two identifying tones.
+    const pitch = 175 + (device - 1) % 4 * 35
     let phase = 0
     for (let frame = 0; frame < Math.round(rate * durationMs / 1000); frame++) {
       const seconds = frame / rate
       const envelope = Math.min(1, seconds / 0.025, (durationMs / 1000 - seconds) / 0.025)
       const syllable = 0.65 + 0.35 * Math.sin(2 * Math.PI * 5 * seconds)
-      phase += 2 * Math.PI * (140 + device * 35 + 22 * Math.sin(2 * Math.PI * 4 * seconds)) / rate
+      phase += 2 * Math.PI * (pitch + 22 * Math.sin(2 * Math.PI * 4 * seconds)) / rate
       let voiced = 0
       for (let harmonic = 1; harmonic <= 7; harmonic++) voiced += Math.sin(harmonic * phase) / harmonic ** 1.4
       const marker = frequencies.reduce((sum, frequency) => sum + 0.085 * Math.sin(2 * Math.PI * frequency * seconds), 0)
@@ -244,6 +255,8 @@ export async function startListening({ bands, worklet }: { bands: number[][]; wo
     await context.resume()
     const output: ListeningOutput = {
       context, stream, anchors: [], markers: [], firstFrameMs: null, processedThroughMs: null,
+      // 45 minutes at one marker every 1.5 s, plus join time and repeats.
+      markerLimit: Math.max(12_000, bands.length * 4_000),
       signalWindows: 0, peakRms: 0, referenceMarkerMs: null,
     }
     let referenceReceived: (() => void) | undefined
@@ -269,7 +282,7 @@ export async function startListening({ bands, worklet }: { bands: number[][]; wo
       } else if (data.source === referenceSource) {
         output.referenceMarkerMs = data.durationMs
         referenceReceived?.()
-      } else if (output.markers.length < 12_000) {
+      } else if (output.markers.length < output.markerLimit) {
         output.markers.push(data)
       }
     }
@@ -365,7 +378,7 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
   const lastMs = Math.min(endMs, through)
   const captureValid = through >= endMs - 500 && started <= startMs + 300 && anchors.length >= 2 &&
     maxClockStepMs <= 100 && maxAnchorAgeMs <= 100 && maxAnchorIntervalMs <= 500 && inputState === 'live' &&
-    output.context.state === 'running' && output.anchors.length < 16_000 && output.markers.length < 12_000
+    output.context.state === 'running' && output.anchors.length < 16_000 && output.markers.length < output.markerLimit
   const sources = Array.from({ length: sourceCount }, (_, index) => {
     const source = index + 1
     const expected = devices.includes(source)
