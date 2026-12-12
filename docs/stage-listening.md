@@ -166,3 +166,52 @@ policy required five perfect seconds. A deterministic test now covers
 occasional late frames during recovery. The private receipts under
 `kithmoot-voice-priority-20261212` are `split4` for that failure and
 `split4recovery`, `final16` and `split16` for the table.
+
+## Capture gaps and Opus time
+
+A 16-person run with 14 clients on the M4 and two on the M1 kept **all**
+240 camera, 30 presentation and 270 audio paths moving for 48.8 seconds.
+Moving six more clients to the M1 and extending the full gallery to 240
+sample windows exposed a different failure. All 15,325 stalled audio
+path samples originated at the M1, even for listeners on the M4. The
+operator reported zero send drops.
+
+A separate headless Chromium 151.0.7922.34 experiment fed a generated tone
+through the actual worklet and Opus encoder. After 12 blocks the test
+acknowledged and skipped 28 consecutive 20 ms blocks. With the original
+encoder timestamps the largest gap in 24 published frames was 20,001 µs.
+Preserving input capture times produced 579,767 µs, close to the expected
+580 ms. The former timeline made current audio look increasingly old
+after missing capture blocks.
+
+The repeat used the same two hosts, eight clients each, one presenter
+per host, VP8 at 320 × 180 and 12 fps, and PCM playout. The full gallery
+used fixed subscriptions. With two cameras per listener one client also
+enabled audio priority. The figures exclude deliberate delay injection.
+
+| Remote cameras | Clock | Seconds | Stalled audio path samples | Late frames | Playout queue drops | Slowest audio (frames/s) | Frozen video paths |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | Opus | 52.5 | 232 | 29,285 | 1,741 | 41.32 | 2 |
+| 2 | Capture | 50.6 | 0 | 0 | 773 | 49.56 | 0 |
+| 15 | Opus | 184.0 | 15,325 | 708,888 | 26,382 | 1.40 | 7 |
+| 15 | Capture | 167.6 | 0 | 143 | 22,236 | 46.81 | 0 |
+
+Each audio sample covers one directed path between polls. There were 90
+windows for two cameras and 240 for the full gallery. Collection overhead
+made the intervals longer than the requested half second. No sampled
+private centre was visible. Two allowed edge samples were missing before
+the fix in the full gallery. Both repeats passed independent share hiding.
+
+Machine load and Wi-Fi varied. With two cameras the M1 had 7.4% median
+idle CPU before and 29.3% afterwards. The full-gallery repeat had 7.3%.
+The isolated test establishes the clock behaviour. The comparison cannot
+attribute every difference to that change. Capture gaps still lose sound,
+and playout discarded 22,236 frames alongside 2,192,378 scheduled frames
+in the full-gallery repeat. Test slower playback clocks and hardware
+output before treating this as a listening pass. In a separate two-person
+650 ms delayed delivery test, 23 of 33 released frames were rejected as
+late and playback recovered with the existing deadline.
+
+Receipts in `kithmoot-voice-priority-20261212` are `allcams`, `balanced16`,
+`balanced2`, `clockBalanced16`, `clockBalanced2`, `clockDelay` and
+`clock-proof.jsonl`. The original clock used revision `17b1224b`.

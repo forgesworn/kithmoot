@@ -64,6 +64,13 @@ delta never advances the delivered cursor past that keyframe. Lost chains
 are fenced and request recovery rather than feeding incomplete dependencies
 to a decoder.
 
+The sender pairs each 20 ms Opus packet with its input capture time.
+It keeps up to three times in submission order and discards output
+older than 200 ms at publication. An encoder can count samples across
+a capture gap, making subsequent speech look late. The [two-host
+comparison](stage-listening.md#capture-gaps-and-opus-time) measures
+this with generated audio.
+
 When an Opus decoder is busy, the receiver gives up to three additional
 compressed frames a 60 ms local decode deadline. It drops expired or
 oldest waiting frames, drains the rest in timestamp order as the decoder
