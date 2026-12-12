@@ -22,6 +22,23 @@ let opusLoad: Awaited<ReturnType<typeof createOpusLoad>> | undefined
 let receiveAudioBatches: boolean | undefined
 let audioBurstSize = 0, unrequestedDatagrams = 0
 let otherClock = new Set<string>()
+let pressureTimer: ReturnType<typeof setInterval> | undefined
+const pressureAudio: Uint8Array[] = []
+const arrivals = new Map<string, number>()
+function delayStageAudio(enable: boolean) {
+  const drain = () => { for (const bytes of pressureAudio.splice(0)) adapter!.receive(bytes) }
+  clearInterval(pressureTimer)
+  pressureTimer = enable ? setInterval(drain, 440) : undefined
+  if (!enable) drain()
+}
+function stageProgress() {
+  const decoders = adapter!.snapshot().decoders
+  return received.map(({ source }, index) => ({
+    packets: source.video ? arrivals.get(source.video.id) ?? 0 : 0,
+    video: decoders[index]!.videoFrames, audio: decoders[index]!.audioFrames,
+    late: decoders[index]!.audioDecodeDrops?.late ?? 0,
+  }))
+}
 let delayedAudio: Uint8Array[] | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
 const errors: string[] = []
@@ -97,7 +114,7 @@ async function protectedShare(): Promise<void> {
   const stream = await share.start(true)
   local.push({ ...binding('screen'), stream })
 }
-async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; otherClock?: string[] }) {
+async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -123,19 +140,31 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
       if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
       received.push({ source, video })
     } })
-  if (options.operator) await replace(options.operator, plan?.subscriptions)
+  if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
     ice: { iceServers: [], iceTransportPolicy: 'all' }, onDatagram: bytes => adapter!.receive(bytes) })
 }
 async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh!) }
-async function replace(operator: string, planned?: string[]) {
+async function replace(operator: string, planned?: string[], prioritiseAudio = false) {
   const publications = local.flatMap(publicationIds)
   const subscriptions = planned ?? received.flatMap(v => publicationIds(v.source))
   const requested = planned && new Set(planned)
   const held: Uint8Array[] = []
+  const remote = received.map(row => row.source)
+  const audio = new Set(remote.flatMap(source => source.audio ? [source.audio.id] : []))
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
+    audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
-      if (requested && !requested.has(datagramPublication(bytes) ?? '')) unrequestedDatagrams++
+      if (requested) {
+        const id = datagramPublication(bytes) ?? ''
+        if (!requested.has(id)) unrequestedDatagrams++
+        else if (!audio.has(id)) arrivals.set(id, (arrivals.get(id) ?? 0) + 1)
+        else if (pressureTimer !== undefined) {
+          if (pressureAudio.length >= 1024) throw new Error('Generated audio queue full')
+          pressureAudio.push(bytes.slice())
+          return
+        }
+      }
       if (dropEvery && ++incoming % dropEvery === 0) { injectedDrops++; return }
       if (delayedAudio) {
         if (delayedAudio.length < 64) delayedAudio.push(bytes.slice())
@@ -210,6 +239,8 @@ async function metrics(includeIce = false) {
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }
 }
 async function shutdown() {
+  clearInterval(pressureTimer)
+  pressureAudio.length = 0
   opusLoad?.close(); adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()
   const callerTracksPreserved = local.filter(s => s.role === 'camera').every(s => s.stream.getTracks().every(t => t.readyState === 'live'))
   for (const { video } of received) if (video) { video.pause(); video.srcObject = null }
@@ -218,7 +249,7 @@ async function shutdown() {
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }
-Object.assign(window, { realtimeFixture: { boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+Object.assign(window, { realtimeFixture: { delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused
     if (!opusLoad) return

@@ -128,7 +128,14 @@ export class RealtimeCallAdapter {
         this.#counters.sentDatagrams++
       }
       if (sent) this.#counters.sentFrames++
-      else { this.#counters.droppedFrames++; for (const encoder of this.#encoders) encoder.requestKeyFrame() }
+      else {
+        this.#counters.droppedFrames++
+        // An audio drop breaks no video dependency. Requesting simultaneous
+        // camera and share keyframes would add traffic to a saturated link.
+        if (frame.metadata.video) for (const state of this.#sealers.values()) {
+          if (state.stream === frame.metadata.stream) state.encoder?.requestKeyFrame()
+        }
+      }
     }
     for (const receiver of this.#receivers.values()) { receiver.opener.tick(); receiver.videoOrder?.tick() }
   }

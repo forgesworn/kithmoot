@@ -164,7 +164,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   16 audio publishers and up to 12 cameras with one share on a single host.
   The [forwarded gallery](stage-listening.md#forwarded-gallery) kept 16
   cameras and two shares moving on one host. Four visible cameras saved
-  41% of incoming traffic. The two-host test still stalled.
+  41% of incoming traffic. The two-host test still stalled with four.
+  With two cameras, [audio priority](stage-listening.md#audio-priority-under-load)
+  paused and restored a camera for one listener while both shares kept
+  moving. The split run still discarded audio at playout.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.

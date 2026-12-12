@@ -89,6 +89,43 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
   while (Date.now() < end) { const value = await fn(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 150)); }
   throw new Error(message);
 }
+// After the ordinary media checks delay one non-presenter only. Observe
+// the same second camera on a separate link as a control.
+async function exerciseAudioPriority(pages, expected, target) {
+  const listener = pages[target], plan = expected[target];
+  const cameras = plan.flatMap((s, i) => s.role === 'camera' && s.video ? [i] : []);
+  const [first, second] = cameras;
+  const other = pages.findIndex((_, i) => i !== target && expected[i].some(s => s.video?.id === plan[second].video.id));
+  const common = expected[other].findIndex(s => s.video?.id === plan[second].video.id);
+  const read = () => call(listener, 'stageProgress');
+  const before = await read();
+  await call(listener, 'delayStageAudio', true);
+  let previous = before;
+  const paused = await until(async () => {
+    await new Promise(resolve => setTimeout(resolve, 450));
+    const now = await read(), last = previous;
+    previous = now;
+    return now[second].packets === last[second].packets && now[first].packets > last[first].packets
+      && now.some((row, i) => row.late > before[i].late) && now;
+  }, 10000, 'Listener did not shed the second camera under sustained late audio');
+  await call(listener, 'delayStageAudio', false);
+  const unaffected = (await call(pages[other], 'stageProgress'))[common];
+  await new Promise(resolve => setTimeout(resolve, 1250));
+  const held = await read();
+  assert.equal(held[second].packets, paused[second].packets, 'Paused camera still consuming downlink');
+  assert((await call(pages[other], 'stageProgress'))[common].video > unaffected.video, 'Another listener lost the camera');
+  for (const [i, source] of plan.entries()) {
+    if (source.audio) assert(held[i].audio > paused[i].audio, 'Audio stopped during camera pause');
+    if (source.video && i !== second) assert(held[i].video > paused[i].video, 'Leading camera or presentation stopped');
+  }
+  const recovered = await until(async () => {
+    const now = await read();
+    return now[second].packets > held[second].packets && now[second].video > held[second].video + 1 && now;
+  }, 10000, 'Camera did not resume decoding on the original link');
+  return { audioPaths: plan.filter(s => s.audio).length, shares: plan.filter(s => s.role === 'screen').length,
+    lateFrames: paused.reduce((n, row, i) => n + row.late - before[i].late, 0),
+    pausedPackets: held[second].packets - paused[second].packets, resumedFrames: recovered[second].video - held[second].video };
+}
 async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
   await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
@@ -248,6 +285,7 @@ try {
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
     const shareCount = presenters.length;
     const cameras = stage?.cameras ?? count - 1;
+    const target = stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
       ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second } }),
@@ -294,6 +332,7 @@ try {
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
         remote: stage ? descriptions.filter((_, j) => i !== j).flat() : expected[i],
         otherClock: stage?.second ? clients.filter((_, j) => secondary(i) !== secondary(j)) : undefined,
+        prioritiseAudio: !!stage && cameras === 2 && i === target,
         visibleCameraIds: stage ? expected[i].flatMap(s => s.role === 'camera' && s.video ? [s.video.id] : []) : undefined });
       if (diagnoseOperator) {
         // Keep the single-host burst of browser and ICE initialisation separate
@@ -406,6 +445,7 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
+        if (cameras === 2) group.audioPriority = await exerciseAudioPriority(pages, expected, target);
       }
       if (group.protectedShare && !meshBaseline && !stage) {
         const [protectedPopup] = protectedPopups;

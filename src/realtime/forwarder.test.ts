@@ -38,6 +38,26 @@ describe('opaque realtime fanout', () => {
     opener.close(); forwarder.close()
   })
 
+  it('narrows only one video downlink without interrupting audio or changing subscriptions', () => {
+    const router = new RealtimeForwarder(), listener = sender(), other = sender()
+    router.attach('publisher', sender(), [PUBLICATION.id], [])
+    router.attach('one', listener, [], [PUBLICATION.id])
+    router.attach('two', other, [], [PUBLICATION.id])
+    const video = datagram(), audio = datagram('audio')
+    expect(router.pauseVideo('missing', [])).toBe(false)
+    expect(router.pauseVideo('one', [PUBLICATION.id])).toBe(true)
+    expect(router.pauseVideo('one', ['ff'.repeat(16)])).toBe(false)
+    router.receive('publisher', video)
+    router.receive('publisher', audio)
+    expect(listener.send.mock.calls.map(([bytes]) => bytes)).toEqual([audio])
+    expect(other.send.mock.calls.map(([bytes]) => bytes)).toEqual([video, audio])
+    expect(router.pauseVideo('one', [])).toBe(true)
+    router.receive('publisher', video)
+    expect(listener.send.mock.calls.map(([bytes]) => bytes)).toEqual([audio, video])
+    expect(router.snapshot()).toMatchObject({ forwardedDatagrams: 5, dropped: 0, rejected: 0 })
+    router.close()
+  })
+
   it('enforces subscriptions and rejects owner spoofing, unknown peers and malformed input', () => {
     const forwarder = new RealtimeForwarder(), publisher = sender(), subscribed = sender(), other = sender(), impostor = sender()
     forwarder.attach('publisher', publisher, [PUBLICATION.id], [])
