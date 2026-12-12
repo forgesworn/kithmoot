@@ -9,6 +9,16 @@ import {
 } from '../src/nearby-ble-wire.js'
 import { showChats } from './browser.js'
 
+test.use({
+  launchOptions: async ({ browserName, launchOptions }, use) => {
+    // Enable the Web Bluetooth API on Linux for the simulated radio. Each
+    // page still uses Chromium's own Permissions Policy.
+    await use(browserName === 'chromium'
+      ? { ...launchOptions, args: [...(launchOptions.args ?? []), '--enable-blink-features=WebBluetooth'] }
+      : launchOptions)
+  },
+})
+
 test('a room member can post a poll, vote in chat, change their vote and share the results', async ({ browser, baseURL }) => {
   const relay = new URL('/__test-relay', baseURL)
   relay.protocol = 'wss:'
@@ -137,14 +147,15 @@ test('a saved room leaves Nearby Bluetooth out of the web menu when the site blo
   relay.protocol = 'wss:'
   await page.context().routeWebSocket(url => url.href !== relay.href, ws => ws.close())
   await page.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'bluetooth', { value: {} })
-  })
 
   await page.goto(encodeRoomLink(app.href, { secret: generateRoomSecret(), name: 'Policy workshop', relays: [relay.href], iceUrls: [] }))
   await page.locator('#displayName').fill('Ada')
   await page.locator('#join').click()
   await expect(page.locator('#roomArea')).toBeVisible()
+  await showChats(page)
+  await page.getByRole('button', { name: 'More for Policy workshop' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open over Nearby Bluetooth' })).toBeVisible()
+
   await page.route(url => url.origin === app.origin && url.pathname === app.pathname, async route => {
     const response = await route.fetch()
     await route.fulfill({ response, headers: { ...response.headers(), 'permissions-policy': 'bluetooth=()' } })
