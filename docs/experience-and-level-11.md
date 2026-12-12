@@ -92,7 +92,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   Compare the regular call, dock, popout and studio monitor. Deliver a ranked
   list of audible defects with their first observable cause or remaining unknown.
   [12 December 2026 listening results](listening-baseline.md#12-december-2026--two-speakers-and-a-late-listener)
-  cover two and eight local clients on `e3338214`. Speakerphone checks remain open.
+  cover two and eight local clients on `e3338214`. A [five-minute follow-up](listening-baseline.md#12-december-2026--studio-popout-and-quiet-entry)
+  covers Studio, the share popout and quiet entry. Physical speakerphone checks
+  and the cause of short concealment events remain open.
 - **G19b — Fix the worst audible defect first.** Check a single playback path
   per source, microphone routing, echo cancellation, gain, gate attack, noise
   suppression, clipping and the return mix. Start with the existing soundcheck
