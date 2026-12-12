@@ -6,8 +6,8 @@
   "versionCode": 271,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85840727,
-  "apkSha256": "84911d75e54a649f8c2f2e76412f016d874390eb083748a7202930d1279183c4",
+  "apkBytes": 85844823,
+  "apkSha256": "116aab4457eb0b0e98f083fc8364fb0e47f9f9e75a34c6d0ea0ead47abec4901",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -27,6 +27,7 @@
   "downloadFilename": "kithmoot-0.6.248-production.apk",
   "releaseNotes": [
     "Using another device nearby? Choose Join without audio to keep this phone’s mic and sound off.",
-    "The phone stays silent if the other device leaves. Tap Listen here to hear the call without turning on the mic."
+    "The phone stays silent if the other device leaves. Tap Listen here to hear the call without turning on the mic.",
+    "Signed in with a bunker? KithMoot renews call access while open and keeps the signer’s reason visible if you need to retry."
   ]
 }
