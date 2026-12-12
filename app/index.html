@@ -136,6 +136,7 @@
           <h2 id="settingsTitle" tabindex="-1">Settings</h2>
         </div>
         <div class="settingsBody">
+        <button type="button" class="quiet" id="backToPrivacyDial" hidden></button>
         <div class="settingsPage" data-settings-page="main">
           <div class="infoRows">
           <button type="button" class="infoRow" id="settingsRowaccount" data-settings-open="account">
@@ -722,7 +723,7 @@
             <!-- Shown only while a screen share is live and the browser gave
                  no audio track: Firefox, Safari, a window share, or the box
                  left unticked. The share still works; it is simply quiet. -->
-            <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
+            <div class="callShareStatus" data-call-share hidden><span role="status">You’re sharing your screen</span><button type="button" class="quiet" id="manageWindows" aria-haspopup="dialog" aria-controls="sharedWindows" hidden>Manage windows</button><button type="button" class="quiet" data-stop-call-share>Stop sharing</button></div>
             <p id="screenAudioNote" class="indicator" hidden>No sound is shared. To share sound, share a browser tab and tick Share tab audio.</p>
             <!-- Two of your devices on one call: the microphone and the sound
                  are on one of them, and move together (app/src/call-roles.ts).
@@ -756,6 +757,12 @@
                  and shown by app/src/main.ts only where the window offers
                  them. -->
             <div id="shareExtras" class="toggles shareExtras" hidden></div>
+            <section id="sharedWindows" hidden>
+              <div data-window-layout aria-hidden="true"></div>
+              <div data-window-rows></div>
+              <p data-window-note role="status"></p>
+              <button type="button" data-window-add>Add window</button>
+            </section>
             <section id="callConnections"><div id="callConnectionsContent"></div></section>
             <button id="resumeCallMedia" type="button">Resume call media</button>
             <button id="toggleFloatingMarks" class="toggle" data-on="false" aria-pressed="false" hidden>Show drawings in a floating window</button>
@@ -2438,7 +2445,7 @@
         </div>
 
       <section class="infoPage" data-info-page="conversations" data-info-title="Conversations" hidden>
-        <p id="archiveStorageNotice" class="note" role="status" hidden>This browser could not save some conversation history. Recent messages stay available while this app is open; after closing it, missing history may need to come from another member or a relay.</p>
+        <p id="archiveStorageNotice" class="note" role="status" hidden>This browser had trouble updating conversation history. Some expired messages may still be stored. You may need another member or relay to restore missing history after closing it.</p>
         <div id="channelBar" class="channelBar" aria-label="Conversations"></div>
         <p id="draftHelp" class="note" hidden>Drafts stay with their conversations in this tab. Leaving or reloading discards them.</p>
         <button id="discardDraft" type="button" hidden>Discard this draft</button>
@@ -3016,15 +3023,17 @@
             <h3 data-dial-title></h3>
             <span class="privacyDialReadout"><span>Current level</span> <strong data-dial-current></strong></span>
           </div>
-          <div class="privacyDialFace" aria-hidden="true">
-            <div class="privacyDialMarks" data-dial-marks></div>
-            <div class="privacyDialKnob"><span></span></div>
+          <div class="privacyDialFace" data-dial-face>
+            <input type="range" min="1" max="11" value="1" step="1" aria-label="Explore levels" data-dial-range />
+            <div class="privacyDialMarks" data-dial-marks aria-hidden="true"></div>
+            <div class="privacyDialKnob" aria-hidden="true"><span><b data-dial-number></b></span></div>
           </div>
-          <label class="privacyDialControl">
-            <span>Explore levels</span>
-            <input type="range" min="1" max="11" value="1" step="1" data-dial-range />
-          </label>
-          <p class="privacyDialLegend"><span aria-hidden="true">✓</span> Green levels are configured</p>
+          <div class="privacyDialControl">
+            <button type="button" aria-label="Previous level" data-dial-down>−</button>
+            <span>Turn or tap to preview</span>
+            <button type="button" aria-label="Next level" data-dial-up>+</button>
+          </div>
+          <p class="privacyDialLegend"><span aria-hidden="true">✓</span> Green means configured</p>
         </div>
         <div class="privacyDialGuide">
           <div data-dial-guidance aria-live="polite">
@@ -3032,18 +3041,19 @@
             <h4 data-dial-heading></h4>
             <p class="privacyDialWhy" data-dial-why></p>
             <p class="privacyDialHow" data-dial-how></p>
+            <p class="privacyDialEvidence" data-dial-evidence hidden></p>
             <ul class="privacyDialRequirements" data-dial-requirements hidden></ul>
           </div>
           <div class="privacyDialActions">
             <button class="privacyDialOpen" type="button" data-dial-action hidden></button>
-            <button class="quiet" type="button" data-dial-reset hidden>Back to my next step</button>
+            <button class="quiet" type="button" data-dial-copy hidden>Copy AI prompt</button>
           </div>
+          <span class="note privacyDialFeedback" role="status" data-dial-clipboard></span>
           <details class="privacyDialAgent" data-dial-agent hidden>
-            <summary>Get help from an agent</summary>
-            <p data-dial-prompt></p>
-            <button class="quiet" type="button" data-dial-copy>Copy prompt</button>
-            <span class="note" role="status" data-dial-clipboard></span>
+            <summary>Preview AI prompt</summary>
+            <p data-dial-prompt tabindex="-1"></p>
           </details>
+          <button class="quiet privacyDialReset" type="button" data-dial-reset hidden>Back to my next step</button>
         </div>
       </section>
     </template>

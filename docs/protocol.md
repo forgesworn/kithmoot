@@ -234,9 +234,19 @@ display, retries and history, and the web archive checks it before keeping,
 reading or reseeding chat. A tag must have one decimal Unix timestamp in
 seconds. Malformed and duplicate deadlines fail closed. The raw decoder
 still verifies historical events independently of this display decision.
-Existing archive bytes can remain in a complete migration snapshot. No
-user-selectable disappearing-message policy or universal erasure follows
-from this check. See [G32](product-goals.md#g32--let-a-room-choose-disappearing-messages).
+
+The web archive stores chat deadlines inside the encrypted index. When a
+deadline falls due, it removes the event and updates the index in one
+IndexedDB transaction. It checks indexed deadlines at startup and when
+resuming after a suspended timer. Earlier archives acquire deadlines as
+records are indexed, read or prepared for migration. A complete migration
+snapshot excludes expired chat and fails if required cleanup fails.
+Non-chat records keep their existing retention rules.
+
+A closed browser cannot run cleanup. Storage errors can leave records
+behind, and local deletion cannot establish erasure from disk, backups,
+other devices or relays. The separate configurable room timer remains
+under development. See [G32](product-goals.md#g32--let-a-room-choose-disappearing-messages).
 
 A kind 1461 retirement's content is `{v:1}`. When the room itself was ended,
 not just the link replaced, it is `{v:1,ended:true}`. The field is additive:

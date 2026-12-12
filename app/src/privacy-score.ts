@@ -4,6 +4,7 @@ export type PrivacyTrust = 'off' | 'controlled' | 'controlled-fallback' | 'chose
 export interface PrivacyRoute {
   trust: PrivacyTrust
   service: string
+  testFailed?: boolean
 }
 
 export interface CallPrivacy {

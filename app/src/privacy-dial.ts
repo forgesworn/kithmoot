@@ -1,15 +1,15 @@
+import { connectDialInput, dialAngle } from './privacy-dial-input.js'
 import { privacyAgentPrompt, privacyLevel, type PrivacyJourneyAction, type PrivacyMilestone } from './privacy-journey.js'
 
 interface DialView {
   scope: 'device' | 'room'
   key: string
   milestones: readonly PrivacyMilestone[]
+  apply: (action: 'profiles' | 'delivery') => boolean
   canOpen: (action: PrivacyJourneyAction) => boolean
   open: (action: PrivacyJourneyAction, from: HTMLElement) => void
 }
 
-const START_ANGLE = -142
-const SWEEP = 284
 const panels = new WeakMap<HTMLElement, (view: DialView) => void>()
 
 export function renderPrivacyDial(root: HTMLElement, view: DialView): void {
@@ -33,11 +33,13 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   const requirements = field('requirements')
   const scale = field('marks')
   const count = Number(range.max)
-  const angleAt = (level: number) => START_ANGLE + SWEEP * (level - 1) / (count - 1)
+  const copy = field<HTMLButtonElement>('copy')
+  const down = field<HTMLButtonElement>('down')
+  const up = field<HTMLButtonElement>('up')
   const marks = Array.from({ length: count }, (_, index) => {
     const mark = document.createElement('span')
     const level = index + 1
-    const angle = angleAt(level)
+    const angle = dialAngle(level)
     const radians = angle * Math.PI / 180
     mark.className = 'privacyDialMark'
     mark.dataset.level = String(level)
@@ -52,6 +54,7 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   let earned = 1
   let preview: number | undefined
   let currentAction: PrivacyJourneyAction | undefined
+  let quick: 'profiles' | 'delivery' | undefined
   let prompt = ''
   let renderedGuidance = ''
   let renderedRequirements = ''
@@ -61,28 +64,34 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   }
 
   function draw(): void {
-    const level = preview ?? earned
-    const guidanceLevel = preview ?? Math.min(earned + 1, count)
-    const milestone = view.milestones[guidanceLevel - 1]!
-    const shown = view.milestones[level - 1]!
-    root.style.setProperty('--dial-rotation', `${angleAt(level)}deg`)
-    root.style.setProperty('--dial-progress', `${SWEEP * (earned - 1) / (count - 1)}deg`)
+    const next = Math.min(earned + 1, count)
+    const level = preview ?? next
+    const milestone = view.milestones[level - 1]!
+    setText('number', String(level))
+    down.disabled = level === 1
+    up.disabled = level === count
+    root.style.setProperty('--dial-rotation', `${dialAngle(level)}deg`)
+    root.style.setProperty('--dial-progress', `${dialAngle(earned) - dialAngle(1)}deg`)
     range.value = String(level)
-    range.setAttribute('aria-valuetext', `Level ${level} of ${count}, ${shown.title}${shown.achieved ? ', configured' : shown.future ? ', in development' : ''}`)
+    range.setAttribute('aria-valuetext', `Level ${level} of ${count}, ${milestone.title}${milestone.achieved ? ', configured' : milestone.future ? ', in development' : ''}`)
     setText('current', `${earned} / ${count}`)
     for (const [index, mark] of marks.entries()) {
       mark.classList.toggle('configured', view.milestones[index]!.achieved)
       mark.classList.toggle('selected', index + 1 === level)
     }
-    const status = preview === undefined && earned < count ? 'Next step'
-      : milestone.achieved ? 'Configured'
-      : milestone.future ? 'In development' : 'Plan ahead'
-    setText('status', `${status} · Level ${guidanceLevel}${guidanceLevel === count ? ' · 100/100 goal' : ''}`)
+    const status = milestone.failedRelayTest ? 'Check relay' : milestone.future ? 'In development' : milestone.achieved ? 'Configured'
+      : level === next ? 'Next step' : 'Plan ahead'
+    setText('status', `${status} · Level ${level}${level === count ? ' · 100/100 goal' : ''}`)
     setText('heading', milestone.title)
     setText('why', milestone.why)
-    setText('how', milestone.achieved
-      ? (guidanceLevel === 1 ? milestone.step : 'This step is set up.')
-      : milestone.step)
+    const how = milestone.achieved && level > 1
+      ? level > earned ? `Ready ahead of time. Complete level ${next} to keep moving.` : ''
+      : milestone.step
+    setText('how', how)
+    field('how').hidden = !how
+    setText('evidence', milestone.evidence ?? '')
+    field('evidence').hidden = !milestone.evidence
+    field('evidence').classList.toggle('ready', milestone.achieved)
     const requirementList = milestone.requirements ?? []
     const requirementKey = JSON.stringify(requirementList)
     if (renderedRequirements !== requirementKey) {
@@ -93,60 +102,93 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
         const indicator = document.createElement('span')
         indicator.setAttribute('aria-label', requirement.ready ? 'Configured' : 'To do')
         indicator.textContent = requirement.ready ? '✓' : '○'
-        item.append(indicator, requirement.label)
+        item.append(indicator)
+        const target = requirement.action
+        if (target && view.canOpen(target)) {
+          const link = document.createElement('button')
+          link.type = 'button'
+          link.className = 'quiet'
+          link.textContent = requirement.label
+          link.addEventListener('click', () => open(target, link))
+          item.append(link)
+        } else item.append(requirement.label)
         return item
       }))
       requirements.hidden = !requirementList.length
     }
     currentAction = milestone.action && view.canOpen(milestone.action) ? milestone.action : undefined
     action.hidden = !currentAction
-    setText('action', currentAction ? milestone.actionLabel ?? '' : '')
-    reset.hidden = preview === undefined
+    quick = !milestone.achieved && (currentAction === 'profiles' || currentAction === 'delivery') ? currentAction : undefined
+    setText('action', quick === 'profiles' ? 'Turn off public lookups'
+      : quick === 'delivery' ? 'Turn off confirmations on this device' : milestone.actionLabel ?? '')
+    reset.hidden = level === next
+    setText('reset', `Back to my next step · ${next}`)
 
-    const guidanceKey = `${view.key}:${guidanceLevel}`
+    prompt = milestone.agent ? privacyAgentPrompt(milestone, view.scope, level, import.meta.env.VITE_DESKTOP === 'true' || Boolean(window.kithmootDesktop)) : ''
+    const guidanceKey = `${view.key}:${level}:${prompt}`
     if (renderedGuidance !== guidanceKey) {
       agent.open = false
       clipboard.textContent = ''
       renderedGuidance = guidanceKey
     }
-    prompt = milestone.agent && !milestone.achieved ? privacyAgentPrompt(milestone, view.scope) : ''
+    copy.hidden = !prompt
     setText('prompt', prompt)
     agent.hidden = !prompt
   }
 
-  range.addEventListener('input', () => {
+  function select(value: number): void {
+    const level = Math.min(count, Math.max(1, value))
+    if (level === preview) return
+    preview = level
+    draw()
+  }
+
+  function open(target: PrivacyJourneyAction, from: HTMLElement): void {
+    if (!view.canOpen(target)) return
+    // Keep the same step on return so a saved setting has visible feedback.
     preview = Number(range.value)
-    draw()
-  })
-  scale.addEventListener('click', event => {
-    const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-level]')
-    if (!mark) return
-    preview = Number(mark.dataset.level)
-    draw()
-    range.focus({ preventScroll: true })
-  })
+    view.open(target, from)
+  }
+
+  connectDialInput(field('face'), range, select)
+  down.addEventListener('click', () => select(Number(range.value) - 1))
+  up.addEventListener('click', () => select(Number(range.value) + 1))
   reset.addEventListener('click', () => {
     preview = undefined
     draw()
     range.focus({ preventScroll: true })
   })
   action.addEventListener('click', () => {
-    if (currentAction && view.canOpen(currentAction)) view.open(currentAction, action)
+    if (quick) {
+      preview = Number(range.value)
+      const setting = quick
+      const saved = view.apply(setting)
+      clipboard.textContent = saved ? 'Saved on this device.' : setting === 'profiles'
+        ? 'Lookups are off for this visit. The browser could not save the change.'
+        : 'The change could not be saved. Check browser storage.'
+    } else if (currentAction) open(currentAction, action)
   })
-  field<HTMLButtonElement>('copy').addEventListener('click', async () => {
+  copy.addEventListener('click', async () => {
     const content = prompt
-    let copied = false
+    const key = renderedGuidance
+    if (!content) return
+    clipboard.textContent = ''
     try {
       await navigator.clipboard.writeText(content)
-      copied = true
-    } catch { /* The open disclosure keeps the prompt available for selection. */ }
-    if (prompt === content) clipboard.textContent = copied ? 'Prompt copied.' : 'Select the prompt to copy it manually.'
+      if (key === renderedGuidance) clipboard.textContent = 'Copied. Paste into your AI assistant. Your settings haven’t changed.'
+    } catch {
+      if (key !== renderedGuidance) return
+      agent.open = true
+      const text = field('prompt')
+      text.focus()
+      window.getSelection()?.selectAllChildren(text)
+      clipboard.textContent = 'Automatic copy was unavailable. Copy the selected prompt below.'
+    }
   })
   return next => {
     if (view?.key !== next.key) preview = undefined
     view = next
     earned = privacyLevel(view.milestones)
-    if (preview === earned) preview = undefined
     setText('title', view.scope === 'device' ? 'Privacy dial' : 'Room privacy dial')
     draw()
   }

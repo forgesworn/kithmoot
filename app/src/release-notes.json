@@ -1,12 +1,10 @@
 {
-  "id": "2026-12-11-voice-notes-and-quiet-join",
-  "date": "11 December 2026",
-  "title": "Voice notes and quieter calls",
+  "id": "2026-12-12-manage-windows",
+  "date": "12 December 2026",
+  "title": "Control each shared window",
   "changes": [
-    "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending.",
-    "Near another device on the same call? Choose Join without audio to keep your microphone and speaker off.",
-    "Open Privacy on your device or in a room. Each dial shows what’s already working and how to reach the next level.",
-    "When a screen share ends, the voice line returns to the bottom of the caller’s picture, clear of your own.",
-    "On a phone, the poll editor keeps its buttons above the keyboard."
+    "Choose Share windows under More, then open Manage windows beside the sharing status.",
+    "Hide, show, rearrange or stop any of your four windows while the others stay live. Hidden windows keep their place.",
+    "On supported browsers, new frames can reach the call sooner. Window sharing stays silent."
   ]
 }

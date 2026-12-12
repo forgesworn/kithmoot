@@ -83,28 +83,102 @@ test('a room its relay forgot still opens on its history, and the device that ke
   }
 })
 
-test('offline IndexedDB archive skips expired chat across restart and does not reseed it', async ({ browser }) => {
+test('offline IndexedDB archive purges expired chat after restart before reading, migration or reseeding', async ({ browser }) => {
   // A real page index and browser database, with an injectable seconds clock.
-  // The three newest rows expire together; a limit of two must page past them.
+  // A whole page and part of another expire together, even beyond the first read limit.
   const bundle = (await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
     import { RoomArchive, BrowserRoomArchiveStorage, reseedRelays } from './app/src/room-archive.ts'
     import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
     const d = 'ab'.repeat(32), sk = generateSecretKey()
-    let now = 100
+    let now = 190
     const storage = () => new BrowserRoomArchiveStorage('expiry-integration')
     const archive = () => new RoomArchive(storage(), crypto, { now: () => now })
     const event = (at: number, expiry?: number) => finalizeEvent({kind: 1460, created_at: at, tags: [['d', d], ...(expiry === undefined ? [] : [['expiration', String(expiry)]])], content: 'ciphertext:' + at}, sk)
+    export async function olderWriter() {
+      // An older v2 tab can keep the modern row but drop the page minimum
+      // when rewriting its directory. A read must repair that minimum.
+      now = 190
+      const a = archive()
+      a.keep(event(9, 250))
+      await a.flushed()
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('expiry-integration')
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      try {
+        const keys = await storage().keys()
+        const [stream] = await storage().pages.streams()
+        const header = await new Promise<any>((resolve, reject) => {
+          const get = db.transaction('pages').objectStore('pages').get(stream)
+          get.onsuccess = () => resolve(get.result)
+          get.onerror = () => reject(get.error)
+        })
+        const enc = new TextEncoder()
+        const aad = enc.encode('kithmoot.room-archive.page.v1:' + stream + ':' + stream)
+        const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv:header.nonce, additionalData:aad}, keys.seal, header.bytes)
+        const directory = JSON.parse(new TextDecoder().decode(bytes))
+        directory.pages = directory.pages.map(row => row.slice(0, 4))
+        header.nonce = crypto.getRandomValues(new Uint8Array(12))
+        header.revision = crypto.randomUUID()
+        header.bytes = await crypto.subtle.encrypt({name:'AES-GCM', iv:header.nonce, additionalData:aad}, keys.seal, enc.encode(JSON.stringify(directory)))
+        const tx = db.transaction('pages', 'readwrite')
+        tx.objectStore('pages').put(header)
+        await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error) })
+      } finally { db.close() }
+      await archive().read({kind:1460, d, limit: 1, checked:true})
+      now = 250
+      await archive().pruneExpired()
+      return counts()
+    }
+    export async function legacy() {
+      // Reproduce a v2 archive written before the encrypted index knew about deadlines.
+      const old = storage(), update = old.pages.update.bind(old.pages)
+      old.pages.update = (stream, seal, incoming, ...args) => update(stream, seal,
+        incoming.map(item => ({ ...item, entry: item.entry.slice(0, 3) })), ...args)
+      now = 190
+      const writer = new RoomArchive(old, crypto, { now: () => now })
+      writer.keep(event(8, 201))
+      writer.keep(event(7, 501), {quiet: true})
+      await writer.flushed()
+      now = 201
+      const reader = archive(), query = {kind: 1460, d, limit: 1, checked: true}
+      const read = await reader.read(query)
+      const reseed = await reader.read({...query, reseedable: true})
+      const left = await counts()
+      now = 501
+      await archive().pruneExpired()
+      return {read: read.map(e => e.created_at), reseed, left, final: await counts()}
+    }
     export async function seed() {
       const a = archive()
-      const events = [event(1), event(2, 500), event(3, 101), event(4, 101), event(5, 101)]
+      const events = [event(1), event(2, 500), ...Array.from({length: 160}, (_, i) => event(3 + i, 201))]
       for (const e of events) a.keep(e)
       await a.flushed()
       return events.map(e => e.id)
     }
+    async function counts() {
+      const open = indexedDB.open('expiry-integration')
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      try {
+        const tx = db.transaction(['events','pages'])
+        return await Promise.all(['events','pages'].map(store => new Promise<number>((resolve, reject) => {
+          const count = tx.objectStore(store).count()
+          count.onsuccess = () => resolve(count.result)
+          count.onerror = () => reject(count.error)
+        })))
+      } finally { db.close() }
+    }
     export async function verify() {
-      now = 101
+      now = 201
       const a = archive(), query = {kind: 1460, d, limit: 2}
-      const read = await a.read(query)
+      const before = await counts()
+      await a.pruneExpired()
+      const after = await counts()
+      const read = await a.read({...query, checked: true})
       const published: string[] = []
       const pool = {
         describe: () => [{url:'wss://offline.invalid', read:true, write:true}],
@@ -112,7 +186,13 @@ test('offline IndexedDB archive skips expired chat across restart and does not r
         publishQuietly: async (_url: string, e: {id: string}) => { published.push(e.id) },
       }
       await reseedRelays(pool, a, [query], {alive: () => true, gapMs: 0, now: () => now * 1000})
-      return {read: read.map(e => e.id), published, snapshot: (await a.migrationSnapshot([{kind:1460, d}])).entries.map(e => e.event.id)}
+      now = 190
+      const snapshot = (await a.migrationSnapshot([{kind:1460, d}])).entries.map(e => e.event.id)
+      const rollback = await archive().read({...query, limit:200, checked:true})
+      now = 500
+      await Promise.all([a.pruneExpired(), archive().pruneExpired()])
+      return {read: read.map(e => e.id), published, snapshot, before, after,
+        rollback: rollback.map(e => e.id), last: await counts()}
     }
   ` }, bundle: true, write: false, format: 'iife', globalName: 'ArchiveFixture' })).outputFiles[0]!.text
   const context = await browser.newContext({ serviceWorkers: 'block' })
@@ -127,11 +207,92 @@ test('offline IndexedDB archive skips expired chat across restart and does not r
     // Reload replaces the JS archive, keys and session cache while retaining IndexedDB.
     await page.reload()
     await page.addScriptTag({ content: bundle })
-    const result = await page.evaluate('ArchiveFixture.verify()') as {read: string[]; published: string[]; snapshot: string[]}
+    const result = await page.evaluate('ArchiveFixture.verify()') as {
+      read: string[]; published: string[]; snapshot: string[]; rollback: string[]
+      before: number[]; after: number[]; last: number[]
+    }
     expect(result.read).toEqual([ids[1], ids[0]])
     expect(result.published).toEqual([ids[1], ids[0]])
-    expect(result.snapshot.sort()).toEqual([...ids].sort())
+    expect(result.before[0]).toBe(162)
+    expect(result.before[1]).toBeGreaterThan(2)
+    expect(result.after).toEqual([2, 2]) // Two events, one page and its directory.
+    expect(result.snapshot.sort()).toEqual(ids.slice(0, 2).sort())
+    expect(result.rollback).toEqual([ids[1], ids[0]])
+    expect(result.last).toEqual([1, 2])
+    expect(await page.evaluate('ArchiveFixture.olderWriter()')).toEqual([1, 2])
+    expect(await page.evaluate('ArchiveFixture.legacy()')).toEqual({
+      read: [7], reseed: [expect.objectContaining({ created_at: 1 })], left: [2, 2], final: [1, 2],
+    })
   } finally {
     await context.close()
   }
+})
+
+test('starting the app clears expired chat in an unopened room and keeps its other records', async ({ browser, baseURL }) => {
+  const bundle = (await build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
+    import { RoomArchive, BrowserRoomArchiveStorage } from './app/src/room-archive.ts'
+    import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
+    let changed: string | undefined
+    export function notify() {
+      const channel = new BroadcastChannel('kithmoot.archive-deadlines.v1')
+      channel.postMessage(changed)
+      channel.close()
+    }
+    export async function seed(sibling = false) {
+      const d = 'cd'.repeat(32), sk = generateSecretKey(), now = Math.floor(Date.now() / 1000)
+      const a = new RoomArchive(new BrowserRoomArchiveStorage(), crypto, {
+        now: () => now - 1000,
+        onEarlierDeadline: stream => { changed = stream },
+      })
+      for (const [kind, timed] of [[1460, true], [1460, false], [1462, true]]) {
+        if (sibling && !(timed && kind === 1460)) continue
+        const tags = [['d', d]]
+        if (timed) tags.push(['expiration', String(now - 10)])
+        a.keep(finalizeEvent({kind, tags, created_at: now - 1200, content: 'sealed'}, sk), {quiet: true})
+      }
+      await a.flushed()
+    }
+  ` }, bundle: true, write: false, format: 'iife', globalName: 'StartupFixture' })).outputFiles[0]!.text
+  const context = await contextFor(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    await page.route('**/__seed-room-history', r => r.fulfill({ contentType: 'text/html', body: '<title>Archive fixture</title>' }))
+    await page.goto(new URL('/__seed-room-history', baseURL).href)
+    await page.addScriptTag({ content: bundle })
+    await page.evaluate('StartupFixture.seed()')
+    const counts = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('kithmoot-room-archive-v1')
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      try {
+        const events = db.transaction('events').objectStore('events')
+        return await new Promise<number[]>((resolve, reject) => {
+          const read = events.getAll()
+          read.onerror = () => reject(read.error)
+          read.onsuccess = () => {
+            const counts = new Map<string, number>()
+            for (const row of read.result) counts.set(row.stream, (counts.get(row.stream) ?? 0) + 1)
+            resolve([...counts.values()].sort())
+          }
+        })
+      } finally { db.close() }
+    })
+    expect(await counts()).toEqual([1, 2])
+    await page.goto(baseURL!)
+    await expect(page.locator('#home:visible, #rooms:visible').first()).toBeVisible()
+    await expect.poll(counts, { timeout: 15_000 }).toEqual([1, 1])
+    // A tab that writes an earlier deadline may close immediately. Delay
+    // the signal until we have measured the newly committed ciphertext.
+    const sibling = await context.newPage()
+    await sibling.route('**/__writer', r => r.fulfill({ contentType: 'text/html', body: '<title>Writer</title>' }))
+    await sibling.goto(new URL('/__writer', baseURL).href)
+    await sibling.addScriptTag({ content: bundle })
+    await sibling.evaluate('StartupFixture.seed(true)')
+    expect(await counts()).toEqual([1, 2])
+    await sibling.evaluate('StartupFixture.notify()')
+    await sibling.close()
+    await expect.poll(counts).toEqual([1, 1])
+  } finally { await context.close() }
 })

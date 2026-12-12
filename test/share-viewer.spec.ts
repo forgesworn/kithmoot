@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, open, openCall, SYNTHETIC_MIC, switchToRoom, chooseCallMore, join } from './browser.js'
+import { createRoom, newDeviceContext, open, openCall, SYNTHETIC_MIC, switchToRoom, chooseCallMore, openCallMore, join } from './browser.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
 import { testRelaysFor } from './relays.js'
@@ -64,7 +64,7 @@ async function openExistingCall(page: Page): Promise<void> {
   await openCall(page)
 }
 
-test('the browser combines only approved windows into a single live share', async ({ browser, baseURL }) => {
+test('the browser combines only approved windows into a single live share', async ({ browser, baseURL }, info) => {
   type Picker = {
     captures: { track: MediaStreamTrack; surface: string }[]
     requests: DisplayMediaStreamOptions[]
@@ -83,7 +83,11 @@ test('the browser combines only approved windows into a single live share', asyn
         { colour: 'red', surface: 'monitor' },
         { colour: 'lime', surface: 'window' },
         { colour: 'blue', surface: 'window' },
+        { colour: 'blue', surface: 'window' },
+        { colour: 'red', surface: 'window' },
         { colour: 'yellow', surface: 'window' },
+        { colour: 'lime', surface: 'window' },
+        { colour: 'blue', surface: 'window' },
       ]
       const picker: Picker = { captures: [], requests: [] }
       Object.assign(window, { windowPicker: picker })
@@ -105,7 +109,7 @@ test('the browser combines only approved windows into a single live share', asyn
         const timer = setInterval(paint, 60)
         const stop = track.stop.bind(track)
         track.stop = () => { clearInterval(timer); stop() }
-        if (index === 3) await new Promise<void>(resolve => { picker.finish = resolve })
+        if (index === 6) await new Promise<void>(resolve => { picker.finish = resolve })
         return new MediaStream([track])
       }
     })
@@ -122,18 +126,19 @@ test('the browser combines only approved windows into a single live share', asyn
     await expect(expand).toBeVisible()
     await expand.click()
     const remote = viewer.locator('.shareStage > video')
-    const colours = () => remote.evaluate((video: HTMLVideoElement) => {
+    const colours = (grid = false) => remote.evaluate((video: HTMLVideoElement, grid) => {
       if (!video.videoWidth) return []
       const canvas = document.createElement('canvas')
       canvas.width = 32; canvas.height = 18
       const context = canvas.getContext('2d')!
       context.drawImage(video, 0, 0, 32, 18)
-      return [8, 24].map(x => {
-        const [r, g, b] = context.getImageData(x, 9, 1, 1).data
+      return (grid ? [4, 13] : [9]).flatMap(y => [8, 24].map(x => {
+        const [r, g, b] = context.getImageData(x, y, 1, 1).data
         return g > 160 && r < 70 && b < 70 ? 'green' : b > 160 && r < 70 && g < 70 ? 'blue'
+          : r > 160 && g < 70 && b < 70 ? 'red' : r > 160 && g > 160 && b < 70 ? 'yellow'
           : r < 55 && g < 55 && b < 55 ? 'covered' : 'other'
-      })
-    })
+      }))
+    }, grid)
     await expect.poll(colours).toEqual(['green', 'green'])
     const outgoing = await remote.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]!.id)
 
@@ -141,27 +146,95 @@ test('the browser combines only approved windows into a single live share', asyn
     await expect.poll(colours).toEqual(['green', 'blue'])
     await expect(presenter.locator('#screenAudioNote')).toHaveText('Your selected windows are shared without sound.')
 
+    const manage = presenter.getByRole('button', { name: 'Manage windows', exact: true })
+    const panel = presenter.getByRole('dialog', { name: 'Shared windows' })
+    const action = (name: string) => panel.getByRole('button', { name, exact: true })
+    await manage.click()
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.sharedWindowRow span')).toHaveText(['Left · Live', 'Right · Live'])
+    await panel.screenshot({ path: info.outputPath('window-panel.png') })
+    await action('Hide Window 1').focus()
+    await presenter.keyboard.down('Enter')
+    await expect(action('Show Window 1')).toBeFocused()
+    await presenter.keyboard.down('Enter')
+    await presenter.keyboard.up('Enter')
+    await expect.poll(colours).toEqual(['covered', 'blue'])
+    await expect(action('Show Window 1')).toBeFocused()
+    await presenter.keyboard.press('Escape')
+    await expect(manage).toBeFocused()
     await presenter.getByRole('button', { name: 'Hide my share', exact: true }).click()
     await expect.poll(colours).toEqual(['covered', 'covered'])
     await presenter.getByRole('button', { name: 'Show my share', exact: true }).click()
-    await expect.poll(colours).toEqual(['green', 'blue'])
+    await expect.poll(colours).toEqual(['covered', 'blue'])
+    await chooseCallMore(presenter, 'Manage windows…')
+    await action('Move Window 2 earlier').click()
+    await expect.poll(colours).toEqual(['blue', 'covered'])
+    await expect(panel.locator('.sharedWindowRow strong')).toHaveText(['Window 2', 'Window 1'])
+    await expect(panel.locator('.sharedWindowRow span')).toHaveText(['Left · Live', 'Right · Hidden'])
+    await action('Show Window 1').click()
+    await expect.poll(colours).toEqual(['blue', 'green'])
     await presenter.evaluate(() => {
       (window as unknown as { windowPicker: Picker }).windowPicker.captures[2]!.surface = 'monitor'
     })
-    await expect.poll(colours).toEqual(['green', 'covered'])
-    await chooseCallMore(presenter, 'Stop sharing last window')
+    await expect.poll(colours).toEqual(['covered', 'green'])
+    await expect(panel.locator('.sharedWindowRow span')).toHaveText(['Left · Waiting', 'Right · Live'])
+    const viewport = presenter.viewportSize()!
+    await presenter.setViewportSize({ width: 320, height: 600 })
+    await expect(panel).toBeVisible()
+    await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await panel.screenshot({ path: info.outputPath('window-panel-narrow.png') })
+    await action('Stop sharing Window 2').dblclick()
+    await expect(action('Add window')).toBeFocused()
+    await presenter.setViewportSize(viewport)
     await expect.poll(colours).toEqual(['green', 'green'])
     await expect.poll(captureStates).toEqual(['ended', 'live', 'ended'])
     expect(await remote.evaluate((video: HTMLVideoElement) => (video.srcObject as MediaStream).getVideoTracks()[0]!.id)).toBe(outgoing)
 
-    await chooseCallMore(presenter, 'Share another window')
-    await expect.poll(captureStates).toHaveLength(4)
+    for (let i = 3; i <= 5; i++) {
+      await action('Add window').click()
+      await expect(action('Hide Window ' + i)).toBeVisible()
+    }
+    await expect.poll(() => colours(true)).toEqual(['green', 'blue', 'red', 'yellow'])
+    await expect(action('4 of 4 windows')).toBeDisabled()
+    await presenter.emulateMedia({ colorScheme: 'dark' })
+    await action('Hide Window 4').dblclick()
+    await expect.poll(() => colours(true)).toEqual(['green', 'blue', 'covered', 'yellow'])
+    await panel.screenshot({ path: info.outputPath('window-panel-four.png') })
+    await presenter.evaluate(() => {
+      const track = (window as unknown as { windowPicker: Picker }).windowPicker.captures[3]!.track
+      track.stop()
+      track.dispatchEvent(new Event('ended'))
+    })
+    await expect.poll(() => colours(true)).toEqual(['green', 'covered', 'yellow', 'covered'])
+    await expect(action('Show Window 4')).toBeVisible()
+    await expect(action('Add window')).toBeEnabled()
+    await action('Add window').click()
+    await expect.poll(captureStates).toHaveLength(7)
+    await expect(action('Choosing…')).toBeFocused()
+    await presenter.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(manage).toBeVisible()
+    await expect.poll(() => colours(true)).toEqual(['green', 'covered', 'yellow', 'covered'])
     await presenter.locator('#toggleScreen').click()
     await presenter.evaluate(() => (window as unknown as { windowPicker: Picker }).windowPicker.finish?.())
-    await expect.poll(captureStates).toEqual(['ended', 'ended', 'ended', 'ended'])
+    await expect.poll(captureStates).toEqual(Array(7).fill('ended'))
     await expect(expand).toBeHidden()
+    await expect(manage).toBeHidden()
+    await expect(panel).toBeHidden()
+    await chooseCallMore(presenter, 'Share windows')
+    await expect(manage).toBeVisible()
+    await openCallMore(presenter)
+    await expect(presenter.locator('#callMoreMenu')).toContainText('Manage windows')
+    await presenter.evaluate(() => {
+      const track = (window as unknown as { windowPicker: Picker }).windowPicker.captures[7]!.track
+      track.stop()
+      track.dispatchEvent(new Event('ended'))
+    })
+    await expect(presenter.locator('#callMoreMenu')).toBeHidden()
+    await expect(manage).toBeHidden()
+    await expect.poll(captureStates).toEqual(Array(8).fill('ended'))
     const requests = await presenter.evaluate(() => (window as unknown as { windowPicker: Picker }).windowPicker.requests)
-    expect(requests).toHaveLength(4)
+    expect(requests).toHaveLength(8)
     expect(requests.every(request => request.audio === false)).toBe(true)
   } finally {
     await presenterContext.close()

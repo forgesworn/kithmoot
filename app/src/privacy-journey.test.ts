@@ -60,3 +60,35 @@ describe('the privacy dial', () => {
     expect(privacyAgentPrompt(milestone, 'room')).not.toContain('test-service.example')
   })
 })
+
+it('leaves an unknown or failed relay open for setup in both dials', () => {
+  for (const turn of [route('unknown'), { ...chosen, testFailed: true }]) {
+    const calls = { ...relayOnly, turn }
+    const personal = devicePrivacyJourney({ ...device, calls })
+    const shared = roomPrivacyJourney({ ...room, calls })
+    expect(personal[3]!.achieved).toBe(false)
+    expect(shared[5]!.achieved).toBe(false)
+    expect(personal[6]!.achieved).toBe(false)
+    expect(shared[6]!.achieved).toBe(false)
+  }
+})
+
+it('copies the outstanding checks without including device or room addresses', () => {
+  const step = devicePrivacyJourney({ ...device, relays: own, files: pub })[7]!
+  const prompt = privacyAgentPrompt(step, 'device', 8, true)
+  expect(prompt).toContain('KithMoot Desktop')
+  expect(prompt).toContain('Level 8 of 11')
+  expect(prompt).toContain('Configured — Verified message relays')
+  expect(prompt).toContain('Still needed — Controlled storage')
+  expect(prompt).not.toContain('test-service.example')
+  expect(privacyAgentPrompt(roomPrivacyJourney(room)[10]!, 'room', 11)).toContain('in development')
+})
+
+it('offers verification for configured steps and troubleshooting for a failed relay', () => {
+  const ready = devicePrivacyJourney({ ...device, publicProfiles: false })[1]!
+  const prompt = privacyAgentPrompt(ready, 'device', 2)
+  expect(prompt).toContain('after reopening')
+  expect(prompt).not.toContain('switch off')
+  const failed = roomPrivacyJourney({ ...room, calls: { ...relayOnly, turn: { ...chosen, testFailed: true } } })[6]!
+  expect(privacyAgentPrompt(failed, 'room', 7)).toContain('failed its last test')
+})

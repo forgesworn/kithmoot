@@ -1,5 +1,6 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
 import { WindowShares } from './window-shares.js'
+import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
@@ -407,7 +408,7 @@ import {
 } from '../../src/stats-sharing.js'
 import { recentConnections, recordConnection } from './connection-recorder.js'
 import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
-import { CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
+import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
 import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing } from './spry-pairing.js'
@@ -428,6 +429,7 @@ import './diagnostics.css'
 
 import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
 import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
+import { dialAngle } from './privacy-dial-input.js'
 import { renderPrivacyDial } from './privacy-dial.js'
 import { devicePrivacyJourney, privacyLevel, roomPrivacyJourney } from './privacy-journey.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
@@ -672,14 +674,20 @@ const SEND_DELAY_KEY = 'kithmoot.send-delay'
 // Delivery confirmations: on unless the person turned them off. Read at every flush, so a change applies at once.
 ;($('sendDeliveryReceipts') as HTMLInputElement).checked = sendsDeliveryReceipts(localStorage)
 $('sendDeliveryReceipts').addEventListener('change', () => {
-  const on = ($('sendDeliveryReceipts') as HTMLInputElement).checked
-  try { localStorage.setItem(DELIVERY_RECEIPTS_SETTING, on ? 'on' : 'off') } catch {
-    ;($('sendDeliveryReceipts') as HTMLInputElement).checked = sendsDeliveryReceipts(localStorage)
-    setStatus('This browser could not save the choice, so it has not changed.')
-  }
+  if (!setDeliveryReceipts(($('sendDeliveryReceipts') as HTMLInputElement).checked)) setStatus('This browser could not save the choice, so it has not changed.')
+})
+function setDeliveryReceipts(on: boolean): boolean {
+  try { localStorage.setItem(DELIVERY_RECEIPTS_SETTING, on ? 'on' : 'off') } catch { /* Read the saved value back below. */ }
+  const saved = sendsDeliveryReceipts(localStorage)
+  ;($('sendDeliveryReceipts') as HTMLInputElement).checked = saved
   renderPrivacyScore()
   renderRoomPrivacyScore()
-})
+  return saved === on
+}
+function applyPrivacyChoice(action: 'profiles' | 'delivery'): boolean {
+  if (action === 'delivery') return setDeliveryReceipts(false)
+  return setPublicProfiles(false)
+}
 const SEND_DELAYS = [0, 5, 10]
 function sendDelaySeconds(): number {
   try {
@@ -787,9 +795,26 @@ function archiveStorageUnavailable(): void {
   $('roomMenu').setAttribute('aria-describedby', 'archiveStorageNotice')
 }
 const roomArchive = (() => {
-  try { return new RoomArchive(new BrowserRoomArchiveStorage(), globalThis.crypto, { onStorageFailure: archiveStorageUnavailable }) }
-  catch { archiveStorageUnavailable(); return undefined }
+  let deadlines: BroadcastChannel | undefined
+  try { deadlines = new BroadcastChannel('kithmoot.archive-deadlines.v1') } catch { /* Single-tab storage still works. */ }
+  try {
+    const archive = new RoomArchive(new BrowserRoomArchiveStorage(), globalThis.crypto, {
+      onStorageFailure: archiveStorageUnavailable,
+      onEarlierDeadline: stream => deadlines?.postMessage(stream),
+    })
+    if (deadlines) deadlines.onmessage = event => { void archive.refreshExpiry(event.data) }
+    return archive
+  } catch { deadlines?.close(); archiveStorageUnavailable(); return undefined }
 })()
+if (roomArchive) {
+  // Restore any pending archive deadlines outside the first paint. Every
+  // read still checks its own deadline if a tab wakes before this runs.
+  const restore = () => { void roomArchive.pruneExpired() }
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(restore, { timeout: 3000 })
+  else window.setTimeout(restore, 0)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) roomArchive.resumeExpiry() })
+  window.addEventListener('pageshow', event => { if (event.persisted) roomArchive.resumeExpiry() })
+}
 const conversationSearch = new ConversationSearch(document, selectChannel, repaintSearchContext)
 /** Tells the desktop window's application menu what the room on screen allows.
  *  Does nothing in a browser; the desktop block near `joinCodeSheet` sets it. */
@@ -1132,6 +1157,7 @@ let privateFileReady = false
 let privateFileRender = 0
 let fileStorageBooted = false
 let lastPrivacyChecks = ''
+let privacyRelayTest: 'passed' | 'failed' | undefined
 /** This device's stored choice named a ForgeSworn host and was removed at
  *  start: the one-time notice says why, for this session. */
 let forgeSwornStorageClosed = false
@@ -4653,11 +4679,15 @@ follows.setEnabled(accountNetwork.nostr && profilesEnabled)
 $('lookupProfiles').addEventListener('change', () => {
   setPublicProfiles(($('lookupProfiles') as HTMLInputElement).checked)
 })
-function setPublicProfiles(enabled: boolean): void {
-  if (enabled && !accountNetwork.nostr) return
+function setPublicProfiles(enabled: boolean): boolean {
+  if (enabled && !accountNetwork.nostr) return false
   profilesEnabled = enabled
   ;($('lookupProfiles') as HTMLInputElement).checked = enabled
-  try { localStorage.setItem('kithmoot.profiles.enabled', String(enabled)) } catch { /* The switch still applies to this visit. */ }
+  let saved = false
+  try {
+    localStorage.setItem('kithmoot.profiles.enabled', String(enabled))
+    saved = localStorage.getItem('kithmoot.profiles.enabled') === String(enabled)
+  } catch { /* The switch still applies to this visit. */ }
   if (!enabled) {
     peopleProfiles.clear()
     void forgetPeoplePictures()
@@ -4672,6 +4702,7 @@ function setPublicProfiles(enabled: boolean): void {
   renderIdentity()
   renderPeople()
   renderPrivacyScore()
+  return saved
 }
 
 ;($('verifyAddresses') as HTMLInputElement).checked = nip05Verify
@@ -8281,14 +8312,18 @@ function renderRoomPrivacyScore(): void {
   renderPrivacyCircle($('roomPrivacyScore'), level, 'Room privacy level')
   if (infoSheet().open && infoPage === 'privacy') {
     renderPrivacyDial($('roomPrivacyDial'), {
-      scope: 'room', key: roomId, milestones,
+      scope: 'room', key: roomId, milestones, apply: applyPrivacyChoice,
       canOpen: action => action !== 'invitations' || (roomMenuModel().invite && !roomUsesBothy),
       open: (action, from) => {
         if (action === 'invitations') showInfoPage('invite', from)
-        else if (action === 'roomFiles' || action === 'roomRoutes') {
+        else if (action === 'roomRoutes' && !nodeRoom && !roomUsesBothy && roomRelayScope !== 'default') {
+          relaySettings.open(from)
+        } else if (action === 'roomFiles' || action === 'roomRoutes') {
           const details = $('privacyRoomDetails') as HTMLDetailsElement
           details.open = true
-          details.querySelector('summary')!.focus()
+          const row = $('roomPrivacyChecks').querySelector<HTMLElement>(action === 'roomFiles' ? '[data-check="files"]' : '[data-check="relays"]')!
+          row.focus()
+          row.scrollIntoView({ block: 'center' })
         } else {
           closeRoomSheet()
           openDestination('settings')
@@ -8307,6 +8342,7 @@ function renderRoomPrivacyScore(): void {
       title.append(check.label, document.createElement('span'))
       const detail = document.createElement('p')
       if (index === 0) detail.id = 'roomPrivacyJoinDetail'
+      if ('id' in check && typeof check.id === 'string') { item.dataset.check = check.id; item.tabIndex = -1 }
       detail.className = 'note'
       item.append(title, detail)
       return item
@@ -9437,6 +9473,9 @@ interface ScreenCaptureOptions extends DisplayMediaStreamOptions {
 
 let screenStarting = false
 let windowShares: WindowShares | undefined
+const windowPanel = new WindowSharePanel($('sharedWindows'), () => {
+  if (windowShares && windowShares.track === screenTrack) void addSharedWindow().catch(showShareError)
+})
 let waylandPicker: AbortController | undefined
 
 async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
@@ -9500,8 +9539,22 @@ function updateShareWindowsControl(): void {
   const shares = windowShares?.track === screenTrack ? windowShares : undefined
   add.disabled = screenStarting || (shares ? !shares.canAdd : !!screenTrack || desktopRedaction.anyOn())
   add.textContent = shares ? 'Share another window' : 'Share windows'
-  const remove = document.getElementById('removeSharedWindow')!
-  remove.hidden = !shares || shares.size < 2
+  const manage = $('manageWindows')
+  if (!shares && manage.hidden) return
+  // More captures its actions when opened. A picker can end a share while
+  // that menu still refers to the previous selection.
+  if (!shares && !manage.hidden) callMore.menu.close()
+  manage.hidden = !shares?.size
+  const covered = desktopRedaction.hidden || desktopRedaction.anyOn()
+  windowPanel.update(shares, covered, screenStarting)
+  const visible = !shares || covered ? 0 : shares.windows.filter(w => !w.hidden && w.available).length
+  const label = !shares ? 'You’re sharing your screen' : covered ? 'Window share covered'
+    : !visible ? 'No windows visible'
+    : visible === shares.size ? (shares.size === 1 ? 'Sharing 1 window' : 'Sharing ' + shares.size + ' windows')
+    : visible + ' of ' + shares.size + ' windows visible'
+  for (const line of document.querySelectorAll<HTMLElement>('[data-call-share] > [role="status"]')) {
+    if (line.textContent !== label) line.textContent = label
+  }
 }
 
 async function toggleScreen(area = false, protectedShare = false, windows = false): Promise<void> {
@@ -22849,6 +22902,7 @@ const callMore = installCallMore({
   openDiagnostics: () => requestAnimationFrame(() => diagnosticsPanel.openFor($('callExtras'), 'call')),
   diagnosticsLabel: () => statsOnIn(mediaSession() ?? session) ? 'Diagnostics · stats on…' : 'Diagnostics…',
 })
+$('manageWindows').addEventListener('click', () => { if (windowShares?.size) callMore.openWindows($('manageWindows')) })
 $('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
 installAgentsHear({
@@ -24400,6 +24454,27 @@ $('previewNotifyBell').addEventListener('click', () => { void playZenChime(true)
  * Forget this browser are borrowed while it shows and put back when it goes.
  */
 let settingsPage = 'main'
+let dialReturn: { roomId?: string; from: HTMLElement } | undefined
+function clearDialReturn(): void {
+  dialReturn = undefined
+  $('backToPrivacyDial').hidden = true
+}
+
+function returnToDial(): void {
+  if (!dialReturn) return
+  const { roomId, from } = dialReturn
+  clearDialReturn()
+  if (roomId) {
+    closeSettings()
+    if (roomId !== currentRoomId()) return
+    openRoomSheet('privacy', $('roomPrivacyScore'))
+  } else showSettingsPage('privacy')
+  const dial = $(roomId ? 'roomPrivacyDial' : 'devicePrivacyDial')
+  const target = from.isConnected && from.getClientRects().length ? from : dial.querySelector<HTMLInputElement>('[data-dial-range]')!
+  target.focus({ preventScroll: true })
+  dial.scrollIntoView({ block: 'start' })
+}
+$('backToPrivacyDial').addEventListener('click', returnToDial)
 let settingsRow: HTMLElement | undefined
 let settingsHomes: { el: HTMLElement; parent: Node; next: Node | null; hidden: boolean }[] | undefined
 const settingsPane = $('settingsPane')
@@ -24802,6 +24877,7 @@ function showSettingsPage(name: string, row?: HTMLElement, focus = true): void {
   if (name !== 'callServer') cancelCallRelayActions()
   if (name !== 'callPublic') cancelPublicRelayCheck()
   if (name !== 'account') closeAccountMessageViews()
+  if (name === 'main' || name === 'privacy') clearDialReturn()
   const previous = settingsPage
   settingsPage = name
   reconcileAccountMessageViews()
@@ -25074,6 +25150,7 @@ $('callRelaySave').addEventListener('click', () => {
   try {
     const relay = readCallRelayForm()
     saveCallRelay(localStorage, relay)
+    privacyRelayTest = undefined
     renderRelayServer(relay ? 'Saved. Leave and reopen a room to use it.' : 'Removed. Leave and reopen a room to stop using it.')
     renderCalls()
   } catch (error) {
@@ -25087,6 +25164,7 @@ $('callRelayRemove').addEventListener('click', async () => {
   if (!await confirmAction({ title: 'Remove this relay server?', message: 'The saved relay addresses and logins are deleted from this device. Your calls stop using them the next time you open a room.', confirmLabel: 'Remove', danger: true })) return
   try {
     saveCallRelay(localStorage, undefined)
+    privacyRelayTest = undefined
     renderRelayServer('Removed. Leave and reopen a room to stop using it.')
     renderCalls()
     ;($('callRelayUrls') as HTMLInputElement).focus()
@@ -25117,6 +25195,7 @@ $('callRelayCheck').addEventListener('click', async () => {
   const generation = callRelayActionGeneration
   const controller = new AbortController()
   callRelayCheckAbort = controller
+  let testing = false
   try {
     const relay = loadCallRelay(localStorage)
     if (!relay) { $('callRelayStatus').textContent = 'Save a relay server before testing it.'; return }
@@ -25127,17 +25206,25 @@ $('callRelayCheck').addEventListener('click', async () => {
     }
     ;($('callRelayCheck') as HTMLButtonElement).disabled = true
     $('callRelayStatus').textContent = 'Testing your relay…'
+    testing = true
     await checkCallRelay(relay, controller.signal)
     if (relay.standby) await checkCallRelay(relay.standby, controller.signal)
-    if (generation === callRelayActionGeneration) $('callRelayStatus').textContent = relay.standby
+    if (generation !== callRelayActionGeneration) return
+    privacyRelayTest = 'passed'
+    $('callRelayStatus').textContent = relay.standby
       ? 'Test data passed through both relays on this device.'
       : 'Test data passed through your relay. This checks this device, not a call with someone else.'
   } catch {
-    if (generation === callRelayActionGeneration) $('callRelayStatus').textContent = CALL_RELAY_CHECK_FAILED
+    if (generation === callRelayActionGeneration) {
+      if (testing) privacyRelayTest = 'failed'
+      $('callRelayStatus').textContent = CALL_RELAY_CHECK_FAILED
+    }
   } finally {
     if (generation === callRelayActionGeneration) {
       callRelayCheckAbort = undefined
       ;($('callRelayCheck') as HTMLButtonElement).disabled = false
+      renderPrivacyScore()
+      renderRoomPrivacyScore()
     }
   }
 })
@@ -25337,6 +25424,7 @@ function enterSettings(): void {
 }
 
 function leaveSettings(): void {
+  clearDialReturn()
   nodeSettings?.cancel()
   ;($('nodePairingInput') as HTMLInputElement).value = ''
   cancelCallRelayActions()
@@ -25362,6 +25450,7 @@ const SETTINGS_PARENT: Readonly<Record<string, string>> = {
   files: 'privacy', callRelay: 'calls', callNode: 'calls', callSpry: 'calls', callServer: 'calls', callPublic: 'calls', callAdvanced: 'calls',
 }
 $('settingsBack').addEventListener('click', () => {
+  if (dialReturn) { returnToDial(); return }
   if (settingsPage === 'main') { closeSettings(); return }
   const parent = SETTINGS_PARENT[settingsPage] ?? 'main'
   const opener = settingsPane.querySelector<HTMLElement>(`[data-settings-open="${settingsPage}"]`)
@@ -26505,13 +26594,7 @@ if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
     addWindow.className = 'toggle'
     addWindow.textContent = 'Share windows'
     addWindow.onclick = () => void addSharedWindow().catch(showShareError)
-    const removeWindow = document.createElement('button')
-    removeWindow.id = 'removeSharedWindow'
-    removeWindow.className = 'toggle'
-    removeWindow.textContent = 'Stop sharing last window'
-    removeWindow.hidden = true
-    removeWindow.onclick = () => windowShares?.removeLast()
-    $('shareExtras').append(addWindow, removeWindow)
+    $('shareExtras').append(addWindow)
   }
   $('shareExtras').hidden = false
 }
@@ -26548,7 +26631,10 @@ if (desktopRedaction.supported || browserWindowSharing || window.kithmootDesktop
   // Keep this beside Share so it is within reach while the picture is live.
   $('toggleScreen').after(hide)
   $('screenAudioNote').after(note)
-  desktopRedaction.onChange(updateRedactionControls)
+  desktopRedaction.onChange(() => {
+    updateRedactionControls()
+    if (windowShares) updateShareWindowsControl()
+  })
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-stop-call-share]')) {
   button.addEventListener('click', () => {
@@ -30874,6 +30960,12 @@ function privacyCalls(inRoom = false): CallPrivacy {
       ? { trust: 'public', service: `This build can request credentials from its default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
       : { trust: 'unknown', service: 'This device has no confirmed call relay for this route.' }
   }
+  if (deviceRelay && !roomNode) {
+    const test = privacyRelayTest === 'passed' ? 'Test data passed through the saved relay setup in this session.'
+      : privacyRelayTest === 'failed' ? 'The last relay test failed. Open Relay server to try again.'
+      : 'Saved on this device. Use Test in Relay server to check the connection.'
+    turn = { ...turn, service: turn.service + ' ' + test, testFailed: privacyRelayTest === 'failed' }
+  }
   if (hideIp) return { hideIp, turn, stun: { trust: 'off', service: 'Relay-only calls skip separate STUN discovery.' } }
   const custom = loadCallStun(localStorage)
   const original = custom ?? (deviceRelay
@@ -30914,7 +31006,7 @@ function renderPrivacyScore(): void {
   const milestones = devicePrivacyJourney(facts)
   renderPrivacyCircle($('railPrivacyScore'), privacyLevel(milestones), 'Privacy level')
   renderPrivacyDial($('devicePrivacyDial'), {
-    scope: 'device', key: 'device', milestones,
+    scope: 'device', key: 'device', milestones, apply: applyPrivacyChoice,
     canOpen: () => true,
     open: (action, from) => {
       if (action !== 'roomRoutes' && action !== 'roomFiles' && action !== 'invitations') openPrivacyCheck(action, from)
@@ -30993,7 +31085,8 @@ function renderPrivacyComparison(total: number): void {
 
 function renderPrivacyCircle(button: HTMLElement, level: number, label: string): void {
   const score = (level - 1) * 10
-  const hue = 36 + score * .97
+  button.style.setProperty('--mini-dial-angle', dialAngle(level) + 'deg')
+  const hue = 6 + score * 1.27
   // The endpoints are each one solid colour. Intermediate scores blend neighbouring hues.
   const spread = .65 * Math.min(score, 100 - score)
   button.style.setProperty('--privacy-from', String(hue - spread))
@@ -31011,7 +31104,25 @@ function openPrivacyCheck(id: PrivacyCheckId, from: HTMLElement): void {
   const pages = { calls: 'calls', stun: 'callAdvanced', turn: 'calls', relays: 'relays', files: 'files', delivery: 'messages' }
   if (id === 'profiles') openProfileSettings(from)
   else if (id === 'network') showAccountNetwork()
-  else showSettingsPage(pages[id])
+  else if (id === 'relays' && from.closest('#devicePrivacyDial')) relaySettings.open(from, 'default')
+  else {
+    const dial = from.closest<HTMLElement>('#devicePrivacyDial, #roomPrivacyDial')
+    if (!dial) { showSettingsPage(pages[id]); return }
+    const room = dial.id === 'roomPrivacyDial'
+    const level = dial.querySelector<HTMLInputElement>('[data-dial-range]')!.value
+    dialReturn = { from, roomId: room ? currentRoomId() : undefined }
+    $('backToPrivacyDial').hidden = false
+    $('backToPrivacyDial').textContent = `← Back to ${room ? 'room privacy' : 'privacy'} · Level ${level}`
+    const savedTurn = id === 'turn' && callPathInput().server.state === 'saved'
+    showSettingsPage(savedTurn ? 'callServer' : pages[id])
+    const target = id === 'delivery' ? $('sendDeliveryReceipts') : id === 'calls' ? $('privacyHideIp')
+      : id === 'turn' ? $(savedTurn ? 'callRelayCheck' : 'callsRowServer')
+      : id === 'files' ? $('fileWhere').querySelector<HTMLInputElement>('input:checked') : undefined
+    if (target) {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'center' })
+    }
+  }
 }
 
 $('railPrivacyScore').addEventListener('click', () => {
@@ -31034,7 +31145,15 @@ $('copyPrivacyScorePrompt').addEventListener('click', async () => {
   $('privacyScoreCopyStatus').textContent = copied ? 'Prompt copied.' : 'Select the prompt to copy it manually.'
 })
 window.addEventListener('storage', event => {
+  const changedRelay = event.key === CALL_RELAY_KEY || event.key === null
+  if (changedRelay) {
+    privacyRelayTest = undefined
+    cancelCallRelayActions()
+  }
   renderPrivacyScore()
-  if (event.key === DELIVERY_RECEIPTS_SETTING || event.key === null) renderRoomPrivacyScore()
+  if (event.key === DELIVERY_RECEIPTS_SETTING || event.key === null) {
+    ;($('sendDeliveryReceipts') as HTMLInputElement).checked = sendsDeliveryReceipts(localStorage)
+  }
+  if (changedRelay || event.key === DELIVERY_RECEIPTS_SETTING) renderRoomPrivacyScore()
 })
 renderPrivacyScore()

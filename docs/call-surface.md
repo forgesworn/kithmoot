@@ -36,3 +36,20 @@ This implements the browser persistent-surface portion of G14. Native Android
 parity, physical phone/desktop acceptance, real project-switching journeys and
 capacity/battery qualification remain open. See [gallery paging](call-gallery-paging.md)
 and [viewer ownership](call-viewer-ownership.md).
+
+## Sharing several windows
+
+In a supported call, open **More → Share windows**. Approve each window
+separately. Choose **Manage windows** by the sharing status or in More to
+add up to four windows, move one, hide it temporarily or stop it. The
+numbers follow the order you picked the windows, even after a move. The
+layout map shows their current positions without displaying window titles
+or creating another live copy of the pointer.
+
+A hidden window keeps its place and remains captured locally. **Stop**
+ends that capture and the other windows fill the space. Closing a window
+does the same when the system ends its track. A window without a usable
+picture stays blank. Hiding the entire share takes precedence over every
+window and restoring the share keeps individual choices. The combined
+share uses a single silent screen track. Stopping its final window ends
+the share and leaves the call running.
