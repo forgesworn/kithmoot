@@ -5268,7 +5268,6 @@ html[data-call-docked] #callToggle { display: none !important; }
   .roomAvatarDoor { width: 48px; height: 48px; flex-basis: 48px; font-size: var(--fs-4); }
   #workspaceContent > #identity { position: relative; gap: var(--s2); padding-top: var(--s2); }
   #workspaceContent > #identity > #openInApp { position: absolute; top: var(--s1); right: var(--s4); margin: 0; }
-  #joinRoomForm { gap: var(--s2); }
 }
 #identity #arrivalTitle { margin: 0; font-size: var(--fs-5); font-weight: 600; overflow-wrap: anywhere; }
 #identity #arrivalLead { margin: calc(var(--s2) * -1) 0 0; }
@@ -5276,7 +5275,22 @@ html[data-call-docked] #callToggle { display: none !important; }
 #identity #status:empty { display: none; }
 #joinRoomForm { display: flex; flex-direction: column; gap: var(--s4); }
 #joinRoomForm > * { margin: 0; }
-#quietEntry { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
+@media (max-height: 499px) {
+  #joinRoomForm { gap: var(--s2); }
+  #joinRoomForm #join { margin: 0; }
+}
+/* On a short phone keep quiet entry and Join within reach together.
+   Let longer account actions and the admission preview use a full row. */
+@media (min-width: 34rem) and (max-height: 499px) {
+  #workspaceContent > #identity { max-width: 34rem; }
+  #joinRoomForm:has(#quietEntry:not([hidden])):has(#doorName:not([hidden])):has(#join:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8rem;
+    align-items: center;
+  }
+  #joinRoomForm > :not(#quietEntry, #join) { grid-column: 1 / -1; }
+}
+#joinRoomForm #quietEntry { display: flex; margin: 0; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
 #quietEntry input { width: 1.2rem; height: 1.2rem; flex-shrink: 0; margin: 0; }
 #quietEntry .note { display: block; }
 #joinRoomForm .doorName { display: flex; flex-direction: column; gap: var(--s1); }
