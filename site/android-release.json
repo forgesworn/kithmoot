@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.245",
-  "versionCode": 268,
+  "versionName": "0.6.246",
+  "versionCode": 269,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85779287,
-  "apkSha256": "4d0e319af29aac6868ebaed24913dd4c5e545ebae166217e59457c315958ced7",
+  "apkBytes": 85799767,
+  "apkSha256": "9824ca3f62812766f6ae2a83e28f61e2ce9ae8e2a3e65dfc5c0e3433fe187152",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.245-production.apk",
+  "downloadFilename": "kithmoot-0.6.246-production.apk",
   "releaseNotes": [
-    "Open the device privacy dial from navigation and the room dial from its toolbar.",
-    "See which levels are configured and what to do next. You can prepare later levels in advance.",
-    "Explore each level, open the relevant settings or copy a prompt for your AI."
+    "Inline polls have clearer questions, aligned result bars and vote counts, and a checkmark next to your choice.",
+    "Create a poll from the chat composer, add your own options or start with Yes and No, and share the tally from the chat card."
   ]
 }
