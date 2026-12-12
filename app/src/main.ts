@@ -28741,11 +28741,6 @@ function renderStaged(): void {
   ;($('fileTryAgain') as HTMLButtonElement).hidden = !draft.fileError?.retry
   ;($('fileChooseAnother') as HTMLButtonElement).hidden = !draft.fileError?.another
   $('fileTray').hidden = readOnly || box.childElementCount === 0 && !errorShown
-  // One name, whatever the state. The button used to be "Add a file" in the
-  // markup and "Attach" the moment anything re-rendered it, so a control a
-  // person had already found went and a different one appeared in its
-  // place. Only the count changes, and it has a span of its own so that
-  // neither the label nor the accessible name is touched.
   // The tray above the composer lists every file, so + carries no count.
   $('attachCount').textContent = ''
 }
@@ -29787,11 +29782,17 @@ function wildbloomOfTheirOwn(destination: FileDestination): boolean {
   return destination.kind === 'server' && destination.via !== 'default'
 }
 function renderAttachButton(destination: FileDestination): void {
-  $('attachToggle').hidden = attachHidden()
-  const wanted = wildbloomOfTheirOwn(destination) || pollFromAttach()
-  if (wanted === attachMenuMode && $('attachToggle').hasAttribute('popovertarget') === wanted) return
-  attachMenuMode = wanted
   const button = $('attachToggle')
+  button.hidden = attachHidden()
+  const includesPoll = pollFromAttach()
+  const label = includesPoll ? 'Add a file or poll' : 'Add a file'
+  if (button.getAttribute('aria-label') !== label) {
+    button.setAttribute('aria-label', label)
+    button.dataset.tip = includesPoll ? label : 'Send a file: drop one here, or pick one'
+  }
+  const wanted = wildbloomOfTheirOwn(destination) || includesPoll
+  if (wanted === attachMenuMode && button.hasAttribute('popovertarget') === wanted) return
+  attachMenuMode = wanted
   if (wanted) {
     button.setAttribute('popovertarget', 'attachMenu')
     button.setAttribute('aria-haspopup', 'menu')
