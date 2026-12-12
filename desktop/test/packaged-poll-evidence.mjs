@@ -12,7 +12,7 @@ import { stopIsolatedApp } from './isolated-app.mjs'
 const origin = 'https://kithmoot.forgesworn.dev'
 const relay = origin.replace('https:', 'wss:') + '/__packaged-poll'
 const relayPort = '17784'
-const version = '0.1.263'
+const version = '0.1.264'
 const arch = process.env.EXPECTED_DESKTOP_ARCH ?? process.arch
 const executablePath = process.env.DESKTOP_EXECUTABLE
 assert(executablePath, 'Set DESKTOP_EXECUTABLE to the binary from the verified archive.')
@@ -60,6 +60,7 @@ async function joinRoom(displayName) {
   })
   await page.goto(room)
   await page.reload()
+  assert.equal(await page.evaluate(() => typeof navigator.bluetooth?.requestDevice), 'function')
   await page.bringToFront()
   await page.locator('#displayName').fill(displayName)
   const joinButton = page.locator('#join')
