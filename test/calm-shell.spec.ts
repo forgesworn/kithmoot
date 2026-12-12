@@ -1952,7 +1952,7 @@ for (const [label, size, touch] of [['1440', { width: 1440, height: 900 }, false
   })
 }
 
-test('the keyboard at the door of a stranger: the name has focus, then Join, Sign in, the IP fold, each with a 2 px outline', async ({ browser, baseURL }) => {
+test('the keyboard at the door of a stranger: the name has focus, then Join without audio, Join, Sign in, the IP fold, each with a 2 px outline', async ({ browser, baseURL }) => {
   const { context, page } = await door(browser, baseURL!, { width: 1440, height: 900 })
   try {
     await expect(page.locator('#displayName')).toBeFocused()
@@ -1966,7 +1966,7 @@ test('the keyboard at the door of a stranger: the name has focus, then Join, Sig
       expect(now.style, `${now.id} outline`).not.toBe('none')
       await page.keyboard.press('Tab')
     }
-    const expected = ['displayName', 'join', 'joinNostr', 'SUMMARY']
+    const expected = ['displayName', 'joinWithoutAudio', 'join', 'joinNostr', 'SUMMARY']
     expect(order.filter(id => id !== 'openInAppLink' && id !== 'getAndroidApp')).toEqual(expected)
   } finally { await context.close() }
 })
