@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-12-conference-chat-expiry",
+  "id": "2026-12-12-manage-windows",
   "date": "12 December 2026",
-  "title": "Expired conference chat leaves saved history",
+  "title": "Control each shared window",
   "changes": [
-    "This browser removes expired conference messages from saved history and leaves them out when moving a room.",
-    "If KithMoot was closed, cleanup resumes when you open it. Older saved messages are checked as they’re read.",
-    "Other people, relays and backups may still have copies."
+    "Choose Share windows under More, then open Manage windows beside the sharing status.",
+    "Hide, show, rearrange or stop any of your four windows while the others stay live. Hidden windows keep their place.",
+    "On supported browsers, new frames can reach the call sooner. Window sharing stays silent."
   ]
 }

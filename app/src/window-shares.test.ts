@@ -69,7 +69,8 @@ function setup(video: Partial<FakeVideo> = {}) {
     onPaint(paint: () => void) { this.paints.add(paint); return () => this.paints.delete(paint) },
     onChange(listener: () => void) { this.changes.add(listener); return () => this.changes.delete(listener) },
   }
-  const share = new WindowShares(redaction, () => {}, true)
+  const changed = vi.fn()
+  const share = new WindowShares(redaction, changed, true)
   shares.push(share)
   const add = (id = 'one') => {
     const track = new FakeTrack()
@@ -80,7 +81,7 @@ function setup(video: Partial<FakeVideo> = {}) {
   const paints = () => context.fillRect.mock.calls.length
   const draws = () => context.drawImage.mock.calls.length
   const change = () => { for (const listener of redaction.changes) listener() }
-  return { share, add, context, output, redaction, paints, draws, change, videos }
+  return { share, add, context, output, redaction, paints, draws, change, changed, videos }
 }
 
 test('a window\'s new frame goes out at once, and a burst of frames waits for the next turn', () => {
@@ -263,6 +264,198 @@ test('two windows, one moving and one still, go out together at 24 a second', ()
   expect(sent).toBeLessThanOrEqual(25)
   expect(f.draws() - draws).toBe(sent * 2)
   expect(still.video.callbacks.size).toBe(1)
+})
+
+test('an individually hidden window leaves its cell blank through frames, swaps and a global cover', () => {
+  const f = setup()
+  const first = f.add('first'), second = f.add('second')
+  f.context.drawImage.mockClear()
+  f.output.requestFrame.mockClear()
+
+  f.share.setHidden('first', true)
+  expect(f.output.requestFrame).toHaveBeenCalledTimes(1)
+  expect(f.context.drawImage.mock.calls).toEqual([[second.video, 960, 270, 960, 540]])
+  expect(f.share.windows).toEqual([
+    { id: 'first', number: 1, hidden: true, available: true },
+    { id: 'second', number: 2, hidden: false, available: true },
+  ])
+
+  f.share.moveEarlier('second')
+  expect(f.share.ids).toEqual(['second', 'first'])
+  expect(f.share.windows.map(({ number, hidden }) => [number, hidden])).toEqual([[2, false], [1, true]])
+  expect(f.context.drawImage).toHaveBeenLastCalledWith(second.video, 0, 270, 960, 540)
+  first.video.deliver()
+  first.video.deliver()
+  vi.advanceTimersByTime(INTERVAL)
+  expect(f.context.drawImage.mock.calls.every(([video]) => video === second.video)).toBe(true)
+
+  f.redaction.hidden = true
+  for (const paint of f.redaction.paints) paint()
+  f.redaction.boxes = true
+  f.change()
+  f.context.drawImage.mockClear()
+  f.share.setHidden('first', false)
+  first.video.deliver()
+  f.redaction.hidden = false
+  for (const paint of f.redaction.paints) paint()
+  vi.advanceTimersByTime(INTERVAL)
+  expect(f.context.drawImage).not.toHaveBeenCalled()
+
+  f.redaction.boxes = false
+  f.change()
+  expect(f.context.drawImage.mock.calls).toEqual([
+    [second.video, 0, 270, 960, 540], [first.video, 960, 270, 960, 540],
+  ])
+})
+
+test('availability changes notify controls once after painting, including while covered', async () => {
+  const f = setup({ readyState: 1 })
+  const { track, video } = f.add()
+  expect(f.share.windows[0]?.available).toBe(false)
+  expect(f.changed).not.toHaveBeenCalled()
+  await Promise.resolve()
+  expect(f.changed).toHaveBeenCalledTimes(1)
+  f.changed.mockClear()
+
+  video.readyState = 4
+  video.deliver()
+  expect(f.share.windows[0]?.available).toBe(true)
+  expect(f.changed).not.toHaveBeenCalled()
+  await Promise.resolve()
+  expect(f.changed).toHaveBeenCalledTimes(1)
+  f.changed.mockClear()
+
+  for (let i = 0; i < 25; i++) { vi.advanceTimersByTime(INTERVAL); video.deliver() }
+  await Promise.resolve()
+  expect(f.changed).not.toHaveBeenCalled()
+
+  f.share.setHidden('one', true)
+  track.muted = true
+  track.dispatchEvent(new Event('mute'))
+  await Promise.resolve()
+  expect(f.changed).toHaveBeenCalledTimes(1)
+  expect(f.share.windows[0]).toEqual({ id: 'one', number: 1, hidden: true, available: false })
+  f.changed.mockClear()
+
+  f.redaction.hidden = true
+  for (const paint of f.redaction.paints) paint()
+  track.muted = false
+  track.dispatchEvent(new Event('unmute'))
+  vi.advanceTimersByTime(INTERVAL)
+  await Promise.resolve()
+  expect(f.changed).toHaveBeenCalledTimes(1)
+  expect(f.share.windows[0]?.available).toBe(true)
+})
+
+test('showing an unavailable window stays blank until the surface and video are drawable', () => {
+  const f = setup()
+  const { track, video } = f.add()
+  f.share.setHidden('one', true)
+  track.surface = 'monitor'
+  f.context.drawImage.mockClear()
+
+  f.share.setHidden('one', false)
+  expect(f.share.windows[0]?.available).toBe(false)
+  expect(f.context.drawImage).not.toHaveBeenCalled()
+  track.surface = 'window'
+  video.videoWidth = 0
+  video.deliver()
+  expect(f.share.windows[0]?.available).toBe(false)
+  expect(f.context.drawImage).not.toHaveBeenCalled()
+
+  video.videoWidth = 640
+  vi.advanceTimersByTime(INTERVAL * 2)
+  expect(f.share.windows[0]?.available).toBe(true)
+  expect(f.context.drawImage).toHaveBeenLastCalledWith(video, 0, 0, 1920, 1080)
+})
+
+test('stopping a chosen window releases it immediately and stale actions leave other windows alone', async () => {
+  const f = setup()
+  const first = f.add('first'), second = f.add('second')
+  first.video.deliver()
+  second.video.deliver()
+  const lateFrame = [...first.video.callbacks.values()][0]!
+  f.context.drawImage.mockClear()
+  f.output.requestFrame.mockClear()
+  f.share.remove('first')
+  expect(first.track.readyState).toBe('ended')
+  expect(first.video.srcObject).toBeNull()
+  expect(first.video.callbacks.size).toBe(0)
+  expect(second.track.readyState).toBe('live')
+  expect(f.output.requestFrame).toHaveBeenCalledTimes(1)
+  expect(f.context.drawImage.mock.calls).toEqual([[second.video, 0, 0, 1920, 1080]])
+  expect(f.share.windows[0]?.number).toBe(2)
+  await Promise.resolve()
+  f.changed.mockClear()
+
+  lateFrame()
+  first.track.dispatchEvent(new Event('mute'))
+  first.track.dispatchEvent(new Event('ended'))
+  f.share.remove('first')
+  f.share.setHidden('first', true)
+  f.share.moveEarlier('first')
+  f.share.moveEarlier('second')
+  f.share.setHidden('second', false)
+  expect(f.output.requestFrame).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(INTERVAL)
+  await Promise.resolve()
+  expect(f.changed).not.toHaveBeenCalled()
+  expect(first.video.callbacks.size).toBe(0)
+  expect(f.context.drawImage.mock.calls.every(([video]) => video === second.video)).toBe(true)
+
+  const reselected = f.add('first')
+  expect(f.share.windows.map(({ id, number }) => [id, number])).toEqual([['second', 2], ['first', 3]])
+  f.share.removeLast()
+  expect(reselected.track.readyState).toBe('ended')
+  expect(f.share.ids).toEqual(['second'])
+})
+
+test('stopping the final window sends a blank, ends the share once and cancels waits', () => {
+  const f = setup()
+  const { track, video } = f.add()
+  const ended = vi.fn()
+  f.share.track.addEventListener('ended', ended)
+  video.deliver()
+  video.deliver()
+  expect(vi.getTimerCount()).toBe(2)
+  const lateFrame = [...video.callbacks.values()][0]!
+  f.context.drawImage.mockClear()
+  f.output.requestFrame.mockClear()
+
+  f.share.remove('one')
+  expect(track.readyState).toBe('ended')
+  expect(f.share.track.readyState).toBe('ended')
+  expect(ended).toHaveBeenCalledTimes(1)
+  expect(f.output.requestFrame).toHaveBeenCalledTimes(1)
+  expect(f.context.drawImage).not.toHaveBeenCalled()
+  expect(f.share.windows).toEqual([])
+  expect(f.share.canAdd).toBe(false)
+  expect(video.callbacks.size).toBe(0)
+  expect(vi.getTimerCount()).toBe(0)
+
+  f.share.remove('one')
+  lateFrame()
+  f.change()
+  vi.advanceTimersByTime(1000)
+  expect(f.output.requestFrame).toHaveBeenCalledTimes(1)
+  expect(ended).toHaveBeenCalledTimes(1)
+})
+
+test('a pending playback failure from a removed selection leaves a reselected window alone', async () => {
+  let failPlayback!: (error: Error) => void
+  const playback = new Promise<void>((_resolve, reject) => { failPlayback = reject })
+  const play = vi.fn(async () => {}).mockImplementationOnce(() => playback)
+  const f = setup({ play })
+  const first = f.add('first')
+  f.add('second')
+  first.track.readyState = 'ended'
+  first.track.dispatchEvent(new Event('ended'))
+  const reselected = f.add('first')
+
+  failPlayback(new Error('Playback cancelled'))
+  await Promise.resolve()
+  expect(reselected.track.readyState).toBe('live')
+  expect(f.share.windows.at(-1)).toEqual({ id: 'first', number: 3, hidden: false, available: true })
 })
 
 test('a removed window stops asking to paint, even with a paint waiting', () => {

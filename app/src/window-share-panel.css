@@ -1,0 +1,59 @@
+#sharedWindows {
+  --window-tint: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  text-align: start;
+}
+#sharedWindows [data-window-layout] {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s1);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#sharedWindows [data-count="1"] { grid-template-columns: 1fr; }
+#sharedWindows [data-window-layout] > div {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 3.5rem;
+  color: var(--muted);
+  background: var(--raised);
+  border-radius: calc(var(--r-m) - var(--s1));
+  font-size: var(--fs-1);
+  font-weight: 600;
+}
+#sharedWindows [data-window-layout] b {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: var(--r-s);
+  background: var(--selected);
+  font-size: var(--fs-2);
+}
+#sharedWindows [data-window-layout] > div[data-live="true"] { background: var(--window-tint); color: var(--text); }
+#sharedWindows [data-window-layout] [data-live="true"] b { color: var(--on-accent); background: var(--accent); }
+.sharedWindowRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding-block: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.sharedWindowRow > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sharedWindowRow strong, .sharedWindowRow span { display: block; }
+.sharedWindowRow span, #sharedWindows [data-window-note] { color: var(--muted); font-size: var(--fs-1); }
+#sharedWindows button { margin: 0; min-height: 44px; }
+.sharedWindowRow button { min-width: 44px; padding: var(--s2); }
+.sharedWindowRow button[data-action="move"] { padding: 0; }
+.sharedWindowRow svg { vertical-align: middle; }
+.sharedWindowRow:first-child svg { transform: rotate(180deg); }
+.sharedWindowRow button[data-action="stop"] { color: var(--danger); }
+#sharedWindows [data-window-note] { margin: var(--s3) 0; line-height: 1.45; }
+#sharedWindows [data-window-add] { color: var(--accent); width: 100%; }
+#sharedWindows [data-window-add][aria-disabled="true"] {
+  cursor: default;
+  background: transparent;
+  color: var(--muted);
+}

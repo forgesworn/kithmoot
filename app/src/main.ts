@@ -1,5 +1,6 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
 import { WindowShares } from './window-shares.js'
+import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
@@ -9470,6 +9471,9 @@ interface ScreenCaptureOptions extends DisplayMediaStreamOptions {
 
 let screenStarting = false
 let windowShares: WindowShares | undefined
+const windowPanel = new WindowSharePanel($('sharedWindows'), () => {
+  if (windowShares && windowShares.track === screenTrack) void addSharedWindow().catch(showShareError)
+})
 let waylandPicker: AbortController | undefined
 
 async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
@@ -9533,8 +9537,22 @@ function updateShareWindowsControl(): void {
   const shares = windowShares?.track === screenTrack ? windowShares : undefined
   add.disabled = screenStarting || (shares ? !shares.canAdd : !!screenTrack || desktopRedaction.anyOn())
   add.textContent = shares ? 'Share another window' : 'Share windows'
-  const remove = document.getElementById('removeSharedWindow')!
-  remove.hidden = !shares || shares.size < 2
+  const manage = $('manageWindows')
+  if (!shares && manage.hidden) return
+  // More captures its actions when opened. A picker can end a share while
+  // that menu still refers to the previous selection.
+  if (!shares && !manage.hidden) callMore.menu.close()
+  manage.hidden = !shares?.size
+  const covered = desktopRedaction.hidden || desktopRedaction.anyOn()
+  windowPanel.update(shares, covered, screenStarting)
+  const visible = !shares || covered ? 0 : shares.windows.filter(w => !w.hidden && w.available).length
+  const label = !shares ? 'You’re sharing your screen' : covered ? 'Window share covered'
+    : !visible ? 'No windows visible'
+    : visible === shares.size ? (shares.size === 1 ? 'Sharing 1 window' : 'Sharing ' + shares.size + ' windows')
+    : visible + ' of ' + shares.size + ' windows visible'
+  for (const line of document.querySelectorAll<HTMLElement>('[data-call-share] > [role="status"]')) {
+    if (line.textContent !== label) line.textContent = label
+  }
 }
 
 async function toggleScreen(area = false, protectedShare = false, windows = false): Promise<void> {
@@ -22822,6 +22840,7 @@ const callMore = installCallMore({
   openDiagnostics: () => requestAnimationFrame(() => diagnosticsPanel.openFor($('callExtras'), 'call')),
   diagnosticsLabel: () => statsOnIn(mediaSession() ?? session) ? 'Diagnostics · stats on…' : 'Diagnostics…',
 })
+$('manageWindows').addEventListener('click', () => { if (windowShares?.size) callMore.openWindows($('manageWindows')) })
 $('openCallModeration').addEventListener('click', () => callMore.openMeeting($('openCallModeration')))
 // The first unmute in a call with an agent in the room asks about hearing.
 installAgentsHear({
@@ -26513,13 +26532,7 @@ if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
     addWindow.className = 'toggle'
     addWindow.textContent = 'Share windows'
     addWindow.onclick = () => void addSharedWindow().catch(showShareError)
-    const removeWindow = document.createElement('button')
-    removeWindow.id = 'removeSharedWindow'
-    removeWindow.className = 'toggle'
-    removeWindow.textContent = 'Stop sharing last window'
-    removeWindow.hidden = true
-    removeWindow.onclick = () => windowShares?.removeLast()
-    $('shareExtras').append(addWindow, removeWindow)
+    $('shareExtras').append(addWindow)
   }
   $('shareExtras').hidden = false
 }
@@ -26556,7 +26569,10 @@ if (desktopRedaction.supported || browserWindowSharing || window.kithmootDesktop
   // Keep this beside Share so it is within reach while the picture is live.
   $('toggleScreen').after(hide)
   $('screenAudioNote').after(note)
-  desktopRedaction.onChange(updateRedactionControls)
+  desktopRedaction.onChange(() => {
+    updateRedactionControls()
+    if (windowShares) updateShareWindowsControl()
+  })
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-stop-call-share]')) {
   button.addEventListener('click', () => {
