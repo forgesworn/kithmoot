@@ -29,7 +29,8 @@ for attempt in {1..50}; do
 done
 test -S "$XDG_RUNTIME_DIR/pipewire-0"
 wireplumber >/tmp/wp.log 2>&1 &
-env -u GDK_BACKEND -u QT_QPA_PLATFORM kwin_wayland --virtual \
+# The test copy runs without the file capabilities on Debian's system binary.
+env -u GDK_BACKEND -u QT_QPA_PLATFORM /usr/local/bin/kwin_wayland --virtual \
   --width 1024 --height 768 --socket "$WAYLAND_DISPLAY" --no-lockscreen >/tmp/kwin.log 2>&1 &
 kwin=$!
 for attempt in {1..75}; do
