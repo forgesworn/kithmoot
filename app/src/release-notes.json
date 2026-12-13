@@ -1,8 +1,8 @@
 {
-  "id": "2026-12-12-audio-after-relay-switch",
-  "date": "12 December 2026",
-  "title": "Getting your voice back after a relay switch",
+  "id": "2026-12-13-stage-permissions",
+  "date": "13 December 2026",
+  "title": "Your choice when you return to the stage",
   "changes": [
-    "If video returns but your browser is picking up your voice without sending any audio, KithMoot now tries to reconnect the same microphone. It leaves muted microphones alone."
+    "If a host moves you to the audience or requests a mute while you’re choosing a microphone, camera or screen, finishing that old request won’t put you on air. When you can speak again, turn on only what you want to share."
   ]
 }

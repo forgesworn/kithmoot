@@ -6074,6 +6074,9 @@ const pendingMedia = new Set<CameraPipeline | MicPipeline>()
 // A call can stay live while a newer choice cancels a microphone request.
 // Permission prompts, recording consent and module loads can all outlast it.
 let micRevision = 0
+// Seat changes and host mute can revoke a choice while the call stays open.
+// Keep visual requests independent of paired-device microphone handover.
+let visualRevision = 0
 let voicePreviewRequest: AbortController | undefined
 
 function cancelMicRequests(): void {
@@ -7795,14 +7798,23 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   }
 }
 
-/** Everything of this device's that was live, off, and the previews with it.
- *  Shared by leaving a call and closing the room. */
-function stopLocalMedia(): void {
+/** Revoke choices even before the browser returns a track. A later
+ * promotion cannot revive a permission request from a previous turn. */
+function cancelCallCapture(): void {
+  ++visualRevision
   cancelMicRequests()
+  for (const pipeline of pendingMedia) pipeline.stop()
+  pendingMedia.clear()
   desktopShareArea.stop(); browserShare.stop()
   waylandPicker?.abort()
   for (const track of pendingScreenStream?.getTracks() ?? []) track.stop()
   pendingScreenStream = undefined
+}
+
+/** Everything this device was sending, including its local previews.
+ *  Shared by leaving a call and closing the room. */
+function stopLocalMedia(): void {
+  cancelCallCapture()
   shareMarksOverlay.close()
   desktopRedaction.closeAll()
   desktopRedaction.setHidden(false)
@@ -7810,8 +7822,6 @@ function stopLocalMedia(): void {
   for (const track of activeTracks()) track.stop()
   mic?.stop()
   camera?.stop()
-  for (const pipeline of pendingMedia) pipeline.stop()
-  pendingMedia.clear()
   mic = undefined
   setCameraPipeline(undefined)
   $('mediaRecoveryNote').hidden = true
@@ -9112,8 +9122,10 @@ function giveUpMic(): void {
 async function toggleCamera(): Promise<void> {
   if (mediaUsesBothy()) throw new Error('Camera sharing is unavailable on this text-only Bothy route.')
   const generation = callGeneration
+  const revision = visualRevision
+  const cancelled = () => generation !== callGeneration || revision !== visualRevision || !meetingLetsMeSend()
   if (switchingRoom) return
-  if (!camera && (meetingRefuses() || !await consentToRecordedCall())) return
+  if (!camera && (meetingRefuses() || !await consentToRecordedCall() || cancelled() || camera)) return
   if (!camera) callWanted = true
   if ([...pendingMedia].some(pipeline => 'useCamera' in pipeline)) return
   if (camera) {
@@ -9131,6 +9143,7 @@ async function toggleCamera(): Promise<void> {
     publishActiveTracks()
   } else {
     const { CameraPipeline: CameraPipelineCtor } = await import('./video-pipeline.js')
+    if (cancelled() || camera || [...pendingMedia].some(pipeline => 'useCamera' in pipeline)) return
     const pipeline = new CameraPipelineCtor({
       // Pick phone framing when capture starts, so resizing a call window
       // leaves the published picture and its framing alone.
@@ -9138,28 +9151,29 @@ async function toggleCamera(): Promise<void> {
         window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
       mode: savedEffectMode,
       facePrivacy: savedFacePrivacyMode,
-      onFacePrivacyChange: state => { if (generation === callGeneration) renderFacePrivacyState(state) },
+      onFacePrivacyChange: state => { if (!cancelled()) renderFacePrivacyState(state) },
       strength: savedBlurStrength,
       framing: framingEnabled,
-      onStateChange: state => { if (generation === callGeneration) renderEffectState(state) },
+      onStateChange: state => { if (!cancelled()) renderEffectState(state) },
       onSourceEnded: () => {
-        if (generation !== callGeneration) return
+        if (cancelled()) return
         void recoverCallMedia()
       },
     })
     pendingMedia.add(pipeline)
     try {
       const track = await pipeline.start({ deviceId: loadCameraDeviceId(deviceStore) })
-      if (generation !== callGeneration) { pipeline.stop(); return }
+      if (cancelled()) { pipeline.stop(); return }
       cameraTrack = track
     } catch (err) {
       pipeline.stop()
-      if (generation !== callGeneration) return
+      if (cancelled()) return
       throw err
     } finally {
       pendingMedia.delete(pipeline)
     }
     setCameraPipeline(pipeline)
+    const stillCurrent = () => !cancelled() && camera === pipeline
     if (pipeline.deviceId) storeCameraDeviceId(deviceStore, pipeline.deviceId)
     // A remembered "replace" choice needs its background loaded too - the
     // same two calls `setEffectMode` makes for an explicit switch, just
@@ -9168,9 +9182,11 @@ async function toggleCamera(): Promise<void> {
       const choice = BACKGROUNDS.find((b) => b.id === backgroundId) ?? BACKGROUNDS[0]
       if (choice) {
         await pipeline.setFish(fishEnabled)
+        if (!stillCurrent()) return
         await pipeline.setBackground(choice)
       }
     }
+    if (!stillCurrent()) return
     // The preview shows the CANVAS, not the camera, so what you see is what
     // the room gets - including whatever the effect is or is not managing to
     // do about the wall behind you.
@@ -9527,10 +9543,15 @@ async function addSharedWindow(): Promise<void> {
     if (!choice) return
     let added = false
     try {
-      if (windowShares !== shares || shares.track !== screenTrack || !await confirmBroadcastCapture()) return
+      if (windowShares !== shares || shares.track !== screenTrack) return
+      pendingScreenStream = new MediaStream([choice.track])
+      if (!await confirmBroadcastCapture()) return
       if (windowShares === shares && shares.track === screenTrack && choice.track.readyState === 'live') added = shares.add(choice)
       if (added) clearShareError()
-    } finally { if (!added) choice.track.stop() }
+    } finally {
+      pendingScreenStream = undefined
+      if (!added) choice.track.stop()
+    }
   } finally {
     screenStarting = false
     updateShareWindowsControl()
@@ -9612,7 +9633,9 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     let adopted = false
     let surface: string | undefined
     let capture: CaptureIdentity = {}
-    const captureIsCurrent = () => generation === callGeneration && mediaSession() === owner && !owner.closed
+    const revision = visualRevision
+    const captureIsCurrent = () => generation === callGeneration && revision === visualRevision &&
+      mediaSession() === owner && !owner.closed && meetingLetsMeSend()
     try {
       if (!owner.call) resumeBlockedAudio()
       // The desktop app sends every whole-screen share through the redaction
@@ -9624,6 +9647,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
       if (windows) {
         const first = await selectShareWindow()
         if (!first) return
+        if (!captureIsCurrent()) { first.track.stop(); return }
         try {
           selectedWindows = new WindowShares(desktopRedaction, updateShareWindowsControl, !window.kithmootDesktop)
           stream = new MediaStream([selectedWindows.track])
@@ -9665,9 +9689,9 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
         }, { once: true })
         await joinCall({ screenShare: picture })
       }
-      if (!captureIsCurrent() || !owner.call || leftCall || !meetingLetsMeSend() || picture.readyState !== 'live') return
+      if (!captureIsCurrent() || !owner.call || leftCall || picture.readyState !== 'live') return
       if (!await confirmBroadcastCapture()) return
-      if (!captureIsCurrent() || !owner.call || leftCall || !meetingLetsMeSend() || picture.readyState !== 'live') return
+      if (!captureIsCurrent() || !owner.call || leftCall || picture.readyState !== 'live') return
       screenTrack = picture
       windowShares = selectedWindows
       screenAudioTrack = stream.getAudioTracks().find(track => track.readyState === 'live')
@@ -12432,10 +12456,8 @@ function describeStopped(stopped: string[]): string {
 /** Everything this device sends to the call, off: microphone, camera and
  *  screen. Says which were on. Shared by an admin's mute and meeting mode. */
 function stopSending(): string[] {
-  cancelMicRequests()
+  cancelCallCapture()
   const stopped: string[] = []
-  // Also cancel a protected preview whose permission/confirmation is pending.
-  browserShare.stop()
   if (micTrack) {
     micTrack.removeEventListener('ended', onMicEnded)
     micTrack.stop()
@@ -12453,7 +12475,6 @@ function stopSending(): string[] {
     stopped.push('camera')
   }
   if (screenTrack) {
-    desktopShareArea.stop(); browserShare.stop()
     shareMarksOverlay.close()
     screenTrack.stop()
     screenTrack = undefined
@@ -13362,6 +13383,8 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
     const can = meetingAllows(next, me, 'audio')
     if (!can && (micTrack || cameraTrack || screenTrack)) {
       setStatus(`Meeting mode: only speakers can talk or show video. ${describeStopped(stopSending())}`)
+    } else if (!can && could) {
+      cancelCallCapture()
     } else if (can && !could && fresh) {
       setStatus('You are a speaker now. Your microphone and camera are yours to turn on.')
     }
@@ -18602,6 +18625,7 @@ function entryMediaChoice(): EntryMediaChoice {
  *  it leaves that device off and says which permission or device failed. */
 async function enableEntryMedia(choice: EntryMediaChoice): Promise<void> {
   if (!choice.mic && !choice.camera) return
+  const visual = visualRevision
   const revision = micRevision
   const failures: string[] = []
   try {
@@ -18614,7 +18638,7 @@ async function enableEntryMedia(choice: EntryMediaChoice): Promise<void> {
   if (revision === micRevision && !besideAnotherDevice && choice.mic && !micTrack?.enabled) {
     try { await toggleMic() } catch (error) { failures.push(`microphone: ${describeError(error)}`) }
   }
-  if (choice.camera && !cameraTrack) {
+  if (visual === visualRevision && choice.camera && !cameraTrack) {
     try { await toggleCamera() } catch (error) { failures.push(`camera: ${describeError(error)}`) }
   }
   ;($('joinMic') as HTMLInputElement).checked = false
@@ -23412,11 +23436,12 @@ async function openPrivateChat(person: Person, note?: () => Promise<void>): Prom
 async function callPerson(person: Person, video: boolean): Promise<string | undefined> {
   const failed = await openPrivateChat(person)
   if (failed) return failed
+  const visual = visualRevision
   const revision = micRevision
   await joinCall()
   if (!onCall()) return undefined
   if (revision === micRevision && !besideAnotherDevice && !micTrack) await toggleMic()
-  if (video && !cameraTrack) await toggleCamera()
+  if (visual === visualRevision && video && !cameraTrack) await toggleCamera()
   return undefined
 }
 
