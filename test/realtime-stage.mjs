@@ -138,3 +138,25 @@ export function stageAudioWindows(plan, baseline, samples, times, producer) {
   }
   return windows;
 }
+
+// The fixture's interval counts reset at every snapshot. Exclude setup
+// and teardown. A missing IPC interval (including the bounded sample cap)
+// makes the peak unknown, even when all retained intervals look healthy.
+export function operatorTimerSummary({ measurementStart, measurementEnd, periodic }) {
+  const start = measurementStart?.timer?.until, end = measurementEnd?.timer?.until;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const summary = { ticks: 0, over20ms: 0, over80ms: 0, over150ms: 0, maxSlipMs: 0, peakAtMs: null };
+  let previous = start;
+  for (const { timer } of [...periodic, measurementEnd]) {
+    if (!timer) return null;
+    if (timer.until <= start || timer.until > end) continue;
+    if (timer.since !== previous) return null;
+    previous = timer.until;
+    for (const key of ['ticks', 'over20ms', 'over80ms', 'over150ms']) summary[key] += timer[key];
+    if (timer.maxSlipMs > summary.maxSlipMs) {
+      summary.maxSlipMs = timer.maxSlipMs;
+      summary.peakAtMs = Math.round(timer.peakAtMs - start);
+    }
+  }
+  return summary.ticks ? summary : null;
+}

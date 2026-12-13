@@ -12,7 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows } from './realtime-stage.mjs';
+import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
 import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
@@ -177,7 +177,7 @@ async function operatorSnapshot(child) {
     function receive(message) {
       if (message?.id !== id) return;
       if (!message.forwarding) finish(new Error('Audio operator stopped before taking a snapshot'));
-      else finish(null, { forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
+      else finish(null, { timer: message.timer, forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
     }
     child.on('message', receive);
     child.send(id, error => { if (error) finish(error); });
@@ -455,6 +455,7 @@ try {
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
+      if (group.operatorSamples) group.measurement.operatorTimer = operatorTimerSummary(group.operatorSamples);
       if (failure) throw failure;
       if (audience) {
         assert(group.audience.joins.length === audience.total && group.audience.joins.every(p =>

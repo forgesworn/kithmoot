@@ -242,6 +242,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   during joins. [Cold and live starts](programme-listening.md#cold-and-live-starts)
   with ten players met the three-second target in the low-latency trials
   with shared startup, but the loaded sixteen-seat stage still lost audio.
+  [Two 60-second repeats](programme-listening.md#checking-brief-pauses-during-a-full-stage)
+  passed with ten local viewers. A 25-viewer run on the shared host lost
+  audio and video during severe operator delays.
   Isolate the stage from the audience machines and prove
   repeatability at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
