@@ -1,5 +1,5 @@
-import { VMLS_REVOCATION_REQUEST_SECONDS } from '../../src/vmls-revocation-request.js'
-import { readMlsMembership, saveMlsMembership } from './mls-membership-store.js'
+import { VMLS_REVOCATION_REQUEST_SECONDS } from './vmls-revocation-request-a10-frozen.fixture.js'
+import { readMlsMembership, saveMlsMembership } from './mls-membership-store-a10-frozen.fixture.js'
 import type { PersonaTransaction } from './mls-persona-coordinator.js'
 import { validateMlsStandaloneState, type MlsStandaloneState } from './mls-revocation-outbox-store-a10-frozen.fixture.js'
 
