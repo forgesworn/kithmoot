@@ -2,7 +2,20 @@ export { KINDS } from './kinds.js'
 export { connectNearbyBle, type ConnectNearbyBleOptions, type NearbyBleLink, type NearbyBluetooth } from './nearby-ble.js'
 export { nearbyRoomDiscovery, type NearbyFrame } from './nearby-ble-wire.js'
 export { connectNearbyRoom, NearbyPublicationUnconfirmed, type ConnectNearbyRoomOptions } from './nearby-room.js'
-export * from './kithmoot-node.js'
+// Keep the web pilot's recap transport internal until its protocol settles.
+export {
+  KithmootNodeError, parseKithmootNodePairingLink, claimKithmootNode, enrolNodeRoom,
+  requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission,
+  manageNodeRoomPoll, readNodeRoomPoll, castNodeRoomPollBallot,
+  queryKithmootNodeStatus, postNodeGrant, queryNodeAccess, nodeTurnCredentials, closeNodeRoom,
+  queryNodeCloseOperation, assertNodeRoomTransport, nodeQuietRoomTransport, assertNodeCallFactory,
+  nodeRoomTransport, nodeKeeperInbox, nodeCallFactory,
+} from './kithmoot-node.js'
+export type {
+  NodeClientOptions, NodeRoomEnrolmentOptions, NodeRelayOptions, PairedKithmootNode,
+  NodeOwnerStatus, NodeCallCapacity, NodeCallDiagnostics, NodeClosePhase, NodeCloseInstruction, NodeCloseStatus,
+  NodePairingLink, NodeDeviceAccess,
+} from './kithmoot-node.js'
 export * from './node-device-access.js'
 export * from './node-admission.js'
 export * from './node-room-close.js'

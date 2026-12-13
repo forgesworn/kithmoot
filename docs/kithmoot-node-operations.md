@@ -71,7 +71,8 @@ registrar paths stay local. Disable access and request-body logs. The proxy
 must append the actual source address as the last X-Forwarded-For entry.
 It must never expose either Unix socket or the internal HTTP ports.
 
-All POST requests use JSON and NIP-98 proofs with kind 27235, empty content
+All POST requests use JSON. Except for the ticket routes below, they
+require NIP-98 proofs with kind 27235, empty content
 and exactly `u`, `method`, `payload` and 32-byte base64url `nonce` tags.
 `u` names the public HTTPS origin and exact path, even when the proxy forwards
 locally. `payload` hashes the exact body bytes. The node verifies the
@@ -82,7 +83,10 @@ codes. Unknown request fields and routes fail closed.
 
 * `GET /node/v1/info` returns the node service key and fixed node profile,
   sole relay, files-off and relay-only policy. The keeper's signed descriptor
-  must pin these before a client trusts them.
+  must pin these before a client trusts them. An operator who enables the
+  [recap pilot](#request-a-written-recap-web-pilot) also advertises
+  `recapPilot: true`. This flag describes the node as a whole and reveals
+  nothing about which rooms have a request open.
 * `GET /node/v1/status` returns readiness and counts only. Its NIP-98
   authenticated POST form returns the paired owner's detailed node status.
 * `POST /node/v1/claim` takes the local code, and pairs the signing public key
@@ -108,6 +112,14 @@ codes. Unknown request fields and routes fail closed.
 * `POST /node/v1/polls/ballot` takes a poll ID, ticket and Veil contribution.
   The view and ballot routes reject requests carrying an account
   authorisation header or cookies.
+* In the opt-in pilot, `POST /node/v1/recap/manage` requires the keeper's NIP-98 signature,
+  the room ID and an action. Use `open` with a signed proposal, or
+  `renew` and `close` with the proposal ID.
+* `POST /node/v1/recap/view` takes a shared call ticket. It returns the
+  signed proposal while open and adds a proof only at three requests.
+* `POST /node/v1/recap/offer` takes the ticket, proposal ID and a sealed
+  contribution. Both recap ticket routes reject cookies and authorisation
+  headers. Keep tickets and request bodies out of logs.
 * `POST /groups/v1/events` takes a keeper-signed kind 27541 event. Its
   NIP-98 signer must also be that keeper. The node verifies the enrolled
   authority, server, expiry, reset floor, grant identity and protected keys.
@@ -270,6 +282,137 @@ signed each endorsement within that set. With two eligible keys, a threshold
 of two reveals that both agreed. Use fresh keys per room and avoid sending
 replies through a channel that reveals who sent each one if the keeper must
 not infer that from delivery.
+
+### Request a written recap (web pilot)
+
+**Off by default. Use only with synthetic participants.** The operator
+can read a single request. Opening the panel can reveal interest through
+connection timing even if the visitor chooses to leave.
+
+Use a separate rehearsal installation and private browser profiles.
+
+1. Set the JSON boolean `"recapPilot": true` in the node configuration.
+   The standalone installer and recovery process copy this opt-in to the
+   TLS front. When running the front separately, supply the same boolean
+   in its own configuration. Restart both processes after changes.
+   Reloading certificates alone leaves the routing policy unchanged.
+   An external TLS gate needs its own explicit routing and log review.
+2. Build the web app from the same revision with
+   `VITE_RECAP_PILOT=true npm run build`. Use that process environment
+   for the development server too. The ordinary web build and Desktop
+   omit the controls, the panel and the pilot release notes. A URL,
+   invitation or node response cannot enable the feature in these builds.
+3. Check the build and service configuration before opening a request.
+   The browser checks `GET /node/v1/info` at the pinned HTTPS origin before
+   sending a ticket, opening a proposal or submitting an offer. It checks
+   the protocol version, profile, origin, service key and boolean opt-in.
+   The check has no body, credentials or referrer. The operator can see
+   its source address and time. A missing flag means the pilot is
+   unavailable. The response is a statement from the operator and gives
+   no assurance about logging or how the node handles a request.
+
+With the pilot off or omitted, each listener refuses the three recap routes
+and their preflights with HTTP 404. A new desk creates no recap tables.
+To switch off an existing pilot, close open requests first if possible,
+withdraw the pilot web build and remove the flag from the node and front.
+Also update the stored installation configuration used to rebuild the
+front on recovery. A stale copy could re-enable forwarding on restart.
+A disabled desk cancels remaining rounds on restart, retries blocked journal
+cleanup and keeps stop digests until expiry. Re-enabling cannot restore a
+cancelled round. Before returning to older binaries, remove the new field
+from their configuration files and confirm cleanup has finished. See the
+[review checklist](./veil-recap-review.md#reviewing-the-opt-in-build).
+
+#### Rehearsing the call
+Create a hosted room with a fixed group of eight dedicated Veil enrolment
+keys. Leave at least five minutes on the room clock. During a call the
+keeper opens **Room details → Request a written recap → Open recap request**.
+Tell the group where to find it. There is no chat announcement or running
+total. **Back to call** keeps the request open and shows its closing time
+in a bar on the keeper's screen. **View request** returns to the panel.
+
+Members open **Request a written recap**, choose their enrolment key file
+and select **Count me in**. The keeper can join in. The browser signs
+locally. A guest who reopened a saved room may need to paste the original
+private roster again. A saved guest room has no membership list or circle
+ID, so guests may also see the menu entry in other time-limited rooms.
+Only a room with eight Veil keys can open a request.
+
+If a reply is lost, **Retry request** sends the same sealed contribution.
+If the final proof arrives first, the browser checks locally whether it
+includes the pending contribution. Closing a member's panel clears
+the local retry. A submitted request cannot be withdrawn.
+
+The first three distinct keys produce one verifiable request. The keeper
+can **Decline** or **Write recap**. Writing opens the room chat with an
+unsent draft if the composer is empty. Existing drafts are preserved.
+The keeper decides what to write and whether to send it. This action
+does not start recording, transcription or an agent.
+
+The panel names the node and shows the exact sentence members sign.
+The node can read even a lone request and can correlate it with network
+addresses and timing, suppress it or disclose it. Anyone with the call
+ticket can read the roster as soon as the request opens. At three they
+can also see the signatures, key images and individual values. The proof
+counts enrolled keys. It cannot establish how many people held them,
+who attended or whether everyone agreed.
+
+The keeper's browser checks the proof against its saved roster. A guest
+who just proved membership keeps the circle ID and size in memory for
+that join. The browser compares the signed roster with that ID before
+showing the proposal or accepting a proof.
+
+A returning guest without that comparison must paste the original roster
+to contribute. If the result is already available, paste the same roster
+and choose **Check roster**. The browser checks it locally before showing
+**Three verified requests for a recap**. This takes no key file and sends
+no contribution. Use the copy received privately before the call. A list
+copied from the proposal would only confirm the keeper's own choice.
+The comparison lasts until this panel closes or the proposal changes.
+
+The browser derives the shared ticket from the current epoch secret,
+call ID and epoch number. The node checks the ticket against the
+signed proposal and relies on the keeper to report when the call ends.
+
+The request lasts at most five minutes. **End request**, Escape in the
+keeper's panel, changing calls or leaving the room asks the node to stop.
+The keeper's browser checks the result every six seconds and renews every
+twenty seconds, including while the panel is minimised. If the browser
+disconnects or goes to sleep the lease runs out within a minute of the
+last successful renewal. A missed lease needs a new request. Revocation,
+a room reset or room closure cancels the round. While open the node retains
+the signed proposal, sealed contributions, hashed key images and any final
+proof across restarts. It deletes these on closure and retries a busy SQLite
+checkpoint. A short-lived digest prevents a delayed open from reviving a
+cancelled proposal. Let the node finish cleanup before downgrading. Copies
+already taken, backups and messages the keeper sends have their own lifetimes.
+
+To rehearse on loopback, use the same local Spry and Wok binaries as the
+other node browser tests. The Chromium case skips if either variable is
+missing. Check the pass count. It uses eight isolated browser contexts,
+synthetic keys and three synthetic cameras. Each guest must decode remote
+video before the next joins. The fixture maps its synthetic ICE names to
+loopback inside WebRTC and allows 512 relay ports and
+16 MiB/s of aggregate traffic. This exercises the recap during a call.
+Simultaneous joins and the capacity of a default installation need their
+own checks.
+
+```sh
+npm run build:lib
+npx vitest run src/veil-recap.test.ts src/node/kithmoot-node/{recaps,runtime,operator,front,front-runtime}.test.ts \
+  app/src/recap-client.test.ts app/src/recap-panel.test.ts
+export E2E_NODE_SPRY_BINARY=/absolute/path/to/spry-node
+export E2E_NODE_SHELTER_BINARY=/absolute/path/to/wok-roomd
+VITE_RECAP_PILOT=false npx playwright test test/kithmoot-node-ui.spec.ts \
+  --project=chromium -g 'standard web build offers no recap'
+VITE_RECAP_PILOT=true npx playwright test test/kithmoot-node-ui.spec.ts \
+  --project=chromium -g 'three participants request a recap'
+```
+
+Read the [privacy review and integration checks](./veil-recap-review.md)
+before using the [recap pilot guide](./veil-recap-trial.md). The
+[collective requests roadmap](./collective-requests.md) covers possible
+follow-up work.
 
 ### Veil polls
 

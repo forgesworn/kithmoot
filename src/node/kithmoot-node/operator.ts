@@ -82,6 +82,21 @@ function tlsGroup(): number {
   if (!/^\d+$/.test(row[2]!) || (row[3] ?? '').split(',').filter(Boolean).some(name => !['kithmoot-node', 'kithmoot-node-front'].includes(name))) throw Error('TLS group has unrelated members')
   return Number(row[2])
 }
+// Installation and recovery must expose the same routes. Copy only the
+// public routing fields and the paths to this listener's TLS credentials.
+export function frontConfiguration(c: NodeConfiguration) {
+  return {
+    v: 1 as const, host: c.host, relayIp: c.relayIp, deskPort: c.deskPort, spryPort: c.spryPort, shelterPort: c.shelterPort,
+    ...(c.turnPorts ? { turnPorts: c.turnPorts } : {}),
+    ...(c.relayPortFirst ? { relayPortFirst: c.relayPortFirst } : {}),
+    ...(c.relayPortCount ? { relayPortCount: c.relayPortCount } : {}),
+    ...(Object.hasOwn(c, 'recapPilot') && c.recapPilot === true ? { recapPilot: true } : {}),
+    certificate: c.certificate, certificateKey: c.certificateKey,
+  }
+}
+function writeFrontConfiguration(c: NodeConfiguration): void {
+  atomicFile(join(paths.configuration, 'front.json'), JSON.stringify(frontConfiguration(c)) + '\n', 0o644)
+}
 function certificates(configuration: NodeConfiguration, certificate: string, key: string, group: number): void {
   if (configuration.tlsGate || !configuration.certificate || !configuration.certificateKey) throw Error('Standalone installation requires its own TLS files')
   const keyPath = realpathSync(key)
@@ -142,8 +157,7 @@ export async function installSystemNode(bundle: string, input: unknown, certific
   certificates(configuration, certificate, key, group)
   protectedDirectory(paths.state, 0o700); chownSync(paths.state, node.uid, node.gid); chmodSync(paths.state, 0o700)
   const installed: InstalledNode = { v: 1, phase: 'prepared', directory: staged.directory, release: staged.release, configuration, ...(management.acme ? { acme: management.acme } : {}), ...(management.firewall ? { firewall: [] } : {}) }; saveInstalled(installed)
-  atomicFile(join(paths.configuration, 'front.json'), JSON.stringify({ v: 1, host: configuration.host, relayIp: configuration.relayIp, deskPort: configuration.deskPort,
-    spryPort: configuration.spryPort, shelterPort: configuration.shelterPort, ...(configuration.turnPorts ? { turnPorts: configuration.turnPorts } : {}), ...(configuration.relayPortFirst ? { relayPortFirst: configuration.relayPortFirst } : {}), ...(configuration.relayPortCount ? { relayPortCount: configuration.relayPortCount } : {}), certificate: configuration.certificate, certificateKey: configuration.certificateKey }) + '\n', 0o644)
+  writeFrontConfiguration(configuration)
   const initial = join(paths.configuration, 'initial.json'); atomicFile(initial, JSON.stringify(configuration), 0o640, node.gid)
   const command = join(staged.directory, 'kithmoot-node')
   service('kithmoot-node', command, ['init', '--state', paths.state, '--configuration', initial]); unlinkSync(initial)
@@ -159,7 +173,7 @@ export async function resumeSystemNode(): Promise<void> {
   verifyRelease(installed.directory, installed.release)
   for (const name of units) if (existsSync(join(paths.units, name)) && !protectedRead(join(paths.units, name)).equals(protectedRead(join(installed.directory, 'deploy', name)))) throw Error('Modified service units need operator review before recovery')
   const c = installed.configuration
-  atomicFile(join(paths.configuration, 'front.json'), JSON.stringify({ v: 1, host: c.host, relayIp: c.relayIp, deskPort: c.deskPort, spryPort: c.spryPort, shelterPort: c.shelterPort, ...(c.turnPorts ? { turnPorts: c.turnPorts } : {}), ...(c.relayPortFirst ? { relayPortFirst: c.relayPortFirst } : {}), ...(c.relayPortCount ? { relayPortCount: c.relayPortCount } : {}), certificate: c.certificate, certificateKey: c.certificateKey }) + '\n', 0o644)
+  writeFrontConfiguration(c)
   const command = join(installed.directory, 'kithmoot-node')
   if (existsSync(join(paths.state, 'initialising')) || !existsSync(join(paths.state, 'node.json'))) {
     const node = account('kithmoot-node', paths.state), initial = join(paths.configuration, 'initial.json')

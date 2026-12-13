@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createAnonymousAdmissionGate, type AdmissionChallenge, type AnonymousAdmissionGrant,
   type AnonymousAdmissionRequest, type AnonymousAdmissionStoreResult } from 'nostr-veil/profiles'
 import { parseGroupEvent, isHostName, MAX_GRANT_SECONDS, type GroupEvent, type ParsedGrant } from '../../group-grants.js'
+import { NodeRoomRecaps } from './recaps.js'
 import { NodeRoomPolls } from './polls.js'
 import { NodeRefusal } from './refusal.js'
 
@@ -49,6 +50,13 @@ function veilPolicy(room: NodeRoom, value: unknown): string | undefined {
  * this store. Network work always happens after a committed transaction. */
 export class NodeLedger {
   readonly polls: NodeRoomPolls
+  readonly recapPilot: boolean
+  readonly #recaps?: NodeRoomRecaps
+  get recaps(): NodeRoomRecaps {
+    if (!this.recapPilot || !this.#recaps) refusal(404, 'not-found')
+    return this.#recaps
+  }
+  collectRecaps(): void { this.#recaps?.collect() }
   readonly #db: DatabaseSync
   readonly #guard: DatabaseSync
   readonly #clock: () => number
@@ -58,7 +66,7 @@ export class NodeLedger {
   readonly #maxRooms: number
   readonly #parsed = new Map<string, ParsedGrant>()
 
-  constructor(path: string, options: { host: string; serviceKey: string; salt: string; maxRooms?: number; now?: () => number }) {
+  constructor(path: string, options: { host: string; serviceKey: string; salt: string; maxRooms?: number; recapPilot?: boolean; now?: () => number }) {
     if (!isHostName(options.host) || !KEY.test(options.serviceKey) || !options.salt) throw new Error('Invalid node identity')
     this.#host = options.host; this.#serviceKey = options.serviceKey; this.#salt = options.salt
     this.#maxRooms = options.maxRooms ?? 32
@@ -116,6 +124,12 @@ export class NodeLedger {
       if (storedIdentity && storedIdentity !== identity) throw new Error('Node state identity changed')
       this.setMeta('identity', identity)
       this.#clock()
+      this.recapPilot = Object.hasOwn(options, 'recapPilot') && options.recapPilot === true
+      if (this.recapPilot || db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recap_rounds'").get()) {
+        this.#recaps = new NodeRoomRecaps(db, this.#serviceKey, this.#clock, run => this.#transaction(run))
+        if (!this.recapPilot) this.#recaps.retireAll()
+        this.collectRecaps()
+      }
     } catch (error) { db.close(); guard.close(); throw error }
   }
   close(): void { this.#db.close(); this.#guard.close() }
@@ -243,7 +257,7 @@ export class NodeLedger {
     const event = verdict.parsed
     if (event.type === 'grant') this.#parsed.set(event.event.id, event)
     if (this.#parsed.size > 4096) this.#parsed.clear()
-    return this.#transaction(() => {
+    const result = this.#transaction(() => {
       const room = this.room(event.roomId)
       if (!room || room.authority !== event.signer) refusal(403, 'room-authority-required')
       if (room.ends !== undefined && room.ends <= now) refusal(403, 'room-ended')
@@ -293,8 +307,11 @@ export class NodeLedger {
         const active = this.active()
         if (active.length > 512 || active.filter(g => g.roomId === event.roomId).length > 256) refusal(429, 'device-limit')
       }
+      if (event.type === 'reset' || event.status === 'revoked') this.#recaps?.cancel(event.roomId)
       return { changed: true, room: event.roomId }
     })
+    if (event.type === 'reset' || event.status === 'revoked') this.#recaps?.checkpoint()
+    return result
   }
   active(): ParsedGrant[] {
     const now = this.#clock()
@@ -336,6 +353,7 @@ export class NodeLedger {
     })
   }
   collect(): void {
+    this.collectRecaps()
     const now = this.#clock()
     this.#transaction(() => {
       this.#db.prepare('DELETE FROM grants WHERE expiration<=?').run(now)
@@ -358,17 +376,20 @@ export class NodeLedger {
   }
   beginOperation(id: string, room: string, payload: Record<string, unknown>): NodeOperation {
     if (!/^[0-9a-f]{32}$/.test(id)) refusal(400, 'invalid-operation')
-    return this.#transaction(() => {
+    const result = this.#transaction(() => {
       const binding = hash(canonical({ room, payload }))
       const old = this.operation(id)
       if (old) { if (old.binding !== binding) refusal(409, 'operation-rebound'); return old }
       if (!this.room(room)) refusal(404, 'room-not-found')
       if (Number(this.#db.prepare('SELECT count(*) AS n FROM operations').get()?.n) >= 4096) refusal(429, 'operation-limit')
       if (this.operations().some(op => op.room === room)) refusal(409, 'room-already-closing')
+      this.#recaps?.cancel(room)
       this.#db.prepare("UPDATE rooms SET state='closing' WHERE room=?").run(room)
       this.#db.prepare("INSERT INTO operations(id,room,binding,phase,payload,result) VALUES(?,?,?,'publishing',?,'{}')").run(id, room, binding, JSON.stringify(payload))
       return this.operation(id)!
     })
+    this.#recaps?.checkpoint()
+    return result
   }
   operation(id: string): NodeOperation | undefined {
     const row = this.#db.prepare('SELECT * FROM operations WHERE id=?').get(id)

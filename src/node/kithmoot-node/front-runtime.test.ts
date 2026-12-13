@@ -49,3 +49,12 @@ it('shares an explicit group allocation range with the runtime and refuses colli
     writeFileSync(file, JSON.stringify({ ...group, ...patch })); expect(() => readFrontConfiguration(file)).toThrow()
   }
 })
+
+it('accepts only an explicit boolean for the recap pilot on the TLS front', () => {
+  const { file, configuration } = fixture()
+  for (const recapPilot of [true, false, 1, null, 'true']) {
+    writeFileSync(file, JSON.stringify({ ...configuration, recapPilot }))
+    if (typeof recapPilot === 'boolean') expect(readFrontConfiguration(file).recapPilot).toBe(recapPilot)
+    else expect(() => readFrontConfiguration(file)).toThrow()
+  }
+})

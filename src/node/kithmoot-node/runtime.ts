@@ -25,6 +25,7 @@ export interface NodeConfiguration {
   minFreeBytes: number
   maxRooms: number
   secondBellWatch?: boolean
+  recapPilot?: boolean
   origins: string[]
   spryBinary: string
   shelterBinary: string
@@ -38,7 +39,7 @@ export interface NodeConfiguration {
   spryPort: number
   shelterPort: number
 }
-const fields = ['v', 'host', 'hosting', 'relayIp', 'publicIp', 'aggregateBytesPerSecond', 'maxBytes', 'minFreeBytes', 'maxRooms', 'secondBellWatch', 'origins', 'spryBinary', 'shelterBinary', 'certificate', 'certificateKey', 'deskPort', 'spryPort', 'shelterPort', 'tlsGate', 'turnPorts', 'relayPortFirst', 'relayPortCount']
+const fields = ['v', 'host', 'hosting', 'relayIp', 'publicIp', 'aggregateBytesPerSecond', 'maxBytes', 'minFreeBytes', 'maxRooms', 'secondBellWatch', 'recapPilot', 'origins', 'spryBinary', 'shelterBinary', 'certificate', 'certificateKey', 'deskPort', 'spryPort', 'shelterPort', 'tlsGate', 'turnPorts', 'relayPortFirst', 'relayPortCount']
 function publicV4(value: unknown): boolean {
   if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(value)) return false
   const [a, b, c] = value.split('.').map(Number)
@@ -57,6 +58,7 @@ export function validateConfiguration(value: unknown): NodeConfiguration {
     || !publicV4(c.publicIp ?? c.relayIp) || c.publicIp !== undefined && !publicV4(c.publicIp)
     || !integer(c.aggregateBytesPerSecond, 1, 67108864) || !integer(c.maxBytes, 1048576, Number.MAX_SAFE_INTEGER)
     || !integer(c.minFreeBytes, 1048576, Number.MAX_SAFE_INTEGER) || !integer(c.maxRooms, 1, 64)
+    || c.recapPilot !== undefined && typeof c.recapPilot !== 'boolean'
     || c.secondBellWatch !== undefined && typeof c.secondBellWatch !== 'boolean'
     || ![c.deskPort, c.spryPort, c.shelterPort].every(p => integer(p, 1024, 65535))
     || new Set([c.deskPort, c.spryPort, c.shelterPort, ports.udpTcp, ports.tls, ...Array.from({ length: range.count }, (_, i) => range.first + i)]).size !== range.count + 5
@@ -175,7 +177,7 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
   }
   if (![rawKey, secret, salt].every(v => /^[0-9a-f]{64}$/.test(v))) throw Error('Invalid private node state')
   const key = new Uint8Array(Buffer.from(rawKey, 'hex')), serviceKey = getPublicKey(key)
-  const ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: c.host, serviceKey, salt, maxRooms: c.maxRooms })
+  const ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: c.host, serviceKey, salt, maxRooms: c.maxRooms, recapPilot: Object.hasOwn(c, 'recapPilot') && c.recapPilot === true })
   const relaySocket = join(directory, 'shelter.sock'), controlSocket = join(directory, 'node.sock')
   const supervisor = new NodeSupervisor(ledger, new SpryBackend({ local: `http://127.0.0.1:${c.spryPort}`, origin, key, turnSecret: secret, capacity: nodeRelayRange(c).count }), new ShelterBackend(relaySocket), c.host, key)
   const http = nodeHttp(supervisor, { origin, origins: c.origins, serviceKey, turnPorts: c.turnPorts, secondBellWatch: c.secondBellWatch })

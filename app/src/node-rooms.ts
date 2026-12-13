@@ -10,7 +10,7 @@ import type { NodeKeeperStore, NodeKeeperSnapshot } from '../../src/node-admissi
 import { pendingNodeRoomClose, type NodeRoomCloseStore, type NodeCloseReference, type PendingNodeRoomClose } from '../../src/node-room-close.js'
 import type { DeviceStore } from './device-store.js'
 import { forgetSharedOwner, loadSharedOwner } from './room-owner-share.js'
-import { readNodeVeilPolicy, type NodeVeilPolicy } from './node-veil-admission.js'
+import { readNodeVeilPolicy, type AdmittedCircle, type NodeVeilPolicy } from './node-veil-admission.js'
 import { ROOM_ENDORSEMENTS_PREFIX } from './room-endorsements.js'
 import { NODE_INTRODUCTIONS_PREFIX } from './node-introductions.js'
 
@@ -103,6 +103,8 @@ export interface BrowserNodeRoom {
   pendingModerationAt?: number
   /** Private and fixed at creation. Only the device that set up the gate keeps this roster. */
   veil?: NodeVeilPolicy
+  /** Only for this live join. Never serialised into StoredNodeRoom. */
+  admittedCircle?: AdmittedCircle
 }
 interface StoredNodeRoom {
   v: 1 | 2; node: Event; source?: { link: string; activated: boolean }; participant: string; secret: string; authoritySk?: string

@@ -5,8 +5,9 @@ import { X509Certificate } from 'node:crypto'
 import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
 import { isHostName } from '../../group-grants.js'
 import { VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
+import { RECAP_ROUTES } from '../../veil-recap-routes.js'
 
-export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: number; spryPort: number; shelterPort: number; turnPorts?: NodeTurnPorts; relayPortFirst?: number; relayPortCount?: number }
+export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: number; spryPort: number; shelterPort: number; turnPorts?: NodeTurnPorts; relayPortFirst?: number; relayPortCount?: number; recapPilot?: boolean }
 type Certificate = Pick<SecureContextOptions, 'cert' | 'key'>
 const methods = new Map<string, readonly string[]>([
   ['/node/v1/info', ['GET', 'OPTIONS']], ['/node/v1/status', ['GET', 'POST', 'OPTIONS']],
@@ -25,6 +26,10 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   if (!ports) throw Error('Invalid node front TURN ports')
   if (!isHostName(host) || host !== host.toLowerCase() || !host.includes('.') || host.endsWith('.local') || !isIPv4(routes.relayIp)
     || ![routes.deskPort, routes.spryPort, routes.shelterPort, ports.udpTcp].every(port => Number.isInteger(port) && port >= 1 && port <= 65535)) throw Error('Invalid node front routes')
+  const allowed = new Map(methods)
+  if (Object.hasOwn(routes, 'recapPilot') && routes.recapPilot === true) {
+    for (const path of Object.values(RECAP_ROUTES)) allowed.set(path, ['POST', 'OPTIONS'])
+  }
   const turnHost = `turn.${host}`
   const validate = (value: Certificate) => {
     if (typeof value.cert !== 'string' && !Buffer.isBuffer(value.cert)) throw Error('Invalid node certificate')
@@ -56,11 +61,11 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     const fail = (status: number): void => { if (response.destroyed || response.writableEnded) return; if (!response.headersSent) response.writeHead(status, { connection: 'close' }); response.end(); request.resume() }
     const path = request.url ?? ''
     if (!permitted(request)) return fail(421)
-    if (!methods.get(path)?.includes(request.method ?? '')) return fail(404)
+    if (!allowed.get(path)?.includes(request.method ?? '')) return fail(404)
     if (requests >= 16) return fail(503)
     requests++
     try {
-      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : 65536
+      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
       const chunks: Buffer[] = []; let bytes = 0
       for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) { fail(413); return }; chunks.push(Buffer.from(chunk)) }
       const body = Buffer.concat(chunks), forwarded = headers(request)

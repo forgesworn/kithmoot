@@ -5,6 +5,7 @@ import { localIdentity } from '../../src/identity.js'
 import { KithmootNodeError, resumeNodeVeilAdmission, submitNodeVeilAdmission, type NodeClientOptions } from '../../src/kithmoot-node.js'
 
 export interface NodeVeilPolicy { startsAt: number; members: string[] }
+export interface AdmittedCircle { id: string; size: number }
 export interface NodeVeilRoster extends NodeVeilPolicy { audience: string; endsAt: number }
 
 export const MIN_VEIL_MEMBERS = 2
@@ -57,10 +58,11 @@ export interface BrowserVeilPrompt {
   prove: (roster: string, key: File, signal: AbortSignal) => Promise<void>
 }
 export type AuthoriseBrowserVeil = (node: NodeRoomRecord, deviceSk: Uint8Array, options: NodeClientOptions,
-  policy?: NodeVeilPolicy) => Promise<void>
+  policy?: NodeVeilPolicy) => Promise<AdmittedCircle | void>
 
 export async function authoriseBrowserVeil(node: NodeRoomRecord, deviceSk: Uint8Array, options: NodeClientOptions,
-  policy: NodeVeilPolicy | undefined, prompt: (input: BrowserVeilPrompt) => Promise<void>): Promise<void> {
+  policy: NodeVeilPolicy | undefined, prompt: (input: BrowserVeilPrompt) => Promise<void>,
+  rememberCircle = false): Promise<AdmittedCircle | void> {
   if (node.endsAt === undefined && !policy) return
   const device = localIdentity(deviceSk), now = options.now ?? (() => Math.floor(Date.now() / 1000))
   const stopped = () => options.signal?.aborted || options.allowed?.() === false
@@ -78,6 +80,7 @@ export async function authoriseBrowserVeil(node: NodeRoomRecord, deviceSk: Uint8
   if ('admission' in result) return
   let challenge = result.challenge
   const roster = policy ? nodeVeilRoster(node, policy) : undefined
+  let admitted: AdmittedCircle | undefined
   await prompt({ node, roster, signal: options.signal, async prove(text, file, signal) {
     const proofOptions = { ...options, signal }
     const cancelled = () => signal.aborted || stopped()
@@ -100,7 +103,14 @@ export async function authoriseBrowserVeil(node: NodeRoomRecord, deviceSk: Uint8
       } catch {
         throw Error('This enrolment key and roster could not prove membership for this room.')
       }
+      // Resolve the optional reader before committing admission. A missing
+      // web asset must not leave the node ahead of the local join.
+      const circle = rememberCircle && !policy
+        ? (await import('nostr-veil/proof')).createTrustCircle(configuration.members) : undefined
+      if (cancelled()) throw Error('The room changed before the membership check.')
       await submitNodeVeilAdmission(node, device, request, proofOptions)
+      if (circle && !cancelled()) admitted = { id: circle.circleId, size: circle.size }
     } finally { key.fill(0) }
   } })
+  return admitted
 }
