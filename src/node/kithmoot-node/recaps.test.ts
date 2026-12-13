@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { afterEach, expect, it } from 'vitest'
 import type { CallBackend, RelayBackend } from './backends.js'
-import { nodeHttp } from './http.js'
+import { LIMITS, nodeHttp } from './http.js'
 import { NodeLedger } from './ledger.js'
 import { NodeSupervisor } from './supervisor.js'
 
@@ -20,14 +20,14 @@ const ticket = randomBytes(32).toString('hex')
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => { await cleanup?.(); cleanup = undefined })
 
-async function fixture(roster: string[] | null = members, pilot: boolean | null = true, multi = false) {
+async function fixture(roster: string[] | null = members, pilot: boolean | null = true, multi = false, limits = LIMITS) {
   const directory = mkdtempSync(join(process.cwd(), '.recap-test-')), path = join(directory, 'ledger.sqlite')
   let now = start, ledger: NodeLedger, server: ReturnType<typeof nodeHttp>, base: string
   const launch = async (recapPilot = pilot, collectiveRequests = multi) => {
     ledger = new NodeLedger(path, { host, serviceKey, collectiveRequests, salt: 'synthetic', ...(recapPilot === null ? {} : { recapPilot }), now: () => now })
     // These routes use no downstream call or relay services.
     const supervisor = new NodeSupervisor(ledger, {} as CallBackend, {} as RelayBackend, host, nodeKey, () => now)
-    server = nodeHttp(supervisor, { origin, origins: [], serviceKey })
+    server = nodeHttp(supervisor, { origin, origins: ['https://app.example'], serviceKey, limits })
     await once(server.listen(0, '127.0.0.1'), 'listening')
     base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   }
@@ -60,9 +60,51 @@ async function fixture(roster: string[] | null = members, pilot: boolean | null 
   const offer = (envelope: string) => post('offer', { ticket, id, envelope })
   return { path, post, context, proposal, id, open, manage, view, seal, offer, get ledger() { return ledger }, at: (time: number) => { now = start + time },
     info: async () => (await fetch(base + '/node/v1/info')).json(),
+    preflight: (route: string, source = 'https://app.example', method = 'POST') => fetch(base + '/node/v1/' + route, {
+      method: 'OPTIONS', headers: { origin: source, 'access-control-request-method': method, 'access-control-request-headers': 'content-type' },
+    }),
     options: (action: string) => fetch(base + '/node/v1/recap/' + action, { method: 'OPTIONS' }),
     restart: async (enabled = pilot, actions = multi) => { await stop(); await launch(enabled, actions) } }
 }
+
+it('bounds pilot preflights separately so browsers sharing an address can still read the window', async () => {
+  const f = await fixture(members, true, true, { ...LIMITS, strangers: 4 })
+  expect((await f.open()).status).toBe(200)
+  for (const path of ['access', 'recap/view', 'recap/offer', 'recap/manage']) {
+    expect((await f.preflight(path)).status).toBe(204)
+  }
+  expect((await f.preflight('access')).status).toBe(429)
+  expect((await f.view()).status).toBe(200)
+  expect((await f.post('view', { ticket: 'ff'.repeat(32) })).status).toBe(404)
+  expect((await f.view()).status).toBe(200)
+  expect((await f.view()).status).toBe(429)
+  f.at(60)
+  expect((await f.preflight('recap/view')).status).toBe(204)
+  expect((await f.view()).status).toBe(404) // Missed lease, even with a fresh budget.
+})
+
+it('keeps pilot preflights within the overall address limit', async () => {
+  const f = await fixture(members, true, false, { ...LIMITS, strangers: 3, perAddress: 4 })
+  expect((await f.open()).status).toBe(200)
+  expect((await f.preflight('access')).status).toBe(204)
+  expect((await f.preflight('recap/view')).status).toBe(204)
+  expect((await f.view()).status).toBe(200)
+  expect((await f.preflight('recap/manage')).status).toBe(429)
+  expect((await f.view()).status).toBe(429)
+})
+
+it('leaves unrelated, untrusted and disabled preflights on the ordinary limit', async () => {
+  const f = await fixture(members, true, false, { ...LIMITS, strangers: 4 })
+  expect((await f.preflight('recap/view', 'https://elsewhere.example')).status).toBe(403)
+  expect((await f.preflight('access', undefined, 'GET')).status).toBe(204)
+  expect((await f.preflight('enrol')).status).toBe(204)
+  expect((await f.options('offer')).status).toBe(204)
+  expect((await f.view()).status).toBe(429)
+  await f.restart(false, false)
+  expect((await f.preflight('recap/view')).status).toBe(404)
+  for (let i = 0; i < 3; i++) expect((await f.preflight('access')).status).toBe(204)
+  expect((await f.preflight('access')).status).toBe(429)
+})
 
 it('refuses identity on anonymous routes and requires a signed management request', async () => {
   const { post } = await fixture()
