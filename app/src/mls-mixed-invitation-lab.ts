@@ -52,6 +52,30 @@ function install() {
       // Every invitation operation selects one explicit engine; the ordinary
       // public-room observation branch remains independently available.
       if (['create', 'drive', 'issue', 'export', 'accept', 'response', 'import-response', 'registration-request', 'register', 'receipt-add', 'update', 'remove', 'send', 'role', 'roles', 'snapshot', 'protected-snapshot'].includes(step)) labProfile()
+      if (a.privateCodes === true) {
+        if (labProfile() !== 'InvitationAdmins2' || 'authorization' in a || 'response' in a ||
+            !['issue', 'export', 'import-response', 'registration-request', 'receipt-add'].includes(step)) throw new Error('Invalid QR transfer.')
+        const { renderInvitationScreens, readResponseScreens } = await import('./mls-invitation-qr-lab.js')
+        const owner = need(rooms)
+        const opened: any = await owner.invitation(a.routeId, step === 'issue'
+          ? { type: 'issue', session: a.session, target: a.target } : { type: 'export', session: a.session })
+        const authorization = opened?.value?.value?.authorization
+        if (opened?.state !== 'done' || opened.value?.state !== 'active' || !(authorization instanceof Uint8Array) ||
+            opened.value.value.session !== a.session) throw new Error('Cannot reopen private invitation.')
+        if (step === 'issue' || step === 'export') return { invitationScreens: await renderInvitationScreens(authorization) }
+        let envelope: Uint8Array | undefined
+        try {
+          envelope = await readResponseScreens(authorization, a.responseScreens)
+          if (!envelope) return { incomplete: true }
+          const base = { session: a.session, authorization, envelope }
+          const saved: any = await owner.invitation(a.routeId, step === 'receipt-add'
+            ? { ...base, type: 'add', receipt: bytes(a.receipt) }
+            : step === 'registration-request' ? { ...base, type: 'registration-request' } : { ...base, type: 'record' })
+          if (saved?.state !== 'done' || saved.value?.state !== 'active') throw new Error('Private response refused.')
+          if (step === 'registration-request') return { registrationRequest: base64Encode(saved.value.value.registrationRequest) }
+          return { saved: true }
+        } finally { authorization.fill(0); envelope?.fill(0) }
+      }
       switch (step) {
         case 'ordinary-public-context': if (!ordinaryPublicContext) throw new Error('Actual ordinary context unavailable.'); result = ordinaryPublicContext(); break
         case 'account-state': result = await need(account).state(); break
