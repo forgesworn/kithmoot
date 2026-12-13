@@ -20,9 +20,9 @@ export function preparePairing(supervisor: NodeSupervisor): { code: string; expi
   supervisor.ledger.setMeta('pairing', JSON.stringify({ digest: digest(code), expiresAt }))
   return { code, expiresAt }
 }
-type Rate = { start: number; count: number; strangers: number }
-/** Per-minute budgets. `perAddress` bounds signature checks from one address;
- * `strangers` counts only requests not refunded as the owner's or a granted device's. */
+type Rate = { start: number; count: number; strangers: number; preflights: number }
+/** Per-minute budgets. `perAddress` covers all traffic from one address.
+ * Pilot preflights and stranger requests each have a separate `strangers` cap. */
 export const LIMITS = { inFlight: 64, perAddress: 1200, strangers: 240, addresses: 2048 }
 export function nodeHttp(supervisor: NodeSupervisor, options: {
   origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; secondBellWatch?: boolean; limits?: typeof LIMITS
@@ -196,10 +196,20 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const source = (typeof forwarded === 'string' ? forwarded.split(',').at(-1)?.trim() : undefined) ?? peer
     const now = supervisor.now()
     for (const [key, entry] of rates) if (entry.start + 60 <= now) rates.delete(key)
-    const rate = rates.get(source) ?? { start: now, count: 0, strangers: 0 }
+    const rate = rates.get(source) ?? { start: now, count: 0, strangers: 0, preflights: 0 }
+    // A shared connection can carry eight call and request panels. Repeated
+    // browser preflights must not spend the allowance for the actual POSTs.
+    // Only OPTIONS can use this bucket, never a ticket or a signed request.
+    const pilotPreflight = request.method === 'OPTIONS' && supervisor.ledger.recapPilot
+      && request.headers['access-control-request-method'] === 'POST' && origins.has(request.headers.origin ?? '')
+      && (request.url === '/node/v1/access' || recapPaths.has(request.url ?? ''))
     const refused = requests >= limits.inFlight || rate.count >= limits.perAddress || rate.strangers >= limits.strangers
+      || pilotPreflight && rate.preflights >= limits.strangers
       || rates.size >= limits.addresses && !rates.has(source)
-    rate.count++; rate.strangers++; if (!refused) { rates.set(source, rate); slots.set(request, rate) }
+    rate.count++
+    if (pilotPreflight) rate.preflights++
+    else rate.strangers++
+    if (!refused) { rates.set(source, rate); slots.set(request, rate) }
     const fail = (error: unknown): void => {
       if (response.headersSent) { response.destroy(); return }
       response.writeHead(error instanceof NodeRefusal ? error.status : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })

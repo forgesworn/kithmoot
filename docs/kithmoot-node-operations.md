@@ -311,6 +311,16 @@ Use a separate rehearsal installation and private browser profiles.
    unavailable. The response is a statement from the operator and gives
    no assurance about logging or how the node handles a request.
 
+When eight browsers share an address, their automatic CORS checks can
+use up the allowance for the requests themselves. With the pilot enabled,
+the desk counts up to 240 preflights per address per minute separately.
+This applies to `OPTIONS` from an allowed origin asking to `POST` to
+`/node/v1/access` or one of the three recap routes. These checks still
+count towards the overall limit of 1,200 requests per address per minute.
+The 240-request limit for unauthenticated traffic still applies to
+ticket reads and offers. Once that limit is reached, preflights also
+receive HTTP 429 until the window resets.
+
 With the pilot off or omitted, each listener refuses the three recap routes
 and their preflights with HTTP 404. A new desk creates no recap tables.
 To switch off an existing pilot, close open requests first if possible,
@@ -434,6 +444,12 @@ each individual request and associate it with a connection.
   the desk. It cancels any remaining collective windows and keeps active
   standalone recaps. Check the database and journal before downgrading.
   Remove both settings to disable the whole pilot.
+
+Rehearse through the TLS front with all eight browser profiles on one
+connection. Leave all eight panels open for at least a minute. Check the
+desk for HTTP 429 responses using aggregate counts only. A browser can
+recover after the limit resets and still show a verified result. A test
+that forwards browser requests directly to the desk can miss preflights.
 
 For loopback use the same two native binaries and environment variables
 as the recap check above. Verify the Chromium case passes without skips.
