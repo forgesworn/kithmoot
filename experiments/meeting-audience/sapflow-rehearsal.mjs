@@ -31,8 +31,9 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
     const port = await listen(http)
     const ingest = await listen(rtmp)
     await Promise.all([http, rtmp].map(server => new Promise(resolve => server.close(resolve))))
+    const mode = process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency'
     origin = spawn(process.env.KITHMOOT_SAPFLOW_BIN, [], { stdio: 'ignore', env: {
-      SAPFLOW_HLS_MODE: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency',
+      SAPFLOW_HLS_MODE: mode,
       SAPFLOW_HTTP_ADDR: host + ':' + port, SAPFLOW_RTMP_ADDR: host + ':' + ingest, SAPFLOW_SRT_ADDR: host + ':0',
       SAPFLOW_PUBLISH_USER: 'producer', SAPFLOW_PUBLISH_PASS: pass,
     } })
@@ -56,7 +57,8 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
     const now = Date.now()
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
-    meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)), programme: { port, event } })
+    meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port, event, lowLatency: mode === 'low-latency' } })
     const url = meeting.origin + '/#host=' + config.host
     const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
     return await run({ meeting, config, question, port, event, url, publisher })

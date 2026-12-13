@@ -303,6 +303,27 @@ CPU and memory for the decoders. Use a separate browser for each entry.
 The meeting still binds only to loopback. Close the disposable browser
 servers and tunnels afterwards and unset the test variables.
 
+To compare cold and established programmes, start with the default
+zero delay. Repeat with `KITHMOOT_AUDIENCE_WARMUP_MS=9000` to let the
+producer run for nine seconds before anyone presses Watch. The limit is
+15,000 ms. This is a fixed delay, so check the actual startup timings
+before attributing a result to a live stream.
+
+With Sapflow's low-latency parts the proxy shares the first
+`index.m3u8` request while the encoder starts. It retries a missing
+manifest every 100 ms for about three seconds, once per event. Withdrawal
+or the last viewer leaving cancels the wait. Completed replies are never
+replayed. Whole segments retain their existing loading behaviour.
+
+Use `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` to test a shorter video
+interval with parts. The default is two seconds. More frequent keyframes
+can cost picture quality at a fixed bitrate. Compare slide detail and
+steady playback before changing that default. Segment counts may now
+cover different amounts of time. For timed comparisons omit extra HTTP
+readers and use the same sample duration. The report records the requested
+delay, keyframe interval and packaging mode in `audienceStartup` even
+when no player reaches the gallery.
+
 By default all players press Watch together. To measure a gradual start,
 set `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=1500` to wait 1.5 seconds between
 groups of ten. Set `KITHMOOT_AUDIENCE_JOIN_BATCH=1` for individual

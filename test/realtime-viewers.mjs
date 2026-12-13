@@ -5,6 +5,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 export function audienceProfile(env) {
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
+  const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
+  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
+  assert(Number.isInteger(warmupMs) && warmupMs >= 0 && warmupMs <= 15000, 'Choose 0 to 15,000 ms before the first join')
+  assert(keyframeSeconds === 1 || keyframeSeconds === 2, 'Choose a one or two second keyframe interval')
   const joinMs = Number(env.KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS ?? 0)
   const batch = Number(env.KITHMOOT_AUDIENCE_JOIN_BATCH ?? 10)
   let remote
@@ -29,7 +33,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { local, total, port, remote, joinMs, batch }
+  return { local, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -58,7 +62,8 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch })
+    return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+      warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))
   }

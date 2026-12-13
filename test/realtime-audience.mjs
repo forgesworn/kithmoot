@@ -2,6 +2,7 @@
 // presenter grants and sources, browser decoders plus optional HTTP load.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import { once } from 'node:events'
 import { disposableCertificate } from '../dist/test/programme-certificate.js'
 import { createProgrammeIngress } from '../dist/src/programme-ingress.js'
@@ -23,7 +24,7 @@ export async function watchStage(browser, page, clients, viewers, mark) {
           audience.end()
         }
         signal.addEventListener('abort', end, { once: true })
-        try { await publishProgramme(input, { ...publisher, mimeType, signal }) }
+        try { await publishProgramme(input, { ...publisher, mimeType, signal, keyframeSeconds: viewers.keyframeSeconds }) }
         finally { end() }
       } })
     const receiver = createServer((_, response) => response.writeHead(404).end())
@@ -38,6 +39,7 @@ export async function watchStage(browser, page, clients, viewers, mark) {
         return window.feed.points
       }, { clients, destination, url, ticket: ingress.issueTicket() })
       assert.equal(points.length, clients.length)
+      if (viewers.warmupMs) await delay(viewers.warmupMs)
       mark('joining')
       await audience.watch(points)
       const scenes = []

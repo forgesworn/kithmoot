@@ -22,7 +22,7 @@ function isPlaylist(file) {
 
 // The operator selects one local Sapflow event. Viewers can request only
 // its playlists and fragments, never a different path or upstream host.
-export function programmeRoute({ port, event }, lifetime) {
+export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof event !== 'string' || !/^event-[a-z0-9-]{1,122}$/.test(event)) {
     throw new Error('Choose a local Sapflow HTTP port and event ID')
   }
@@ -80,8 +80,24 @@ export function programmeRoute({ port, event }, lifetime) {
     return { status: 200, body: Buffer.concat(chunks, group.bytes) }
   }
 
+  // Share one short startup wait across the event. Sapflow returns 404
+  // while it gathers the first keyframe and sound. With parts, players
+  // can continue immediately. Whole segments need their usual reserve.
+  let starting = lowLatency
+  async function readProgramme(group, playlist) {
+    if (!starting || group.file !== 'index.m3u8') return read(group, playlist)
+    starting = false
+    const deadline = performance.now() + 3000
+    let result = await read(group, playlist)
+    while (result.status === 404 && performance.now() < deadline) {
+      await yieldToIO(100, undefined, { signal: group.stop.signal })
+      result = await read(group, playlist)
+    }
+    return result
+  }
+
   async function deliver(group, playlist) {
-    const { status, body } = await read(group, playlist).catch(() => ({ status: 503 }))
+    const { status, body } = await readProgramme(group, playlist).catch(() => ({ status: 503 }))
     forget(group)
     clearTimeout(group.timer)
     for (const response of group.viewers) {

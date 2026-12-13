@@ -239,7 +239,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   two of four 50-player runs with individual joins passed. A
   [follow-up with a producer audio reserve](programme-listening.md#where-the-audience-lost-microphone-tones)
   traced a shared loss to the incoming stage audio and found further stalls
-  during joins. Isolate the stage from the audience machines and prove
+  during joins. [Cold and live starts](programme-listening.md#cold-and-live-starts)
+  with ten players met the three-second target in the low-latency trials
+  with shared startup, but the loaded sixteen-seat stage still lost audio.
+  Isolate the stage from the audience machines and prove
   repeatability at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
