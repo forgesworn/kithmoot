@@ -15,6 +15,7 @@ import { callRelayPeerConnection, callRelaySetConfiguration } from './turn-confi
 import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, VEIL_POLL_MAX_QUESTION, VEIL_POLL_MAX_VOTERS,
   type VeilPollLink, type VeilPollView } from './veil-room-poll.js'
 import type { Contribution } from 'nostr-veil/proof'
+import { RECAP_ROUTES } from './veil-recap-routes.js'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -51,7 +52,7 @@ export type NodeDeviceAccess =
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
 const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage])
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, RECAP_ROUTES.manage])
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -117,6 +118,38 @@ async function postNodeJson(url: string, content: string, options: NodeClientOpt
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
 }
 
+async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Record<string, unknown>> {
+  try {
+    const response = await (options.fetcher ?? fetch)(origin + '/node/v1/info', { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
+    if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
+    return await body(response)
+  } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+}
+
+/** Check for an opt-in on the pinned node without disclosing any call data. */
+export async function nodeSupportsRecap(record: NodeRoomRecord, options: NodeClientOptions) {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  const info = await nodeInfo(nodeOrigin(node.origin), options)
+  return info.v === 1 && info.profile === 'kithmoot-node/1' && info.origin === node.origin
+    && info.serviceKey === node.serviceKey && Object.hasOwn(info, 'recapPilot') && info.recapPilot === true
+}
+
+export function manageNodeRecap(record: NodeRoomRecord, authority: ParticipantIdentity,
+  command: { action: 'open'; proposal: Event } | { action: 'renew' | 'close'; id: string }, options: NodeClientOptions = {}) {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  if (node.authority !== authority.pubkey) return invalid()
+  return request(node.origin, RECAP_ROUTES.manage, { ...command, room: node.room }, authority, options)
+}
+
+/** A shared call ticket, never the member's account or room device. */
+export function postNodeRecap(record: NodeRoomRecord, ticket: string, offer: { id: string; envelope: string } | undefined,
+  options: NodeClientOptions = {}) {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  if (!pollHex(ticket)) return invalid()
+  const url = nodeOrigin(node.origin) + (offer ? RECAP_ROUTES.offer : RECAP_ROUTES.view)
+  return postNodeJson(url, JSON.stringify(offer ? { ticket, id: offer.id, envelope: offer.envelope } : { ticket }), options)
+}
+
 type VeilPollCommand = { action: 'list' } | { action: 'open'; motion: Event; members: readonly string[] }
   | { action: 'prepare'; poll: string } | { action: 'publish'; poll: string; tally: Event }
 
@@ -180,12 +213,7 @@ export async function claimKithmootNode(link: NodePairingLink, owner: Participan
   const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))()
   if (link.expiresAt <= now || link.expiresAt > now + 360 || !/^[A-Za-z0-9_-]{43}$/.test(link.code)) throw new KithmootNodeError(0, 'expired')
   const origin = nodeOrigin(link.origin)
-  let info: Record<string, unknown>
-  try {
-    const response = await (options.fetcher ?? fetch)(origin + '/node/v1/info', { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
-    if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
-    info = await body(response)
-  } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+  const info = await nodeInfo(origin, options)
   if (info.v !== 1 || info.profile !== 'kithmoot-node/1' || info.origin !== origin || typeof info.serviceKey !== 'string' || !KEY.test(info.serviceKey)
     || info.serviceKey === owner.pubkey || info.relay !== `wss://${new URL(origin).host}/events` || info.calls !== 'relay-only' || info.files !== 'off') return invalid()
   const ports = readNodeTurnPorts(info.turnPorts)

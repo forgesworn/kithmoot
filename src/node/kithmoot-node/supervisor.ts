@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
+import { openRecapOffer, signRecapProof } from '../../veil-recap.js'
 import { parseGroupEvent, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
@@ -160,11 +161,18 @@ export class NodeSupervisor {
       return structuredClone(state.offer)
     })
   }
+  offerRecap(ticket: string, id: string, envelope: string) {
+    return this.ledger.recaps.offer(ticket, id, envelope, {
+      open: (sealed, proposal, members) => openRecapOffer(sealed, proposal, members, this.#receiptKey),
+      sign: (proposal, members, offers, now) => signRecapProof(proposal, members, offers, this.#receiptKey, now),
+    })
+  }
   tick(): Promise<void> {
     if (this.#ticking) return Promise.resolve()
     this.#ticking = true
     return this.#serial(async () => {
       const now = this.now()
+      this.ledger.collectRecaps()
       for (const room of this.ledger.rooms()) if (room.ends !== undefined && room.ends <= now && room.state === 'active') {
         this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends })
       }

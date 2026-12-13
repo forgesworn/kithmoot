@@ -77,7 +77,7 @@ export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecor
     credential = await createDeviceCredential({ identity: participant, devicePubkey: getPublicKey(deviceSk), roomId: node.room,
       expiresAt: Math.min(at + 86400, node.endsAt ?? Infinity) })
   }
-  if (options.authoriseVeil) await options.authoriseVeil(node, deviceSk, options)
+  const admittedCircle = options.authoriseVeil ? await options.authoriseVeil(node, deviceSk, options) : undefined
   if (options.signal?.aborted || options.allowed?.() === false) throw Error('The room changed before asking to join.')
   options.beforeAsk?.()
   const attempt = beginNodeJoin({ node, deviceSk, credential, name: options.name, now: options.now, allowed: options.allowed,
@@ -86,7 +86,7 @@ export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecor
   if (answer === 'denied') throw Error('This room could not be joined.')
   if (options.signal?.aborted || options.allowed?.() === false) { answer.secret.fill(0); throw Error('The room changed before admission.') }
   const state: BrowserNodeRoom = { node, participant: participant.pubkey, deviceSk, secret: answer.secret, grant: answer.grant,
-    phase: 'active', epochHint: answer.epochHint, startsAt: at }
+    phase: 'active', epochHint: answer.epochHint, startsAt: at, ...(admittedCircle ? { admittedCircle } : {}) }
   storeNodeRoom(store, state, (options.now ?? now)()); return state
 }
 

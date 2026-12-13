@@ -25,6 +25,12 @@ function fixture() {
   return { store, participant, secret, authoritySk, room, node, deviceSk, grant, state, pair }
 }
 describe('browser node custody', () => {
+  it('leaves the live admission circle out of saved guest rooms', () => {
+    const f = fixture(), admittedCircle = { id: 'ab'.repeat(32), size: 8 }
+    storeNodeRoom(f.store, { ...f.state, authoritySk: undefined, admittedCircle }, NOW)
+    expect(f.store.keys().map(key => f.store.get(key)).join('')).not.toContain(admittedCircle.id)
+    expect(loadNodeRoom(f.store, f.participant, f.room, NOW)).not.toHaveProperty('admittedCircle')
+  })
   it('gives an owner key shared by another of the account\'s devices to the moved room it opens, with its members and removals', () => {
     const f = fixture(), member = getPublicKey(generateSecretKey()), removed = getPublicKey(generateSecretKey())
     storeNodeRoom(f.store, { ...f.state, authoritySk: undefined }, NOW)

@@ -995,6 +995,10 @@
           <span id="meetingNoticeText"></span>
           <button id="raiseHand" type="button" aria-pressed="false" hidden>Raise your hand</button>
         </div>
+        <!-- recap-pilot --><div id="recapBanner" class="meetingNotice" hidden>
+          <span id="recapBannerText" role="status"></span>
+          <button id="recapResume" type="button" aria-haspopup="dialog">View request</button>
+        </div><!-- end-recap-pilot -->
         <!-- This device's pass for the room ran out during a call, so the
              others dropped it and it left the call. Filled in by
              `renderPassLapse` in app/src/main.ts. -->
@@ -2389,6 +2393,7 @@
           <button id="openNodeSponsors" type="button" class="infoRow" aria-haspopup="dialog" hidden>Manage sponsors</button>
           <button id="openNodeBotSponsorship" type="button" class="infoRow" aria-haspopup="dialog" hidden>Sponsor a bot</button>
           <button id="openRoomEndorsements" type="button" class="infoRow" aria-haspopup="dialog" hidden>Moderator endorsements</button>
+          <!-- recap-pilot --><button id="openRecapPanel" type="button" class="infoRow" aria-haspopup="dialog" hidden>Request a written recap</button><!-- end-recap-pilot -->
           <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">
             <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span><span class="infoRowSub" id="infoSubRoomPrivacyScore"></span></span>

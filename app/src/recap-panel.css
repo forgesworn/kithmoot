@@ -1,0 +1,45 @@
+.recapPanel {
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  padding: clamp(.875rem, 4vw, 1.5rem);
+  overscroll-behavior: contain;
+}
+
+.recapPanel h2 { margin: 0; font-size: var(--fs-4); }
+.recapPanel p { line-height: var(--lh-2); }
+.recapQuestion { margin: .5rem 0 1rem; }
+
+.recapStatus {
+  margin: 0;
+  padding: .625rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.recapResult { margin: .625rem 0 0; font-weight: 600; }
+.recapNote { color: var(--muted); font-size: var(--fs-1); }
+.recapInputs { display: grid; gap: .875rem; margin-top: 1rem; }
+.recapField { display: grid; gap: .375rem; min-width: 0; }
+.recapField label { font-weight: 600; }
+.recapField .recapNote { margin: 0; }
+
+.recapField textarea,
+.recapField input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-s);
+  padding: .5rem .625rem;
+  color: var(--text);
+  background: var(--raised);
+  font: inherit;
+}
+
+.recapField textarea { resize: vertical; overflow-wrap: anywhere; }
+.recapField input::file-selector-button { margin-inline-end: .5rem; font: inherit; }
+.recapPanel .recapActions { margin-top: 1rem; }

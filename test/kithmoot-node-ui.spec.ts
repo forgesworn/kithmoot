@@ -1284,6 +1284,273 @@ test('an organiser creates a moderated Veil room from nested groups and a member
   }
 })
 
+const recapWeb = process.env.VITE_RECAP_PILOT === 'true'
+test(recapWeb
+  ? 'three participants request a recap in an eight-key hosted Veil call and the host starts an unsent draft'
+  : 'the standard web build offers no recap control or requests in an eligible call', async ({ baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium' || !process.env.E2E_NODE_SPRY_BINARY || !process.env.E2E_NODE_SHELTER_BINARY,
+    'requires Chromium and the checked Spry and room relay executables')
+  test.setTimeout(300_000)
+  const origin = new URL(baseURL!).origin
+  const fixture = await nodeBrowserFixture(origin, { recapPilot: true, turnPorts: { udpTcp: 34790, tls: 53499 },
+    relayPortFirst: 49160, relayPortCount: 512, aggregateBytesPerSecond: 16 * 1024 * 1024 })
+  const contexts: BrowserContext[] = [], log: string[] = []
+  const account = generateSecretKey(), keys = Array.from({ length: 8 }, () => generateSecretKey())
+  const keyFile = (index: number) => ({ name: 'test-enrolment.txt', mimeType: 'text/plain', buffer: Buffer.from(nsecEncode(keys[index]!) + '\n') })
+  let browser: Browser | undefined
+  async function media(page: Page) {
+    await page.context().grantPermissions(['camera', 'microphone', 'local-network-access'], { origin })
+    await page.addInitScript(SYNTHETIC_MIC)
+    // Like node-call-endurance, resolve the fixture's synthetic ICE names
+    // inside WebRTC. Leave relay policy, credentials and ports unchanged.
+    await page.addInitScript(() => {
+      const resolve = (url: string) => url.replace(/^(stun:|turn:|turns:)(?:turn\.)?node\.example(?=:)/,
+        (_, scheme: string) => scheme + '127.0.0.1')
+      const local = (config: RTCConfiguration) => ({ ...config, iceServers: config.iceServers?.map(server => ({
+        ...server, urls: typeof server.urls === 'string' ? resolve(server.urls) : server.urls.map(resolve),
+      })) })
+      window.RTCPeerConnection = class extends window.RTCPeerConnection {
+        constructor(config?: RTCConfiguration) { super(config && local(config)) }
+        override setConfiguration(config: RTCConfiguration = {}) { super.setConfiguration(local(config)) }
+      }
+    })
+  }
+  async function showPanel(page: Page) {
+    await openRoomDetails(page)
+    await page.locator('#openRecapPanel').click()
+    await expect(page.locator('#recapDialog')).toBeVisible()
+    await expect(page.locator('#recapDialog')).toHaveAccessibleDescription(/Use test keys only/)
+    await expect(page.locator('#recapNode')).toHaveText('node.example')
+    await expect(page.locator('#recapQuestion')).toHaveText('Ask the host for a human-written recap in this room only.')
+  }
+  async function requestRecap(page: Page, index: number, loseReply?: 'retry' | 'proof') {
+    await expect(page.locator('#recapKey')).toBeVisible()
+    await expect(page.locator('#recapRoster')).toBeHidden()
+    const attempts: string[] = []
+    if (loseReply) await page.route('https://node.example/node/v1/recap/offer', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      attempts.push(route.request().postData()!)
+      const response = await route.fetch({ url: fixture.desk + '/node/v1/recap/offer' })
+      expect(response.ok()).toBe(true)
+      if (attempts.length === 1) return route.abort()
+      await route.fulfill({ response })
+    }, { times: loseReply === 'retry' ? 2 : 1 })
+    await page.locator('#recapKey').setInputFiles(keyFile(index))
+    await page.locator('#recapOffer').click()
+    if (loseReply === 'retry') {
+      await expect(page.locator('#recapStatus')).toContainText('unconfirmed')
+      await page.locator('#recapRetry').click()
+    }
+    await expect(page.locator('#recapStatus')).toContainText('Your request was received.')
+    await expect(page.locator('#recapKey')).toHaveValue('')
+    if (loseReply === 'retry') expect(attempts).toEqual([attempts[0], attempts[0]])
+    if (loseReply === 'proof') expect(attempts).toHaveLength(1)
+  }
+  try {
+    browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
+      '--autoplay-policy=no-user-gesture-required', '--allow-loopback-in-peer-connection',
+      '--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1'] })
+    const keeper = await ownerSyncDevice(browser, baseURL!, fixture, account, contexts, 'keeper', log, media)
+    const recapPaths: string[] = []
+    keeper.on('request', req => {
+      const url = new URL(req.url())
+      if (url.pathname.startsWith('/node/v1/recap/')) recapPaths.push(url.pathname)
+    })
+    await openCallSettings(keeper, 'Your KithMoot node')
+    await keeper.locator('#nodePairingInput').fill(fixture.pairing())
+    await keeper.locator('#nodePair').click()
+    await keeper.locator('#actionConfirm').click()
+    await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
+    await keeper.locator('#nodeGroups summary').click()
+    await keeper.locator('#nodeGroupName').fill('Recap group')
+    await keeper.locator('#nodeGroupMembers').fill(keys.map(key => npubEncode(getPublicKey(key))).join('\n'))
+    await keeper.locator('#nodeGroupSave').click()
+    await expect(keeper.locator('#nodeGroupStatus')).toHaveText('Group saved on this device.')
+    await closeSettings(keeper)
+    await openNewRoomForm(keeper)
+    await keeper.locator('#roomName').fill('Weekly review')
+    if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Keeper')
+    await keeper.locator('#nodeRoomGroup').selectOption({ label: 'Recap group' })
+    await expect(keeper.locator('#roomEnds')).toHaveValue('1')
+    await keeper.locator('#create').click()
+    await expect(keeper.locator('#nodeVeilDialog')).toBeVisible()
+    await keeper.locator('#nodeVeilKey').setInputFiles(keyFile(0))
+    await keeper.locator('#nodeVeilCheck').click()
+    await expect(keeper.locator('#chatInput')).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => keeper.locator('#shareUrl').inputValue()).not.toBe('')
+    const invitation = await keeper.locator('#shareUrl').inputValue()
+    await openRoomDetails(keeper)
+    await keeper.locator('#showNodeVeilRoster').click()
+    const roster = await keeper.locator('#nodeVeilShareText').inputValue()
+    expect(JSON.parse(roster).members).toEqual(keys.map(getPublicKey).sort())
+    await keeper.locator('#nodeVeilShare').getByRole('button', { name: 'Done' }).click()
+    await keeper.locator('#roomSheetClose').click()
+
+    if (!recapWeb) {
+      await turnOnMedia(keeper)
+      await openRoomDetails(keeper)
+      await expect(keeper.locator('#openRecapPanel, #recapBanner')).toHaveCount(0)
+      expect(recapPaths).toEqual([])
+      return
+    }
+    const guests: Page[] = []
+    for (let index = 1; index < keys.length; index++) {
+      const guest = await nodeGuest(browser, baseURL!, fixture, contexts, log)
+      guests.push(guest)
+      await media(guest)
+      await openRoomUrl(guest, invitation)
+      const door = guest.getByRole('dialog', { name: 'Ask to join this room?' })
+      await door.getByLabel('Your name').fill('Member ' + index)
+      await door.getByRole('button', { name: 'Ask to join', exact: true }).click()
+      await expect(guest.locator('#nodeVeilDialog')).toBeVisible()
+      await guest.locator('#nodeVeilRoster').fill(roster)
+      await guest.locator('#nodeVeilKey').setInputFiles(keyFile(index))
+      await guest.locator('#nodeVeilCheck').click()
+      await keeper.locator('.approvalCard.knock').getByRole('button', { name: 'Let in', exact: true }).click()
+      await expect(guest.locator('#chatInput')).toBeVisible({ timeout: 30_000 })
+    }
+    // A guest reopening the room has no saved circle fingerprint.
+    const returning = guests.at(-1)!
+    await returning.reload()
+    await expect(returning.locator('#chatInput')).toBeVisible()
+    await turnOnMedia(keeper)
+    // Use the local TURN fixture as in node-call-endurance. Let each
+    // guest receive the call before the next joins from the same IP.
+    const decoded = (page: Page, index: number) => expect.poll(
+      async () => (await page.evaluate(inbound)).framesDecoded,
+      { message: 'No remote video decoded by device ' + index, timeout: 30_000 },
+    ).toBeGreaterThan(0)
+    for (const [i, guest] of guests.entries()) {
+      await expect(guest.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call')
+      if (i < 2) await turnOnMedia(guest)
+      else await openCall(guest)
+      await decoded(guest, i + 1)
+    }
+    await Promise.all([keeper, ...guests].map(decoded))
+    // Pairing succeeded, but the operator has since disabled the pilot.
+    await keeper.route('https://node.example/node/v1/info', async route => {
+      const response = await route.fetch({ url: fixture.desk + '/node/v1/info' })
+      const info = await response.json()
+      expect(info.recapPilot).toBe(true)
+      delete info.recapPilot
+      await route.fulfill({ response, json: info })
+    }, { times: 1 })
+    await showPanel(keeper)
+    await expect(keeper.locator('#recapStatus')).toHaveText('Recap requests are unavailable on this node.')
+    await expect(keeper.locator('#recapOpen')).toBeHidden()
+    await expect(keeper.locator('#recapKey')).toBeHidden()
+    expect(recapPaths).toEqual([])
+    await keeper.locator('#recapClose').click()
+    // A fresh round must start empty, including after a keyboard dismissal.
+    await showPanel(keeper)
+    await keeper.locator('#recapOpen').click()
+    await expect(keeper.locator('#recapKey')).toBeVisible()
+    await keeper.keyboard.press('Escape')
+    await expect(keeper.locator('#recapDialog')).toBeHidden()
+    await showPanel(keeper)
+    await keeper.locator('#recapOpen').click()
+    await expect(keeper.locator('#recapRoster')).toBeHidden()
+    await requestRecap(keeper, 0)
+    await expect(keeper.locator('#recapWrite')).toBeHidden()
+    const renewed = keeper.waitForResponse(response => response.url() === 'https://node.example/node/v1/recap/manage'
+      && response.request().method() === 'POST' && response.request().postDataJSON().action === 'renew' && response.ok(),
+    { timeout: 35_000 })
+    await keeper.locator('#recapMinimise').click()
+    await expect(keeper.locator('#roomSheet')).toBeHidden()
+    await expect(keeper.locator('#recapBannerText')).toContainText('Recap request open until')
+    await expect(keeper.locator('#recapDialog')).toBeHidden()
+    await expect(keeper.locator('#toggleMic')).toBeVisible()
+    await renewed
+    for (const [i, guest] of guests.slice(0, 2).entries()) {
+      await showPanel(guest)
+      if (i === 0) {
+        await guest.setViewportSize({ width: 320, height: 568 })
+        await expect(guest.locator('#recapKey')).toBeVisible()
+        expect(await guest.locator('#recapDialog').evaluate(el =>
+          el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+      }
+      await requestRecap(guest, i + 1, i === 0 ? 'retry' : 'proof')
+      await expect(guest.locator('#recapRoster')).toHaveValue('')
+      await expect(guest.locator('#recapWrite')).toBeHidden()
+      if (i === 0) {
+        await guest.setViewportSize({ width: 1100, height: 860 })
+        // Wait for a fresh host read with two requests, not just the initial empty view.
+        const view = await keeper.waitForResponse(response => response.url() === 'https://node.example/node/v1/recap/view'
+          && response.request().method() === 'POST' && response.ok(), { timeout: 20_000 })
+        expect(await view.json()).not.toHaveProperty('proof')
+        await expect(keeper.locator('#recapBannerText')).toContainText('Recap request open until')
+        await expect(keeper.locator('#recapWrite')).toBeHidden()
+        await expect(keeper.locator('#recapDecline')).toBeHidden()
+      }
+    }
+    await expect(keeper.locator('#recapBannerText')).toHaveText('Three verified requests for a recap.', { timeout: 20_000 })
+    await expect(keeper.locator('#recapDialog')).toBeHidden()
+    await keeper.locator('#recapResume').click()
+    await expect(keeper.locator('#recapStatus')).toContainText('Three verified requests for a recap.')
+    for (const [i, guest] of guests.entries()) {
+      if (i >= 2) {
+        await showPanel(guest)
+        if (guest === returning) {
+          await expect(guest.locator('#recapStatus')).toContainText('Check the original roster')
+          await expect(guest.locator('#recapKey')).toBeHidden()
+          await expect(guest.locator('#recapOffer')).toBeHidden()
+          await guest.locator('#recapRoster').fill('{}')
+          await guest.locator('#recapCheckRoster').click()
+          await expect(guest.locator('#recapStatus')).toContainText('couldn’t be matched')
+          await guest.locator('#recapRoster').fill(roster)
+          await guest.locator('#recapCheckRoster').press('Enter')
+          await expect(guest.locator('#recapRoster')).toHaveValue('')
+        }
+        await expect(guest.locator('#recapStatus')).toHaveText('Three verified requests for a recap.')
+        await expect(guest.locator('#recapOffer')).toBeHidden()
+        await guest.locator('#recapClose').click()
+        continue
+      }
+      await expect(guest.locator('#recapResult')).toContainText('Three verified requests for a recap.', { timeout: 20_000 })
+      await guest.locator('#recapClose').click()
+    }
+    await expect(keeper.locator('#recapDecline')).toBeVisible()
+    await expect(keeper.locator('#chatInput')).toHaveValue('')
+    await keeper.locator('#recapWrite').click()
+    await expect(keeper.locator('#recapDialog')).toBeHidden()
+    await expect(keeper.locator('#chatInput')).toHaveValue('Recap: ')
+    await expect(keeper.locator('#chatInput')).toBeFocused()
+    // Three guests can ask without the keeper contributing. This second
+    // proposal needs fresh contributions and preserves existing work.
+    await keeper.locator('#chatInput').fill('My unfinished message')
+    await showPanel(keeper)
+    await keeper.locator('#recapOpen').click()
+    await expect(keeper.locator('#recapKey')).toBeVisible()
+    await expect(keeper.locator('#recapWrite')).toBeHidden()
+    for (const [i, guest] of guests.slice(0, 3).entries()) {
+      await showPanel(guest)
+      await requestRecap(guest, i + 1)
+    }
+    await expect(keeper.locator('#recapWrite')).toBeVisible({ timeout: 20_000 })
+    await keeper.locator('#recapWrite').click()
+    await expect(keeper.locator('#recapDialog')).toBeHidden()
+    await expect(keeper.locator('#chatInput')).toHaveValue('My unfinished message')
+    for (const page of [keeper, ...guests]) await expect(page.locator('#chatLog')).not.toContainText('Recap: ')
+    // Leaving the call stops a minimised round without waiting for its lease.
+    await showPanel(keeper)
+    await keeper.locator('#recapOpen').click()
+    await keeper.locator('#recapMinimise').click()
+    const [stopped] = await Promise.all([
+      keeper.waitForResponse(response => response.url().endsWith('/node/v1/recap/manage')
+        && response.request().method() === 'POST' && response.request().postDataJSON().action === 'close', { timeout: 10_000 }),
+      keeper.locator('#leaveCall').click(),
+    ])
+    expect(stopped.ok()).toBe(true)
+    await expect(keeper.locator('#recapBanner')).toBeHidden()
+    await expect(keeper.locator('#recapDialog')).toHaveCount(0)
+  } finally {
+    for (const key of [account, ...keys]) key.fill(0)
+    await Promise.all(contexts.map(context => context.close()))
+    await browser?.close()
+    await fixture.close()
+  }
+})
+
 test('a host opens an eight-key Veil poll and viewers see the result without the voter roster', async ({ browser, baseURL, browserName }) => {
   test.skip(!process.env.E2E_NODE_SHELTER_BINARY || browserName !== 'chromium', 'requires Chromium and the checked room relay')
   test.setTimeout(90_000)

@@ -11,6 +11,7 @@ import { NodeSettings } from './node-settings.js'
 import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
 import { nodeVeilRoster } from './node-veil-admission.js'
+import { RECAP_MEMBERS } from '../../src/veil-recap-routes.js'
 import { findNodeIntroduction } from './node-introductions.js'
 import { installMessageIntroductions } from './message-introductions-ui.js'
 import { requireModeratorEndorsements } from './room-endorsements.js'
@@ -7881,6 +7882,7 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   if (activeRecording) await stopRecording()
   // Leaving a docked call leaves its room too: nothing of it is on screen.
   if (dockedCall) return endDockedCall(reason)
+  stopRecap?.()
   const s = session
   // Before a single thing is torn down. Everything between here and the
   // repaint at the end reads this and paints the resting state, so the
@@ -8296,6 +8298,7 @@ function renderRoomInfo(): void {
   $('openNodeSponsors').hidden = !hosted || !nodeRoom?.authoritySk
   $('openNodeBotSponsorship').hidden = !hosted
   $('openRoomEndorsements').hidden = !hosted
+  if (__RECAP_PILOT__) $('openRecapPanel').hidden = !recapRoom()
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomPrivacyScore()
@@ -21678,6 +21681,7 @@ function tearDownCallMedia(): void {
 
 /** Stop the room completely before any other room can own the controls. */
 async function closeRoomSession(options: { backgroundFarewell?: boolean; preservePrivate?: boolean; farewell?: (finished: Promise<void>) => void } = {}): Promise<void> {
+  stopRecap?.()
   closeVoiceNote()
   closeSavedReader()
   closeRoomBoardView()
@@ -22962,6 +22966,59 @@ function openRoomVeilPolls(): void {
   void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
     .catch(error => { if (current()) setStatus(describeError(error)) })
 }
+
+// A freshly admitted guest knows the circle size. Saved guest rooms contain
+// no trace of the roster, so the node makes the final eligibility check.
+function recapRoom(): BrowserNodeRoom | undefined {
+  const held = nodeRoom
+  if (!held || held.phase !== 'active' || !held.node.endsAt || held.node.endsAt <= nowSeconds()
+    || !session?.call || session.closed || session.credentialLapsed || session.awaitingEpoch || session.roomId !== held.node.room
+    || held.participant !== currentParticipant() || savedReader || $('roomArea').hidden
+    || (held.authoritySk && held.veil?.members.length !== RECAP_MEMBERS)
+    || (held.admittedCircle && held.admittedCircle.size !== RECAP_MEMBERS)) return
+  return held
+}
+
+declare const __RECAP_PILOT__: boolean
+let stopRecap: (() => void) | undefined
+if (__RECAP_PILOT__) $('openRecapPanel').addEventListener('click', () => {
+  if (stopRecap) { $('recapResume').click(); return }
+  const held = recapRoom(), active = session, call = active?.call?.id
+  if (!held || !active || !call) return
+  const epoch = active.epoch, generation = roomGeneration
+  const current = () => roomGeneration === generation && session === active && active.epoch === epoch
+    && active.call?.id === call && recapRoom() === held
+  const compose = () => {
+    if (!current()) return
+    closeRoomSheet()
+    closeRoomBoardView()
+    showRoomPane(); selectChannel(undefined); showMobileRoomView('chat')
+    const drawer = document.getElementById('chatDrawerToggle')
+    if (drawer?.getAttribute('aria-expanded') === 'false') drawer.click()
+    const input = $('chatInput') as HTMLTextAreaElement, draft = captureDraft()
+    if (input.disabled || input.readOnly || draftHasWork(draft) || draft.editing || draft.refusedFiles?.size || draft.uploading) {
+      setStatus('Recap requested. Your message box has been left as it was.')
+      input.focus()
+      return
+    }
+    input.setRangeText('Recap: ', 0, 0, 'end')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.focus()
+    setStatus('Write your recap here and review it before sending to the room.')
+  }
+  void Promise.all([import('./recap-panel.js'), import('./recap-client.js')]).then(([{ openRecapPanel }, { recapClient }]) => {
+    if (!current() || !infoSheet().open || stopRecap) return
+    const { secret: epochSecret } = active.currentEpoch()
+    try {
+      const client = recapClient(held, { call, epoch, epochSecret, now: nowSeconds, current, compose })
+      stopRecap = openRecapPanel(client, {
+        banner: $('recapBanner'), status: $('recapBannerText'), resume: $('recapResume'),
+        closeDetails: closeRoomSheet, onDispose: () => { stopRecap = undefined },
+      })
+    }
+    finally { epochSecret.fill(0) }
+  }).catch(error => { if (current()) setStatus(describeError(error)) })
+})
 
 /** Invite an agent: the room's details, open on the place that does it. */
 function addAnAgent(): void {
