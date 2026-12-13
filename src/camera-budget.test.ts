@@ -127,6 +127,25 @@ describe('Peer.setCameraRung', () => {
     peer.close()
   })
 
+  it('restores the latest group ceiling after a temporary speech limit', async () => {
+    let limit!: (on: boolean) => void
+    const factory = Object.assign(createFakeFactory(), {
+      onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
+    })
+    const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
+    const camera = fakeTrack('video')
+    await peer.start([camera]); await settle()
+    const sender = sendersOf(factory.instances[0]!).find(s => s.track === camera)!
+    limit(true)
+    peer.setCameraRung(CAMERA_RUNG_SMALL)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(180_000)
+    limit(false)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    peer.close()
+    limit(true)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+  })
+
   it('caps a camera added after the cap was set, and leaves a share alone', async () => {
     const factory = createFakeFactory()
     const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })

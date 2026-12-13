@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { createRoom, joinWithMedia, openCall, openCallEffects, join } from './browser.js'
+import { inbound, newDeviceContext, openSettings, closeSettings, createRoom, joinWithMedia, openCall, openCallEffects, join } from './browser.js'
 
 /**
  * A remembered call choice survives a reload and is applied the next time
@@ -143,4 +143,72 @@ test('your tile opens the live gate and remembers the threshold without muting',
   expect(await mixer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   await mixer.getByText('Channels', { exact: true }).click()
   await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
+})
+
+for (const profile of ['1', '2']) test(`speech priority lowers only camera quality and recovers on the same call (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Needs microphone source and receiver reports')
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const device of [a, b]) {
+      await device.addInitScript(value => sessionStorage.setItem('kithmoot.callProfile', value), profile)
+    }
+    const sender = await a.newPage(), listener = await b.newPage()
+    const link = await createRoom(sender, baseURL!)
+    await openSettings(sender, 'Calls')
+    const choice = sender.getByRole('checkbox', { name: 'Prioritise speech' })
+    await expect(choice).not.toBeChecked()
+    await choice.check()
+    await closeSettings(sender)
+    await joinWithMedia(sender, link, 'Ada')
+    await joinWithMedia(listener, link, 'Bob')
+    await sender.locator('#toggleScreen').click()
+    await expect(sender.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+
+    const limits = () => sender.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const senders = pcs.filter(p => p.connectionState === 'connected').flatMap(pc => pc.getSenders())
+      const videos = senders.filter(s => s.track?.kind === 'video')
+      const encoding = (share: boolean) => videos.find(s => (s.track?.contentHint === 'detail') === share)?.getParameters().encodings[0]
+      return { camera: encoding(false)?.maxBitrate ?? null, screen: encoding(true)?.maxBitrate ?? null,
+        both: !!encoding(true) && !!encoding(false),
+        mic: senders.some(s => s.track?.kind === 'audio' && s.track.enabled) }
+    })
+    // Fixed-slot peers can leave the share bitrate at the browser default.
+    // Compare that connection's actual budget across the transition.
+    await expect.poll(async () => (await limits()).both).toBe(true)
+    const initial = await limits()
+    expect(initial.mic).toBe(true)
+    expect(initial.camera).toBeNull()
+    // Change only the cumulative loss reported for outgoing audio. Actual
+    // capture, packet counts, receiver reports and video senders stay live.
+    await sender.evaluate(() => {
+      const get = RTCPeerConnection.prototype.getStats
+      let lost = 0
+      const w = window as unknown as { recover: () => void }
+      let recovering = false
+      w.recover = () => { recovering = true }
+      RTCPeerConnection.prototype.getStats = async function (selector) {
+        const stats = await get.call(this, selector)
+        const report = new Map(stats)
+        for (const [id, s] of report) {
+          if (s.type !== 'remote-inbound-rtp' || s.kind !== 'audio') continue
+          const sent = report.get(s.localId)?.packetsSent
+          if (!recovering && sent) lost = Math.floor(sent * .12)
+          report.set(id, { ...s, packetsLost: lost })
+        }
+        return report as RTCStatsReport
+      }
+    })
+    await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: 180_000 })
+    const before = await listener.evaluate(inbound)
+    await expect.poll(async () => {
+      const now = await listener.evaluate(inbound)
+      return now.videoStreams >= 2 && now.framesDecoded > before.framesDecoded && now.audioEnergy > before.audioEnergy
+    }).toBe(true)
+    await sender.evaluate(() => (window as unknown as { recover(): void }).recover())
+    // Five distinct RTCP reports can take over 30 seconds in Chromium.
+    await expect.poll(limits, { timeout: 60_000 }).toEqual(initial)
+    await openSettings(sender, 'Calls')
+    await expect(choice).toBeChecked()
+  } finally { await Promise.all([a.close(), b.close()]) }
 })

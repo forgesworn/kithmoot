@@ -1,3 +1,4 @@
+import { AudioPressure } from '../audio-pressure.js'
 import type { RealtimeCallAdapter, SourceBinding } from './adapter.js'
 import { planRealtimeSubscriptions } from './subscriptions.js'
 
@@ -23,8 +24,8 @@ export function eligibleCameras(remote: readonly SourceBinding[], subscriptions:
 export function monitorAudio(priority: AudioPriority, cameras: readonly string[],
   send: (sequence: number, paused: string[]) => void): () => void {
   let previous: { frames: number; late: number } | undefined
-  const recovery: { frames: number; late: number }[] = []
-  let bad = 0, idle = 0, visible = cameras.length, sequence = 0, refresh = 0
+  const pressure = new AudioPressure()
+  let idle = 0, visible = cameras.length, sequence = 0, refresh = 0
   const tick = () => {
     const before = previous
     const total = { frames: 0, late: 0 }
@@ -37,7 +38,8 @@ export function monitorAudio(priority: AudioPriority, cameras: readonly string[]
       // No observation. Let any outstanding pause expire at the operator.
       previous = undefined
       visible = cameras.length
-      bad = idle = recovery.length = 0
+      idle = 0
+      pressure.reset()
       return
     }
     previous = total
@@ -47,22 +49,11 @@ export function monitorAudio(priority: AudioPriority, cameras: readonly string[]
     // Neither justifies extending a pause indefinitely without evidence.
     idle = frames === 0 && late === 0 ? idle + 1 : 0
     if (idle >= VIDEO_PAUSE_LEASE_MS / 1000) visible = cameras.length
-    const pressure = frames >= 0 && late >= 3 && late * 20 >= frames + late
-    bad = pressure ? bad + 1 : 0
-    // Requiring perfect delivery for five seconds strands cameras when
-    // an otherwise usable path occasionally misses a deadline.
-    if (visible < cameras.length && frames > 0 && late >= 0) {
-      recovery.push({ frames, late })
-      if (recovery.length > 5) recovery.shift()
-    } else recovery.length = 0
     const old = visible
-    if (bad >= 2) visible = visible > 1 ? 1 : 0
-    if (!pressure && recovery.length === 5) {
-      const missed = recovery.reduce((n, tick) => n + tick.late, 0)
-      const played = recovery.reduce((n, tick) => n + tick.frames, 0)
-      if (missed * 50 <= played + missed) visible++
-    }
-    if (old !== visible) bad = recovery.length = 0
+    const change = pressure.sample(frames, late, visible < cameras.length)
+    if (change === 'reduce') visible = visible > 1 ? 1 : 0
+    if (change === 'restore') visible++
+    if (old !== visible) pressure.reset()
     if (old === visible && (visible === cameras.length || idle || --refresh > 0)) return
     refresh = 4
     // Best effort. Each refresh is a complete replacement. A lost resume

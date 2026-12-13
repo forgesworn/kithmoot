@@ -1,4 +1,4 @@
-import { capCameraSender, type CameraRung } from './camera-budget.js'
+import { CameraBudget, capCameraSender, type CameraRung } from './camera-budget.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { isSessionMismatch, replacesSession, sameShape, sdpSession, sdpShape, type SdpSession } from './sdp-shape.js'
@@ -282,6 +282,9 @@ export interface PeerFactory {
    * replace/close this connection or call restart once it is ready. The
    * continuation ignores a connection already closed or replaced. */
   onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void) => void
+  /** Let the app reduce only this connection's camera budget while
+   * microphone packets are being lost. */
+  onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: (on: boolean) => void) => void
   /** Register the protocol's restart after its handlers are installed. A
    * credential owner can then initiate recovery without bypassing signalling. */
   onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void) => void
@@ -606,7 +609,7 @@ export class Peer implements NegotiatingPeer {
    *  `#rebindAudioAfterRollback`. */
   #audioRebindOwed = false
   /** The group-call camera rung, if any. See `setCameraRung`. */
-  #cameraRung: Readonly<CameraRung> | undefined
+  readonly #cameraBudget = new CameraBudget()
   readonly #retryMs: number
   readonly #maxRetryMs: number
   readonly #jitter: number
@@ -781,7 +784,7 @@ export class Peer implements NegotiatingPeer {
         this.#restarted = false
         this.#armAudioSenderStartCheck()
         // Some engines expose no encodings before negotiation; now they do.
-        if (this.#cameraRung !== undefined) this.#applyCameraRung()
+        if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
         this.#preferShareEncoding()
       }
       if (state === 'disconnected') {
@@ -812,6 +815,11 @@ export class Peer implements NegotiatingPeer {
       opts.onConnectionState?.(state)
       if (state === 'failed' || state === 'closed') this.close()
     }
+    opts.factory.onCameraBudgetReady?.(this.#pc, on => {
+      if (this.#closed || on === this.#cameraBudget.reduced) return
+      this.#cameraBudget.reduced = on
+      this.#applyCameraRung()
+    })
     opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) })
   }
 
@@ -1078,7 +1086,7 @@ export class Peer implements NegotiatingPeer {
         throw new Error('media pipeline refused sender')
       }
       if (sender !== undefined) tuneShareSender(track, sender)
-      if (sender !== undefined && this.#cameraRung !== undefined) this.#capSender(sender)
+      if (sender !== undefined && this.#cameraBudget.current !== undefined) this.#capSender(sender)
       this.#addedTracks.add(track)
       if (track.kind === 'audio') this.#armAudioSenderStartCheck()
     }
@@ -1781,9 +1789,9 @@ export class Peer implements NegotiatingPeer {
    *  tracks are touched - never a forwarded one, never a screen share - and
    *  nothing is renegotiated. */
   setCameraRung(rung: Readonly<CameraRung> | undefined): void {
-    if (this.#closed || rung === this.#cameraRung) return
-    this.#cameraRung = rung
-    this.#applyCameraRung()
+    if (this.#closed || rung === this.#cameraBudget.group) return
+    this.#cameraBudget.group = rung
+    if (!this.#cameraBudget.reduced) this.#applyCameraRung()
   }
 
   #applyCameraRung(): void {
@@ -1793,8 +1801,8 @@ export class Peer implements NegotiatingPeer {
   }
 
   #capSender(sender: unknown): void {
-    const rung = this.#cameraRung
-    capCameraSender(sender, rung, () => !this.#closed && this.#cameraRung === rung)
+    const rung = this.#cameraBudget.current
+    capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung)
   }
 
   close(): void {

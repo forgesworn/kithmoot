@@ -224,6 +224,23 @@ bindings on join/leave/rekey; close and recreate the adapter with the updated
 sources/key and fresh publication IDs. This SDK does not invent a second membership
 protocol or change the existing KithMoot room wire format.
 
+## Speech priority in ordinary web calls
+
+Settings → Calls → Prioritise speech is a separate, per-device opt-in.
+It uses the same two bad samples and five recovery samples as the listener
+above. The input is different. Every two seconds, the app checks existing
+WebRTC reports for the outgoing microphone. It compares newly reported
+packet losses with packets sent in the interval. The two counters can cover
+slightly different times. This is a congestion hint, not a listening test.
+
+On an affected peer connection the app requests a camera ceiling of
+180 kbit/s, 10 frames per second and 180 lines on the short side. Screen
+shares keep their own budget. As the path recovers, the current group
+ceiling returns. Switching off the setting lifts the limit immediately.
+If fresh reports stop, a limit expires after 12 seconds. Browsers without
+matching reports or sender controls retain their existing behaviour.
+This choice opens no extra connection and does not enable the SDK transport.
+
 ## Independent operator
 
 Create a private mode `0600` JSON configuration. Use your own transport key
