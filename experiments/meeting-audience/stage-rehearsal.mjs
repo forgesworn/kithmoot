@@ -1,19 +1,23 @@
 // Disposable loopback audience for the ordinary moderated meeting test.
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 import { withSapflow } from './sapflow-rehearsal.mjs'
 
-export function rehearseStage(browser, credentials, run) {
+export function rehearseStage(browser, credentials, run, options = {}) {
+  const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0 } = options
   return withSapflow(credentials, async ({ meeting, publisher, url, config, port, event }) => {
     const pages = []
     let load, lastFragment
     try {
-      for (let i = 0; i < 10; i++) {
-        const page = await browser.newPage({ viewport: { width: i ? 960 : 320, height: 740 } })
-        pages.push(page)
-        page.on('response', response => {
-          if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
-        })
+      for (const { browser: host, players } of cohorts) {
+        for (let i = 0; i < players; i++) {
+          const page = await host.newPage({ viewport: { width: pages.length ? 960 : 320, height: 740 } })
+          pages.push(page)
+          page.on('response', response => {
+            if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
+          })
+        }
       }
       await Promise.all(pages.map(async (page, i) => {
         await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
@@ -24,7 +28,14 @@ export function rehearseStage(browser, credentials, run) {
       const audience = {
         end: meeting.endProgramme,
         async watch() {
-          await Promise.all(pages.map(page => page.getByRole('button', { name: 'Watch with sound' }).click()))
+          // A burst is the default. During a ramp keep the stage checks live
+          // and retain every player for both screen changes.
+          const batch = joinMs ? options.batch : pages.length
+          for (let i = 0; i < pages.length; i += batch) {
+            if (i) await delay(joinMs)
+            await Promise.all(pages.slice(i, i + batch).map(page =>
+              page.getByRole('button', { name: 'Watch with sound' }).click()))
+          }
         },
         async observe({ colour, screenTone }) {
           const samples = await Promise.all(pages.map(async page => {
@@ -56,6 +67,7 @@ export function rehearseStage(browser, credentials, run) {
         async startSampling(count) {
           await Promise.all(pages.map(p => p.evaluate(n => window.startSampling(n), count)))
         },
+        sample: () => Promise.all(pages.map(p => p.evaluate(() => window.progress()))),
         async stopSampling() {
           const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
           console.log(JSON.stringify({ playback: results }))
@@ -105,7 +117,7 @@ export function rehearseStage(browser, credentials, run) {
       await load?.close()
       await Promise.allSettled(pages.map(page => page.close()))
     }
-  })
+  }, meetingPort)
 }
 
 function installMeter() {
@@ -179,6 +191,10 @@ function installMeter() {
         previous = video.currentTime
       }
     }, 100)
+    window.progress = () => ({
+      time: video.currentTime, frames, ticks: stats.ticks, audio: audio.currentTime,
+      missing: stats.missingTones, paused: video.paused,
+    })
     window.stopSampling = () => {
       video.cancelVideoFrameCallback(frame)
       video.removeEventListener('waiting', waiting)
@@ -188,8 +204,12 @@ function installMeter() {
   }
   // Sample actual decoded pixels and audio in the same player. Each
   // camera has an index and check bits and each microphone its own 80 Hz-spaced tone.
+  const picture = document.createElement('canvas')
+  picture.width = 1280
+  picture.height = 720
+  const snapshot = picture.getContext('2d', { willReadFrequently: true })
   const pixel = (x, y) => {
-    ctx.drawImage(video, x - 3, y - 3, 6, 6, 0, 0, 1, 1)
+    ctx.drawImage(picture, x - 3, y - 3, 6, 6, 0, 0, 1, 1)
     return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
   }
   window.readForwarded = (points, screen) => {
@@ -200,11 +220,18 @@ function installMeter() {
     const selected = screen === -1 ? tones : [...tones, screens[screen]]
     const weakest = Math.min(...selected)
     const other = Math.max(...screens.filter((_, i) => i !== screen))
+    // The old scene remains in the playback buffer for several seconds.
+    // Avoid pulling pixels from every decoder until its sound matches.
+    window.lastSample = { tones, screens, time: video.currentTime }
+    if (!(weakest >= -48 && other <= weakest - 18)) return false
+    // Inspect all camera stripes and both mask points from one decoded frame.
+    if (video.videoWidth !== picture.width || video.videoHeight !== picture.height) return false
+    snapshot.drawImage(video, 0, 0)
     const codes = []
     if (screen === -1) {
       for (const { x, y, width, height } of points) {
         // Read the eight middle cells in one transfer per camera.
-        ctx.drawImage(video, x + width / 8, y + height / 2 - 2, width * .75, 4, 0, 0, 8, 1)
+        ctx.drawImage(picture, x + width / 8, y + height / 2 - 2, width * .75, 4, 0, 0, 8, 1)
         const stripe = ctx.getImageData(0, 0, 8, 1).data
         let code = 0
         for (let i = 0; i < 8; i++) {
@@ -219,7 +246,7 @@ function installMeter() {
     const matches = screen === -1 ? cameras === points.length
       : edge[0] < 80 && edge[1] > 130 && (screen === 0 ? edge[2] < 80 : edge[2] > 130) && centre[0] < 80
     window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
-    if (!matches || !(weakest >= -48 && other <= weakest - 18)) return false
+    if (!matches) return false
     return { cameras, time: video.currentTime, weakest, other, masked: screen !== -1 }
   }
   window.readStage = (colour, tone) => {

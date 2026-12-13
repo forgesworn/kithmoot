@@ -19,7 +19,7 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function withSapflow(credentials, run) {
+export async function withSapflow(credentials, run, meetingPort = 0) {
   const event = 'event-rehearsal'
   const question = 'Which topic next?'
   const pass = randomBytes(16).toString('hex')
@@ -56,7 +56,7 @@ export async function withSapflow(credentials, run) {
     const now = Date.now()
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
-    meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)), programme: { port, event } })
+    meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)), programme: { port, event } })
     const url = meeting.origin + '/#host=' + config.host
     const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
     return await run({ meeting, config, question, port, event, url, publisher })

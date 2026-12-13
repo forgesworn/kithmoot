@@ -285,6 +285,69 @@ include the failed runs that produced reports. The [rehearsal instructions](../e
 describe the current checks. Retain the raw run logs and results privately
 under `kithmoot-combined-stage-20261213`.
 
+## Two machines and 50 independent browser players
+
+On 13 December 2026 the M4 Max ran a 16-seat generated stage, full camera
+subscriptions, two protected screen shares, a producer, a RelaySwarm
+forwarder and the Sapflow origin. A second Chromium server on an M1
+received the audience page and HLS over a private SSH tunnel bound to loopback.
+Every viewer had a separate browser context, decoder, chat connection
+and audio analyser. No download-only readers ran alongside them.
+
+The runner sampled all players together roughly once a second for a
+requested 60 seconds after everyone saw the gallery. It checked a new
+presented frame, both clocks and fresh microphone measurements on each
+player. A miss on any one player fails the run. Each player also checked
+the 16 camera markers, the covered centre and visible edge of both shares,
+and the presence of the selected screen audio with the other suppressed.
+The generated stage used simulated permissions. Withdrawal had to clear
+every player, including a paused one.
+
+| M4 / M1 players | Join pattern | Lowest simultaneous count | Missed microphone checks | Result |
+| --- | --- | ---: | ---: | --- |
+| 8 / 2 | Together | 10 | 0 / 96,000 | Pass |
+| 46 / 4 | Together | 0 | 3,010 / 480,000 | Fail |
+| 36 / 14 | Ten at a time, 1.5 s apart | 42 | 38 / 481,152 | Fail |
+| 40 / 10 | Ten at a time, 4 s apart | 36 | 29 / 481,440 | Fail |
+| 38 / 12 | One at a time, 400 ms apart | 50 | 0 / 480,800 | Pass |
+| 38 / 12 | Identical repeat | 34 | 1,278 / 480,800 | Fail |
+| 38 / 12 | Individual joins, separate media and control connections | 25 | 244 / 480,000 | Fail |
+| 38 / 12 | Separate connections repeated | 50 | 0 / 480,000 | Pass |
+
+The first passing 50-player run had 57 complete rounds, at least 1,494
+presented frames per player and no missing microphone tones. The slowest
+viewer advanced 59.89 seconds. The 270 stage audio paths still had 168
+gaps over 20 ms, none over 150 ms. After withdrawal all players cleared
+within 162 ms. The repeat had seven waiting events on the M1, a maximum
+frame gap of 1.85 seconds and one sample that took 2.1 seconds to collect.
+Several players on both machines also missed tones near 34.45 seconds of
+programme time. Those misses warrant checking the producer mix.
+
+The last two runs kept the 400 ms interval and used two independent SSH
+connections. Neither had a player stall. In the first, all 38 local and
+12 remote players missed at least one microphone tone between 63.046
+and 63.146 seconds of media time. The per-player logs retain a bounded
+sample of misses, with timestamps for 234 of 244 in this run. The repeat
+passed all 57 rounds and cleared the players in 85 ms.
+
+Two of the four runs with individual joins passed. **We cannot claim
+reliable playback for 50 viewers.** The machines also had other work.
+Compare the producer mix before encoding, the decoded segment and the
+browser measurements at the same media timestamps. Repeat on dedicated
+hosts with both gradual joins and a burst before increasing the load.
+
+[All 14 runs with reports and build hashes](evidence/programme-viewers-20261213.json)
+include the early receiver disconnect. In the first trials local viewers
+shared the stage browser (`shared`), then moved to another browser
+(`isolated`). From `sound-first` the check waits for the expected audio
+before checking the picture. The `ramp` and `paced` runs used groups of
+ten. The `individual` and `distinct` runs checked all markers on a single
+captured frame and started players one at a time. Only `distinct` used
+separate connections. `maxCollectionMs` is the longest time to collect
+one round across all players. The lowest simultaneous count includes
+only players meeting every picture, clock and tone check in that round.
+Keep raw reports private under `kithmoot-audience-decode-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

@@ -234,7 +234,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   ingress to ten Chromium players alongside 1,990 HTTP readers while a
   producer switches between sixteen forwarded stage participants and their
   two protected screens. The generated stage simulates leases. A separate
-  run checks 2,000 HTTP readers with chat and voting. Audience authorisation,
+  run checks 2,000 HTTP readers with chat and voting. In the
+  [two-machine test](programme-listening.md#two-machines-and-50-independent-browser-players)
+  two of four 50-player runs with individual joins passed. Trace the shared
+  audio misses and prove repeatability at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

@@ -176,3 +176,25 @@ test('the watch route serves one local event without forwarding audience credent
     await rm(state, { recursive: true, force: true })
   }
 })
+
+test('a fixed rehearsal port stays on loopback and rejects conflicts', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'audience-port-'))
+  const occupied = createServer()
+  await once(occupied.listen(0, '127.0.0.1'), 'listening')
+  const port = occupied.address().port
+  let meeting
+  try {
+    const config = await prepareMeeting({ question: 'Continue?', labels: ['Yes', 'No'],
+      opens: Date.now() - 1000, closes: Date.now() + 60_000, voters: 1 })
+    await assert.rejects(openMeeting(config, { state, port: '1234' }), /Invalid meeting port/)
+    await assert.rejects(openMeeting(config, { state, port }), { code: 'EADDRINUSE' })
+    await new Promise(resolve => occupied.close(resolve))
+    meeting = await openMeeting(config, { state, port })
+    assert.equal(meeting.origin, 'http://127.0.0.1:' + port)
+    assert.equal((await request(meeting.origin, '/poll')).status, 200)
+  } finally {
+    if (occupied.listening) occupied.close()
+    await meeting?.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
