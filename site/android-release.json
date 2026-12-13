@@ -26,6 +26,7 @@
   },
   "downloadFilename": "kithmoot-0.6.250-production.apk",
   "releaseNotes": [
-    "If your connection drops while you’re sending a message, KithMoot can retry when the relay reconnects. The message stays pending until a relay confirms it. You can leave it in the chat without typing it again."
+    "If your connection drops while you’re sending a message, KithMoot can retry when the relay reconnects.",
+    "The message stays pending until a relay confirms it. You can leave it in the chat without typing it again."
   ]
 }
