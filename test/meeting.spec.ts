@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Readable } from 'node:stream'
-import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { WebSocketServer } from 'ws'
 import { createRoom, INSTRUMENT, joinWithMedia, newDeviceContext, open, openCall, remotePictures, openCallMeeting, chooseCallMore, callMoreState, join, nameCreator, openNewRoomForm, startRoom, turnOnMedia } from './browser.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
@@ -1010,6 +1010,80 @@ test('moderated Go live sends consenting media and stops when a device withdraws
   }
 })
 
+async function startModeratedFeed(browser: Browser, baseURL: string, info: TestInfo,
+  devices: BrowserContext[], destination: string, receiverUrl: string, ingress: ReturnType<typeof createProgrammeIngress>,
+  connections: () => number) {
+  for (let i = 0; i < 3; i++) devices.push(await newDeviceContext(browser, baseURL))
+  const [host, bob, casey] = await Promise.all(devices.map(device => device.newPage())) as [Page, Page, Page]
+  if (info.project.name === 'chromium') await host.setViewportSize({ width: 390, height: 844 })
+  const presenters = [
+    { page: bob, name: 'Bob', camera: '#2020ee', mic: 440, screen: '#ee0000', colour: 'red', screenTone: 970 },
+    { page: casey, name: 'Casey', camera: '#ee20ee', mic: 660, screen: '#00ee00', colour: 'green', screenTone: 1370 },
+  ] as const
+  await Promise.all(presenters.map(({ page, camera, mic, screen, screenTone }) => useBroadcastSources(page, camera, mic, screen, screenTone)))
+  const url = await createRoom(host, baseURL)
+  for (const [page, name] of [[host, 'Ada'], [bob, 'Bob'], [casey, 'Casey']] as const) {
+    await open(page, url, name)
+    await join(page)
+    await openCall(page)
+  }
+  await openMeetingPanel(host)
+  await host.locator('#meetingModeToggle').click()
+  for (const { name } of presenters) {
+    await host.locator('#meetingPeople .hostRow', { hasText: name }).getByRole('button', { name: 'Make speaker' }).click()
+  }
+  await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
+  await Promise.all(presenters.map(({ page }) => turnOnMedia(page)))
+  await expect.poll(() => host.evaluate(remotePictures).then(pictures => pictures.length)).toBeGreaterThanOrEqual(2)
+  for (const { page, name } of presenters) {
+    await page.locator('#toggleScreen').click()
+    await expect(host.getByRole('button', { name: `Expand screen share from ${name}`, exact: true })).toBeVisible()
+  }
+  await expect.poll(() => host.locator('audio[data-track]').count()).toBeGreaterThanOrEqual(4)
+
+  const notice = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
+  await chooseCallMore(host, 'Room mixer…')
+  await host.locator('#studioSource').selectOption('room')
+  await host.getByLabel('Programme scene', { exact: true }).selectOption({ label: 'Screen share' })
+  await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
+  const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
+  await request.getByRole('textbox').fill(destination)
+  await request.getByRole('button', { name: 'Ask for permission' }).click()
+  for (const { page } of presenters) await notice(page).getByRole('button', { name: 'Allow this device' }).click()
+  await expect(notice(host)).toContainText('2 devices have agreed.')
+  await notice(host).getByRole('button', { name: 'Go live…' }).click()
+
+  const output = host.locator('#broadcastOutput')
+  await expect(output).toBeVisible()
+  expect(await output.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  const picture = output.getByRole('combobox', { name: 'Broadcast picture' })
+  const screenOptions = picture.locator('option[value^="screen:"]')
+  await expect(screenOptions).toHaveCount(2)
+  const screens = (await screenOptions.evaluateAll(options => options.map(option => {
+    const { label, value } = option as HTMLOptionElement
+    return { label, value }
+  }))).map(option => {
+    const presenter = presenters.find(({ name }) => option.label.startsWith(`Screen · ${name} · `))
+    expect(presenter, option.label).toBeDefined()
+    return { ...option, presenter: presenter! }
+  })
+  expect(screens.map(({ presenter }) => presenter.name).sort()).toEqual(['Bob', 'Casey'])
+  const [first, second] = [screens[0]!, screens[1]!]
+  await output.screenshot({ path: info.outputPath('go-live-picture.png'), animations: 'disabled' })
+
+  await output.getByLabel('Programme receiver address').fill(receiverUrl)
+  await output.getByLabel('Single-use receiver ticket').fill(ingress.issueTicket())
+  const start = output.getByRole('button', { name: 'Start broadcast' })
+  await expect(picture).toHaveValue('')
+  await expect(start).toBeDisabled()
+  expect(connections()).toBe(0)
+  await picture.selectOption(second.value)
+  await start.click()
+  await expect(notice(host)).toContainText('Sending programme to the receiver.')
+  await expect(notice(host)).toContainText(second.presenter.name)
+  return { host, presenters, notice, output, picture, first, second }
+}
+
 test('moderated Go live switches between two approved screens, gallery and speaker on one feed', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
   test.skip(spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0, 'FFmpeg is needed to check the received picture and sound.')
@@ -1036,74 +1110,8 @@ test('moderated Go live switches between two approved screens, gallery and speak
   const receiverUrl = `ws://127.0.0.1:${(receiver.address() as AddressInfo).port}/programme`
   const devices: BrowserContext[] = []
   try {
-    for (let i = 0; i < 3; i++) devices.push(await newDeviceContext(browser, baseURL!))
-    const [host, bob, casey] = await Promise.all(devices.map(device => device.newPage())) as [Page, Page, Page]
-    if (info.project.name === 'chromium') await host.setViewportSize({ width: 390, height: 844 })
-    const presenters = [
-      { page: bob, name: 'Bob', camera: '#2020ee', mic: 440, screen: '#ee0000', colour: 'red', screenTone: 970 },
-      { page: casey, name: 'Casey', camera: '#ee20ee', mic: 660, screen: '#00ee00', colour: 'green', screenTone: 1370 },
-    ] as const
-    await Promise.all(presenters.map(({ page, camera, mic, screen, screenTone }) => useBroadcastSources(page, camera, mic, screen, screenTone)))
-    const url = await createRoom(host, baseURL!)
-    for (const [page, name] of [[host, 'Ada'], [bob, 'Bob'], [casey, 'Casey']] as const) {
-      await open(page, url, name)
-      await join(page)
-      await openCall(page)
-    }
-    await openMeetingPanel(host)
-    await host.locator('#meetingModeToggle').click()
-    for (const { name } of presenters) {
-      await host.locator('#meetingPeople .hostRow', { hasText: name }).getByRole('button', { name: 'Make speaker' }).click()
-    }
-    await host.getByRole('button', { name: 'Close Run as a meeting' }).click()
-    await Promise.all(presenters.map(({ page }) => turnOnMedia(page)))
-    await expect.poll(() => host.evaluate(remotePictures).then(pictures => pictures.length)).toBeGreaterThanOrEqual(2)
-    for (const { page, name } of presenters) {
-      await page.locator('#toggleScreen').click()
-      await expect(host.getByRole('button', { name: `Expand screen share from ${name}`, exact: true })).toBeVisible()
-    }
-    await expect.poll(() => host.locator('audio[data-track]').count()).toBeGreaterThanOrEqual(4)
-
-    const notice = (page: Page) => page.locator('#deviceControls [data-broadcast-notice]')
-    await chooseCallMore(host, 'Room mixer…')
-    await host.locator('#studioSource').selectOption('room')
-    await host.getByLabel('Programme scene', { exact: true }).selectOption({ label: 'Screen share' })
-    await host.getByRole('button', { name: 'Prepare YouTube broadcast…' }).click()
-    const request = host.getByRole('dialog', { name: 'Prepare YouTube broadcast', exact: true })
-    await request.getByRole('textbox').fill(destination)
-    await request.getByRole('button', { name: 'Ask for permission' }).click()
-    for (const { page } of presenters) await notice(page).getByRole('button', { name: 'Allow this device' }).click()
-    await expect(notice(host)).toContainText('2 devices have agreed.')
-    await notice(host).getByRole('button', { name: 'Go live…' }).click()
-
-    const output = host.locator('#broadcastOutput')
-    await expect(output).toBeVisible()
-    expect(await output.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-    const picture = output.getByRole('combobox', { name: 'Broadcast picture' })
-    const screenOptions = picture.locator('option[value^="screen:"]')
-    await expect(screenOptions).toHaveCount(2)
-    const screens = (await screenOptions.evaluateAll(options => options.map(option => {
-      const { label, value } = option as HTMLOptionElement
-      return { label, value }
-    }))).map(option => {
-      const presenter = presenters.find(({ name }) => option.label.startsWith(`Screen · ${name} · `))
-      expect(presenter, option.label).toBeDefined()
-      return { ...option, presenter: presenter! }
-    })
-    expect(screens.map(({ presenter }) => presenter.name).sort()).toEqual(['Bob', 'Casey'])
-    const [first, second] = [screens[0]!, screens[1]!]
-    await output.screenshot({ path: info.outputPath('go-live-picture.png'), animations: 'disabled' })
-
-    await output.getByLabel('Programme receiver address').fill(receiverUrl)
-    await output.getByLabel('Single-use receiver ticket').fill(ingress.issueTicket())
-    const start = output.getByRole('button', { name: 'Start broadcast' })
-    await expect(picture).toHaveValue('')
-    await expect(start).toBeDisabled()
-    expect(connections).toBe(0)
-    await picture.selectOption(second.value)
-    await start.click()
-    await expect(notice(host)).toContainText('Sending programme to the receiver.')
-    await expect(notice(host)).toContainText(second.presenter.name)
+    const { host, presenters, notice, output, picture, first, second } =
+      await startModeratedFeed(browser, baseURL!, info, devices, destination, receiverUrl, ingress, () => connections)
     await expect.poll(() => received.length).toBeGreaterThan(3)
 
     const secondOfAudio = 16_000 * 4
@@ -1203,3 +1211,75 @@ test('moderated Go live switches between two approved screens, gallery and speak
     await new Promise<void>(resolve => receiver.close(() => resolve()))
   }
 })
+
+// Opt in only with a disposable local origin. No real channel or publishing key.
+if (process.env.KITHMOOT_SAPFLOW_BIN) {
+  test('moderated stage reaches the Sapflow audience and withdrawal clears playback', async ({ browser, baseURL }, info) => {
+    test.setTimeout(180_000)
+    const { disposableCertificate } = await import('./programme-certificate.js')
+    const { publishProgramme } = await import('../src/programme-publisher.js')
+    const { rehearseStage } = await import(new URL('../experiments/meeting-audience/stage-rehearsal.mjs', import.meta.url).href)
+    interface Audience {
+      end(): void
+      watch(): Promise<void>
+      observe(source: { colour: string; screenTone: number }): Promise<{ time: number }[]>
+      load(change: () => Promise<void>): Promise<void>
+      pause(): Promise<void>
+      checkEnd(): Promise<number>
+    }
+    await rehearseStage(browser, await disposableCertificate(), async (
+      options: { destination: string; streamKey: string; ca: Buffer }, audience: Audience,
+    ) => {
+      const destination = 'UC' + 'y'.repeat(22)
+      let connections = 0, publications = 0, endedAt = 0
+      const ingress = createProgrammeIngress({ origin: new URL(baseURL!).origin, destination, async publish(input, mimeType, signal) {
+        publications++
+        const end = () => {
+          if (!endedAt) endedAt = performance.now()
+          audience.end()
+        }
+        signal.addEventListener('abort', end, { once: true })
+        try { await publishProgramme(input, { ...options, mimeType, signal }) }
+        finally { end() }
+      } })
+      const receiver = createServer((_, response) => response.writeHead(404).end())
+      receiver.on('upgrade', (request, socket, head) => {
+        connections++
+        ingress.upgrade(request, socket, head)
+      })
+      await once(receiver.listen(0, '127.0.0.1'), 'listening')
+      const receiverUrl = `ws://127.0.0.1:${(receiver.address() as AddressInfo).port}/programme`
+      const devices: BrowserContext[] = []
+      try {
+        const { host, first, second, notice, picture, output } =
+          await startModeratedFeed(browser, baseURL!, info, devices, destination, receiverUrl, ingress, () => connections)
+        await audience.watch()
+        const before = await audience.observe(second.presenter)
+        const change = async () => {
+          await notice(host).getByRole('button', { name: 'Switch picture…', exact: true }).click()
+          await picture.selectOption(first.value)
+          await output.getByRole('button', { name: 'Switch picture', exact: true }).click()
+          await expect(notice(host)).toContainText(first.presenter.name)
+        }
+        await audience.load(change)
+        const after = await audience.observe(first.presenter)
+        after.forEach(({ time }, i) => expect(time).toBeGreaterThan(before[i]!.time))
+        await audience.pause()
+        expect(endedAt).toBe(0)
+        const start = performance.now()
+        await notice(first.presenter.page).getByRole('button', { name: 'Withdraw permission' }).click()
+        const clearedAt = await audience.checkEnd()
+        expect(endedAt).toBeGreaterThan(start)
+        console.log(JSON.stringify({ stageToReceiverStopMs: Math.round(endedAt - start), allClearedMs: Math.round(clearedAt - start), connections, publications }))
+        await expect(notice(host)).toBeHidden()
+        for (const page of [first.presenter.page, second.presenter.page]) await expect(page.locator('#leaveCall')).toBeVisible()
+        expect(connections).toBe(1)
+        expect(publications).toBe(1)
+      } finally {
+        await Promise.allSettled(devices.map(device => device.close()))
+        await ingress.close()
+        await new Promise<void>(resolve => receiver.close(() => resolve()))
+      }
+    })
+  })
+}

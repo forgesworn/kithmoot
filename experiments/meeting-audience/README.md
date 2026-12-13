@@ -168,3 +168,37 @@ the combined HTTP, chat and vote checks.
 
 See [programme measurements](../../docs/programme-listening.md) for the
 observed results and open qualification work.
+
+## Rehearse a moderated screen switch and withdrawal
+
+Use the prerequisites and builds above. From the root, run the Chromium
+meeting test with the local relay. The desktop preview is unused and
+the environment variable skips its second build.
+
+```sh
+ulimit -n 16384
+KITHMOOT_SAPFLOW_BIN="$PWD/../sapflow/target/release/sapflow" \
+  E2E_DESKTOP_BASE_URL=https://localhost:4174/j/ \
+  npx playwright test test/meeting.spec.ts --project=chromium \
+  --workers=1 -g 'moderated stage reaches'
+```
+
+The moderator promotes two synthetic presenters. Both share their screens
+and approve the broadcast on their own devices. The test uses the existing
+Go live controls with a dummy channel ID and a disposable local receiver.
+No stream goes to YouTube. Ten players check the first picture and sound,
+then the second. Set `KITHMOOT_AUDIENCE_HTTP_READERS=1990` to request seven
+successive segments during the switch. The extra readers stop before
+withdrawal.
+
+One player pauses with buffered video. The selected presenter withdraws
+permission. The local receiver calls `meeting.endProgramme()` on abort or
+publisher exit. This permanently closes the audience route for this
+meeting process. A viewer needs a connected event stream to start playback.
+Losing the stream clears the player. Reconnection requires a fresh click
+if the programme is still available. The test checks the players, a
+previously delivered fragment, reload and a new chat message.
+
+The standalone demo has no link to a producer's consent signal. Operators
+must supply that link before using this outside a rehearsal. The signal
+cannot recall copies already delivered or stop access to a separate origin.

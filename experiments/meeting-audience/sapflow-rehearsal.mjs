@@ -19,14 +19,13 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function rehearse(browser, credentials, begin, finish, output) {
+export async function withSapflow(credentials, run) {
   const event = 'event-rehearsal'
   const question = 'Which topic next?'
   const pass = randomBytes(16).toString('hex')
   const state = await mkdtemp(join(tmpdir(), 'km-sapflow-'))
   const sockets = new Set()
-  const pages = []
-  let meeting, origin, closed, ingress, tls, load
+  let meeting, origin, closed, tls
   const http = createServer(), rtmp = createServer()
   try {
     const port = await listen(http)
@@ -58,6 +57,31 @@ export async function rehearse(browser, credentials, begin, finish, output) {
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)), programme: { port, event } })
     const url = meeting.origin + '/#host=' + config.host
+    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
+    return await run({ meeting, config, question, port, event, url, publisher })
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    tls?.close()
+    http.close()
+    rtmp.close()
+    if (origin) {
+      origin.kill('SIGTERM')
+      const timer = setTimeout(() => origin.kill('SIGKILL'), 4000)
+      await closed
+      clearTimeout(timer)
+    }
+    try { await meeting?.close() } finally { await rm(state, { recursive: true, force: true }) }
+  }
+}
+
+export async function rehearse(browser, credentials, begin, finish, output) {
+  return withSapflow(credentials, origin => watchProgramme(browser, origin, begin, finish, output))
+}
+
+async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output) {
+  const pages = []
+  let ingress, load
+  try {
     const requests = new Map()
     const unexpected = new Set()
     for (let i = 0; i < 10; i++) {
@@ -81,7 +105,7 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     await phone.screenshot({ path: join(output, 'before.png') })
     await Promise.all(pages.map(page => page.getByRole('button', { name: 'Watch with sound' }).click()))
     await phone.getByText('Waiting for the programme…', { exact: true }).waitFor({ timeout: 5000 })
-    ingress = await begin({ destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert })
+    ingress = await begin(publisher)
     await Promise.all(pages.map(viewer => viewer.waitForFunction(() => {
       const status = document.getElementById('playback').textContent
       if (status.includes('unavailable')) throw new Error(status)
@@ -145,17 +169,6 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     load?.close()
     await Promise.allSettled(pages.map(page => page.close()))
     const ingressError = await ingress?.close().then(() => null, error => error)
-    for (const socket of sockets) socket.destroy()
-    tls?.close()
-    http.close()
-    rtmp.close()
-    if (origin) {
-      origin.kill('SIGTERM')
-      const timer = setTimeout(() => origin.kill('SIGKILL'), 4000)
-      await closed
-      clearTimeout(timer)
-    }
-    try { await meeting?.close() } finally { await rm(state, { recursive: true, force: true }) }
     if (ingressError) throw ingressError
   }
 }

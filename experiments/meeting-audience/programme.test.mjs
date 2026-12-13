@@ -6,14 +6,15 @@ import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t) {
+async function fixture(t, signal, onFirstResponse) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test' })
+  const route = programmeRoute({ port: source.address().port, event: 'event-test' }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
+    if (received === 1 && onFirstResponse) res.once('finish', onFirstResponse)
     route(req.url, res)
   })
   await once(audience.listen(0, '127.0.0.1'), 'listening')
@@ -108,4 +109,39 @@ test('two meetings using the same filenames never share a live read', { timeout:
   b.reads[0].response.end('second programme')
   assert.deepEqual(await first.done, [200, 'first programme'])
   assert.deepEqual(await second.done, [200, 'second programme'])
+})
+
+test('ending a programme cuts off a shared in-flight read and denies old segments', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal)
+  const a = viewer('live_seg1.mp4'), b = viewer('live_seg1.mp4')
+  await ready(2, 1)
+  const closed = once(reads[0].response, 'close')
+  reads[0].response.write('old media')
+  control.abort()
+  await closed
+  for (const client of [a, b, viewer('live_seg1.mp4'), viewer('index.m3u8')]) {
+    assert.deepEqual(await client.done, [410, ''])
+  }
+  assert.equal(reads.length, 1)
+})
+
+test('withdrawal can interrupt delivery between batches of the same fragment', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { viewer, reads, ready } = await fixture(t, control.signal, () => control.abort())
+  const clients = Array.from({ length: 40 }, () => viewer('live_seg2.mp4'))
+  const results = Promise.allSettled(clients.map(client => client.done))
+  await ready(clients.length, 1)
+  reads[0].response.end(Buffer.alloc(1024 * 1024))
+  const responses = await results
+  assert(control.signal.aborted)
+  // Some first-batch connections may close mid-write. Later batches must
+  // get a refusal, even though the origin already returned the whole file.
+  assert(responses.some(r => r.status === 'fulfilled' && r.value[0] === 410))
+  for (const r of responses) {
+    if (r.status === 'rejected') assert.equal(r.reason.code, 'ECONNRESET')
+    else if (r.value[0] === 410) assert.equal(r.value[1], '')
+    else assert.equal(r.value[0], 200)
+  }
+  assert.equal(reads.length, 1)
 })

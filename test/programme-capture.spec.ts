@@ -1,14 +1,12 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { connect as connectSocket, createServer as createSocketServer, type AddressInfo, type Socket } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { createServer as createTlsServer } from 'node:tls'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { disposableCertificate } from './programme-certificate.js'
 import { expect, test as base, type Page } from '@playwright/test'
 import { build } from 'esbuild'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -263,20 +261,6 @@ test('capture fails when a chunk exceeds the unread media budget', async ({ page
   })
   expect(result).toEqual({ error: 'The programme consumer fell behind. Capture stopped.', source: 'live' })
 })
-
-async function disposableCertificate(): Promise<{ cert: Buffer; key: Buffer }> {
-  const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-programme-tls-'))
-  try {
-    const config = join(scratch, 'cert.conf')
-    const cert = join(scratch, 'cert.pem')
-    const key = join(scratch, 'key.pem')
-    await writeFile(config, '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\n')
-    await promisify(execFile)('openssl', ['req', '-config', config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-out', cert, '-keyout', key])
-    return { cert: await readFile(cert), key: await readFile(key) }
-  } finally {
-    await rm(scratch, { recursive: true, force: true })
-  }
-}
 
 function closeServer(server: ReturnType<typeof createSocketServer>): Promise<void> {
   return new Promise(resolve => server.close(() => resolve()))

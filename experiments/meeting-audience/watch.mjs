@@ -24,7 +24,7 @@ function stop(message) {
 }
 
 async function start() {
-  if (current) return
+  if (current || watch.disabled) return
   const session = { events: new AbortController() }
   current = session
   const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
@@ -91,3 +91,27 @@ edge.addEventListener('click', () => {
 })
 leave.addEventListener('click', () => stop('Stopped watching'))
 window.addEventListener('pagehide', () => stop('Stopped watching'))
+
+// Wait for the meeting to confirm availability on every connection.
+// A viewer who missed withdrawal must not keep playing buffered media.
+const panel = document.getElementById('programme')
+function updateProgramme() {
+  const state = panel.dataset.state
+  watch.disabled = state !== 'available'
+  if (state === 'available') {
+    if (!current) status.textContent = ''
+    return
+  }
+  stop('Playback stopped')
+  if (state !== 'ended') {
+    status.textContent = 'Connecting to the meeting…'
+    return
+  }
+  watch.hidden = true
+  welcome.querySelector('h2').textContent = 'Programme ended'
+  welcome.querySelector('p').textContent = 'You can still take part in the chat and poll.'
+  status.textContent = 'Playback stopped'
+}
+
+panel.addEventListener('programme-state', updateProgramme)
+updateProgramme()

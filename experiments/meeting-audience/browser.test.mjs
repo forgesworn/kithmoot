@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -68,6 +69,60 @@ for (const engine of [chromium, webkit]) {
       await viewer.getByRole('button', { name: 'Show results' }).click()
       await viewer.getByText('1 vote · Host signature verified').waitFor()
       await viewer.getByText('Eta · 1').waitFor()
+    } finally {
+      await browser?.close()
+      await meeting.close()
+      await rm(state, { recursive: true, force: true })
+    }
+  })
+}
+
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' keeps chat available after a programme ends, including on a fresh visit', async () => {
+    const state = await mkdtemp(join(tmpdir(), 'meeting-programme-'))
+    const now = Date.now()
+    const config = await prepareMeeting({ question: 'Which topic?', labels: ['Alpha', 'Beta'],
+      opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
+    const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port: 1, event: 'event-offline' } })
+    let browser
+    try {
+      browser = await engine.launch()
+      const viewer = await browser.newPage({ viewport: { width: 320, height: 720 } })
+      const link = meeting.origin + '/#host=' + config.host
+      const requests = channel('http.server.request.start')
+      let stream
+      function capture({ request }) {
+        if (request.url === '/events' && request.headers.host === new URL(meeting.origin).host) stream = request.socket
+      }
+      requests.subscribe(capture)
+      try {
+        await viewer.goto(link + '&chat=' + config.writerPasses[0].pass)
+        await viewer.locator('#watch:enabled').waitFor()
+      } finally {
+        requests.unsubscribe(capture)
+      }
+      await viewer.getByText('Connected', { exact: true }).waitFor()
+      // Drop the notification channel before the programme ends. On
+      // reconnection the server must replay the terminal state.
+      stream.destroy()
+      await viewer.getByText('Reconnecting…', { exact: true }).waitFor({ timeout: 5000 })
+      assert(await viewer.locator('#watch').isDisabled())
+      meeting.endProgramme()
+      meeting.endProgramme()
+      const ended = viewer.getByRole('heading', { name: 'Programme ended' })
+      await ended.waitFor()
+      await viewer.getByLabel('Message', { exact: true }).fill('Thanks')
+      await viewer.getByRole('button', { name: 'Send', exact: true }).click()
+      await viewer.getByText('Message sent.', { exact: true }).waitFor()
+      await viewer.reload()
+      await ended.waitFor()
+      await viewer.locator('#chat li', { hasText: 'Thanks' }).waitFor()
+      assert(await viewer.locator('#watch').isDisabled())
+      assert(await viewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      const response = await viewer.request.get(meeting.origin + '/programme/index.m3u8')
+      assert.equal(response.status(), 410)
+      assert.equal(response.headers()['cache-control'], 'no-store')
     } finally {
       await browser?.close()
       await meeting.close()
