@@ -845,6 +845,30 @@ describe('Peer', () => {
     } finally { peer.close() }
   })
 
+  it.each([
+    ['direct', HIGH, '', true], ['turn', HIGH, '', true],
+    ['direct', LOW, '', false], ['direct', HIGH, 'detail', false],
+    ['assist', HIGH, '', false], ['forwarder', HIGH, '', false],
+  ] as const)('camera-first opening offer on %s from %s with hint "%s" reserves audio only for a possible crossing', async (tier, localDevice, hint, reserve) => {
+    const factory = createFakeFactory({ structuredSdp: true })
+    const remoteDevice = localDevice === HIGH ? LOW : HIGH
+    const peer = new Peer({ factory, localDevice, remoteDevice, context: { tier, remoteDevice },
+      onSignal() {}, onTrack() {} })
+    const camera = Object.assign(fakeMediaTrack('video'), { contentHint: hint })
+    try {
+      await peer.start([camera])
+      await settle()
+      const pc = factory.instances[0]!
+      const audio = pc.getTransceivers().filter(t => t.kind === 'audio')
+      expect(audio).toHaveLength(reserve ? 1 : 0)
+      if (reserve) {
+        expect(audio[0].direction).toBe('recvonly')
+        expect(audio[0].sender.track).toBeNull()
+      }
+      expect(pc.getSenders().map(s => s.track)).toEqual([camera])
+    } finally { peer.close() }
+  })
+
   describe('an offer that goes unanswered', () => {
     // The signalling channel is an ephemeral event on a public relay: it
     // reaches whoever is subscribed when it arrives and nobody later. An
@@ -1101,6 +1125,46 @@ describe('Peer', () => {
         peer.close()
       } finally {
         vi.useRealTimers()
+      }
+    })
+
+    it.each([LOW, HIGH])('accepts a delayed answer without republishing a withdrawn camera (%s)', async localDevice => {
+      const factory = createFakeFactory({ structuredSdp: true })
+      const sent: SignalBody[] = [], replies: SignalBody[] = []
+      const remoteDevice = localDevice === HIGH ? LOW : HIGH
+      const peer = new Peer({ factory, localDevice, remoteDevice, onSignal: b => sent.push(b), onTrack() {} })
+      const other = new Peer({ factory: createFakeFactory({ structuredSdp: true }), localDevice: remoteDevice,
+        remoteDevice: localDevice, onSignal: b => replies.push(b), onTrack() {} })
+      try {
+        const mic = fakeAudioTrack(), camera = fakeMediaTrack('video')
+        const pc = factory.instances[0]!
+        await peer.start([mic])
+        await settle()
+        await other.handleSignal(offers(sent)[0]!)
+        await peer.handleSignal(replies.at(-1)!)
+        pc.setConnectionState('connected')
+
+        await peer.start([mic, camera])
+        await settle()
+        const pending = offers(sent).at(-1)!
+        await other.handleSignal(pending)
+        const delayed = replies.at(-1)!
+        expect(delayed.re).toBe(pending.seq)
+        await peer.start([mic])
+        const before = offers(sent).length
+        peer.healStalledNegotiation()
+        await settle()
+        expect(offers(sent)).toHaveLength(before + 1)
+        expect(offers(sent).at(-1)).toEqual(pending)
+        expect(pc.calls.some(c => c.method === 'restartIce')).toBe(false)
+        expect(pc.getSenders().some(sender => sender.track === camera)).toBe(false)
+        await peer.handleSignal(delayed)
+        expect(pc.getSenders().some(sender => sender.track === camera)).toBe(false)
+        expect(pc.getSenders().some(sender => sender.track === mic)).toBe(true)
+        expect(pc.closed).toBe(false)
+      } finally {
+        peer.close()
+        other.close()
       }
     })
 

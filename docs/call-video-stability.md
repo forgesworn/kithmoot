@@ -135,3 +135,46 @@ fbc0e15d2c86bda665e09938d1217d4707672bee9c7f269c2cf4d6604d5175fd  app/src/main.t
 c8e4c6f24d02b56a444729bbeea0efa357723167012d5b19ffbeca0a88ff6104  app/src/remote-tiles.ts
 f5b60c2f94786dc0ef392982e6140e16a6ff78d6d48c917890478eaf1b4e2823  app/src/profile-name.ts
 ```
+
+## Camera recovery on a connected call · 13 December 2026
+
+Two ordinary browser calls can sound healthy while the picture is frozen.
+Run the Chromium checks with generated devices and the local relay.
+
+```sh
+npm run test:e2e -- --project=chromium test/call-stability.spec.ts --grep 'case 7b:' --workers=1
+```
+
+### Joining with the camera first
+
+When the first two offers cross, the winning offer may contain only video.
+The answering browser can immediately offer its omitted microphone at the
+same time as the first browser adds audio. In Chromium the second rollback
+left both video clocks stopped even though ICE was connected and both
+microphones worked. Reattaching the sender alone restored just one direction.
+
+A direct or TURN peer whose opening offer wins collisions now includes a
+receive-only audio section if it starts with a lone camera. The other
+browser can answer with its microphone. There is no microphone track on
+the new sender. The check starts both cameras, delivers the crossing offers,
+then enables the second microphone. Check that the camera-only participant
+sends no early audio and that both video clocks and audio packet counts
+advance once both microphones are on.
+
+### Returning after a lost answer
+
+When a camera comes back, the receiver can accept its new media section
+and lose the answer on the way back. A local rollback then assigned the
+camera a different identifier. Chromium rejected every later offer on
+that connection because its established section order had changed.
+
+While a connected pair has both negotiated and pending media sections,
+keep the outstanding offer and its sequence through the two recovery
+deadlines. The normal retry schedule continues. A camera withdrawn while
+waiting stays detached. A genuine transport failure still has ICE recovery.
+
+The two browser checks discard answers after the receiver accepts the
+replacement camera. Each checks that audio advances, the same offer and
+media identifier survive, signalling settles and new frames decode.
+The three-person cases additionally exercise lost acknowledgements,
+failed forwarding and half-open sockets with the full app.

@@ -79,7 +79,7 @@ export interface MeshDiagnostic {
      *  description that does not match the session, most often. */
     | 'signal-handling-failed'
     /** A renegotiation on a connected pair went unanswered for long enough
-     *  that ICE was restarted on it. */
+     *  that the peer was asked to recover it. */
     | 'renegotiation-stalled'
     /** An ordinary signal was handed to the transport for publishing. */
     | 'signal-sent'
@@ -1309,8 +1309,8 @@ export class Mesh {
    * The pair is not torn down and no new connection is made. A far end on the
    * old profile would be handed a fresh connection's m-line order to apply to
    * a session it already has, reject it, and be left worse off than the wedge
-   * - which is the whole reason the healing step here is an ICE restart on
-   * the connection that exists. A genuine rebuild waits for the connection
+   * - so the peer resends a pending media addition or restarts ICE on
+   * the existing connection. A genuine rebuild waits for the connection
    * itself to report `failed`.
    */
   #renegotiationStalled(endpoint: string): void {
@@ -1320,7 +1320,7 @@ export class Mesh {
     this.#diagnose({
       kind: 'renegotiation-stalled',
       device: endpoint,
-      detail: 'a renegotiation on a connected pair went unanswered; restarting ICE on the existing connection',
+      detail: 'retrying an unanswered negotiation on the existing connection',
     })
     peer.healStalledNegotiation()
   }
