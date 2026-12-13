@@ -218,8 +218,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   distribution. Maintain stage continuity on output failure and offer a
   consent-preserving producer recovery path.
   The [local Sapflow rehearsal](programme-listening.md) connects programme
-  ingress to ten Chromium players. Audience authorisation, production
-  infrastructure and combined stage and viewer load remain open.
+  ingress to ten Chromium players alongside 1,990 HTTP readers. A separate
+  run checks 2,000 HTTP readers with chat and voting. Audience authorisation,
+  production infrastructure, 2,000 decoders and combined stage and viewer
+  load remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound
   activation, captions, quality, fullscreen and “Back to live”. A viewer
   needs no camera permission. Keep hands, moderated questions, reactions and

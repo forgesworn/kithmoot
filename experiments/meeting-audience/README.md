@@ -42,8 +42,18 @@ programme. It has no viewer authorisation. Keep private meetings off it.
 Use an event ID starting with `event-` followed by 1–122 lowercase letters,
 digits or hyphens. The server reads only that event's playlists and MP4
 fragments from 127.0.0.1. It sends no browser credentials to Sapflow,
-follows no redirects and stores no media cache. There is a ceiling of
-96 concurrent upstream requests. The player uses local hls.js 1.7.4
+follows no redirects and stores no media cache. Overlapping requests for
+the same object share one read, including the exact playlist query string.
+The route removes the entry before sending the complete object. Each new
+request after that starts a fresh read. The last departing viewer cancels
+an unfinished read.
+
+Each event allows 96 distinct reads and 8,192 open media responses. It
+counts up to 64 MiB of shared payloads, including objects still being
+sent. The per-object limits are 512 KiB for playlists and 8 MiB for MP4.
+These limits exclude HTTP, socket and runtime overhead. The source gets
+20 seconds to complete. Each viewer socket has a 25-second idle timeout.
+A full or failed read returns 503. Missing objects return 404. The player uses local hls.js 1.7.4
 ([Apache 2.0](https://github.com/video-dev/hls.js/blob/v1.7.4/LICENSE))
 with a native HLS fallback. No peer assistance is enabled.
 
@@ -96,6 +106,31 @@ This serves a standalone audience page for local qualification. Integration
 with the KithMoot room experience, actual eligibility, TLS, a public origin
 and physical mobile devices each need their own qualification.
 
+## Rehearse programme delivery with chat and voting
+
+Start a continuously publishing, disposable Sapflow event with two-second
+segments on the same machine. Use the event name and port from that
+publisher. Allow enough descriptors for both ends of the chat and media
+connections. From this directory run
+
+```sh
+ulimit -n 16384
+SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal KITHMOOT_AUDIENCE_SEGMENTS=30 npm run rehearse
+```
+
+Omit both Sapflow variables for the original chat and voting rehearsal.
+The optional media test requests 2 to 30 consecutive whole segments
+(default 2). Each HTTP reader warms one connection, checks each playlist
+for the chosen segment and hashes every initialisation and media response
+against an independent read. A control reader selects the next segment in
+sequence. Its origin requests finish outside the measured bursts.
+
+The report counts upstream requests for each burst and measures completion
+from the start of the burst, including client-side hashing. Readers run in
+one Node process alongside the server. This tests synchronised demand.
+It cannot establish decoded playback, real network costs, de-synchronised
+arrival patterns or the supported size of a meeting.
+
 ## Rehearse the full video path
 
 Use Node 24, OpenSSL, FFmpeg 8.0.1, Playwright Chromium and a local
@@ -122,6 +157,14 @@ levels and changing frequencies in each stereo channel over a common
 chat delivery, pause and return to live, release of media requests and
 rejoining. The narrowest viewport is 320 CSS pixels. The synthetic source
 does not exercise room consent or a live panel.
+
+To put HTTP demand on the same programme while measuring the ten players,
+run the Playwright command above with `KITHMOOT_AUDIENCE_HTTP_READERS=1990`
+and `ulimit -n 8192`. The extra readers fetch seven consecutive whole
+segments. Only the ten browser contexts decode media. The synthetic HTTP
+readers use the same loopback origin and programme. They have no chat
+subscriptions in this test. Use the separate voting rehearsal above for
+the combined HTTP, chat and vote checks.
 
 See [programme measurements](../../docs/programme-listening.md) for the
 observed results and open qualification work.
