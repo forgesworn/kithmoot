@@ -26,7 +26,7 @@
  * profile 1.
  */
 
-import { capCameraSender, type CameraRung } from './camera-budget.js'
+import { CameraBudget, capCameraSender, type CameraRung } from './camera-budget.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, hideLocalCandidateJson, type AddressCarryingSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { SignalChannel } from './signal-channel.js'
@@ -179,7 +179,7 @@ export class SlotPeer implements NegotiatingPeer {
   #tier: RouteTier
   #tracks: MediaStreamTrack[] = []
   /** The group-call camera rung, if any. See `setCameraRung`. */
-  #cameraRung: Readonly<CameraRung> | undefined
+  readonly #cameraBudget = new CameraBudget()
   #hasRemoteDescription = false
   #pendingCandidates: RTCIceCandidateInit[] = []
   #closed = false
@@ -357,9 +357,9 @@ export class SlotPeer implements NegotiatingPeer {
    *  senders: no generation, no negotiation. Screen shares and anything not
    *  published here are left alone. */
   setCameraRung(rung: Readonly<CameraRung> | undefined): void {
-    if (this.#closed || rung === this.#cameraRung) return
-    this.#cameraRung = rung
-    this.#applyCameraRung()
+    if (this.#closed || rung === this.#cameraBudget.group) return
+    this.#cameraBudget.group = rung
+    if (!this.#cameraBudget.reduced) this.#applyCameraRung()
   }
 
   #applyCameraRung(): void {
@@ -367,8 +367,8 @@ export class SlotPeer implements NegotiatingPeer {
     // A slot's sender belongs to its transceiver; ask for those directly.
     const senders = this.#pc?.getTransceivers?.().map((transceiver) => transceiver.sender) ?? this.#pc?.getSenders?.() ?? []
     for (const sender of senders) {
-      const rung = this.#cameraRung
-      if (sender.track && published.has(sender.track)) capCameraSender(sender, rung, () => !this.#closed && this.#cameraRung === rung)
+      const rung = this.#cameraBudget.current
+      if (sender.track && published.has(sender.track)) capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung)
     }
   }
 
@@ -505,6 +505,12 @@ export class SlotPeer implements NegotiatingPeer {
     }
 
     pc.onconnectionstatechange = () => this.#onConnectionState(pc)
+    this.#cameraBudget.reduced = false
+    this.#opts.factory.onCameraBudgetReady?.(pc, on => {
+      if (this.#closed || this.#pc !== pc || on === this.#cameraBudget.reduced) return
+      this.#cameraBudget.reduced = on
+      this.#applyCameraRung()
+    })
     this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) })
     return pc
   }
@@ -518,7 +524,7 @@ export class SlotPeer implements NegotiatingPeer {
       this.#restarted = false
       // A new generation's senders start uncapped; so do engines that expose
       // no encodings before negotiation.
-      if (this.#cameraRung !== undefined) this.#applyCameraRung()
+      if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
       this.#preferShareEncoding()
       if (this.#retiring && this.#handoverTimer === undefined) {
         this.#handoverTimer = this.#clock.setTimer(MEDIA_HANDOVER_SETTLE_MS, () => {
@@ -853,7 +859,7 @@ export class SlotPeer implements NegotiatingPeer {
     }
     if (!slots) return
     const broken = await slots.apply(this.#tracks, resolve)
-    if (this.#cameraRung !== undefined) this.#applyCameraRung()
+    if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
     this.#preferShareEncoding()
     if (broken.length === 0) return
     // The only path in §3.1 where a slot change still costs a negotiation.

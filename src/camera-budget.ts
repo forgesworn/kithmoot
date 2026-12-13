@@ -32,6 +32,20 @@ export interface CameraRung {
   maxHeight: number
 }
 
+/** Leave room for speech on a struggling path, keeping the camera moving. */
+const SPEECH_RUNG: Readonly<CameraRung> = Object.freeze({ maxBitrate: 180_000, maxFramerate: 10, maxHeight: 180 })
+
+/** Pressure is local to a connection. Membership can change while the
+ * temporary ceiling is in force. Restore the latest group budget. */
+export class CameraBudget {
+  group: Readonly<CameraRung> | undefined
+  reduced = false
+
+  get current(): Readonly<CameraRung> | undefined {
+    return this.reduced ? SPEECH_RUNG : this.group
+  }
+}
+
 /** Two or three recipients. */
 export const CAMERA_RUNG_MEDIUM: Readonly<CameraRung> = Object.freeze({ maxBitrate: 800_000, maxFramerate: 24, maxHeight: 540 })
 

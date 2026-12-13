@@ -146,6 +146,7 @@ import { installCallStage } from './call-stage.js'
 import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
 import { observedCallConnection } from './call-connection.js'
+import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
 import { outgoingAudioOutcome } from './outgoing-audio-health.js'
 import { CallConnectionsPanel } from './call-connections-panel.js'
@@ -491,7 +492,7 @@ import {
 import {
   loadBackgroundId, loadBlurStrength, loadCameraDeviceId, loadEffectMode, loadMicDeviceId, loadMicOnJoin, loadVoicePreset,
   storeBackgroundId, storeBlurStrength, storeCameraDeviceId, storeEffectMode, storeMicDeviceId, storeVoicePreset,
-  loadFacePrivacyMode, storeFacePrivacyMode, loadNoiseGate, storeNoiseGate,
+  loadFacePrivacyMode, storeFacePrivacyMode, loadNoiseGate, storeNoiseGate, loadSpeechPriority, storeSpeechPriority,
 } from './call-prefs.js'
 import { installCallShortcuts, modifierGlyph } from './call-shortcuts.js'
 import { ProfileBook, type Profile } from './profiles.js'
@@ -6756,6 +6757,14 @@ function nameOfDevice(device: string): string {
 /** Incoming call audio over the last ten seconds, fed by the assist poll. */
 const callAudioHealth = new CallAudioHealth()
 
+const speechSetting = $('speechPriority') as HTMLInputElement
+const speechPriority = new SpeechPriority(reduced => { $('speechPriorityStatus').hidden = !reduced })
+speechSetting.checked = loadSpeechPriority(deviceStore)
+speechSetting.addEventListener('change', () => {
+  storeSpeechPriority(deviceStore, speechSetting.checked)
+  if (!speechSetting.checked) speechPriority.clear()
+})
+
 const peerAssist = installPeerAssist({
   session: () => session,
   mediaSession,
@@ -6765,7 +6774,17 @@ const peerAssist = installPeerAssist({
   setStatus,
   describeError,
   setToggle,
-  measure: callAudioHealth,
+  measure: {
+    update(key, stats, now) {
+      callAudioHealth.update(key, stats, now)
+      if (!speechSetting.checked) return
+      const pc = openConnections.get(key)
+      const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
+        micTrack?.readyState === 'live' && micTrack.enabled
+      speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined)
+    },
+    forget(key) { callAudioHealth.forget(key); speechPriority.forget(key) },
+  },
 })
 
 /** Whether this browser is the one that opened this room, as opposed to
@@ -7801,6 +7820,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
 /** Revoke choices even before the browser returns a track. A later
  * promotion cannot revive a permission request from a previous turn. */
 function cancelCallCapture(): void {
+  speechPriority.clear()
   ++visualRevision
   cancelMicRequests()
   for (const pipeline of pendingMedia) pipeline.stop()
@@ -19084,6 +19104,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       registerConnection(pc, context)
       return pc as unknown as RTCPeerConnectionLike
     })
+    factory.onCameraBudgetReady = speechPriority.register
     if (standbyIce) {
       // Give a momentary outage time to clear, then use the approved alternative.
       factory.iceRestartGraceMs = connection => standbyConnections.has(connection as unknown as RTCPeerConnection)

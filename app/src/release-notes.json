@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-13-stage-permissions",
+  "id": "2026-12-13-speech-and-stage",
   "date": "13 December 2026",
-  "title": "Your choice when you return to the stage",
+  "title": "Speech priority and control on stage",
   "changes": [
+    "If your voice keeps breaking up, try Prioritise speech in Settings → Calls. KithMoot can temporarily lower your camera quality on a struggling connection while keeping your screen share settings intact.",
     "If a host moves you to the audience or requests a mute while you’re choosing a microphone, camera or screen, finishing that old request won’t put you on air. When you can speak again, turn on only what you want to share."
   ]
 }

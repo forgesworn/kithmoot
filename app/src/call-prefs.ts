@@ -50,6 +50,16 @@ export function storeNoiseGate(store: DeviceStore, threshold: number | null): vo
 }
 
 const MIC_DEVICE_KEY = 'kithmoot.call.micDeviceId'
+const SPEECH_PRIORITY_KEY = 'kithmoot.call.speechPriority'
+
+export function loadSpeechPriority(store: DeviceStore): boolean {
+  return readString(store, SPEECH_PRIORITY_KEY) === 'on'
+}
+
+export function storeSpeechPriority(store: DeviceStore, on: boolean): void {
+  writeString(store, SPEECH_PRIORITY_KEY, on ? 'on' : 'off')
+}
+
 const MIC_ON_JOIN_KEY = 'kithmoot.call.micOnJoin'
 
 /** Whether joining a call switches the microphone on. On unless this device
