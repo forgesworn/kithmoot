@@ -7,7 +7,7 @@ import { nip44 } from 'nostr-tools'
 import type { Event } from 'nostr-tools/pure'
 import { localIdentity } from '../../src/identity.js'
 import { verifyPersonCredential } from '../../src/vmls/binding.js'
-import { openCredentialTombstone, sealCredentialTombstone, type VmlsRevocationIdentity } from '../../src/vmls-revocation-request.js'
+import { openCredentialTombstone, sealCredentialTombstone, wrapVmlsRevocationRequest, unwrapVmlsRevocationRequest, type VmlsRevocationIdentity } from '../../src/vmls-revocation-request.js'
 import { keeperInboxDestination } from './mls-keeper-inbox-auth.js'
 import { publishMlsKeeperInboxDeposit } from './mls-keeper-inbox-deposit-relay.js'
 import { readMlsKeeperInboxPage } from './mls-keeper-inbox-relay.js'
@@ -86,19 +86,30 @@ if (dir) it('delivers and checks fresh private revocations through the selected 
     expect((await page()).map(e => e.id)).toEqual([wrap.id])
     await publish(permission, wrap)
     expect((await page()).map(e => e.id)).toEqual([wrap.id])
+    // The same inbox carries a member's request, with no deletion authority.
+    const createdAt = now()
+    const request = await wrapVmlsRevocationRequest(root, { sender: root.pubkey, keeper: keeper.pubkey,
+      device: known.device, sessions: ['d1'.repeat(32)], boxes: [box], createdAt, expiration: createdAt + 3600 })
+    await publish(permission, request)
+    expect((await page()).map(e => e.id).sort()).toEqual([wrap.id, request.id].sort())
     return
   }
   if (step === 'read') {
     const received = await page()
-    expect(received).toHaveLength(2)
-    const response = received.find(e => e.id !== wrap.id)!
-    expect(await openCredentialTombstone(response, keeper, known, now(), live))
-      .toMatchObject({ kind: 5, pubkey: root.pubkey, tags: [['e', known.id]], content: '' })
+    expect(received).toHaveLength(3)
+    const others = received.filter(e => e.id !== wrap.id)
+    expect(others).toHaveLength(2)
+    const deletions = await Promise.all(others.map(e => openCredentialTombstone(e, keeper, known, now(), live)))
+    const requests = await Promise.all(others.map(e => unwrapVmlsRevocationRequest(e, keeper, now(), live)))
+    expect(deletions.filter(Boolean)).toMatchObject([{ kind: 5, pubkey: root.pubkey, tags: [['e', known.id]], content: '' }])
+    expect(requests.filter(Boolean)).toMatchObject([{ sender: root.pubkey, keeper: keeper.pubkey, device: known.device,
+      sessions: ['d1'.repeat(32)], boxes: [box] }])
+    expect(others.every((_, i) => Boolean(deletions[i]) !== Boolean(requests[i]))).toBe(true)
     await publishKeeperInboxPermission(terminal, keeper, live, socket)
   } else {
     expect(step).toBe('revoked')
     await expect(publishKeeperInboxPermission(permission, keeper, live, socket)).rejects.toThrow('not node-acknowledged')
   }
   await expect(publish(permission, wrap)).rejects.toThrow('not confirmed')
-  expect(await page()).toHaveLength(2)
+  expect(await page()).toHaveLength(3)
 }, 60000)
