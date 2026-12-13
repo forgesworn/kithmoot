@@ -40,6 +40,12 @@ interface MixChange extends Scope {
   control: MixControl
   value: number
 }
+interface SeatResponse extends Scope {
+  op: 'studio-seat'
+  join: string
+  offered: number
+  action: 'accept' | 'decline' | 'leave'
+}
 interface StageRequest extends Scope {
   op: 'studio-stage'
   meetingVersion: number
@@ -52,7 +58,7 @@ interface RoleRequest extends Scope {
   participant: string
   role: Exclude<StudioRole, 'admin'> | null
 }
-export type StudioMessage = StudioPolicy | MixChange | StageRequest | RoleRequest
+export type StudioMessage = StudioPolicy | MixChange | SeatResponse | StageRequest | RoleRequest
 export type StudioMode = 'open' | 'moderated'
 
 const PUBKEY = /^[0-9a-f]{64}$/
@@ -89,6 +95,10 @@ export function studioMessage(text: string): StudioMessage | undefined {
         pair.length === 2 && typeof pair[0] === 'string' && PUBKEY.test(pair[0]) && pair[0] !== m.owner &&
         (index === 0 || roles[index - 1][0] < pair[0]) && role(pair[1]))) {
     return { op: 'studio-roles', call: m.call, epoch: m.epoch, revision: m.revision, owner: m.owner, roles: m.roles, sig: m.sig }
+  }
+  if (m.op === 'studio-seat' && Object.keys(m).length === 6 && typeof m.join === 'string' && CALL.test(m.join) && integer(m.offered) &&
+      (m.action === 'accept' || m.action === 'decline' || m.action === 'leave')) {
+    return { op: m.op, call: m.call, epoch: m.epoch, join: m.join, offered: m.offered, action: m.action }
   }
   if (m.op === 'studio-stage' && Object.keys(m).length === 6 && integer(m.meetingVersion) &&
       typeof m.participant === 'string' && PUBKEY.test(m.participant) && typeof m.speaking === 'boolean') {
@@ -201,7 +211,7 @@ export class CallStudioState {
         value: payload.value, previous, by: message.participant, at: message.sentAtMs ?? message.sentAt * 1000, id: message.id,
       })
     }
-    return entries.filter(({ message, payload }) => (payload.op === 'studio-stage' || payload.op === 'studio-role-request') &&
+    return entries.filter(({ message, payload }) => (payload.op === 'studio-seat' || payload.op === 'studio-stage' || payload.op === 'studio-role-request') &&
       message.sentAt >= now - 15)
   }
 }

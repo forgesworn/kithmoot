@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { ACCESS_LABELS } from './access.js'
 import { ASSIGNMENT_LABELS } from './assignments.js'
 import { CALL_BELL_LABELS } from './call-bell.js'
+import { INVITED_STAGE_LABELS } from './invited-stage.js'
 import { CALL_STUDIO_LABELS } from './call-studio.js'
 import { CHAT_LABELS, CHANNEL_ID_INFO, CHANNEL_KEY_INFO } from './chat.js'
 import { DELIVERY_RECEIPT_LABELS } from './delivery-receipt.js'
@@ -110,6 +111,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/delivery-receipt-outer:',
   'kithmoot/v1/delivery-receipt:',
   'kithmoot/v1/forwarder-key',
+  'kithmoot/v1/invited-stage:',
   'kithmoot/v1/media-key',
   'kithmoot/v1/meeting:',
   'kithmoot/v1/message-timer:',
@@ -222,6 +224,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['assignments.ts', ASSIGNMENT_LABELS],
   ['call-bell.ts', CALL_BELL_LABELS],
   ['call-studio.ts', CALL_STUDIO_LABELS],
+  ['invited-stage.ts', INVITED_STAGE_LABELS],
   ['chat.ts', CHAT_LABELS],
   ['delivery-receipt.ts', DELIVERY_RECEIPT_LABELS],
   ['den-client.ts', DEN_CLIENT_LABELS],
