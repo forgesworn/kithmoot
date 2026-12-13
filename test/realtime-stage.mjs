@@ -117,3 +117,24 @@ export function stageRender(plan, baseline, samples) {
   }
   return totals;
 }
+
+// Use the same counter differences as the overall gate. Reports arrive on
+// the next worklet credit, so these are observation times, not onset times.
+export function stageAudioWindows(plan, baseline, samples, times, producer) {
+  const windows = [];
+  let previous = baseline, fromMs = 0;
+  for (const [i, rows] of samples.entries()) {
+    const toMs = times[i];
+    const all = stageRender(plan, previous, [rows]);
+    const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
+    if (over20ms) {
+      const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
+      windows.push({ fromMs, toMs, over20ms, over150ms: all.microphones.gapsOver150ms + all.shares.gapsOver150ms,
+        producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
+        producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
+    }
+    previous = rows;
+    fromMs = toMs;
+  }
+  return windows;
+}

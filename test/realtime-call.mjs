@@ -12,7 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender } from './realtime-stage.mjs';
+import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows } from './realtime-stage.mjs';
 import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
@@ -395,15 +395,19 @@ try {
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       // Retain stage health checks throughout audience setup, media load,
       // picture changes and withdrawal, even if they exceed the minimum.
+      const sampleTimes = [], phases = {}, producer = 1;
+      const elapsed = () => Math.round(performance.now() - startedMeasurement);
+      const mark = phase => { phases[phase] = elapsed(); };
       let complete = !audience, failure;
       const programme = audience && import('./realtime-audience.mjs')
-        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[1], clients, viewers)))
+        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[producer], clients, viewers, mark)))
         .then(result => { group.audience = result; }, error => { failure = error; })
         .finally(() => { complete = true; });
       try {
         do {
           await new Promise(resolve => setTimeout(resolve, 500));
           samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
+          if (audience) sampleTimes.push(elapsed());
         } while (!complete || (!failure && samples.length < windows));
       } finally { await programme; }
       const durationMs = performance.now() - startedMeasurement;
@@ -429,6 +433,8 @@ try {
         sameHostClocks: true, timestampQuantisationMs: 10 };
       if (stage) {
         if (audioPlayout === 'pcm') group.measurement.render = stageRender(expected, baseline, samples);
+        if (audience) group.measurement.audienceTiming = { phases,
+          gapWindows: stageAudioWindows(expected, baseline, samples, sampleTimes, producer) };
         group.measurement.audioPaths = stageAudioPaths(expected, clients, secondary, baseline, samples);
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = stageMeasurement(expected, group.measurement.decodedVideoFrames, baseline, samples, durationMs);
@@ -440,6 +446,9 @@ try {
       await endSample;
       if (failure) throw failure;
       if (audience) {
+        assert(group.audience.joins.length === audience.total && group.audience.joins.every(p =>
+          Number.isFinite(p.firstGalleryMs) && p.firstGalleryMs >= 0 && !p.missingTones && !p.stalls),
+          'An early viewer lost picture or sound while others joined');
         assert(group.audience.windows.length && group.audience.windows.every(w => w.advancing === audience.total),
           'A concurrent audience sample lost picture or sound');
         assert(group.audience.playback.length === audience.total && group.audience.playback.every(p =>

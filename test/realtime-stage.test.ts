@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
+const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
 
 describe('forwarded stage measurements', () => {
   it('keeps stage controls off the default and mesh runs and bounds the second browser', () => {
@@ -60,6 +60,18 @@ describe('forwarded stage measurements', () => {
         gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 },
     })
     expect(() => stageRender(plan, row(2), [row(1)])).toThrow('Invalid worklet output counter')
+  })
+
+  it('attributes each resumed gap to one sampling interval and tracks producer inputs separately', () => {
+    const plan = [[{ role: 'camera' }], [{ role: 'camera' }, { role: 'screen' }]]
+    const decoder = (n: number) => ({ pcmRender: { renderedSamples: n * 960, missedSamples: 0,
+      gapSamples: n * 8000, gaps: n, gapsOver20ms: n, gapsOver150ms: n } })
+    const row = (n: number) => [{ adapter: { decoders: [decoder(n)] } },
+      { adapter: { decoders: [decoder(2), decoder(n + 1)] } }]
+    expect(stageAudioWindows(plan, row(1), [row(1), row(3), row(4)], [510, 1060, 1590], 1)).toEqual([
+      { fromMs: 510, toMs: 1060, over20ms: 4, over150ms: 4, producerOver20ms: 2, producerOver150ms: 2 },
+      { fromMs: 1060, toMs: 1590, over20ms: 2, over150ms: 2, producerOver20ms: 1, producerOver150ms: 1 },
+    ])
   })
 
   it('catches temporary freezes, off-page video, a red centre and a missing visible edge independently', () => {

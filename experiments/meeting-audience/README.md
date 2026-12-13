@@ -310,13 +310,23 @@ joins. Use at most 5,000 ms per interval and 60 seconds of total delay.
 For the 38 / 12 trial, set the total to 50, assign 12 to the remote browser,
 set the batch to one and the interval to 400 ms.
 The stage checks run through setup, both scene changes and shutdown.
-The player sampling period starts only when everyone has decoded the gallery.
+Each player starts measuring when its gallery first has the expected
+camera markers and microphone tones. The shared sampling period starts
+when everyone has decoded the gallery. The second stage participant
+produces the programme with 60 ms of additional PCM startup reserve.
+Other stage participants use interactive timing.
 Report a join burst and a gradual start separately.
 
 The report's `clientNetwork` covers the stage. `audienceBrowsers` lists the
 local and remote player counts even if setup fails.
 In `groups[].audience`, `cohorts` gives player counts in order, starting
-with the local browser if used. `windows` samples all players roughly every
+with the local browser if used. `joins` is a snapshot of each player's
+counters just before the common sampling period. `firstGalleryMs` measures
+from clicking Watch to the first verified gallery. `firstMediaMs` is its
+position on the player's timeline. Stalls or missing tones after that
+first gallery during the join period also fail the run. `playback` includes
+the join counters, so do not add them together.
+`windows` samples all players roughly every
 second between gallery approval and the end of the sample period. Each
 player must present fresh frames, advance both the media clock and audio
 context by over 350 ms, stay unpaused and record fresh tone checks with no
@@ -326,3 +336,12 @@ same player's counters across rounds. Host clocks need no synchronisation.
 Individual playback checks also cover time outside complete rounds.
 An underfilled window or failed stage check fails the run. Inspect the
 round durations and per-player gaps alongside the concurrent count.
+
+
+In `groups[].measurement.audienceTiming`, the controller marks producer
+setup, the start of the join process, the verified gallery for everyone,
+withdrawal and cleanup. Times are in milliseconds since stage measurement
+began. `gapWindows` lists intervals where the stage reported a resumed
+audio gap over 20 ms. The producer counts are a subset of the stage counts.
+An interval can span a phase change, and the worklet can report a gap
+after it ends. Use these times to narrow the search for a stall.

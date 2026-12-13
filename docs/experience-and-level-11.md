@@ -236,8 +236,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   two protected screens. The generated stage simulates leases. A separate
   run checks 2,000 HTTP readers with chat and voting. In the
   [two-machine test](programme-listening.md#two-machines-and-50-independent-browser-players)
-  two of four 50-player runs with individual joins passed. Trace the shared
-  audio misses and prove repeatability at 50 before scaling. Audience authorisation,
+  two of four 50-player runs with individual joins passed. A
+  [follow-up with a producer audio reserve](programme-listening.md#where-the-audience-lost-microphone-tones)
+  traced a shared loss to the incoming stage audio and found further stalls
+  during joins. Isolate the stage from the audience machines and prove
+  repeatability at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

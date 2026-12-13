@@ -4,7 +4,12 @@ import { createPcmPlayout, type RealtimePcmInput } from './pcm-playout.js'
 export const REALTIME_AUDIO_MIXER_UNAVAILABLE = 'Conference audio playback is unavailable'
 export const REALTIME_AUDIO_SOURCE_INVALID = 'Invalid conference audio source'
 
-export interface RealtimeAudioMixerOptions { maxSources?: number }
+export interface RealtimeAudioMixerOptions {
+  maxSources?: number
+  /** Reserve three more 20 ms frames at PCM startup on a programme producer.
+   * Also delays its local monitor. Does not authorise any output. */
+  playout?: 'interactive' | 'programme'
+}
 export interface RealtimeAudioMixer {
   /** Play this stream in one audio element using the listener's chosen sink. */
   readonly stream: MediaStream
@@ -130,7 +135,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
       },
       async attachPcm(id, gain = 1, mode = 'unchanged') {
         validateInput(id, gain)
-        const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources).then(created => {
+        const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources, options.playout).then(created => {
           if (closed) {
             created.close()
             throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)

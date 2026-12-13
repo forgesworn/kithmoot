@@ -221,6 +221,21 @@ per-source gain and RMS, and the application still owns the mixer and its
 sink. In this mode `onRemoteStream` supplies video tracks only. An audio-only
 source supplies an empty stream.
 
+The interactive mixer schedules its first PCM block 28 ms ahead in a
+foreground tab, 20 ms in the background. For a dedicated producer use
+`createRealtimeAudioMixer({ playout: 'programme' })` to reserve another
+60 ms for remote microphones and screen audio. Choose it when creating
+the mixer, before attaching sources. It affects both the producer's local
+monitor and authorised programme tracks. The local microphone and video
+do not acquire this delay. Check lip sync before using a producer as a
+speaker. The setting grants no permission to publish.
+
+The extra time applies to the first block and after an explicit reset.
+An underrun uses ordinary restart timing. The limit stays at eight
+outstanding blocks per source and 150 ms to the next scheduled start.
+More reserve leaves less room for incoming bursts. Use interactive timing
+for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
+
 With the built-in PCM mixer, each decoder snapshot includes `pcmRender`.
 The worklet reports 48 kHz sample counts on its existing queue-credit
 messages. `renderedSamples` counts samples copied to that output, including
@@ -366,7 +381,7 @@ groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
 
-To exercise one producer and ten independent viewers during the same
+To exercise one producer and ten or more independent viewers during the same
 measurement, use the [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run).
 The producer requests one post-gain audio track for each permitted source
 with `programmeTrack(id, signal)`. Revoking the signal, detaching the

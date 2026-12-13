@@ -9,7 +9,7 @@ import { publishProgramme } from '../dist/src/programme-publisher.js'
 import { measureViewers } from './realtime-viewers.mjs'
 import { rehearseStage } from '../experiments/meeting-audience/stage-rehearsal.mjs'
 
-export async function watchStage(browser, page, clients, viewers) {
+export async function watchStage(browser, page, clients, viewers, mark) {
   const cohorts = viewers.cohorts.map(c => c.players)
   const players = cohorts.reduce((sum, n) => sum + n, 0)
   const destination = 'UC' + 'g'.repeat(22)
@@ -31,13 +31,15 @@ export async function watchStage(browser, page, clients, viewers) {
     try {
       await once(receiver.listen(0, '127.0.0.1'), 'listening')
       const url = 'ws://127.0.0.1:' + receiver.address().port + '/programme'
+      mark('producerStart')
       const points = await page.evaluate(async options => {
         const { produce } = await import('/programme.mjs')
         window.feed = await produce(window.realtimeFixture.programmeInputs(), options)
         return window.feed.points
       }, { clients, destination, url, ticket: ingress.issueTicket() })
       assert.equal(points.length, clients.length)
-      await audience.watch()
+      mark('joining')
+      await audience.watch(points)
       const scenes = []
       const observe = async screen => {
         if (screen !== -1) await page.evaluate(value => window.feed.select(value), screen)
@@ -47,7 +49,8 @@ export async function watchStage(browser, page, clients, viewers) {
         scenes.push(samples)
       }
       await observe(-1)
-      await audience.startSampling(clients.length)
+      mark('everyoneReady')
+      const joins = await audience.joins()
       const sampleSeconds = Number(process.env.KITHMOOT_AUDIENCE_SAMPLE_SECONDS ?? 0)
       assert(Number.isInteger(sampleSeconds) && sampleSeconds >= 0 && sampleSeconds <= 120)
       const segments = Number(process.env.KITHMOOT_AUDIENCE_SEGMENTS ?? 7)
@@ -58,14 +61,16 @@ export async function watchStage(browser, page, clients, viewers) {
       const playback = await audience.stopSampling()
       await audience.pause()
       assert.equal(endedAt, undefined)
+      mark('withdrawal')
       const start = performance.now()
       await page.evaluate(() => window.feed.withdraw())
       const clearedAt = await audience.checkEnd()
+      mark('cleanup')
       assert(endedAt >= start && endedAt <= clearedAt)
       assert.equal(publications, 1)
       report = { publications, players, cohorts, windows, joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
         additionalHttpReaders: Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS ?? 0),
-        scenes, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
+        scenes, joins, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
     } finally {
       await page.evaluate(() => window.feed?.close()).catch(() => {})
       await ingress.close()

@@ -126,7 +126,8 @@ async function boot(options: { base: string; relay: string; namespace: string; i
     return describe()
   }
   usePcmPlayout = options.audioPlayout === 'pcm'
-  mixer = await createRealtimeAudioMixer({ maxSources: options.maxSources })
+  mixer = await createRealtimeAudioMixer({ maxSources: options.maxSources,
+    playout: options.audience && options.index === 1 ? 'programme' : 'interactive' })
   audioSink = document.createElement('audio'); audioSink.autoplay = true; audioSink.srcObject = mixer.stream
   document.body.append(audioSink); await audioSink.play()
   local.push({ ...binding('camera', options.audioOnly), stream: generated(options.index, options.audioOnly ?? false, !!options.audience) })
