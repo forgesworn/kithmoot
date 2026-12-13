@@ -332,6 +332,52 @@ counts application datagram bytes, excluding IP/DTLS/TURN overhead; frame-age
 measurements use checksummed synthetic pixel timestamps and same-host clocks.
 Invalid markers are missing observations, not latency values.
 
+### Decoded video delivery
+
+The experimental adapter uses a generated video track when the browser
+provides a writable `MediaStreamTrackGenerator`. It can send a decoded
+picture at the configured size without drawing it to a canvas and then
+capturing the canvas again. It stamps the picture on the listener's
+clock. Other sizes still pass through the configured drawing surface.
+Browsers without a writable generator use the canvas track.
+
+Each output allows one picture write at a time. If the sink falls
+behind, skip a display update and continue decoding dependencies.
+On a discontinuity, queue black after the last write, discard any
+previous recovery picture and require a new keyframe. Keep the first
+new picture if black is still being written. Closing a track discards
+any held recovery picture. The canvas path explicitly requests capture
+of black and the first picture after recovery when supported.
+
+Use `REALTIME_VIDEO_OUTPUT=frames` with an audio/video run to require
+the generated track on every requested video. Use `canvas` to hide the
+generator and verify the fallback in the same Chromium build. Without
+this setting each browser chooses its available output. Per-decoder
+`videoOutput` identifies the path. The checks for masking, advancing
+pictures and sound still apply.
+
+Run `node test/realtime-video.mjs` after installing Chromium for a
+local comparison. One synthetic VP8 sequence drives 17 decoders at
+320 × 180 and 12 fps. The test alternates the order across four pairs.
+Each pass times 96 pictures per decoder including a final 300 ms drain.
+It reports renderer thread time, presented frame callbacks, drops and
+gaps. After timing, it checks the picture turns black on reset and
+returns with just one replacement keyframe. The first canvas attempt
+stayed black until we explicitly requested the recovery frame.
+
+In [the M1 comparison](evidence/programme-video-20261213.json) all
+6,528 expected frame callbacks arrived on each path. Median renderer
+thread time was 111 ms with generated tracks and 268 ms with canvas.
+This measures one renderer thread. Browser-wide CPU, battery life and
+the delay between speech and facial movement need separate tests.
+
+On the M4 Max both paths passed calls with two, four and eight
+participants and a four-person stage with two protected presentations.
+The four-person call included loss and forwarder replacement. The
+eight-person picture age at p95 was 162 ms with generated tracks and
+152 ms with canvas. Lower renderer cost alone does not establish
+lower end-to-end latency. See the [combined stage results](programme-listening.md#video-delivery-and-stage-audio).
+
 ### Forwarded cameras and two protected presentations
 
 ```sh
