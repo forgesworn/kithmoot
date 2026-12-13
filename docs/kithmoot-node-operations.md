@@ -384,7 +384,9 @@ a room reset or room closure cancels the round. While open the node retains
 the signed proposal, sealed contributions, hashed key images and any final
 proof across restarts. It deletes these on closure and retries a busy SQLite
 checkpoint. A short-lived digest prevents a delayed open from reviving a
-cancelled proposal. Let the node finish cleanup before downgrading. Copies
+cancelled proposal. When the digest expires, its deletion also triggers a
+checkpoint. A reader holding an old snapshot can delay either cleanup.
+Let the node finish cleanup before downgrading. Copies
 already taken, backups and messages the keeper sends have their own lifetimes.
 
 To rehearse on loopback, use the same local Spry and Wok binaries as the
