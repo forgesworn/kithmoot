@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
 import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
-import { openRecapOffer, signRecapProof } from '../../veil-recap.js'
 import { parseGroupEvent, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
@@ -163,8 +162,8 @@ export class NodeSupervisor {
   }
   offerRecap(ticket: string, id: string, envelope: string) {
     return this.ledger.recaps.offer(ticket, id, envelope, {
-      open: (sealed, proposal, members) => openRecapOffer(sealed, proposal, members, this.#receiptKey),
-      sign: (proposal, members, offers, now) => signRecapProof(proposal, members, offers, this.#receiptKey, now),
+      open: (sealed, proposal, members, protocol, action) => protocol.open(sealed, proposal, members, this.#receiptKey, action),
+      sign: (proposal, members, offers, now, protocol, action) => protocol.sign(proposal, members, offers, this.#receiptKey, now, action),
     })
   }
   tick(): Promise<void> {

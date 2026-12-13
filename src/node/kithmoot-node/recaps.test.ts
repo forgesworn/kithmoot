@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { buildGrant, buildReset, buildRevocation, parseGroupEvent } from '../../group-grants.js'
+import { collective, type RequestAction } from '../../veil-requests.js'
 import { createRecapProposal, recapBinding, sealRecapOffer, verifyRecapProof } from '../../veil-recap.js'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -19,11 +20,11 @@ const ticket = randomBytes(32).toString('hex')
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => { await cleanup?.(); cleanup = undefined })
 
-async function fixture(roster: string[] | null = members, pilot: boolean | null = true) {
+async function fixture(roster: string[] | null = members, pilot: boolean | null = true, multi = false) {
   const directory = mkdtempSync(join(process.cwd(), '.recap-test-')), path = join(directory, 'ledger.sqlite')
   let now = start, ledger: NodeLedger, server: ReturnType<typeof nodeHttp>, base: string
-  const launch = async (recapPilot = pilot) => {
-    ledger = new NodeLedger(path, { host, serviceKey, salt: 'synthetic', ...(recapPilot === null ? {} : { recapPilot }), now: () => now })
+  const launch = async (recapPilot = pilot, collectiveRequests = multi) => {
+    ledger = new NodeLedger(path, { host, serviceKey, collectiveRequests, salt: 'synthetic', ...(recapPilot === null ? {} : { recapPilot }), now: () => now })
     // These routes use no downstream call or relay services.
     const supervisor = new NodeSupervisor(ledger, {} as CallBackend, {} as RelayBackend, host, nodeKey, () => now)
     server = nodeHttp(supervisor, { origin, origins: [], serviceKey })
@@ -60,7 +61,7 @@ async function fixture(roster: string[] | null = members, pilot: boolean | null 
   return { path, post, context, proposal, id, open, manage, view, seal, offer, get ledger() { return ledger }, at: (time: number) => { now = start + time },
     info: async () => (await fetch(base + '/node/v1/info')).json(),
     options: (action: string) => fetch(base + '/node/v1/recap/' + action, { method: 'OPTIONS' }),
-    restart: async (enabled = pilot) => { await stop(); await launch(enabled) } }
+    restart: async (enabled = pilot, actions = multi) => { await stop(); await launch(enabled, actions) } }
 }
 
 it('refuses identity on anonymous routes and requires a signed management request', async () => {
@@ -304,3 +305,74 @@ it('retries an expired stop digest checkpoint across a disabled restart with a b
   expect(f.ledger.meta('recap-checkpoint')).toBeUndefined()
   expect(files(f.path).includes(digest)).toBe(false)
 })
+
+it('requires a separate opt-in for collective windows, even on a recap node', async () => {
+  const f = await fixture()
+  const proposal = collective.create(f.context, keeper, start)
+  expect(await f.info()).not.toHaveProperty('collectiveRequests')
+  expect((await f.open(keeper, proposal)).status).toBe(400)
+  await f.restart(true, true)
+  expect(await f.info()).toHaveProperty('collectiveRequests', true)
+  expect((await f.open(keeper, proposal)).status).toBe(200)
+  expect((await f.open()).status).toBe(409)
+  const { envelope } = collective.seal(proposal, f.context, keys[0], start, 'break')
+  const id = collective.subject(proposal, 'break')
+  expect((await f.post('offer', { ticket, id, envelope })).status).toBe(200)
+  await f.restart(true, false)
+  expect((await f.view()).status).toBe(404)
+  expect(files(f.path).includes(envelope)).toBe(false)
+  await f.restart(true, true)
+  expect((await f.open(keeper, proposal)).status).toBe(409)
+  expect((await f.open()).status).toBe(200)
+  await f.restart(true, false)
+  expect(await (await f.view()).json()).toEqual({ proposal: f.proposal })
+})
+
+it('collects independent requests, freezes simultaneous results and lets the keeper handle each once', async () => {
+  const f = await fixture(members, true, true)
+  const proposal = collective.create(f.context, keeper, start)
+  const subject = (action: RequestAction) => collective.subject(proposal, action)
+  const send = (action: RequestAction, index: number, as: RequestAction = action) => {
+    const { envelope } = collective.seal(proposal, f.context, keys[index], start, action)
+    return f.post('offer', { ticket, id: subject(as), envelope })
+  }
+  const handle = (action: RequestAction, actor = keeper) => f.post('manage', { action: 'handle', room, id: subject(action) }, actor)
+  expect((await f.open(keeper, proposal)).status).toBe(200)
+  const original = await (await f.view()).text()
+  expect(original).toBe(JSON.stringify({ proposal, results: {} }))
+  expect((await send('break', 0, 'recap')).status).toBe(400)
+  expect((await handle('break')).status).toBe(409)
+  for (const action of ['break', 'recap', 'ballot'] as const) {
+    for (const i of [0, 1, 1]) expect((await send(action, i)).status).toBe(200)
+  }
+  await f.restart()
+  expect(await (await f.view()).text()).toBe(original)
+  const pair = await Promise.all([send('recap', 2), send('break', 2)])
+  expect(pair.map(r => r.status)).toEqual([200, 200])
+  const { results } = await (await f.view()).json()
+  expect(Object.keys(results).sort()).toEqual(['break', 'recap'])
+  for (const action of ['break', 'recap'] as const) {
+    expect(collective.verify(results[action].proof, proposal, f.context, start, action)).toBe(true)
+    expect(results[action].handled).toBe(false)
+  }
+  expect((await send('recap', 2)).status).toBe(200)
+  expect((await send('recap', 3)).status).toBe(409)
+  for (const i of [2, 3]) expect((await send('ballot', i)).status).toBe(200)
+  expect((await (await f.view()).json()).results).toEqual(results)
+  expect((await send('ballot', 4)).status).toBe(200)
+  expect((await handle('recap', keys[1])).status).toBe(403)
+  expect((await Promise.all([handle('recap'), handle('recap')])).map(r => r.status).sort()).toEqual([200, 409])
+  await f.restart()
+  const after = (await (await f.view()).json()).results
+  expect(after.recap).toEqual({ ...results.recap, handled: true })
+  expect(after.break).toEqual(results.break)
+  expect(collective.verify(after.ballot.proof, proposal, f.context, start, 'ballot')).toBe(true)
+  expect((await handle('recap')).status).toBe(409)
+  expect((await handle('follow-up')).status).toBe(409)
+  expect((await handle('break')).status).toBe(200)
+  f.at(60)
+  expect((await handle('ballot')).status).toBe(409)
+  expect((await f.view()).status).toBe(404)
+  expect(files(f.path).includes(after.break.proof.sig)).toBe(false)
+  expect((await f.open(keeper, proposal)).status).toBe(409)
+}, 30000)

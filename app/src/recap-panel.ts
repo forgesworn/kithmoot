@@ -1,6 +1,10 @@
 import type { RecapClient, RecapView } from './recap-client.js'
-import { RECAP_STATEMENT } from '../../src/veil-recap.js'
+import { RECAP_STATEMENT, requestActions, type RequestAction } from '../../src/veil-requests.js'
 import './recap-panel.css'
+
+const labels: Record<RequestAction, string> = {
+  recap: 'Written recap', break: 'Five-minute break', ballot: 'Secret ballot', 'follow-up': 'Follow-up meeting',
+}
 
 type EndAction = 'close' | 'write' | 'decline'
 
@@ -18,6 +22,10 @@ interface RecapDock {
 export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => void) | undefined {
   if (!client.current() || document.getElementById('recapDialog')) return
 
+  const multiple = client.collective === true
+  const title = multiple ? 'Collective requests' : 'Request a written recap'
+  const request = multiple ? 'request window' : 'recap request'
+  const checking = multiple ? 'Checking for open requests…' : 'Checking for a recap request…'
   const trigger = document.activeElement as HTMLElement | null
   const dialog = document.createElement('dialog')
   dialog.id = 'recapDialog'
@@ -25,16 +33,21 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
   dialog.setAttribute('aria-labelledby', 'recapTitle')
   dialog.setAttribute('aria-describedby', 'recapPilot recapQuestion recapPrivacy')
   dialog.innerHTML = `
-    <h2 id="recapTitle">Request a written recap</h2>
+    <h2 id="recapTitle"${multiple ? ' tabindex="-1" autofocus' : ''}>${title}</h2>
     <p id="recapPilot" class="recapNote"><strong>Rehearsal.</strong> Use test keys only.</p>
-    <p id="recapQuestion" class="recapQuestion"></p>
-    <p id="recapStatus" class="recapStatus" role="status" aria-atomic="true">Checking for a recap request…</p>
+    ${multiple ? `
+    <p class="recapNote">You can support more than one request. Each needs its own signatures from the eight enrolled keys. You can still ask directly, even if nobody else asks.</p>
+    <div class="requestChoices" role="group" aria-label="Choose a request">
+      ${requestActions.map(({ id }) => `<button id="recapPick${id}" type="button" aria-controls="recapQuestion"></button>`).join('')}
+    </div>` : ''}
+    <p id="recapQuestion" class="recapQuestion" aria-live="polite"></p>
+    <p id="recapStatus" class="recapStatus" role="status" aria-atomic="true">${checking}</p>
     <p id="recapResult" class="recapResult" role="status" hidden></p>
     <p id="recapDeadline" class="recapNote" hidden></p>
-    <p id="recapHostNote" class="recapNote" hidden>Tell members to look in Room details. Choose Back to call to keep the request open for up to five minutes. Leaving the call or pressing Escape here ends the request.</p>
+    <p id="recapHostNote" class="recapNote" hidden>Tell members to look in Room details. Choose Back to call to keep the ${request} open for up to five minutes. Leaving the call or pressing Escape here ends the ${request}.</p>
     <p id="recapPrivacy" class="recapNote">The room operator sees each request at <bdi id="recapNode"></bdi>, even if you are the only person to ask. This panel checks for updates even when minimised. Guests can stop checks with Close or Escape. Timing or connection details may identify you. You can’t withdraw a request.</p>
-    <p id="recapAudience" class="recapNote">Anyone with the call ticket can see all eight public keys from the start. When three distinct keys ask, anyone with the ticket can save the proof. The keeper can ask and may run the node. There’s no running total.</p>
-    <p class="recapNote">This gives no permission to record or transcribe.</p>
+    <p id="recapAudience" class="recapNote">Anyone with the call ticket can see all eight public keys from the start. ${multiple ? 'Once a request reaches its threshold' : 'When three distinct keys ask'}, anyone with the ticket can save the proof. The keeper can ask and may run the node. There’s no running total.</p>
+    <p class="recapNote">${multiple ? 'The host decides how to respond. A request never starts a ballot, sends a message or changes the call. Ticket holders can see which prompts were handled. ' : ''}This gives no permission to record or transcribe.</p>
     <div id="recapInputs" class="recapInputs" hidden>
       <div id="recapRosterField" class="recapField">
         <label for="recapRoster">Private Veil roster</label>
@@ -48,9 +61,9 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
       </div>
     </div>
     <div class="actionDialogButtons recapActions">
-      <button id="recapClose" type="button" autofocus>Close</button>
+      <button id="recapClose" type="button"${multiple ? '' : ' autofocus'}>Close</button>
       <button id="recapMinimise" type="button" hidden>Back to call</button>
-      <button id="recapOpen" type="button" class="primary" aria-describedby="recapAudience recapPrivacy" hidden>Open recap request</button>
+      <button id="recapOpen" type="button" class="primary" aria-describedby="recapAudience recapPrivacy" hidden>${multiple ? 'Open all four requests' : 'Open recap request'}</button>
       <button id="recapOffer" type="button" class="primary" aria-describedby="recapPrivacy recapAudience" hidden>Count me in</button>
       <button id="recapCheckRoster" type="button" class="primary" hidden>Check roster</button>
       <button id="recapRetry" type="button" class="primary" hidden>Retry request</button>
@@ -101,34 +114,61 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     roster.value = ''
   }
 
+  function renderChoices(busy: boolean): void {
+    const selected = round?.choice
+    for (const { id, target } of requestActions) {
+      const button = part<HTMLButtonElement>('Pick' + id)
+      const state = round?.handled?.includes(id) ? 'Handled' : round?.ready?.includes(id) ? client.host ? 'Ready' : 'Verified' : ''
+      const label = labels[id] + ' · ' + target + ' keys' + (state ? ' · ' + state : '')
+      if (button.textContent !== label) button.textContent = label
+      button.setAttribute('aria-pressed', String(selected === id))
+      button.disabled = !round || busy || !!ending || refreshFailed
+    }
+    const chosen = requestActions.find(item => item.id === selected)
+    const question = chosen ? chosen.statement : client.host ? 'Open all four choices together for up to five minutes.' : 'Choose a request when the host opens the window.'
+    if (part('Question').textContent !== question) part('Question').textContent = question
+    if (selected) {
+      offerButton.textContent = 'Count me in · ' + labels[selected]
+      offerButton.setAttribute('aria-describedby', 'recapQuestion recapPrivacy recapAudience')
+    }
+    writeButton.textContent = selected === 'recap' ? 'Write recap' : 'Draft a reply'
+  }
+
   function render(): void {
     const offering = round?.phase === 'open' && !received && !ending
     const retry = round !== null && offering && client.canRetry(round.id)
     const comparing = round?.phase === 'check-roster'
     const verified = round?.phase === 'verified'
     const acknowledgement = received && (!client.host || !verified)
-    const verifiedCopy = 'Three verified requests for a recap.'
+    const handled = !!round?.choice && round.handled?.includes(round.choice)
+    const verifiedCopy = !multiple ? 'Three verified requests for a recap.'
+      : handled ? 'The host has handled this request.'
+        : labels[round?.choice ?? 'recap'] + ' reached the required number of signatures.'
+    const ready = round?.ready?.map(id => labels[id]).join(', ')
     const busy = editing !== undefined || closing
-    const copy = closing ? 'Closing recap request. You can close this panel while it finishes.'
-      : progress || message || ended || (refreshFailed ? 'The recap request couldn’t be checked. This panel will try again.'
+    if (multiple) renderChoices(busy)
+    const copy = closing ? 'Closing ' + request + '. You can close this panel while it finishes.'
+      : progress || message || ended || (refreshFailed ? 'The ' + request + ' couldn’t be checked. This panel will try again.'
         : acknowledgement ? 'Your request was received.'
           : verified ? verifiedCopy
             : comparing ? 'A result is available. Check the original roster on this device to verify it. No key file is needed.'
               : round ? 'The request is open.'
-                : checked ? 'No recap request is open.' : 'Checking for a recap request…')
+                : checked ? multiple ? 'No requests are open.' : 'No recap request is open.' : checking)
     if (status.textContent !== copy) status.textContent = copy
     result.hidden = !verified || !acknowledgement || !!ending || refreshFailed
-    const resultCopy = result.hidden ? '' : verifiedCopy
+    if (multiple && client.host && ready && !ending && !refreshFailed) result.hidden = false
+    const resultCopy = result.hidden ? '' : multiple && client.host && ready ? 'Ready to review: ' + ready : verifiedCopy
     if (result.textContent !== resultCopy) result.textContent = resultCopy
     hostNote.hidden = !client.host || !!ended || !!ending
     const until = round ? new Date(round.expires * 1000).toLocaleTimeString() : ''
     deadline.hidden = !round || !!ending
     deadline.textContent = until ? 'Closes at ' + until : ''
-    closeButton.textContent = client.host && round && !ending ? 'End request' : 'Close'
+    closeButton.textContent = client.host && round && !ending ? multiple ? 'End all requests' : 'End request' : 'Close'
     minimiseButton.hidden = !client.host || !round || !!ending
     minimiseButton.disabled = busy
-    const summary = !minimised ? '' : ended || (refreshFailed ? 'Recap request couldn’t be checked. Retrying…'
-      : verified ? verifiedCopy : 'Recap request open until ' + until)
+    const summary = !minimised ? '' : ended || (refreshFailed ? 'Requests couldn’t be checked. Retrying…'
+      : multiple ? ready ? 'Ready to review: ' + ready : 'Requests open until ' + until
+        : verified ? verifiedCopy : 'Recap request open until ' + until)
     if (dock.status.textContent !== summary) dock.status.textContent = summary
     dock.banner.hidden = !minimised
     inputs.hidden = !comparing && (!offering || retry)
@@ -139,9 +179,9 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     offerButton.hidden = !offering || retry
     retryButton.hidden = !offering || !retry
     retryCloseButton.hidden = !ending || closing
-    writeButton.hidden = declineButton.hidden = !client.host || !verified || !!ending
+    writeButton.hidden = declineButton.hidden = !client.host || !verified || !!ending || !!handled
     for (const button of [openButton, retryButton, writeButton]) button.disabled = busy || refreshFailed
-    declineButton.disabled = busy
+    declineButton.disabled = busy || multiple && refreshFailed
     offerButton.disabled = busy || refreshFailed || !key.files?.[0] || (client.needsRoster && !roster.value.trim())
     key.disabled = roster.disabled = busy
   }
@@ -198,29 +238,42 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     client.clear()
   }
 
+  function closedCopy(view: RecapView): string {
+    if (multiple) return 'The request window has closed.'
+    return view.phase === 'verified' ? 'The recap request has closed.' : 'Closed without a verified request.'
+  }
+
   function observe(next: RecapView | null): void {
     checked = true
     refreshFailed = false
     if (round && next?.id !== round.id) {
       if (!next && ending) { completeEnd(ending); return }
-      endLocally(next ? 'The recap request has changed. Close and reopen this panel to see the current request.'
-        : round.phase === 'verified' ? 'The recap request has closed.' : 'Closed without a verified request.')
+      endLocally(next ? 'The ' + request + ' has changed. Close and reopen this panel to see the current request.'
+        : closedCopy(round))
       return
     }
     if (next && next.expires <= client.now()) {
-      endLocally(next.phase === 'verified' ? 'The recap request has closed.' : 'Closed without a verified request.')
+      endLocally(closedCopy(next))
       return
+    }
+    if (multiple && next) {
+      if (next.choice !== round?.choice) {
+        clearInputs()
+        message = ''
+      }
+      if (next.choice && next.handled?.includes(next.choice)) message = ''
+      received = next.received === true || next.included === true
     }
     if (next && !round) nextRenew = client.now() + RENEW_SECONDS
     if (next?.phase === 'check-roster' && round?.phase !== 'check-roster') {
       key.value = ''
       message = ''
     }
-    if (next?.phase === 'verified' && round?.phase !== 'verified' && !ending) {
+    if (next?.phase === 'verified' && (round?.phase !== 'verified' || next.choice !== round.choice) && !ending) {
       clearInputs()
       message = ''
-      if (next.included) received = true
-      else if (next.included === false && !client.host) message = 'Three other requests were verified. Yours was outside those three.'
+      if (next.included !== undefined) received = next.included
+      if (next.included === false) message = multiple ? 'The proof is complete. Your request was outside it.' : 'Three other requests were verified. Yours was outside those three.'
     }
     round = next
   }
@@ -238,8 +291,8 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
       const next = await client.view(controller.signal)
       if (controller.signal.aborted) return
       if (!client.current()) { leaveContext(); return }
-      if (next === 'unsupported') endLocally('Recap requests are unavailable on this node.')
-      else if (next === 'too-late' && !round) endLocally('This room has less than five minutes left for a recap request.')
+      if (next === 'unsupported') endLocally(multiple ? 'Collective requests are unavailable on this node.' : 'Recap requests are unavailable on this node.')
+      else if (next === 'too-late' && !round) endLocally('This room has less than five minutes left for a ' + request + '.')
       else observe(next === 'too-late' ? null : next)
     } catch {
       if (!controller.signal.aborted) refreshFailed = true
@@ -256,7 +309,7 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     const now = client.now()
     if (round && now >= round.expires) {
       haltMaintenance()
-      endLocally(round.phase === 'verified' ? 'The recap request has closed.' : 'Closed without a verified request.')
+      endLocally(closedCopy(round))
       render()
       return
     }
@@ -329,11 +382,11 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
 
   openButton.onclick = () => {
     if (!client.host || !checked || round) return
-    void edit('Opening recap request…', async signal => {
+    void edit('Opening ' + request + '…', async signal => {
       const opened = await client.open(signal)
       if (signal.aborted) { void client.close(opened.id).catch(() => {}); return }
       observe(opened)
-    }, () => 'The recap request couldn’t be opened. This panel will check again.')
+    }, () => 'The ' + request + ' couldn’t be opened. This panel will check again.')
   }
   key.addEventListener('input', render)
   key.addEventListener('change', render)
@@ -353,15 +406,18 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     else dispose()
   }
   closeButton.onclick = dismiss
-  minimiseButton.onclick = () => {
-    if (!client.host || !round || editing || ending || disposed) return
-    if (!client.current()) { leaveContext(); return }
+  function minimise(): void {
     minimised = true
     clearInputs()
     dialog.close()
     dock.closeDetails()
     render()
     dock.resume.focus()
+  }
+  minimiseButton.onclick = () => {
+    if (!client.host || !round || editing || ending || disposed) return
+    if (!client.current()) { leaveContext(); return }
+    minimise()
   }
   dock.resume.onclick = () => {
     if (!minimised || disposed) return
@@ -372,8 +428,35 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     dialog.showModal()
   }
   retryCloseButton.onclick = () => { if (ending) void requestEnd(ending) }
-  writeButton.onclick = () => { if (round?.phase === 'verified') void requestEnd('write') }
-  declineButton.onclick = () => { if (round?.phase === 'verified') void requestEnd('decline') }
+  if (multiple) for (const { id } of requestActions) {
+    part('Pick' + id).onclick = () => {
+      if (!round || editing || ending || disposed || refreshFailed) return
+      if (!client.current() || client.now() >= round.expires) { tick(); return }
+      // Switching choices is local. Even the first request needs an explicit
+      // key selection and Count me in for this exact statement.
+      try { observe(client.choose(round.id, id)) }
+      catch { refreshFailed = true }
+      render()
+    }
+  }
+
+  function respond(action: 'write' | 'decline'): void {
+    if (round?.phase !== 'verified') return
+    if (!multiple) { void requestEnd(action); return }
+    const { id, choice } = round
+    if (!client.host || !choice || !round.ready?.includes(choice) || refreshFailed) return
+    void edit('Checking the prompt…', async signal => {
+      await client.handle(id, choice, signal)
+      if (signal.aborted || disposed || !client.current() || round?.id !== id || client.now() >= round.expires) return
+      observe(client.choose(id, choice))
+      if (action === 'write') {
+        minimise()
+        client.compose(choice)
+      }
+    }, () => 'No confirmation yet. Check whether this request was handled before replying.')
+  }
+  writeButton.onclick = () => respond('write')
+  declineButton.onclick = () => respond('decline')
   dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss() })
   // Native close events can arrive after the keeper has already returned.
   dialog.addEventListener('close', () => { if (!minimised && !dialog.open) leaveContext() })

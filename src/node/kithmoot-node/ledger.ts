@@ -51,6 +51,7 @@ function veilPolicy(room: NodeRoom, value: unknown): string | undefined {
 export class NodeLedger {
   readonly polls: NodeRoomPolls
   readonly recapPilot: boolean
+  readonly collectiveRequests: boolean
   readonly #recaps?: NodeRoomRecaps
   get recaps(): NodeRoomRecaps {
     if (!this.recapPilot || !this.#recaps) refusal(404, 'not-found')
@@ -66,7 +67,7 @@ export class NodeLedger {
   readonly #maxRooms: number
   readonly #parsed = new Map<string, ParsedGrant>()
 
-  constructor(path: string, options: { host: string; serviceKey: string; salt: string; maxRooms?: number; recapPilot?: boolean; now?: () => number }) {
+  constructor(path: string, options: { host: string; serviceKey: string; salt: string; maxRooms?: number; recapPilot?: boolean; collectiveRequests?: boolean; now?: () => number }) {
     if (!isHostName(options.host) || !KEY.test(options.serviceKey) || !options.salt) throw new Error('Invalid node identity')
     this.#host = options.host; this.#serviceKey = options.serviceKey; this.#salt = options.salt
     this.#maxRooms = options.maxRooms ?? 32
@@ -125,9 +126,10 @@ export class NodeLedger {
       this.setMeta('identity', identity)
       this.#clock()
       this.recapPilot = Object.hasOwn(options, 'recapPilot') && options.recapPilot === true
+      this.collectiveRequests = this.recapPilot && Object.hasOwn(options, 'collectiveRequests') && options.collectiveRequests === true
       if (this.recapPilot || db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recap_rounds'").get()) {
-        this.#recaps = new NodeRoomRecaps(db, this.#serviceKey, this.#clock, run => this.#transaction(run))
-        if (!this.recapPilot) this.#recaps.retireAll()
+        this.#recaps = new NodeRoomRecaps(db, this.#serviceKey, this.#clock, run => this.#transaction(run), this.collectiveRequests)
+        if (!this.collectiveRequests) this.#recaps.retireUnsupported(this.recapPilot)
         this.collectRecaps()
       }
     } catch (error) { db.close(); guard.close(); throw error }

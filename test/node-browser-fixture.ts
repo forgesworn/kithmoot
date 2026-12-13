@@ -21,7 +21,7 @@ async function freePort() {
 }
 /** Real supervisor, Spry and Shelter. Only the browser's production host
  * routing is replaced; signatures keep their production HTTPS/WSS audiences. */
-export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?: boolean; recapPilot?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
+export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?: boolean; recapPilot?: boolean; collectiveRequests?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
   relayPortCount?: number; aggregateBytesPerSecond?: number;
   /** Room limit for both the ledger and Shelter. Omitted keeps their shared default of 32. */
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
@@ -92,7 +92,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
       }
       await new Promise(r => setTimeout(r, 40))
     }
-    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), recapPilot: options.recapPilot, now: options.now, ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
+    ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), recapPilot: options.recapPilot, collectiveRequests: options.collectiveRequests, now: options.now, ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
     supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now)
     http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')

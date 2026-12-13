@@ -11,6 +11,7 @@ import { NodeSettings } from './node-settings.js'
 import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
 import { nodeVeilRoster } from './node-veil-admission.js'
+import type { RequestAction } from '../../src/veil-requests.js'
 import { RECAP_MEMBERS } from '../../src/veil-recap-routes.js'
 import { findNodeIntroduction } from './node-introductions.js'
 import { installMessageIntroductions } from './message-introductions-ui.js'
@@ -22980,6 +22981,7 @@ function recapRoom(): BrowserNodeRoom | undefined {
 }
 
 declare const __RECAP_PILOT__: boolean
+declare const __COLLECTIVE_REQUESTS__: boolean
 let stopRecap: (() => void) | undefined
 if (__RECAP_PILOT__) $('openRecapPanel').addEventListener('click', () => {
   if (stopRecap) { $('recapResume').click(); return }
@@ -22988,7 +22990,7 @@ if (__RECAP_PILOT__) $('openRecapPanel').addEventListener('click', () => {
   const epoch = active.epoch, generation = roomGeneration
   const current = () => roomGeneration === generation && session === active && active.epoch === epoch
     && active.call?.id === call && recapRoom() === held
-  const compose = () => {
+  const compose = (choice: RequestAction = 'recap') => {
     if (!current()) return
     closeRoomSheet()
     closeRoomBoardView()
@@ -22997,20 +22999,26 @@ if (__RECAP_PILOT__) $('openRecapPanel').addEventListener('click', () => {
     if (drawer?.getAttribute('aria-expanded') === 'false') drawer.click()
     const input = $('chatInput') as HTMLTextAreaElement, draft = captureDraft()
     if (input.disabled || input.readOnly || draftHasWork(draft) || draft.editing || draft.refusedFiles?.size || draft.uploading) {
-      setStatus('Recap requested. Your message box has been left as it was.')
+      setStatus('Request handled. Your message box has been left as it was.')
       input.focus()
       return
     }
-    input.setRangeText('Recap: ', 0, 0, 'end')
+    const drafts: Record<RequestAction, string> = {
+      recap: 'Recap: ',
+      break: 'Shall we take a five-minute break?',
+      ballot: 'How should we arrange a secret ballot?',
+      'follow-up': 'When should we meet again?',
+    }
+    input.setRangeText(drafts[choice], 0, 0, 'end')
     input.dispatchEvent(new Event('input', { bubbles: true }))
     input.focus()
-    setStatus('Write your recap here and review it before sending to the room.')
+    setStatus('Review your draft before sending it to the room.')
   }
   void Promise.all([import('./recap-panel.js'), import('./recap-client.js')]).then(([{ openRecapPanel }, { recapClient }]) => {
     if (!current() || !infoSheet().open || stopRecap) return
     const { secret: epochSecret } = active.currentEpoch()
     try {
-      const client = recapClient(held, { call, epoch, epochSecret, now: nowSeconds, current, compose })
+      const client = recapClient(held, { call, epoch, epochSecret, now: nowSeconds, current, compose, collective: __COLLECTIVE_REQUESTS__ })
       stopRecap = openRecapPanel(client, {
         banner: $('recapBanner'), status: $('recapBannerText'), resume: $('recapResume'),
         closeDetails: closeRoomSheet, onDispose: () => { stopRecap = undefined },

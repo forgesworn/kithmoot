@@ -2,10 +2,10 @@ import type { Event } from 'nostr-tools/pure'
 import { localIdentity } from '../../src/identity.js'
 import { KithmootNodeError, manageNodeRecap, nodeSupportsRecap, postNodeRecap } from '../../src/kithmoot-node.js'
 import { createTrustCircle } from 'nostr-veil/proof'
+import { pollObject } from '../../src/veil-room-poll.js'
 import {
-  createRecapProposal, proposalMembers, readRecapProposal, recapBinding, recapTicket, RECAP_MEMBERS,
-  RECAP_SECONDS, sealRecapOffer, verifyRecapProof, type RecapContext,
-} from '../../src/veil-recap.js'
+  collective, recap, requestActions, requestBinding, RECAP_MEMBERS, RECAP_SECONDS, type RequestAction, type RequestContext,
+} from '../../src/veil-requests.js'
 import { readEnrolmentKey, readNodeVeilRoster } from './node-veil-admission.js'
 import type { BrowserNodeRoom } from './node-rooms.js'
 
@@ -13,10 +13,16 @@ export interface RecapView {
   id: string
   expires: number
   phase: 'open' | 'check-roster' | 'verified'
-  /** A pending local submission reconciled against the verified proof. */
+  received?: boolean
+  /** A local submission reconciled against the verified proof. */
   included?: boolean
+  choice?: RequestAction
+  ready?: RequestAction[]
+  handled?: RequestAction[]
 }
 export interface RecapClient {
+  choose(id: string, action: RequestAction): RecapView
+  handle(id: string, action: RequestAction, signal: AbortSignal): Promise<void>
   host: boolean
   nodeHost: string
   needsRoster: boolean
@@ -31,7 +37,8 @@ export interface RecapClient {
   retry(id: string, signal: AbortSignal): Promise<void>
   canRetry(id: string): boolean
   clear(): void
-  compose(): void
+  compose(choice?: RequestAction): void
+  collective?: boolean
 }
 
 interface Options {
@@ -40,28 +47,43 @@ interface Options {
   epochSecret: Uint8Array
   now(): number
   current(): boolean
-  compose(): void
+  compose(choice?: RequestAction): void
+  collective?: boolean
   fetcher?: typeof fetch
 }
 
 export function recapClient(held: BrowserNodeRoom, options: Options): RecapClient {
   const { node, veil, authoritySk, admittedCircle } = held
   const { now, fetcher } = options
-  const ticket = recapTicket(options.epochSecret, options.call, options.epoch)
-  const common = { room: node.room, authority: node.authority, serviceKey: node.serviceKey, binding: recapBinding(ticket) }
+  const multiple = options.collective === true
+  const protocol = multiple ? collective : recap
+  const ticket = protocol.ticket(options.epochSecret, options.call, options.epoch)
+  const common = { room: node.room, authority: node.authority, serviceKey: node.serviceKey, binding: requestBinding(ticket) }
   const host = !!authoritySk && veil?.members.length === RECAP_MEMBERS
   const needsRoster = !host && !admittedCircle
   const current = () => options.current() && held.phase === 'active' && !!node.endsAt && now() < node.endsAt
   let request: Event | undefined
-  let pending: { envelope: string; keyImage: string } | undefined
+  let choice: RequestAction = 'recap'
+  const pending = new Map<RequestAction, { envelope: string; keyImage: string }>()
+  const receipts = new Map<RequestAction, string>()
+  type Result = { proof: Event; handled: boolean }
+  let results = new Map<RequestAction, Result>()
   let compared = false
   let phase: RecapView['phase'] = 'open'
-  function clear() { request = undefined; pending = undefined; compared = false; phase = 'open' }
+  function clear() {
+    request = undefined
+    pending.clear()
+    receipts.clear()
+    results.clear()
+    choice = 'recap'
+    compared = false
+    phase = 'open'
+  }
   function check(signal: AbortSignal) {
     if (signal.aborted || !current()) throw Error('This call has ended.')
   }
   async function supported(signal: AbortSignal) {
-    const enabled = await nodeSupportsRecap(node, { fetcher, signal, now })
+    const enabled = await nodeSupportsRecap(node, { fetcher, signal, now }, multiple)
     check(signal)
     if (!enabled) clear()
     return enabled
@@ -69,41 +91,109 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
   function active(id: string) {
     return current() && request?.id === id && now() >= request.created_at && now() < request.created_at + RECAP_SECONDS
   }
-  function show(event: Event, hasProof: boolean): RecapView {
+  function show(event: Event): RecapView {
+    const trusted = !needsRoster || compared
+    phase = !results.has(choice) ? 'open' : trusted ? 'verified' : 'check-roster'
+    const view: RecapView = { id: event.id, expires: event.created_at + RECAP_SECONDS, phase }
+    if (multiple) {
+      view.choice = choice
+      view.ready = []
+      view.handled = []
+      if (trusted) for (const [action, result] of results) {
+        if (result.handled) view.handled.push(action)
+        else view.ready.push(action)
+      }
+    }
+    const image = receipts.get(choice), result = results.get(choice)
+    if (image && result && trusted) {
+      view.included = result.proof.tags.some(([tag, , value]) => tag === 'veil-sig' && value === image)
+    } else if (image && multiple) view.received = true
+    return view
+  }
+  function observe(event: Event, verified: Map<RequestAction, Result>) {
     if (request?.id !== event.id) clear()
     request = event
-    phase = !hasProof ? 'open' : needsRoster && !compared ? 'check-roster' : 'verified'
-    return { id: event.id, expires: event.created_at + RECAP_SECONDS, phase }
+    results = verified
+    for (const action of results.keys()) {
+      const saved = pending.get(action)
+      if (!saved) continue
+      // Reconcile lost replies locally, including for a choice no longer selected.
+      receipts.set(action, saved.keyImage)
+      pending.delete(action)
+    }
+    return show(event)
+  }
+  function readResults(data: Record<string, unknown>, event: Event, context: RequestContext) {
+    const verified = new Map<RequestAction, Result>()
+    const previous = request?.id === event.id ? results : undefined
+    function add(action: RequestAction, raw: unknown, handled: boolean) {
+      const prior = previous?.get(action)
+      if (prior) {
+        // A frozen proof never changes. Reuse its verification only for
+        // identical bytes in the same re-authenticated, unexpired window.
+        if (JSON.stringify(prior.proof) !== JSON.stringify(raw) || prior.proof.created_at > now() || prior.handled && !handled)
+          throw Error('The result has changed.')
+      } else if (!protocol.verify(raw, event, context, now(), action)) throw Error('Invalid request proof.')
+      verified.set(action, { proof: raw as Event, handled })
+    }
+    if (multiple) {
+      if (!pollObject(data, ['proposal', 'results']) || !pollObject(data.results, requestActions.map(item => item.id)))
+        throw Error('Invalid request results.')
+      for (const { id } of requestActions) {
+        if (!Object.hasOwn(data.results, id)) continue
+        const result = data.results[id]
+        if (!pollObject(result, ['proof', 'handled']) || typeof result.handled !== 'boolean') throw Error('Invalid request result.')
+        add(id, result.proof, result.handled)
+      }
+    } else if (data.proof !== undefined) add('recap', data.proof, false)
+    if (previous) for (const id of previous.keys()) if (!verified.has(id)) throw Error('A result is missing.')
+    return verified
   }
   async function manage(command: Parameters<typeof manageNodeRecap>[2], signal?: AbortSignal) {
-    if (!authoritySk || !host) throw Error('Only the room keeper can manage a recap.')
+    if (!authoritySk || !host) throw Error('Only the room keeper can manage requests.')
     const closing = command.action === 'close'
     const value = await manageNodeRecap(node, localIdentity(authoritySk), command,
       { fetcher, signal, now, allowed: closing ? undefined : current })
-    if (value.id !== (command.action === 'open' ? command.proposal.id : command.id)) throw Error('Unexpected recap response.')
+    if (value.id !== (command.action === 'open' ? command.proposal.id : command.id)) throw Error('Unexpected request response.')
   }
   async function retry(id: string, signal: AbortSignal) {
     check(signal)
-    const saved = pending
-    if (!saved || !active(id) || !await supported(signal) || !active(id) || pending !== saved) throw Error('This request is closed.')
-    const answer = await postNodeRecap(node, ticket, { id, envelope: saved.envelope }, { fetcher, now, signal, allowed: current })
+    const action = choice, saved = pending.get(action)
+    if (!saved || !active(id) || !await supported(signal) || !active(id) || choice !== action || pending.get(action) !== saved) throw Error('This request is closed.')
+    const answer = await postNodeRecap(node, ticket, { id: protocol.subject(request!, action), envelope: saved.envelope }, { fetcher, now, signal, allowed: current })
     check(signal)
-    if (answer.accepted !== true || answer.keyImage !== saved.keyImage || !active(id)) throw Error('Unconfirmed request.')
-    pending = undefined
+    if (answer.accepted !== true || answer.keyImage !== saved.keyImage || !active(id) || choice !== action) throw Error('Unconfirmed request.')
+    pending.delete(action)
+    receipts.set(action, saved.keyImage)
   }
   return {
+    collective: multiple,
+    choose(id, action) {
+      if (!multiple || !request || !active(id) || !requestActions.some(item => item.id === action)) throw Error('Unknown request.')
+      choice = action
+      return show(request)
+    },
+    async handle(id, action, signal) {
+      check(signal)
+      const completed = () => multiple && host && active(id) && choice === action && phase === 'verified' && results.get(action)?.handled === false
+      if (!completed() || !await supported(signal) || !completed()) throw Error('This request is unavailable.')
+      await manage({ action: 'handle', id: protocol.subject(request!, action) }, signal)
+      check(signal)
+      if (!completed()) throw Error('This request has changed.')
+      results.get(action)!.handled = true
+    },
     host, nodeHost: new URL(node.origin).host, needsRoster, current, now, clear, retry,
     checkRoster(id, text) {
       // The proof already checked out against the keeper's signed list.
       // Require the same eight keys in the guest's own copy before saying so.
       if (!request || !active(id) || phase !== 'check-roster') throw Error('No result to check.')
       const { members } = readNodeVeilRoster(text, node)
-      readRecapProposal(request, { ...common, members }, now())
+      protocol.read(request, { ...common, members }, now())
       compared = true
-      return show(request, true)
+      return show(request)
     },
-    canRetry: id => !!pending && active(id),
-    compose() { if (host && current()) options.compose() },
+    canRetry: id => pending.has(choice) && active(id),
+    compose(action) { if (host && current()) options.compose(action) },
     async view(signal) {
       check(signal)
       if (!await supported(signal)) return 'unsupported'
@@ -122,28 +212,19 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
         throw error
       }
       check(signal)
-      const context: RecapContext = { ...common, members: veil?.members ?? proposalMembers(data.proposal) }
-      const proposal = readRecapProposal(data.proposal, context, now())
+      const context: RequestContext = { ...common, members: veil?.members ?? protocol.proposalMembers(data.proposal) }
+      const proposal = protocol.read(data.proposal, context, now())
       if (admittedCircle && createTrustCircle(context.members).circleId !== admittedCircle.id) {
         clear()
         throw Error('The request does not match the roster used to join.')
       }
       if (proposal.created_at + RECAP_SECONDS > node.endsAt!) throw Error('Request outlasts the room.')
-      if (data.proof !== undefined && !verifyRecapProof(data.proof, proposal, context, now())) throw Error('Invalid recap proof.')
-      const view = show(proposal, data.proof !== undefined)
-      if (view.phase === 'verified' && pending) {
-        // The third reply can get lost after the node has frozen the proof.
-        // Check locally, without sending a receipt lookup or another offer.
-        const image = pending.keyImage
-        view.included = (data.proof as Event).tags.some(([tag, , value]) => tag === 'veil-sig' && value === image)
-        pending = undefined
-      }
-      return view
+      return observe(proposal, readResults(data, proposal, context))
     },
     async open(signal) {
       check(signal)
-      if (!host || !authoritySk || !veil || !await supported(signal) || now() + RECAP_SECONDS > node.endsAt!) throw Error('Cannot open a recap here.')
-      const proposal = createRecapProposal({ ...common, members: veil.members }, authoritySk, now())
+      if (!host || !authoritySk || !veil || !await supported(signal) || now() + RECAP_SECONDS > node.endsAt!) throw Error('Cannot open requests here.')
+      const proposal = protocol.create({ ...common, members: veil.members }, authoritySk, now())
       try {
         await manage({ action: 'open', proposal }, signal)
         check(signal)
@@ -153,7 +234,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
         if (signal.aborted || !current()) await manage({ action: 'close', id: proposal.id }).catch(() => {})
         throw error
       }
-      return show(proposal, false)
+      return observe(proposal, new Map())
     },
     async renew(id, signal) {
       check(signal)
@@ -167,13 +248,14 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
     async offer(id, rosterText, file, signal) {
       check(signal)
       if (!request || !active(id) || phase !== 'open' || file.size > 256) throw Error('Check the request and your enrolment key.')
-      const members = host ? veil!.members : admittedCircle ? proposalMembers(request) : readNodeVeilRoster(rosterText, node).members
+      const members = host ? veil!.members : admittedCircle ? protocol.proposalMembers(request) : readNodeVeilRoster(rosterText, node).members
+      const action = choice
       const text = await file.text()
       check(signal)
-      if (!active(id) || phase !== 'open') throw Error('This request is closed.')
+      if (!active(id) || phase !== 'open' || action !== choice) throw Error('This request is closed.')
       const key = readEnrolmentKey(text)
       try {
-        pending = sealRecapOffer(request, { ...common, members }, key, now())
+        pending.set(choice, protocol.seal(request, { ...common, members }, key, now(), choice))
         // Sealing checked the supplied roster against this exact proposal.
         compared = true
       }

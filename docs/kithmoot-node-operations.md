@@ -412,9 +412,39 @@ VITE_RECAP_PILOT=true npx playwright test test/kithmoot-node-ui.spec.ts \
 ```
 
 Read the [privacy review and integration checks](./veil-recap-review.md)
-before using the [recap pilot guide](./veil-recap-trial.md). The
-[collective requests roadmap](./collective-requests.md) covers possible
-follow-up work.
+before using the [recap pilot guide](./veil-recap-trial.md). Keep `VITE_COLLECTIVE_REQUESTS` unset for those checks.
+
+### Collective requests (web rehearsal)
+
+**Synthetic calls only.** The [four-choice rehearsal](./collective-requests.md)
+uses the same eight-key setup, HTTPS routes and private test installation
+as the written recap. Do not enable access logs. The operator can read
+each individual request and associate it with a connection.
+
+- Keep `"recapPilot": true` on both desk and TLS front. Add
+  `"collectiveRequests": true` to the desk configuration only and restart.
+  The desk validates both booleans and advertises its extra capability in
+  `/node/v1/info`. A recap-only desk rejects collective proposals.
+- Build with `VITE_COLLECTIVE_REQUESTS=true npm run build`. This selects
+  the four-choice panel in place of the standalone recap panel. Desktop
+  and ordinary builds omit the controls. Use matching builds throughout
+  the call. Only one window of either kind can occupy a room at once.
+- To return to recap only, end the window, withdraw the collective web
+  build, remove `collectiveRequests` from the desk configuration and restart
+  the desk. It cancels any remaining collective windows and keeps active
+  standalone recaps. Check the database and journal before downgrading.
+  Remove both settings to disable the whole pilot.
+
+For loopback use the same two native binaries and environment variables
+as the recap check above. Verify the Chromium case passes without skips.
+
+```sh
+npm run build:lib
+npx vitest run src/veil-{requests,recap}.test.ts src/node/kithmoot-node/{recaps,runtime}.test.ts \
+  app/src/recap-{client,panel}.test.ts --testTimeout=30000
+VITE_COLLECTIVE_REQUESTS=true npx playwright test test/kithmoot-node-ui.spec.ts \
+  --project=chromium -g 'handles four independent requests'
+```
 
 ### Veil polls
 

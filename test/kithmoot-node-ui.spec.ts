@@ -1284,15 +1284,16 @@ test('an organiser creates a moderated Veil room from nested groups and a member
   }
 })
 
-const recapWeb = process.env.VITE_RECAP_PILOT === 'true'
-test(recapWeb
+const collectiveWeb = process.env.VITE_COLLECTIVE_REQUESTS === 'true'
+const recapWeb = process.env.VITE_RECAP_PILOT === 'true' || collectiveWeb
+test(collectiveWeb ? 'an eight-key hosted Veil call collects and handles four independent requests' : recapWeb
   ? 'three participants request a recap in an eight-key hosted Veil call and the host starts an unsent draft'
   : 'the standard web build offers no recap control or requests in an eligible call', async ({ baseURL, browserName }) => {
   test.skip(browserName !== 'chromium' || !process.env.E2E_NODE_SPRY_BINARY || !process.env.E2E_NODE_SHELTER_BINARY,
     'requires Chromium and the checked Spry and room relay executables')
   test.setTimeout(300_000)
   const origin = new URL(baseURL!).origin
-  const fixture = await nodeBrowserFixture(origin, { recapPilot: true, turnPorts: { udpTcp: 34790, tls: 53499 },
+  const fixture = await nodeBrowserFixture(origin, { recapPilot: true, collectiveRequests: collectiveWeb, turnPorts: { udpTcp: 34790, tls: 53499 },
     relayPortFirst: 49160, relayPortCount: 512, aggregateBytesPerSecond: 16 * 1024 * 1024 })
   const contexts: BrowserContext[] = [], log: string[] = []
   const account = generateSecretKey(), keys = Array.from({ length: 8 }, () => generateSecretKey())
@@ -1318,14 +1319,29 @@ test(recapWeb
   async function showPanel(page: Page) {
     await openRoomDetails(page)
     const entry = page.locator('#openRecapPanel')
-    await expect(entry).toHaveAccessibleName('Request a written recap')
+    await expect(entry).toHaveAccessibleName(collectiveWeb ? 'Collective requests' : 'Request a written recap')
     await expect(entry).toHaveAccessibleDescription(/contacts the room operator/)
     await expect(entry.locator('.infoRowSub')).toBeVisible()
     await entry.click()
     await expect(page.locator('#recapDialog')).toBeVisible()
     await expect(page.locator('#recapDialog')).toHaveAccessibleDescription(/Use test keys only.*operator sees each request/)
     await expect(page.locator('#recapNode')).toHaveText('node.example')
-    await expect(page.locator('#recapQuestion')).toHaveText('Ask the host for a human-written recap in this room only.')
+    if (!collectiveWeb) await expect(page.locator('#recapQuestion')).toHaveText('Ask the host for a human-written recap in this room only.')
+  }
+  // Read the real desk reply as the loopback proxy forwards it. Chromium
+  // may discard a fulfilled response body before Playwright retrieves it.
+  async function nextRequestView(keeper: Page) {
+    const url = 'https://node.example/node/v1/recap/view'
+    let body: unknown
+    await keeper.route(url, async route => {
+      const response = await route.fetch({ url: fixture.desk + '/node/v1/recap/view' })
+      body = await response.json()
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await keeper.waitForResponse(response => response.url() === url && response.request().method() === 'POST'
+      && response.ok() && body !== undefined, { timeout: 20_000 })
+    expect(body).toHaveProperty('proposal')
+    return body
   }
   async function requestRecap(page: Page, index: number, loseReply?: 'retry' | 'proof') {
     await expect(page.locator('#recapKey')).toBeVisible()
@@ -1432,6 +1448,67 @@ test(recapWeb
       await decoded(guest, i + 1)
     }
     await Promise.all([keeper, ...guests].map(decoded))
+    if (collectiveWeb) {
+      await showPanel(keeper)
+      await keeper.locator('#recapOpen').click()
+      await expect(keeper.locator('#recapPickballot')).toHaveText('Secret ballot · 5 keys')
+      await keeper.locator('#recapMinimise').click()
+      const contribute = async (index: number, action: string, fault?: 'retry' | 'proof') => {
+        const guest = guests[index - 1]!
+        await guest.locator('#recapPick' + action).click()
+        await expect(guest.locator('#recapPick' + action)).toHaveAttribute('aria-pressed', 'true')
+        await expect(guest.locator('#recapOffer')).toHaveAccessibleDescription(/Ask the host/)
+        expect(await guest.locator('#recapDialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        await requestRecap(guest, index, fault)
+      }
+      for (const guest of guests.slice(0, 5)) await showPanel(guest)
+      await guests[0]!.setViewportSize({ width: 320, height: 640 })
+      expect(await guests[0]!.locator('#recapDialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await contribute(1, 'break', 'retry')
+      await contribute(2, 'break')
+      await contribute(3, 'recap')
+      expect(await nextRequestView(keeper)).toHaveProperty('results', {})
+      await expect(keeper.locator('#recapBannerText')).toContainText('Requests open until')
+      await contribute(3, 'break', 'proof')
+      await expect(keeper.locator('#recapBannerText')).toContainText('Five-minute break', { timeout: 20000 })
+      await keeper.locator('#recapResume').click()
+      await expect(keeper.locator('#recapWrite')).toBeHidden()
+      await keeper.locator('#recapPickbreak').press('Enter')
+      await expect(keeper.locator('#recapQuestion')).toHaveText('Ask the host to offer this room a five-minute break.')
+      await keeper.locator('#recapWrite').click()
+      await expect(keeper.locator('#chatInput')).toHaveValue('Shall we take a five-minute break?')
+      await keeper.locator('#chatInput').fill('My unfinished message')
+      await contribute(1, 'recap')
+      await contribute(2, 'recap')
+      await expect(keeper.locator('#recapBannerText')).toContainText('Written recap', { timeout: 20000 })
+      await keeper.locator('#recapResume').click()
+      await expect(keeper.locator('#recapPickbreak')).toContainText('Handled')
+      await keeper.locator('#recapPickrecap').click()
+      await keeper.locator('#recapWrite').click()
+      await expect(keeper.locator('#recapDialog')).toBeHidden()
+      await expect(keeper.locator('#chatInput')).toHaveValue('My unfinished message')
+      for (let i = 1; i <= 4; i++) await contribute(i, 'ballot')
+      for (let i = 1; i <= 3; i++) await contribute(i, 'follow-up')
+      await expect(keeper.locator('#recapBannerText')).toHaveText('Ready to review: Follow-up meeting', { timeout: 20000 })
+      await contribute(5, 'ballot')
+      await expect(keeper.locator('#recapBannerText')).toContainText('Secret ballot', { timeout: 20000 })
+      await showPanel(returning)
+      await returning.locator('#recapPickballot').click()
+      await expect(returning.locator('#recapStatus')).toContainText('Check the original roster')
+      await returning.locator('#recapRoster').fill(roster)
+      await returning.locator('#recapCheckRoster').click()
+      await expect(returning.locator('#recapPickballot')).toContainText('Verified')
+      await keeper.locator('#recapResume').click()
+      for (const action of ['ballot', 'follow-up']) {
+        await keeper.locator('#recapPick' + action).click()
+        await keeper.locator('#recapDecline').click()
+        await expect(keeper.locator('#recapPick' + action)).toContainText('Handled')
+      }
+      await keeper.locator('#recapClose').click()
+      await expect(keeper.locator('#recapDialog')).toBeHidden()
+      for (const page of [keeper, ...guests]) await expect(page.locator('#chatLog')).not.toContainText('Shall we take')
+      return
+    }
     // Pairing succeeded, but the operator has since disabled the pilot.
     await keeper.route('https://node.example/node/v1/info', async route => {
       const response = await route.fetch({ url: fixture.desk + '/node/v1/info' })
@@ -1479,10 +1556,7 @@ test(recapWeb
       await expect(guest.locator('#recapWrite')).toBeHidden()
       if (i === 0) {
         await guest.setViewportSize({ width: 1100, height: 860 })
-        // Wait for a fresh host read with two requests, not just the initial empty view.
-        const view = await keeper.waitForResponse(response => response.url() === 'https://node.example/node/v1/recap/view'
-          && response.request().method() === 'POST' && response.ok(), { timeout: 20_000 })
-        expect(await view.json()).not.toHaveProperty('proof')
+        expect(await nextRequestView(keeper)).not.toHaveProperty('proof')
         await expect(keeper.locator('#recapBannerText')).toContainText('Recap request open until')
         await expect(keeper.locator('#recapWrite')).toBeHidden()
         await expect(keeper.locator('#recapDecline')).toBeHidden()
