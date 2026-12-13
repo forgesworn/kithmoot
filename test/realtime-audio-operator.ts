@@ -1,5 +1,8 @@
 // This entry point is compiled by the audio fixture only. Its private parent
-// pipe carries aggregate counters and timing, no participant data or media.
+// pipe also supports an opt-in trace for one synthetic microphone.
+import { AudioFlight } from './realtime-flight.js'
+import { RealtimeForwarder } from '../src/realtime/forwarder.js'
+import { isAudioBatch, unpackAudioBatch } from '../src/realtime/audio-batch.js'
 import { performance } from 'node:perf_hooks'
 import { startRealtimeOperator } from '../server/realtime-operator.js'
 
@@ -31,8 +34,46 @@ function sendSnapshot(id?: number) {
   process.send?.({ id, timer, forwarding: snapshot(), loop: performance.eventLoopUtilization(), cpu: process.cpuUsage(),
     uptimeSeconds: process.uptime() }, () => {})
 }
-process.on('message', message => {
-  if (typeof message === 'number' && Number.isSafeInteger(message)) sendSnapshot(message)
+// This isolated fixture process hosts exactly one operator. Observe the
+// native link boundary without changing the shipped forwarding path.
+let flight: AudioFlight | undefined
+function trace(publication: string, publisher: string, producer: string) {
+  const probe = new AudioFlight(publication)
+  const { receive, attach } = RealtimeForwarder.prototype
+  RealtimeForwarder.prototype.receive = function (id, bytes) {
+    if (id === publisher) probe.packet(bytes, 'entered')
+    return receive.call(this, id, bytes)
+  }
+  RealtimeForwarder.prototype.attach = function (id, link, ...args) {
+    if (id === producer) {
+      const send = link.send.bind(link)
+      link.send = (bytes, options) => {
+        const at = performance.now()
+        const accepted = send(bytes, options)
+        if (accepted) {
+          if (isAudioBatch(bytes)) {
+            for (const packet of unpackAudioBatch(bytes) ?? []) probe.packet(packet, 'left', at)
+          } else probe.packet(bytes, 'left', at)
+        }
+        return accepted
+      }
+    }
+    return attach.call(this, id, link, ...args)
+  }
+  return probe
+}
+type Request = { id: number; trace: 'read' | { publication: string; publisher: string; producer: string } }
+process.on('message', raw => {
+  if (typeof raw === 'number' && Number.isSafeInteger(raw)) { sendSnapshot(raw); return }
+  const message = raw as Request
+  if (Number.isSafeInteger(message?.id) && message.trace) {
+    if (message.trace === 'read') process.send?.({ id: message.id, flight: flight?.read() })
+    else if (!flight) {
+      const { publication, publisher, producer } = message.trace
+      flight = trace(publication, publisher, producer)
+      process.send?.({ id: message.id, flight: true })
+    }
+  }
 })
 setInterval(sendSnapshot, 5000).unref()
 process.channel?.unref()
