@@ -308,6 +308,11 @@ function checkApproval(details, expected) {
     if(!details.provision||!expected.provision||!same(details.provision,expected.provision)||details.event)throw new Error('Bark provision binding mismatch')
   } else if(details.event||details.provision||expected.event||expected.provision)throw new Error('Bark request type mismatch')
   const actual={method:details.method,origin:details.origin,pubkey:details.pubkey,event:details.event??null,provision:details.provision??null}
+  if(active==='keeper-credential'&&details.method==='nip44.decrypt'){
+    const dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),false,true)
+    if(!dto?.decryption||!same(dto.decryption,expected.decryption))throw new Error('Keeper decryption binding mismatch')
+    actual.decryption=dto.decryption
+  }
   if(!expected.sha256||digest(JSON.stringify(stable(actual)))!==expected.sha256)throw new Error('Bark request digest mismatch')
 }
 
@@ -824,7 +829,7 @@ const server=createServer(async(req,res)=>{
       for(const approval of context.pages().filter(p=>p.url().startsWith(`chrome-extension://${extension}/approve.html`))){
         if(!await approval.locator('#allow-btn').isEnabled().catch(()=>false))continue
         const details=await approvalDetails(approval).catch(()=>null)
-        dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),typeof active==='string'&&active.startsWith('ordinary-'))
+        dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),typeof active==='string'&&active.startsWith('ordinary-'),active==='keeper-credential')
         if(dto)break
       }
       res.end(JSON.stringify(dto??null));return

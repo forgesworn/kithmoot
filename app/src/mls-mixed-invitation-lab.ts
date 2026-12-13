@@ -69,6 +69,17 @@ function install() {
         case 'provision': result = await need(rooms).provisionBark(a.index); break
         case 'pair-grant': result = await need(grants).pair(a.code, a.relays); break
         case 'grant-routes': result = await need(grants).routes(); break
+        case 'keeper-prepare':
+          if (labProfile() !== 'InvitationAdmins2') throw new Error('Admin2 required.')
+          result = await need(grants).prepareKeeperPermission(a.routeId, a.device, 3600, () => true)
+          break
+        case 'keeper-publish': result = await need(grants).publishKeeperPermission(a.grant, a.revision, a.revoke, () => true); break
+        case 'keeper-export': result = await need(grants).exportKeeperPermission(a.grant, a.revision); break
+        case 'keeper-records': result = await need(grants).keeperPermissions(); break
+        case 'keeper-credential':
+        case 'keeper-policy':
+          result = await need(grants).keeperCredential(a.routeId, a.issuer, a.id, a.credential, step === 'keeper-credential')
+          break
         case 'storage-records': result = await need(grants).storageRecords(); break
         case 'storage-publish': result = await need(grants).publishStorageGrant(a.grant, a.revision, a.revoke, () => true); break
         case 'storage-binding': result = await need(grants).adminStorageBinding(a.operation); break
