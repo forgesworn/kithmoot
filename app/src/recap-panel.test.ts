@@ -50,6 +50,8 @@ function setup(overrides: Partial<RecapClient> = {}) {
   const client = {
     host: false,
     nodeHost: 'node.example',
+    choose: vi.fn<RecapClient['choose']>(),
+    handle: vi.fn<RecapClient['handle']>(),
     checkRoster: vi.fn<RecapClient['checkRoster']>(),
     needsRoster: !overrides.host,
     current: vi.fn(() => true),
@@ -405,4 +407,76 @@ describe('room recap dialogue', () => {
     expect(get('Offer').hidden).toBe(true)
     expect(get('Status').textContent).toBe('The recap request has changed. Close and reopen this panel to see the current request.')
   })
+})
+
+describe('collective requests', () => {
+  it('requires a deliberate selection before showing enrolment inputs', async () => {
+    const view = vi.fn<RecapClient['view']>().mockResolvedValue({ ...active, phase: 'choose' })
+    const choose = vi.fn<RecapClient['choose']>().mockReturnValue({ ...active, choice: 'recap' })
+    const { get, dialog } = setup({ collective: true, view, choose })
+    await advance()
+    expect(dialog.innerHTML).toContain('Five keys for a secret ballot')
+    expect(get('Question').textContent).toContain('Choose a request')
+    expect(get('Inputs').hidden).toBe(true)
+    expect(get('Offer').hidden).toBe(true)
+    get('Pickrecap').click()
+    expect(get('Inputs').hidden).toBe(false)
+    expect(get('Offer').textContent).toContain('Written recap')
+  })
+
+  it('shows independent prompts, clears key inputs on change and leaves other choices open after a draft', async () => {
+    const first = { ...active, choice: 'recap' as const, ready: ['break' as const], handled: [] }
+    const selected = { ...first, choice: 'break' as const, phase: 'verified' as const }
+    const done = { ...selected, ready: [], handled: ['break' as const] }
+    const view = vi.fn<RecapClient['view']>().mockResolvedValueOnce(first).mockResolvedValue(done)
+    const choose = vi.fn<RecapClient['choose']>().mockReturnValueOnce(selected).mockReturnValue(done)
+    const handle = vi.fn<RecapClient['handle']>().mockResolvedValue(undefined)
+    const { get, client, dock } = setup({ host: true, collective: true, view, choose, handle })
+    await advance()
+    expect(get('Pickbreak').textContent).toContain('Ready')
+    expect(get('Pickballot').textContent).toContain('5 keys')
+    expect(get('Write').hidden).toBe(true)
+    get('Key').value = 'private'
+    get('Pickbreak').click()
+    expect(get('Question').textContent).toContain('five-minute break')
+    expect(get('Key').value).toBe('')
+    expect(get('Write').hidden).toBe(false)
+    get('Write').click()
+    await advance()
+    expect(handle).toHaveBeenCalledWith(active.id, 'break', expect.any(AbortSignal))
+    expect(client.compose).toHaveBeenCalledWith('break')
+    expect(client.close).not.toHaveBeenCalled()
+    expect(dock.banner.hidden).toBe(false)
+    dock.resume.click()
+    expect(get('Write').hidden).toBe(true)
+    expect(get('Decline').hidden).toBe(true)
+  })
+
+  it('does not fill a draft when a competing tab handles a prompt first', async () => {
+    const ballot = { ...active, choice: 'ballot' as const, phase: 'verified' as const, ready: ['ballot' as const] }
+    const view = vi.fn<RecapClient['view']>().mockResolvedValueOnce(ballot).mockResolvedValue({ ...ballot, ready: [], handled: ['ballot'] })
+    const { get, client } = setup({ host: true, collective: true, view, handle: vi.fn().mockRejectedValue(Error('conflict')) })
+    await advance()
+    expect(get('Write').hidden).toBe(false)
+    get('Write').click()
+    await advance()
+    expect(client.compose).not.toHaveBeenCalled()
+    expect(get('Write').hidden).toBe(true)
+    expect(get('Status').textContent).toContain('handled')
+  })
+})
+
+it('distinguishes a receipt from inclusion and names the choice before confirming', async () => {
+  const ballot = { ...active, choice: 'ballot' as const, ready: [] }
+  const view = vi.fn<RecapClient['view']>().mockResolvedValueOnce(ballot)
+    .mockResolvedValue({ ...ballot, phase: 'verified', included: false, ready: ['ballot'] })
+  const { get, select } = setup({ view, collective: true, needsRoster: false })
+  await advance()
+  expect(get('Offer').textContent).toContain('Secret ballot')
+  get('Key').files = [new File(['key'], 'enrolment.txt')]
+  select(get('Key'), 'enrolment.txt')
+  get('Offer').click()
+  await advance()
+  expect(get('Status').textContent).toContain('outside')
+  expect(get('Offer').hidden).toBe(true)
 })

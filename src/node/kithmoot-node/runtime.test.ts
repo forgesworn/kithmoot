@@ -220,6 +220,13 @@ it('accepts only an explicit boolean for the recap pilot in the node configurati
   for (const recapPilot of [1, null, 'true']) expect(() => validateConfiguration({ ...configuration(), recapPilot })).toThrow()
 })
 
+it('requires the underlying recap routes and an explicit boolean for collective requests', () => {
+  for (const collectiveRequests of [null, 1, 'true']) {
+    expect(() => validateConfiguration({ ...configuration(), recapPilot: true, collectiveRequests })).toThrow()
+  }
+  expect(() => validateConfiguration({ ...configuration(), collectiveRequests: true })).toThrow()
+})
+
 it('exposes recap support only while the running desk is configured for it', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'recap-runtime-')); paths.push(directory)
   const binary = join(directory, 'backend')
@@ -227,13 +234,14 @@ it('exposes recap support only while the running desk is configured for it', asy
   const [deskPort, spryPort, shelterPort] = await fixturePorts()
   const config = { ...configuration(), spryBinary: binary, shelterBinary: binary, deskPort, spryPort, shelterPort }
   initialise(directory, config)
-  for (const recapPilot of [undefined, true, false]) {
-    if (recapPilot !== undefined) writeFileSync(join(directory, 'node.json'), JSON.stringify({ ...config, recapPilot }))
+  for (const [recapPilot, collectiveRequests] of [[undefined, undefined], [true, true], [true, false], [false, false]]) {
+    if (recapPilot !== undefined) writeFileSync(join(directory, 'node.json'), JSON.stringify({ ...config, recapPilot, collectiveRequests }))
     const node = await runNode(directory)
     try {
       const base = 'http://127.0.0.1:' + deskPort
       const info = await (await fetch(base + '/node/v1/info', { headers: { connection: 'close' } })).json()
       expect(info.recapPilot).toBe(recapPilot || undefined)
+      expect(info.collectiveRequests).toBe(collectiveRequests || undefined)
       const response = await fetch(base + '/node/v1/recap/view', { method: 'POST', headers: {
         'Content-Type': 'application/json', connection: 'close' }, body: JSON.stringify({ ticket: '12'.repeat(32) }) })
       expect(await response.json()).toEqual({ error: recapPilot ? 'recap-not-found' : 'not-found' })

@@ -16,13 +16,15 @@ import { VitePWA } from 'vite-plugin-pwa'
 const here = dirname(fileURLToPath(import.meta.url))
 const BASE = '/j/'
 const desktop = process.env.VITE_DESKTOP === 'true'
-const recapPilot = !desktop && process.env.VITE_RECAP_PILOT === 'true'
+const collectiveRequests = !desktop && process.env.VITE_COLLECTIVE_REQUESTS === 'true'
+const recapPilot = collectiveRequests || !desktop && process.env.VITE_RECAP_PILOT === 'true'
 const standardNotes = webNotesFor(JSON.parse(readFileSync(join(here, 'src/release-notes.json'), 'utf8')))
 if (!standardNotes) throw new Error('Check the web summary in app/src/release-notes.json')
 const releaseNotes = recapPilot ? pilotNotes(standardNotes) : standardNotes
 function pilotNotes(standard: NonNullable<typeof standardNotes>) {
-  const pilot = webNotesFor(JSON.parse(readFileSync(join(here, 'src/recap-release-notes.json'), 'utf8')))
-  if (!pilot) throw new Error('Check the pilot summary in app/src/recap-release-notes.json')
+  const file = collectiveRequests ? 'src/collective-release-notes.json' : 'src/recap-release-notes.json'
+  const pilot = webNotesFor(JSON.parse(readFileSync(join(here, file), 'utf8')))
+  if (!pilot) throw new Error('Check the pilot summary in app/' + file)
   const notes = webNotesFor({ ...pilot, id: pilot.id + '-' + standard.id, changes: [...pilot.changes, ...standard.changes] })
   if (!notes) throw new Error('Check the combined recap and web notes')
   return notes
@@ -31,6 +33,7 @@ const recapMarkup: Plugin = {
   name: 'recap-pilot',
   transformIndexHtml(html) {
     return html.replace(/<!-- recap-pilot -->([\s\S]*?)<!-- end-recap-pilot -->/g, recapPilot ? '$1' : '')
+      .replace('<!-- request-title -->', collectiveRequests ? 'Collective requests' : 'Request a written recap')
   },
 }
 const desktopNotes = JSON.parse(readFileSync(join(here, 'src/desktop-release-notes.json'), 'utf8'))
@@ -136,6 +139,7 @@ export default defineConfig({
   base: BASE,
   define: {
     __RECAP_PILOT__: JSON.stringify(recapPilot),
+    __COLLECTIVE_REQUESTS__: JSON.stringify(collectiveRequests),
     __DIAGNOSTICS_VERSION__: JSON.stringify(desktop ? desktopVersion : releaseNotes.id),
     __BUNDLED_RELEASE_NOTES__: JSON.stringify(bundledNotes),
   },

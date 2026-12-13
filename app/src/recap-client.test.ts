@@ -186,7 +186,10 @@ it('compares a returning guest’s private roster locally before confirming an e
   expect(readView).toHaveBeenCalledTimes(4)
 })
 
-it.each([true, false])('reconciles a lost receipt against the frozen proof (included %s)', async included => {
+it.each([
+  { lost: true, included: true }, { lost: true, included: false },
+  { lost: false, included: true }, { lost: false, included: false },
+])('checks local support against the frozen proof (lost $lost, included $included)', async ({ lost, included }) => {
   const now = 1900000000, secret = generateSecretKey(), authoritySk = generateSecretKey(), service = generateSecretKey()
   const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId, origin: 'https://node.example',
     serviceKey: getPublicKey(service), now, endsAt: now + 600 }), now)!
@@ -199,9 +202,11 @@ it.each([true, false])('reconciles a lost receipt against the frozen proof (incl
   const fetcher: typeof fetch = async (url, init) => {
     if (url === node.origin + '/node/v1/info') return enabledInfo(node)
     if (String(url).endsWith('/view')) return Response.json({ proposal, proof })
-    if (included) contributions[2] = openRecapOffer(JSON.parse(String(init!.body)).envelope, proposal, members, service)
+    const offered = openRecapOffer(JSON.parse(String(init!.body)).envelope, proposal, members, service)
+    if (included) contributions[2] = offered
     proof = signRecapProof(proposal, members, contributions, service, now)
-    throw Error('Reply lost')
+    if (lost) throw Error('Reply lost')
+    return Response.json({ accepted: true, keyImage: offered.keyImage })
   }
   const client = recapClient({ node, secret, participant: getPublicKey(generateSecretKey()), deviceSk: generateSecretKey(),
     phase: 'active', epochHint: 0, startsAt: now }, { now: () => now, current: () => true,
@@ -210,8 +215,10 @@ it.each([true, false])('reconciles a lost receipt against the frozen proof (incl
   await client.view(signal)
   const file = new File([bytesToHex(keys[3])], 'enrolment.txt')
   const roster = JSON.stringify(nodeVeilRoster(node, { startsAt: now, members }))
-  await expect(client.offer(proposal.id, roster, file, signal)).rejects.toThrow()
-  expect(client.canRetry(proposal.id)).toBe(true)
+  const submitted = client.offer(proposal.id, roster, file, signal)
+  if (lost) await expect(submitted).rejects.toThrow()
+  else await submitted
+  expect(client.canRetry(proposal.id)).toBe(lost)
   expect(await client.view(signal)).toMatchObject({ phase: 'verified', included })
   expect(client.canRetry(proposal.id)).toBe(false)
 })
@@ -268,4 +275,88 @@ it('discards a pending offer when the operator disables the pilot before retry',
   await expect(client.retry(proposal.id, signal)).rejects.toThrow()
   expect(client.canRetry(proposal.id)).toBe(false)
   expect(offers).toBe(1)
+})
+
+it('checks the extra opt-in, keeps retries local to each choice and refuses swapped results and stale responses', async () => {
+  const { collective } = await import('../../src/veil-requests.js')
+  const now = 1900000000, secret = generateSecretKey(), authoritySk = generateSecretKey(), service = generateSecretKey()
+  const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId, origin: 'https://node.example',
+    serviceKey: getPublicKey(service), now, endsAt: now + 600 }), now)!
+  const keys = Array.from({ length: 8 }, () => generateSecretKey()), members = keys.map(getPublicKey).sort()
+  const state = { node, secret, deviceSk: generateSecretKey(), participant: getPublicKey(generateSecretKey()),
+    phase: 'active' as const, startsAt: now, epochHint: 0 }
+  const veil = { startsAt: now, members }, roster = JSON.stringify(nodeVeilRoster(node, veil))
+  const context = { room: node.room, authority: node.authority, serviceKey: node.serviceKey, members,
+    binding: recapBinding(collective.ticket(secret, 'call', 0)) }
+  const signal = new AbortController().signal, offers: string[] = []
+  let enabled = false, sent = 0, active = true, results = {}, handled = 0
+  let proposal: Event
+  const fetcher: typeof fetch = async (url, init) => {
+    if (url === node.origin + '/node/v1/info') return Response.json({ ...await enabledInfo(node).json(), collectiveRequests: enabled })
+    sent++
+    const body = JSON.parse(String(init!.body))
+    if (body.action === 'open') {
+      proposal = collective.read(body.proposal, context, now)
+      return Response.json({ id: proposal.id })
+    }
+    if (body.action === 'handle') {
+      expect(body.id).toBe(collective.subject(proposal, 'break'))
+      handled++
+      active = false
+      return Response.json({ id: body.id })
+    }
+    expect(body.ticket).toEqual(collective.ticket(secret, 'call', 0))
+    if (body.envelope) {
+      expect(body.id).toBe(collective.subject(proposal, 'break'))
+      offers.push(String(init!.body))
+      throw Error('lost')
+    }
+    return Response.json({ proposal, results })
+  }
+  const opts = { now: () => now, current: () => active, call: 'call', epoch: 0, epochSecret: secret, fetcher, compose: vi.fn(), collective: true }
+  const host = recapClient({ ...state, authoritySk, veil }, opts)
+  const guest = recapClient(state, opts)
+  expect(await guest.view(signal)).toBe('unsupported')
+  await expect(host.open(signal)).rejects.toThrow()
+  expect(sent).toBe(0)
+  enabled = true
+  const opened = await host.open(signal)
+  const { id } = opened
+  expect(opened.phase).toBe('choose')
+  expect(await guest.view(signal)).toMatchObject({ phase: 'choose' })
+  const untouched = new File([bytesToHex(keys[0])], 'key')
+  const read = vi.spyOn(untouched, 'text')
+  await expect(guest.offer(id, roster, untouched, signal)).rejects.toThrow()
+  expect(read).not.toHaveBeenCalled()
+  expect(offers).toHaveLength(0)
+  guest.choose(id, 'break')
+  await expect(guest.offer(id, roster, new File([bytesToHex(keys[0])], 'key'), signal)).rejects.toThrow()
+  guest.choose(id, 'recap')
+  expect(guest.canRetry(id)).toBe(false)
+  guest.choose(id, 'break')
+  await expect(guest.retry(id, signal)).rejects.toThrow()
+  expect(offers).toEqual([expect.any(String), offers[0]])
+  const units = keys.slice(0, 3).map(key =>
+    collective.open(collective.seal(proposal!, context, key, now, 'break').envelope, proposal!, members, service, 'break'))
+  const proof = collective.sign(proposal!, members, units, service, now, 'break')
+  results = { recap: { proof, handled: false } }
+  await expect(host.view(signal)).rejects.toThrow()
+  results = { break: { proof, handled: false } }
+  expect(await guest.view(signal)).toMatchObject({ phase: 'verified', included: true, ready: ['break'] })
+  for (const invalid of [{}, { other: { proof, handled: false } }, { break: { proof, handled: 0 } },
+    { break: { proof: { ...proof, sig: '00'.repeat(64) }, handled: false } }]) {
+    results = invalid
+    await expect(guest.view(signal)).rejects.toThrow()
+  }
+  results = { break: { proof, handled: false } }
+  const reopened = recapClient(state, opts)
+  await reopened.view(signal)
+  expect(reopened.choose(id, 'break')).toMatchObject({ phase: 'check-roster', ready: [] })
+  expect(reopened.checkRoster(id, roster)).toMatchObject({ phase: 'verified', ready: ['break'] })
+  expect(await host.view(signal)).toMatchObject({ phase: 'choose', ready: ['break'] })
+  await expect(host.handle(id, 'recap', signal)).rejects.toThrow()
+  host.choose(id, 'break')
+  await expect(host.handle(id, 'break', signal)).rejects.toThrow()
+  expect(handled).toBe(1)
+  expect(opts.compose).not.toHaveBeenCalled()
 })

@@ -127,15 +127,16 @@ async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Rec
 }
 
 /** Check for an opt-in on the pinned node without disclosing any call data. */
-export async function nodeSupportsRecap(record: NodeRoomRecord, options: NodeClientOptions) {
+export async function nodeSupportsRecap(record: NodeRoomRecord, options: NodeClientOptions, multiple = false) {
   const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
   const info = await nodeInfo(nodeOrigin(node.origin), options)
   return info.v === 1 && info.profile === 'kithmoot-node/1' && info.origin === node.origin
     && info.serviceKey === node.serviceKey && Object.hasOwn(info, 'recapPilot') && info.recapPilot === true
+    && (!multiple || Object.hasOwn(info, 'collectiveRequests') && info.collectiveRequests === true)
 }
 
 export function manageNodeRecap(record: NodeRoomRecord, authority: ParticipantIdentity,
-  command: { action: 'open'; proposal: Event } | { action: 'renew' | 'close'; id: string }, options: NodeClientOptions = {}) {
+  command: { action: 'open'; proposal: Event } | { action: 'renew' | 'close' | 'handle'; id: string }, options: NodeClientOptions = {}) {
   const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
   if (node.authority !== authority.pubkey) return invalid()
   return request(node.origin, RECAP_ROUTES.manage, { ...command, room: node.room }, authority, options)
