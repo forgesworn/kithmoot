@@ -1,5 +1,5 @@
-// A real WebSocket exchange with the disposable Bothy lab. Only the bearer
-// is replaced. The signed URL remains the canonical saved route.
+// WebSockets enter the selected Bothy lab through a loopback port.
+// The signed URL always uses the paired node, never the forwarding port.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -13,7 +13,9 @@ import { publishMlsKeeperInboxDeposit } from './mls-keeper-inbox-deposit-relay.j
 import { readMlsKeeperInboxPage } from './mls-keeper-inbox-relay.js'
 import { publishKeeperInboxPermission } from './mls-keeper-permission-relay.js'
 
-const box = '11'.repeat(32), url = keeperInboxDestination(box)
+const box = process.env.VMLS_INBOX_NODE ?? '11'.repeat(32)
+if (!/^[0-9a-f]{64}$/.test(box)) throw Error('Expected a private lab node')
+const url = keeperInboxDestination(box)
 const live = () => true, now = () => Math.floor(Date.now() / 1000)
 function identity(byte: number): VmlsRevocationIdentity {
   const key = new Uint8Array(32).fill(byte)
@@ -24,7 +26,7 @@ function identity(byte: number): VmlsRevocationIdentity {
 const root = identity(1), keeper = identity(4), device = identity(7)
 
 it('pins the private lab destination to the synthetic node', () => {
-  expect(url).toBe('ws://ceirceirceirceirceirceirceirceirceirceirceirceirceiq/events')
+  expect(keeperInboxDestination('11'.repeat(32))).toBe('ws://ceirceirceirceirceirceirceirceirceirceirceirceirceiq/events')
 })
 
 const dir = process.env.VMLS_INBOX_LAB

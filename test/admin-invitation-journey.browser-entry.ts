@@ -59,8 +59,8 @@ export async function lifecycle() {
 let panel: BrowserMlsRoomDevelopmentPanel | undefined
 export function openPanel() { panel = new BrowserMlsRoomDevelopmentPanel(() => undefined); panel.open() }
 
-export async function revokedInviter() {
-  const f = await invitationFixture('InvitationAdmins2')
+export async function revokedInviter(inboxNode?: string) {
+  const f = await invitationFixture('InvitationAdmins2', inboxNode)
   active('create', await f.create('alice'))
   const invitation = active('issue', await f.issue('alice', 'bob'))
   await f.observeIssuerTombstone('bob', 'alice')
@@ -74,4 +74,38 @@ export async function revokedInviter() {
     return { code: native.code, leafPrompts: f.stats().leafConsents - before }
   }
   throw new Error('The engine did not reject the revoked issuer')
+}
+
+// This lab exercises two different decisions. A signed deletion changes
+// admission policy. Removing an existing member still needs an admin Commit.
+export async function linkedDecisions(node: string) {
+  if (!/^[0-9a-f]{64}$/.test(node)) throw Error('Missing Link peer')
+  const refused = await revokedInviter(node)
+  const control = await invitationFixture('InvitationAdmins2', node)
+  active('control create', await control.create('alice'))
+  const invitation = active('control issue', await control.issue('alice', 'bob'))
+  await control.observeIssuerTombstone('bob', 'carol')
+  control.restart('bob')
+  active('unrelated credential', await control.accept('bob', 'alice', invitation.authorization))
+
+  const f = await invitationFixture('InvitationAdmins2', node)
+  active('group create', await f.create('bob'))
+  await added(f, 'bob', 'alice')
+  await added(f, 'bob', 'carol', ['alice'])
+  const own = active('member', await f.read('alice')).members.find((m: any) => m.own)
+  if (!own || own.device !== f.metadata('alice').device) throw Error('Missing target device')
+  await f.observeIssuerTombstone('bob', 'alice')
+  f.restart('bob')
+  const roster = active('before admin decision', await f.read('bob')).members
+  if (!roster.some((m: any) => m.leafId === own.leafId && m.device === own.device)) throw Error('Premature removal')
+  const removal = active('admin removal', await f.remove('bob', own.leafId))
+  await f.commit('bob', removal, ['alice', 'carol'])
+  f.restart('bob')
+  const after = active('applied roster', await f.read('bob')).members
+  if (after.some((m: any) => m.leafId === own.leafId || m.device === own.device)) throw Error('Stale removed member')
+  await deliver(f, 'bob', ['carol'], 'surviving member control')
+  const delivered = active('surviving member', await f.read('carol')).history.some((entry: any) =>
+    entry.direction === 'received' && new TextDecoder().decode(entry.body) === 'surviving member control')
+  return { refused, unrelatedAccepted: true, removedPhase: active('removed member', await f.read('alice')).phase.type,
+    retainedUntilCommit: true, delivered }
 }
