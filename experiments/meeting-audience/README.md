@@ -228,6 +228,45 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   npm run test:realtime
 ```
 
+For a stage running on one host, add `REALTIME_TRACE_AUDIO=1` to follow
+the first presenter's generated microphone to the second participant
+(the producer). The audience can still run elsewhere. A second stage
+browser or external ICE profile disables the shared clock assumption
+and is rejected. This option only instruments the disposable browser
+and operator processes.
+
+Read `groups[].audioFlight` alongside playback and operator counters.
+`sent` counts accepted sends from the first unpaused packet through
+collection, including setup. `complete` counts samples matched at all
+seven points. Each pair of points has its own sample count, median,
+95th percentile, maximum and count over 200 ms. Packets discarded before
+decode contribute to earlier measurements. Compare the counts before
+interpreting the percentiles. A fast decoder can coexist with late input.
+
+| Interval | What the probe times |
+| --- | --- |
+| `captureToSend` | Estimated microphone capture through encoding and the sender queue to an accepted send |
+| `sendToOperator` | Browser send to the operator's incoming datagram callback, including channel and callback scheduling |
+| `inOperator` | Arrival through batching and fanout to the producer's accepted send |
+| `operatorToBrowser` | Operator send to the producer's datagram callback after unpacking |
+| `browserToDecode` | Receipt through authentication and queuing to WebCodecs submission |
+| `inDecoder` | Submission to WebCodecs output, including callback scheduling |
+
+`captureToBrowser` and `captureToDecode` measure end-to-end intervals
+on the same packets. Neither includes speaker playout or audience HLS.
+The 200 ms count measures elapsed time. The receiver's late-packet
+test instead measures excess delay relative to that source's fastest
+arrival. The probe cannot distinguish network delay from an application
+waiting to receive a callback.
+
+The harness joins the first 8,192 single-fragment microphone packets by
+sequence and matches Opus output in submission order between resets.
+It retains only aggregate timing in the results file. Check `truncated`
+for a full sample table and `invalid` for reversed clock readings over
+1 ms. A clock shift over 5 ms suppresses the interval summary. Treat a
+missing summary as unknown. The report does not contain any packet
+bytes, absolute timestamps, participant IDs or publication IDs.
+
 Use `KITHMOOT_AUDIENCE_HLS_MODE=whole` for complete segments or omit
 it for Sapflow's low-latency mode. For the ten-player control, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
 set `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. With HTTP readers, use 20–2,000

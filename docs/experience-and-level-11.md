@@ -245,6 +245,8 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Two 60-second repeats](programme-listening.md#checking-brief-pauses-during-a-full-stage)
   passed with ten local viewers. A 25-viewer run on the shared host lost
   audio and video during severe operator delays.
+  [Packet timings](programme-listening.md#following-one-microphone-into-the-producer)
+  showed that speech could already be late when the operator received it.
   Isolate the stage from the audience machines and prove
   repeatability at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000

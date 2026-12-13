@@ -74,7 +74,7 @@ jobs:
           npm run build:realtime
           npm run build:lib
           npm run test:realtime:unit
-          npx vitest run test/realtime-build.test.ts test/realtime-stage.test.ts --maxWorkers=1
+          npx vitest run test/realtime-build.test.ts test/realtime-stage.test.ts test/realtime-flight.test.ts --maxWorkers=1
       - run: npx playwright install --with-deps chromium
       - name: Forwarded generated media, protected sharing, loss and replacement
         run: npm run test:realtime
@@ -89,6 +89,7 @@ jobs:
           REALTIME_AUDIO_PLAYOUT: pcm
           REALTIME_PARTICIPANTS: '4'
           REALTIME_STAGE_CAMERAS: '2'
+          REALTIME_TRACE_AUDIO: '1'
       - name: Same-codec mesh comparison
         run: npm run test:realtime
         env:

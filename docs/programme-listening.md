@@ -653,6 +653,77 @@ the full stage on an idle machine before drawing conclusions about
 conference quality. Private logs are under
 `kithmoot-stage-dispatch-20261213`.
 
+## Following one microphone into the producer
+
+On 13 December we followed the first presenter's microphone through
+the second participant's Opus decoder. The
+[optional timing probe](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+matches individual packets on a single stage host. It includes startup.
+Audience measurements begin separately on each viewer's first verified
+gallery. Both share changes and all 16 microphones stayed in the test.
+
+On the first 25-viewer trial, **538 of 3,355** sends took more than 200 ms
+to reach the forwarder's receive callback. All 3,355 reached the producer
+browser. Only 2,817 entered its decoder. The slowest matched send took
+1,433.7 ms to reach the operator. After that callback the longest measured
+wait to hand a packet back to the channel was 39.6 ms. These are different
+intervals. An operator can meet its own 80 ms residence deadline while
+speech is already stale on arrival.
+
+With ten viewers on the other Mac, the producer decoded all 3,438 traced
+packets. Capture to decoder output took 33.8 ms at p95. No stage path
+froze or had a resumed audio gap over 150 ms. The audience still had 20
+stalled playback windows and 5,614 missing microphone tones. The audience
+Mac had 3.78% median CPU idle. The trace covers only the stage input.
+It cannot establish what a viewer heard.
+
+### Comparing batch intervals
+
+The stage ran on the M4 Max. Each cold join requested 60 seconds of
+playback after the last viewer verified the gallery. The table shows p95
+durations for the same generated microphone. The first interval includes
+the sender channel, transport, native processing and scheduling of the
+incoming callback. The second ends at the forwarder's accepted send.
+The third ends at delivery to the producer browser. The last covers
+WebCodecs submission to output for surviving packets. Do not add these
+percentiles.
+
+| Viewers M4 / M1 | Batch | CPU idle M4 | Send to operator | Inside operator | To browser | Decode | Stage gaps over 150 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 / 10 | 4 ms | 51.27% | 3.8 ms | 4.6 ms | 0.5 ms | 0.3 ms | 0 |
+| 25 / 0 | 4 ms | 4.48% | 377.5 ms | 6.3 ms | 2.2 ms | 0.7 ms | 11,010 |
+| 25 / 0 | 8 ms | 11.36% | 1,341.3 ms | 8.7 ms | 1.2 ms | 0.4 ms | 6,628 |
+| 25 / 0 | 4 ms | 3.33% | 1,253.4 ms | 7.4 ms | 1.3 ms | 0.5 ms | 7,161 |
+| 25 / 0 | 8 ms | 16.02% | 13.5 ms | 8.7 ms | 1.0 ms | 0.4 ms | 84 |
+| 8 / 2 | 4 ms | 34.70% | 7.9 ms | 5.1 ms | 0.7 ms | 0.3 ms | 222 |
+| 10 / 0 | 4 ms | 29.09% | 9.6 ms | 5.1 ms | 0.8 ms | 0.3 ms | 0 |
+
+The 8 ms experiment reduced accepted sends from 6,103–6,181 per second
+to 5,592–5,633. All four 25-viewer trials failed. The machines had other
+workloads, and none of these four trials retained 25% idle CPU. Keep the
+4 ms window. To separate channel delay from native callback scheduling,
+time ingress before the handoff to JavaScript on an isolated operator.
+
+
+### Checking stage and viewer results separately
+
+Splitting the viewers eight and two gave a clean audience sample but
+222 resumed stage audio gaps over 150 ms. The M1 had 0.29% median CPU
+idle. Moving all ten viewers to the M4 gave one passing minute with
+no stage gaps over 150 ms, frozen video paths, stalls or missing tones.
+The producer decoded all 3,323 packets from the sampled microphone.
+The gallery opened in 2,204 ms at p95. The hosts were shared and load
+changed between runs. This does not establish a viewer limit.
+
+An early four-person check matched only 22 of 496 decoder outputs by
+timestamp. WebCodecs can reconstruct the output clock. Matching each
+generated 20 ms Opus input to the next output in order matched all 496
+on repeat and all 697 in the four-seat, two-camera check. This assumption
+is specific to the generated stream.
+
+[Measurements and checksums](evidence/programme-flight-20261213.json)
+cover all eight full-stage trials, including the untraced baseline.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
