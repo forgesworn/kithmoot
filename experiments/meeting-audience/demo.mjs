@@ -11,7 +11,9 @@ const config = await prepareMeeting({
   labels: ['Privacy', 'Wallets', 'Relays', 'Identity', 'Events', 'Governance', 'Other'],
   opens: now - 1000, closes: now + 120_000, voters: 3, writers: ['Demo attendee'],
 })
-const meeting = await openMeeting(config, { state, assets })
+const programme = process.env.SAPFLOW_EVENT || process.env.SAPFLOW_PORT
+  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT } : undefined
+const meeting = await openMeeting(config, { state, assets, programme })
 const url = meeting.origin + '/#host=' + config.host
 console.log('Audience   ' + url)
 console.log('Voter      ' + url + '&vote=' + config.inviteCodes[0])

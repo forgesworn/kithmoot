@@ -79,9 +79,9 @@ test.beforeEach(async ({ page }, testInfo) => {
   })
 })
 
-async function openFeed(page: Page, url: string, options: { withVideo?: boolean; maxBufferedBytes?: number } = {}) {
+async function openFeed(page: Page, url: string, options: { withVideo?: boolean; maxBufferedBytes?: number; audioMarkers?: boolean } = {}) {
   await page.goto(url)
-  await page.evaluate(async ({ captureUrl, audioUrl, withVideo, maxBufferedBytes }) => {
+  await page.evaluate(async ({ captureUrl, audioUrl, withVideo, maxBufferedBytes, audioMarkers }) => {
     const { ProgrammeCapture }: { ProgrammeCapture: typeof import('../src/programme-capture.js').ProgrammeCapture } = await import(captureUrl)
     const { ProgrammeAudio }: { ProgrammeAudio: typeof import('../src/programme-audio.js').ProgrammeAudio } = await import(audioUrl)
     document.querySelector('button')!.addEventListener('click', () => {
@@ -92,6 +92,11 @@ async function openFeed(page: Page, url: string, options: { withVideo?: boolean;
         const oscillator = context.createOscillator()
         const gain = context.createGain()
         oscillator.frequency.value = frequency
+        if (audioMarkers) {
+          for (let second = 1; second <= 100; second++) {
+            oscillator.frequency.setValueAtTime(second % 2 ? frequency * 1.5 : frequency, context.currentTime + second)
+          }
+        }
         gain.gain.value = index === 0 ? 0.4 : 0.15
         oscillator.connect(gain).connect(stereo, 0, index)
         oscillator.start()
@@ -634,3 +639,27 @@ test('encodes an audio-only FLV and aborts a blocked destination', async ({ page
     await page.evaluate(() => window.programmeFeed?.stop())
   }
 })
+
+// The audience prototype has its own dependencies. Load it only in the
+// explicit loopback Sapflow rehearsal, outside the normal capture matrix.
+if (process.env.KITHMOOT_SAPFLOW_BIN) {
+  test('delivers one programme through Sapflow to ten audience players', async ({ browser, page, fixtureUrl }, info) => {
+    test.setTimeout(100_000)
+    const { rehearse } = await import(new URL('../experiments/meeting-audience/sapflow-rehearsal.mjs', import.meta.url).href)
+    try {
+      await rehearse(browser, await disposableCertificate(), async (options: { destination: string; streamKey: string; ca: Buffer }) => {
+        const ingress = await openIngress(fixtureUrl, (input, mimeType, signal) => publishProgramme(input, { ...options, mimeType, signal }))
+        try {
+          await openFeed(page, fixtureUrl, { withVideo: true, audioMarkers: true })
+          await connectFeed(page, fixtureUrl, ingress)
+          return ingress
+        } catch (error) {
+          await ingress.close()
+          throw error
+        }
+      }, () => endFeed(page), info.outputDir)
+    } finally {
+      await page.evaluate(() => window.programmeFeed?.stop())
+    }
+  })
+}

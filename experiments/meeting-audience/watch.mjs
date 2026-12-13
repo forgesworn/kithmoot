@@ -1,0 +1,93 @@
+const video = document.querySelector('#programme video')
+const welcome = document.getElementById('welcome')
+const status = document.getElementById('playback')
+const watch = document.getElementById('watch')
+const edge = document.getElementById('edge')
+const leave = document.getElementById('leave')
+const source = '/programme/index.m3u8'
+let current
+
+function stop(message) {
+  const session = current
+  if (!session) return
+  current = undefined
+  session.events.abort()
+  session.player?.destroy()
+  video.pause()
+  video.removeAttribute('src')
+  video.load()
+  video.hidden = edge.hidden = leave.hidden = true
+  video.controls = false
+  welcome.hidden = false
+  status.textContent = message
+  watch.focus({ preventScroll: true })
+}
+
+async function start() {
+  if (current) return
+  const session = { events: new AbortController() }
+  current = session
+  const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
+  const fail = () => {
+    if (current === session) stop('Programme unavailable. Try again in a moment.')
+  }
+  status.textContent = 'Connecting…'
+  welcome.hidden = true
+  video.hidden = leave.hidden = false
+  video.controls = true
+  video.focus({ preventScroll: true })
+  listen('playing', () => { status.textContent = 'Playing' })
+  listen('waiting', () => { status.textContent = 'Buffering…' })
+  listen('pause', () => { status.textContent = 'Paused' })
+  listen('ended', () => stop('Programme ended'))
+  listen('error', fail)
+  listen('progress', () => { edge.hidden = !video.seekable.length })
+  // Load the local decoder only when someone opts into playback.
+  let Hls
+  try { Hls = (await import('/hls.js')).default } catch { /* Try native HLS below. */ }
+  if (session !== current) return
+  if (Hls?.isSupported()) {
+    // Sapflow returns 404 until the first keyframe and audio are ready.
+    const errorRetry = {
+      maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 2000,
+      shouldRetry(config, count, timeout, response, retry) {
+        if (response?.code !== 404) return retry
+        if (session === current) status.textContent = 'Waiting for the programme…'
+        return count < config.maxNumRetry
+      },
+    }
+    const player = new Hls({
+      enableWorker: false, lowLatencyMode: true, backBufferLength: 15,
+      manifestLoadPolicy: { default: { ...Hls.DefaultConfig.manifestLoadPolicy.default, errorRetry } },
+    })
+    session.player = player
+    player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
+    player.loadSource(source)
+    player.attachMedia(video)
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = source
+  } else {
+    stop('This browser cannot play the programme.')
+    watch.disabled = true
+    return
+  }
+  play(session)
+}
+
+function play(session) {
+  video.play().catch(error => {
+    if (current === session && error.name === 'NotAllowedError') status.textContent = 'Press play to hear the meeting.'
+  })
+}
+
+watch.addEventListener('click', start)
+edge.addEventListener('click', () => {
+  const ranges = video.seekable
+  if (!current || !ranges.length) return
+  const last = ranges.length - 1
+  const target = current.player?.liveSyncPosition ?? ranges.end(last) - 2
+  video.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
+  play(current)
+})
+leave.addEventListener('click', () => stop('Stopped watching'))
+window.addEventListener('pagehide', () => stop('Stopped watching'))

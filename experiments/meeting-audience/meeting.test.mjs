@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -129,6 +131,48 @@ test('a chat reconnect skips a hidden message and a muted writer cannot post', a
     } finally { await reader.cancel() }
   } finally {
     await meeting.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
+
+test('the watch route serves one local event without forwarding audience credentials or redirects', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'audience-stream-'))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Which topic?', labels: ['A', 'B'], opens: now - 1000, closes: now + 30000, voters: 1 })
+  const seen = []
+  const upstream = createServer((req, res) => {
+    seen.push({ path: req.url, cookie: req.headers.cookie, auth: req.headers.authorization })
+    if (req.url.endsWith('_seg4.mp4')) return res.writeHead(302, { location: 'https://example.invalid/' }).end()
+    res.writeHead(200, { 'set-cookie': 'not-for-viewers=1' }).end('sample')
+  })
+  await once(upstream.listen(0, '127.0.0.1'), 'listening')
+  let meeting
+  try {
+    const port = upstream.address().port
+    for (const event of ['other', 'event-test/other', 'event-test?pass=1']) {
+      await assert.rejects(openMeeting(config, { state, programme: { port, event } }), /event ID/)
+    }
+    meeting = await openMeeting(config, { state, programme: { port, event: 'event-test' } })
+    const url = meeting.origin + '/programme/'
+    for (const path of ['stream.m3u8?_HLS_msn=4&_HLS_part=2', 'abc_init.mp4', 'abc_part32.mp4']) {
+      const res = await fetch(url + path, { headers: { cookie: 'private', authorization: 'private' } })
+      assert.equal(await res.text(), 'sample')
+      assert.equal(res.headers.has('set-cookie'), false)
+      assert.equal(res.headers.get('cache-control'), 'no-store')
+      assert.deepEqual(seen.at(-1), { path: '/live/event-test/' + path, cookie: undefined, auth: undefined })
+    }
+    for (const path of ['other/index.m3u8', 'abc_init.mp4?user=1', 'stream.m3u8?pass=x', 'anything.js', '%2findex.m3u8']) {
+      assert.equal((await fetch(url + path)).status, 404)
+    }
+    assert.equal((await fetch(url + 'index.m3u8', { headers: { origin: 'https://example.invalid' } })).status, 403)
+    assert.equal(seen.length, 3)
+    const redirect = await fetch(url + 'abc_seg4.mp4', { redirect: 'manual' })
+    assert.equal(redirect.status, 503)
+    assert.equal(redirect.headers.has('location'), false)
+  } finally {
+    await meeting?.close()
+    upstream.closeAllConnections()
+    upstream.close()
     await rm(state, { recursive: true, force: true })
   }
 })
