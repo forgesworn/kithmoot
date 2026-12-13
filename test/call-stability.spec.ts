@@ -1,3 +1,4 @@
+import { build } from 'esbuild'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { test, expect, chromium, firefox, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
@@ -1219,6 +1220,39 @@ test.describe('call stability', () => {
         for (const c of contexts) await c.close()
         await relay.stop()
       }
+    })
+  }
+
+  async function cameraFixture(page: Page) {
+    const bundle = await build({ entryPoints: ['test/camera-answer.browser.ts'], bundle: true, write: false,
+      format: 'iife', globalName: 'cameraTest', target: 'es2022' })
+    await page.route('**/__camera-answer', route => route.fulfill({ contentType: 'text/html', body: '<html></html>' }))
+    await page.goto('./__camera-answer')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+  }
+
+  test('case 7b: both pictures keep moving when the microphone joins after the camera', async ({ page }) => {
+    await cameraFixture(page)
+    const result = await page.evaluate(() =>
+      (window as unknown as { cameraTest: typeof import('./camera-answer.browser.js') }).cameraTest.cameraFirstJoin())
+    expect(result.errors).toEqual([])
+    expect(result.sentEarly).toBe(false)
+    expect(result.initial[0].audio).toBe(0)
+    expect(result.stable).toBe(true)
+    for (const [i, start] of result.initial.entries()) {
+      expect(start.video).toBeGreaterThan(0)
+      expect(result.after[i].audio).toBeGreaterThan(result.before[i].audio)
+      expect(result.after[i].video).toBeGreaterThan(result.before[i].video + .25)
+    }
+  })
+
+  for (const trigger of ['deadline', 'watchdog'] as const) {
+    test(`case 7b: lost camera answers across the ${trigger} keep the negotiated media section`, async ({ page }) => {
+      await cameraFixture(page)
+      const result = await page.evaluate(t =>
+        (window as unknown as { cameraTest: typeof import('./camera-answer.browser.js') }).cameraTest.cameraAnswer(t), trigger)
+      expect(result.dropped).toBeGreaterThan(1)
+      expect(result).toMatchObject({ sameMid: true, sameOffer: true, audioAdvanced: true, errors: [] })
     })
   }
 
