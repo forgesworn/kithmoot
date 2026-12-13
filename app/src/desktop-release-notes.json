@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.266",
+    "date": "13 December 2026",
+    "title": "Camera recovery and invited stages",
+    "changes": [
+      "Fixed a call setup issue that could freeze both pictures when one person switched on their camera before their microphone.",
+      "If you switch your camera back on while a relay is slow to respond, KithMoot retries the same request so others can see you again without rejoining the call.",
+      "Hosts can open Run this call as a meeting and choose Start invited stage. There are 16 seats including the host. Everyone needs an updated web or desktop app.",
+      "When invited, you can decline or check your devices privately before joining. Your microphone and camera stay off until you switch them on."
+    ]
+  },
+  {
     "desktopVersion": "0.1.265",
     "date": "13 December 2026",
     "title": "Faster chat recovery and clearer calls",
