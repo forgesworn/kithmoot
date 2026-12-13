@@ -3,9 +3,10 @@
 **Synthetic web rehearsal · 13 December 2026 · off by default.**
 
 The keeper of a hosted Veil call can open four requests together for
-five minutes. A member can then ask for a break without being the first
-person to speak up. Two other enrolled keys must agree before a prompt
-appears. No request starts a vote, pauses the call or sends a message.
+five minutes. A prompt appears after three enrolled keys support the
+same request, or five for a secret ballot. The operator, who may also
+be the keeper, can read the first request immediately. No request starts
+a vote, pauses the call or sends a message.
 
 | Request | Distinct keys out of eight | What the keeper can prepare |
 | --- | ---: | --- |
@@ -28,7 +29,7 @@ Always provide a direct way to ask, especially for access needs or a break.
 2. The keeper chooses **Room details → Collective requests → Open all four
    requests**. **Back to call** leaves the window open. Everyone sees the
    same four choices in the panel from the start.
-3. Choose a request, read the exact sentence, select your key file and
+3. Choose a request to reveal the key picker. Read the exact sentence, select your key file and
    use **Count me in**. Switching the selection stays local and clears
    the file picker. To support another request, select your file again.
    Each key counts once per choice. Retry resends the same sealed offer.
@@ -53,7 +54,9 @@ timing and connection details. Opening the panel contacts the operator
 even without contributing. Polling continues while minimised. The keeper
 can also be the operator and may contribute with an enrolled key.
 Anyone with a call ticket can see the roster and save completed proofs.
-The proof omits the signers' names. Anyone who obtains a private key
+The proof omits the signers' names. A repeated signature from the same
+key has the same key image within one choice and window. A different
+choice or a fresh window changes the image. Anyone who obtains a private key
 can check it against a saved proof. Repeated requests, timing and what
 others reveal may identify supporters. A missing proof says nothing
 about how many people opposed a request.

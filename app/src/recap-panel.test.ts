@@ -410,6 +410,20 @@ describe('room recap dialogue', () => {
 })
 
 describe('collective requests', () => {
+  it('requires a deliberate selection before showing enrolment inputs', async () => {
+    const view = vi.fn<RecapClient['view']>().mockResolvedValue({ ...active, phase: 'choose' })
+    const choose = vi.fn<RecapClient['choose']>().mockReturnValue({ ...active, choice: 'recap' })
+    const { get, dialog } = setup({ collective: true, view, choose })
+    await advance()
+    expect(dialog.innerHTML).toContain('Five keys for a secret ballot')
+    expect(get('Question').textContent).toContain('Choose a request')
+    expect(get('Inputs').hidden).toBe(true)
+    expect(get('Offer').hidden).toBe(true)
+    get('Pickrecap').click()
+    expect(get('Inputs').hidden).toBe(false)
+    expect(get('Offer').textContent).toContain('Written recap')
+  })
+
   it('shows independent prompts, clears key inputs on change and leaves other choices open after a draft', async () => {
     const first = { ...active, choice: 'recap' as const, ready: ['break' as const], handled: [] }
     const selected = { ...first, choice: 'break' as const, phase: 'verified' as const }

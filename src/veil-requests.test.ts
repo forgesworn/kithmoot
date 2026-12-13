@@ -41,6 +41,7 @@ it.each(requestActions)('isolates keys, offers and proofs for $id', ({ id, targe
   const offers = keys.slice(0, target).map(key => collective.seal(window, context, key, now, id))
   expect(collective.seal(window, context, keys[0], now, id).keyImage).toBe(offers[0].keyImage)
   expect(collective.seal(window, context, keys[0], now, other).keyImage).not.toBe(offers[0].keyImage)
+  expect(collective.seal(next, context, keys[0], now, id).keyImage).not.toBe(offers[0].keyImage)
   const legacy = createRecapProposal(context, keeper, now)
   const old = sealRecapOffer(legacy, context, keys[0], now)
   for (const envelope of [old.envelope, collective.seal(window, context, keys[0], now, other).envelope]) {

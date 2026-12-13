@@ -1461,7 +1461,13 @@ test(collectiveWeb ? 'an eight-key hosted Veil call collects and handles four in
         expect(await guest.locator('#recapDialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await requestRecap(guest, index, fault)
       }
-      for (const guest of guests.slice(0, 5)) await showPanel(guest)
+      for (const guest of guests.slice(0, 5)) {
+        await showPanel(guest)
+        await expect(guest.locator('#recapPickrecap')).toBeEnabled()
+        await expect(guest.locator('#recapDialog [aria-pressed=true]')).toHaveCount(0)
+        await expect(guest.locator('#recapKey')).toBeHidden()
+        await expect(guest.locator('#recapOffer')).toBeHidden()
+      }
       await guests[0]!.setViewportSize({ width: 320, height: 640 })
       expect(await guests[0]!.locator('#recapDialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       await contribute(1, 'break', 'retry')

@@ -129,7 +129,7 @@ export class NodeLedger {
       this.collectiveRequests = this.recapPilot && Object.hasOwn(options, 'collectiveRequests') && options.collectiveRequests === true
       if (this.recapPilot || db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recap_rounds'").get()) {
         this.#recaps = new NodeRoomRecaps(db, this.#serviceKey, this.#clock, run => this.#transaction(run), this.collectiveRequests)
-        if (!this.collectiveRequests) this.#recaps.retireUnsupported(this.recapPilot)
+        this.#recaps.retireUnsupported(this.recapPilot)
         this.collectRecaps()
       }
     } catch (error) { db.close(); guard.close(); throw error }

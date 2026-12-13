@@ -36,7 +36,7 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     <h2 id="recapTitle"${multiple ? ' tabindex="-1" autofocus' : ''}>${title}</h2>
     <p id="recapPilot" class="recapNote"><strong>Rehearsal.</strong> Use test keys only.</p>
     ${multiple ? `
-    <p class="recapNote">You can support more than one request. Each needs its own signatures from the eight enrolled keys. You can still ask directly, even if nobody else asks.</p>
+    <p class="recapNote">Five keys for a secret ballot request, three for each other request. You can support more than one or ask directly.</p>
     <div class="requestChoices" role="group" aria-label="Choose a request">
       ${requestActions.map(({ id }) => `<button id="recapPick${id}" type="button" aria-controls="recapQuestion"></button>`).join('')}
     </div>` : ''}
@@ -125,7 +125,8 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
       button.disabled = !round || busy || !!ending || refreshFailed
     }
     const chosen = requestActions.find(item => item.id === selected)
-    const question = chosen ? chosen.statement : client.host ? 'Open all four choices together for up to five minutes.' : 'Choose a request when the host opens the window.'
+    const question = chosen ? chosen.statement : round ? 'Choose a request to read what you would sign.'
+      : client.host ? 'Open all four choices together for up to five minutes.' : 'Choose a request when the host opens the window.'
     if (part('Question').textContent !== question) part('Question').textContent = question
     if (selected) {
       offerButton.textContent = 'Count me in · ' + labels[selected]

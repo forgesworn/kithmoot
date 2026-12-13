@@ -12,7 +12,7 @@ import type { BrowserNodeRoom } from './node-rooms.js'
 export interface RecapView {
   id: string
   expires: number
-  phase: 'open' | 'check-roster' | 'verified'
+  phase: 'choose' | 'open' | 'check-roster' | 'verified'
   received?: boolean
   /** A local submission reconciled against the verified proof. */
   included?: boolean
@@ -63,7 +63,8 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
   const needsRoster = !host && !admittedCircle
   const current = () => options.current() && held.phase === 'active' && !!node.endsAt && now() < node.endsAt
   let request: Event | undefined
-  let choice: RequestAction = 'recap'
+  const initialChoice: RequestAction | undefined = multiple ? undefined : 'recap'
+  let choice: RequestAction | undefined = initialChoice
   const pending = new Map<RequestAction, { envelope: string; keyImage: string }>()
   const receipts = new Map<RequestAction, string>()
   type Result = { proof: Event; handled: boolean }
@@ -75,7 +76,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
     pending.clear()
     receipts.clear()
     results.clear()
-    choice = 'recap'
+    choice = initialChoice
     compared = false
     phase = 'open'
   }
@@ -93,7 +94,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
   }
   function show(event: Event): RecapView {
     const trusted = !needsRoster || compared
-    phase = !results.has(choice) ? 'open' : trusted ? 'verified' : 'check-roster'
+    phase = !choice ? 'choose' : !results.has(choice) ? 'open' : trusted ? 'verified' : 'check-roster'
     const view: RecapView = { id: event.id, expires: event.created_at + RECAP_SECONDS, phase }
     if (multiple) {
       view.choice = choice
@@ -104,6 +105,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
         else view.ready.push(action)
       }
     }
+    if (!choice) return view
     const image = receipts.get(choice), result = results.get(choice)
     if (image && result && trusted) {
       view.included = result.proof.tags.some(([tag, , value]) => tag === 'veil-sig' && value === image)
@@ -158,6 +160,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
   }
   async function retry(id: string, signal: AbortSignal) {
     check(signal)
+    if (!choice) throw Error('Choose a request first.')
     const action = choice, saved = pending.get(action)
     if (!saved || !active(id) || !await supported(signal) || !active(id) || choice !== action || pending.get(action) !== saved) throw Error('This request is closed.')
     const answer = await postNodeRecap(node, ticket, { id: protocol.subject(request!, action), envelope: saved.envelope }, { fetcher, now, signal, allowed: current })
@@ -192,7 +195,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
       compared = true
       return show(request)
     },
-    canRetry: id => pending.has(choice) && active(id),
+    canRetry: id => !!choice && pending.has(choice) && active(id),
     compose(action) { if (host && current()) options.compose(action) },
     async view(signal) {
       check(signal)
@@ -247,7 +250,7 @@ export function recapClient(held: BrowserNodeRoom, options: Options): RecapClien
     },
     async offer(id, rosterText, file, signal) {
       check(signal)
-      if (!request || !active(id) || phase !== 'open' || file.size > 256) throw Error('Check the request and your enrolment key.')
+      if (!request || !choice || !active(id) || phase !== 'open' || file.size > 256) throw Error('Check the request and your enrolment key.')
       const members = host ? veil!.members : admittedCircle ? protocol.proposalMembers(request) : readNodeVeilRoster(rosterText, node).members
       const action = choice
       const text = await file.text()

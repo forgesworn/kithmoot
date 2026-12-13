@@ -69,6 +69,7 @@ export class NodeRoomRecaps {
   /** A disabled node still owns the cleanup of any earlier pilot. Retain
    * the stop digests until expiry so a quick re-enable cannot revive it. */
   retireUnsupported(recapEnabled: boolean): void {
+    if (recapEnabled && this.multiple) return
     this.transaction(() => {
       for (const row of this.db.prepare('SELECT room,proposal FROM recap_rounds').all()) {
         if (!recapEnabled || usesCollectiveProtocol(JSON.parse(String(row.proposal)))) this.cancel(String(row.room))
