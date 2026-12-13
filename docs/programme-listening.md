@@ -348,6 +348,122 @@ one round across all players. The lowest simultaneous count includes
 only players meeting every picture, clock and tone check in that round.
 Keep raw reports private under `kithmoot-audience-decode-20261213`.
 
+## Where the audience lost microphone tones
+
+On 13 December 2026 we traced the [two-machine rehearsal](#two-machines-and-50-independent-browser-players)
+from the producer's incoming PCM to the browser recorder, the encoded
+segments and the players. We added probes to a private copy of the
+generated fixture only.
+The test used a simulated grant and generated pictures and sound.
+
+We logged gaps longer than 5 ms on the producer's audio worklet, then
+decoded the recorder's Opus stream as it reached the encoder. We also
+decoded Sapflow's AAC segments in sequence. We scanned
+the resulting 48 kHz mono signals every 10 ms after the first second,
+using a 4,096-sample Blackman window and the strongest of the three bins
+centred around each microphone frequency. The threshold was −48 dB.
+Withdrawal interrupted the recorder's last packet. We used complete
+decoded samples only. These scans can miss brief dips. Their time origin
+differs from the player's HLS timeline, which includes leading gaps.
+A missing tone is evidence about a single input, even when the other
+microphones remain audible.
+
+When 46 local and four remote players joined together, the longest gap
+at the producer was 373 ms. Thirteen of the sixteen microphone tones
+fell below threshold in the same window, about seven seconds into the
+recording. We found the same loss before and after transcoding. All 50
+players kept their video moving, with 2,669 missed tone checks. The
+producer's local microphone was still audible in the affected window.
+
+In a slower trial with 38 local and 12 remote players joining one at
+a time, the old audience check passed despite 17 gaps over 20 ms at the
+producer. Both taps showed losses around 13.4 seconds. Early viewers
+could already be watching then. The test now starts a meter for each
+viewer as soon as that viewer sees a verified gallery with all 16 tones.
+It checks for losses during the join period as well as the full minute
+after everyone has joined.
+
+### A reserve for a dedicated producer
+
+The experimental PCM mixer now lets the producer reserve three additional
+20 ms frames when starting a source. This also delays that producer's
+monitor. The other fifteen participants keep interactive timing.
+The [mixer guide](realtime-call-adapter.md) describes the queue limits
+and the trade-off on busy machines.
+
+We repeated the gradual 38 / 12 run twice with the reserve. Neither run
+showed an incoming gap over 5 ms at the producer or a missing tone in the
+two scans. The first passed. In the second, 11 M1 players reported waiting
+while they still had at least 1.4 s of buffered media. The M1 had almost no CPU time free. The trial cannot
+attribute those interruptions to the network or prove that the reserve
+alone accounted for the cleaner mix.
+
+We also [replayed the earlier two-host arrival times](stage-listening.md#replay-with-identical-arrival-times)
+through the same scheduler, switching all inputs to each mode in turn.
+The model uses a 256-sample handoff, ideal batch timers and a 160 Hz
+signal. Durations sum across 270 paths. A refusal means the scheduler
+could not queue a decoded block.
+
+| Trace | Interactive gap time | Producer gap time | Interactive refusals | Producer refusals |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 58.078 s | 44.144 s | 1,211 | 1,161 |
+| Long | 211.455 s | 203.357 s | 4,894 | 5,088 |
+
+The longer replay refused 194 more blocks. The reserve takes space
+that a burst of arrivals might need. Keep this mode specific to the
+producer. Real speech, local monitor latency and lip sync need independent
+measurement.
+
+### Fifty players including the join period
+
+For the following runs we removed the probes, used 46 players on the
+M4 Max and four on the M1 and retained the stricter start checks. Each
+run requested 60 seconds with all 50 players. The gallery column is
+the 95th percentile from clicking Watch to the first verified picture
+and sound. The misses include the join period.
+
+| Producer | Joins | Gallery p95 | Missing tones / checks | Stage gaps over 150 ms | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| Producer reserve | 400 ms apart | 6,109 ms | 0 / 567,696 | 0 | Pass |
+| Producer reserve | 400 ms apart | 6,203 ms | 0 / 566,096 | 0 | Pass |
+| Producer reserve | Together | 7,254 ms | 602 / 486,048 | 15 | Fail |
+| Interactive | 400 ms apart | 6,202 ms | 157 / 570,256 | 0 | Fail |
+| Producer reserve | 400 ms apart | 6,202 ms | 0 / 566,544 | 487 | Fail |
+| Producer reserve | Together | 7,460 ms | 2,944 / 485,712 | 352 | Fail |
+| Producer reserve | 400 ms apart | 6,204 ms | 1,442 / 567,360 | 43 | Fail |
+| Producer reserve | 400 ms apart | 6,204 ms | 146,817 / 593,968 | 13,851 | Fail |
+
+The first two runs each passed 57 rounds with all 50 players advancing.
+Withdrawal cleared the players within 85 and 81 ms respectively. In the
+first simultaneous start, 200 of the 602 misses occurred during the join
+period. In the next pair, interactive timing missed 157 tone checks. With
+the reserve, no player missed a tone but 487 stage gaps exceeded 150 ms.
+Passing the viewer checks alone would have hidden that failure.
+
+For the final three trials we logged the intervals in which the
+worklets reported long gaps. In the simultaneous start all 352 severe
+gaps were reported between 10.285 and 11.850 seconds into measurement.
+The last viewer verified the gallery at 11.546 seconds. In the next
+gradual start the 43 severe gaps were reported between 78.743 and
+80.234 seconds, well into playback. These are the controller's
+observation times. In the last trial the M4 Max had 2.32% median CPU
+idle. There were 89 frozen stage video paths and 13,851 stage gaps over
+150 ms.
+
+**Fifty viewers remain unqualified.** Even the two passes exceeded
+three seconds to a verified gallery at p95 and missed the 25% spare CPU
+target. Separate the producer and stage from the player machines. Repeat
+gradual and simultaneous joins, measure startup with the programme
+already live as well as from cold and verify actual speech and lip sync
+before increasing the audience.
+
+[All 13 reports, including failures, and replay totals](evidence/programme-audio-20261213.json)
+identify the binaries and fixture bundles. The first five runs used
+the probes and started audience counters after everyone saw the gallery.
+The other eight included the earlier checks. See the [rehearsal guide](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines).
+Private counters, scan results and build logs are under
+`kithmoot-audio-continuity-20261213`. The generated media was discarded.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

@@ -109,7 +109,8 @@ class PcmPlayout extends AudioWorkletProcessor {
 registerProcessor('${PROCESSOR}', PcmPlayout);
 `
 
-export async function createPcmPlayout(context: AudioContext, capacity: number) {
+export async function createPcmPlayout(context: AudioContext, capacity: number, playout: 'interactive' | 'programme' = 'interactive') {
+  const reserve = playout === 'programme' ? 3 * START_LEAD : 0
   if (context.sampleRate !== SAMPLE_RATE) throw new Error('Unexpected conference audio sample rate')
   const module = URL.createObjectURL(new Blob([PCM_PLAYOUT_SOURCE], { type: 'text/javascript' }))
   try { await context.audioWorklet.addModule(module) } finally { URL.revokeObjectURL(module) }
@@ -180,14 +181,17 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
         if (!Number.isInteger(frames) || frames < 1 || frames > MAX_BLOCK_FRAMES || slot.pending >= MAX_PENDING) return false
         const now = Math.ceil(context.currentTime * SAMPLE_RATE)
         const background = globalThis.document?.hidden
-        let start = nextFrame
+        // Reserve time only at startup or after an explicit reset. A late
+        // block must not add another reserve to an interruption in progress.
+        const lead = START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
+        let start = nextFrame || now + lead + reserve
         if (start <= now) {
           // If we missed the boundary by at most one batch interval,
           // resume on the next 20 ms boundary with at least 12 ms left.
           // A longer interruption needs the full startup lead again.
-          start = start > 0 && now - start <= HANDOFF_SAMPLES
+          start = now - start <= HANDOFF_SAMPLES
             ? start + START_LEAD
-            : now + START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
+            : now + lead
         }
         if (start - now > MAX_AHEAD) return false
         const decoded = new Float32Array(frames), epoch = slot.epoch

@@ -276,6 +276,54 @@ describe('conference audio mixer', () => {
     expect(port.postMessage).not.toHaveBeenCalled()
   })
 
+  it('lets a producer absorb a 60 ms scheduling delay without a hole or a change to the sound', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2, playout: 'programme' })
+    const speech = await mixer.attachPcm('mic', 1, 'speech')
+    const share = await mixer.attachPcm('share')
+    const { port } = b.worklets[0]
+    const send = async (stamp: number) => {
+      for (const input of [speech, share]) expect(input.push(960, data => data.fill(stamp))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      return port.postMessage.mock.calls.at(-1)![0] as { start: number; samples: Float32Array }[]
+    }
+    const first = await send(.25)
+    const start = 42 * 48_000 + 88 * 48
+    expect(first.map(block => block.start)).toEqual([start, start])
+    // The second block is due after 20 ms but only arrives at 80 ms.
+    b.contexts[0].currentTime += .080
+    const second = await send(.5)
+    expect(second.map(block => block.start)).toEqual([start + 960, start + 960])
+    for (const block of second) expect(block.samples).toEqual(new Float32Array(960).fill(.5))
+    // Keep the existing 150 ms ceiling even when more blocks arrive together.
+    for (let i = 0; i < 6; i++) await send(.75)
+    // Return the first credit on each slot. The next block is now 168 ms
+    // ahead, so the time limit alone must refuse it.
+    for (const index of [0, 1]) port.onmessage({ data: [index, 1, 0, 960, 0, 0, 0, 0, 0] })
+    expect(speech.push(960, vi.fn())).toBe(false)
+    expect(share.push(960, vi.fn())).toBe(false)
+    mixer.close()
+  })
+
+  it('only takes the extra producer reserve at startup and reset, never again during an underrun', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ playout: 'programme' })
+    const input = await mixer.attachPcm('voice', 1, 'speech')
+    const { port } = b.worklets[0]
+    const push = async () => {
+      expect(input.push(960, samples => samples.fill(.25))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      return port.postMessage.mock.calls.at(-1)![0][0].start as number
+    }
+    const first = await push()
+    const now = first + 960 + 48 * 50
+    b.contexts[0].currentTime = (now - .1) / 48_000
+    expect(await push()).toBe(now + 28 * 48)
+    input.reset()
+    expect(await push()).toBe(now + 88 * 48)
+    mixer.close()
+  })
+
   it('hands off a near-deadline block in time, flushing the other slots exactly once', async () => {
     vi.useFakeTimers()
     const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })

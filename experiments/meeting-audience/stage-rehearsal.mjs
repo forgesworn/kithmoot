@@ -27,7 +27,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       const [phone, paused] = pages
       const audience = {
         end: meeting.endProgramme,
-        async watch() {
+        async watch(points) {
+          if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
           // A burst is the default. During a ramp keep the stage checks live
           // and retain every player for both screen changes.
           const batch = joinMs ? options.batch : pages.length
@@ -64,9 +65,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           console.log(JSON.stringify({ screen, samples }))
           return samples
         },
-        async startSampling(count) {
-          await Promise.all(pages.map(p => p.evaluate(n => window.startSampling(n), count)))
-        },
+        joins: () => Promise.all(pages.map(p => p.evaluate(() => window.joinStats()))),
         sample: () => Promise.all(pages.map(p => p.evaluate(() => window.progress()))),
         async stopSampling() {
           const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
@@ -139,7 +138,18 @@ function installMeter() {
     const bin = Math.round(hz * analyser.fftSize / audio.sampleRate)
     return Math.max(...bins.subarray(bin - 1, bin + 2))
   }
-  window.startSampling = count => {
+  // Early arrivals can already be hearing the programme during a ramp.
+  // Start each meter on that player's first verified gallery. The common
+  // sampling period still begins only once the last player is ready.
+  let clicked, galleryTimer
+  window.armGallery = points => {
+    document.getElementById('watch').addEventListener('click', () => {
+      clicked = performance.now()
+      galleryTimer = setInterval(() => window.readForwarded(points, -1), 100)
+    }, { once: true })
+  }
+  function startSampling(count) {
+    clearInterval(galleryTimer)
     const start = performance.now(), first = video.currentTime
     let previous = first, tick = start, lastFrame, frames = 0, frame
     const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
@@ -191,6 +201,10 @@ function installMeter() {
         previous = video.currentTime
       }
     }, 100)
+    window.joinStats = () => ({
+      firstGalleryMs: Math.round(start - clicked), firstMediaMs: Math.round(first * 1000),
+      ticks: stats.ticks, missingTones: stats.missingTones, waits: stats.waits, stalls: stats.stalls,
+    })
     window.progress = () => ({
       time: video.currentTime, frames, ticks: stats.ticks, audio: audio.currentTime,
       missing: stats.missingTones, paused: video.paused,
@@ -247,6 +261,7 @@ function installMeter() {
       : edge[0] < 80 && edge[1] > 130 && (screen === 0 ? edge[2] < 80 : edge[2] > 130) && centre[0] < 80
     window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
     if (!matches) return false
+    if (screen === -1 && !window.joinStats) startSampling(points.length)
     return { cameras, time: video.currentTime, weakest, other, masked: screen !== -1 }
   }
   window.readStage = (colour, tone) => {
