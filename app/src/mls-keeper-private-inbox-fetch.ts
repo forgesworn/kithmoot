@@ -1,5 +1,7 @@
 import type { MlsKeeperInboxScanMode } from './mls-keeper-inbox-fetch.js'
-import type { VmlsRevocationIdentity } from '../../src/vmls-revocation-request.js'
+import type { PersonCredential } from '../../src/vmls/binding.js'
+import type { CoordinatedMlsVault } from './mls-coordinated-vault.js'
+import { openCredentialTombstone, type VmlsRevocationIdentity } from '../../src/vmls-revocation-request.js'
 import { BrowserMlsGrantEndpoint } from './mls-grant-endpoint.js'
 import type { BrowserPersonaCoordinator, CoordinationResult } from './mls-persona-coordinator.js'
 import { readMlsMembership, saveMlsMembership } from './mls-membership-store.js'
@@ -34,6 +36,54 @@ export class BrowserMlsKeeperPrivateInboxFetch {
     private now: () => number = () => Math.floor(Date.now() / 1000)) {
     if (!(endpoint instanceof BrowserMlsGrantEndpoint)) throw new Error('Use the dedicated grant endpoint for private inbox reads.')
   }
+  /** One explicit foreground page for a credential already known to the
+   * vault. Share the page budget, without advancing either urgent cursor.
+   * An inconclusive check never clears an existing revocation. */
+  async observeCredential(identity: VmlsRevocationIdentity, input: MlsKeeperPrivateInboxPermission,
+    known: PersonCredential, vault: Pick<CoordinatedMlsVault, 'current' | 'usesCoordinator' | 'observeCredentialTombstone'>): Promise<boolean> {
+    const scope = this.context(), routeId = input.routeId, expected = { ...known }
+    if (this.#running || !scope || input.authenticate !== true || identity.pubkey !== scope.vault.persona ||
+        !vault.usesCoordinator(this.coordinator as BrowserPersonaCoordinator)) return false
+    const current = () => {
+      const next = this.context()
+      return !!next && next.current() && next.foreground() && input.current() && input.routeId === routeId &&
+        input.authenticate === true && identity.pubkey === scope.vault.persona && vault.current(scope.vault) &&
+        next.vault.persona === scope.vault.persona && next.vault.principal === scope.vault.principal &&
+        next.vault.generation === scope.vault.generation && next.vault.revision === scope.vault.revision
+    }
+    this.#running = true
+    try {
+      if (!current()) return false
+      const boxes = await this.endpoint.pairedBoxes(scope.vault.persona)
+      const saved = boxes.find(box => box.routeId === routeId)
+      if (!saved || !current()) return false
+      const selected = Object.freeze({ routeId, eventUrl: saved.eventUrl })
+      const reserved = await this.coordinator.transact(scope.vault.persona, async tx => {
+        const state = await mlsRevocationInboxState(tx, scope.vault.persona, this.#time())
+        const scan = state.privateScan ?? { lastPageAt: null, cursors: [] }
+        if (Math.max(scan.lastPageAt ?? -60, state.scan?.lastPageAt ?? -60) + 60 > state.checkedAt) return undefined
+        scan.lastPageAt = state.checkedAt; state.privateScan = scan
+        const journal = await readMlsMembership(tx); journal.inbox = state; await saveMlsMembership(tx, journal)
+        return state.checkedAt
+      }, current)
+      if (reserved.state !== 'active' || reserved.value === undefined || !current()) return false
+      const until = reserved.value, since = Math.max(0, until - MLS_REVOCATION_SEEN_SECONDS)
+      const resumed = await this.endpoint.resume(scope.vault.persona)
+      if (!current() || !resumed.some(box => box.routeId === routeId && box.eventUrl === selected.eventUrl)) return false
+      const page = await this.endpoint.keeperInboxPage(selected, {
+        keeper: scope.vault.persona, since, until, authenticate: true, current,
+      })
+      if (!current() || !Array.isArray(page.events) || page.events.length > 64) return false
+      const wraps = page.events.filter(event => verifiedMlsKeeperInboxWrap(event, scope.vault.persona, since, until))
+      for (const event of wraps.slice(0, 8)) {
+        const signed = await openCredentialTombstone(event, identity, expected, this.#time(), current)
+        if (!current()) return false
+        if (signed) return (await vault.observeCredentialTombstone(scope.vault, expected, signed)).ok
+      }
+      return false
+    } finally { this.#running = false }
+  }
+
   async check(identity: VmlsRevocationIdentity, input: MlsKeeperPrivateInboxPermission): Promise<CoordinationResult<MlsKeeperPrivateInboxScanResult>> {
     if (this.#running) throw new Error('A private keeper inbox check is already running.')
     const scope = this.context()

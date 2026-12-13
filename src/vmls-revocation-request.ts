@@ -7,6 +7,8 @@ import { latestDmRelayList } from './dm-relays.js'
 import type { ParticipantIdentity } from './identity.js'
 import { randomFraction } from './random.js'
 import { verifyEventUncached } from './verify.js'
+import { verifyCredentialTombstone } from './vmls/credential-tombstone.js'
+import type { PersonCredential } from './vmls/binding.js'
 
 /** Experimental inner-only kind from Vennel contract section 7.1. */
 export const VMLS_REVOCATION_REQUEST_KIND = 21350
@@ -152,8 +154,24 @@ export async function wrapVmlsRevocationRequest(identity: VmlsRevocationIdentity
   random: () => number = randomFraction, current: () => boolean = () => true): Promise<Event> {
   const request = validate(input)
   if (identity.pubkey !== request.sender || !current()) throw new Error('Sign in as the requesting member.')
-  const rumor = JSON.stringify(createVmlsRevocationRumor(request))
-  const encrypted = await identity.encrypt(request.keeper, rumor)
+  return sealForKeeper(identity, request, JSON.stringify(createVmlsRevocationRumor(request)), random, current)
+}
+
+/** Prepare only for a selected private inbox. Never transmit the credential,
+ * its device label or the deletion itself on a relay. */
+export async function sealCredentialTombstone(identity: VmlsRevocationIdentity, keeper: string,
+    expected: PersonCredential, event: Event, now: number, current: () => boolean): Promise<Event> {
+  if (!current() || identity.pubkey !== expected.identity || !hex32.test(keeper) ||
+      !verifyCredentialTombstone(event, expected, now)) throw new Error('Invalid private revocation binding.')
+  const { id, pubkey, sig, kind, created_at, content } = event
+  const body = JSON.stringify({ kind, created_at, tags: [['e', expected.id]], content, pubkey, id, sig })
+  return sealForKeeper(identity, { keeper, sender: expected.identity, createdAt: now }, body, randomFraction, current)
+}
+
+async function sealForKeeper(identity: VmlsRevocationIdentity,
+    request: Pick<VmlsRevocationRequest, 'keeper' | 'sender' | 'createdAt'>, body: string,
+    random: () => number, current: () => boolean): Promise<Event> {
+  const encrypted = await identity.encrypt(request.keeper, body)
   if (!current()) throw new Error('The requesting account changed.')
   if (typeof encrypted !== 'string' || encoder.encode(encrypted).byteLength > MAX_SEAL_BYTES) throw new Error('The VMLS revocation seal is too large.')
   const sealAt = backdated(request.createdAt, random)
@@ -201,19 +219,39 @@ export async function sendVmlsRevocationRequest(input: {
 export async function unwrapVmlsRevocationRequest(wrapper: Event, identity: VmlsRevocationIdentity,
   now = Math.floor(Date.now() / 1000), current: () => boolean = () => true): Promise<VmlsRevocationRequest | undefined> {
   try {
+    const opened = await openKeeperSeal(wrapper, identity, now, current)
+    if (!opened || !current()) return
+    return parseVmlsRevocationRumor(opened.rumor, opened.author, identity.pubkey, now)
+  } catch { return }
+}
+
+/** Only the authenticated private scan calls this with a verified local binding. */
+export async function openCredentialTombstone(wrapper: Event, identity: VmlsRevocationIdentity,
+    known: PersonCredential, now: number, current: () => boolean): Promise<Event | undefined> {
+  try {
+    const expected = { ...known }
+    const opened = await openKeeperSeal(wrapper, identity, now, current, expected.identity)
+    if (!opened || !current() || encoder.encode(opened.rumor).length > 1024) return
+    const event: Event = JSON.parse(opened.rumor)
+    if (Object.keys(event).sort().join(',') !== 'content,created_at,id,kind,pubkey,sig,tags') return
+    return verifyCredentialTombstone(event, expected, now) ? event : undefined
+  } catch { return }
+}
+
+async function openKeeperSeal(wrapper: Event, identity: VmlsRevocationIdentity, now: number,
+    current: () => boolean, author?: string): Promise<{ author: string; rumor: string } | undefined> {
+  try {
     if (!current() || !wrapper || wrapper.kind !== VMLS_REVOCATION_GIFT_WRAP_KIND || !Number.isSafeInteger(now) || now < 0 ||
         JSON.stringify(wrapper.tags) !== JSON.stringify([['p', identity.pubkey]]) || encoder.encode(wrapper.content).byteLength > MAX_WRAP_BYTES ||
         !verifyEventUncached(wrapper)) return
     const seal: unknown = JSON.parse(await identity.decrypt(wrapper.pubkey, wrapper.content))
     if (!current() || !object(seal) || seal.kind !== VMLS_REVOCATION_SEAL_KIND || !hex32.test(seal.pubkey as string) || !Array.isArray(seal.tags) || seal.tags.length !== 0 ||
         typeof seal.content !== 'string' || encoder.encode(seal.content).byteLength > MAX_SEAL_BYTES || !verifyEventUncached(seal as unknown as Event)) return
+    if (author !== undefined && seal.pubkey !== author) return
     const rumor = await identity.decrypt(seal.pubkey as string, seal.content)
     if (!current()) return
-    const request = parseVmlsRevocationRumor(rumor, seal.pubkey as string, identity.pubkey, now)
-    return current() ? request : undefined
-  } catch {
-    return
-  }
+    return { author: seal.pubkey as string, rumor }
+  } catch { return }
 }
 
 /** Stable member-side reference where the member cannot know the keeper's grant id. */
