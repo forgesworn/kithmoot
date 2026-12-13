@@ -76,9 +76,10 @@ describe('browser Link ownership', () => {
 })
 describe('pairing and sealed storage', () => {
   it('bounds pairing expiry and hides capability input in errors', () => {
-    expect(readLinkPairing(code()).pairingSecret.length).toBe(16)
-    expect(() => readLinkPairing(code(1))).toThrow('current Bothy')
-    expect(() => readLinkPairing(code(Math.floor(Date.now() / 1000) + 601))).toThrow('current Bothy')
+    const now = 1_800_000_000
+    expect(readLinkPairing(code(now + 600), now).pairingSecret.length).toBe(16)
+    expect(() => readLinkPairing(code(now), now)).toThrow('current Bothy')
+    expect(() => readLinkPairing(code(now + 601), now)).toThrow('current Bothy')
     expect(() => readLinkPairing('bothy:secret')).toThrow(/^Use a current Bothy/)
   })
   it('round-trips exact u64 values with no plaintext account or route secret', async () => {
