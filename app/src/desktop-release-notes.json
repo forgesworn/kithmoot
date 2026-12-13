@@ -6,6 +6,7 @@
     "changes": [
       "Fixed a call setup issue that could freeze both pictures when one person switched on their camera before their microphone.",
       "If you switch your camera back on while a relay is slow to respond, KithMoot retries the same request so others can see you again without rejoining the call.",
+      "On Mac, Show KithMoot brings a minimised call back in front of the sharing frame.",
       "Hosts can open Run this call as a meeting and choose Start invited stage. There are 16 seats including the host. Everyone needs an updated web or desktop app.",
       "When invited, you can decline or check your devices privately before joining. Your microphone and camera stay off until you switch them on."
     ]
