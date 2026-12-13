@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.249",
-  "versionCode": 272,
+  "versionName": "0.6.250",
+  "versionCode": 273,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 85844823,
-  "apkSha256": "17abe8879eccb7347f5d35e4a4de9988952eab02e49650bfd2bd575051d76796",
+  "apkSha256": "8d696c0e151bb0ffaa93d6a3c1d680971c71b57e4fb1db83b7cae277e9e5fe80",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,8 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.249-production.apk",
+  "downloadFilename": "kithmoot-0.6.250-production.apk",
   "releaseNotes": [
-    "Post poll stays visible while you type in the poll editor.",
-    "Add your own choices or start with Yes and No and edit them before posting."
+    "If your connection drops while you’re sending a message, KithMoot can retry when the relay reconnects. The message stays pending until a relay confirms it. You can leave it in the chat without typing it again."
   ]
 }
