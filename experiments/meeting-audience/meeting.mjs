@@ -50,7 +50,8 @@ class Refusal extends Error {
 }
 
 export async function openMeeting(config, { state, assets, programme, clock = Date.now } = {}) {
-  const media = programme && programmeRoute(programme)
+  const lifetime = new AbortController()
+  const media = programme && programmeRoute(programme, lifetime.signal)
   const { poll, hostKey, issuerKey } = config
   const publicKey = await importPollKey(poll)
   const blindSign = createBlindSigner(issuerKey)
@@ -172,6 +173,14 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     reader.write(frame)
   }
 
+  // This terminal event belongs to the programme, not the chat cursor.
+  const ended = 'event: programme-ended\ndata: {}\n\n'
+  function endProgramme() {
+    if (!media || lifetime.signal.aborted) return
+    lifetime.abort()
+    for (const reader of readers) write(reader, ended)
+  }
+
   function stream(request, response) {
     if (readers.size >= maxReaders) throw new Refusal(503, 'The chat stream is at capacity')
     const last = Number(request.headers['last-event-id'] ?? 0)
@@ -180,6 +189,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
       'x-accel-buffering': 'no' })
     response.flushHeaders()
     response.write('retry: 2000\n\n')
+    if (media) write(response, lifetime.signal.aborted ? ended : 'event: programme-available\ndata: {}\n\n')
     const missed = history.filter(row => row.id > last && row.frame)
     if (last === 0 || last > cursor || last < cursor - history.length
         || missed.reduce((sum, row) => sum + Buffer.byteLength(row.frame), 0) > slowClientBytes / 2) {
@@ -301,10 +311,12 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
   heartbeat.unref()
   return {
     origin,
+    endProgramme,
     readers: () => readers.size,
     peakReaders: () => peakReaders,
     async close() {
       shuttingDown = true
+      endProgramme()
       clearInterval(heartbeat)
       const closed = once(server, 'close')
       server.close()

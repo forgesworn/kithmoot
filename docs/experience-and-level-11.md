@@ -206,7 +206,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   synthetic presenters and a loopback receiver. They decode the selected
   screen and sound, loss of a share, gallery and speaker on one delivery
   connection, and check both mic tones in consecutive 100 ms windows.
-  Shorter gaps, external playback, captions and scale remain unqualified.
+  The [13 December rehearsal](programme-listening.md#a-moderator-switches-screens-then-a-presenter-withdraws)
+  connects one moderator and two synthetic presenters to ten Sapflow
+  players. Withdrawal stops the entire local feed and clears the players,
+  including a paused viewer. Chat continues. Shorter gaps, external
+  playback, captions and scale remain unqualified.
 - **G22b — Deliver through infrastructure the organiser chooses.** Prototype
   programme ingress → Sapflow → operator origins/caches → adaptive player.
   Test compatible H.264/AAC packaging, keyframe alignment, low-bandwidth and
@@ -220,8 +224,8 @@ Follow the [call data rules](research/call-independence-requirements.md).
   The [local Sapflow rehearsal](programme-listening.md) connects programme
   ingress to ten Chromium players alongside 1,990 HTTP readers. A separate
   run checks 2,000 HTTP readers with chat and voting. Audience authorisation,
-  production infrastructure, 2,000 decoders and combined stage and viewer
-  load remain open.
+  production infrastructure and the full sixteen-person stage with 2,000
+  independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound
   activation, captions, quality, fullscreen and “Back to live”. A viewer
   needs no camera permission. Keep hands, moderated questions, reactions and

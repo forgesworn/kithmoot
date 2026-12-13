@@ -1,0 +1,98 @@
+{
+  "host": "Apple M4 Max, loopback",
+  "node": "24.21.0",
+  "ffmpeg": "8.0.1",
+  "ffmpegSha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4",
+  "sapflow": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowSha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a",
+  "appBase": "f770babddf4014f3ea20bdc662ec02cd45fde0c6",
+  "sha256": {
+    "test/meeting.spec.ts": "0ad27d27b95645299d0fd2e820c9ad8b5a38759f34ac056288897d80d577ec25",
+    "test/programme-certificate.ts": "12c6b7dfd3e48046a6181bbb5fb576774c8098bbe10def60578e246fa1a80498",
+    "experiments/meeting-audience/browser.mjs": "35cb5ae26aadb44c0c841dd3f536d4c5a4a4d3d1e149788196a1ea552114cff2",
+    "experiments/meeting-audience/meeting.mjs": "46eff828d3e396fd797293ce41638707d4f71256bb747413c12ee2e5d8efa8c8",
+    "experiments/meeting-audience/programme.html": "4f9e48416532c7d1683d5112995b5cf8855fef2e1c8f95ee3af6a1bb09baa206",
+    "experiments/meeting-audience/programme.mjs": "63ce92d9868bc0f4ac792ee989d6717be7523f13862d2f26c03896441c42b8e6",
+    "experiments/meeting-audience/programme-load.mjs": "b43ed227e272c31b46d20f298c90737a88b4185588ae9f91b4876a1031e767e4",
+    "experiments/meeting-audience/sapflow-rehearsal.mjs": "fad26e93334489ee5f5955b8e158333e947f1303dc94a218f5ab65a19a483ecd",
+    "experiments/meeting-audience/stage-rehearsal.mjs": "01944aee08f9e1a5b4e90fea6dc764c7920cbe2f2ecef07b374ba821e211c39c",
+    "experiments/meeting-audience/watch.mjs": "9249d5a0e9774dc0c49906b6b7504ac2c8ab97bb08f27f38fb1409949ce98862"
+  },
+  "stage": {
+    "moderator": 1,
+    "approvedPresenters": 2,
+    "simultaneousShares": 2
+  },
+  "runs": [
+    {
+      "readers": 1990,
+      "players": 10,
+      "stageToReceiverStopMs": 51,
+      "allClearedMs": 85,
+      "connections": 1,
+      "publications": 1,
+      "scenes": [
+        {
+          "colour": "green",
+          "weakestWantedDb": -23.82,
+          "minimumSeparationDb": 39.85
+        },
+        {
+          "colour": "red",
+          "weakestWantedDb": -23.69,
+          "minimumSeparationDb": 58.2
+        }
+      ],
+      "verified": 29850,
+      "originRequests": 15,
+      "slowestBurstP95Ms": 1163,
+      "slowestResponseMs": 1204,
+      "elapsedMs": 10828
+    },
+    {
+      "readers": 1990,
+      "players": 10,
+      "stageToReceiverStopMs": 65,
+      "allClearedMs": 97,
+      "connections": 1,
+      "publications": 1,
+      "scenes": [
+        {
+          "colour": "green",
+          "weakestWantedDb": -41.03,
+          "minimumSeparationDb": 21.2
+        },
+        {
+          "colour": "red",
+          "weakestWantedDb": -23.85,
+          "minimumSeparationDb": 53.76
+        }
+      ],
+      "verified": 29850,
+      "originRequests": 15,
+      "slowestBurstP95Ms": 1010,
+      "slowestResponseMs": 1052,
+      "elapsedMs": 11126
+    },
+    {
+      "readers": 0,
+      "players": 10,
+      "stageToReceiverStopMs": 138,
+      "allClearedMs": 176,
+      "connections": 1,
+      "publications": 1,
+      "scenes": [
+        {
+          "colour": "green",
+          "weakestWantedDb": -44.04,
+          "minimumSeparationDb": 27.32
+        },
+        {
+          "colour": "red",
+          "weakestWantedDb": -23.76,
+          "minimumSeparationDb": 55.05
+        }
+      ]
+    }
+  ]
+}

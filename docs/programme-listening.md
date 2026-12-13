@@ -127,11 +127,57 @@ readers and meeting server ran in the same process. Synchronised demand
 favours sharing. Arrival jitter, slow networks, 2,000 independent decoders
 and one hour with a moderated stage remain unmeasured.
 
+## A moderator switches screens, then a presenter withdraws
+
+On 13 December 2026 a moderator and two synthetic presenters used the
+KithMoot meeting controls on one M4 Max. Both presenters were promoted,
+shared screens and granted permission separately. The moderator sent one
+approved screen through the local receiver, FFmpeg and Sapflow, then
+switched to the other on the same publishing connection. There was no
+external channel. Ten Chromium players each sampled both microphone tones
+(440 and 660 Hz), the chosen screen colour and its matching tone (970 or
+1,370 Hz). At each sample the other screen colour was absent and its tone
+was at least 18 dB below the weakest expected tone. These two settled
+samples per player cannot rule out brief interruptions during the switch.
+
+Two early attempts with 1,990 additional HTTP readers failed on the first
+large segment. The HTTP parser reported errors and only 1,988 and 1,989
+readers respectively verified that segment. The route now yields to I/O
+after each 16 MiB of queued payload per shared read. This gives withdrawal
+and draining connections a chance to run while the server is still sending
+the same fragment. The parser failure's precise cause remains unconfirmed.
+
+| Additional HTTP readers during switch | Responses verified | Slowest burst p95 | Receiver stopped | Ten players cleared |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,990 | 29,850 | 1,163 ms | 51 ms | 85 ms |
+| 1,990 | 29,850 | 1,010 ms | 65 ms | 97 ms |
+| 0 | — | — | 138 ms | 176 ms |
+
+Each loaded run requested seven playlists, the initialisation file and
+seven consecutive complete segments. Each wave used one matching origin
+read. The additional readers finished **before** withdrawal. One of the ten
+players paused with buffered media. The selected presenter then withdrew.
+Times start immediately before Playwright clicks Withdraw permission and
+include test scheduling. They are individual observations on loopback.
+
+All ten players had empty buffers, no source and no playback controls.
+The playlist and a previously fetched fragment returned empty HTTP 410
+responses. Reload showed the ended state. A viewer sent a new message
+and the reloaded viewer received it. Both presenters remained in the
+call. Separate Chromium and WebKit checks disconnected the event stream
+before withdrawal and verified the terminal state on reconnection.
+
+[Measurements and source hashes](evidence/programme-stage-20261213.json)
+cover this local receiver only. The receiver ends distribution for the
+whole programme. It cannot revoke copies already delivered, remove files
+at a separate origin or guarantee when an offline device detects a lost
+connection. The demo alone has no consent connection to a room.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
 selects a single event. Anyone with access to the local page can watch it.
 Room eligibility, caption consent, multiple quality levels, audio-only
-fallback, caching, post-withdrawal buffer lifetime, actual audience devices
+fallback, caching, withdrawal on unreliable networks, actual audience devices
 and a production distribution path remain open. Test the sixteen-person
 stage and the player together before publishing a room capacity.

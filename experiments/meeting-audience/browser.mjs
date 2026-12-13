@@ -58,7 +58,18 @@ function hideMessage(id) {
 
 const stream = new EventSource('/events')
 stream.onopen = () => { byId('chat-status').textContent = 'Connected' }
-stream.onerror = () => { byId('chat-status').textContent = 'Reconnecting…' }
+function programmeState(state) {
+  const panel = byId('programme')
+  if (!panel || panel.dataset.state === 'ended') return
+  panel.dataset.state = state
+  panel.dispatchEvent(new Event('programme-state'))
+}
+stream.onerror = () => {
+  byId('chat-status').textContent = 'Reconnecting…'
+  programmeState('disconnected')
+}
+stream.addEventListener('programme-available', () => programmeState('available'))
+stream.addEventListener('programme-ended', () => programmeState('ended'))
 stream.addEventListener('snapshot', event => {
   seen.clear()
   messages.replaceChildren()

@@ -1,7 +1,11 @@
 import { get } from 'node:http'
+import { setImmediate as yieldToIO } from 'node:timers/promises'
 
 // Finite playlists and CMAF objects only. Readers share the bytes while the
 // request is outstanding. Never replay a completed object, even for the same ID.
+// Allow the receiver, withdrawal and draining sockets to run between
+// batches. A single large segment shared by thousands can queue GiB.
+const batchBytes = 16 * 1024 * 1024
 const maxReads = 96
 const maxResponses = 8192
 const maxHeldBytes = 64 * 1024 * 1024
@@ -18,11 +22,28 @@ function isPlaylist(file) {
 
 // The operator selects one local Sapflow event. Viewers can request only
 // its playlists and fragments, never a different path or upstream host.
-export function programmeRoute({ port, event }) {
+export function programmeRoute({ port, event }, lifetime) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof event !== 'string' || !/^event-[a-z0-9-]{1,122}$/.test(event)) {
     throw new Error('Choose a local Sapflow HTTP port and event ID')
   }
   const pending = new Map()
+  // Responses still draining to slow readers outlive the pending read.
+  // End both on withdrawal, even if Sapflow can still serve old segments.
+  const open = new Set()
+  lifetime?.addEventListener('abort', () => {
+    for (const group of open) {
+      group.stop.abort()
+      for (const viewer of group.viewers) {
+        if (viewer.headersSent) viewer.destroy()
+        else gone(viewer)
+      }
+    }
+  }, { once: true })
+
+  function gone(response) {
+    response.writeHead(410, { 'cache-control': 'no-store' }).end()
+  }
+
   let heldBytes = 0
   let responses = 0
 
@@ -56,18 +77,26 @@ export function programmeRoute({ port, event }) {
     const { status, body } = await read(group, playlist).catch(() => ({ status: 503 }))
     forget(group)
     clearTimeout(group.timer)
+    let sent = 0
     for (const response of group.viewers) {
-      if (response.destroyed) continue
+      if (response.destroyed || response.writableEnded || lifetime?.aborted) continue
       response.setHeader('cache-control', 'no-store')
       if (body) {
         response.setHeader('content-type', playlist ? 'application/vnd.apple.mpegurl' : 'video/mp4')
         response.setHeader('content-length', body.length)
       }
       response.writeHead(status).end(body)
+      sent += body?.length ?? 0
+      if (sent >= batchBytes) {
+        sent = 0
+        await yieldToIO()
+        if (lifetime?.aborted) break
+      }
     }
   }
 
   return (path, response) => {
+    if (lifetime?.aborted) return gone(response)
     const file = path.slice('/programme/'.length)
     const playlist = isPlaylist(file)
     const fragment = /^[a-zA-Z0-9_-]{1,96}_(?:init\d{0,20}|(?:seg|part)\d{1,20})\.mp4$/.test(file)
@@ -80,6 +109,7 @@ export function programmeRoute({ port, event }) {
       const stop = new AbortController()
       group = { file, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
       pending.set(file, group)
+      open.add(group)
     }
     responses++
     group.viewers.add(response)
@@ -90,6 +120,7 @@ export function programmeRoute({ port, event }) {
       group.viewers.delete(response)
       if (group.viewers.size) return
       forget(group)
+      open.delete(group)
       clearTimeout(group.timer)
       group.stop.abort()
       heldBytes -= group.bytes
