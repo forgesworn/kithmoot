@@ -518,6 +518,43 @@ retries. The [rehearsal guide](../experiments/meeting-audience/README.md#count-s
 covers both controls. Private counters and logs are retained under
 `kithmoot-audience-start-20261213`.
 
+## Video delivery and stage audio
+
+We tested the [generated video track](realtime-call-adapter.md#decoded-video-delivery)
+with all 16 participants on the M4 Max. Each run requested 240 remote
+camera paths, 30 presentation paths, ten simultaneous Chromium viewers
+and 60 seconds of playback after everyone saw the gallery. The producer
+used one-second keyframes and Sapflow low-latency parts. The remote
+viewers ran on an M1 through private loopback forwards. Hardware
+playback was disabled. Other workloads shared both computers.
+
+| Video path | Viewers | CPU idle M4 / M1 | Stage gaps over 150 ms | Frozen video paths | Audience tone misses |
+| --- | --- | --- | ---: | ---: | ---: |
+| Generated trial | M1 | 2.37% / 2.67% | 5,911 | 270 | 61,502 / 96,960 |
+| Canvas trial | M1 | 0.35% / 5.66% | 2,287 | 270 | Timed out |
+| Generated trial | M4 Max | 3.7% / — | 4,217 | 0 | 8,440 / 96,832 |
+| Generated final | M1 | 13.11% / 6.92% | 1,485 | 26 | 10,906 / 96,528 |
+
+The first two attempts left under 3% median spare CPU on the stage
+host. The canvas run timed out before all viewers confirmed the
+gallery. Four stage observations also lacked the expected visible
+edge of a presentation. No private red centre was observed. In the
+same-host trial all stage video paths advanced while the audio still
+broke up. Neither a quick first picture nor advancing video establishes
+audio continuity.
+
+In the final run the slowest viewer verified the gallery after 2.591
+seconds. We recorded 15 missing edge observations, 26 frozen video
+paths and 1,485 stage audio gaps over 150 ms. No red centre was
+observed. All four runs failed. Repeat with spare capacity on both
+machines before increasing the number of viewers.
+
+The [run summaries and checksums](evidence/programme-video-20261213.json)
+distinguish the development trials from the final build. The renderer
+comparison uses the same input on both paths. The conference trials
+saw different machine loads and cannot establish a relative capacity.
+Private counters and logs are under `kithmoot-stage-budget-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

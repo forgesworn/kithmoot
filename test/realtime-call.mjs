@@ -25,6 +25,8 @@ const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
 const audioPlayout = process.env.REALTIME_AUDIO_PLAYOUT ?? 'tracks';
 assert(['pcm', 'tracks'].includes(audioPlayout), 'Unknown audio playback graph');
+const videoOutput = process.env.REALTIME_VIDEO_OUTPUT;
+if (videoOutput !== undefined) assert(media === 'audio-video' && ['canvas', 'frames'].includes(videoOutput), 'Choose canvas or frames for video');
 const oneListener = media === 'audio-listener';
 assert(!oneListener || !meshBaseline, 'The single-listener profile requires forwarding');
 const audioSubscriptions = process.env.REALTIME_AUDIO_SUBSCRIPTIONS ?? 'all';
@@ -328,6 +330,8 @@ try {
         const shareHost = oneListener && i > 0 && (i - 1) % lightPeersPerPage !== 0;
         if (!shareHost) {
           const context = await (secondary(i) ? secondBrowser : browser).newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
+          // Exercise the compatibility path in the same browser and bundle.
+          if (videoOutput === 'canvas') await context.addInitScript(() => Reflect.deleteProperty(window, 'MediaStreamTrackGenerator'));
           host = await context.newPage();
           host.on('pageerror', () => { group.browserError = true; });
         }
@@ -376,6 +380,11 @@ try {
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
       group.initial = await healthy(pages, expected);
+      if (videoOutput) {
+        for (const [i, sources] of expected.entries()) for (const [j, source] of sources.entries()) {
+          if (source.video) assert.equal(group.initial[i].adapter.decoders[j].videoOutput, videoOutput, 'Wrong video output path');
+        }
+      }
       assert(group.initial.every(row => row.transport.delivery === 'finite-lifetime' && row.transport.maxPacketLifeTimeMs === 250), 'The negotiated finite lifetime must be exactly250ms');
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);

@@ -8,6 +8,7 @@ import {
 import { REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 
 class Track {
+  requestFrame = vi.fn()
   enabled = true
   stop = vi.fn()
   constructor(readonly kind: 'video' | 'audio') {}
@@ -318,6 +319,77 @@ describe('realtime compressed publication', () => {
 })
 
 describe('realtime decoded playout', () => {
+  it('hands pictures to a generated track, bounds writes and clears a lost stream before recovery', async () => {
+    const b = browser(), track = new Track('video')
+    const pending: (() => void)[] = []
+    const write = vi.fn(() => new Promise<void>(resolve => pending.push(resolve)))
+    const abort = vi.fn(async () => {})
+    vi.stubGlobal('MediaStreamTrackGenerator', class {
+      constructor() { return Object.assign(track, { writable: { getWriter: () => ({ write, abort }) } }) }
+    })
+    const decoder = await createRealtimeDecoder({ audio: false })
+    const frame = () => ({ timestamp: 42, displayWidth: 320, displayHeight: 180, close: vi.fn() })
+    expect(decoder.stream.getVideoTracks()).toEqual([track])
+    expect(decoder.push(encoded())).toBe(true)
+    const first = frame(), second = frame()
+    b.decoders[0].callbacks.output(first)
+    b.decoders[0].callbacks.output(second)
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(second.close).toHaveBeenCalledOnce()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(b.drawing.drawImage).not.toHaveBeenCalled()
+    expect(decoder.stats()).toMatchObject({ videoOutput: 'frames', videoFrames: 0, droppedVideo: 1 })
+    decoder.discontinuity('video')
+    decoder.discontinuity('video')
+    expect(b.drawing.fillRect).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(b.pictures[1].timestamp).toBeGreaterThan(b.pictures[0].timestamp)
+    expect(decoder.push(encoded('video', 'key', 100))).toBe(true)
+    b.decoders[0].callbacks.output({ ...frame(), displayWidth: 640 })
+    b.decoders[0].callbacks.output(frame())
+    expect(write).toHaveBeenCalledTimes(2)
+    pending.splice(0).forEach(resolve => resolve())
+    await Promise.resolve()
+    expect(decoder.stats()).toMatchObject({ videoFrames: 1, droppedVideo: 2 })
+    expect(b.drawing.drawImage).toHaveBeenCalledOnce()
+    expect(write).toHaveBeenCalledTimes(3)
+    decoder.close()
+    decoder.close()
+    pending[0]()
+    await Promise.resolve()
+    expect(decoder.stats().videoFrames).toBe(1)
+    for (const picture of b.pictures) expect(picture.close).toHaveBeenCalledOnce()
+    expect(track.stop).toHaveBeenCalledOnce()
+    expect(abort).toHaveBeenCalledOnce()
+  })
+  it('cleans up a partially supported generator before falling back to canvas', async () => {
+    const b = browser(), broken = new Track('video')
+    vi.stubGlobal('MediaStreamTrackGenerator', class { constructor() { return broken } })
+    const decoder = await createRealtimeDecoder({ audio: false })
+    expect(broken.stop).toHaveBeenCalledOnce()
+    expect(decoder.stats().videoOutput).toBe('canvas')
+    expect(decoder.stream.getVideoTracks()).toEqual(b.videoTracks)
+    decoder.close()
+    expect(b.videoTracks[0].stop).toHaveBeenCalledOnce()
+  })
+  it('fails closed and releases both pictures on a rejected track write', async () => {
+    const b = browser(), onError = vi.fn(), track = new Track('video')
+    const writer = { write: vi.fn(async () => { throw new Error('track stopped') }), abort: vi.fn(async () => {}) }
+    vi.stubGlobal('MediaStreamTrackGenerator', class {
+      constructor() { return Object.assign(track, { writable: { getWriter: () => writer } }) }
+    })
+    const decoder = await createRealtimeDecoder({ onError })
+    expect(decoder.push(encoded())).toBe(true)
+    const frame = { timestamp: 42, displayWidth: 320, displayHeight: 180, close: vi.fn() }
+    b.decoders[0].callbacks.output(frame)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(onError).toHaveBeenCalledWith(REALTIME_CODEC_FAILED)
+    expect(track.stop).toHaveBeenCalledOnce()
+    expect(frame.close).toHaveBeenCalledOnce()
+    expect(b.pictures[0].close).toHaveBeenCalledOnce()
+    expect(decoder.push(encoded())).toBe(false)
+  })
   it('refuses deltas until a keyframe, and requires another keyframe after loss', async () => {
     const b = browser(), onKeyFrameRequired = vi.fn()
     const decoder = await createRealtimeDecoder({ onKeyFrameRequired })
@@ -331,7 +403,10 @@ describe('realtime decoded playout', () => {
     decoder.discontinuity('video')
     expect(decoder.push(encoded('video', 'delta', 4000))).toBe(false)
     expect(onKeyFrameRequired).toHaveBeenCalledTimes(2)
+    expect(b.videoTracks[0].requestFrame).toHaveBeenCalledOnce()
     expect(decoder.push(encoded('video', 'key', 5000))).toBe(true)
+    b.decoders[0].callbacks.output({ timestamp: 5000, close: vi.fn() })
+    expect(b.videoTracks[0].requestFrame).toHaveBeenCalledTimes(2)
     decoder.close()
   })
   it('drops stale or oversized input before decoder allocation and recovers on queue overflow', async () => {

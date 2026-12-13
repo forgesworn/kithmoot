@@ -1,0 +1,366 @@
+{
+  "stageRevisions": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "ffmpeg": {
+    "version": "8.0.1",
+    "sha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  },
+  "sapflow": {
+    "revision": "8546dd3abdd682e282ee73a53794096adcf52f08",
+    "sha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a"
+  },
+  "date": "2026-12-13",
+  "base": "2dd0328b8b21f88ed1cc30ad4bf6952b8af0b40d",
+  "scope": "Generated sources in headless Chromium with device audio off. Stage on M4 Max, remote audience and video comparison on M1. Other processes shared each host. CPU idle is the median across host samples at three-second intervals.",
+  "videoComparison": "One renderer, 17 video elements, 96 VP8 pictures per decoder at 12 fps. ThreadTime excludes other threads and processes. Blackout and single keyframe recovery checked separately after each timed pass.",
+  "trials": "All stage and audience trials used two protected shares. 16 seats requested ten simultaneous decoders, cold, 60 seconds of low-latency parts with a one-second keyframe interval. Stages used generated leases. Browser playback metrics require a complete audience report.",
+  "fullStage": [
+    {
+      "run": "direct",
+      "reportSha256": "81a397748eed7abf477202ff142cf98321f590e4fd3d48d447a67ff7c2a11a6b",
+      "fixtureSha256": "bfabad4aa95eafcd509b2ca679eb966270f290d84fe9d719b3bc8b12490cf855",
+      "diagnostic": true,
+      "videoPaths": {
+        "frames": 270
+      },
+      "passed": false,
+      "m4IdlePercent": 2.37,
+      "m1IdlePercent": 2.67,
+      "audienceHost": "M1",
+      "operatorEventLoopPercent": 94.52,
+      "audioGapsOver150ms": 5911,
+      "late": 538060,
+      "videoFrozen": 270,
+      "redCentre": 0,
+      "missingEdge": 0,
+      "pictureAgeMs": {
+        "median": 677,
+        "p95": 5789
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "firstGalleryP95Ms": 2530,
+      "misses": 61502,
+      "toneChecks": 96960,
+      "waits": 12,
+      "stalls": 12,
+      "minAdvancing": 0,
+      "rounds": 54,
+      "clearedMs": 166
+    },
+    {
+      "run": "canvas",
+      "reportSha256": "f106dfe221ee1ca6d65e9d09933cf2b1a7ca61da6989d5dfa1866c5b052c0dc3",
+      "fixtureSha256": "bfabad4aa95eafcd509b2ca679eb966270f290d84fe9d719b3bc8b12490cf855",
+      "diagnostic": true,
+      "videoPaths": {
+        "canvas": 270
+      },
+      "passed": false,
+      "m4IdlePercent": 0.35,
+      "m1IdlePercent": 5.66,
+      "audienceHost": "M1",
+      "operatorEventLoopPercent": 99.19,
+      "audioGapsOver150ms": 2287,
+      "late": 182635,
+      "videoFrozen": 270,
+      "redCentre": 0,
+      "missingEdge": 4,
+      "pictureAgeMs": {
+        "median": 8483,
+        "p95": 20167
+      },
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded."
+    },
+    {
+      "run": "local",
+      "reportSha256": "0aee67a1b37f835bcabe203b1dec4e69e55c83a9190d76ad1413e72eb0a79e1e",
+      "fixtureSha256": "3d7a1fb91fa02c2797e8d7e7e5b2402321dc59c5349b407ad9a36b8e8a342a96",
+      "diagnostic": true,
+      "videoPaths": {
+        "frames": 270
+      },
+      "passed": false,
+      "m4IdlePercent": 3.7,
+      "m1IdlePercent": null,
+      "audienceHost": "M4 Max",
+      "operatorEventLoopPercent": 71.66,
+      "audioGapsOver150ms": 4217,
+      "late": 56066,
+      "videoFrozen": 0,
+      "redCentre": 0,
+      "missingEdge": 0,
+      "pictureAgeMs": {
+        "median": 104,
+        "p95": 320
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "firstGalleryP95Ms": 2495,
+      "misses": 8440,
+      "toneChecks": 96832,
+      "waits": 1,
+      "stalls": 3,
+      "minAdvancing": 0,
+      "rounds": 58,
+      "clearedMs": 50
+    },
+    {
+      "run": "final",
+      "reportSha256": "4ee4df36150818d0ad5935ac174fd47ee40a4d0d033fc88abaa1c49af267004e",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "diagnostic": false,
+      "videoPaths": {
+        "frames": 270
+      },
+      "passed": false,
+      "m4IdlePercent": 13.11,
+      "m1IdlePercent": 6.92,
+      "audienceHost": "M1",
+      "operatorEventLoopPercent": 59.18,
+      "audioGapsOver150ms": 1485,
+      "late": 28125,
+      "videoFrozen": 26,
+      "redCentre": 0,
+      "missingEdge": 15,
+      "pictureAgeMs": {
+        "median": 96,
+        "p95": 175
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "firstGalleryP95Ms": 2591,
+      "misses": 10906,
+      "toneChecks": 96528,
+      "waits": 11,
+      "stalls": 40,
+      "minAdvancing": 0,
+      "rounds": 56,
+      "clearedMs": 155
+    }
+  ],
+  "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+  "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+  "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+  "calls": [
+    {
+      "run": "verified-frames",
+      "reportSha256": "f76df9d7ad5170ddb16755f65c60a6bdfd834cb4d5034d1504e0972b7a0ba778",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "groups": [
+        {
+          "participants": 2,
+          "videoPaths": {
+            "frames": 2
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 98,
+            "p95": 153
+          },
+          "forwarderReplaced": false,
+          "protectedShare": false
+        },
+        {
+          "participants": 4,
+          "videoPaths": {
+            "frames": 15
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 87,
+            "p95": 169
+          },
+          "forwarderReplaced": true,
+          "protectedShare": true
+        },
+        {
+          "participants": 8,
+          "videoPaths": {
+            "frames": 56
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 98,
+            "p95": 162
+          },
+          "forwarderReplaced": false,
+          "protectedShare": false
+        }
+      ]
+    },
+    {
+      "run": "verified-canvas",
+      "reportSha256": "c64d214b64aae7c10819f3c6da459cefebb9056de6e2db9ea6ca3e69be4843a0",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "groups": [
+        {
+          "participants": 2,
+          "videoPaths": {
+            "canvas": 2
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 99,
+            "p95": 168
+          },
+          "forwarderReplaced": false,
+          "protectedShare": false
+        },
+        {
+          "participants": 4,
+          "videoPaths": {
+            "canvas": 15
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 74,
+            "p95": 184
+          },
+          "forwarderReplaced": true,
+          "protectedShare": true
+        },
+        {
+          "participants": 8,
+          "videoPaths": {
+            "canvas": 56
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 90,
+            "p95": 152
+          },
+          "forwarderReplaced": false,
+          "protectedShare": false
+        }
+      ]
+    },
+    {
+      "run": "verified-stage-frames",
+      "reportSha256": "25a9a8e56f7691b5c5a524a602722297ebf139ba5fd4eac085e3d7a047f43c22",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "groups": [
+        {
+          "participants": 4,
+          "videoPaths": {
+            "frames": 14
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 85,
+            "p95": 153
+          },
+          "forwarderReplaced": false,
+          "protectedShare": true
+        }
+      ]
+    },
+    {
+      "run": "verified-stage-canvas",
+      "reportSha256": "8e95ce01b7aec994889e93c237bd1e7f1e1c03c250ac673f1a9c7c36ab9fd831",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "groups": [
+        {
+          "participants": 4,
+          "videoPaths": {
+            "canvas": 14
+          },
+          "passed": true,
+          "pictureAgeMs": {
+            "median": 90,
+            "p95": 160
+          },
+          "forwarderReplaced": false,
+          "protectedShare": true
+        }
+      ]
+    }
+  ],
+  "videoRuns": [
+    {
+      "mode": "canvas",
+      "threadMs": 300,
+      "elapsedMs": 8219,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "frames",
+      "threadMs": 113,
+      "elapsedMs": 8221,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "frames",
+      "threadMs": 113,
+      "elapsedMs": 8227,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "canvas",
+      "threadMs": 263,
+      "elapsedMs": 8219,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "frames",
+      "threadMs": 109,
+      "elapsedMs": 8222,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "canvas",
+      "threadMs": 273,
+      "elapsedMs": 8224,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "canvas",
+      "threadMs": 254,
+      "elapsedMs": 8219,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 134
+    },
+    {
+      "mode": "frames",
+      "threadMs": 105,
+      "elapsedMs": 8225,
+      "refused": 0,
+      "dropped": 0,
+      "shown": 1632,
+      "minimumShown": 96,
+      "largestGapMs": 150
+    }
+  ]
+}
