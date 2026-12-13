@@ -79,3 +79,63 @@ describe('forwarded stage measurements', () => {
     })
   })
 })
+
+describe('audience decoder qualification', () => {
+  const remote = { endpoint: 'ws://127.0.0.1:63201/test', players: 40 }
+  const split = { KITHMOOT_AUDIENCE_PLAYERS: '50', KITHMOOT_AUDIENCE_PORT: '63200',
+    KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([remote]) }
+
+  it('allocates each player once and keeps browser control on loopback', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
+    expect(audienceProfile(split)).toEqual({ local: 10, total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10 })
+    expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_PLAYERS: '40' }).local).toBe(0)
+    expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' }).joinMs).toBe(1500)
+    for (const change of [
+      { KITHMOOT_AUDIENCE_JOIN_BATCH: '0' }, { KITHMOOT_AUDIENCE_JOIN_BATCH: '51' },
+      { KITHMOOT_AUDIENCE_JOIN_BATCH: '1', KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' },
+      { KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '-1' }, { KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '5001' },
+      { KITHMOOT_AUDIENCE_PORT: '0' }, { KITHMOOT_AUDIENCE_PORT: '1.1' }, { KITHMOOT_AUDIENCE_PORT: '65536' },
+      { KITHMOOT_AUDIENCE_PLAYERS: '39' }, { KITHMOOT_AUDIENCE_PLAYERS: '2001' },
+      { KITHMOOT_AUDIENCE_PLAYERS: '51.5' }, { KITHMOOT_AUDIENCE_PLAYERS: '91' },
+      { KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([remote, remote]) },
+      ...[{ endpoint: 'ws://example.org/' }, { endpoint: 'ws://name@127.0.0.1:9123/' },
+        { players: 0 }, { players: 51 }, { players: '40' }].map(fields => ({
+        KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([{ ...remote, ...fields }]),
+      })),
+    ]) expect(() => audienceProfile({ ...split, ...change })).toThrow()
+  })
+
+  it('checks browser audio isolation and disconnects every cohort after a failure', async () => {
+    const { withViewers, audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const profile = audienceProfile(split)
+    const stopped: string[] = []
+    const flags = ['--headless']
+    const browser = { version: () => 'test' }
+    const chromium = {
+      launch: async () => ({ close: async () => stopped.push('local') }),
+      connect: async () => ({ ...browser, close: async () => stopped.push('remote'),
+        newBrowserCDPSession: async () => ({
+          send: async () => ({ arguments: flags }), detach: async () => stopped.push('control'),
+        }),
+      }),
+    }
+    const run = async () => { throw new Error('Interrupted') }
+    await expect(withViewers(chromium, browser, profile, run)).rejects.toThrow(/hardware playback disabled/)
+    expect(stopped).toEqual(['control', 'local', 'remote'])
+    stopped.length = 0
+    flags.push('--disable-audio-output')
+    await expect(withViewers(chromium, browser, profile, run)).rejects.toThrow(/Interrupted/)
+    expect(stopped).toEqual(['control', 'local', 'remote'])
+  })
+
+  it('counts concurrent pictures and sound and never substitutes a different player for a stalled one', async () => {
+    const { progressWindow } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const first = { time: 1, frames: 10, ticks: 9, audio: 2, missing: 0, paused: false }
+    const next = { time: 2, frames: 40, ticks: 19, audio: 3, missing: 0, paused: false }
+    const results = [next, { ...next, frames: 10 }, { ...next, time: 1.2 }, { ...next, ticks: 9 },
+      { ...next, audio: 2 }, { ...next, missing: 1 }, { ...next, paused: true }]
+    expect(progressWindow(results.map(() => first), results)).toEqual({ advancing: 1, failed: [1, 2, 3, 4, 5, 6] })
+    expect(() => progressWindow([first, first], [next])).toThrow()
+  })
+})

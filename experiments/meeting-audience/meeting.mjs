@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -49,7 +50,8 @@ class Refusal extends Error {
   }
 }
 
-export async function openMeeting(config, { state, assets, programme, clock = Date.now } = {}) {
+export async function openMeeting(config, { state, assets, programme, clock = Date.now, port = 0 } = {}) {
+  assert(Number.isInteger(port) && (port === 0 || port >= 1024 && port <= 65535), 'Invalid meeting port')
   const lifetime = new AbortController()
   const media = programme && programmeRoute(programme, lifetime.signal)
   const { poll, hostKey, issuerKey } = config
@@ -305,7 +307,13 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     }
   })
   server.keepAliveTimeout = 15_000
-  await once(server.listen(0, '127.0.0.1'), 'listening')
+  try { await once(server.listen(port, '127.0.0.1'), 'listening') }
+  catch (error) {
+    lifetime.abort()
+    issuer.close()
+    ballots.close()
+    throw error
+  }
   origin = 'http://127.0.0.1:' + server.address().port
   const heartbeat = setInterval(() => { for (const reader of readers) write(reader, ': keepalive\n\n') }, 15_000)
   heartbeat.unref()

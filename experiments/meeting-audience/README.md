@@ -248,7 +248,7 @@ sources through the programme graph. Synthetic lease messages exercise
 withdrawal on the generated stage. The separate moderated UI test above
 uses actual room approvals. Neither test authorises a public broadcast.
 
-Ten independent browser contexts decode a gallery and successive named
+By default ten independent browser contexts decode a gallery and successive named
 shares. The player checks each camera index and its complement in the
 gallery, the covered centre and allowed edge of each screen, each mic tone
 and rejection of unselected screen audio. Each settled scene must pass
@@ -258,3 +258,71 @@ A window advancing at most 350 ms, a paused player or a sample missing any
 microphone fails the run. Record complete silence separately.
 An additional HTTP reader verifies object bytes and playlist membership.
 It cannot establish that another viewer heard or saw the event.
+
+### Count simultaneous decoders on separate machines
+
+The forwarded stage can use several disposable Chromium servers. Each player
+has its own browser context, chat connection, HLS player, audio analyser and
+video element. The runner starts audience Chromium separately from the stage.
+The default is ten local players. HTTP readers remain a separate count.
+
+On each authorised viewer host use the same Playwright and Chromium builds
+as the runner. Start a disposable browser from the repository root and
+keep its control URL private. Anyone who holds it can drive that browser.
+
+```sh
+node --input-type=module <<'JS'
+import { chromium } from '@playwright/test'
+const server = await chromium.launchServer({
+  host: '127.0.0.1', headless: true,
+  args: ['--enable-automation', '--autoplay-policy=no-user-gesture-required', '--disable-audio-output'],
+})
+console.log(server.wsEndpoint())
+JS
+```
+
+Choose a free meeting port such as 48481. Privately forward it from
+127.0.0.1 on every viewer host to the same loopback port on the runner.
+Forward each browser control port in the other direction to its own free
+loopback port on the runner. Keep the path in each control URL when
+substituting the forwarded port. Supply the following variables alongside
+the forwarded stage settings above. Use the actual private endpoint in
+place of the example. Omit the HTTP reader and segment variables when
+measuring players alone.
+
+```sh
+export KITHMOOT_AUDIENCE_PORT=48481
+export KITHMOOT_AUDIENCE_PLAYERS=10
+export KITHMOOT_AUDIENCE_BROWSERS='[{"players":2,"endpoint":"ws://127.0.0.1:48483/replace-with-private-path"}]'
+export KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60
+```
+
+Choose 10–2,000 total players, with 1–50 per listed browser. The remaining
+0–50 run locally. These are configuration limits. Each host needs spare
+CPU and memory for the decoders. Use a separate browser for each entry.
+The meeting still binds only to loopback. Close the disposable browser
+servers and tunnels afterwards and unset the test variables.
+
+By default all players press Watch together. To measure a gradual start,
+set `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=1500` to wait 1.5 seconds between
+groups of ten. Set `KITHMOOT_AUDIENCE_JOIN_BATCH=1` for individual
+joins. Use at most 5,000 ms per interval and 60 seconds of total delay.
+For the 38 / 12 trial, set the total to 50, assign 12 to the remote browser,
+set the batch to one and the interval to 400 ms.
+The stage checks run through setup, both scene changes and shutdown.
+The player sampling period starts only when everyone has decoded the gallery.
+Report a join burst and a gradual start separately.
+
+The report's `clientNetwork` covers the stage. `audienceBrowsers` lists the
+local and remote player counts even if setup fails.
+In `groups[].audience`, `cohorts` gives player counts in order, starting
+with the local browser if used. `windows` samples all players roughly every
+second between gallery approval and the end of the sample period. Each
+player must present fresh frames, advance both the media clock and audio
+context by over 350 ms, stay unpaused and record fresh tone checks with no
+misses. `failed` contains zero-based player indices. `sampleMs` measures
+how long the controller took to collect that round. Differences use the
+same player's counters across rounds. Host clocks need no synchronisation.
+Individual playback checks also cover time outside complete rounds.
+An underfilled window or failed stage check fails the run. Inspect the
+round durations and per-player gaps alongside the concurrent count.

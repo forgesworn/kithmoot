@@ -13,6 +13,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender } from './realtime-stage.mjs';
+import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -36,7 +37,7 @@ const audioOnly = media !== 'audio-video';
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
-const audience = process.env.REALTIME_STAGE_AUDIENCE === '1';
+const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
   assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
     'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
@@ -63,7 +64,10 @@ const children = new Set();
 let browser, secondBrowser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false,
+  clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host',
+  ...(audience && { audienceBrowsers: { localPlayers: audience.local, remotePlayers: audience.remote.map(c => c.players) } }),
+  publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -329,7 +333,7 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          namespace, index: i, audioOnly, audience: !!audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
       }
@@ -393,7 +397,7 @@ try {
       // picture changes and withdrawal, even if they exceed the minimum.
       let complete = !audience, failure;
       const programme = audience && import('./realtime-audience.mjs')
-        .then(({ watchStage }) => watchStage(browser, pages[1], clients))
+        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[1], clients, viewers)))
         .then(result => { group.audience = result; }, error => { failure = error; })
         .finally(() => { complete = true; });
       try {
@@ -436,7 +440,9 @@ try {
       await endSample;
       if (failure) throw failure;
       if (audience) {
-        assert(group.audience.playback.length === 10 && group.audience.playback.every(p =>
+        assert(group.audience.windows.length && group.audience.windows.every(w => w.advancing === audience.total),
+          'A concurrent audience sample lost picture or sound');
+        assert(group.audience.playback.length === audience.total && group.audience.playback.every(p =>
           p.frames > 0 && p.windows > 0 && p.stalls === 0 && p.seconds > 0), 'Audience playback stalled');
         assert(group.audience.playback.every(p => p.ticks > 0 && p.missingTones === 0),
           'A microphone tone went missing at the audience');
