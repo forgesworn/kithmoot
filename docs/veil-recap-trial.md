@@ -22,16 +22,22 @@ The feature switch gives no permission to recruit participants.
    behaviour after an interrupted close. Disable request and access logs.
    Resolve any unexpected retention or disclosure before involving people.
 3. Choose eight volunteers including the keeper, one dedicated enrolment
-   key each. Share the roster privately. Use a low-stakes exercise such
-   as choosing a date for a practice session. Leave agents, recording
+   key each. Have each person generate and keep their own key file.
+   Share only the public keys for the roster and distribute the roster
+   privately. Check the device clocks against the node before the call.
+   Use a low-stakes exercise such as choosing a date for a practice
+   session. Leave agents, recording
    and transcription off. Keep a direct way to request a recap available
    throughout. Anyone who needs a recap should get one.
 
 ## What to tell everyone
 
-> The operator sees even one request straight away and may recognise
-> you from timing or your connection. The keeper may also run the node
-> and can contribute one of the three requests. Anyone with the call
+> Opening the panel contacts the operator. It keeps checking for updates
+> even when minimised. The operator sees even one request straight away
+> and may recognise you from timing or your connection. Keep your key
+> file private. Someone in the call with a copy can ask as you. Anyone
+> with the file and a saved proof can tell whether your key was counted.
+> The keeper may also run the node and can contribute. Anyone with the call
 > ticket can see the eight public enrolment keys from the start. At three
 > requests they can also see the proof. The room sees no running total.
 > You cannot withdraw a request. You can sit this out or ask me

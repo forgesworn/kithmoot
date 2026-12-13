@@ -90,6 +90,16 @@ describe('room recap dialogue', () => {
     expect(dialog.setAttribute).toHaveBeenCalledWith('aria-describedby', 'recapPilot recapQuestion')
   })
 
+  it('explains background checks and key custody before a guest chooses a file', async () => {
+    const { dialog, get, client } = setup()
+    await advance()
+    expect(get('KeyField').hidden).toBe(false)
+    expect(dialog.innerHTML).toContain('checks for updates even when minimised')
+    expect(dialog.innerHTML).toContain('someone in the call can ask as you')
+    expect(dialog.innerHTML).toContain('a saved proof can check whether your key was counted')
+    expect(client.offer).not.toHaveBeenCalled()
+  })
+
   it('lets a returning guest check a completed request without a key, offer or extra read', async () => {
     const view = vi.fn<RecapClient['view']>().mockResolvedValue({ ...active, phase: 'check-roster' })
     const checkRoster = vi.fn<RecapClient['checkRoster']>().mockImplementationOnce(() => { throw Error('bad roster') })
@@ -346,6 +356,7 @@ describe('room recap dialogue', () => {
     get('Close').click()
     await advance()
     expect(get('RetryClose').hidden).toBe(false)
+    expect(get('Status').textContent).toContain('The request may already be closed while the node finishes cleanup.')
     view.mockResolvedValue(null)
     await advance(60_000)
     expect(client.renew).not.toHaveBeenCalled()

@@ -1317,7 +1317,11 @@ test(recapWeb
   }
   async function showPanel(page: Page) {
     await openRoomDetails(page)
-    await page.locator('#openRecapPanel').click()
+    const entry = page.locator('#openRecapPanel')
+    await expect(entry).toHaveAccessibleName('Request a written recap')
+    await expect(entry).toHaveAccessibleDescription(/contacts the room operator/)
+    await expect(entry.locator('.infoRowSub')).toBeVisible()
+    await entry.click()
     await expect(page.locator('#recapDialog')).toBeVisible()
     await expect(page.locator('#recapDialog')).toHaveAccessibleDescription(/Use test keys only/)
     await expect(page.locator('#recapNode')).toHaveText('node.example')
@@ -1325,6 +1329,7 @@ test(recapWeb
   }
   async function requestRecap(page: Page, index: number, loseReply?: 'retry' | 'proof') {
     await expect(page.locator('#recapKey')).toBeVisible()
+    await expect(page.locator('#recapKey')).toHaveAccessibleDescription(/saved proof.*your key was counted.*checks for updates/)
     await expect(page.locator('#recapRoster')).toBeHidden()
     const attempts: string[] = []
     if (loseReply) await page.route('https://node.example/node/v1/recap/offer', async route => {
