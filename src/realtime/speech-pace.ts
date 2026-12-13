@@ -1,9 +1,12 @@
-// 48 kHz mono. Only spend time looking for a splice under sustained queue
-// pressure. No extra buffering and no microphone samples kept across calls.
+// 48 kHz mono. Keep only a pacing allowance between speech blocks.
+// Never keep microphone samples or wait for a future block.
 const BLOCK = 960
 // 125 ms of lead leaves room to observe ten blocks at 5% drift before
 // the eight-block queue fills. A shorter lead can be ordinary jitter.
-const TRIGGER = 125 * 48
+const HIGH_LEAD = 125 * 48
+// Ten blocks arriving 3% slow cost 6 ms. Earn credit within two
+// blocks of playout but only spend it below the normal startup lead.
+const LOW_LEAD = 16 * 48
 const OVERLAP = BLOCK / 2
 const MIN_LAG = 120
 const MAX_LAG = 480
@@ -22,14 +25,14 @@ function mismatch(samples: Float32Array, lag: number, stride: number) {
 
 // Find two similar stretches of waveform, then refine to sample precision.
 // Prefer a longer match on ties so silence needs fewer edits.
-function matchingLag(samples: Float32Array) {
+function matchingLag(samples: Float32Array, limit: number) {
   let best = Infinity, coarse = MAX_LAG
   for (let lag = MAX_LAG; lag >= MIN_LAG; lag -= STEP) {
     const score = mismatch(samples, lag, STEP)
     if (score < best) { best = score; coarse = lag }
   }
   let match = 0
-  best = .2
+  best = limit
   for (let lag = Math.min(MAX_LAG, coarse + STEP - 1); lag >= Math.max(MIN_LAG, coarse - STEP + 1); lag--) {
     const score = mismatch(samples, lag, 1)
     if (score < best) { best = score; match = lag }
@@ -39,18 +42,25 @@ function matchingLag(samples: Float32Array) {
 
 export class SpeechPacer {
   private credit = 0
+  private expanding = false
 
   reset() { this.credit = 0 }
 
   process(samples: Float32Array<ArrayBuffer>, lead: number) {
-    if (samples.length !== BLOCK || lead < TRIGGER) {
+    if (samples.length !== BLOCK || (lead > 2 * BLOCK && lead < HIGH_LEAD)) {
       this.reset()
       return samples
     }
+    const expand = lead < HIGH_LEAD
+    if (expand !== this.expanding) {
+      this.reset()
+      this.expanding = expand
+    }
     // Earn at most 1 ms per 20 ms of input. Never bank more than 10 ms.
     this.credit = Math.min(MAX_LAG, this.credit + BLOCK / 20)
-    if (this.credit < MAX_LAG) return samples
-    const lag = matchingLag(samples)
+    if (this.credit < MAX_LAG || (expand && lead > LOW_LEAD)) return samples
+    // Repeating a poor match can turn a consonant into a second attack.
+    const lag = matchingLag(samples, expand ? .05 : .2)
     // Avoid searching every block of uncorrelated sound.
     if (!lag) {
       this.reset()
@@ -58,6 +68,18 @@ export class SpeechPacer {
     }
     this.credit -= lag
     const start = Math.floor((BLOCK - OVERLAP - lag) / 2)
+    if (expand) {
+      // Crossfade back one matching period within this block. The
+      // suffix still ends on the original sample before the next block.
+      const output = new Float32Array(BLOCK + lag)
+      output.set(samples.subarray(0, start + lag))
+      for (let i = start; i < start + OVERLAP; i++) {
+        const weight = (i - start) / (OVERLAP - 1)
+        output[i + lag] = samples[i + lag] + weight * (samples[i] - samples[i + lag])
+      }
+      output.set(samples.subarray(start + OVERLAP), start + OVERLAP + lag)
+      return output
+    }
     for (let i = start; i < start + OVERLAP; i++) {
       const weight = (i - start) / (OVERLAP - 1)
       samples[i] += weight * (samples[i + lag] - samples[i])
