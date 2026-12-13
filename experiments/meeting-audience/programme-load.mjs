@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { channel } from 'node:diagnostics_channel'
-import { Agent, get } from 'node:http'
+import { fork } from 'node:child_process'
+import { get } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 
-function read(url, agent, digest = false) {
+export function read(url, agent, digest = false) {
   return new Promise((resolve, reject) => {
     get(url, { agent, signal: AbortSignal.timeout(10_000) }, response => {
       const hash = digest && createHash('sha256')
@@ -29,7 +30,19 @@ function read(url, agent, digest = false) {
 export async function prepareProgrammeLoad(origin, { port, event }, viewers, segments = Number(process.env.KITHMOOT_AUDIENCE_SEGMENTS ?? 2)) {
   assert(Number.isInteger(viewers) && viewers >= 20 && viewers <= 2000, 'Choose 20 to 2,000 readers')
   assert(Number.isInteger(segments) && segments >= 2 && segments <= 30, 'Choose 2 to 30 segments')
-  const clients = Array.from({ length: viewers }, () => new Agent({ keepAlive: true, maxSockets: 1 }))
+  const worker = fork(new URL('./programme-readers.mjs', import.meta.url), [origin, String(viewers)], {
+    execArgv: [], serialization: 'advanced',
+  })
+  const stopped = new Promise(resolve => worker.once('close', resolve))
+  // One outstanding batch at a time, including initial connection setup.
+  let pending = Promise.withResolvers(), failure
+  function failed(error) {
+    failure = error
+    pending.reject(error)
+  }
+  worker.on('error', failed)
+  worker.on('exit', () => failed(new Error('Programme readers stopped')))
+  worker.on('message', result => result.error && !result.times ? failed(result.error) : pending.resolve(result))
   const root = 'http://127.0.0.1:' + port + '/live/' + event + '/'
   const requests = channel('http.client.request.start')
   let reads = 0, measuredPath
@@ -41,18 +54,14 @@ export async function prepareProgrammeLoad(origin, { port, event }, viewers, seg
     assert(!closed)
     measuredPath = '/live/' + event + '/' + file
     reads = 0
-    const start = performance.now()
-    const results = await Promise.allSettled(clients.map(async agent => {
-      const value = await read(origin + '/programme/' + file, agent, !!reference)
-      if (reference) assert.deepEqual(value, reference)
-      else assert(value.body.startsWith('#EXTM3U') && value.body.split('\n').includes(segment))
-      return performance.now() - start
-    }))
-    const times = results.filter(r => r.status === 'fulfilled').map(r => r.value).sort((a, b) => a - b)
+    if (failure) throw failure
+    pending = Promise.withResolvers()
+    worker.send({ file, reference, segment })
+    const { times, error } = await pending.promise
     console.log(JSON.stringify({ phase: 'programme', file, bytes: reference?.bytes, readers: viewers,
       verified: times.length, upstreamReads: reads, p95Ms: Math.ceil(times[Math.ceil(times.length * 0.95) - 1]), maxMs: Math.ceil(times.at(-1)) }))
-    const failure = results.find(r => r.status === 'rejected')
-    if (failure) throw failure.reason
+    if (error) throw error
+    assert.equal(times.length, viewers)
     assert(reads > 0 && reads < viewers, 'Expected overlapping requests to share an origin read')
     if (reference) assert(reference.bytes > 0, 'Expected a non-empty media object')
   }
@@ -84,22 +93,18 @@ export async function prepareProgrammeLoad(origin, { port, event }, viewers, seg
     console.log(JSON.stringify({ phase: 'media complete', segments, elapsedMs: Math.ceil(performance.now() - started) }))
   }
   function close() {
+    if (closed) return
     closed = true
     requests.unsubscribe(meter)
-    for (const agent of clients) agent.destroy()
+    worker.kill()
+    return stopped
   }
   try {
-    // Establish the viewer connections before the vote starts. The media
-    // and chat streams use separate sockets as in the browser.
-    // Wait for each batch before connecting more. Delayed timers can
-    // otherwise all wake together and overflow the local listen queue.
-    for (let i = 0; i < clients.length; i += 32) {
-      await Promise.all(clients.slice(i, i + 32).map(agent => read(origin + '/poll', agent)))
-    }
+    assert((await pending.promise).ready)
     requests.subscribe(meter)
     return { close, run }
   } catch (error) {
-    close()
+    await close()
     throw error
   }
 }

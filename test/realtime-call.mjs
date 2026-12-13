@@ -36,6 +36,12 @@ const audioOnly = media !== 'audio-video';
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
+const audience = process.env.REALTIME_STAGE_AUDIENCE === '1';
+if (audience) {
+  assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
+    'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
+  assert(counts.every(n => n - stage.second >= 2), 'Keep the producer on the first host');
+}
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
 assert(stage || counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
@@ -246,6 +252,12 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (audience) {
+    const programme = join(output, 'programme.mjs');
+    await build({ entryPoints: [join(root, 'test/realtime-programme.browser.ts')], bundle: true, platform: 'browser', format: 'esm',
+      define: { 'import.meta.env.BASE_URL': '"/"' }, outfile: programme });
+    results.artifacts.programmeSha256 = await digest(programme);
+  }
   if (diagnoseOperator) {
     await build({ entryPoints: [join(root, 'test/realtime-audio-operator.ts')], bundle: true, platform: 'node', format: 'esm',
       outfile: diagnosticOperator });
@@ -256,6 +268,10 @@ try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
       if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><button id="share">Prepare protected share</button><script type="module" src="/fixture.mjs"></script>'); return; }
       const files = { '/fixture.mjs': join(prepared, 'fixture.mjs') };
+      if (audience) {
+        files['/programme.mjs'] = join(output, 'programme.mjs');
+        files['/voice-worklet.js'] = join(root, 'dist/src/programme-worklet.js');
+      }
       for (const name of ['transport.mjs', 'sapflow.mjs', 'sapflow_realtime_bg.wasm']) files['/runtime/' + name] = join(root, 'dist/realtime-runtime', name);
       if (!files[pathname]) { res.writeHead(404); res.end(); return; }
       res.setHeader('content-type', extname(pathname) === '.wasm' ? 'application/wasm' : 'text/javascript'); res.end(await readFile(files[pathname]));
@@ -307,7 +323,7 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          namespace, index: i, audioOnly, audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
       }
@@ -316,7 +332,7 @@ try {
         const popupEvent = page.waitForEvent('popup'); await page.locator('#share').click(); const popup = await popupEvent; protectedPopups.push(popup);
         // The exact generated input used by the product protected-share gate.
         const { syntheticSource } = await import(pathToFileURL(join(prepared, 'protected-source.mjs')).href);
-        await syntheticSource(popup);
+        await syntheticSource(popup, false, audience ? presenters.indexOf(presenter) : undefined);
         await popup.getByRole('button', { name: 'Choose a window or tab' }).click();
         await popup.getByRole('button', { name: 'Hide a region', exact: true }).click();
         await popup.getByRole('button', { name: 'Resize shared area', exact: true }).press('ArrowLeft');
@@ -367,10 +383,19 @@ try {
       const windows = (stage?.seconds ?? 4) * 2;
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
-      for (let i = 0; i < windows; i++) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
-      }
+      // Retain stage health checks throughout audience setup, media load,
+      // picture changes and withdrawal, even if they exceed the minimum.
+      let complete = !audience, failure;
+      const programme = audience && import('./realtime-audience.mjs')
+        .then(({ watchStage }) => watchStage(browser, pages[1], clients))
+        .then(result => { group.audience = result; }, error => { failure = error; })
+        .finally(() => { complete = true; });
+      try {
+        do {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
+        } while (!complete || (!failure && samples.length < windows));
+      } finally { await programme; }
       const durationMs = performance.now() - startedMeasurement;
       const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
       const final = samples.at(-1);
@@ -403,6 +428,13 @@ try {
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
+      if (failure) throw failure;
+      if (audience) {
+        assert(group.audience.playback.length === 10 && group.audience.playback.every(p =>
+          p.frames > 0 && p.windows > 0 && p.stalls === 0 && p.seconds > 0), 'Audience playback stalled');
+        assert(group.audience.playback.every(p => p.ticks > 0 && p.missingTones === 0),
+          'A microphone tone went missing at the audience');
+      }
       assert(group.measurement.receivedFrames.every(n => n > 0));
       assert(group.measurement.decodedAudioFrames.every(row => row.every(n => n > 2))
         && (audioOnly || group.measurement.decodedVideoFrames.every((row,i) => row.every((n,j) => expected[i][j].video ? n > 2 : n === 0))),

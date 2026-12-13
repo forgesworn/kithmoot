@@ -33,7 +33,9 @@ SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
 
 Choose **Watch with sound** to load the player and request live video. Use
 the video controls for volume and fullscreen. **Back to live** resumes near
-the live edge after a pause. **Stop watching** releases the media and leaves
+the live edge after a pause. The HLS.js player accepts whole segments or low-latency
+parts and targets four seconds behind the stream. Native HLS can use
+different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
 
 The watch panel and media route are absent by default. This loopback
@@ -127,7 +129,7 @@ sequence. Its origin requests finish outside the measured bursts.
 
 The report counts upstream requests for each burst and measures completion
 from the start of the burst, including client-side hashing. Readers run in
-one Node process alongside the server. This tests synchronised demand.
+a separate Node process on the same host as the server. This tests synchronised demand.
 It cannot establish decoded playback, real network costs, de-synchronised
 arrival patterns or the supported size of a meeting.
 
@@ -202,3 +204,57 @@ previously delivered fragment, reload and a new chat message.
 The standalone demo has no link to a producer's consent signal. Operators
 must supply that link before using this outside a rehearsal. The signal
 cannot recall copies already delivered or stop access to a separate origin.
+
+## Forwarded stage and audience in one run
+
+Use the [realtime setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations),
+including the pinned RelaySwarm operator and the Sapflow realtime WASM.
+The HLS origin is a separate Sapflow executable. Run from the KithMoot
+root with Node 24, OpenSSL, the compatible FFmpeg publisher and an absolute
+path to that executable. Use disposable synthetic media on loopback.
+Keep the producer (second participant) on the first machine when splitting
+the stage between two privately connected browsers.
+
+```sh
+npm run build:lib
+npm --prefix experiments/meeting-audience ci
+npm --prefix experiments/meeting-audience run build
+ulimit -n 16384
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
+  REALTIME_STAGE_CAMERAS=all REALTIME_STAGE_SECONDS=60 \
+  KITHMOOT_AUDIENCE_HLS_MODE=whole \
+  REALTIME_STAGE_AUDIENCE=1 KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow \
+  KITHMOOT_AUDIENCE_HTTP_READERS=1990 KITHMOOT_AUDIENCE_SEGMENTS=30 \
+  npm run test:realtime
+```
+
+Use `KITHMOOT_AUDIENCE_HLS_MODE=whole` for complete segments or omit
+it for Sapflow's low-latency mode. For the ten-player control, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
+set `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. With HTTP readers, use 20–2,000
+extra readers and 2–30 consecutive segments. The stage runs for at least
+the requested number of half-second windows and through audience shutdown.
+Inspect `groups[].audience` and `groups[].measurement` in the result file
+and retain the individual HTTP wave summaries from stdout.
+
+The proxy shares a 4 MiB write budget across all pending groups before
+allowing two milliseconds for I/O. It finishes a response that crosses the threshold. A
+single fragment can be up to 8 MiB. This limits the work between yields.
+It does not bound all bytes in network buffers.
+
+The producer receives the two remote protected screens and all the other
+cameras through the forwarder. The production compositor uses those decoded
+tracks plus the producer's own camera. The producer mixes individual audio
+sources through the programme graph. Synthetic lease messages exercise
+withdrawal on the generated stage. The separate moderated UI test above
+uses actual room approvals. Neither test authorises a public broadcast.
+
+Ten independent browser contexts decode a gallery and successive named
+shares. The player checks each camera index and its complement in the
+gallery, the covered centre and allowed edge of each screen, each mic tone
+and rejection of unselected screen audio. Each settled scene must pass
+on every player. During the load, sample all tones every 100 ms, count
+presented frames and measure progress over roughly one-second windows.
+A window advancing at most 350 ms, a paused player or a sample missing any
+microphone fails the run. Record complete silence separately.
+An additional HTTP reader verifies object bytes and playlist membership.
+It cannot establish that another viewer heard or saw the event.

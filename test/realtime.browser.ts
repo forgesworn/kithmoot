@@ -59,7 +59,7 @@ function markerChecksum(stamp: number): number {
   }
   return check
 }
-function generatedPicture(index: number): MediaStream {
+function generatedPicture(index: number, audience: boolean): MediaStream {
   const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
   const context = canvas.getContext('2d')!
   let frame = 0
@@ -67,6 +67,15 @@ function generatedPicture(index: number): MediaStream {
     context.fillStyle = `hsl(${index * 43},70%,40%)`; context.fillRect(0, 0, 320, 180)
     context.fillStyle = '#ffffff'; context.fillRect((frame++ * 7) % 300, 10, 20, 15)
     context.fillStyle = '#000000'; context.fillText(String(index), 10, 80)
+    if (audience) {
+      // Read each camera's index and its complement after VP8, gallery
+      // scaling and H.264. Solid hues alone can shift during conversion.
+      const code = index | ((15 - index) << 4)
+      for (let i = 0; i < 8; i++) {
+        context.fillStyle = code & (1 << i) ? '#fff' : '#000'
+        context.fillRect(40 + i * 30, 72, 30, 36)
+      }
+    }
     const stamp = Math.floor(Date.now() / 10) % 65536
     const marker = stamp | (markerChecksum(stamp) << 16)
     for (let bit = 0; bit < 24; bit++) { context.fillStyle = marker & (1 << bit) ? '#ffffff' : '#000000'; context.fillRect(bit * 12, 160, 10, 10) }
@@ -76,10 +85,10 @@ function generatedPicture(index: number): MediaStream {
   own.push({ stop: () => { clearInterval(timer); stream.getVideoTracks().forEach(track => track.stop()) } })
   return stream
 }
-function generated(index: number, audioOnly: boolean): MediaStream {
+function generated(index: number, audioOnly: boolean, audience: boolean): MediaStream {
   // This graph exports a tone track; only the listener's audio element needs
   // a speaker device. Duplicate hardware sinks exhaust headless output slots.
-  const stream = audioOnly ? new MediaStream() : generatedPicture(index)
+  const stream = audioOnly ? new MediaStream() : generatedPicture(index, audience)
   const audio = createRealtimeProcessingAudioContext()
   const oscillator = audio.createOscillator(), gain = audio.createGain(), destination = audio.createMediaStreamDestination()
   oscillator.frequency.value = 440 + index * 80; gain.gain.value = .1; oscillator.connect(gain); gain.connect(destination); oscillator.start()
@@ -87,7 +96,7 @@ function generated(index: number, audioOnly: boolean): MediaStream {
   own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
-async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean;
+async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; audience?: boolean;
   deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number; audioPlayout?: string; maxSources?: number }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
@@ -105,7 +114,7 @@ async function boot(options: { base: string; relay: string; namespace: string; i
   mixer = await createRealtimeAudioMixer({ maxSources: options.maxSources })
   audioSink = document.createElement('audio'); audioSink.autoplay = true; audioSink.srcObject = mixer.stream
   document.body.append(audioSink); await audioSink.play()
-  local.push({ ...binding('camera', options.audioOnly), stream: generated(options.index, options.audioOnly ?? false) })
+  local.push({ ...binding('camera', options.audioOnly), stream: generated(options.index, options.audioOnly ?? false, !!options.audience) })
   return describe()
 }
 function describe(): SourceBinding[] { return local.map(({ stream: _stream, ...description }) => description) }
@@ -249,7 +258,7 @@ async function shutdown() {
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }
-Object.assign(window, { realtimeFixture: { delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused
     if (!opusLoad) return

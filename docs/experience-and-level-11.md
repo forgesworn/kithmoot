@@ -196,6 +196,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   the forwarder during a panel. Recheck the applicable quality contract, role
   enforcement, individual media restrictions, resource cleanup and first
   overload point. Keep the older 24-device exploration as a separate G12 test.
+  The [combined rehearsal](programme-listening.md#sixteen-forwarded-cameras-and-two-protected-shares)
+  covered all 240 remote camera and microphone paths plus 30 share paths
+  on one M4 Max. Audio stalled on a heavily loaded second Mac. Repeat with
+  independent devices and measure overload before qualifying this stage.
 
 ### G22 · A watch link that scales
 
@@ -227,7 +231,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   distribution. Maintain stage continuity on output failure and offer a
   consent-preserving producer recovery path.
   The [local Sapflow rehearsal](programme-listening.md) connects programme
-  ingress to ten Chromium players alongside 1,990 HTTP readers. A separate
+  ingress to ten Chromium players alongside 1,990 HTTP readers while a
+  producer switches between sixteen forwarded stage participants and their
+  two protected screens. The generated stage simulates leases. A separate
   run checks 2,000 HTTP readers with chat and voting. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

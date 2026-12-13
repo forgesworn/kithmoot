@@ -1,11 +1,11 @@
 import { get } from 'node:http'
-import { setImmediate as yieldToIO } from 'node:timers/promises'
+import { setTimeout as yieldToIO } from 'node:timers/promises'
 
 // Finite playlists and CMAF objects only. Readers share the bytes while the
 // request is outstanding. Never replay a completed object, even for the same ID.
 // Allow the receiver, withdrawal and draining sockets to run between
 // batches. A single large segment shared by thousands can queue GiB.
-const batchBytes = 16 * 1024 * 1024
+const batchBytes = 4 * 1024 * 1024
 const maxReads = 96
 const maxResponses = 8192
 const maxHeldBytes = 64 * 1024 * 1024
@@ -46,6 +46,13 @@ export function programmeRoute({ port, event }, lifetime) {
 
   let heldBytes = 0
   let responses = 0
+  // A staggered wave can finish multiple origin reads at once. Share one
+  // write budget across those groups and give withdrawal a turn between
+  // batches. Count bytes queued, even if the peer is still draining.
+  let sent = 0, drain
+  function nextBatch() {
+    return drain ??= yieldToIO(2).then(() => { sent = 0; drain = undefined })
+  }
 
   function forget(group) {
     if (pending.get(group.file) === group) pending.delete(group.file)
@@ -77,8 +84,8 @@ export function programmeRoute({ port, event }, lifetime) {
     const { status, body } = await read(group, playlist).catch(() => ({ status: 503 }))
     forget(group)
     clearTimeout(group.timer)
-    let sent = 0
     for (const response of group.viewers) {
+      while (sent >= batchBytes && !lifetime?.aborted) await nextBatch()
       if (response.destroyed || response.writableEnded || lifetime?.aborted) continue
       response.setHeader('cache-control', 'no-store')
       if (body) {
@@ -87,11 +94,7 @@ export function programmeRoute({ port, event }, lifetime) {
       }
       response.writeHead(status).end(body)
       sent += body?.length ?? 0
-      if (sent >= batchBytes) {
-        sent = 0
-        await yieldToIO()
-        if (lifetime?.aborted) break
-      }
+      if (sent >= batchBytes) nextBatch()
     }
   }
 
