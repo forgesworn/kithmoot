@@ -149,9 +149,12 @@ replay checks.
 
 The forwarder holds at most one such message per receiver. It targets a 4 ms
 flush window, or flushes earlier if the next datagram would exceed the size
-limit. It discards entries beyond the existing 80 ms local audio deadline
-and uses the earliest remaining deadline for the channel send. Single queued
-datagrams, larger audio datagrams, fragmented audio and video use `KRF1`.
+limit. If timers are delayed, the next valid incoming datagram also triggers
+a due flush before its own fanout. A replaced publisher cannot contribute
+queued audio through its old link. The forwarder discards entries beyond
+the existing 80 ms local audio deadline and uses the earliest remaining
+deadline for the channel send. Single queued datagrams, larger audio
+datagrams, fragmented audio and video use `KRF1`.
 An undelivered batch can lose several datagrams at once. Publication
 encryption and the channel's 250 ms transport lifetime are unchanged.
 

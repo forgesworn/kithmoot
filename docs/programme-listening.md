@@ -605,6 +605,54 @@ Repeat with separate, lightly loaded viewer hosts before advancing to 50.
 cover generated media only. Private results are under
 `kithmoot-forwarded-speech-20261213`.
 
+## Speech during bursts of camera traffic
+
+When the native transport delivers a long series of callbacks in one
+turn, the 4 ms batching timer can run after the 80 ms speech deadline.
+The forwarder now checks the same due time on each valid incoming
+datagram. If a batch is due it flushes before the next fanout. A quiet
+link still uses the timer. Video stays synchronous and keeps its deadline
+from the original arrival. If a publisher leaves, queued speech from the
+old connection is discarded, even when a new connection uses the same IDs.
+
+We compared the original and revised forwarders in Node on an M4 Max.
+One microphone queued speech for 15 recipients before 16 simulated
+cameras each sent a 50,000-byte sealed keyframe in five fragments.
+Each fragment went to 15 recipients. We alternated the order of the two
+implementations across six repetitions. The slow case used a synchronous
+80 microsecond wait per send. This exercises one sustained callback burst
+without a network or decoders. Times are medians to the last successful
+send in each burst.
+
+| Work per send | Flush trigger | Speech delivered | Video delivered | Last speech | Last video |
+| --- | --- | ---: | ---: | ---: | ---: |
+| None | Timer | 90 / 90 | 7,200 / 7,200 | 4.43 ms | 0.81 ms |
+| None | Timer or arrival | 90 / 90 | 7,200 / 7,200 | 4.80 ms | 0.84 ms |
+| 80 µs | Timer | 0 / 90 | 7,200 / 7,200 | — | 106.49 ms |
+| 80 µs | Timer or arrival | 90 / 90 | 7,200 / 7,200 | 6.60 ms | 109.88 ms |
+
+The [regression test](../src/realtime/forwarder.test.ts) advances just
+the forwarding clock during a burst and checks each recipient's deliveries
+and original deadlines. The change cannot interrupt an individual slow
+send, unblock a saturated host or recover speech delayed before arrival.
+
+The initial stage health check timed out in **all five combined trials**.
+The ten requested viewers never started. The machine also ran unrelated
+workloads. Median spare CPU was 0.65% with the original operator and
+0.67% with the revised one. We discarded three other implementations
+that deferred video or both media types to later event loop turns.
+In those runs the median path decoded four video frames or fewer before
+timeout. The [results and checksums](evidence/programme-audio-burst-20261213.json)
+include those failures.
+
+A separate 16-seat run reached measurement with 3.9% median CPU idle
+and failed with 495 stalled audio path observations. All 270 video paths
+froze at least once. Both video output modes passed the two-, four- and
+eight-person browser calls and the four-seat protected stage. Repeat
+the full stage on an idle machine before drawing conclusions about
+conference quality. Private logs are under
+`kithmoot-stage-dispatch-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

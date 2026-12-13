@@ -75,6 +75,25 @@ describe('explicit independent transport service admission', () => {
     expect(session.sendSignal).toHaveBeenCalledWith(CLIENT, { type: 'live-bound', transport: TRANSPORT, requestId: identifier(1), payload: BOUND_POLICY })
   })
 
+  it('ignores late packet and close callbacks from a replaced publisher even after bind ID expiry', () => {
+    vi.useFakeTimers()
+    const { service, session } = host()
+    const route = vi.spyOn(service.router, 'receive')
+    bind(session, CLIENT, 1)
+    const old = Peer.instances[0]
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 181_000)
+    bind(session, CLIENT, 2)
+    bind(session, CLIENT, 1)
+    const latest = Peer.instances.at(-1)!
+    expect(latest).not.toBe(old)
+    const bytes = new Uint8Array(80)
+    old.options.onDatagram(bytes)
+    old.options.onClose?.()
+    expect(route).not.toHaveBeenCalled()
+    latest.options.onDatagram(bytes)
+    expect(route).toHaveBeenCalledExactlyOnceWith(CLIENT, bytes)
+  })
+
   it('creates no SDP before the matching client readiness signal and ignores readiness replays', () => {
     const { session } = host()
     bind(session, CLIENT, 1)
