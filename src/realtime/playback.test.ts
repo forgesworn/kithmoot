@@ -409,3 +409,18 @@ it('preserves the buffer during a burst followed by a catch-up gap', async () =>
   expect(playback.refused).toBe(0)
   expect(playback.gap).toBe(0)
 })
+
+it('keeps each voiced marker continuous when the render clock runs 3% fast', async () => {
+  const playback = await replay(1.03, true)
+  expect(playback.refused).toBe(0)
+  expect(playback.gap).toBe(0)
+  expect(playback.markers).toHaveLength(30)
+  playback.markers.forEach((frame, i) => expect(Math.abs(frame - i * 48_000 * 1.03)).toBeLessThan(48 * 20))
+  expect(playback.positive * 48_000 / playback.voicedFrames).toBeCloseTo(160, 0)
+  expect(playback.maxStep).toBeLessThan(.03)
+  expect(playback.maxLead).toBeLessThanOrEqual(48 * 26)
+  expect(-playback.shortened).toBeLessThanOrEqual(1500 * 960 * .05)
+  const screen = await replay(1.03, false)
+  expect(screen.shortened).toBe(0)
+  expect(screen.gap).toBeGreaterThan(0)
+})

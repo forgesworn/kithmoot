@@ -72,3 +72,56 @@ describe('listener audio priority', () => {
     stop()
   })
 })
+
+describe('pressure after timely arrival', () => {
+  function playout() {
+    let frames = 0, rendered = 0, missing = 0, decoderQueue = 0, playoutQueue = 0
+    const send = vi.fn()
+    const stop = monitorAudio({ remote: [], sample: () => ({ decoders: [{
+      audioFrames: frames, videoFrames: 0, droppedAudio: decoderQueue + playoutQueue, droppedVideo: 0,
+      audioDecodeDrops: { order: 0, decoderQueue, late: 0, decoderError: 0, outputFormat: 0, playoutQueue },
+      pcmRender: { renderedSamples: rendered, gapSamples: missing, missedSamples: missing,
+        gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 },
+    }] }) }, ['lead', 'next'], send)
+    return { send, stop, tick(played: number, gaps = 0, decode = 0, refused = 0, scheduled = played) {
+      frames += scheduled
+      rendered += played * 960
+      missing += gaps * 960
+      decoderQueue += decode
+      playoutQueue += refused
+      vi.advanceTimersByTime(1000)
+    } }
+  }
+
+  it.each([[5, 0, 0], [0, 5, 0], [0, 0, 5]])('responds to repeated render gaps or queue refusals (%i, %i, %i)', (gap, decode, refused) => {
+    const { send, tick, stop } = playout()
+    tick(95, gap, decode, refused)
+    expect(send).not.toHaveBeenCalled()
+    tick(95, gap, decode, refused)
+    expect(send).toHaveBeenLastCalledWith(1, ['next'])
+    // Decoding can keep advancing even if output has stopped.
+    for (let i = 0; i < 6; i++) tick(0, 0, 0, 0, 100)
+    expect(send).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 5; i++) tick(100)
+    expect(send.mock.calls.at(-1)?.[1]).toEqual([])
+    stop()
+  })
+
+  it('starts a fresh observation window after the mixer resets its counters', () => {
+    const { send, tick, stop } = playout()
+    tick(90, 10)
+    tick(-90, -10, 0, 0, 0)
+    tick(90, 10)
+    expect(send).not.toHaveBeenCalled()
+    tick(90, 10)
+    expect(send).toHaveBeenLastCalledWith(1, ['next'])
+    stop()
+  })
+
+  it('does not count one interruption as both rejected input and missing output', () => {
+    const { send, tick, stop } = playout()
+    for (let i = 0; i < 8; i++) tick(96, 4, 1, 3)
+    expect(send).not.toHaveBeenCalled()
+    stop()
+  })
+})

@@ -37,7 +37,22 @@ function stageProgress() {
     packets: source.video ? arrivals.get(source.video.id) ?? 0 : 0,
     video: decoders[index]!.videoFrames, audio: decoders[index]!.audioFrames,
     late: decoders[index]!.audioDecodeDrops?.late ?? 0,
+    refused: decoders[index]!.audioDecodeDrops?.playoutQueue ?? 0,
+    gaps: decoders[index]!.pcmRender?.gapSamples ?? 0,
   }))
+}
+let refusePcm = false
+// Inject local playout pressure after Opus decode on one listener only.
+// Keep every packet on time and all other worklet behaviour intact.
+const pressureMixer: Pick<RealtimePcmAudioMixer, 'attachPcm'> = {
+  async attachPcm(...args) {
+    const input = await mixer.attachPcm(...args)
+    let blocks = 0
+    return { ...input, push(frames, copy) {
+      if (refusePcm && ++blocks % 4 === 0) return false
+      return input.push(frames, copy)
+    } }
+  },
 }
 let delayedAudio: Uint8Array[] | undefined
 let dropEvery = 0, incoming = 0, injectedDrops = 0, outboundPaused = false
@@ -137,7 +152,7 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
   }
   const plan = options.visibleCameraIds && planRealtimeSubscriptions(options.remote, new Set(options.visibleCameraIds))
   adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: plan?.remote ?? options.remote,
-    audioMixer: usePcmPlayout ? mixer : undefined,
+    audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
       let video: HTMLVideoElement | undefined
@@ -259,6 +274,7 @@ async function shutdown() {
   return { callerTracksPreserved }
 }
 Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+  refuseStagePcm(enable: boolean) { refusePcm = enable },
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused
     if (!opusLoad) return

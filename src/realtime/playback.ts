@@ -19,8 +19,8 @@ export interface RealtimeAudioMixer {
 
 export interface RealtimePcmAudioMixer extends RealtimeAudioMixer {
   /** Register decoded PCM on the same sink, gain control and meter as a track.
-   * Speech mode can shorten repeated sound under sustained queue pressure.
-   * Leave this unset for music or shared audio. */
+   * Speech mode can shorten or extend matching cycles to follow the render
+   * clock. Leave this unset for music or shared audio. */
   attachPcm(id: string, gain?: number, mode?: 'speech' | 'unchanged'): Promise<RealtimePcmInput>
 }
 

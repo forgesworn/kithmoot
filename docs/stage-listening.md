@@ -325,3 +325,60 @@ with the live audience attached remain open.
 [Aggregate counters and build identities](evidence/stage-render-20261213.json)
 cover the runs above. Private receipts in `kithmoot-render-gaps-20261213`
 include the run directories, `check.mjs` and the replay logs.
+
+## When packets arrive on time but sound breaks up · 13 December 2026
+
+The original audio priority check missed pressure after decode. With
+four Chromium participants and every fourth PCM block refused at one
+listener, the second camera stayed subscribed. The revised listener
+also checks queue refusals and gaps at the mixer. Its decisions stay
+local to that connection. The [adapter guide](realtime-call-adapter.md)
+describes the thresholds and how to reproduce the test.
+
+| People | Audio paths at listener | Blocks refused | Late frames | Paused camera packets in 1.25 s | Fresh frames on return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 5 | 130 | 0 | 0 | 2 |
+| 16 | 17 | 409 | 0 | 0 | 2 |
+
+Both tests first exercised late arrivals, recovered and then applied
+the PCM fault. The leading camera, both protected shares, every audio
+decoder and another listener's view of the paused camera advanced.
+This verifies the response to pressure. The fault deliberately drops
+sound, so these tests cannot establish uninterrupted speech.
+
+A separate 30-second simulation ran the render clock 3% fast. Extending
+well-matched speech cycles kept all 30 markers with no gaps or refusals.
+The unchanged presentation path still had gaps. In the two arrival
+replays above, gaps over 20 ms changed from 642 to 642 and from 2,651
+to 2,646. Refusals stayed at 1,211 and 4,894. Clock correction alone
+does little for those overloaded runs.
+
+### Full gallery with a local audience
+
+The same M4 ran 16 generated microphones and cameras, two protected
+shares, ten Chromium players and 1,990 HTTP readers. Each run covered
+30 whole segments and 121,390 verified HTTP responses. Camera reduction
+was disabled for this exercise. The audience check still fails if any
+microphone tone is below −48 dB in any 100 ms observation.
+
+| Run | Audio code | Minimum CPU idle | Stage microphone gaps >20 ms | Missed tone observations | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| wholeBefore | Original | 30.51% | 0 | 0 | Pass |
+| wholeAfter | Revised | 28.22% | 6 | 1 | Fail |
+| wholeAgain | Revised | 29.18% | 0 | 0 | Pass |
+| wholeFinal | Revised | 3.33% | 273 | 51 | Fail |
+| pairBase | Original | 20.93% | 0 | 0 | Pass |
+| pairCandidate | Revised | 18.40% | 1 | 0 | Pass |
+
+In wholeFinal all ten players missed tones between 41.258 and 43.069
+seconds of programme time. The harness now records up to eight misses
+per player with frequency, level and timestamps. The last pair used
+the same instrumented harness back to back. Both passed, but the
+variation between runs leaves the cause of the losses unresolved.
+HTTP readers exercise delivery only. Ten local players, short runs and
+generated sound cannot establish capacity for 2,000 viewers or prove
+listening quality on a real device.
+
+[Aggregate measurements and build identities](evidence/stage-audio-headroom-20261213.json)
+include the failed checks. Private run logs and replay scripts are in
+`kithmoot-audio-headroom-20261213`.

@@ -134,6 +134,7 @@ function installMeter() {
     stats.maxBehind = 0
     stats.minBehind = Infinity
     stats.interruptions = []
+    stats.toneMisses = []
     const waiting = () => {
       stats.waits++
       if (stats.interruptions.length < 8) stats.interruptions.push({
@@ -153,7 +154,15 @@ function installMeter() {
     frame = video.requestVideoFrameCallback(shown)
     const timer = setInterval(() => {
       analyser.getFloatFrequencyData(bins)
-      const present = Array.from({ length: count }, (_, i) => level(440 + i * 80)).filter(v => v >= -48).length
+      let present = 0
+      for (let i = 0; i < count; i++) {
+        const hz = 440 + i * 80, db = level(hz)
+        if (db >= -48) present++
+        else if (stats.toneMisses.length < 8) stats.toneMisses.push({
+          hz, db: Number.isFinite(db) ? Math.round(db) : null,
+          mediaMs: Math.round(video.currentTime * 1000), elapsedMs: Math.round(performance.now() - start),
+        })
+      }
       stats.ticks++
       stats.missingTones += count - present
       if (!present) stats.quiet++

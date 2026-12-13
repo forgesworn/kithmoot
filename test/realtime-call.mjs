@@ -95,9 +95,10 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
   while (Date.now() < end) { const value = await fn(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 150)); }
   throw new Error(message);
 }
-// After the ordinary media checks delay one non-presenter only. Observe
+// After the ordinary media checks impair one non-presenter only. Observe
 // the same second camera on a separate link as a control.
-async function exerciseAudioPriority(pages, expected, target) {
+async function exerciseAudioPriority(pages, expected, target, playout = false) {
+  const inject = playout ? 'refuseStagePcm' : 'delayStageAudio';
   const listener = pages[target], plan = expected[target];
   const cameras = plan.flatMap((s, i) => s.role === 'camera' && s.video ? [i] : []);
   const [first, second] = cameras;
@@ -105,16 +106,19 @@ async function exerciseAudioPriority(pages, expected, target) {
   const common = expected[other].findIndex(s => s.video?.id === plan[second].video.id);
   const read = () => call(listener, 'stageProgress');
   const before = await read();
-  await call(listener, 'delayStageAudio', true);
-  let previous = before;
+  await call(listener, inject, true);
+  // Observe two consecutive 150 ms intervals without the second camera.
+  // Stop injecting before another pair of one-second pressure samples
+  // can pause the leading camera and require a second recovery window.
+  let previous = before, still = 0;
   const paused = await until(async () => {
-    await new Promise(resolve => setTimeout(resolve, 450));
     const now = await read(), last = previous;
     previous = now;
-    return now[second].packets === last[second].packets && now[first].packets > last[first].packets
-      && now.some((row, i) => row.late > before[i].late) && now;
-  }, 10000, 'Listener did not shed the second camera under sustained late audio');
-  await call(listener, 'delayStageAudio', false);
+    still = now[second].packets === last[second].packets && now[first].packets > last[first].packets ? still + 1 : 0;
+    return still >= 2
+      && now.some((row, i) => playout ? row.refused > before[i].refused && row.gaps > before[i].gaps : row.late > before[i].late) && now;
+  }, 10000, 'Listener did not shed the second camera under ' + inject);
+  await call(listener, inject, false);
   const unaffected = (await call(pages[other], 'stageProgress'))[common];
   await new Promise(resolve => setTimeout(resolve, 1250));
   const held = await read();
@@ -130,6 +134,8 @@ async function exerciseAudioPriority(pages, expected, target) {
   }, 10000, 'Camera did not resume decoding on the original link');
   return { audioPaths: plan.filter(s => s.audio).length, shares: plan.filter(s => s.role === 'screen').length,
     lateFrames: paused.reduce((n, row, i) => n + row.late - before[i].late, 0),
+    refusedBlocks: paused.reduce((n, row, i) => n + row.refused - before[i].refused, 0),
+    renderGapSamples: paused.reduce((n, row, i) => n + row.gaps - before[i].gaps, 0),
     pausedPackets: held[second].packets - paused[second].packets, resumedFrames: recovered[second].video - held[second].video };
 }
 async function operator(secretKey, clients, namespace, relay, name) {
@@ -485,7 +491,10 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
-        if (cameras === 2) group.audioPriority = await exerciseAudioPriority(pages, expected, target);
+        if (cameras === 2) {
+          group.audioPriority = await exerciseAudioPriority(pages, expected, target);
+          if (audioPlayout === 'pcm') group.playoutPriority = await exerciseAudioPriority(pages, expected, target, true);
+        }
       }
       if (group.protectedShare && !meshBaseline && !stage) {
         const [protectedPopup] = protectedPopups;

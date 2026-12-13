@@ -170,18 +170,23 @@ and membership changes separately, including when a presenter leaves.
 
 The optional `audioPriority` setting lets one listener temporarily receive
 fewer cameras without reconnecting. Order the approved sources with the
-most important camera first. The listener checks its local decoder totals
-once a second. If at least three audio frames and at least 5% of played
-plus late frames miss their deadline for two consecutive samples, keep
-only that first camera. Two more bad samples can pause it too. A single
-camera pauses after the first pair of bad samples. Microphones and
-presentations remain subscribed throughout.
+most important camera first. Each second, the listener counts late frames
+and refusals at the decoder and playback queues. With PCM it also measures
+gaps when playback resumes, in units of 960 samples (20 ms). Use the
+larger of these two loss estimates because a refusal can cause a gap.
+Count progress from rendered samples on PCM and decoded frames otherwise.
+Only the resulting camera selection leaves the listener.
+
+If at least three frames and at least 5% of played plus missed frames
+are lost for two consecutive samples, keep only the first camera. Two more
+bad samples can pause it too. A single camera pauses after the first pair
+of bad samples. Microphones and presentations remain subscribed throughout.
 
 Bring back one camera after five samples with audio progress, at most
-2% late frames across those samples and no current pressure. The existing
+2% missed frames across those samples and no current pressure. The existing
 keyframe and picture ordering rules handle the gap. These are experimental
 thresholds. They do not diagnose the cause of delay or measure audible
-quality. A long outage without arrivals provides no lateness signal.
+quality. A complete stall can leave all counters flat.
 Without the option or a matching operator the initial gallery stays fixed.
 See the [temporary video pause protocol](realtime-wire.md#temporary-video-pauses)
 for expiry and the metadata visible to the operator.
@@ -338,8 +343,10 @@ After the ordinary checks, release only that listener's generated audio in
 paused video for 1.25 seconds after removing the delay, progress on every
 audio decoder, the leading camera and both shares, and continued decoding
 of the paused camera at another listener. Require fresh video on the
-original link within ten seconds of that check. Keep these observations
-separate from baseline rates. No physical playback is involved.
+original link within ten seconds of that check. For PCM, repeat after
+recovery by refusing every fourth decoded block at the mixer instead of
+delaying packets. Require both refusals and render gaps. Keep these
+observations separate from baseline rates. No physical playback is involved.
 
 To split the load, use a second disposable Playwright Chromium server on
 loopback with the matching build, headless, `--enable-automation`,
@@ -413,14 +420,18 @@ from every source.
 When using this mixer, the adapter selects `attachPcm(id, 1, 'speech')`
 for microphone audio and `'unchanged'` for presentations. Direct callers
 default to `'unchanged'`. Only 20 ms mono speech blocks at 48 kHz qualify.
-Once the next block starts at least 125 ms ahead of playback for ten
-consecutive blocks, the mixer can overlap two matching stretches of
-waveform within one block. It earns 1 ms per qualifying block, spends
-2.5–10 ms per edit and holds at most 10 ms of credit. It keeps no samples
-between edits. A shorter lead, reset, different block size or failed
-match clears the credit. The eight-block cap and 150 ms start limit still
-apply. A scheduled block can therefore be shorter than 20 ms. Measure
-output gaps alongside refused blocks when assessing listening quality.
+When a block starts at least 125 ms ahead of playback, the mixer can
+shorten it by overlapping similar stretches of its waveform. At 40 ms or
+less it starts earning credit to extend speech, but only uses it at 16 ms
+or less. Extension crossfades back within the same block and requires a
+closer match to avoid repeating sharp sounds. Presentation audio is unchanged.
+
+Both directions earn 1 ms per qualifying block and need 10 ms of credit
+before spending 2.5–10 ms on an edit. Credit is capped at 10 ms. A change
+of direction, lead between the two bands, reset, different block size or
+failed match clears the credit. No waveform is retained between blocks.
+The eight-block cap and 150 ms start limit still apply. Measure output gaps
+alongside refused blocks when assessing listening quality.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real

@@ -46,3 +46,44 @@ it('can use silence without introducing sound or retaining credit across a break
   expect(pacer.process(new Float32Array(480), 6000)).toHaveLength(480)
   prime(pacer)
 })
+
+it.each([241, 300, 384, 479])('stretches a matching cycle of length %i only after sustained low lead', period => {
+  const pacer = new SpeechPacer()
+  for (let i = 0; i < 9; i++) {
+    const block = tone(period)
+    expect(pacer.process(block, 700)).toBe(block)
+  }
+  const input = tone(period), original = input.slice()
+  const output = pacer.process(input, 700)
+  expect(output.length).toBe(960 + period)
+  expect(output.every((sample, i) => Math.abs(sample - original[i % period]) < 1e-6)).toBe(true)
+  expect(input).toEqual(original)
+})
+
+it('never repeats a transient or carries pacing credit between directions', () => {
+  const pacer = new SpeechPacer()
+  prime(pacer)
+  const block = tone(300)
+  expect(pacer.process(block, 700)).toBe(block)
+  for (let i = 0; i < 8; i++) expect(pacer.process(block, 700)).toBe(block)
+  const click = new Float32Array(960)
+  click[480] = 1
+  expect(pacer.process(click, 700)).toBe(click)
+  expect(pacer.process(block, 700)).toBe(block)
+  for (let i = 0; i < 8; i++) expect(pacer.process(block, 700)).toBe(block)
+  expect(pacer.process(block, 6000)).toBe(block)
+})
+
+it('can use credit earned near playout but leaves healthy speech and short blocks untouched', () => {
+  const pacer = new SpeechPacer()
+  const block = tone(300)
+  for (let i = 0; i < 10; i++) expect(pacer.process(block, 960)).toBe(block)
+  expect(pacer.process(block, 768)).toHaveLength(1260)
+  for (let i = 0; i < 10; i++) expect(pacer.process(block, 960)).toBe(block)
+  const short = block.slice(0, 480)
+  expect(pacer.process(short, 700)).toBe(short)
+  expect(pacer.process(block, 700)).toBe(block)
+  for (let i = 0; i < 10; i++) expect(pacer.process(block, 960)).toBe(block)
+  pacer.reset()
+  expect(pacer.process(block, 700)).toBe(block)
+})

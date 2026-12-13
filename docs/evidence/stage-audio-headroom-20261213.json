@@ -1,0 +1,355 @@
+{
+  "date": "2026-12-13",
+  "base": "aca3a70d",
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "generatedMediaOnly": true,
+  "physicalPlayback": false,
+  "source": "kithmoot-audio-headroom-20261213",
+  "runs": {
+    "missed": {
+      "resultSha256": "1c1e1e035876b19b5b804b98ad8ca88ac9384a68d6b7b5a4a6f2fb70bb2a5e6e",
+      "fixtureSha256": "51355f3720c9e95334c3a0f565560fa76a2c3ecf5a73ed0f6120320c916e5a75",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 4,
+      "passed": false,
+      "failure": "Listener did not shed the second camera under refuseStagePcm",
+      "audioPriority": {
+        "audioPaths": 5,
+        "shares": 2,
+        "lateFrames": 300,
+        "refusedBlocks": 0,
+        "renderGapSamples": 410565,
+        "pausedPackets": 0,
+        "resumedFrames": 3
+      }
+    },
+    "final4": {
+      "resultSha256": "e391704fa1c34ae1a50511c5c4e7bd0cb3c58f33bd0fcda2a740d5ba7201ff46",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 4,
+      "passed": true,
+      "audioPriority": {
+        "audioPaths": 5,
+        "shares": 2,
+        "lateFrames": 239,
+        "refusedBlocks": 0,
+        "renderGapSamples": 333632,
+        "pausedPackets": 0,
+        "resumedFrames": 3
+      },
+      "playoutPriority": {
+        "audioPaths": 5,
+        "shares": 2,
+        "lateFrames": 0,
+        "refusedBlocks": 130,
+        "renderGapSamples": 93750,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      }
+    },
+    "final16": {
+      "resultSha256": "a0b16b0b220c3f91ec75a36e1cdc24afb1273aa831ae979dc065a6f926949295",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": true,
+      "audioPriority": {
+        "audioPaths": 17,
+        "shares": 2,
+        "lateFrames": 826,
+        "refusedBlocks": 0,
+        "renderGapSamples": 1136236,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      },
+      "playoutPriority": {
+        "audioPaths": 17,
+        "shares": 2,
+        "lateFrames": 0,
+        "refusedBlocks": 409,
+        "renderGapSamples": 278757,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      }
+    },
+    "wholeBefore": {
+      "resultSha256": "9eab90182f29c58a37ea03b9e814a58ecac496e43833bfe55269746978a22a0a",
+      "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": true,
+      "durationMs": 67263,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 774333568,
+          "missedSamples": 0,
+          "gapSamples": 1920,
+          "gaps": 2,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96797312,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94400,
+      "missingTones": 0,
+      "stalls": 0,
+      "waits": 1,
+      "minIdlePercent": 30.51,
+      "medianIdlePercent": 35.12,
+      "playersMissingTones": 0
+    },
+    "wholeAfter": {
+      "resultSha256": "cc4a863d414fb92dd53b7f436aed3e96e19f1db9f3dff3e5463d1ef46235dc7c",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": false,
+      "failure": "A microphone tone went missing at the audience",
+      "durationMs": 67242,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 773884672,
+          "missedSamples": 0,
+          "gapSamples": 40192,
+          "gaps": 36,
+          "gapsOver20ms": 6,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96733376,
+          "missedSamples": 0,
+          "gapSamples": 6720,
+          "gaps": 7,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94400,
+      "missingTones": 1,
+      "stalls": 0,
+      "waits": 0,
+      "minIdlePercent": 28.22,
+      "medianIdlePercent": 34.83,
+      "playersMissingTones": 1
+    },
+    "wholeAgain": {
+      "resultSha256": "1c7d29b061e2161da05f14c5d552eb91b90e2610bcda22ec9d5c1464d91c8f0d",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": true,
+      "durationMs": 66775,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 768609984,
+          "missedSamples": 0,
+          "gapSamples": 2880,
+          "gaps": 3,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96077952,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94240,
+      "missingTones": 0,
+      "stalls": 0,
+      "waits": 0,
+      "minIdlePercent": 29.18,
+      "medianIdlePercent": 35.08,
+      "playersMissingTones": 0
+    },
+    "wholeFinal": {
+      "resultSha256": "ca784d6c990cdff917aa3c69f3a8825f75084342fe704b18471c7917b71addd2",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": false,
+      "failure": "A microphone tone went missing at the audience",
+      "durationMs": 66995,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 770360560,
+          "missedSamples": 128,
+          "gapSamples": 862608,
+          "gaps": 447,
+          "gapsOver20ms": 273,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96290816,
+          "missedSamples": 0,
+          "gapSamples": 110592,
+          "gaps": 58,
+          "gapsOver20ms": 45,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94720,
+      "missingTones": 51,
+      "stalls": 0,
+      "waits": 0,
+      "minIdlePercent": 3.33,
+      "medianIdlePercent": 24.44,
+      "playersMissingTones": 10,
+      "observedMissRangeMs": [
+        41258,
+        43069
+      ]
+    },
+    "pairBase": {
+      "resultSha256": "a3fb592fa9a5698eb15124a7ddfd0871e19e1e6457498378824c640a979a1d96",
+      "fixtureSha256": "51355f3720c9e95334c3a0f565560fa76a2c3ecf5a73ed0f6120320c916e5a75",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": true,
+      "durationMs": 66862,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 769513600,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96189952,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94240,
+      "missingTones": 0,
+      "stalls": 0,
+      "waits": 0,
+      "minIdlePercent": 20.93,
+      "medianIdlePercent": 27.66,
+      "playersMissingTones": 0
+    },
+    "pairCandidate": {
+      "resultSha256": "cdc132e5f4f8fa195bd1c216ca390fcf6fa663a761ff835df28cdd75de72644d",
+      "fixtureSha256": "1768f7219306e061a3caf3ba3c297bac7402902bd1d962f53cebbb4794783838",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585",
+      "participants": 16,
+      "passed": true,
+      "durationMs": 67126,
+      "cameras": 240,
+      "screens": 30,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 772651832,
+          "missedSamples": 0,
+          "gapSamples": 26696,
+          "gaps": 27,
+          "gapsOver20ms": 1,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96588672,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "players": 10,
+      "httpReaders": 1990,
+      "verifiedHttpResponses": 121390,
+      "toneObservations": 94240,
+      "missingTones": 0,
+      "stalls": 0,
+      "waits": 0,
+      "minIdlePercent": 18.4,
+      "medianIdlePercent": 28.63,
+      "playersMissingTones": 0
+    }
+  }
+}
