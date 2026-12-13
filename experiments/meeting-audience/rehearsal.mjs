@@ -218,7 +218,7 @@ try {
   }))
 } finally {
   for (const reader of readerStates) disconnect(reader)
-  load?.close()
+  await load?.close()
   uploads.destroy()
   await meeting?.close()
   await rm(state, { recursive: true, force: true })

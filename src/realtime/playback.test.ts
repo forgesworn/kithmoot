@@ -47,7 +47,12 @@ function setup() {
       if (failSource) throw new Error('private source device detail')
       this.sourceStreams.push(stream); return node()
     })
-    createMediaStreamDestination = vi.fn(() => ({ ...node(), stream: new Stream([output]) }))
+    outputs: Track[] = []
+    createMediaStreamDestination = vi.fn(() => {
+      const track = this.outputs.length ? new Track() : output
+      this.outputs.push(track)
+      return { ...node(), stream: new Stream([track]) }
+    })
     limiter = { ...node(), threshold: parameter(0), knee: parameter(0), ratio: parameter(1), attack: parameter(1), release: parameter(1) }
     createDynamicsCompressor = vi.fn(() => this.limiter)
     constructor(options: AudioContextOptions & { sinkId?: unknown }) {
@@ -84,6 +89,34 @@ describe('conference audio mixer', () => {
     expect(b.contexts[0].limiter.ratio.value).toBe(20)
     expect(b.contexts[0].limiter.threshold.value).toBe(-3)
     mixer.close(); expect(first.stop).not.toHaveBeenCalled(); expect(second.stop).not.toHaveBeenCalled()
+  })
+
+  it('routes only selected inputs and ends their tracks on revocation, detach and close', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer()
+    const caller = new Track(), lease = new AbortController(), next = new AbortController()
+    mixer.attach('private', stream(caller))
+    const decoded = await mixer.attachPcm('public')
+    expect(() => mixer.programmeTrack('unknown', lease.signal)).toThrow()
+    const allowed = mixer.programmeTrack('public', lease.signal)
+    expect(allowed).not.toBe(b.output)
+    expect(b.gains[1].connect).toHaveBeenCalledTimes(1)
+    expect(b.gains[2].connect).toHaveBeenCalledTimes(2)
+    expect(() => mixer.programmeTrack('public', next.signal)).toThrow()
+    lease.abort()
+    expect(allowed.readyState).toBe('ended')
+    expect(() => mixer.programmeTrack('public', lease.signal)).toThrow()
+    expect(b.gains[2].disconnect).toHaveBeenCalledWith(b.contexts[0].createMediaStreamDestination.mock.results[1].value)
+    const second = mixer.programmeTrack('public', next.signal)
+    decoded.close()
+    expect(second.readyState).toBe('ended')
+    mixer.attach('public', stream())
+    expect(b.contexts[0].outputs).toHaveLength(3)
+    const last = mixer.programmeTrack('public', next.signal)
+    expect(b.output.readyState).toBe('live')
+    mixer.close()
+    next.abort()
+    expect(last.readyState).toBe('ended')
+    expect(caller.readyState).toBe('live')
   })
 
   it('bounds source admission and refuses duplicate IDs, invalid gains and empty or ended sources', async () => {

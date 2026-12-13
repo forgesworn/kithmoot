@@ -38,10 +38,37 @@ export function rehearseStage(browser, credentials, run) {
           console.log(JSON.stringify({ scene: colour, samples }))
           return samples
         },
-        async load(change) {
-          if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) return change()
-          load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), 7)
-          try { await Promise.all([load.run(), change()]) } finally { load.close() }
+        async forwarded(points, screen) {
+          const samples = await Promise.all(pages.map(async page => {
+            const result = await page.waitForFunction(({ points, screen }) => {
+              const status = document.getElementById('playback').textContent
+              if (status.includes('unavailable') || status.includes('ended')) throw new Error(status)
+              return window.readForwarded(points, screen)
+            }, { points, screen }, { timeout: 30_000, polling: 100 })
+            return result.jsonValue()
+          })).catch(async error => {
+            console.log(JSON.stringify({ screen, observations: await Promise.all(pages.map(p => p.evaluate(() => window.lastSample))) }))
+            throw error
+          })
+          console.log(JSON.stringify({ screen, samples }))
+          return samples
+        },
+        async startSampling(count) {
+          await Promise.all(pages.map(p => p.evaluate(n => window.startSampling(n), count)))
+        },
+        async stopSampling() {
+          const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
+          console.log(JSON.stringify({ playback: results }))
+          return results
+        },
+        async load(change, segments = 7, sampleSeconds = 0) {
+          if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
+            if (!sampleSeconds) return change()
+            await Promise.all([change(), new Promise(resolve => setTimeout(resolve, sampleSeconds * 1000))])
+            return
+          }
+          load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), segments)
+          try { await Promise.all([load.run(), change()]) } finally { await load.close() }
         },
         async pause() {
           assert.equal(meeting.readers(), pages.length)
@@ -75,7 +102,7 @@ export function rehearseStage(browser, credentials, run) {
       }
       await run(publisher, audience)
     } finally {
-      load?.close()
+      await load?.close()
       await Promise.allSettled(pages.map(page => page.close()))
     }
   })
@@ -99,6 +126,92 @@ function installMeter() {
   function level(hz) {
     const bin = Math.round(hz * analyser.fftSize / audio.sampleRate)
     return Math.max(...bins.subarray(bin - 1, bin + 2))
+  }
+  window.startSampling = count => {
+    const start = performance.now(), first = video.currentTime
+    let previous = first, tick = start, lastFrame, frames = 0, frame
+    const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
+    stats.maxBehind = 0
+    stats.minBehind = Infinity
+    stats.interruptions = []
+    const waiting = () => {
+      stats.waits++
+      if (stats.interruptions.length < 8) stats.interruptions.push({
+        elapsedMs: Math.round(performance.now() - start),
+        mediaMs: Math.round(video.currentTime * 1000),
+        bufferedMs: Array.from({ length: video.buffered.length }, (_, i) =>
+          [Math.round(video.buffered.start(i) * 1000), Math.round(video.buffered.end(i) * 1000)]),
+      })
+    }
+    video.addEventListener('waiting', waiting)
+    function shown(now) {
+      if (lastFrame) stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(now - lastFrame))
+      lastFrame = now
+      frames++
+      frame = video.requestVideoFrameCallback(shown)
+    }
+    frame = video.requestVideoFrameCallback(shown)
+    const timer = setInterval(() => {
+      analyser.getFloatFrequencyData(bins)
+      const present = Array.from({ length: count }, (_, i) => level(440 + i * 80)).filter(v => v >= -48).length
+      stats.ticks++
+      stats.missingTones += count - present
+      if (!present) stats.quiet++
+      const now = performance.now()
+      if (now - tick >= 1000) {
+        if (video.seekable.length) {
+          const behind = video.seekable.end(video.seekable.length - 1) - video.currentTime
+          stats.maxBehind = Math.max(stats.maxBehind, behind)
+          stats.minBehind = Math.min(stats.minBehind, behind)
+        }
+        stats.windows++
+        if (video.currentTime - previous <= .35 || video.paused) stats.stalls++
+        tick = now
+        previous = video.currentTime
+      }
+    }, 100)
+    window.stopSampling = () => {
+      video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('waiting', waiting)
+      clearInterval(timer)
+      return { ...stats, frames, seconds: video.currentTime - first, wallMs: Math.round(performance.now() - start) }
+    }
+  }
+  // Sample actual decoded pixels and audio in the same player. Each
+  // camera has an index and check bits and each microphone its own 80 Hz-spaced tone.
+  const pixel = (x, y) => {
+    ctx.drawImage(video, x - 3, y - 3, 6, 6, 0, 0, 1, 1)
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+  }
+  window.readForwarded = (points, screen) => {
+    if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false
+    analyser.getFloatFrequencyData(bins)
+    const tones = points.map((_, i) => level(440 + i * 80))
+    const screens = [level(2050), level(2410)]
+    const selected = screen === -1 ? tones : [...tones, screens[screen]]
+    const weakest = Math.min(...selected)
+    const other = Math.max(...screens.filter((_, i) => i !== screen))
+    const codes = []
+    if (screen === -1) {
+      for (const { x, y, width, height } of points) {
+        // Read the eight middle cells in one transfer per camera.
+        ctx.drawImage(video, x + width / 8, y + height / 2 - 2, width * .75, 4, 0, 0, 8, 1)
+        const stripe = ctx.getImageData(0, 0, 8, 1).data
+        let code = 0
+        for (let i = 0; i < 8; i++) {
+          if (stripe[i * 4] > 175) code |= 1 << i
+          else if (stripe[i * 4] > 80) { code = -1; break }
+        }
+        codes.push(code)
+      }
+    }
+    const cameras = codes.filter((code, i) => code === (i | ((15 - i) << 4))).length
+    const edge = pixel(265, 250), centre = pixel(640, 360)
+    const matches = screen === -1 ? cameras === points.length
+      : edge[0] < 80 && edge[1] > 130 && (screen === 0 ? edge[2] < 80 : edge[2] > 130) && centre[0] < 80
+    window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
+    if (!matches || !(weakest >= -48 && other <= weakest - 18)) return false
+    return { cameras, time: video.currentTime, weakest, other, masked: screen !== -1 }
   }
   window.readStage = (colour, tone) => {
     if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false

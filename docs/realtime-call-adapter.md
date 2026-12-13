@@ -359,6 +359,14 @@ groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
 
+To exercise one producer and ten independent viewers during the same
+measurement, use the [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run).
+The producer requests one post-gain audio track for each permitted source
+with `programmeTrack(id, signal)`. Revoking the signal, detaching the
+source or closing the mixer ends that route. The caller checks permission
+and selects what enters the programme. The listener mix can include
+private sources and must never be used as the broadcast input.
+
 ### Forwarded audio
 
 The forwarded audio-only profile generates one Opus source per client.

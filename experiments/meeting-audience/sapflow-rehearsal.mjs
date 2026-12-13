@@ -32,6 +32,7 @@ export async function withSapflow(credentials, run) {
     const ingest = await listen(rtmp)
     await Promise.all([http, rtmp].map(server => new Promise(resolve => server.close(resolve))))
     origin = spawn(process.env.KITHMOOT_SAPFLOW_BIN, [], { stdio: 'ignore', env: {
+      SAPFLOW_HLS_MODE: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency',
       SAPFLOW_HTTP_ADDR: host + ':' + port, SAPFLOW_RTMP_ADDR: host + ':' + ingest, SAPFLOW_SRT_ADDR: host + ':0',
       SAPFLOW_PUBLISH_USER: 'producer', SAPFLOW_PUBLISH_PASS: pass,
     } })
@@ -166,7 +167,7 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     assert.equal(unexpected.size, 0)
     await finish()
   } finally {
-    load?.close()
+    await load?.close()
     await Promise.allSettled(pages.map(page => page.close()))
     const ingressError = await ingress?.close().then(() => null, error => error)
     if (ingressError) throw ingressError

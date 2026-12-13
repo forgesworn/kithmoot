@@ -1,0 +1,1988 @@
+{
+  "date": "2026-12-13",
+  "scope": "Generated media, simulated leases, M4 Max operator and loopback players. Second browser devices, if any, are on an M1. Isolated readers run in their own process. HTTP readers do not decode.",
+  "stageRevisions": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "sapflow": {
+    "revision": "8546dd3abdd682e282ee73a53794096adcf52f08",
+    "sha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a"
+  },
+  "ffmpeg": {
+    "version": "8.0.1",
+    "sha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  },
+  "runs": [
+    {
+      "run": "full16",
+      "passed": true,
+      "failure": null,
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 4
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "b60ac048b618247d2b1cd349a5e7a8ad5094d83ac9c75f31492d089a42d7be54",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M1",
+        "medianPercent": 2.71,
+        "samples": 15
+      },
+      "playbackTargetSeconds": null,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": false,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 13,
+        "clearedMs": 27
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -46.67,
+          "minRejectionDb": 26.1
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.89,
+          "minRejectionDb": 51.33
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.66,
+          "minRejectionDb": 52.11
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 15,
+        "responses": 29850,
+        "reads": 15,
+        "maxP95Ms": 2337,
+        "segments": 7,
+        "elapsedMs": 11615
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0,
+        "M1": 0
+      },
+      "forwarded": {
+        "durationMs": 39910,
+        "maxUplinkMbps": 0.23533,
+        "totalUplinkMbps": 2.41704,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 11.98,
+        "minAudioFps": 49.01,
+        "pictureAgeMs": {
+          "median": 91,
+          "p95": 176
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 457102176,
+            "missedSamples": 1219,
+            "gapSamples": 805264,
+            "gaps": 572,
+            "gapsOver20ms": 210,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 56983294,
+            "missedSamples": 320,
+            "gapSamples": 266818,
+            "gaps": 178,
+            "gapsOver20ms": 70,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 529
+      }
+    },
+    {
+      "run": "sustained16",
+      "passed": false,
+      "failure": "Audience playback stalled",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 4
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "fc95799245512805cdd64919213c8340a12995aecdef47c5c14f6a5fe4321717",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M1",
+        "medianPercent": 4.31,
+        "samples": 21
+      },
+      "playbackTargetSeconds": null,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -47.87,
+          "minRejectionDb": 35.47
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -38.18,
+          "minRejectionDb": 33.86
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -35.76,
+          "minRejectionDb": 39.46
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 61,
+        "maxP95Ms": 2595,
+        "segments": 30,
+        "elapsedMs": 57715
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1492,
+        "maxFrameGapMs": 8149,
+        "minPlayedSeconds": 50.221,
+        "minWallMs": 58326,
+        "maxWaits": 1,
+        "maxStalledWindows": 8,
+        "quiet": 81,
+        "missingTones": 1924,
+        "toneChecks": 93280,
+        "playersStalled": 1
+      }
+    },
+    {
+      "run": "buffered16",
+      "passed": false,
+      "failure": "A stage worklet output stopped\n\n279 !== 0\n",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 4
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "7f7b69c648a13cf5b7576278ee841e0b1fdcaeb4ae69d7fde2972cc93772338f",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M1",
+        "medianPercent": 0.3,
+        "samples": 30
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 3,
+        "clearedMs": 17
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -35.65,
+          "minRejectionDb": 34.51
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -47.32,
+          "minRejectionDb": 29.84
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -38.54,
+          "minRejectionDb": 18.42
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 61,
+        "maxP95Ms": 2063,
+        "segments": 30,
+        "elapsedMs": 58207
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1654,
+        "maxFrameGapMs": 115,
+        "minPlayedSeconds": 58.549,
+        "minWallMs": 58553,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 849,
+        "toneChecks": 93600,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.395,
+        "maxBehindSeconds": 2.853
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0,
+        "M1": 279
+      },
+      "forwarded": {
+        "durationMs": 94872,
+        "maxUplinkMbps": 0.24096,
+        "totalUplinkMbps": 2.45216,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 14,
+        "missingEdge": 14,
+        "redCentre": 0,
+        "minVideoFps": 11.68,
+        "minAudioFps": 45.84,
+        "pictureAgeMs": {
+          "median": 95,
+          "p95": 179
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 248,
+            "renderedSamples": 1061423369,
+            "missedSamples": 3384,
+            "gapSamples": 28958199,
+            "gaps": 2422,
+            "gapsOver20ms": 1754,
+            "gapsOver150ms": 766
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 31,
+            "renderedSamples": 131650307,
+            "missedSamples": 831,
+            "gapSamples": 4655229,
+            "gaps": 466,
+            "gapsOver20ms": 340,
+            "gapsOver150ms": 150
+          }
+        },
+        "queueDrops": 7031
+      }
+    },
+    {
+      "run": "split14",
+      "passed": false,
+      "failure": "Audience playback stalled or lost every microphone",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 2
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "3349d2c053e3a6987f54f91884b4c29c8d823e45fab6e25d1de10857d0506220",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M1",
+        "medianPercent": 2.92,
+        "samples": 26
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 5,
+        "clearedMs": 21
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -45.76,
+          "minRejectionDb": 24.72
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -40.42,
+          "minRejectionDb": 30.88
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -40.27,
+          "minRejectionDb": 27.38
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 61,
+        "maxP95Ms": 2549,
+        "segments": 30,
+        "elapsedMs": 57637
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1594,
+        "maxFrameGapMs": 3475,
+        "minPlayedSeconds": 56.661,
+        "minWallMs": 58105,
+        "maxWaits": 2,
+        "maxStalledWindows": 3,
+        "quiet": 340,
+        "missingTones": 5723,
+        "toneChecks": 92960,
+        "playersStalled": 10,
+        "minBehindSeconds": 2.204,
+        "maxBehindSeconds": 5.819
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0,
+        "M1": 199
+      },
+      "forwarded": {
+        "durationMs": 78205,
+        "maxUplinkMbps": 0.23932,
+        "totalUplinkMbps": 2.44702,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 4,
+        "missingEdge": 3,
+        "redCentre": 0,
+        "minVideoFps": 11.64,
+        "minAudioFps": 44.93,
+        "pictureAgeMs": {
+          "median": 95,
+          "p95": 165
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 192,
+            "renderedSamples": 882314037,
+            "missedSamples": 648,
+            "gapSamples": 17361947,
+            "gaps": 2140,
+            "gapsOver20ms": 1581,
+            "gapsOver150ms": 420
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 22,
+            "renderedSamples": 108584383,
+            "missedSamples": 0,
+            "gapSamples": 3889601,
+            "gaps": 517,
+            "gapsOver20ms": 417,
+            "gapsOver150ms": 163
+          }
+        },
+        "queueDrops": 5635
+      }
+    },
+    {
+      "run": "control16",
+      "passed": true,
+      "failure": null,
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "7dc33c8f13c144e674a26ef815a1c54af1136d3fb1f90313301bed54c6fdd784",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 38.19,
+        "samples": 22
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 3,
+        "clearedMs": 14
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -41.18,
+          "minRejectionDb": 22.73
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -37.79,
+          "minRejectionDb": 33.49
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.53,
+          "minRejectionDb": 49.39
+        }
+      ],
+      "playback": {
+        "players": 10,
+        "minFrames": 1734,
+        "maxFrameGapMs": 117,
+        "minPlayedSeconds": 60.006,
+        "minWallMs": 60003,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 0,
+        "toneChecks": 96000,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.351,
+        "maxBehindSeconds": 2.885
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 64955,
+        "maxUplinkMbps": 0.23954,
+        "totalUplinkMbps": 2.44429,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.02,
+        "minAudioFps": 49.94,
+        "pictureAgeMs": {
+          "median": 93,
+          "p95": 161
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 747629184,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 93452288,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "single16",
+      "passed": true,
+      "failure": null,
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "d16786af1a5831ad2d33c845bdc9d46bc2f4fd3a42a9372d32348b9956d93e40",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 29.16,
+        "samples": 22
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": false,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 8,
+        "clearedMs": 24
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -45.54,
+          "minRejectionDb": 29.52
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -36.67,
+          "minRejectionDb": 32.1
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -37.85,
+          "minRejectionDb": 24.15
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 61,
+        "maxP95Ms": 2508,
+        "segments": 30,
+        "elapsedMs": 58379
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1642,
+        "maxFrameGapMs": 192,
+        "minPlayedSeconds": 58.805,
+        "minWallMs": 58802,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 0,
+        "toneChecks": 94048,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.319,
+        "maxBehindSeconds": 2.834
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 66847,
+        "maxUplinkMbps": 0.24058,
+        "totalUplinkMbps": 2.4345,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.04,
+        "minAudioFps": 49.96,
+        "pictureAgeMs": {
+          "median": 94,
+          "p95": 166
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 769543872,
+            "missedSamples": 64,
+            "gapSamples": 7744,
+            "gaps": 9,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 96194688,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "confirm16",
+      "passed": false,
+      "failure": "Audience playback stalled",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "22075d2ef79e34fde39f221e855560dcc5d52564e97952205f19ae9bde3300b1",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 29.07,
+        "samples": 22
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": false,
+      "strictToneCheck": true,
+      "batchMiB": 16,
+      "pauseMs": 0,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 4,
+        "clearedMs": 25
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -43.49,
+          "minRejectionDb": 20.59
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -40.2,
+          "minRejectionDb": 32.17
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -40.01,
+          "minRejectionDb": 21.64
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 61,
+        "maxP95Ms": 2583,
+        "segments": 30,
+        "elapsedMs": 58443
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1617,
+        "maxFrameGapMs": 3333,
+        "minPlayedSeconds": 57.618,
+        "minWallMs": 58878,
+        "maxWaits": 2,
+        "maxStalledWindows": 3,
+        "quiet": 126,
+        "missingTones": 2016,
+        "toneChecks": 94080,
+        "playersStalled": 4,
+        "minBehindSeconds": 2.323,
+        "maxBehindSeconds": 5.618
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 66901,
+        "maxUplinkMbps": 0.24143,
+        "totalUplinkMbps": 2.44195,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.03,
+        "minAudioFps": 49.95,
+        "pictureAgeMs": {
+          "median": 96,
+          "p95": 163
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 770038784,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 96259840,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "paced16",
+      "passed": false,
+      "failure": "Audience playback stalled",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "c08363ba48410f4151651ea226cf2940bb08ed72d9cacf1f1a9dfc8d0b8a1b1f",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 33.42,
+        "samples": 21
+      },
+      "playbackTargetSeconds": 3,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 8,
+        "clearedMs": 34
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -43.02,
+          "minRejectionDb": 25.86
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -36.23,
+          "minRejectionDb": 37.48
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -42.59,
+          "minRejectionDb": 18.58
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 325,
+        "maxP95Ms": 1960,
+        "segments": 30,
+        "elapsedMs": 57883
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1582,
+        "maxFrameGapMs": 3266,
+        "minPlayedSeconds": 57.068,
+        "minWallMs": 58270,
+        "maxWaits": 2,
+        "maxStalledWindows": 2,
+        "quiet": 64,
+        "missingTones": 1024,
+        "toneChecks": 93120,
+        "playersStalled": 2,
+        "minBehindSeconds": 1.211,
+        "maxBehindSeconds": 5.021
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 63218,
+        "maxUplinkMbps": 0.23825,
+        "totalUplinkMbps": 2.44334,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.04,
+        "minAudioFps": 49.95,
+        "pictureAgeMs": {
+          "median": 94,
+          "p95": 164
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 727475641,
+            "missedSamples": 0,
+            "gapSamples": 221895,
+            "gaps": 166,
+            "gapsOver20ms": 61,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 90932800,
+            "missedSamples": 0,
+            "gapSamples": 23616,
+            "gaps": 15,
+            "gapsOver20ms": 8,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "final16",
+      "passed": false,
+      "failure": "Audience playback stalled",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "6710948cd8fda39f3f66360df7ce7d3c5bceb252e588160aa676dcdd2ca9e11b",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 16.97,
+        "samples": 21
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 10,
+        "clearedMs": 40
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -38.97,
+          "minRejectionDb": 28.38
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.88,
+          "minRejectionDb": 48.12
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.85,
+          "minRejectionDb": 49.74
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 309,
+        "maxP95Ms": 2705,
+        "segments": 30,
+        "elapsedMs": 58685
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1431,
+        "maxFrameGapMs": 6415,
+        "minPlayedSeconds": 56.017,
+        "minWallMs": 59195,
+        "maxWaits": 4,
+        "maxStalledWindows": 8,
+        "quiet": 276,
+        "missingTones": 7607,
+        "toneChecks": 94560,
+        "playersStalled": 4,
+        "minBehindSeconds": 1.476,
+        "maxBehindSeconds": 9.104
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 7
+      },
+      "forwarded": {
+        "durationMs": 64974,
+        "maxUplinkMbps": 0.23883,
+        "totalUplinkMbps": 2.44336,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 21,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 11.87,
+        "minAudioFps": 48.02,
+        "pictureAgeMs": {
+          "median": 102,
+          "p95": 208
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 720143687,
+            "missedSamples": 128,
+            "gapSamples": 27640633,
+            "gaps": 2826,
+            "gapsOver20ms": 2647,
+            "gapsOver150ms": 989
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 90179203,
+            "missedSamples": 0,
+            "gapSamples": 3289341,
+            "gaps": 339,
+            "gapsOver20ms": 329,
+            "gapsOver150ms": 129
+          }
+        },
+        "queueDrops": 7273
+      }
+    },
+    {
+      "run": "final4",
+      "passed": false,
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded.",
+      "participants": 4,
+      "stage": {
+        "camerasPerListener": 3,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "67b73308edf1c9f230f3035afd0896cccbfced337aac9bc4fdb2f3aefbc46290",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 73.17,
+        "samples": 10
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "low-latency",
+      "playerLowLatency": false,
+      "startStrategy": "default",
+      "continuousChecks": false,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "scenes": [],
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 31422,
+        "maxUplinkMbps": 0.24197,
+        "totalUplinkMbps": 0.75985,
+        "cameras": 12,
+        "screens": 6,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.03,
+        "minAudioFps": 49.96,
+        "pictureAgeMs": {
+          "median": 92,
+          "p95": 164
+        },
+        "render": {
+          "microphones": {
+            "directions": 12,
+            "stalledWindows": 0,
+            "renderedSamples": 18098688,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 6,
+            "stalledWindows": 0,
+            "renderedSamples": 9049344,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "repeat16",
+      "passed": false,
+      "failure": "Audience playback stalled",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "26add78ab3a2233019f101e8d0d8277ecdb15f8b904d4059e5401aec2901576a",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 33.87,
+        "samples": 21
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "low-latency",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 3,
+        "clearedMs": 15
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -41.96,
+          "minRejectionDb": 21.57
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -47.22,
+          "minRejectionDb": 27.24
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.76,
+          "minRejectionDb": 45.43
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 330,
+        "maxP95Ms": 1957,
+        "segments": 30,
+        "elapsedMs": 57589
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1600,
+        "maxFrameGapMs": 4208,
+        "minPlayedSeconds": 55.83,
+        "minWallMs": 57984,
+        "maxWaits": 2,
+        "maxStalledWindows": 3,
+        "quiet": 81,
+        "missingTones": 1309,
+        "toneChecks": 92640,
+        "playersStalled": 2,
+        "minBehindSeconds": 1.418,
+        "maxBehindSeconds": 6.216
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 63127,
+        "maxUplinkMbps": 0.23876,
+        "totalUplinkMbps": 2.43625,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.02,
+        "minAudioFps": 49.95,
+        "pictureAgeMs": {
+          "median": 94,
+          "p95": 165
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 726660864,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 90833152,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "whole16",
+      "passed": false,
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded.",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "62d241b9ef345d3aa0753e8b540e3481a8e8ce7f61106df2073b3ed19524bf2a",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 41.5,
+        "samples": 11
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": false,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "scenes": [],
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 31461,
+        "maxUplinkMbps": 0.23743,
+        "totalUplinkMbps": 2.39849,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.01,
+        "minAudioFps": 49.84,
+        "pictureAgeMs": {
+          "median": 95,
+          "p95": 167
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 361605632,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 45181695,
+            "missedSamples": 0,
+            "gapSamples": 19969,
+            "gaps": 13,
+            "gapsOver20ms": 9,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "debug4",
+      "passed": false,
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded.",
+      "participants": 4,
+      "stage": {
+        "camerasPerListener": 3,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "ea38fea2033bc245a9603cd6cfbf10d5187caa588451d2b9fe2c371980054a6d",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 73.65,
+        "samples": 10
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "default",
+      "continuousChecks": false,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "scenes": [],
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 31390,
+        "maxUplinkMbps": 0.243,
+        "totalUplinkMbps": 0.76139,
+        "cameras": 12,
+        "screens": 6,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.04,
+        "minAudioFps": 49.98,
+        "pictureAgeMs": {
+          "median": 90,
+          "p95": 155
+        },
+        "render": {
+          "microphones": {
+            "directions": 12,
+            "stalledWindows": 0,
+            "renderedSamples": 18075264,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 6,
+            "stalledWindows": 0,
+            "renderedSamples": 9037824,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "wholeFix16",
+      "passed": false,
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded.",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "098c16b5f9e43dcbdddf1879d3fa2ae729ebe63830e4848622668d01cbf79550",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 42.11,
+        "samples": 11
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "immediate retry",
+      "continuousChecks": false,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "scenes": [],
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 31884,
+        "maxUplinkMbps": 0.2382,
+        "totalUplinkMbps": 2.40676,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.01,
+        "minAudioFps": 49.9,
+        "pictureAgeMs": {
+          "median": 94,
+          "p95": 163
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 366796800,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 45849600,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "wholeReady16",
+      "passed": true,
+      "failure": null,
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "4672d56e007ab2eedf0c6d3383bca0a3dca2f193bf88c4099e71c7cedbfcbd30",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 35.1,
+        "samples": 22
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "wait for playable target",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 3,
+        "clearedMs": 16
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -44.71,
+          "minRejectionDb": 20.82
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -36.74,
+          "minRejectionDb": 36.8
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -40.33,
+          "minRejectionDb": 19.54
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 304,
+        "maxP95Ms": 1503,
+        "segments": 30,
+        "elapsedMs": 58515
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1711,
+        "maxFrameGapMs": 151,
+        "minPlayedSeconds": 58.931,
+        "minWallMs": 58934,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 0,
+        "toneChecks": 94240,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.06,
+        "maxBehindSeconds": 4.001
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 67077,
+        "maxUplinkMbps": 0.24119,
+        "totalUplinkMbps": 2.44238,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.03,
+        "minAudioFps": 49.94,
+        "pictureAgeMs": {
+          "median": 97,
+          "p95": 166
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 772035456,
+            "missedSamples": 0,
+            "gapSamples": 5760,
+            "gaps": 6,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 96501952,
+            "missedSamples": 0,
+            "gapSamples": 2880,
+            "gaps": 3,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    },
+    {
+      "run": "wholeReady16b",
+      "passed": false,
+      "failure": "A microphone tone went missing at the audience",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "c33e9a9130f23b654ef98d677c22c9894a4ea914dcb1588c0dc336ce9e67b76e",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 8.1,
+        "samples": 23
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "wait for playable target",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 18,
+        "clearedMs": 44
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -40.81,
+          "minRejectionDb": 26.56
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -42.96,
+          "minRejectionDb": 25.65
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -35.65,
+          "minRejectionDb": 36.58
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 344,
+        "maxP95Ms": 2688,
+        "segments": 30,
+        "elapsedMs": 61748
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1747,
+        "maxFrameGapMs": 150,
+        "minPlayedSeconds": 62.86,
+        "minWallMs": 62857,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 2342,
+        "toneChecks": 100480,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.05,
+        "maxBehindSeconds": 4.036
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 70992,
+        "maxUplinkMbps": 0.24098,
+        "totalUplinkMbps": 2.44934,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 34,
+        "missingEdge": 6,
+        "redCentre": 0,
+        "minVideoFps": 11.83,
+        "minAudioFps": 46.78,
+        "pictureAgeMs": {
+          "median": 104,
+          "p95": 415
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 767607435,
+            "missedSamples": 391,
+            "gapSamples": 49524853,
+            "gaps": 5993,
+            "gapsOver20ms": 5495,
+            "gapsOver150ms": 2881
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 96137659,
+            "missedSamples": 0,
+            "gapSamples": 6009285,
+            "gaps": 690,
+            "gapsOver20ms": 624,
+            "gapsOver150ms": 368
+          }
+        },
+        "queueDrops": 15583
+      }
+    },
+    {
+      "run": "wholeReady16c",
+      "passed": true,
+      "failure": null,
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 15,
+        "presenters": 2,
+        "secondBrowserDevices": 0
+      },
+      "runtime": {
+        "node": "v24.21.0",
+        "chromium": "151.0.7922.34",
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "resultsSha256": "df2be49f75f761506b858ab75f0ba9533029e211a3243d3a1abc3a7c7ce1e9c0",
+      "binaries": {
+        "fixtureSha256": "ac29863516ccad11eb23f56dba139d327f933754156c762dabeed6a249275fa6",
+        "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+        "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+        "audioOperatorSha256": "47a24c11e03e429742a3e1dabcfe1d9a9567d055c9c6c79e2dd9e7899d2a2585"
+      },
+      "idleCpu": {
+        "host": "M4 Max",
+        "medianPercent": 34.61,
+        "samples": 22
+      },
+      "playbackTargetSeconds": 4,
+      "originMode": "whole",
+      "playerLowLatency": true,
+      "startStrategy": "wait for playable target",
+      "continuousChecks": true,
+      "isolatedReaders": true,
+      "strictToneCheck": true,
+      "batchMiB": 4,
+      "pauseMs": 2,
+      "withdrawal": {
+        "publications": 1,
+        "receiverStopMs": 2,
+        "clearedMs": 27
+      },
+      "scenes": [
+        {
+          "screen": -1,
+          "players": 10,
+          "minCameras": 16,
+          "minDb": -44.92,
+          "minRejectionDb": 29.37
+        },
+        {
+          "screen": 0,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.7,
+          "minRejectionDb": 41.6
+        },
+        {
+          "screen": 1,
+          "players": 10,
+          "minCameras": 0,
+          "minDb": -34.77,
+          "minRejectionDb": 41.8
+        }
+      ],
+      "http": {
+        "readers": 1990,
+        "waves": 61,
+        "responses": 121390,
+        "reads": 323,
+        "maxP95Ms": 1394,
+        "segments": 30,
+        "elapsedMs": 58804
+      },
+      "playback": {
+        "players": 10,
+        "minFrames": 1569,
+        "maxFrameGapMs": 142,
+        "minPlayedSeconds": 59.186,
+        "minWallMs": 59187,
+        "maxWaits": 0,
+        "maxStalledWindows": 0,
+        "quiet": 0,
+        "missingTones": 0,
+        "toneChecks": 94560,
+        "playersStalled": 0,
+        "minBehindSeconds": 2.053,
+        "maxBehindSeconds": 4.041
+      },
+      "decoderStalledWindowsByReceiver": {
+        "M4 Max": 0
+      },
+      "forwarded": {
+        "durationMs": 66951,
+        "maxUplinkMbps": 0.23959,
+        "totalUplinkMbps": 2.44494,
+        "cameras": 240,
+        "screens": 30,
+        "frozen": 0,
+        "missingEdge": 0,
+        "redCentre": 0,
+        "minVideoFps": 12.04,
+        "minAudioFps": 49.95,
+        "pictureAgeMs": {
+          "median": 93,
+          "p95": 161
+        },
+        "render": {
+          "microphones": {
+            "directions": 240,
+            "stalledWindows": 0,
+            "renderedSamples": 770620736,
+            "missedSamples": 0,
+            "gapSamples": 23872,
+            "gaps": 23,
+            "gapsOver20ms": 2,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 96329728,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "queueDrops": 0
+      }
+    }
+  ]
+}

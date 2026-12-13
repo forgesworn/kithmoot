@@ -58,10 +58,30 @@ async function start() {
     }
     const player = new Hls({
       enableWorker: false, lowLatencyMode: true, backBufferLength: 15,
+      // Keep part delivery while allowing two segment durations for a
+      // busy origin. Catch up to the live position after extended stalls.
+      liveSyncDuration: 4, liveMaxLatencyDuration: 7,
       manifestLoadPolicy: { default: { ...Hls.DefaultConfig.manifestLoadPolicy.default, errorRetry } },
     })
     session.player = player
     player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
+    // Sapflow can initially advertise more gaps than playable media.
+    // If the target fell in a gap, restart once the target is playable.
+    let waitingForMedia = false
+    const onPlaylist = (_, { details }) => {
+      const target = player.liveSyncPosition
+      if (target == null) return
+      const playable = details.fragments.find(f => !f.gap)
+      if (!playable || playable.start > target) {
+        waitingForMedia = true
+        return
+      }
+      player.off(Hls.Events.LEVEL_LOADED, onPlaylist)
+      if (waitingForMedia && !video.currentTime && !video.buffered.length) {
+        player.startLoad(target)
+      }
+    }
+    player.on(Hls.Events.LEVEL_LOADED, onPlaylist)
     player.loadSource(source)
     player.attachMedia(video)
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {

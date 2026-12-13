@@ -4,8 +4,9 @@ On 13 December 2026 a single generated KithMoot programme reached ten
 browser players through Sapflow on one Mac. The players were independent
 Chromium contexts with separate network requests and decoders. No cameras,
 hardware microphones, external relays, public services or peer distribution
-were used. This is a local integration result. A moderated event with
-sixteen people on stage and 2,000 viewers still needs a combined test.
+were used. This is a local integration result. The combined rehearsal below
+connects sixteen generated stage participants to ten players. Two thousand
+independent viewers and real moderated events remain unverified.
 
 ## What each viewer received
 
@@ -173,11 +174,123 @@ whole programme. It cannot revoke copies already delivered, remove files
 at a separate origin or guarantee when an offline device detects a lost
 connection. The demo alone has no consent connection to a room.
 
+## Sixteen forwarded cameras and two protected shares
+
+The second participant produced one 720p programme from a local camera,
+15 remote cameras and two remote protected screens. All 16 participants
+subscribed to the full stage. The production compositor and audio graph
+used individual inputs. Each of ten headless Chromium players identified
+all 16 camera markers in the gallery, then each selected screen's allowed
+edge, covered centre and unique tone. The unwanted screen tone was at
+least 18 dB below the weakest expected tone at those settled samples.
+These measurements cannot exclude a brief leak during a transition.
+
+We used generated media, disabled hardware audio and simulated presenter
+leases. The earlier moderated UI run exercised actual permission controls.
+Here a simulated withdrawal ended one publication, cleared playback even
+on a paused player and left chat working. The 1,990 extra HTTP readers had
+already finished. They checked playlist membership and exact MP4 hashes.
+Only the ten browsers decoded the programme.
+
+### What went wrong under load
+
+The first split run (12 M4 Max seats and four M1 seats) completed seven
+segments but recorded 280 stage audio gaps over 20 ms. At 30 segments
+one player stopped showing frames for 8.15 seconds. We kept low-latency
+parts and set the HLS.js playback target to three seconds behind live.
+The seekable edge cannot measure camera-to-screen latency.
+
+With that target the 12/4 and 14/2 splits still recorded 279 and 199
+stalled decoder windows respectively. Every affected path ended on the
+M1. Median system idle CPU there was 0.3% and 2.9% respectively, including
+unrelated workloads. Several paths can stall in the same half-second
+window. The 14/2 run also had a 3.48 s audience frame gap. The exact
+cause on the second host remains open.
+
+The M4 Max alone had no gaps over 20 ms in the first three runs.
+The ten-player control passed for a minute. Adding HTTP readers passed
+once, then a repeat recorded a 3.33 s audience frame gap despite clean
+stage audio. We now fail the rehearsal on any missing microphone tone
+sampled every 100 ms, even with the other 15 still present.
+
+We separated the bulk downloads and hashing from the server event loop.
+Three attempts using a worker thread and then a child process ended
+in a Playwright pipe parse error on the first large segment. They produced
+no complete report. Staggered requests can create multiple overlapping
+origin reads, each previously allowed to queue 16 MiB before yielding.
+Sharing a 4 MiB threshold for the meeting and yielding immediately
+still failed. Allowing two milliseconds for I/O at that threshold let
+the run complete, with 325 matching upstream reads in 61 bursts. The
+pipe errors alone cannot establish a cause. Two players still recorded
+frame gaps of about 3.26 seconds at the three-second playback target.
+
+We next tried a four-second playback target. The first run coincided with
+unrelated load on the M4 Max. Idle CPU fell to 1.36% at one sample. The
+stage recorded 21 frozen video paths and four players stalled. The first
+waits occurred at the end of the buffered media. A separate four-camera
+diagnostic disabled low-latency playback in HLS.js while the server
+still advertised parts. No player displayed the gallery within 30 seconds.
+Restoring the player and repeating with 16 seats on an unloaded stage
+still left two audience players stalled. The first wait in each case
+was within 2 ms of the end of the buffered media. We then changed the
+packaging mode at the Sapflow origin.
+
+The whole-segment origin initially failed to start. A four-camera trace
+showed seven initial gaps. HLS.js targeted 12 seconds when the first real
+segment started at 14. It aborted its first download and kept refreshing
+the playlist without playing video. An immediate retry failed too. The
+player now waits until the target reaches playable media and restarts
+loading once if it has neither buffered nor played any video.
+
+### Check the combined path
+
+The table counts actual decoders separately from HTTP load. Each loaded
+row requested 30 consecutive complete segments, 30 playlists and the
+initialisation object on every additional connection. Measurements start
+after all ten players verified the gallery and stop before withdrawal.
+
+| Run on one M4 Max | Extra readers | Verified replies | Longest frame gap | Stalled players | Missing mic samples | Stage gaps over 20 ms | Players cleared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, 3 s | 0 | 0 | 117 ms | 0 | 0 / 96,000 | 0 | 14 ms |
+| Original load, 3 s | 1,990 | 121,390 | 192 ms | 0 | 0 / 94,048 | 0 | 24 ms |
+| Original repeat, 3 s | 1,990 | 121,390 | 3,333 ms | 4 | 2,016 / 94,080 | 0 | 25 ms |
+| Separate readers, 3 s | 1,990 | 121,390 | 3,266 ms | 2 | 1,024 / 93,120 | 69 | 34 ms |
+| Separate readers, 4 s under load | 1,990 | 121,390 | 6,415 ms | 4 | 7,607 / 94,560 | 2,976 | 40 ms |
+| Separate readers, 4 s | 1,990 | 121,390 | 4,208 ms | 2 | 1,309 / 92,640 | 0 | 15 ms |
+| Whole segments, 4 s | 1,990 | 121,390 | 151 ms | 0 | 0 / 94,240 | 0 | 16 ms |
+| Whole segments, 4 s under load | 1,990 | 121,390 | 150 ms | 0 | 2,342 / 100,480 | 6,119 | 44 ms |
+| Whole segments, 4 s repeat | 1,990 | 121,390 | 142 ms | 0 | 0 / 94,560 | 2 | 27 ms |
+
+With whole segments and a four-second target, all ten players advanced
+for at least 58.93 seconds on the first run. Their sampled distance from
+the seekable edge was 2.06–4.01 s. All 94,240 microphone observations
+passed. Across 270 incoming stage audio paths there were nine gaps,
+none over 20 ms. A repeat with only 8.1% median idle CPU had **zero**
+audience playback stalls but 2,342 missing microphone observations and
+34 frozen video paths on stage. One indicator alone would have missed it.
+Missing tone counts include multiple listeners sampling the same
+interruption. They cannot be read as distinct incidents.
+
+With spare CPU again, all ten players advanced at least 59.18 seconds
+without missing a mic sample. Two stage gaps exceeded 20 ms, neither
+exceeded 150 ms. After withdrawal the players cleared within 27 ms.
+
+The results support testing whole segments on the next distributed run.
+First isolate the producer, forwarder and viewer load, then measure with
+independent clocks, network impairment and separate capacity on each
+host. Verify speech and screen detail on actual devices.
+
+[Aggregate measurements and build hashes](evidence/programme-forwarded-20261213.json)
+include the failed runs that produced reports. The [rehearsal instructions](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+describe the current checks. Retain the raw run logs and results privately
+under `kithmoot-combined-stage-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
 selects a single event. Anyone with access to the local page can watch it.
 Room eligibility, caption consent, multiple quality levels, audio-only
 fallback, caching, withdrawal on unreliable networks, actual audience devices
-and a production distribution path remain open. Test the sixteen-person
-stage and the player together before publishing a room capacity.
+and a production distribution path remain open. Repeat the full stage with
+2,000 advancing players across independent hosts for two hour-long runs
+before publishing a room capacity.

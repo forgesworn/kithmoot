@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
+import { prepareProgrammeLoad } from './programme-load.mjs'
 import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
@@ -14,7 +15,15 @@ async function fixture(t, signal, onFirstResponse) {
   let received = 0
   const audience = createServer((req, res) => {
     received++
-    if (received === 1 && onFirstResponse) res.once('finish', onFirstResponse)
+    if (received === 1 && onFirstResponse) {
+      // A socket's finish can come after every batch has been queued.
+      // Schedule withdrawal on the first write so it runs at the next yield.
+      const end = res.end.bind(res)
+      res.end = (...args) => {
+        queueMicrotask(onFirstResponse)
+        return end(...args)
+      }
+    }
     route(req.url, res)
   })
   await once(audience.listen(0, '127.0.0.1'), 'listening')
@@ -144,4 +153,37 @@ test('withdrawal can interrupt delivery between batches of the same fragment', {
     else assert.equal(r.value[0], 200)
   }
   assert.equal(reads.length, 1)
+})
+
+test('isolated readers report failed connections and reject one wrong media digest', { timeout: 10000 }, async t => {
+  let ready = false, media = 0
+  const playlist = '#EXTM3U\n#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
+  const source = createServer((request, response) => {
+    response.end(request.url.endsWith('.m3u8') ? playlist : 'good')
+  })
+  await once(source.listen(0, '127.0.0.1'), 'listening')
+  const programme = { port: source.address().port, event: 'event-test' }
+  const route = programmeRoute(programme)
+  const proxy = createServer((req, res) => {
+    if (req.url === '/poll') return res.writeHead(ready ? 200 : 503).end()
+    if (req.url.endsWith('live_init.mp4') && ++media === 1) return res.end('oops')
+    route(req.url, res)
+  })
+  await once(proxy.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => {
+    for (const server of [proxy, source]) {
+      server.close()
+      server.closeAllConnections()
+    }
+  })
+  const connect = () => prepareProgrammeLoad('http://127.0.0.1:' + proxy.address().port, programme, 20, 2)
+  await assert.rejects(connect(), /HTTP 503/)
+  ready = true
+  const readers = await connect()
+  try {
+    await assert.rejects(readers.run(), /deep-equal/)
+    assert.equal(media, 20)
+  } finally {
+    await readers.close()
+  }
 })
