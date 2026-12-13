@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { operationLock, acmeName, acmeHook, nodeFirewallRules } from './operator.js'
+import { frontConfiguration, operationLock, acmeName, acmeHook, nodeFirewallRules } from './operator.js'
 
 it('serialises operator changes and releases the OS lock without deleting or trusting a PID file', () => {
   const directory = mkdtempSync(join(tmpdir(), 'node-operator-lock-')), path = join(directory, 'lock.sqlite')
@@ -33,4 +33,16 @@ it('keeps the legacy firewall range and includes every explicitly configured gro
   expect(nodeFirewallRules({ ...configuration, relayPortFirst: 49192, relayPortCount: 512 })).toEqual([
     '443/tcp', '3478/tcp', '3478/udp', '5349/tcp', '49192:49703/udp',
   ])
+})
+
+it('hands the TLS front only its own settings and an explicit pilot opt-in', () => {
+  const base = { v: 1 as const, host: 'node.example', relayIp: '127.0.0.1',
+    deskPort: 3746, spryPort: 3744, shelterPort: 3745, certificate: '/cert', certificateKey: '/key' }
+  const configuration = { ...base, hosting: 'rented' as const, origins: ['https://app.example'],
+    aggregateBytesPerSecond: 1000000, maxBytes: 1073741824, minFreeBytes: 1073741824, maxRooms: 8,
+    spryBinary: '/spry-node', shelterBinary: '/wok-roomd' }
+  expect(frontConfiguration(configuration)).toEqual(base)
+  expect(frontConfiguration({ ...configuration, recapPilot: false })).toEqual(base)
+  const group = { recapPilot: true, turnPorts: { udpTcp: 34790, tls: 53499 }, relayPortFirst: 49192, relayPortCount: 512 }
+  expect(frontConfiguration({ ...configuration, ...group })).toEqual({ ...base, ...group })
 })

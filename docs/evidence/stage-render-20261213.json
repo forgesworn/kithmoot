@@ -1,0 +1,299 @@
+{
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sources": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+  "stageRuns": [
+    {
+      "label": "baseline16",
+      "passed": false,
+      "participants": 16,
+      "secondBrowserDevices": 8,
+      "fixtureSha256": "538bddcb7bceef39ad7f67dd775dbe81ee5c8cfcb56f62e62dda6b910ee88d64",
+      "receiptSha256": "c09337943831bb16287f8b61667f23f8ea31e90eae54a9e6007e89564208fc31",
+      "measurementMs": 117768,
+      "secondHostMedianIdlePercent": 0.5,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 146,
+          "renderedSamples": 1256947194,
+          "missedSamples": 1814680,
+          "gapSamples": 60628486,
+          "gaps": 20882,
+          "gapsOver20ms": 16647
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 18,
+          "renderedSamples": 154243307,
+          "missedSamples": 215056,
+          "gapSamples": 10465685,
+          "gaps": 3464,
+          "gapsOver20ms": 2916
+        }
+      },
+      "stalledDecoderWindows": 139,
+      "minScheduledFps": 42.56,
+      "late": 17546,
+      "playoutQueue": 30853,
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 11.760363759056391,
+        "frozen": 2,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorDrops": 0,
+      "shareHideResume": null
+    },
+    {
+      "label": "before4",
+      "passed": true,
+      "participants": 16,
+      "secondBrowserDevices": 4,
+      "fixtureSha256": "947c72f90698eae536b6133dffec6af21109c8fcf537a2fe5d27688d6e8297ce",
+      "receiptSha256": "03a6faed5035c293a4c6e695246786d11e2504bba48c4f86002f9bfddcc83dc4",
+      "measurementMs": 52000,
+      "secondHostMedianIdlePercent": 1.2,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 597884552,
+          "missedSamples": 46912,
+          "gapSamples": 202488,
+          "gaps": 356,
+          "gapsOver20ms": 105,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 74712318,
+          "missedSamples": 6142,
+          "gapSamples": 52354,
+          "gaps": 68,
+          "gapsOver20ms": 27,
+          "gapsOver150ms": 0
+        }
+      },
+      "stalledDecoderWindows": 0,
+      "minScheduledFps": 49.83,
+      "late": 0,
+      "playoutQueue": 88,
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 12.019222968292784,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorDrops": 0,
+      "shareHideResume": true
+    },
+    {
+      "label": "urgent4",
+      "passed": true,
+      "participants": 16,
+      "secondBrowserDevices": 4,
+      "fixtureSha256": "6240d84a038dae4cd6620492ea0ed088e9077df599f6e26eed936b50ed0d15a1",
+      "receiptSha256": "e9e6ba7254f08545592c548862a98c601edf1b0d9df8726fb7a8ebb34a8bd444",
+      "measurementMs": 53757,
+      "secondHostMedianIdlePercent": 0.6,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 617553933,
+          "missedSamples": 6501,
+          "gapSamples": 481139,
+          "gaps": 287,
+          "gapsOver20ms": 273,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 77124162,
+          "missedSamples": 896,
+          "gapSamples": 136382,
+          "gaps": 75,
+          "gapsOver20ms": 73,
+          "gapsOver150ms": 0
+        }
+      },
+      "stalledDecoderWindows": 0,
+      "minScheduledFps": 49.65,
+      "late": 0,
+      "playoutQueue": 290,
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 12.017007581688723,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorDrops": 0,
+      "shareHideResume": true
+    },
+    {
+      "label": "bounded4",
+      "passed": true,
+      "participants": 16,
+      "secondBrowserDevices": 4,
+      "fixtureSha256": "14139ce82cb8a388129162e5a4661f1293335cc88c8986395eeda0c62f47c625",
+      "receiptSha256": "285ce1a17002bfc9ebb249da1ce122fff4d0067acea7fd3b28b489a1b364f397",
+      "measurementMs": 52833,
+      "secondHostMedianIdlePercent": 2.9,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 606191613,
+          "missedSamples": 384,
+          "gapSamples": 393859,
+          "gaps": 307,
+          "gapsOver20ms": 98,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 75741183,
+          "missedSamples": 64,
+          "gapSamples": 83585,
+          "gaps": 65,
+          "gapsOver20ms": 24,
+          "gapsOver150ms": 0
+        }
+      },
+      "stalledDecoderWindows": 0,
+      "minScheduledFps": 49.69,
+      "late": 0,
+      "playoutQueue": 153,
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 12.000142383241446,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorDrops": 0,
+      "shareHideResume": true
+    },
+    {
+      "label": "long4",
+      "passed": true,
+      "participants": 16,
+      "secondBrowserDevices": 4,
+      "fixtureSha256": "14139ce82cb8a388129162e5a4661f1293335cc88c8986395eeda0c62f47c625",
+      "receiptSha256": "bc83fdc9195d95871a0a8a3541ce77d6ef6a4f3e7c3d9735e6595fe43d68aca1",
+      "measurementMs": 141687,
+      "secondHostMedianIdlePercent": 0.8,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1629213534,
+          "missedSamples": 2260,
+          "gapSamples": 728610,
+          "gaps": 576,
+          "gapsOver20ms": 137,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 203592703,
+          "missedSamples": 192,
+          "gapSamples": 163713,
+          "gaps": 97,
+          "gapsOver20ms": 50,
+          "gapsOver150ms": 0
+        }
+      },
+      "stalledDecoderWindows": 0,
+      "minScheduledFps": 49.81,
+      "late": 0,
+      "playoutQueue": 505,
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 12.033587362097878,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorDrops": 0,
+      "shareHideResume": true
+    }
+  ],
+  "timingReplay": [
+    {
+      "trace": "timings",
+      "assumedTransferSamples": 256,
+      "original": {
+        "batches": 72820,
+        "sent": 797682,
+        "drops": 1314,
+        "gaps": 3826,
+        "ms": 71371,
+        "missed": 13053,
+        "long": 1300
+      },
+      "final": {
+        "batches": 76471,
+        "sent": 797785,
+        "drops": 1211,
+        "gaps": 2374,
+        "ms": 58083,
+        "missed": 2276,
+        "long": 642
+      }
+    },
+    {
+      "trace": "guarded16",
+      "assumedTransferSamples": 256,
+      "original": {
+        "batches": 192981,
+        "sent": 2085206,
+        "drops": 5116,
+        "gaps": 11752,
+        "ms": 246917,
+        "missed": 36828,
+        "long": 4713
+      },
+      "final": {
+        "batches": 202649,
+        "sent": 2085428,
+        "drops": 4894,
+        "gaps": 8034,
+        "ms": 211614,
+        "missed": 7050,
+        "long": 2651
+      }
+    }
+  ]
+}

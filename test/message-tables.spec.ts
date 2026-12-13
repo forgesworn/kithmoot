@@ -72,8 +72,17 @@ test('a pasted table reads as a table, scrolls when it is wide, folds between ro
     await expect(wide.locator('tbody tr').first().locator('td').nth(2)).toHaveClass(/end/)
     await expect(wide).toHaveAttribute('tabindex', '0')
     await expect(wide).toHaveAttribute('aria-label', 'Table, scrolls sideways')
-    expect(await wide.evaluate(frame => frame.scrollWidth > frame.clientWidth)).toBe(true)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    // A room update can replace the row between locating it and measuring it.
+    // Check the live table and the conversation together, including a real scroll.
+    await expect.poll(() => wide.evaluate(frame => {
+      if (!frame.isConnected || !frame.clientWidth) return false
+      const start = frame.scrollLeft
+      frame.scrollLeft = frame.scrollWidth
+      const moved = frame.scrollLeft > start
+      frame.scrollLeft = start
+      return moved && frame.scrollWidth > frame.clientWidth &&
+        document.documentElement.scrollWidth <= window.innerWidth
+    })).toBe(true)
 
     // A long table folds between whole rows, never through one.
     await rowan.chat.send(LONG)

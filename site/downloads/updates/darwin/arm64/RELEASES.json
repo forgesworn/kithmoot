@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.264",
+  "currentRelease": "0.1.266",
   "releases": [
     {
-      "version": "0.1.264",
+      "version": "0.1.266",
       "updateTo": {
-        "version": "0.1.264",
-        "name": "0.1.264",
-        "pub_date": "2026-12-12T13:11:56Z",
-        "notes": "Turn on Nearby for a room in KithMoot on Android. In the Desktop saved-room menu, choose Open over Nearby Bluetooth and select your phone. Send messages, create a poll, and vote from the Nearby window. Close the window to disconnect. When the phone confirms a vote, the poll counts it in the chat tally.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.264/KithMoot-0.1.264-mac-arm64.zip",
-        "sha256": "90db62fdbf2db80b1f8ee6b12af0ceaeb2f94cbc02fd77c5995698230c7d479a",
-        "size": 213324041
+        "version": "0.1.266",
+        "name": "0.1.266",
+        "pub_date": "2026-12-13T17:23:03Z",
+        "notes": "Fixed a call setup issue that could freeze both pictures when one person switched on their camera before their microphone. If you switch your camera back on while a relay is slow to respond, KithMoot retries the same request so others can see you again without rejoining the call. On Mac, Show KithMoot brings a minimised call back in front of the sharing frame. Hosts can open Run this call as a meeting and choose Start invited stage. There are 16 seats including the host. Everyone needs an updated web or desktop app. When invited, you can decline or check your devices privately before joining. Your microphone and camera stay off until you switch them on.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.266/KithMoot-0.1.266-mac-arm64.zip",
+        "sha256": "5fd0ff8da5e911be737d60632410601666257f3df48cfd0cd1d634324f1b1c42",
+        "size": 213336626
       }
     }
   ]

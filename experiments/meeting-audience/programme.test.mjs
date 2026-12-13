@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer, get } from 'node:http'
+import test from 'node:test'
+import { prepareProgrammeLoad } from './programme-load.mjs'
+import { programmeRoute } from './programme.mjs'
+
+// Hold origin replies until the HTTP requests have actually reached the
+// route. No scheduling sleeps, external services or private media.
+async function fixture(t, signal, onFirstResponse, lowLatency = false) {
+  const reads = []
+  const source = createServer((request, response) => reads.push({ path: request.url, response }))
+  await once(source.listen(0, '127.0.0.1'), 'listening')
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency }, signal)
+  let received = 0
+  const audience = createServer((req, res) => {
+    received++
+    if (received === 1 && onFirstResponse) {
+      // A socket's finish can come after every batch has been queued.
+      // Schedule withdrawal on the first write so it runs at the next yield.
+      const end = res.end.bind(res)
+      res.end = (...args) => {
+        queueMicrotask(onFirstResponse)
+        return end(...args)
+      }
+    }
+    route(req.url, res)
+  })
+  await once(audience.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => {
+    for (const server of [audience, source]) {
+      server.close()
+      server.closeAllConnections()
+    }
+  })
+  return {
+    reads,
+    async ready(clients, sources) {
+      while (received < clients) await once(audience, 'request')
+      while (reads.length < sources) await once(source, 'request')
+    },
+    viewer(file) {
+      let request
+      const done = new Promise((resolve, reject) => {
+        request = get({ host: '127.0.0.1', port: audience.address().port, path: '/programme/' + file, agent: false }, response => {
+          const chunks = []
+          response.on('data', chunk => chunks.push(chunk))
+          response.once('error', reject)
+          response.once('end', () => resolve([response.statusCode, Buffer.concat(chunks).toString()]))
+        }).once('error', reject)
+      })
+      return { done, cancel: () => request.destroy() }
+    },
+  }
+}
+
+test('low-latency viewers share the first manifest wait and never replay it', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true)
+  const first = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end('private origin details')
+  await ready(1, 2)
+  const late = viewer('index.m3u8')
+  await ready(2, 2)
+  reads[1].response.end('ready')
+  for (const client of [first, late]) assert.deepEqual(await client.done, [200, 'ready'])
+  const again = viewer('index.m3u8')
+  await ready(3, 3)
+  reads[2].response.writeHead(404).end('private origin details')
+  assert.deepEqual(await again.done, [404, ''])
+  assert.equal(reads.length, 3)
+})
+
+test('withdrawing during startup closes the shared origin read and every viewer', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal, undefined, true)
+  const clients = [viewer('index.m3u8'), viewer('index.m3u8')]
+  await ready(2, 1)
+  reads[0].response.writeHead(404).end()
+  await ready(2, 2)
+  const closed = once(reads[1].response, 'close')
+  control.abort()
+  await closed
+  for (const client of clients) assert.deepEqual(await client.done, [410, ''])
+  assert.equal(reads.length, 2)
+})
+
+test('whole segments, part cursors and upstream errors keep their first response', { timeout: 5000 }, async t => {
+  for (const [lowLatency, file, code] of [
+    [false, 'index.m3u8', 404], [true, 'stream.m3u8?_HLS_msn=12', 404], [true, 'index.m3u8', 503],
+  ]) {
+    const { reads, viewer, ready } = await fixture(t, undefined, undefined, lowLatency)
+    const client = viewer(file)
+    await ready(1, 1)
+    reads[0].response.writeHead(code).end('private origin details')
+    assert.deepEqual(await client.done, [code, ''])
+    assert.equal(reads.length, 1)
+  }
+})
+
+test('one overlapping request per exact live cursor, with no cache after completion', { timeout: 10000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const first = 'stream.m3u8?_HLS_msn=12&_HLS_part=1'
+  const second = 'stream.m3u8?_HLS_msn=12&_HLS_part=2'
+  const clients = Array.from({ length: 100 }, () => viewer(first))
+  const next = viewer(second)
+  await ready(101, 2)
+  assert.equal(reads.length, 2)
+  for (const { path, response } of reads) response.end(path)
+  for (const client of clients) assert.deepEqual(await client.done, [200, '/live/event-test/' + first])
+  assert.deepEqual(await next.done, [200, '/live/event-test/' + second])
+  const again = viewer(first)
+  await ready(102, 3)
+  reads[2].response.writeHead(404).end('private origin details')
+  assert.deepEqual(await again.done, [404, ''])
+})
+
+test('a leaving viewer cannot interrupt a shared part, and the last departure cancels the origin', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const file = 'live_part4.mp4'
+  const a = viewer(file), b = viewer(file)
+  await ready(2, 1)
+  reads[0].response.write('first')
+  a.cancel()
+  await assert.rejects(a.done)
+  reads[0].response.end('last')
+  assert.deepEqual(await b.done, [200, 'firstlast'])
+  assert.equal(reads.length, 1)
+  const last = viewer(file)
+  await ready(3, 2)
+  const closed = once(reads[1].response, 'close')
+  last.cancel()
+  await assert.rejects(last.done)
+  await closed
+  const fresh = viewer(file)
+  await ready(4, 3)
+  reads[2].response.end('new')
+  assert.deepEqual(await fresh.done, [200, 'new'])
+})
+
+test('rejects oversize and incomplete replies for all waiters without serving partial media', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  for (const [i, fail] of [
+    response => response.writeHead(200, { 'content-length': 9 * 1024 * 1024 }).end(),
+    response => { response.write('prefix'); response.end(Buffer.alloc(512 * 1024)) },
+    response => { response.writeHead(200, { 'content-length': 99, connection: 'close' }).end('partial') },
+  ].entries()) {
+    const file = i === 1 ? 'stream.m3u8' : 'live_seg1.mp4'
+    const a = viewer(file), b = viewer(file)
+    await ready(2 * (i + 1), i + 1)
+    fail(reads[i].response)
+    assert.deepEqual(await a.done, [503, ''])
+    assert.deepEqual(await b.done, [503, ''])
+  }
+})
+
+test('two meetings using the same filenames never share a live read', { timeout: 5000 }, async t => {
+  const a = await fixture(t), b = await fixture(t)
+  const first = a.viewer('stream.m3u8'), second = b.viewer('stream.m3u8')
+  await Promise.all([a.ready(1, 1), b.ready(1, 1)])
+  a.reads[0].response.end('first programme')
+  b.reads[0].response.end('second programme')
+  assert.deepEqual(await first.done, [200, 'first programme'])
+  assert.deepEqual(await second.done, [200, 'second programme'])
+})
+
+test('ending a programme cuts off a shared in-flight read and denies old segments', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal)
+  const a = viewer('live_seg1.mp4'), b = viewer('live_seg1.mp4')
+  await ready(2, 1)
+  const closed = once(reads[0].response, 'close')
+  reads[0].response.write('old media')
+  control.abort()
+  await closed
+  for (const client of [a, b, viewer('live_seg1.mp4'), viewer('index.m3u8')]) {
+    assert.deepEqual(await client.done, [410, ''])
+  }
+  assert.equal(reads.length, 1)
+})
+
+test('withdrawal can interrupt delivery between batches of the same fragment', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { viewer, reads, ready } = await fixture(t, control.signal, () => control.abort())
+  const clients = Array.from({ length: 40 }, () => viewer('live_seg2.mp4'))
+  const results = Promise.allSettled(clients.map(client => client.done))
+  await ready(clients.length, 1)
+  reads[0].response.end(Buffer.alloc(1024 * 1024))
+  const responses = await results
+  assert(control.signal.aborted)
+  // Some first-batch connections may close mid-write. Later batches must
+  // get a refusal, even though the origin already returned the whole file.
+  assert(responses.some(r => r.status === 'fulfilled' && r.value[0] === 410))
+  for (const r of responses) {
+    if (r.status === 'rejected') assert.equal(r.reason.code, 'ECONNRESET')
+    else if (r.value[0] === 410) assert.equal(r.value[1], '')
+    else assert.equal(r.value[0], 200)
+  }
+  assert.equal(reads.length, 1)
+})
+
+test('isolated readers report failed connections and reject one wrong media digest', { timeout: 10000 }, async t => {
+  let ready = false, media = 0
+  const playlist = '#EXTM3U\n#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
+  const source = createServer((request, response) => {
+    response.end(request.url.endsWith('.m3u8') ? playlist : 'good')
+  })
+  await once(source.listen(0, '127.0.0.1'), 'listening')
+  const programme = { port: source.address().port, event: 'event-test' }
+  const route = programmeRoute(programme)
+  const proxy = createServer((req, res) => {
+    if (req.url === '/poll') return res.writeHead(ready ? 200 : 503).end()
+    if (req.url.endsWith('live_init.mp4') && ++media === 1) return res.end('oops')
+    route(req.url, res)
+  })
+  await once(proxy.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => {
+    for (const server of [proxy, source]) {
+      server.close()
+      server.closeAllConnections()
+    }
+  })
+  const connect = () => prepareProgrammeLoad('http://127.0.0.1:' + proxy.address().port, programme, 20, 2)
+  await assert.rejects(connect(), /HTTP 503/)
+  ready = true
+  const readers = await connect()
+  try {
+    await assert.rejects(readers.run(), /deep-equal/)
+    assert.equal(media, 20)
+  } finally {
+    await readers.close()
+  }
+})

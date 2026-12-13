@@ -5935,3 +5935,10 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 @media (forced-colors: active) {
   .privacyScoreTrack span { background: CanvasText; }
 }
+
+#backstage { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; color: var(--text); background: var(--panel); border: 0; border-radius: var(--r-m); }
+#backstage::backdrop { background: rgb(0 0 0 / 65%); }
+#backstage h2 { margin: 0; }
+#seatVideo, #seatMeter { width: 100%; max-height: 30vh; }
+#backstage .hostRow { flex-wrap: wrap; margin-top: .8rem; justify-content: space-between; }
+#backstage button { margin: 0; min-height: 44px; }

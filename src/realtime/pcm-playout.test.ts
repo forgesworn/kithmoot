@@ -31,16 +31,25 @@ it('renders sample-aligned slots independently and releases cleared, stale and c
   expect(outputs[0]).toEqual([0, 0, 1, 2])
   expect(outputs[31]).toEqual([7, 8, 9, 10])
   expect(outputs[1]).toEqual([0, 0, 0, 0])
-  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1])
+  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1, 0, 4, 0, 0, 0, 0, 0])
 
   send({ slot: 0, epoch: 1, clear: true },
     block(0, 0, 4, [30, 30]), block(0, 1, 0, [40, 40]), block(31, 0, 5, [11, 12, 13, 14]))
   outputs = render(4)
   expect(outputs[0]).toEqual([0, 0, 0, 0])
   expect(outputs[31]).toEqual([0, 11, 12, 13])
-  expect(port.postMessage).toHaveBeenLastCalledWith([0, 3])
+  expect(port.postMessage).toHaveBeenLastCalledWith([0, 3, 1, 0, 2, 0, 0, 0, 0])
 
   outputs = render(8)
   expect(outputs[31]).toEqual([14, 0, 0, 0])
-  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1])
+  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1, 0, 4, 0, 1, 1, 0, 0])
+
+  // Already late by two samples. Count the copied suffix and the
+  // resumed gap, without counting the missed prefix as rendered.
+  send(block(31, 0, 9998, [1, 2, 3, 4]))
+  expect(render(10000)[31]).toEqual([3, 4, 0, 0])
+  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1, 0, 2, 2, 9991, 1, 1, 1])
+  send({ slot: 31, epoch: 1, clear: true }, block(31, 1, 12200, [5, 6]))
+  expect(render(12200)[31]).toEqual([5, 6, 0, 0])
+  expect(port.postMessage).toHaveBeenLastCalledWith([31, 1, 1, 2, 0, 0, 0, 0, 0])
 })

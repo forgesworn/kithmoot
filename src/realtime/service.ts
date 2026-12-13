@@ -93,8 +93,10 @@ export class RealtimeServiceHost {
     let peer: RealtimePeer | undefined
     try {
       peer = new this.runtime.RealtimePeer({ session: this.session, peerPubkey: event.from, initiator: true, requestId: id,
-        ...this.ice, maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS, onDatagram: bytes => this.router.receive(event.from, bytes), onClose: () => {
-          if (this.#links.get(event.from)?.id === id) {
+        ...this.ice, maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS, onDatagram: bytes => {
+          if (peer && this.#links.get(event.from)?.peer === peer) this.router.receive(event.from, bytes)
+        }, onClose: () => {
+          if (peer && this.#links.get(event.from)?.peer === peer) {
             clearTimeout(this.#links.get(event.from)!.readyTimer)
             clearTimeout(this.#links.get(event.from)!.pause?.timer)
             this.#links.delete(event.from); this.router.detach(event.from)

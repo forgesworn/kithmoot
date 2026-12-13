@@ -1,0 +1,90 @@
+{
+  "host": "Apple M4 Max, loopback",
+  "node": "24.21.0",
+  "ffmpeg": "8.0.1",
+  "ffmpegSha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4",
+  "sapflow": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowSha256": "a6575750bab65bc40f7fe3bdde51e9e518c3483830916d0bbf8e9a47b7894cdd",
+  "audienceModuleSha256": {
+    "programme.mjs": "80fce4253537e38b9d2a83f15a4c9a1be04289bc186f901c8b4c9a0651567cf6",
+    "programme-load.mjs": "b43ed227e272c31b46d20f298c90737a88b4185588ae9f91b4876a1031e767e4",
+    "rehearsal.mjs": "91f03dd10e9f3d9698e0465eab85d4b984428b1fc0a52f0ca1dc86a3a022012e",
+    "sapflow-rehearsal.mjs": "025285dea1740e6d31d37c76c5df379293fd810babf594799ca1dd35597510cb"
+  },
+  "mixedPlayers": {
+    "default": {
+      "readers": 1990,
+      "objectsPerReader": 15,
+      "segmentsPerReader": 7,
+      "verified": 29850,
+      "originRequests": 15,
+      "initAndMediaBytes": 834514460,
+      "slowestBurstP95Ms": 228,
+      "slowestResponseMs": 240,
+      "elapsedMs": 10692,
+      "browser": "151.0.7922.34",
+      "players": 10,
+      "minAcrossPlayers": {
+        "frames": 451,
+        "changes": 188,
+        "left": 15,
+        "right": 15,
+        "minimum": 1.002,
+        "seconds": 15.145
+      }
+    },
+    "forcedMp4": {
+      "readers": 1990,
+      "objectsPerReader": 15,
+      "segmentsPerReader": 7,
+      "verified": 29850,
+      "originRequests": 15,
+      "initAndMediaBytes": 831223000,
+      "slowestBurstP95Ms": 243,
+      "slowestResponseMs": 255,
+      "elapsedMs": 11174,
+      "browser": "151.0.7922.34",
+      "players": 10,
+      "minAcrossPlayers": {
+        "frames": 455,
+        "changes": 191,
+        "left": 15,
+        "right": 15,
+        "minimum": 1.001,
+        "seconds": 15.337
+      }
+    }
+  },
+  "httpWithChatAndVoting": {
+    "readers": 2000,
+    "objectsPerReader": 61,
+    "segmentsPerReader": 30,
+    "verified": 122000,
+    "originRequests": 61,
+    "initAndMediaBytes": 11288356000,
+    "slowestBurstP95Ms": 604,
+    "slowestResponseMs": 619,
+    "elapsedMs": 58161,
+    "phase": "passed",
+    "peakReaders": 2000,
+    "writers": 20,
+    "reconnectedReaders": 200,
+    "chatDeliveries": 40000,
+    "chatP95Ms": 275.4,
+    "ballotCount": 2000,
+    "ballotOptionCounts": [
+      286,
+      286,
+      286,
+      286,
+      286,
+      285,
+      285
+    ],
+    "p95AckMs": 286.6,
+    "lastSubmitMs": 4684.4,
+    "lastAckMs": 4707.8,
+    "replaysAfterRestart": 2000,
+    "duplicateVotes": 0
+  }
+}

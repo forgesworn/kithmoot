@@ -4,8 +4,9 @@ On 13 December 2026 a single generated KithMoot programme reached ten
 browser players through Sapflow on one Mac. The players were independent
 Chromium contexts with separate network requests and decoders. No cameras,
 hardware microphones, external relays, public services or peer distribution
-were used. This is a local integration result. A moderated event with
-sixteen people on stage and 2,000 viewers still needs a combined test.
+were used. This is a local integration result. The combined rehearsal below
+connects sixteen generated stage participants to ten players. Two thousand
+independent viewers and real moderated events remain unverified.
 
 ## What each viewer received
 
@@ -68,12 +69,596 @@ record the exact scope. Private diagnostic receipts are under
 `kithmoot-sapflow-20261213` in `capture.log`, `compare.py`, `packet.json`
 and `packet.log`.
 
+## Shared reads under audience load
+
+On 13 December a second rehearsal used one M4 Max, Node 24.21.0 and
+Sapflow 8546dd3a. In a baseline run with the original route from ea9bf306,
+96 of 2,000 simultaneous requests for the same playlist succeeded. The
+others hit the upstream request ceiling. The updated route shares a
+pending read within one event and removes it before delivery. A viewer
+who disconnects leaves the others listening. No completed object is cached.
+
+### Ten players and 1,990 HTTP readers
+
+The KithMoot publisher sent the same synthetic 720p picture and stereo
+markers as above. While the ten Chromium players decoded low-latency
+HLS, 1,990 additional HTTP readers fetched seven playlists, the
+initialisation file and seven successive complete segments from the same
+route. Each mode verified 29,850 HTTP responses. Each burst took one
+matching Sapflow read. The players' other requests for low-latency parts
+and the control reader's requests are outside those counts.
+
+| Capture | Fewest frames | Fewest tone changes per channel | Smallest playback advance per poll (s) | Slowest HTTP burst p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 451 | 15 | 1.002 | 228 |
+| Forced MP4 | 455 | 15 | 1.001 | 243 |
+
+The first default run had a connection timeout during setup. The harness
+now opens sockets in batches of 32, waiting for each batch to finish.
+All readers still request each object together. Both capture modes
+passed on the same build with the publisher's required FFmpeg 8.0.1.
+
+### Two thousand HTTP readers with chat and a poll
+
+A separate synthetic source used stock FFmpeg 8.0.1, 640 × 360 testsrc2
+at 24 fps, H.264 at a 640 kbit/s target, two-second keyframes, and
+stereo AAC at 96 kbit/s. Those simpler source bytes went directly to
+Sapflow over loopback RTMP. Each reader used a persistent HTTP connection
+alongside a chat stream. In 58.161 seconds, all 2,000 readers verified
+30 consecutive two-second media segments, 30 playlists and an initialisation
+file. Each playlist had to advertise the expected segment. Every MP4
+length and SHA-256 digest matched an independent origin read.
+
+All 122,000 responses completed with 61 measured upstream requests.
+The slowest burst's p95 was 604 ms and the longest response took 619 ms.
+The route still sent 11,288,356,000 bytes of MP4 payload to the readers.
+Sharing work at the origin does not remove that bandwidth requirement.
+
+During playback demand, 20 writers generated 40,000 chat deliveries
+with a p95 of 275.4 ms. Two hundred chat readers reconnected. The final
+vote acknowledgement arrived at 4.708 s. Replaying all 2,000 ballots
+after restarting the meeting preserved the receipts and signed tally.
+
+[Measurements and exact build hashes](evidence/programme-load-20261213.json)
+and [run instructions](../experiments/meeting-audience/README.md#rehearse-programme-delivery-with-chat-and-voting)
+cover these two configurations. Private logs are under
+`kithmoot-fanout-20261213` in `before.log`, `mixed-final.log` and
+`final.log`. The HTTP timings include hashing and local scheduling. The
+readers and meeting server ran in the same process. Synchronised demand
+favours sharing. Arrival jitter, slow networks, 2,000 independent decoders
+and one hour with a moderated stage remain unmeasured.
+
+## A moderator switches screens, then a presenter withdraws
+
+On 13 December 2026 a moderator and two synthetic presenters used the
+KithMoot meeting controls on one M4 Max. Both presenters were promoted,
+shared screens and granted permission separately. The moderator sent one
+approved screen through the local receiver, FFmpeg and Sapflow, then
+switched to the other on the same publishing connection. There was no
+external channel. Ten Chromium players each sampled both microphone tones
+(440 and 660 Hz), the chosen screen colour and its matching tone (970 or
+1,370 Hz). At each sample the other screen colour was absent and its tone
+was at least 18 dB below the weakest expected tone. These two settled
+samples per player cannot rule out brief interruptions during the switch.
+
+Two early attempts with 1,990 additional HTTP readers failed on the first
+large segment. The HTTP parser reported errors and only 1,988 and 1,989
+readers respectively verified that segment. The route now yields to I/O
+after each 16 MiB of queued payload per shared read. This gives withdrawal
+and draining connections a chance to run while the server is still sending
+the same fragment. The parser failure's precise cause remains unconfirmed.
+
+| Additional HTTP readers during switch | Responses verified | Slowest burst p95 | Receiver stopped | Ten players cleared |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,990 | 29,850 | 1,163 ms | 51 ms | 85 ms |
+| 1,990 | 29,850 | 1,010 ms | 65 ms | 97 ms |
+| 0 | — | — | 138 ms | 176 ms |
+
+Each loaded run requested seven playlists, the initialisation file and
+seven consecutive complete segments. Each wave used one matching origin
+read. The additional readers finished **before** withdrawal. One of the ten
+players paused with buffered media. The selected presenter then withdrew.
+Times start immediately before Playwright clicks Withdraw permission and
+include test scheduling. They are individual observations on loopback.
+
+All ten players had empty buffers, no source and no playback controls.
+The playlist and a previously fetched fragment returned empty HTTP 410
+responses. Reload showed the ended state. A viewer sent a new message
+and the reloaded viewer received it. Both presenters remained in the
+call. Separate Chromium and WebKit checks disconnected the event stream
+before withdrawal and verified the terminal state on reconnection.
+
+[Measurements and source hashes](evidence/programme-stage-20261213.json)
+cover this local receiver only. The receiver ends distribution for the
+whole programme. It cannot revoke copies already delivered, remove files
+at a separate origin or guarantee when an offline device detects a lost
+connection. The demo alone has no consent connection to a room.
+
+## Sixteen forwarded cameras and two protected shares
+
+The second participant produced one 720p programme from a local camera,
+15 remote cameras and two remote protected screens. All 16 participants
+subscribed to the full stage. The production compositor and audio graph
+used individual inputs. Each of ten headless Chromium players identified
+all 16 camera markers in the gallery, then each selected screen's allowed
+edge, covered centre and unique tone. The unwanted screen tone was at
+least 18 dB below the weakest expected tone at those settled samples.
+These measurements cannot exclude a brief leak during a transition.
+
+We used generated media, disabled hardware audio and simulated presenter
+leases. The earlier moderated UI run exercised actual permission controls.
+Here a simulated withdrawal ended one publication, cleared playback even
+on a paused player and left chat working. The 1,990 extra HTTP readers had
+already finished. They checked playlist membership and exact MP4 hashes.
+Only the ten browsers decoded the programme.
+
+### What went wrong under load
+
+The first split run (12 M4 Max seats and four M1 seats) completed seven
+segments but recorded 280 stage audio gaps over 20 ms. At 30 segments
+one player stopped showing frames for 8.15 seconds. We kept low-latency
+parts and set the HLS.js playback target to three seconds behind live.
+The seekable edge cannot measure camera-to-screen latency.
+
+With that target the 12/4 and 14/2 splits still recorded 279 and 199
+stalled decoder windows respectively. Every affected path ended on the
+M1. Median system idle CPU there was 0.3% and 2.9% respectively, including
+unrelated workloads. Several paths can stall in the same half-second
+window. The 14/2 run also had a 3.48 s audience frame gap. The exact
+cause on the second host remains open.
+
+The M4 Max alone had no gaps over 20 ms in the first three runs.
+The ten-player control passed for a minute. Adding HTTP readers passed
+once, then a repeat recorded a 3.33 s audience frame gap despite clean
+stage audio. We now fail the rehearsal on any missing microphone tone
+sampled every 100 ms, even with the other 15 still present.
+
+We separated the bulk downloads and hashing from the server event loop.
+Three attempts using a worker thread and then a child process ended
+in a Playwright pipe parse error on the first large segment. They produced
+no complete report. Staggered requests can create multiple overlapping
+origin reads, each previously allowed to queue 16 MiB before yielding.
+Sharing a 4 MiB threshold for the meeting and yielding immediately
+still failed. Allowing two milliseconds for I/O at that threshold let
+the run complete, with 325 matching upstream reads in 61 bursts. The
+pipe errors alone cannot establish a cause. Two players still recorded
+frame gaps of about 3.26 seconds at the three-second playback target.
+
+We next tried a four-second playback target. The first run coincided with
+unrelated load on the M4 Max. Idle CPU fell to 1.36% at one sample. The
+stage recorded 21 frozen video paths and four players stalled. The first
+waits occurred at the end of the buffered media. A separate four-camera
+diagnostic disabled low-latency playback in HLS.js while the server
+still advertised parts. No player displayed the gallery within 30 seconds.
+Restoring the player and repeating with 16 seats on an unloaded stage
+still left two audience players stalled. The first wait in each case
+was within 2 ms of the end of the buffered media. We then changed the
+packaging mode at the Sapflow origin.
+
+The whole-segment origin initially failed to start. A four-camera trace
+showed seven initial gaps. HLS.js targeted 12 seconds when the first real
+segment started at 14. It aborted its first download and kept refreshing
+the playlist without playing video. An immediate retry failed too. The
+player now waits until the target reaches playable media and restarts
+loading once if it has neither buffered nor played any video.
+
+### Check the combined path
+
+The table counts actual decoders separately from HTTP load. Each loaded
+row requested 30 consecutive complete segments, 30 playlists and the
+initialisation object on every additional connection. Measurements start
+after all ten players verified the gallery and stop before withdrawal.
+
+| Run on one M4 Max | Extra readers | Verified replies | Longest frame gap | Stalled players | Missing mic samples | Stage gaps over 20 ms | Players cleared |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control, 3 s | 0 | 0 | 117 ms | 0 | 0 / 96,000 | 0 | 14 ms |
+| Original load, 3 s | 1,990 | 121,390 | 192 ms | 0 | 0 / 94,048 | 0 | 24 ms |
+| Original repeat, 3 s | 1,990 | 121,390 | 3,333 ms | 4 | 2,016 / 94,080 | 0 | 25 ms |
+| Separate readers, 3 s | 1,990 | 121,390 | 3,266 ms | 2 | 1,024 / 93,120 | 69 | 34 ms |
+| Separate readers, 4 s under load | 1,990 | 121,390 | 6,415 ms | 4 | 7,607 / 94,560 | 2,976 | 40 ms |
+| Separate readers, 4 s | 1,990 | 121,390 | 4,208 ms | 2 | 1,309 / 92,640 | 0 | 15 ms |
+| Whole segments, 4 s | 1,990 | 121,390 | 151 ms | 0 | 0 / 94,240 | 0 | 16 ms |
+| Whole segments, 4 s under load | 1,990 | 121,390 | 150 ms | 0 | 2,342 / 100,480 | 6,119 | 44 ms |
+| Whole segments, 4 s repeat | 1,990 | 121,390 | 142 ms | 0 | 0 / 94,560 | 2 | 27 ms |
+
+With whole segments and a four-second target, all ten players advanced
+for at least 58.93 seconds on the first run. Their sampled distance from
+the seekable edge was 2.06–4.01 s. All 94,240 microphone observations
+passed. Across 270 incoming stage audio paths there were nine gaps,
+none over 20 ms. A repeat with only 8.1% median idle CPU had **zero**
+audience playback stalls but 2,342 missing microphone observations and
+34 frozen video paths on stage. One indicator alone would have missed it.
+Missing tone counts include multiple listeners sampling the same
+interruption. They cannot be read as distinct incidents.
+
+With spare CPU again, all ten players advanced at least 59.18 seconds
+without missing a mic sample. Two stage gaps exceeded 20 ms, neither
+exceeded 150 ms. After withdrawal the players cleared within 27 ms.
+
+The results support testing whole segments on the next distributed run.
+First isolate the producer, forwarder and viewer load, then measure with
+independent clocks, network impairment and separate capacity on each
+host. Verify speech and screen detail on actual devices.
+
+[Aggregate measurements and build hashes](evidence/programme-forwarded-20261213.json)
+include the failed runs that produced reports. The [rehearsal instructions](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+describe the current checks. Retain the raw run logs and results privately
+under `kithmoot-combined-stage-20261213`.
+
+## Two machines and 50 independent browser players
+
+On 13 December 2026 the M4 Max ran a 16-seat generated stage, full camera
+subscriptions, two protected screen shares, a producer, a RelaySwarm
+forwarder and the Sapflow origin. A second Chromium server on an M1
+received the audience page and HLS over a private SSH tunnel bound to loopback.
+Every viewer had a separate browser context, decoder, chat connection
+and audio analyser. No download-only readers ran alongside them.
+
+The runner sampled all players together roughly once a second for a
+requested 60 seconds after everyone saw the gallery. It checked a new
+presented frame, both clocks and fresh microphone measurements on each
+player. A miss on any one player fails the run. Each player also checked
+the 16 camera markers, the covered centre and visible edge of both shares,
+and the presence of the selected screen audio with the other suppressed.
+The generated stage used simulated permissions. Withdrawal had to clear
+every player, including a paused one.
+
+| M4 / M1 players | Join pattern | Lowest simultaneous count | Missed microphone checks | Result |
+| --- | --- | ---: | ---: | --- |
+| 8 / 2 | Together | 10 | 0 / 96,000 | Pass |
+| 46 / 4 | Together | 0 | 3,010 / 480,000 | Fail |
+| 36 / 14 | Ten at a time, 1.5 s apart | 42 | 38 / 481,152 | Fail |
+| 40 / 10 | Ten at a time, 4 s apart | 36 | 29 / 481,440 | Fail |
+| 38 / 12 | One at a time, 400 ms apart | 50 | 0 / 480,800 | Pass |
+| 38 / 12 | Identical repeat | 34 | 1,278 / 480,800 | Fail |
+| 38 / 12 | Individual joins, separate media and control connections | 25 | 244 / 480,000 | Fail |
+| 38 / 12 | Separate connections repeated | 50 | 0 / 480,000 | Pass |
+
+The first passing 50-player run had 57 complete rounds, at least 1,494
+presented frames per player and no missing microphone tones. The slowest
+viewer advanced 59.89 seconds. The 270 stage audio paths still had 168
+gaps over 20 ms, none over 150 ms. After withdrawal all players cleared
+within 162 ms. The repeat had seven waiting events on the M1, a maximum
+frame gap of 1.85 seconds and one sample that took 2.1 seconds to collect.
+Several players on both machines also missed tones near 34.45 seconds of
+programme time. Those misses warrant checking the producer mix.
+
+The last two runs kept the 400 ms interval and used two independent SSH
+connections. Neither had a player stall. In the first, all 38 local and
+12 remote players missed at least one microphone tone between 63.046
+and 63.146 seconds of media time. The per-player logs retain a bounded
+sample of misses, with timestamps for 234 of 244 in this run. The repeat
+passed all 57 rounds and cleared the players in 85 ms.
+
+Two of the four runs with individual joins passed. **We cannot claim
+reliable playback for 50 viewers.** The machines also had other work.
+Compare the producer mix before encoding, the decoded segment and the
+browser measurements at the same media timestamps. Repeat on dedicated
+hosts with both gradual joins and a burst before increasing the load.
+
+[All 14 runs with reports and build hashes](evidence/programme-viewers-20261213.json)
+include the early receiver disconnect. In the first trials local viewers
+shared the stage browser (`shared`), then moved to another browser
+(`isolated`). From `sound-first` the check waits for the expected audio
+before checking the picture. The `ramp` and `paced` runs used groups of
+ten. The `individual` and `distinct` runs checked all markers on a single
+captured frame and started players one at a time. Only `distinct` used
+separate connections. `maxCollectionMs` is the longest time to collect
+one round across all players. The lowest simultaneous count includes
+only players meeting every picture, clock and tone check in that round.
+Keep raw reports private under `kithmoot-audience-decode-20261213`.
+
+## Where the audience lost microphone tones
+
+On 13 December 2026 we traced the [two-machine rehearsal](#two-machines-and-50-independent-browser-players)
+from the producer's incoming PCM to the browser recorder, the encoded
+segments and the players. We added probes to a private copy of the
+generated fixture only.
+The test used a simulated grant and generated pictures and sound.
+
+We logged gaps longer than 5 ms on the producer's audio worklet, then
+decoded the recorder's Opus stream as it reached the encoder. We also
+decoded Sapflow's AAC segments in sequence. We scanned
+the resulting 48 kHz mono signals every 10 ms after the first second,
+using a 4,096-sample Blackman window and the strongest of the three bins
+centred around each microphone frequency. The threshold was −48 dB.
+Withdrawal interrupted the recorder's last packet. We used complete
+decoded samples only. These scans can miss brief dips. Their time origin
+differs from the player's HLS timeline, which includes leading gaps.
+A missing tone is evidence about a single input, even when the other
+microphones remain audible.
+
+When 46 local and four remote players joined together, the longest gap
+at the producer was 373 ms. Thirteen of the sixteen microphone tones
+fell below threshold in the same window, about seven seconds into the
+recording. We found the same loss before and after transcoding. All 50
+players kept their video moving, with 2,669 missed tone checks. The
+producer's local microphone was still audible in the affected window.
+
+In a slower trial with 38 local and 12 remote players joining one at
+a time, the old audience check passed despite 17 gaps over 20 ms at the
+producer. Both taps showed losses around 13.4 seconds. Early viewers
+could already be watching then. The test now starts a meter for each
+viewer as soon as that viewer sees a verified gallery with all 16 tones.
+It checks for losses during the join period as well as the full minute
+after everyone has joined.
+
+### A reserve for a dedicated producer
+
+The experimental PCM mixer now lets the producer reserve three additional
+20 ms frames when starting a source. This also delays that producer's
+monitor. The other fifteen participants keep interactive timing.
+The [mixer guide](realtime-call-adapter.md) describes the queue limits
+and the trade-off on busy machines.
+
+We repeated the gradual 38 / 12 run twice with the reserve. Neither run
+showed an incoming gap over 5 ms at the producer or a missing tone in the
+two scans. The first passed. In the second, 11 M1 players reported waiting
+while they still had at least 1.4 s of buffered media. The M1 had almost no CPU time free. The trial cannot
+attribute those interruptions to the network or prove that the reserve
+alone accounted for the cleaner mix.
+
+We also [replayed the earlier two-host arrival times](stage-listening.md#replay-with-identical-arrival-times)
+through the same scheduler, switching all inputs to each mode in turn.
+The model uses a 256-sample handoff, ideal batch timers and a 160 Hz
+signal. Durations sum across 270 paths. A refusal means the scheduler
+could not queue a decoded block.
+
+| Trace | Interactive gap time | Producer gap time | Interactive refusals | Producer refusals |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 58.078 s | 44.144 s | 1,211 | 1,161 |
+| Long | 211.455 s | 203.357 s | 4,894 | 5,088 |
+
+The longer replay refused 194 more blocks. The reserve takes space
+that a burst of arrivals might need. Keep this mode specific to the
+producer. Real speech, local monitor latency and lip sync need independent
+measurement.
+
+### Fifty players including the join period
+
+For the following runs we removed the probes, used 46 players on the
+M4 Max and four on the M1 and retained the stricter start checks. Each
+run requested 60 seconds with all 50 players. The gallery column is
+the 95th percentile from clicking Watch to the first verified picture
+and sound. The misses include the join period.
+
+| Producer | Joins | Gallery p95 | Missing tones / checks | Stage gaps over 150 ms | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| Producer reserve | 400 ms apart | 6,109 ms | 0 / 567,696 | 0 | Pass |
+| Producer reserve | 400 ms apart | 6,203 ms | 0 / 566,096 | 0 | Pass |
+| Producer reserve | Together | 7,254 ms | 602 / 486,048 | 15 | Fail |
+| Interactive | 400 ms apart | 6,202 ms | 157 / 570,256 | 0 | Fail |
+| Producer reserve | 400 ms apart | 6,202 ms | 0 / 566,544 | 487 | Fail |
+| Producer reserve | Together | 7,460 ms | 2,944 / 485,712 | 352 | Fail |
+| Producer reserve | 400 ms apart | 6,204 ms | 1,442 / 567,360 | 43 | Fail |
+| Producer reserve | 400 ms apart | 6,204 ms | 146,817 / 593,968 | 13,851 | Fail |
+
+The first two runs each passed 57 rounds with all 50 players advancing.
+Withdrawal cleared the players within 85 and 81 ms respectively. In the
+first simultaneous start, 200 of the 602 misses occurred during the join
+period. In the next pair, interactive timing missed 157 tone checks. With
+the reserve, no player missed a tone but 487 stage gaps exceeded 150 ms.
+Passing the viewer checks alone would have hidden that failure.
+
+For the final three trials we logged the intervals in which the
+worklets reported long gaps. In the simultaneous start all 352 severe
+gaps were reported between 10.285 and 11.850 seconds into measurement.
+The last viewer verified the gallery at 11.546 seconds. In the next
+gradual start the 43 severe gaps were reported between 78.743 and
+80.234 seconds, well into playback. These are the controller's
+observation times. In the last trial the M4 Max had 2.32% median CPU
+idle. There were 89 frozen stage video paths and 13,851 stage gaps over
+150 ms.
+
+**Fifty viewers remain unqualified.** Even the two passes exceeded
+three seconds to a verified gallery at p95 and missed the 25% spare CPU
+target. Separate the producer and stage from the player machines. Repeat
+gradual and simultaneous joins, measure startup with the programme
+already live as well as from cold and verify actual speech and lip sync
+before increasing the audience.
+
+[All 13 reports, including failures, and replay totals](evidence/programme-audio-20261213.json)
+identify the binaries and fixture bundles. The first five runs used
+the probes and started audience counters after everyone saw the gallery.
+The other eight included the earlier checks. See the [rehearsal guide](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines).
+Private counters, scan results and build logs are under
+`kithmoot-audio-continuity-20261213`. The generated media was discarded.
+
+## Cold and live starts
+
+We measured from Watch to the first picture with every camera marker
+and microphone tone. All ten Chromium players joined together on the
+same M4 Max as the generated stage and Sapflow. The live comparison
+gave the producer nine seconds before anyone pressed Watch. We kept
+the startup delay separate from each player's timer.
+
+The first cold whole-segment player saw two missing manifests. At
+3.10 seconds its playlist contained seven gaps and one playable
+two-second segment. It played at 3.41 seconds, ran out of media at
+5.29 seconds and received the next playlist at 6.10 seconds. Some
+players only started after that update. The live control started in
+610 ms or less. Simply halving the keyframe interval and trying to
+start earlier with whole segments left at least one player without a
+verified gallery after 30 seconds.
+
+With low-latency parts, the prototype proxy now shares the first wait
+for a manifest across the event. It checks Sapflow locally every
+100 ms for about three seconds on a 404. The same cancellation rules
+apply to the wait and to the media. The player keeps its usual retry
+policy and four-second live target. Two seconds remains the default
+video keyframe interval. One second is an explicit publisher option.
+We have yet to measure the cost in picture quality at a fixed bitrate.
+
+The four-seat runs requested 15 seconds after everyone joined. The
+sixteen-seat runs requested 60. The gallery column gives p95, which is
+the slowest of ten players. CPU is median idle across the host. The
+host also ran unrelated work, so these comparisons cannot isolate
+the effect of one change.
+
+| Stage | Packaging and keyframe interval | Join | Gallery | Missing tones / checks | CPU idle | Result |
+| ---: | --- | --- | ---: | ---: | ---: | --- |
+| 4 | Whole, 2 s | Cold | 6,408 ms | 32 / 6,152 | 11.8% | Fail |
+| 4 | Whole, 2 s | Live | 610 ms | 0 / 6,004 | 5.42% | Pass |
+| 4 | Parts, shared wait, 2 s | Cold | 2,854 ms | 0 / 6,000 | 32.22% | Pass |
+| 4 | Parts, shared wait, 1 s | Cold | 2,098 ms | 0 / 6,008 | 38.8% | Pass |
+| 4 | Parts, shared wait, 1 s | Live | 705 ms | 0 / 6,072 | 40.76% | Pass |
+| 16 | Parts, shared wait, 1 s | Cold | 2,098 ms | 30,459 / 96,400 | 4.93% | Fail |
+| 16 | Parts, shared wait, 1 s | Live | 1,208 ms | 16,984 / 98,160 | 9.3% | Fail |
+
+Both sixteen-seat trials lost audio after the gallery appeared. The
+stage recorded 8,756 and 6,029 gaps over 150 ms respectively across
+its audio paths. Each reported 270 frozen video paths. Starting the
+programme earlier did not restore continuity. The next comparison
+needs separate stage and audience machines with measured spare CPU.
+The three-second startup target alone cannot qualify a room.
+
+[Run summaries and build identities](evidence/programme-start-20261213.json)
+include the failed trials and the earlier experiments with client
+retries. The [rehearsal guide](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+covers both controls. Private counters and logs are retained under
+`kithmoot-audience-start-20261213`.
+
+## Video delivery and stage audio
+
+We tested the [generated video track](realtime-call-adapter.md#decoded-video-delivery)
+with all 16 participants on the M4 Max. Each run requested 240 remote
+camera paths, 30 presentation paths, ten simultaneous Chromium viewers
+and 60 seconds of playback after everyone saw the gallery. The producer
+used one-second keyframes and Sapflow low-latency parts. The remote
+viewers ran on an M1 through private loopback forwards. Hardware
+playback was disabled. Other workloads shared both computers.
+
+| Video path | Viewers | CPU idle M4 / M1 | Stage gaps over 150 ms | Frozen video paths | Audience tone misses |
+| --- | --- | --- | ---: | ---: | ---: |
+| Generated trial | M1 | 2.37% / 2.67% | 5,911 | 270 | 61,502 / 96,960 |
+| Canvas trial | M1 | 0.35% / 5.66% | 2,287 | 270 | Timed out |
+| Generated trial | M4 Max | 3.7% / — | 4,217 | 0 | 8,440 / 96,832 |
+| Generated final | M1 | 13.11% / 6.92% | 1,485 | 26 | 10,906 / 96,528 |
+
+The first two attempts left under 3% median spare CPU on the stage
+host. The canvas run timed out before all viewers confirmed the
+gallery. Four stage observations also lacked the expected visible
+edge of a presentation. No private red centre was observed. In the
+same-host trial all stage video paths advanced while the audio still
+broke up. Neither a quick first picture nor advancing video establishes
+audio continuity.
+
+In the final run the slowest viewer verified the gallery after 2.591
+seconds. We recorded 15 missing edge observations, 26 frozen video
+paths and 1,485 stage audio gaps over 150 ms. No red centre was
+observed. All four runs failed. Repeat with spare capacity on both
+machines before increasing the number of viewers.
+
+The [run summaries and checksums](evidence/programme-video-20261213.json)
+distinguish the development trials from the final build. The renderer
+comparison uses the same input on both paths. The conference trials
+saw different machine loads and cannot establish a relative capacity.
+Private counters and logs are under `kithmoot-stage-budget-20261213`.
+
+## Checking brief pauses during a full stage
+
+A five-second average can hide a pause longer than the operator's 80 ms
+audio deadline. The test operator now schedules a 10 ms timer and counts
+callbacks more than 20, 80 or 150 ms overdue. Each callback counts once
+per threshold crossed, even if it missed many ticks. These are scheduling
+delays, not measurements of packet age or proof that the operator caused
+a dropout. No timer runs in the production operator.
+
+For an audio or stage run, compare `measurement.operatorTimer` with
+`measurement.audienceTiming.gapWindows` when available. The peak time
+marks the delayed callback relative to the operator's start snapshot.
+The browser checks begin after that snapshot returns over IPC. Worklet
+reports can arrive in a later sample. Look for overlapping intervals,
+without assuming exact clock alignment. A missing interval, including
+a gap after the 24 retained periodic snapshots, gives a null summary.
+
+We repeated the full gallery with 16 speakers and two protected shares
+on the M4 Max. Each trial requested a cold simultaneous join, one-second
+keyframes, low-latency parts and 60 seconds after the last verified
+gallery. The first two trials preceded the timer. The following two
+used the same operator timing code with the summary computed afterwards
+from the saved intervals. No media settings or pass thresholds changed.
+
+| Audience | Median CPU idle M4 / M1 | Gallery p95 | Longest timer delay | Stage gaps over 150 ms | Missing tones / checks | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 10 on M1 | 48.75% / 0% | 2,672 ms | — | 0 | 6,872 / 97,024 | Fail |
+| 10 on M4 | 42.69% / — | 2,110 ms | — | 131 | 236 / 96,176 | Fail |
+| 10 on M4 | 33.70% / — | 2,108 ms | 20.39 ms | 0 | 0 / 96,016 | Pass |
+| 10 on M4 | 30.73% / — | 2,003 ms | 53.70 ms | 0 | 0 / 96,176 | Pass |
+| 25 on M4 | 4.44% / — | 2,206 ms | 6,636.38 ms | 7,199 | 132,995 / 241,712 | Fail |
+
+The remote run lost audience sound while the stage had no late audio or
+long gaps. With ten local viewers the first trial lost sound, followed
+by two passes. Even the second pass had 34 stage gaps over 20 ms. Both
+observation windows containing those gaps overlapped a timer delay over
+20 ms. Neither pass had a missing audience tone, a stalled player, a
+frozen stage path or a callback over 80 ms late.
+
+With 25 viewers the first verified gallery still arrived quickly. During
+playback 41 callbacks ran more than 80 ms late. All 270 stage video paths
+froze at least once. There were 105 missing presentation edge observations
+and no exposed red centre. Other tasks shared the M4 Max. We cannot
+attribute the change to the viewer count alone or infer a safe capacity.
+Repeat with separate, lightly loaded viewer hosts before advancing to 50.
+
+[Five trial summaries and checksums](evidence/programme-operator-20261213.json)
+cover generated media only. Private results are under
+`kithmoot-forwarded-speech-20261213`.
+
+## Speech during bursts of camera traffic
+
+When the native transport delivers a long series of callbacks in one
+turn, the 4 ms batching timer can run after the 80 ms speech deadline.
+The forwarder now checks the same due time on each valid incoming
+datagram. If a batch is due it flushes before the next fanout. A quiet
+link still uses the timer. Video stays synchronous and keeps its deadline
+from the original arrival. If a publisher leaves, queued speech from the
+old connection is discarded, even when a new connection uses the same IDs.
+
+We compared the original and revised forwarders in Node on an M4 Max.
+One microphone queued speech for 15 recipients before 16 simulated
+cameras each sent a 50,000-byte sealed keyframe in five fragments.
+Each fragment went to 15 recipients. We alternated the order of the two
+implementations across six repetitions. The slow case used a synchronous
+80 microsecond wait per send. This exercises one sustained callback burst
+without a network or decoders. Times are medians to the last successful
+send in each burst.
+
+| Work per send | Flush trigger | Speech delivered | Video delivered | Last speech | Last video |
+| --- | --- | ---: | ---: | ---: | ---: |
+| None | Timer | 90 / 90 | 7,200 / 7,200 | 4.43 ms | 0.81 ms |
+| None | Timer or arrival | 90 / 90 | 7,200 / 7,200 | 4.80 ms | 0.84 ms |
+| 80 µs | Timer | 0 / 90 | 7,200 / 7,200 | — | 106.49 ms |
+| 80 µs | Timer or arrival | 90 / 90 | 7,200 / 7,200 | 6.60 ms | 109.88 ms |
+
+The [regression test](../src/realtime/forwarder.test.ts) advances just
+the forwarding clock during a burst and checks each recipient's deliveries
+and original deadlines. The change cannot interrupt an individual slow
+send, unblock a saturated host or recover speech delayed before arrival.
+
+The initial stage health check timed out in **all five combined trials**.
+The ten requested viewers never started. The machine also ran unrelated
+workloads. Median spare CPU was 0.65% with the original operator and
+0.67% with the revised one. We discarded three other implementations
+that deferred video or both media types to later event loop turns.
+In those runs the median path decoded four video frames or fewer before
+timeout. The [results and checksums](evidence/programme-audio-burst-20261213.json)
+include those failures.
+
+A separate 16-seat run reached measurement with 3.9% median CPU idle
+and failed with 495 stalled audio path observations. All 270 video paths
+froze at least once. Both video output modes passed the two-, four- and
+eight-person browser calls and the four-seat protected stage. Repeat
+the full stage on an idle machine before drawing conclusions about
+conference quality. Private logs are under
+`kithmoot-stage-dispatch-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
 selects a single event. Anyone with access to the local page can watch it.
 Room eligibility, caption consent, multiple quality levels, audio-only
-fallback, caching, post-withdrawal buffer lifetime, actual audience devices
-and a production distribution path remain open. Test the sixteen-person
-stage and the player together before increasing the audience. The
-2,000-reader poll rehearsal measures chat and voting separately.
+fallback, caching, withdrawal on unreliable networks, actual audience devices
+and a production distribution path remain open. Repeat the full stage with
+2,000 advancing players across independent hosts for two hour-long runs
+before publishing a room capacity.

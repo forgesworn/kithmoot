@@ -4,7 +4,12 @@ import { createPcmPlayout, type RealtimePcmInput } from './pcm-playout.js'
 export const REALTIME_AUDIO_MIXER_UNAVAILABLE = 'Conference audio playback is unavailable'
 export const REALTIME_AUDIO_SOURCE_INVALID = 'Invalid conference audio source'
 
-export interface RealtimeAudioMixerOptions { maxSources?: number }
+export interface RealtimeAudioMixerOptions {
+  maxSources?: number
+  /** Reserve three more 20 ms frames at PCM startup on a programme producer.
+   * Also delays its local monitor. Does not authorise any output. */
+  playout?: 'interactive' | 'programme'
+}
 export interface RealtimeAudioMixer {
   /** Play this stream in one audio element using the listener's chosen sink. */
   readonly stream: MediaStream
@@ -19,12 +24,21 @@ export interface RealtimeAudioMixer {
 
 export interface RealtimePcmAudioMixer extends RealtimeAudioMixer {
   /** Register decoded PCM on the same sink, gain control and meter as a track.
-   * Speech mode can shorten repeated sound under sustained queue pressure.
-   * Leave this unset for music or shared audio. */
+   * Speech mode can shorten or extend matching cycles to follow the render
+   * clock. Leave this unset for music or shared audio. */
   attachPcm(id: string, gain?: number, mode?: 'speech' | 'unchanged'): Promise<RealtimePcmInput>
 }
 
+/** A producer must authorise individual sources. Never send the listener's
+ * full mix, which can include a private screen or a backstage microphone. */
+export interface RealtimeProgrammeMixer extends RealtimePcmAudioMixer {
+  /** One post-gain stem per input. Detaching or revoking ends the track.
+   * Reusing the publication ID cannot restore an earlier route. */
+  programmeTrack(id: string, permission: AbortSignal): MediaStreamTrack
+}
+
 interface Input {
+  revoke?: () => void
   disconnect(): void
   gain: GainNode
   analyser: AnalyserNode
@@ -39,7 +53,7 @@ function validId(id: string): boolean {
 
 /** One speaker sink per listener, with bounded participant gain/level graphs.
  * The mixer neither captures media nor stops caller-owned input tracks. */
-export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOptions = {}): Promise<RealtimePcmAudioMixer> {
+export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOptions = {}): Promise<RealtimeProgrammeMixer> {
   const maxSources = options.maxSources ?? 32
   if (!Number.isSafeInteger(maxSources) || maxSources < 1 || maxSources > 32) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
   if (typeof AudioContext === 'undefined' || typeof MediaStream === 'undefined') throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
@@ -53,7 +67,10 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
     if (closed) return
     closed = true
     pcmPlayout?.close()
-    for (const input of inputs.values()) input.disconnect()
+    for (const input of inputs.values()) {
+      input.revoke?.()
+      input.disconnect()
+    }
     inputs.clear(); master?.disconnect(); limiter?.disconnect()
     for (const track of destination?.stream.getTracks() ?? []) track.stop()
     if (context) void context.close().catch(() => {})
@@ -101,7 +118,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
     const detach = (id: string) => {
       const input = inputs.get(id)
       if (!input || closed) return
-      inputs.delete(id); input.disconnect(); normalise()
+      inputs.delete(id); input.revoke?.(); input.disconnect(); normalise()
     }
     return {
       stream: destination.stream,
@@ -118,7 +135,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
       },
       async attachPcm(id, gain = 1, mode = 'unchanged') {
         validateInput(id, gain)
-        const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources).then(created => {
+        const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources, options.playout).then(created => {
           if (closed) {
             created.close()
             throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
@@ -127,11 +144,33 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
         }).catch(() => { throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE) }))
         validateInput(id, gain)
         const { source, binding } = addInput(id, gain, level => playout.attach(level, mode))
-        return { push: source.push, reset: source.reset, close() {
+        return { push: source.push, reset: source.reset, renderStats: source.renderStats, close() {
           if (inputs.get(id) === binding) detach(id)
         } }
       },
       detach,
+      programmeTrack(id, permission) {
+        permission.throwIfAborted()
+        const input = inputs.get(id)
+        if (closed || !input || input.revoke) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
+        const route = clock.createMediaStreamDestination()
+        const track = route.stream.getAudioTracks()[0]
+        if (!track) throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
+        try { input.gain.connect(route) } catch {
+          track.stop()
+          throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
+        }
+        const revoke = () => {
+          if (input.revoke !== revoke) return
+          permission.removeEventListener('abort', revoke)
+          input.revoke = undefined
+          track.stop()
+          input.gain.disconnect(route)
+        }
+        input.revoke = revoke
+        permission.addEventListener('abort', revoke, { once: true })
+        return track
+      },
       setGain(id, gain) {
         const input = inputs.get(id)
         if (closed || !input || !validGain(gain)) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)

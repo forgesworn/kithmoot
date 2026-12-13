@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
+import { prepareProgrammeLoad } from './programme-load.mjs'
 import { prepareCredential, readPoll, readTally } from './protocol.mjs'
 
 const viewers = Number(process.env.KITHMOOT_AUDIENCE_VIEWERS ?? 2_000)
@@ -19,7 +20,9 @@ const readerStates = Array.from({ length: viewers }, () => ({ cursor: 0, seen: n
 const messageStarts = new Map()
 const chatLatencies = []
 let now = Date.now()
-let meeting
+let meeting, load
+const programme = process.env.SAPFLOW_EVENT || process.env.SAPFLOW_PORT
+  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT } : undefined
 
 function json(origin, path, payload) {
   return new Promise((resolve, reject) => {
@@ -112,7 +115,7 @@ async function until(condition, message) {
 try {
   const config = await prepareMeeting({ question: 'Which topic next?', labels: expected, opens: now - 1000,
     closes: now + 120_000, voters: viewers, writers: Array.from({ length: writerCount }, (_, i) => 'Writer ' + (i + 1)) })
-  meeting = await openMeeting(config, { state, clock: () => now })
+  meeting = await openMeeting(config, { state, programme, clock: () => now })
   const { manifest } = await json(meeting.origin, '/poll')
   const poll = readPoll(manifest, config.host)
   const prepared = []
@@ -149,6 +152,7 @@ try {
   console.log(JSON.stringify({ phase: 'issuance', credentials: ballots.length, connectedReaders: meeting.readers(),
     clientPreparationMs: round(clientPreparationMs), elapsedMs: round(issuanceMs), p95Ms: round(percent(issueLatencies, 0.95)) }))
 
+  if (programme) load = await prepareProgrammeLoad(meeting.origin, programme, viewers)
   const started = performance.now()
   const submitted = []
   const acknowledged = []
@@ -176,8 +180,9 @@ try {
       await subscribe(reader, meeting.origin)
     }))
   })()
-  const [receipts] = await Promise.all([cast, chat, reconnect])
-  await until(() => readerStates.every(reader => reader.seen.size === writerCount), 'Every reader should receive all chat messages')
+  const delivered = Promise.all([cast, chat, reconnect]).then(() =>
+    until(() => readerStates.every(reader => reader.seen.size === writerCount), 'Every reader should receive all chat messages'))
+  const [receipts] = await Promise.all([cast, delivered, load?.run()])
   const lastSubmitMs = Math.max(...submitted)
   const lastAckMs = Math.max(...acknowledged.map(entry => entry.elapsed))
   assert.ok(lastSubmitMs <= 5_000 && lastAckMs <= 5_000,
@@ -213,6 +218,7 @@ try {
   }))
 } finally {
   for (const reader of readerStates) disconnect(reader)
+  await load?.close()
   uploads.destroy()
   await meeting?.close()
   await rm(state, { recursive: true, force: true })

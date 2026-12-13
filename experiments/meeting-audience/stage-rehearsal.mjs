@@ -1,0 +1,283 @@
+// Disposable loopback audience for the ordinary moderated meeting test.
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { prepareProgrammeLoad } from './programme-load.mjs'
+import { withSapflow } from './sapflow-rehearsal.mjs'
+
+export function rehearseStage(browser, credentials, run, options = {}) {
+  const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0 } = options
+  return withSapflow(credentials, async ({ meeting, publisher, url, config, port, event }) => {
+    const pages = []
+    let load, lastFragment
+    try {
+      for (const { browser: host, players } of cohorts) {
+        for (let i = 0; i < players; i++) {
+          const page = await host.newPage({ viewport: { width: pages.length ? 960 : 320, height: 740 } })
+          pages.push(page)
+          page.on('response', response => {
+            if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
+          })
+        }
+      }
+      await Promise.all(pages.map(async (page, i) => {
+        await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
+        await page.getByText('Connected', { exact: true }).waitFor()
+        await page.evaluate(installMeter)
+      }))
+      const [phone, paused] = pages
+      const audience = {
+        end: meeting.endProgramme,
+        async watch(points) {
+          if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
+          // A burst is the default. During a ramp keep the stage checks live
+          // and retain every player for both screen changes.
+          const batch = joinMs ? options.batch : pages.length
+          for (let i = 0; i < pages.length; i += batch) {
+            if (i) await delay(joinMs)
+            await Promise.all(pages.slice(i, i + batch).map(page =>
+              page.getByRole('button', { name: 'Watch with sound' }).click()))
+          }
+        },
+        async observe({ colour, screenTone }) {
+          const samples = await Promise.all(pages.map(async page => {
+            const result = await page.waitForFunction(({ colour, screenTone }) => {
+              const status = document.getElementById('playback').textContent
+              if (status.includes('unavailable')) throw new Error(status)
+              return window.readStage(colour, screenTone)
+            }, { colour, screenTone }, { timeout: 25_000, polling: 100 })
+            return result.jsonValue()
+          }))
+          console.log(JSON.stringify({ scene: colour, samples }))
+          return samples
+        },
+        async forwarded(points, screen) {
+          const samples = await Promise.all(pages.map(async page => {
+            const result = await page.waitForFunction(({ points, screen }) => {
+              const status = document.getElementById('playback').textContent
+              if (status.includes('unavailable') || status.includes('ended')) throw new Error(status)
+              return window.readForwarded(points, screen)
+            }, { points, screen }, { timeout: 30_000, polling: 100 })
+            return result.jsonValue()
+          })).catch(async error => {
+            console.log(JSON.stringify({ screen, observations: await Promise.all(pages.map(p => p.evaluate(() => window.lastSample))) }))
+            throw error
+          })
+          console.log(JSON.stringify({ screen, samples }))
+          return samples
+        },
+        joins: () => Promise.all(pages.map(p => p.evaluate(() => window.joinStats()))),
+        sample: () => Promise.all(pages.map(p => p.evaluate(() => window.progress()))),
+        async stopSampling() {
+          const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
+          console.log(JSON.stringify({ playback: results }))
+          return results
+        },
+        async load(change, segments = 7, sampleSeconds = 0) {
+          if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
+            if (!sampleSeconds) return change()
+            await Promise.all([change(), new Promise(resolve => setTimeout(resolve, sampleSeconds * 1000))])
+            return
+          }
+          load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), segments)
+          try { await Promise.all([load.run(), change()]) } finally { await load.close() }
+        },
+        async pause() {
+          assert.equal(meeting.readers(), pages.length)
+          assert(await paused.evaluate(() => {
+            const video = document.querySelector('video')
+            video.pause()
+            return video.paused && video.buffered.length > 0
+          }))
+        },
+        async checkEnd() {
+          await Promise.all(pages.map(page => page.waitForFunction(() => {
+            const video = document.querySelector('video')
+            return document.getElementById('watch').disabled && video.paused && !video.hasAttribute('src') &&
+              video.hidden && !video.srcObject && !video.buffered.length && video.readyState === video.HAVE_NOTHING &&
+              video.networkState === video.NETWORK_EMPTY && document.querySelector('#welcome h2').textContent === 'Programme ended'
+          }, null, { timeout: 6000 })))
+          const clearedAt = performance.now()
+          assert(lastFragment?.startsWith(meeting.origin + '/programme/'))
+          for (const path of [lastFragment, meeting.origin + '/programme/stream.m3u8']) {
+            const response = await fetch(path)
+            assert.equal(response.status, 410)
+            assert.equal((await response.arrayBuffer()).byteLength, 0)
+          }
+          await paused.reload()
+          await paused.getByRole('heading', { name: 'Programme ended' }).waitFor()
+          await phone.getByLabel('Message', { exact: true }).fill('Still here')
+          await phone.getByRole('button', { name: 'Send', exact: true }).click()
+          await paused.locator('#chat li', { hasText: 'Still here' }).waitFor({ timeout: 5000 })
+          return clearedAt
+        },
+      }
+      await run(publisher, audience)
+    } finally {
+      await load?.close()
+      await Promise.allSettled(pages.map(page => page.close()))
+    }
+  }, meetingPort)
+}
+
+function installMeter() {
+  const video = document.querySelector('video')
+  const canvas = document.createElement('canvas')
+  canvas.width = 12
+  canvas.height = 8
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const audio = new AudioContext()
+  const analyser = audio.createAnalyser()
+  analyser.fftSize = 4096
+  analyser.smoothingTimeConstant = 0
+  const sink = audio.createGain()
+  sink.gain.value = 0
+  audio.createMediaElementSource(video).connect(analyser).connect(sink).connect(audio.destination)
+  document.getElementById('watch').addEventListener('click', () => audio.resume(), { once: true })
+  const bins = new Float32Array(analyser.frequencyBinCount)
+  function level(hz) {
+    const bin = Math.round(hz * analyser.fftSize / audio.sampleRate)
+    return Math.max(...bins.subarray(bin - 1, bin + 2))
+  }
+  // Early arrivals can already be hearing the programme during a ramp.
+  // Start each meter on that player's first verified gallery. The common
+  // sampling period still begins only once the last player is ready.
+  let clicked, galleryTimer
+  window.armGallery = points => {
+    document.getElementById('watch').addEventListener('click', () => {
+      clicked = performance.now()
+      galleryTimer = setInterval(() => window.readForwarded(points, -1), 100)
+    }, { once: true })
+  }
+  function startSampling(count) {
+    clearInterval(galleryTimer)
+    const start = performance.now(), first = video.currentTime
+    let previous = first, tick = start, lastFrame, frames = 0, frame
+    const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
+    stats.maxBehind = 0
+    stats.minBehind = Infinity
+    stats.interruptions = []
+    stats.toneMisses = []
+    const waiting = () => {
+      stats.waits++
+      if (stats.interruptions.length < 8) stats.interruptions.push({
+        elapsedMs: Math.round(performance.now() - start),
+        mediaMs: Math.round(video.currentTime * 1000),
+        bufferedMs: Array.from({ length: video.buffered.length }, (_, i) =>
+          [Math.round(video.buffered.start(i) * 1000), Math.round(video.buffered.end(i) * 1000)]),
+      })
+    }
+    video.addEventListener('waiting', waiting)
+    function shown(now) {
+      if (lastFrame) stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(now - lastFrame))
+      lastFrame = now
+      frames++
+      frame = video.requestVideoFrameCallback(shown)
+    }
+    frame = video.requestVideoFrameCallback(shown)
+    const timer = setInterval(() => {
+      analyser.getFloatFrequencyData(bins)
+      let present = 0
+      for (let i = 0; i < count; i++) {
+        const hz = 440 + i * 80, db = level(hz)
+        if (db >= -48) present++
+        else if (stats.toneMisses.length < 8) stats.toneMisses.push({
+          hz, db: Number.isFinite(db) ? Math.round(db) : null,
+          mediaMs: Math.round(video.currentTime * 1000), elapsedMs: Math.round(performance.now() - start),
+        })
+      }
+      stats.ticks++
+      stats.missingTones += count - present
+      if (!present) stats.quiet++
+      const now = performance.now()
+      if (now - tick >= 1000) {
+        if (video.seekable.length) {
+          const behind = video.seekable.end(video.seekable.length - 1) - video.currentTime
+          stats.maxBehind = Math.max(stats.maxBehind, behind)
+          stats.minBehind = Math.min(stats.minBehind, behind)
+        }
+        stats.windows++
+        if (video.currentTime - previous <= .35 || video.paused) stats.stalls++
+        tick = now
+        previous = video.currentTime
+      }
+    }, 100)
+    window.joinStats = () => ({
+      firstGalleryMs: Math.round(start - clicked), firstMediaMs: Math.round(first * 1000),
+      ticks: stats.ticks, missingTones: stats.missingTones, waits: stats.waits, stalls: stats.stalls,
+    })
+    window.progress = () => ({
+      time: video.currentTime, frames, ticks: stats.ticks, audio: audio.currentTime,
+      missing: stats.missingTones, paused: video.paused,
+    })
+    window.stopSampling = () => {
+      video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('waiting', waiting)
+      clearInterval(timer)
+      return { ...stats, frames, seconds: video.currentTime - first, wallMs: Math.round(performance.now() - start) }
+    }
+  }
+  // Sample actual decoded pixels and audio in the same player. Each
+  // camera has an index and check bits and each microphone its own 80 Hz-spaced tone.
+  const picture = document.createElement('canvas')
+  picture.width = 1280
+  picture.height = 720
+  const snapshot = picture.getContext('2d', { willReadFrequently: true })
+  const pixel = (x, y) => {
+    ctx.drawImage(picture, x - 3, y - 3, 6, 6, 0, 0, 1, 1)
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+  }
+  window.readForwarded = (points, screen) => {
+    if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false
+    analyser.getFloatFrequencyData(bins)
+    const tones = points.map((_, i) => level(440 + i * 80))
+    const screens = [level(2050), level(2410)]
+    const selected = screen === -1 ? tones : [...tones, screens[screen]]
+    const weakest = Math.min(...selected)
+    const other = Math.max(...screens.filter((_, i) => i !== screen))
+    // The old scene remains in the playback buffer for several seconds.
+    // Avoid pulling pixels from every decoder until its sound matches.
+    window.lastSample = { tones, screens, time: video.currentTime }
+    if (!(weakest >= -48 && other <= weakest - 18)) return false
+    // Inspect all camera stripes and both mask points from one decoded frame.
+    if (video.videoWidth !== picture.width || video.videoHeight !== picture.height) return false
+    snapshot.drawImage(video, 0, 0)
+    const codes = []
+    if (screen === -1) {
+      for (const { x, y, width, height } of points) {
+        // Read the eight middle cells in one transfer per camera.
+        ctx.drawImage(picture, x + width / 8, y + height / 2 - 2, width * .75, 4, 0, 0, 8, 1)
+        const stripe = ctx.getImageData(0, 0, 8, 1).data
+        let code = 0
+        for (let i = 0; i < 8; i++) {
+          if (stripe[i * 4] > 175) code |= 1 << i
+          else if (stripe[i * 4] > 80) { code = -1; break }
+        }
+        codes.push(code)
+      }
+    }
+    const cameras = codes.filter((code, i) => code === (i | ((15 - i) << 4))).length
+    const edge = pixel(265, 250), centre = pixel(640, 360)
+    const matches = screen === -1 ? cameras === points.length
+      : edge[0] < 80 && edge[1] > 130 && (screen === 0 ? edge[2] < 80 : edge[2] > 130) && centre[0] < 80
+    window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
+    if (!matches) return false
+    if (screen === -1 && !window.joinStats) startSampling(points.length)
+    return { cameras, time: video.currentTime, weakest, other, masked: screen !== -1 }
+  }
+  window.readStage = (colour, tone) => {
+    if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false
+    ctx.drawImage(video, 0, 0, 12, 8)
+    const pixels = ctx.getImageData(0, 0, 12, 8).data
+    let red = 0, green = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 110 && pixels[i + 1] < 90 && pixels[i + 2] < 90) red++
+      if (pixels[i + 1] > 110 && pixels[i] < 90 && pixels[i + 2] < 90) green++
+    }
+    if (!(colour === 'red' ? red > 40 && !green : green > 40 && !red)) return false
+    analyser.getFloatFrequencyData(bins)
+    const weakest = Math.min(level(440), level(660), level(tone))
+    const other = level(tone === 970 ? 1370 : 970)
+    if (weakest < -46 || other > weakest - 18) return false
+    return { time: video.currentTime, weakest, other }
+  }
+}

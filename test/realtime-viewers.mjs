@@ -1,0 +1,106 @@
+// Private generated-media rehearsal. Never persist browser control URLs.
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+
+export function audienceProfile(env) {
+  const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
+  const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
+  const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
+  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
+  assert(Number.isInteger(warmupMs) && warmupMs >= 0 && warmupMs <= 15000, 'Choose 0 to 15,000 ms before the first join')
+  assert(keyframeSeconds === 1 || keyframeSeconds === 2, 'Choose a one or two second keyframe interval')
+  const joinMs = Number(env.KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS ?? 0)
+  const batch = Number(env.KITHMOOT_AUDIENCE_JOIN_BATCH ?? 10)
+  let remote
+  try { remote = JSON.parse(env.KITHMOOT_AUDIENCE_BROWSERS ?? '[]') }
+  catch { throw new Error('Expected a JSON list of private audience browsers') }
+  assert(Number.isInteger(total) && total >= 10 && total <= 2000, 'Choose 10 to 2,000 audience players')
+  assert(Number.isInteger(batch) && batch >= 1 && batch <= total, 'Choose a join group within the player count')
+  assert(Number.isInteger(joinMs) && joinMs >= 0 && joinMs <= 5000 && joinMs * Math.floor((total - 1) / batch) <= 60_000,
+    'Choose a join interval of 0 to 5,000 ms and at most 60 seconds of total delay')
+  assert(Array.isArray(remote) && remote.length <= total, 'Invalid audience browser list')
+  assert(remote.length ? Number.isInteger(port) && port >= 1024 && port <= 65535 : port === 0,
+    'Choose a loopback meeting port with the remote audience browsers')
+  const seen = new Set()
+  let local = total
+  for (const { endpoint, players } of remote) {
+    assert(Number.isInteger(players) && players >= 1 && players <= 50, 'Choose 1 to 50 players per remote browser')
+    assert(typeof endpoint === 'string' && URL.canParse(endpoint), 'Invalid audience browser endpoint')
+    const url = new URL(endpoint)
+    assert(url.protocol === 'ws:' && url.hostname === '127.0.0.1' && !url.username && !url.password
+      && url.port && !url.hash && !seen.has(url.href), 'Use distinct private loopback browser connections')
+    seen.add(url.href)
+    local -= players
+  }
+  assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
+  return { local, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds }
+}
+
+export async function withViewers(chromium, browser, profile, run) {
+  const connected = []
+  const cohorts = []
+  try {
+    // Keep audience contexts out of the Chromium process running the stage.
+    if (profile.local) {
+      const local = await chromium.launch({ headless: true,
+        args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] })
+      connected.push(local)
+      cohorts.push({ browser: local, players: profile.local })
+    }
+    for (const { endpoint, players } of profile.remote) {
+      // Playwright connection errors may include a private endpoint.
+      const peer = await chromium.connect(endpoint, { timeout: 10_000 }).catch(() => {
+        throw new Error('Cannot reach the private audience browser')
+      })
+      connected.push(peer)
+      const session = await peer.newBrowserCDPSession()
+      try {
+        const flags = (await session.send('Browser.getBrowserCommandLine')).arguments
+        assert(flags.includes('--disable-audio-output') && flags.some(f => f.startsWith('--headless')),
+          'Audience browsers must be headless with hardware playback disabled')
+        assert.equal(peer.version(), browser.version(), 'Match the stage Chromium build')
+      } finally { await session.detach() }
+      cohorts.push({ browser: peer, players })
+    }
+    return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+      warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds })
+  } finally {
+    await Promise.allSettled(connected.map(peer => peer.close()))
+  }
+}
+
+// All entries use the same player order through the run. Compare deltas
+// within each page, without assuming that the host clocks agree.
+export function progressWindow(before, after) {
+  assert.equal(after.length, before.length)
+  const failed = []
+  after.forEach((p, i) => {
+    const old = before[i]
+    if (!(p.time - old.time > .35 && p.frames > old.frames && p.ticks > old.ticks &&
+      p.audio - old.audio > .35 && p.missing === old.missing && !p.paused)) failed.push(i)
+  })
+  return { advancing: after.length - failed.length, failed }
+}
+
+export async function measureViewers(sample, run) {
+  let before = await sample()
+  const start = performance.now()
+  const windows = []
+  const done = new AbortController()
+  const task = run().finally(() => done.abort())
+  async function monitor() {
+    while (!done.signal.aborted) {
+      try { await delay(1000, undefined, { signal: done.signal }) }
+      catch (error) { if (error.name === 'AbortError') return; throw error }
+      const requested = performance.now()
+      const after = await sample()
+      windows.push({ elapsedMs: Math.round(performance.now() - start), sampleMs: Math.ceil(performance.now() - requested),
+        ...progressWindow(before, after) })
+      before = after
+    }
+  }
+  // Finish all in-flight observations before tearing down the pages.
+  const results = await Promise.allSettled([task, monitor()])
+  for (const result of results) if (result.status === 'rejected') throw result.reason
+  return windows
+}

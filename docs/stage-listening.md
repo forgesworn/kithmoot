@@ -263,3 +263,122 @@ speech, acoustic echo and physical devices still need listening checks.
 Private receipts in `kithmoot-playout-20261213` include `timings` and
 `guarded16` (timing traces and `mics125.jsonl` replays), `replay.mjs`
 and `final16` (uninstrumented result).
+
+## Worklet output gaps
+
+On 13 December 2026 we measured the last step inside the optional
+[PCM mixer](realtime-call-adapter.md). Each worklet counted 48 kHz
+samples copied into an output before gain. No microphone or speaker
+hardware was active. A sample that arrives after its render deadline
+can be missed even when the decoder and audio clock both advance.
+A gap is the time between copied spans. A gap may include missed
+samples. A stall is a whole polling window with no progress on one
+path. We check stalls separately because a permanent stop never resumes.
+
+Each run used Chromium 151, the pinned RelaySwarm operator and Sapflow
+queue, sixteen generated cameras and microphones and two independently
+protected presentations. All cameras were subscribed. This gave 240
+directed microphone paths and 30 share audio paths. A first eight/eight
+split across M4 Max and M1 Macs failed with 164 stalled output windows,
+139 stalled decoder windows and two frozen video paths. Median idle CPU
+on the M1 was 0.5%. That run predates the 150 ms counter.
+
+The following runs placed twelve clients on the M4 and four on the M1.
+All durations in the gap column sum across the 270 paths. The original
+row includes the new counters with the previous scheduling policy.
+
+| Policy | Measured seconds | Missed samples | Gap seconds | Gaps >20 ms | Gaps >150 ms | Queue refusals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 52.0 | 53,054 | 5.309 | 132 | 0 | 88 |
+| Send urgent batches immediately | 53.8 | 7,397 | 12.865 | 346 | 0 | 290 |
+| Also align short restarts | 52.8 | 448 | 9.947 | 122 | 0 | 153 |
+| Longer run with both changes | 141.7 | 2,452 | 18.590 | 187 | 0 | 505 |
+
+In the four twelve/four runs, all outputs advanced every window, video
+remained live, the private centres stayed covered and independent
+share hiding and recovery passed. The forwarder reported no send
+drops. Machine load varied. The final short run missed fewer samples
+but spent more time in gaps than the original. These runs cannot
+establish a general improvement in listening quality.
+
+### Replay with identical arrival times
+
+We replayed the two earlier sixteen-person timing traces through the
+compiled scheduler, including the shares. Each mixer received its own
+sources in arrival order with the same 160 Hz test input. The model
+fires the batch timer after exactly 8 ms and returns a queue credit at
+the scheduled end. It assumes another 256 samples for worklet delivery.
+It omits actual timer jitter, variable credit delays and speaker hardware.
+
+| Trace | Missed seconds, old → new | Gap seconds, old → new | Gaps >20 ms, old → new | Transfers, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 13.053 → 2.276 | 71.371 → 58.083 | 1,300 → 642 | 72,820 → 76,471 |
+| Long | 36.828 → 7.050 | 246.917 → 211.614 | 4,713 → 2,651 | 192,981 → 202,649 |
+
+The mixer spends more transfers to preserve the start of a block.
+It neither extends the queue nor manufactures replacement sound.
+The new stage check fails if any PCM output stops for a sample window
+or resumes after a gap over 150 ms during continuous generated input.
+Physical listening, battery impact, sustained CPU headroom and a stage
+with the live audience attached remain open.
+
+[Aggregate counters and build identities](evidence/stage-render-20261213.json)
+cover the runs above. Private receipts in `kithmoot-render-gaps-20261213`
+include the run directories, `check.mjs` and the replay logs.
+
+## When packets arrive on time but sound breaks up · 13 December 2026
+
+The original audio priority check missed pressure after decode. With
+four Chromium participants and every fourth PCM block refused at one
+listener, the second camera stayed subscribed. The revised listener
+also checks queue refusals and gaps at the mixer. Its decisions stay
+local to that connection. The [adapter guide](realtime-call-adapter.md)
+describes the thresholds and how to reproduce the test.
+
+| People | Audio paths at listener | Blocks refused | Late frames | Paused camera packets in 1.25 s | Fresh frames on return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 5 | 130 | 0 | 0 | 2 |
+| 16 | 17 | 409 | 0 | 0 | 2 |
+
+Both tests first exercised late arrivals, recovered and then applied
+the PCM fault. The leading camera, both protected shares, every audio
+decoder and another listener's view of the paused camera advanced.
+This verifies the response to pressure. The fault deliberately drops
+sound, so these tests cannot establish uninterrupted speech.
+
+A separate 30-second simulation ran the render clock 3% fast. Extending
+well-matched speech cycles kept all 30 markers with no gaps or refusals.
+The unchanged presentation path still had gaps. In the two arrival
+replays above, gaps over 20 ms changed from 642 to 642 and from 2,651
+to 2,646. Refusals stayed at 1,211 and 4,894. Clock correction alone
+does little for those overloaded runs.
+
+### Full gallery with a local audience
+
+The same M4 ran 16 generated microphones and cameras, two protected
+shares, ten Chromium players and 1,990 HTTP readers. Each run covered
+30 whole segments and 121,390 verified HTTP responses. Camera reduction
+was disabled for this exercise. The audience check still fails if any
+microphone tone is below −48 dB in any 100 ms observation.
+
+| Run | Audio code | Minimum CPU idle | Stage microphone gaps >20 ms | Missed tone observations | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| wholeBefore | Original | 30.51% | 0 | 0 | Pass |
+| wholeAfter | Revised | 28.22% | 6 | 1 | Fail |
+| wholeAgain | Revised | 29.18% | 0 | 0 | Pass |
+| wholeFinal | Revised | 3.33% | 273 | 51 | Fail |
+| pairBase | Original | 20.93% | 0 | 0 | Pass |
+| pairCandidate | Revised | 18.40% | 1 | 0 | Pass |
+
+In wholeFinal all ten players missed tones between 41.258 and 43.069
+seconds of programme time. The harness now records up to eight misses
+per player with frequency, level and timestamps. The last pair used
+the same instrumented harness back to back. Both passed, but the
+variation between runs leaves the cause of the losses unresolved.
+HTTP readers exercise delivery only. Ten local players, short runs and
+generated sound cannot establish capacity for 2,000 viewers or prove
+listening quality on a real device.
+
+[Aggregate measurements and build identities](evidence/stage-audio-headroom-20261213.json)
+include the failed checks. Private run logs and replay scripts are in
+`kithmoot-audio-headroom-20261213`.

@@ -209,3 +209,68 @@ describe('opaque realtime fanout', () => {
     expect(second.close).toHaveBeenCalledOnce()
   })
 })
+
+describe('audio during a native callback burst', () => {
+  it('flushes between video datagrams when the timer cannot run, preserving deadlines and all pictures', () => {
+    vi.useFakeTimers()
+    let now = 0
+    const router = new RealtimeForwarder(16, () => now)
+    router.attach('publisher', sender(), [PUBLICATION.id], [])
+    const listeners = Array.from({ length: 15 }, (_, index) => {
+      const link = sender()
+      link.send.mockImplementation(() => { now += 0.1; return true })
+      router.attach(String(index), link, [], [PUBLICATION.id], true)
+      return link
+    })
+    const speech = datagram('audio'), video = datagram()
+    router.receive('publisher', speech)
+    // Move only the operator clock. The timer cannot fire in this turn.
+    for (let i = 0; i < 80; i++) router.receive('publisher', video)
+    expect(now).toBeGreaterThan(80)
+    for (const link of listeners) {
+      expect(link.send).toHaveBeenCalledTimes(81)
+      expect(link.send).toHaveBeenNthCalledWith(4, speech, { deadlineMs: 80 })
+      // The due audio takes 1.5 ms. It must not extend this video's lifetime.
+      expect(link.send.mock.calls[4][1]?.deadlineMs).toBeCloseTo(204.5)
+    }
+    expect(vi.getTimerCount()).toBe(0)
+    expect(router.snapshot()).toMatchObject({ forwardedDatagrams: 1215, dropped: 0 })
+    router.close()
+  })
+
+  it('starts a fresh timer after servicing a due batch and never revives expired audio', () => {
+    vi.useFakeTimers()
+    let now = 0
+    const router = new RealtimeForwarder(16, () => now), listener = sender()
+    router.attach('publisher', sender(), [PUBLICATION.id], [])
+    router.attach('listener', listener, [], [PUBLICATION.id], true)
+    const first = datagram('audio'), second = datagram('audio'), third = datagram('audio')
+    router.receive('publisher', first)
+    now = AUDIO_BATCH_WAIT_MS
+    router.receive('publisher', second)
+    expect(listener.send).toHaveBeenCalledExactlyOnceWith(first, { deadlineMs: 80 })
+    expect(vi.getTimerCount()).toBe(1)
+    now += 80
+    router.receive('publisher', third)
+    vi.advanceTimersByTime(AUDIO_BATCH_WAIT_MS)
+    expect(listener.send.mock.calls.map(([bytes]) => bytes)).toEqual([first, third])
+    expect(router.snapshot().dropped).toBe(1)
+    router.close()
+  })
+
+  it('discards the old publisher’s queued speech when the same route is rebound', () => {
+    vi.useFakeTimers()
+    const router = new RealtimeForwarder(16, () => 0), listener = sender()
+    router.attach('publisher', sender(), [PUBLICATION.id], [])
+    router.attach('listener', listener, [], [PUBLICATION.id], true)
+    router.receive('publisher', datagram('audio'))
+    router.detach('publisher')
+    router.attach('publisher', sender(), [PUBLICATION.id], [])
+    const fresh = datagram('audio')
+    router.receive('publisher', fresh)
+    vi.advanceTimersByTime(AUDIO_BATCH_WAIT_MS)
+    expect(listener.send).toHaveBeenCalledExactlyOnceWith(fresh, { deadlineMs: 80 })
+    expect(router.snapshot().dropped).toBe(1)
+    router.close()
+  })
+})

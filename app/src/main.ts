@@ -11,6 +11,8 @@ import { NodeSettings } from './node-settings.js'
 import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
 import { nodeVeilRoster } from './node-veil-admission.js'
+import type { RequestAction } from '../../src/veil-requests.js'
+import { RECAP_MEMBERS } from '../../src/veil-recap-routes.js'
 import { findNodeIntroduction } from './node-introductions.js'
 import { installMessageIntroductions } from './message-introductions-ui.js'
 import { requireModeratorEndorsements } from './room-endorsements.js'
@@ -476,6 +478,7 @@ import { facePrivacyMode } from '../../src/face-privacy.js'
 import type { FacePrivacyState } from './face-privacy.js'
 import type { MicPipeline, MicState } from './voice-pipeline.js'
 import { installMicrophoneSettings } from './microphone-settings.js'
+import { advanceStage, hasSeat, OFFER_MS, QUEUE_LIMIT, readStage, signStage, stageEndpoint, STAGE_LIMIT, type InvitedStage } from '../../src/invited-stage.js'
 import { installCallStudioPanel } from './call-studio-panel.js'
 import { installBroadcastPanel, type BroadcastOutput } from './broadcast-panel.js'
 import { BROADCAST_CHANNEL, broadcastDestinationFields, broadcastDestinationId, broadcastPreparation, sameBroadcastEndpoint,
@@ -631,6 +634,7 @@ const pendingSends = new PendingSends({
   connected: () => sessionTransport
     ? sessionTransport.health().some(relay => relay.state === 'connected')
     : navigator.onLine !== false,
+  onDisconnected: () => sessionTransport?.recoverForSend?.(),
   onChange: () => { outbox.render(); refreshRoomNavigation(); sweepHeldEnvelopes() },
   onAcknowledged: item => {
     // Only messages that render as a row get a tick; a reaction or an edit is not one.
@@ -7812,7 +7816,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   // silent calls, never asked for the microphone, unable to find the button.
   // A refusal leaves them in the call with the blocked-microphone notice.
   // Not beside another of their own devices: that one has the microphone.
-  if (revision === micRevision && !besideAnotherDevice && !screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
+  if (revision === micRevision && !besideAnotherDevice && !screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && !roomMeeting(s)?.stage && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
     await toggleMic().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
   }
 }
@@ -7880,6 +7884,7 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   if (activeRecording) await stopRecording()
   // Leaving a docked call leaves its room too: nothing of it is on screen.
   if (dockedCall) return endDockedCall(reason)
+  stopRecap?.()
   const s = session
   // Before a single thing is torn down. Everything between here and the
   // repaint at the end reads this and paints the resting state, so the
@@ -8295,6 +8300,7 @@ function renderRoomInfo(): void {
   $('openNodeSponsors').hidden = !hosted || !nodeRoom?.authoritySk
   $('openNodeBotSponsorship').hidden = !hosted
   $('openRoomEndorsements').hidden = !hosted
+  if (__RECAP_PILOT__) $('openRecapPanel').hidden = !recapRoom()
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomPrivacyScore()
@@ -10312,6 +10318,7 @@ function updateUi(): void {
   // cannot. See `meetingRefuses`. The usual title is kept aside and put
   // back when the lock lifts.
   const locked = !meetingLetsMeSend()
+  if (!locked && roomMeeting()?.stage && session === mediaSession()) $('meetingNoticeText').textContent = stageMediaLabel()
   for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) {
     const button = $(id)
     button.classList.toggle('meetingLocked', locked)
@@ -10457,6 +10464,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     notice.hidden = !declineNotice
   }
   bindCallStudio(owner)
+  if (owner && ownCall && roomMeeting(owner)?.stage && !currentStage(owner) && (micTrack || cameraTrack || screenTrack)) stopSending()
   bindBroadcast()
   const preferred = owner?.calls()[0]
   const broadcastingHere = !!liveCallBroadcast && liveCallBroadcast.held.studio.session === owner
@@ -12534,7 +12542,9 @@ function sendHostControl(message: ControlMessage, said: string): void {
 // a device whose owner is not on the stage. See `meetingGated`.
 // ---------------------------------------------------------------------------
 
-interface SignedMeeting extends MeetingPolicy { sig: string; audio?: string }
+interface SignedMeeting extends MeetingPolicy { sig: string; audio?: string; stage?: string }
+const rosters = new WeakMap<SignedMeeting, InvitedStage>()
+let offerTimer: ReturnType<typeof setTimeout> | undefined
 interface SignedRecording extends RecordingNotice { sig: string; live?: LiveRecordingState }
 interface HeardRecording extends SignedRecording { since: number; heardAt: number }
 
@@ -12544,6 +12554,9 @@ interface StudioBinding {
   log: ReturnType<RoomSession['channel']>
   unsubscribe(): void
   handled: Set<string>
+  // A second moderator may have offered the last seat at the same time.
+  // Only consecutive additions can share a starting revision.
+  additions?: { from: number; to: number }
   work: Promise<void>
 }
 
@@ -12576,6 +12589,8 @@ function applyCallVolume(
 
 function bindCallStudio(s?: RoomSession): void {
   if (mixState(s)) return
+  closeBackstage()
+  clearTimeout(offerTimer)
   studioBinding?.unsubscribe()
   studioBinding = undefined
   if (!s?.call || s.closed) {
@@ -12595,6 +12610,7 @@ function bindCallStudio(s?: RoomSession): void {
       if (session === s) renderMeeting()
     })
     readCallStudio(held)
+    scheduleOffers(held)
     $('openCallStudio').hidden = false
   } catch {
     $('openCallStudio').hidden = true
@@ -12612,11 +12628,28 @@ function readCallStudio(held = studioBinding): void {
     if (held.handled.size > 500) held.handled.delete(held.handled.values().next().value!)
     held.work = held.work.then(async () => {
       if (studioBinding !== held || session !== s || !mixState(s) || !isRoomAuthority() || !roomMeeting(s)?.on ||
-          message.sentAt < nowSeconds() - 15 || !s.participants().some(person => person.participant === message.participant && person.call?.devices.includes(message.device))) return
+          message.sentAt < nowSeconds() - 15 || !s.participants().some(person => person.participant === message.participant && person.call?.id === held.state.scope.call && person.call.devices.includes(message.device))) return
       const role = held.state.role(message.participant)
-      if (payload.op === 'studio-stage' && studioStageRole(role) && s.participants().some(person => person.participant === payload.participant) &&
-          payload.participant !== s.participant && stagePolicy().version === payload.meetingVersion) {
-        await publishMeeting(withSpeaker(stagePolicy(), payload.participant, payload.speaking, Date.now()))
+      if (payload.op === 'studio-seat') {
+        const { participant, device } = message
+        const join = s.participants().find(p => p.participant === participant)?.callJoins?.[device]
+        if (!join || join !== payload.join) return
+        const endpoint = stageEndpoint(device, join)
+        if (payload.action === 'leave') {
+          const stage = currentStage(s)
+          if (stage && hasSeat(stage, participant, endpoint) && payload.offered === stagePolicy().version) {
+            await changeSeats(held, { action: 'remove', participant })
+          }
+        } else {
+          await changeSeats(held, { action: payload.action, participant, endpoint, offered: payload.offered })
+        }
+      }
+      if (payload.op === 'studio-stage' && studioStageRole(role) && payload.participant !== s.participant) {
+        if (roomMeeting(s)?.stage) {
+          await moderateSeat(held, payload.participant, payload.speaking, payload.meetingVersion)
+        } else if (stagePolicy().version === payload.meetingVersion && s.participants().some(person => person.participant === payload.participant)) {
+          await publishMeeting(withSpeaker(stagePolicy(), payload.participant, payload.speaking, Date.now()))
+        }
       }
       if (payload.op === 'studio-role-request' && role === 'admin' && payload.revision === held.state.revision &&
           held.state.role(payload.participant) !== 'admin' && held.state.role(payload.participant) !== 'owner' &&
@@ -13367,12 +13400,12 @@ function meetingGated(device: string): boolean {
   const policy = callMeeting()
   if (!policy?.on) return false
   const owner = mediaSession()?.participants().find(view => view.devices.includes(device))?.participant
-  return owner === undefined || !meetingAllows(policy, owner, 'audio')
+  return owner === undefined || !allowsMedia(mediaSession(), policy, owner, device)
 }
 
 /** Whether this device may send to the call under its meeting policy. */
 function meetingLetsMeSend(): boolean {
-  return meetingAllows(callMeeting(), mediaMe(), 'audio')
+  return allowsMedia(mediaSession(), callMeeting(), mediaMe(), mediaSession()?.device)
 }
 
 /** Refuses, with the reason, turning something on that the policy locks. */
@@ -13388,19 +13421,30 @@ function ingestMeeting(control: Extract<ControlMessage, { op: 'meeting' }>, sent
   const policy: MeetingPolicy = { on: control.on, speakers: control.speakers, version: control.version }
   if (!verifyMeetingPolicy({ roomId: s.roomId, policy, sig: control.sig, authority })) return
   const audio = policy.on && control.audio && verifyAudioMeeting(s.roomId, policy.version, control.audio, authority) ? control.audio : undefined
-  adoptMeeting(s, { ...policy, sig: control.sig, audio }, sentAt >= nowSeconds() - 60)
+  const signed: SignedMeeting = { ...policy, sig: control.sig, audio }
+  if (control.stage && !audio) {
+    const stage = readStage(s.roomId, signed, control.stage, authority)
+    if (stage) {
+      signed.stage = control.stage
+      rosters.set(signed, stage)
+    }
+  }
+  adoptMeeting(s, signed, sentAt >= nowSeconds() - 60)
 }
 
 function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void {
   const before = meetings.get(s.roomId)
   if (before && (before.version > next.version ||
-      (before.version === next.version && (!next.audio || before.audio || before.sig !== next.sig)))) return
+      (before.version === next.version && (before.sig !== next.sig || before.audio || before.stage || (!next.audio && !next.stage))))) return
   meetings.set(s.roomId, next)
-  if (studioBinding?.session === s) readCallStudio(studioBinding)
+  if (studioBinding?.session === s) {
+    readCallStudio(studioBinding)
+    scheduleOffers(studioBinding)
+  }
   if (s === mediaSession()) {
     const me = mediaMe()
-    const could = meetingAllows(before, me, 'audio')
-    const can = meetingAllows(next, me, 'audio')
+    const could = allowsMedia(s, before, me, s.device)
+    const can = allowsMedia(s, next, me, s.device)
     if (!can && (micTrack || cameraTrack || screenTrack)) {
       setStatus(`Meeting mode: only speakers can talk or show video. ${describeStopped(stopSending())}`)
     } else if (!can && could) {
@@ -13443,16 +13487,27 @@ function stagePolicy(): MeetingPolicy {
   return roomMeeting() ?? { on: false, speakers: [], version: 0 }
 }
 
-async function publishMeeting(next: MeetingPolicy, audio = !!roomMeeting()?.audio): Promise<void> {
+async function publishMeeting(next: MeetingPolicy, audio = !!roomMeeting()?.audio, stage?: InvitedStage): Promise<void> {
   const s = session, authoritySk = invitationAuthoritySk
   if (!s || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can run it as a meeting.')
   const signed: SignedMeeting = { ...next, sig: signMeetingPolicy({ roomId: s.roomId, policy: next, authoritySk }) }
+  if (stage) {
+    signed.stage = signStage(s.roomId, signed, stage, authoritySk)
+    rosters.set(signed, stage)
+  }
   if (next.on && audio) signed.audio = signAudioMeeting(s.roomId, next.version, authoritySk)
   await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'meeting', ...signed }))
   if (session === s && !s.closed) adoptMeeting(s, signed, true)
 }
 
 async function setMeetingMode(on: boolean, audio = false): Promise<void> {
+  const held = studioBinding
+  if (roomMeeting()?.stage && held && held.session === session) {
+    if (on) throw new Error('End the invited stage first.')
+    return queueStage(held, async () => {
+      await publishMeeting(withMeetingMode(stagePolicy(), false, Date.now()), false)
+    })
+  }
   let next = withMeetingMode(stagePolicy(), on, Date.now())
   // Whoever runs the meeting is on its stage.
   if (on && !next.speakers.includes(meParticipant)) next = withSpeaker(next, meParticipant, true, next.version)
@@ -13461,7 +13516,12 @@ async function setMeetingMode(on: boolean, audio = false): Promise<void> {
 
 async function setSpeaker(participant: string, speaking: boolean): Promise<'applied' | 'requested'> {
   if (isRoomAuthority()) {
-    await publishMeeting(withSpeaker(stagePolicy(), participant, speaking, Date.now()))
+    if (roomMeeting()?.stage) {
+      const held = studioForWrite(), version = stagePolicy().version
+      await queueStage(held, () => moderateSeat(held, participant, speaking, version))
+    } else {
+      await publishMeeting(withSpeaker(stagePolicy(), participant, speaking, Date.now()))
+    }
     return 'applied'
   }
   const held = studioForWrite()
@@ -13469,6 +13529,75 @@ async function setSpeaker(participant: string, speaking: boolean): Promise<'appl
   if (!policy.on || !studioStageRole(studioRole(held))) throw new Error('This role cannot manage the stage.')
   await sendStudio(held, { ...held.state.scope, op: 'studio-stage', participant, speaking, meetingVersion: policy.version })
   return 'requested'
+}
+
+function currentStage(s = session, policy = roomMeeting(s)): InvitedStage | undefined {
+  const stage = policy && rosters.get(policy)
+  return stage && stage.call === s?.call?.id && stage.epoch === s.epoch ? stage : undefined
+}
+
+function allowsMedia(s: RoomSession | undefined, policy: SignedMeeting | undefined, participant: string, device?: string): boolean {
+  if (!policy?.stage) return meetingAllows(policy, participant, 'audio')
+  const stage = currentStage(s, policy)
+  if (!stage || !s) return false
+  if (!device) return hasSeat(stage, participant)
+  const join = device === s.device ? s.callJoin : s.participants().find(p => p.participant === participant)?.callJoins?.[device]
+  return !!join && hasSeat(stage, participant, stageEndpoint(device, join))
+}
+
+function queueStage(held: StudioBinding, work: () => Promise<void>): Promise<void> {
+  const result = held.work.then(() => {
+    if (studioBinding !== held || held.session !== session || !mixState(session) || !isRoomAuthority()) throw new Error('The call changed.')
+    return work()
+  })
+  held.work = result.catch(() => {})
+  return result
+}
+
+async function startStage(): Promise<void> {
+  const held = studioForWrite(), s = held.session
+  await queueStage(held, async () => {
+    if (stagePolicy().on) throw new Error('A meeting is already running.')
+    if (!s.callJoin) throw new Error('Join the call to start a stage.')
+    const next = withMeetingMode(stagePolicy(), true, Date.now())
+    next.speakers = []
+    await publishMeeting(next, false, {
+      ...held.state.scope, started: next.version, waiting: [], seats: [{ participant: s.participant, endpoint: stageEndpoint(s.device, s.callJoin) }],
+    })
+  })
+}
+
+async function moderateSeat(held: StudioBinding, participant: string, invite: boolean, version: number): Promise<void> {
+  const stage = currentStage(held.session), current = stagePolicy().version
+  if (!stage || participant === stage.seats[0].participant) return
+  if (version !== current && !(invite && held.additions?.to === current && version >= held.additions.from && version < current)) return
+  if (invite && !held.session.participants().some(p => p.participant === participant && p.call?.id === stage.call)) return
+  await changeSeats(held, { action: invite ? 'invite' : 'remove', participant })
+}
+
+async function changeSeats(held: StudioBinding, action: Parameters<typeof advanceStage>[1]): Promise<void> {
+  const stage = currentStage(held.session)
+  if (!stage || !allowsMedia(held.session, roomMeeting(held.session), held.session.participant, held.session.device) || stage.seats[0].participant !== held.session.participant) return
+  const before = stagePolicy(), next = withMeetingMode(before, true, Date.now())
+  const updated = advanceStage(stage, action, next.version)
+  if (updated === stage) return
+  await publishMeeting(next, false, updated)
+  held.additions = action.action === 'invite' && !stage.seats.some(s => 'offered' in s && next.version - s.offered >= OFFER_MS)
+    ? { from: held.additions?.to === before.version ? held.additions.from : before.version, to: next.version } : undefined
+}
+
+function scheduleOffers(held: StudioBinding): void {
+  clearTimeout(offerTimer)
+  const stage = currentStage(held.session)
+  if (!stage || held.session !== session) return
+  const due = Math.min(...stage.seats.map(s => 'offered' in s && (isRoomAuthority() || s.participant === held.session.participant)
+    ? s.offered + OFFER_MS : Infinity))
+  if (!Number.isFinite(due)) return
+  offerTimer = setTimeout(() => {
+    if (studioBinding !== held || held.session !== session || stage !== currentStage()) return
+    renderMeeting()
+    if (isRoomAuthority()) queueStage(held, () => changeSeats(held, { action: 'expire' })).catch(err => setStatus(describeError(err)))
+  }, Math.max(1, due - Date.now() + 1))
 }
 
 function scheduleMeetingRepost(s: RoomSession): void {
@@ -14152,6 +14281,63 @@ $('recordingDiscard').addEventListener('click', async () => {
   discardPendingRecording()
 })
 
+let backstage: { held: StudioBinding; offered: number; preview: AdmissionPreview } | undefined
+const seatDialog = $('backstage') as HTMLDialogElement
+function closeBackstage(): void {
+  backstage?.preview.close()
+  backstage = undefined
+  if (seatDialog.open) seatDialog.close()
+}
+
+function stageMediaLabel(): string {
+  return micTrack?.enabled || cameraTrack?.enabled || screenTrack ? 'On air' : 'On stage · Microphone and camera off'
+}
+
+function myOffer(): number | undefined {
+  if (!session || session !== mediaSession()) return
+  const seat = currentStage()?.seats.find(s => s.participant === session?.participant)
+  if (seat && 'offered' in seat && Date.now() < seat.offered + OFFER_MS) return seat.offered
+}
+
+async function answerSeat(action: 'accept' | 'decline' | 'leave', offered: number | undefined): Promise<void> {
+  if (offered === undefined) return
+  try {
+    const held = studioForWrite()
+    const join = held.session.callJoin
+    if (!join) return
+    if (action === 'leave') stopSending()
+    else if (offered !== myOffer()) return
+    await sendStudio(held, { op: 'studio-seat', ...held.state.scope, join, action, offered })
+    if (studioBinding === held && offered === myOffer()) setStatus('Reply sent. Waiting for the host.')
+  } catch (err) { setStatus(describeError(err)) }
+}
+
+seatDialog.addEventListener('cancel', closeBackstage)
+$('reviewSeat').addEventListener('click', () => {
+  const held = studioBinding, offered = myOffer()
+  if (offered === undefined || !held || held.session !== session || backstage) return
+  const request = $('seatJoin') as HTMLButtonElement, cancel = $('seatCancel') as HTMLButtonElement
+  const preview = new AdmissionPreview({
+    root: $('seatCheck'), status: $('seatStatus'), request, cancel,
+    camera: $('seatCamera') as HTMLButtonElement, mic: $('seatMic') as HTMLButtonElement,
+    video: $('seatVideo') as HTMLVideoElement, meter: $('seatMeter') as HTMLMeterElement,
+    signal: new AbortController().signal, cancelRequest: closeBackstage,
+  })
+  backstage = { held, offered, preview }
+  $('seatStatus').textContent = 'Your device checks stay private. Join with your microphone and camera off, then turn them on when ready.'
+  request.textContent = 'Join stage'
+  cancel.textContent = 'Back'
+  seatDialog.showModal()
+  preview.ready.then(() => {
+    if (backstage?.preview !== preview) return
+    closeBackstage()
+    void answerSeat('accept', offered)
+  }, () => {})
+})
+$('declineSeat').addEventListener('click', () => { void answerSeat('decline', myOffer()) })
+$('leaveSeat').addEventListener('click', () => { void answerSeat('leave', stagePolicy().version) })
+$('startStage').addEventListener('click', () => { startStage().catch(err => setStatus(describeError(err))) })
+
 /** Meeting mode, as each person needs it: the notice and the hand for an
  *  attendee, the stage and the recorder for whoever runs the room. */
 function renderMeeting(): void {
@@ -14159,7 +14345,11 @@ function renderMeeting(): void {
   const on = !!policy?.on
   const audio = !!policy?.audio
   const me = meParticipant
-  const speaker = meetingAllows(policy, me, 'audio')
+  const speaker = allowsMedia(session, policy, me, session?.device)
+  const stage = currentStage(), offered = myOffer()
+  if (backstage && (backstage.held !== studioBinding || offered !== backstage.offered)) closeBackstage()
+  $('reviewSeat').hidden = $('declineSeat').hidden = offered === undefined
+  $('leaveSeat').hidden = !stage || !speaker || stage.seats[0].participant === me
   const owner = session !== undefined && isRoomAuthority()
   const moderator = owner || (on && studioBinding?.session === session && studioStageRole(studioBinding && studioRole(studioBinding)))
 
@@ -14168,11 +14358,11 @@ function renderMeeting(): void {
   const up = handsUp.has(me)
   for (const id of ['raiseHand', 'callRaiseHand']) {
     const raise = $(id)
-    raise.hidden = !on || speaker || (id === 'callRaiseHand' && docked())
+    raise.hidden = !on || speaker || offered !== undefined || (id === 'callRaiseHand' && docked())
     raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
     raise.setAttribute('aria-pressed', String(up))
   }
-  const hands = [...handsUp.keys()].filter(p => !meetingAllows(policy, p, 'audio'))
+  const hands = [...handsUp.keys()].filter(p => !allowsMedia(session, policy, p))
   const moderation = $('openCallModeration')
   moderation.hidden = !moderator || docked()
   $('callRaisedHands').hidden = hands.length === 0
@@ -14181,7 +14371,13 @@ function renderMeeting(): void {
   moderation.setAttribute('aria-label', hands.length ? `Moderation, ${raised}` : 'Moderation')
   if (on) {
     const label = audio ? 'Live audio' : 'Meeting mode'
-    $('meetingNoticeText').textContent = moderator
+    $('meetingNoticeText').textContent = policy?.stage
+      ? !stage ? 'Invited stage · Join the current call to watch.'
+        : offered !== undefined ? 'Invited · Check your devices privately before joining the stage.'
+        : speaker ? stageMediaLabel()
+        : stage.waiting.includes(me) ? 'Watching · In the queue for a seat'
+        : up ? 'Hand raised · Waiting for an invitation' : 'Watching · Raise your hand to speak.'
+      : moderator
       ? `${label} is on. ${hands.length === 0 ? 'No hands raised.' : `${raised}.`}`
       : speaker
         ? `${label}: you are a speaker.`
@@ -14214,17 +14410,38 @@ function renderMeeting(): void {
   if (!moderator) return
   const mode = $('meetingModeToggle') as HTMLButtonElement
   mode.hidden = !owner
-  mode.textContent = audio ? 'End live audio mode' : on ? 'End meeting mode' : 'Start meeting mode'
+  mode.textContent = policy?.stage ? 'End invited stage' : audio ? 'End live audio mode' : on ? 'End meeting mode' : 'Start meeting mode'
   mode.setAttribute('aria-pressed', String(on))
-  $('meetingAudioToggle').hidden = !owner || audio
+  $('meetingAudioToggle').hidden = !owner || audio || !!policy?.stage
+  $('stageStart').hidden = !owner || on || !session?.call || !mixState(session)
+  $('stageCount').hidden = !stage
+  if (stage) {
+    const pending = stage.seats.filter(s => 'offered' in s).length
+    $('stageCount').textContent = [String(stage.seats.length) + ' of ' + STAGE_LIMIT + ' seats taken',
+      pending && String(pending) + ' awaiting a reply for up to a minute',
+      stage.waiting.length && String(stage.waiting.length) + ' queued'].filter(Boolean).join(' · ')
+  }
 
   const list = $('meetingPeople')
   list.replaceChildren()
-  const views = session?.participants() ?? []
+  if (policy?.stage && (!stage || (owner && !speaker))) {
+    $('stageCount').hidden = false
+    $('stageCount').textContent = 'This stage belongs to an earlier call or device. End it to start a new stage.'
+    return
+  }
+  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call'>[] = [...(session?.participants() ?? [])]
+  if (stage) {
+    for (const participant of [...stage.seats.map(s => s.participant), ...stage.waiting]) {
+      if (!views.some(v => v.participant === participant)) views.push({ participant, agent: false })
+    }
+  }
   // Raised hands first, oldest first: who has waited longest.
   const order = (p: string): number => handsUp.get(p) ?? Infinity
   for (const view of [...views].sort((a, b) => order(a.participant) - order(b.participant))) {
     if (view.participant === me || (!owner && studioBinding?.state.role(view.participant) === 'owner')) continue
+    const seat = stage?.seats.find(s => s.participant === view.participant)
+    const queued = stage?.waiting.includes(view.participant)
+    if (stage && (view.participant === stage.seats[0].participant || (!seat && !queued && view.call?.id !== stage.call))) continue
     const row = document.createElement('div')
     row.className = 'hostRow'
     const who = document.createElement('span')
@@ -14232,7 +14449,11 @@ function renderMeeting(): void {
     who.append(identityRun(shownAs(view.participant, view.name), false, false, false, true))
     if (view.agent) who.append(' (agent)')
     row.append(who)
-    const isSpeaker = !!policy?.speakers.includes(view.participant)
+    const isSpeaker = stage ? !!seat && 'endpoint' in seat : !!policy?.speakers.includes(view.participant)
+    const reserved = !!seat || !!queued
+    if (stage && isSpeaker && !view.call?.devices.some(device => allowsMedia(session, policy, view.participant, device))) {
+      who.append(' (left the stage)')
+    }
     if (handsUp.has(view.participant) && !isSpeaker) {
       const hand = document.createElement('span')
       hand.className = 'note handRaised'
@@ -14241,12 +14462,17 @@ function renderMeeting(): void {
     }
     const toggle = document.createElement('button')
     toggle.type = 'button'
-    toggle.textContent = isSpeaker ? 'Move to audience' : 'Make speaker'
+    toggle.textContent = isSpeaker ? 'Move to audience' : !stage ? 'Make speaker'
+      : queued ? 'Remove from queue' : seat ? 'Cancel invitation'
+      : stage.seats.length === STAGE_LIMIT ? 'Queue invitation' : 'Invite to stage'
+    toggle.disabled = !!stage && !reserved && stage.waiting.length >= QUEUE_LIMIT
     toggle.setAttribute('aria-pressed', String(isSpeaker))
     const label = personLabel(view.participant)
     toggle.addEventListener('click', () => {
-      setSpeaker(view.participant, !isSpeaker)
+      if (session === undefined || roomMeeting() !== policy) return
+      setSpeaker(view.participant, !isSpeaker && !reserved)
         .then(result => setStatus(result === 'requested' ? `Stage change requested for ${label}.`
+          : stage ? 'Stage updated for ' + label + '.'
           : isSpeaker ? `${label} is no longer a speaker.` : `${label} is a speaker now.`))
         .catch((err) => setStatus(describeError(err)))
     })
@@ -14273,6 +14499,8 @@ $('callRaiseHand').addEventListener('click', () => raiseHand(!handsUp.has(mePart
  *  recording of its call stops with it. The policies stay, keyed by room,
  *  for a call still docked. */
 function resetMeetingState(): void {
+  closeBackstage()
+  clearTimeout(offerTimer)
   handsUp.clear()
   handsAt.clear()
   clearTimeout(meetingRepostTimer)
@@ -14520,7 +14748,7 @@ function renderHost(): void {
     const moderated = isRoomAuthority() && !!roomMeeting()?.on
     const mute = document.createElement('button')
     mute.type = 'button'
-    mute.hidden = moderated ? !roomMeeting()?.speakers.includes(view.participant) : !!nodeRoom
+    mute.hidden = moderated ? !allowsMedia(session, roomMeeting(), view.participant) : !!nodeRoom
     mute.textContent = moderated ? 'Mute and move to audience' : 'Request mute'
     mute.title = moderated ? 'Keep their microphone, camera and screen share off until they are a speaker again.' :
       'Ask their app to turn off its microphone, camera and screen share.'
@@ -17346,14 +17574,14 @@ function paintAudioActivity(force = false): void {
       const ownMic = micFor(myView)
       const ownOnThisDevice = !ownMic || ownMic === owner.device
       const statusFor = (participant: string, view: ParticipantView | undefined, device: string | undefined) =>
-        !meetingAllows(meeting, participant, 'audio') ? 'Listen only'
+        !allowsMedia(owner, meeting, participant, device) ? 'Listen only'
           : !device ? 'Off' : view && selfMutedMic(view) ? 'Muted' : undefined
       callerMics.push({
         id: me, label: 'You', self: true, localMic: ownOnThisDevice,
         avatar: audioAvatar(shownAs(me, myView?.name)),
         ...(ownOnThisDevice ? {
           source: LOCAL_SPEAKING_KEY,
-          status: meetingAllows(meeting, me, 'audio') ? undefined : 'Listen only',
+          status: allowsMedia(owner, meeting, me, owner.device) ? undefined : 'Listen only',
         } : { source: tileKey(ownMic, 'mic'), status: statusFor(me, myView, ownMic) }),
       })
       callers.forEach((view, index) => {
@@ -21677,6 +21905,7 @@ function tearDownCallMedia(): void {
 
 /** Stop the room completely before any other room can own the controls. */
 async function closeRoomSession(options: { backgroundFarewell?: boolean; preservePrivate?: boolean; farewell?: (finished: Promise<void>) => void } = {}): Promise<void> {
+  stopRecap?.()
   closeVoiceNote()
   closeSavedReader()
   closeRoomBoardView()
@@ -22961,6 +23190,66 @@ function openRoomVeilPolls(): void {
   void import('./veil-poll-host.js').then(({ openVeilPollHost }) => openVeilPollHost(held, deviceStore, joinLinkBase(), current))
     .catch(error => { if (current()) setStatus(describeError(error)) })
 }
+
+// A freshly admitted guest knows the circle size. Saved guest rooms contain
+// no trace of the roster, so the node makes the final eligibility check.
+function recapRoom(): BrowserNodeRoom | undefined {
+  const held = nodeRoom
+  if (!held || held.phase !== 'active' || !held.node.endsAt || held.node.endsAt <= nowSeconds()
+    || !session?.call || session.closed || session.credentialLapsed || session.awaitingEpoch || session.roomId !== held.node.room
+    || held.participant !== currentParticipant() || savedReader || $('roomArea').hidden
+    || (held.authoritySk && held.veil?.members.length !== RECAP_MEMBERS)
+    || (held.admittedCircle && held.admittedCircle.size !== RECAP_MEMBERS)) return
+  return held
+}
+
+declare const __RECAP_PILOT__: boolean
+declare const __COLLECTIVE_REQUESTS__: boolean
+let stopRecap: (() => void) | undefined
+if (__RECAP_PILOT__) $('openRecapPanel').addEventListener('click', () => {
+  if (stopRecap) { $('recapResume').click(); return }
+  const held = recapRoom(), active = session, call = active?.call?.id
+  if (!held || !active || !call) return
+  const epoch = active.epoch, generation = roomGeneration
+  const current = () => roomGeneration === generation && session === active && active.epoch === epoch
+    && active.call?.id === call && recapRoom() === held
+  const compose = (choice: RequestAction = 'recap') => {
+    if (!current()) return
+    closeRoomSheet()
+    closeRoomBoardView()
+    showRoomPane(); selectChannel(undefined); showMobileRoomView('chat')
+    const drawer = document.getElementById('chatDrawerToggle')
+    if (drawer?.getAttribute('aria-expanded') === 'false') drawer.click()
+    const input = $('chatInput') as HTMLTextAreaElement, draft = captureDraft()
+    if (input.disabled || input.readOnly || draftHasWork(draft) || draft.editing || draft.refusedFiles?.size || draft.uploading) {
+      setStatus('Request handled. Your message box has been left as it was.')
+      input.focus()
+      return
+    }
+    const drafts: Record<RequestAction, string> = {
+      recap: 'Recap: ',
+      break: 'Shall we take a five-minute break?',
+      ballot: 'How should we arrange a secret ballot?',
+      'follow-up': 'When should we meet again?',
+    }
+    input.setRangeText(drafts[choice], 0, 0, 'end')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.focus()
+    setStatus('Review your draft before sending it to the room.')
+  }
+  void Promise.all([import('./recap-panel.js'), import('./recap-client.js')]).then(([{ openRecapPanel }, { recapClient }]) => {
+    if (!current() || !infoSheet().open || stopRecap) return
+    const { secret: epochSecret } = active.currentEpoch()
+    try {
+      const client = recapClient(held, { call, epoch, epochSecret, now: nowSeconds, current, compose, collective: __COLLECTIVE_REQUESTS__ })
+      stopRecap = openRecapPanel(client, {
+        banner: $('recapBanner'), status: $('recapBannerText'), resume: $('recapResume'),
+        closeDetails: closeRoomSheet, onDispose: () => { stopRecap = undefined },
+      })
+    }
+    finally { epochSecret.fill(0) }
+  }).catch(error => { if (current()) setStatus(describeError(error)) })
+})
 
 /** Invite an agent: the room's details, open on the place that does it. */
 function addAnAgent(): void {

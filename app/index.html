@@ -789,6 +789,11 @@
                 <button id="meetingModeToggle" type="button" aria-pressed="false">Start meeting mode</button>
                 <button id="meetingAudioToggle" type="button" hidden>Start live audio</button>
               </div>
+              <div id="stageStart" hidden>
+                <p class="note">Up to 16 seats including you. Guests get a minute to accept. Everyone needs the updated web app to hear this stage.</p>
+                <button type="button" id="startStage">Start invited stage</button>
+              </div>
+              <p class="note" id="stageCount" hidden></p>
               <div id="meetingPeople"></div>
             </details>
             <details id="callMore" class="callMore">
@@ -993,8 +998,15 @@
              app/src/main.ts. -->
         <div id="meetingNotice" class="meetingNotice" role="status" hidden>
           <span id="meetingNoticeText"></span>
+          <button id="reviewSeat" type="button" hidden>Review invitation</button>
+          <button id="declineSeat" type="button" hidden>Decline</button>
+          <button id="leaveSeat" type="button" hidden>Leave stage</button>
           <button id="raiseHand" type="button" aria-pressed="false" hidden>Raise your hand</button>
         </div>
+        <!-- recap-pilot --><div id="recapBanner" class="meetingNotice" hidden>
+          <span id="recapBannerText" role="status"></span>
+          <button id="recapResume" type="button" aria-haspopup="dialog">View request</button>
+        </div><!-- end-recap-pilot -->
         <!-- This device's pass for the room ran out during a call, so the
              others dropped it and it left the call. Filled in by
              `renderPassLapse` in app/src/main.ts. -->
@@ -2389,6 +2401,12 @@
           <button id="openNodeSponsors" type="button" class="infoRow" aria-haspopup="dialog" hidden>Manage sponsors</button>
           <button id="openNodeBotSponsorship" type="button" class="infoRow" aria-haspopup="dialog" hidden>Sponsor a bot</button>
           <button id="openRoomEndorsements" type="button" class="infoRow" aria-haspopup="dialog" hidden>Moderator endorsements</button>
+          <!-- recap-pilot --><button id="openRecapPanel" type="button" class="infoRow" aria-haspopup="dialog" aria-labelledby="recapEntryTitle" aria-describedby="recapEntryNotice" hidden>
+            <span class="infoRowText">
+              <span class="infoRowTitle" id="recapEntryTitle"><!-- request-title --></span>
+              <span class="infoRowSub" id="recapEntryNotice">Opening this panel contacts the room operator, even if you never ask.</span>
+            </span>
+          </button><!-- end-recap-pilot -->
           <button id="showNodeVeilRoster" type="button" class="infoRow" aria-haspopup="dialog" hidden>Show private Veil roster</button>
           <button type="button" class="infoRow" id="infoRowPrivacy" data-info-open="privacy">
             <span class="infoRowText"><span class="infoRowTitle">Privacy and connection</span><span class="infoRowSub" id="infoSubPrivacy"></span><span class="infoRowSub" id="infoSubRoomPrivacyScore"></span></span>
@@ -3066,5 +3084,21 @@
         </div>
       </section>
     </template>
+    <dialog id="backstage" aria-labelledby="backstageTitle">
+      <div id="seatCheck" hidden>
+        <h2 id="backstageTitle">Backstage</h2>
+        <p id="seatStatus" role="status"></p>
+        <video id="seatVideo" playsinline muted autoplay hidden></video>
+        <meter id="seatMeter" aria-label="Microphone level" min="0" max="1" hidden></meter>
+        <div class="hostRow">
+          <button id="seatCamera" type="button">Preview camera</button>
+          <button id="seatMic" type="button">Test microphone</button>
+        </div>
+        <div class="hostRow">
+          <button id="seatCancel" type="button">Back</button>
+          <button id="seatJoin" type="button" class="primary">Join stage</button>
+        </div>
+      </div>
+    </dialog>
 </body>
 </html>

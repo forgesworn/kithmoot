@@ -5,24 +5,44 @@ const SAMPLE_RATE = 48_000
 const HANDOFF_MS = 8
 const START_LEAD = SAMPLE_RATE / 50
 const HANDOFF_SAMPLES = SAMPLE_RATE * HANDOFF_MS / 1_000
+// Leave two 128-sample render quanta for the worklet handoff.
+const URGENT_LEAD = HANDOFF_SAMPLES + 2 * 128
 const MAX_AHEAD = SAMPLE_RATE * .15
 const MAX_BLOCK_FRAMES = SAMPLE_RATE / 5
 const MAX_PENDING = 8
+const RELEASE_FIELDS = 9
 const PROCESSOR = 'kithmoot-pcm-playout'
 
 type PcmBlock = { slot: number; epoch: number; start: number; samples: Float32Array<ArrayBuffer> }
 
+// Counts only samples copied to an output of the worklet, before gain
+// and the physical sink. A gap is counted when the next span arrives.
+export interface PcmRenderStats {
+  renderedSamples: number
+  missedSamples: number
+  gapSamples: number
+  gaps: number
+  gapsOver20ms: number
+  gapsOver150ms: number
+}
+
 export interface RealtimePcmInput {
+  renderStats?(): Readonly<PcmRenderStats>
   push(frames: number, copy: (samples: Float32Array<ArrayBuffer>) => void): boolean
   reset(): void
   close(): void
+}
+
+function emptyStats(): PcmRenderStats {
+  return { renderedSamples: 0, missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 }
 }
 
 export const PCM_PLAYOUT_SOURCE = `
 class PcmPlayout extends AudioWorkletProcessor {
   constructor({ processorOptions: { capacity } }) {
     super();
-    this.slots = Array.from({ length: capacity }, () => ({ epoch: 0, blocks: [], released: 0 }));
+    this.slots = Array.from({ length: capacity }, () => ({ epoch: 0, blocks: [], released: 0,
+      end: -1, rendered: 0, missed: 0, missing: 0, gaps: 0, long: 0, severe: 0 }));
     this.port.onmessage = ({ data }) => {
       for (const message of data) {
         const slot = this.slots[message.slot];
@@ -31,7 +51,10 @@ class PcmPlayout extends AudioWorkletProcessor {
           slot.released += slot.blocks.length;
           slot.blocks.length = 0;
           slot.epoch = message.epoch;
+          slot.end = -1;
+          slot.rendered = slot.missed = slot.missing = slot.gaps = slot.long = slot.severe = 0;
         } else if (message.epoch === slot.epoch && slot.blocks.length < ${MAX_PENDING}) {
+          message.copied = 0;
           slot.blocks.push(message);
         } else {
           slot.released++;
@@ -54,15 +77,28 @@ class PcmPlayout extends AudioWorkletProcessor {
           const first = Math.max(block.start, currentFrame);
           const last = Math.min(end, endFrame);
           if (first < last) {
+            if (slot.end >= 0 && first > slot.end) {
+              const gap = first - slot.end;
+              slot.missing += gap;
+              slot.gaps++;
+              if (gap > 960) slot.long++;
+              if (gap > 7200) slot.severe++;
+            }
+            slot.end = last;
+            block.copied += last - first;
+            slot.rendered += last - first;
             samples.set(block.samples.subarray(first - block.start, last - block.start), first - currentFrame);
           }
           if (end > endFrame) break;
+          slot.missed += block.samples.length - block.copied;
           slot.blocks.shift();
           slot.released++;
         }
       }
       if (slot.released) {
-        released.push(index, slot.released);
+        // Piggyback deltas on the existing credit message.
+        released.push(index, slot.released, slot.epoch, slot.rendered, slot.missed, slot.missing, slot.gaps, slot.long, slot.severe);
+        slot.rendered = slot.missed = slot.missing = slot.gaps = slot.long = slot.severe = 0;
         slot.released = 0;
       }
     }
@@ -73,7 +109,8 @@ class PcmPlayout extends AudioWorkletProcessor {
 registerProcessor('${PROCESSOR}', PcmPlayout);
 `
 
-export async function createPcmPlayout(context: AudioContext, capacity: number) {
+export async function createPcmPlayout(context: AudioContext, capacity: number, playout: 'interactive' | 'programme' = 'interactive') {
+  const reserve = playout === 'programme' ? 3 * START_LEAD : 0
   if (context.sampleRate !== SAMPLE_RATE) throw new Error('Unexpected conference audio sample rate')
   const module = URL.createObjectURL(new Blob([PCM_PLAYOUT_SOURCE], { type: 'text/javascript' }))
   try { await context.audioWorklet.addModule(module) } finally { URL.revokeObjectURL(module) }
@@ -81,7 +118,7 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
     numberOfInputs: 0, numberOfOutputs: capacity,
     outputChannelCount: Array<number>(capacity).fill(1), processorOptions: { capacity },
   })
-  const slots = Array.from({ length: capacity }, () => ({ active: false, pending: 0, epoch: 0 }))
+  const slots = Array.from({ length: capacity }, () => ({ active: false, pending: 0, epoch: 0, stats: emptyStats() }))
   let closed = false, failed = false
   let handoff: ReturnType<typeof setTimeout> | undefined
   let staged: PcmBlock[] = []
@@ -104,9 +141,19 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
   }
   node.onprocessorerror = fail
   node.port.onmessage = ({ data }: MessageEvent<number[]>) => {
-    for (let i = 0; i < data.length; i += 2) {
+    for (let i = 0; i < data.length; i += RELEASE_FIELDS) {
       const slot = slots[data[i]]
       slot.pending -= data[i + 1]
+      // Credits survive a reset, but stale counts must not follow a
+      // reassigned output to another participant.
+      if (!slot.active || data[i + 2] !== slot.epoch) continue
+      const stats = slot.stats
+      stats.renderedSamples += data[i + 3]
+      stats.missedSamples += data[i + 4]
+      stats.gapSamples += data[i + 5]
+      stats.gaps += data[i + 6]
+      stats.gapsOver20ms += data[i + 7]
+      stats.gapsOver150ms += data[i + 8]
     }
   }
 
@@ -115,6 +162,7 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
     if (closed || failed || index < 0) throw new Error('No available conference audio input')
     const slot = slots[index]
     node.connect(destination, index)
+    const stats = slot.stats = emptyStats()
     slot.active = true
     const pacer = mode === 'speech' ? new SpeechPacer() : undefined
     let nextFrame = 0, detached = false
@@ -127,12 +175,24 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
       if (!failed) node.port.postMessage([{ slot: index, epoch: ++slot.epoch, clear: true }])
     }
     return {
+      renderStats: () => ({ ...stats }),
       push(frames, copy) {
         if (closed || failed || detached) throw new Error('Conference audio input stopped')
         if (!Number.isInteger(frames) || frames < 1 || frames > MAX_BLOCK_FRAMES || slot.pending >= MAX_PENDING) return false
         const now = Math.ceil(context.currentTime * SAMPLE_RATE)
         const background = globalThis.document?.hidden
-        const start = nextFrame > now ? nextFrame : now + START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
+        // Reserve time only at startup or after an explicit reset. A late
+        // block must not add another reserve to an interruption in progress.
+        const lead = START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
+        let start = nextFrame || now + lead + reserve
+        if (start <= now) {
+          // If we missed the boundary by at most one batch interval,
+          // resume on the next 20 ms boundary with at least 12 ms left.
+          // A longer interruption needs the full startup lead again.
+          start = now - start <= HANDOFF_SAMPLES
+            ? start + START_LEAD
+            : now + lead
+        }
         if (start - now > MAX_AHEAD) return false
         const decoded = new Float32Array(frames), epoch = slot.epoch
         copy(decoded)
@@ -141,8 +201,10 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
         staged.push({ slot: index, epoch, start, samples })
         nextFrame = start + samples.length
         slot.pending++
-        // Background pages can have their timers throttled.
-        if (background) flush()
+        // Timers may be throttled in the background. In the foreground
+        // avoid spending the last of a source's lead waiting for a batch.
+        // Keep the scheduled start and let the other slots travel with it.
+        if (background || start - now <= URGENT_LEAD) flush()
         else handoff ??= setTimeout(flush, HANDOFF_MS)
         return !failed
       },

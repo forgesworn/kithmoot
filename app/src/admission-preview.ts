@@ -19,7 +19,7 @@ export class AdmissionPreview {
   #meterTimer?: ReturnType<typeof setInterval>
 
   constructor(private view: {
-    root: HTMLElement; name: HTMLInputElement; status: HTMLElement
+    root: HTMLElement; name?: HTMLInputElement; status: HTMLElement
     request: HTMLButtonElement; cancel: HTMLButtonElement
     camera: HTMLButtonElement; mic: HTMLButtonElement
     video: HTMLVideoElement; meter: HTMLMeterElement
@@ -30,7 +30,7 @@ export class AdmissionPreview {
     view.root.hidden = false
     view.request.disabled = false; view.request.textContent = 'Request to join'
     view.camera.disabled = false; view.mic.disabled = false
-    view.name.readOnly = false
+    if (view.name) view.name.readOnly = false
     this.phase('preview')
     view.request.addEventListener('click', () => this.request(), options)
     view.cancel.addEventListener('click', () => view.cancelRequest(), options)
@@ -48,7 +48,7 @@ export class AdmissionPreview {
     if (this.#requested || this.#closed || this.view.signal.aborted) return
     this.#requested = true
     this.stopMedia()
-    this.view.name.readOnly = true
+    if (this.view.name) this.view.name.readOnly = true
     this.view.request.disabled = true
     this.view.camera.disabled = true; this.view.mic.disabled = true
     this.#resolve()
@@ -144,6 +144,7 @@ export class AdmissionPreview {
     this.#closed = true
     this.#reject(new AdmissionPreviewCancelled(this.#requested))
     this.stopMedia(); this.#listeners.abort()
-    this.view.root.hidden = true; this.view.name.readOnly = false
+    this.view.root.hidden = true
+    if (this.view.name) this.view.name.readOnly = false
   }
 }

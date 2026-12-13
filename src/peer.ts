@@ -402,6 +402,9 @@ export const CANDIDATE_GATHER_MS = 200
  * which lets the far end's next offer land and lets our own tracks be
  * re-offered from scratch.
  *
+ * On a live pair a newly offered media section may already have been
+ * accepted. Keep retrying that offer with its original media identifiers.
+ *
  * Longer than three retransmissions, so a merely slow relay is never mistaken
  * for a wedge.
  */
@@ -1152,6 +1155,20 @@ export class Peer implements NegotiatingPeer {
     this.#makingOffer = true
     this.#clearNegotiationTimers()
     try {
+      // When first offers cross, the impolite side's offer wins. If it
+      // contains only a camera, the answerer immediately has to offer its
+      // displaced microphone. A second collision when our microphone starts
+      // can freeze both pictures in Chromium despite a healthy connection.
+      // Let the answer carry audio immediately. This adds no local source.
+      const tier = this.#opts.context?.tier ?? 'direct'
+      if (!this.polite && !this.#mustOfferFirst && !this.#remoteSession && this.#offerSeq === 0
+        && (tier === 'direct' || tier === 'turn')) {
+        const slots = this.#pc.getTransceivers?.()
+        const track = slots?.length === 1 ? slots[0].sender.track : undefined
+        if (track?.kind === 'video' && track.readyState === 'live' && track.contentHint !== 'detail' && this.#addedTracks.has(track)) {
+          this.#pc.addTransceiver?.('audio', { direction: 'recvonly' })
+        }
+      }
       let offer = await this.#pc.createOffer()
       if (offer.sdp && displaced.length && this.#repairRtpExtensions(offer.sdp, displaced)) {
         offer = await this.#pc.createOffer()
@@ -1287,6 +1304,18 @@ export class Peer implements NegotiatingPeer {
     })
   }
 
+  /** The answer may be missing only here. If the other browser committed
+   * a new section, rolling it back locally can renumber its mid on the
+   * next offer. The other end then refuses every subsequent proposal.
+   * Keep the exact offer and its correlated reply valid while the existing
+   * transport is healthy. A removed track can still have a pending mid. */
+  #keepPendingSections(): boolean {
+    if (this.#pc.connectionState !== 'connected' || this.#pc.signalingState !== 'have-local-offer') return false
+    const sections = this.#pc.getTransceivers?.() ?? []
+    return sections.some(t => t.currentDirection != null)
+      && sections.some(t => t.mid !== null && t.currentDirection === null)
+  }
+
   /**
    * Give up on an offer nobody has answered, so the far end can be heard.
    *
@@ -1304,6 +1333,11 @@ export class Peer implements NegotiatingPeer {
   async #breakWedge(): Promise<void> {
     if (this.#closed || this.#makingOffer) return
     if (this.#pc.signalingState !== 'have-local-offer') return
+    if (this.#keepPendingSections()) {
+      // The ordinary retry timer still owns retransmission and backoff.
+      this.#armWedgeBreaker()
+      return
+    }
     if (this.#sendsNegotiatedAudio()) this.#audioRebindOwed = true
     await this.#pc.setLocalDescription({ type: 'rollback' })
     this.#outstandingOfferSeq = undefined
@@ -1359,6 +1393,7 @@ export class Peer implements NegotiatingPeer {
    * A negotiation on this connection has gone unanswered for long enough that
    * the caller wants it unstuck.
    *
+   * Retry an unconfirmed new media section on a connected pair. Otherwise
    * ICE is restarted on the connection that exists, and the connection is
    * never replaced. A far end on the old profile would apply a rebuilt
    * connection's m-line order to its existing session, `setRemoteDescription`
@@ -1369,6 +1404,10 @@ export class Peer implements NegotiatingPeer {
   healStalledNegotiation(): void {
     void this.#enqueue(async () => {
       if (this.#closed) return
+      if (this.#keepPendingSections()) {
+        this.#sendLocalOfferAgain()
+        return
+      }
       if (!this.polite && this.#pc.signalingState === 'have-local-offer') await this.#breakWedge()
       if (!this.#pc.restartIce) return
       this.#restartIce()

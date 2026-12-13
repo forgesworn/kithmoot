@@ -66,8 +66,9 @@ function membershipPrompt(input: BrowserVeilPrompt): Promise<void> {
   })
 }
 
+declare const __RECAP_PILOT__: boolean
 export const confirmBrowserVeil: AuthoriseBrowserVeil =
-  (node, deviceSk, options, policy) => authoriseBrowserVeil(node, deviceSk, options, policy, membershipPrompt)
+  (node, deviceSk, options, policy) => authoriseBrowserVeil(node, deviceSk, options, policy, membershipPrompt, __RECAP_PILOT__)
 
 export function bindVeilEnrolmentKey(): void {
   const publicKey = element<HTMLInputElement>('nodeVeilPublicKey'), status = element('nodeVeilKeyStatus')

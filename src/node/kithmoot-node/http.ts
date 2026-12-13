@@ -5,6 +5,7 @@ import { NodeRefusal, type NodeRoom } from './ledger.js'
 import { NodeSupervisor, type CloseRequest } from './supervisor.js'
 import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
 import { pollHex, VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
+import { RECAP_ROUTES } from '../../veil-recap-routes.js'
 import { NODE_VERSION } from './version.js'
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
@@ -19,9 +20,9 @@ export function preparePairing(supervisor: NodeSupervisor): { code: string; expi
   supervisor.ledger.setMeta('pairing', JSON.stringify({ digest: digest(code), expiresAt }))
   return { code, expiresAt }
 }
-type Rate = { start: number; count: number; strangers: number }
-/** Per-minute budgets. `perAddress` bounds signature checks from one address;
- * `strangers` counts only requests not refunded as the owner's or a granted device's. */
+type Rate = { start: number; count: number; strangers: number; preflights: number }
+/** Per-minute budgets. `perAddress` covers all traffic from one address.
+ * Pilot preflights and stranger requests each have a separate `strangers` cap. */
 export const LIMITS = { inFlight: 64, perAddress: 1200, strangers: 240, addresses: 2048 }
 export function nodeHttp(supervisor: NodeSupervisor, options: {
   origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; secondBellWatch?: boolean; limits?: typeof LIMITS
@@ -51,6 +52,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
   // A device holding a live call grant learns only whether new calls fit,
   // never the counts. The public info and status answers carry nothing.
   const callsFull = () => { const capacity = supervisor.callCapacity(); return capacity ? { callCapacity: { v: 1, full: capacity.full } } : {} }
+  const recapPaths = new Set<string>(Object.values(RECAP_ROUTES))
   const bellPolicy = options.secondBellWatch === true ? { secondBellWatch: true } : {}
   const dispatch = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     response.setHeader('Cache-Control', 'no-store')
@@ -61,21 +63,23 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
       if (!origins.has(origin)) throw new NodeRefusal(403, 'origin-refused')
       response.setHeader('Access-Control-Allow-Origin', origin); response.setHeader('Vary', 'Origin')
     }
+    const path = request.url ?? ''
+    if (recapPaths.has(path) && !supervisor.ledger.recapPilot) throw new NodeRefusal(404, 'not-found')
     if (request.method === 'OPTIONS') {
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST')
       response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
       response.writeHead(204); response.end(); return
     }
-    const path = request.url ?? ''
     const reply = (value: unknown) => { response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)) }
     if (request.method === 'GET' && path === '/node/v1/info') return reply({ v: 1, profile: 'kithmoot-node/1', version: NODE_VERSION, origin: options.origin,
-      serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
+      serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(supervisor.ledger.recapPilot ? { recapPilot: true } : {}),
+      ...(supervisor.ledger.collectiveRequests ? { collectiveRequests: true } : {}), ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
     if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
       '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit',
-      ...Object.values(VEIL_POLL_ROUTES)].includes(path)) throw new NodeRefusal(404, 'not-found')
+      ...Object.values(VEIL_POLL_ROUTES), ...recapPaths].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
-    const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : 65536
+    const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
     const chunks: Buffer[] = []; let bytes = 0
     for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) throw new NodeRefusal(413, 'request-too-large'); chunks.push(Buffer.from(chunk)) }
     const body = Buffer.concat(chunks)
@@ -90,6 +94,16 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
       const polls = supervisor.ledger.polls
       return reply(voting ? await polls.cast(value.poll, value.ticket, value.contribution) : polls.view(value.poll, value.ticket))
     }
+    if (path === RECAP_ROUTES.view || path === RECAP_ROUTES.offer) {
+      if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'recap-identity-not-accepted')
+      const value = payload()
+      object(value, path === RECAP_ROUTES.view ? ['ticket'] : ['ticket', 'id', 'envelope'])
+      if (!pollHex(value.ticket)) throw new NodeRefusal(400, 'invalid-request')
+      if (path === RECAP_ROUTES.view) return reply(supervisor.ledger.recaps.view(value.ticket))
+      if (!pollHex(value.id) || typeof value.envelope !== 'string') throw new NodeRefusal(400, 'invalid-request')
+      if (Buffer.byteLength(value.envelope) > 12288) throw new NodeRefusal(413, 'request-too-large')
+      return reply(supervisor.offerRecap(value.ticket, value.id, value.envelope))
+    }
     const actor = authenticate(request, path, body)
     // Signed requests from the owner or a device holding a live grant do not
     // spend the stranger budget: every device in a household shares one IP.
@@ -98,6 +112,10 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const value = payload()
     const owner = (): void => { if (supervisor.ledger.meta('owner') !== actor) throw new NodeRefusal(403, 'owner-required') }
     switch (path) {
+      case RECAP_ROUTES.manage:
+        object(value, ['action', 'room', 'proposal', 'id'])
+        object(value, value.action === 'open' ? ['action', 'room', 'proposal'] : ['action', 'room', 'id'])
+        return reply(supervisor.ledger.recaps.manage(actor, value))
       case VEIL_POLL_ROUTES.manage:
         object(value, ['action', 'room', 'motion', 'members', 'poll', 'tally'])
         return reply(supervisor.ledger.polls.manage(actor, value))
@@ -178,10 +196,20 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const source = (typeof forwarded === 'string' ? forwarded.split(',').at(-1)?.trim() : undefined) ?? peer
     const now = supervisor.now()
     for (const [key, entry] of rates) if (entry.start + 60 <= now) rates.delete(key)
-    const rate = rates.get(source) ?? { start: now, count: 0, strangers: 0 }
+    const rate = rates.get(source) ?? { start: now, count: 0, strangers: 0, preflights: 0 }
+    // A shared connection can carry eight call and request panels. Repeated
+    // browser preflights must not spend the allowance for the actual POSTs.
+    // Only OPTIONS can use this bucket, never a ticket or a signed request.
+    const pilotPreflight = request.method === 'OPTIONS' && supervisor.ledger.recapPilot
+      && request.headers['access-control-request-method'] === 'POST' && origins.has(request.headers.origin ?? '')
+      && (request.url === '/node/v1/access' || recapPaths.has(request.url ?? ''))
     const refused = requests >= limits.inFlight || rate.count >= limits.perAddress || rate.strangers >= limits.strangers
+      || pilotPreflight && rate.preflights >= limits.strangers
       || rates.size >= limits.addresses && !rates.has(source)
-    rate.count++; rate.strangers++; if (!refused) { rates.set(source, rate); slots.set(request, rate) }
+    rate.count++
+    if (pilotPreflight) rate.preflights++
+    else rate.strangers++
+    if (!refused) { rates.set(source, rate); slots.set(request, rate) }
     const fail = (error: unknown): void => {
       if (response.headersSent) { response.destroy(); return }
       response.writeHead(error instanceof NodeRefusal ? error.status : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })

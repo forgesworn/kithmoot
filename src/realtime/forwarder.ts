@@ -3,7 +3,7 @@ import { AUDIO_BATCH_HEADER_BYTES, AUDIO_BATCH_LENGTH_BYTES, AUDIO_BATCH_WAIT_MS
 import { inspectDatagram } from './wire.js'
 
 export interface DatagramSender { send(bytes: Uint8Array, options?: { deadlineMs?: number }): boolean; close(): void }
-interface PendingAudio { bytes: Uint8Array; deadlineMs: number }
+interface PendingAudio { from: AttachedPeer; bytes: Uint8Array; deadlineMs: number }
 interface AudioQueue { entries: PendingAudio[]; size: number }
 interface AttachedPeer { id: string; link: DatagramSender; publications: Set<string>; subscriptions: Set<string>; paused?: Set<string>; audio?: AudioQueue }
 const ID = /^[0-9a-f]{32}$/
@@ -16,6 +16,7 @@ export class RealtimeForwarder {
   #owners = new Map<string, string>()
   #pendingAudio = new Set<AttachedPeer>()
   #audioTimer?: ReturnType<typeof setTimeout>
+  #flushAt = Infinity
   #closed = false
   #counters = { receivedDatagrams: 0, receivedBytes: 0, forwardedDatagrams: 0, forwardedBytes: 0, forwardedPackets: 0, rejected: 0, dropped: 0 }
   constructor(readonly maxPeers = 16, readonly now = () => performance.now()) {
@@ -44,7 +45,14 @@ export class RealtimeForwarder {
     if (this.#closed || !from || !meta || !from.publications.has(meta.publication)) { this.#counters.rejected++; return }
     this.#counters.receivedDatagrams++; this.#counters.receivedBytes += bytes.length
     // Local residence deadline only. Sender clocks are neither trusted nor synchronised.
-    const deadlineMs = this.now() + (meta.kind === 'audio' ? 80 : 200)
+    const arrived = this.now()
+    const deadlineMs = arrived + (meta.kind === 'audio' ? 80 : 200)
+    // Native data channel callbacks can keep timers waiting for a whole
+    // burst. Service an already due batch before starting another fanout.
+    if (arrived >= this.#flushAt) {
+      this.#flushPendingAudio()
+      if (this.#peers.get(id) !== from) return
+    }
     const batchable = meta.kind === 'audio' && meta.count === 1 && fitsAudioBatch(bytes)
     let pending: PendingAudio | undefined
     for (const peer of this.#peers.values()) {
@@ -52,12 +60,12 @@ export class RealtimeForwarder {
       if (meta.kind === 'video' && peer.paused?.has(meta.publication)) continue
       if (peer.audio && batchable) {
         // A single owned copy can be retained by all subscribed queues.
-        pending ??= { bytes: new Uint8Array(bytes), deadlineMs }
-        this.#queueAudio(peer, peer.audio, pending)
+        pending ??= { from, bytes: new Uint8Array(bytes), deadlineMs }
+        this.#queueAudio(peer, peer.audio, pending, arrived)
       } else this.#send(peer, bytes, deadlineMs, 1, bytes.length)
     }
   }
-  #queueAudio(peer: AttachedPeer, queue: AudioQueue, pending: PendingAudio): void {
+  #queueAudio(peer: AttachedPeer, queue: AudioQueue, pending: PendingAudio, arrived: number): void {
     const size = pending.bytes.length + AUDIO_BATCH_LENGTH_BYTES
     if (queue.size + size > MAX_AUDIO_BATCH_BYTES) {
       this.#flushAudio(peer)
@@ -66,12 +74,18 @@ export class RealtimeForwarder {
     if (queue.entries.length === 0) this.#pendingAudio.add(peer)
     queue.entries.push(pending)
     queue.size += size
-    this.#audioTimer ??= setTimeout(() => {
-      this.#audioTimer = undefined
-      const peers = this.#pendingAudio
-      this.#pendingAudio = new Set()
-      for (const recipient of peers) this.#flushAudio(recipient)
-    }, AUDIO_BATCH_WAIT_MS)
+    if (this.#audioTimer === undefined) {
+      this.#flushAt = arrived + AUDIO_BATCH_WAIT_MS
+      this.#audioTimer = setTimeout(() => this.#flushPendingAudio(), AUDIO_BATCH_WAIT_MS)
+    }
+  }
+  #flushPendingAudio(): void {
+    clearTimeout(this.#audioTimer)
+    this.#audioTimer = undefined
+    this.#flushAt = Infinity
+    const peers = this.#pendingAudio
+    this.#pendingAudio = new Set()
+    for (const recipient of peers) this.#flushAudio(recipient)
   }
   #flushAudio(peer: AttachedPeer): void {
     const queue = peer.audio
@@ -83,7 +97,7 @@ export class RealtimeForwarder {
     let deadline = Infinity, bytes = 0
     const live: Uint8Array[] = []
     for (const entry of entries) {
-      if (entry.deadlineMs <= now) { this.#counters.dropped++; continue }
+      if (entry.deadlineMs <= now || this.#peers.get(entry.from.id) !== entry.from) { this.#counters.dropped++; continue }
       deadline = Math.min(deadline, entry.deadlineMs)
       bytes += entry.bytes.length
       live.push(entry.bytes)
@@ -114,6 +128,7 @@ export class RealtimeForwarder {
     if (this.#pendingAudio.size === 0) {
       clearTimeout(this.#audioTimer)
       this.#audioTimer = undefined
+      this.#flushAt = Infinity
     }
     for (const publication of peer.publications) this.#owners.delete(publication)
     try { peer.link.close() } catch { /* One failed transport cannot retain the other peers. */ }

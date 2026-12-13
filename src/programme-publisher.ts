@@ -21,6 +21,8 @@ export interface ProgrammeEncoderOptions {
 }
 
 export interface ProgrammePublisherOptions extends ProgrammeEncoderOptions {
+  /** Maximum interval between video keyframes. Defaults to two seconds. */
+  keyframeSeconds?: 1 | 2
   /** A trusted operator-selected RTMPS application URL, with no key in the URL. */
   destination: string
   /** The separate, opaque stream key for the application. */
@@ -33,7 +35,8 @@ type EncoderOutput = { sink: Writable } | { url: string; app: string; tcUrl: str
 
 const exec = promisify(execFile)
 
-function encoderArgs(mimeType: string): string[] {
+function encoderArgs(mimeType: string, keyframeSeconds: 1 | 2 = 2): string[] {
+  if (keyframeSeconds !== 1 && keyframeSeconds !== 2) throw new TypeError('Choose a one or two second keyframe interval.')
   const mediaType = mimeType.split(';', 1)[0]!.trim().toLowerCase()
   const video = mediaType === 'video/webm' || mediaType === 'video/mp4'
   const mp4 = mediaType === 'audio/mp4' || mediaType === 'video/mp4'
@@ -48,7 +51,7 @@ function encoderArgs(mimeType: string): string[] {
       '-map', '0:v:0',
       '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30',
       '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
-      '-g', '60', '-sc_threshold', '0', '-b:v', '4M', '-maxrate', '4M', '-bufsize', '8M',
+      '-g', String(30 * keyframeSeconds), '-sc_threshold', '0', '-b:v', '4M', '-maxrate', '4M', '-bufsize', '8M',
     ] : ['-vn']),
     '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv',
   ]
@@ -145,7 +148,7 @@ export async function verifyProgrammePublisher(
 /** Publish an authorised programme to an operator-configured RTMPS receiver. */
 export async function publishProgramme(input: Readable, options: ProgrammePublisherOptions): Promise<void> {
   options.signal?.throwIfAborted()
-  const args = encoderArgs(options.mimeType)
+  const args = encoderArgs(options.mimeType, options.keyframeSeconds)
   const destination = await verifyProgrammePublisher(options)
   const hostname = destination.hostname.replace(/^\[|\]$/g, '')
   const relayFailure = new AbortController()

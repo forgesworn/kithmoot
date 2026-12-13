@@ -24,7 +24,7 @@ function stop(message) {
 }
 
 async function start() {
-  if (current) return
+  if (current || watch.disabled) return
   const session = { events: new AbortController() }
   current = session
   const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
@@ -58,10 +58,30 @@ async function start() {
     }
     const player = new Hls({
       enableWorker: false, lowLatencyMode: true, backBufferLength: 15,
+      // Keep part delivery while allowing two segment durations for a
+      // busy origin. Catch up to the live position after extended stalls.
+      liveSyncDuration: 4, liveMaxLatencyDuration: 7,
       manifestLoadPolicy: { default: { ...Hls.DefaultConfig.manifestLoadPolicy.default, errorRetry } },
     })
     session.player = player
     player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
+    // Sapflow can initially advertise more gaps than playable media.
+    // If the target fell in a gap, restart once the target is playable.
+    let waitingForMedia = false
+    const onPlaylist = (_, { details }) => {
+      const target = player.liveSyncPosition
+      if (target == null) return
+      const playable = details.fragments.find(f => !f.gap)
+      if (!playable || playable.start > target) {
+        waitingForMedia = true
+        return
+      }
+      player.off(Hls.Events.LEVEL_LOADED, onPlaylist)
+      if (waitingForMedia && !video.currentTime && !video.buffered.length) {
+        player.startLoad(target)
+      }
+    }
+    player.on(Hls.Events.LEVEL_LOADED, onPlaylist)
     player.loadSource(source)
     player.attachMedia(video)
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -91,3 +111,27 @@ edge.addEventListener('click', () => {
 })
 leave.addEventListener('click', () => stop('Stopped watching'))
 window.addEventListener('pagehide', () => stop('Stopped watching'))
+
+// Wait for the meeting to confirm availability on every connection.
+// A viewer who missed withdrawal must not keep playing buffered media.
+const panel = document.getElementById('programme')
+function updateProgramme() {
+  const state = panel.dataset.state
+  watch.disabled = state !== 'available'
+  if (state === 'available') {
+    if (!current) status.textContent = ''
+    return
+  }
+  stop('Playback stopped')
+  if (state !== 'ended') {
+    status.textContent = 'Connecting to the meeting…'
+    return
+  }
+  watch.hidden = true
+  welcome.querySelector('h2').textContent = 'Programme ended'
+  welcome.querySelector('p').textContent = 'You can still take part in the chat and poll.'
+  status.textContent = 'Playback stopped'
+}
+
+panel.addEventListener('programme-state', updateProgramme)
+updateProgramme()

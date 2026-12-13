@@ -170,8 +170,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   moving. Preserving [capture times](stage-listening.md#capture-gaps-and-opus-time)
   kept all 270 audio paths advancing with the full gallery on two hosts.
   [Microphone pacing](stage-listening.md#slow-playback-clocks) reduced
-  whole-block losses in a timing replay. Output gaps and physical
-  listening checks remain open.
+  whole-block losses in a timing replay. [Worklet counters](stage-listening.md#worklet-output-gaps)
+  recorded 187 gaps over 20 ms and none over 150 ms in 141.7 seconds
+  across 270 audio paths with twelve clients on one host and four on the
+  other. An eight/eight baseline stalled. Physical listening remains open.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.
@@ -184,6 +186,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   device, role and room. Exercise owner departure, authorised handover, stale
   actions, demotion, rejoin and refusal. Consent resets on membership changes
   as required. Audience devices have zero capture tracks before opting in.
+  The [invited web stage](invited-stage.md) covers device-bound offers,
+  local checks and moderation in an existing call. Handover and switching
+  from a delayed programme remain open.
 - **G21c — Qualify the stage.** Prove 16 active cameras and mics plus both
   share cases, source-specific audio and protected programme input. Test all
   240 directed speech paths, overlapping talk and a late speaker. Keep private
@@ -191,6 +196,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   the forwarder during a panel. Recheck the applicable quality contract, role
   enforcement, individual media restrictions, resource cleanup and first
   overload point. Keep the older 24-device exploration as a separate G12 test.
+  The [combined rehearsal](programme-listening.md#sixteen-forwarded-cameras-and-two-protected-shares)
+  covered all 240 remote camera and microphone paths plus 30 share paths
+  on one M4 Max. Audio stalled on a heavily loaded second Mac. Repeat with
+  independent devices and measure overload before qualifying this stage.
 
 ### G22 · A watch link that scales
 
@@ -206,7 +215,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   synthetic presenters and a loopback receiver. They decode the selected
   screen and sound, loss of a share, gallery and speaker on one delivery
   connection, and check both mic tones in consecutive 100 ms windows.
-  Shorter gaps, external playback, captions and scale remain unqualified.
+  The [13 December rehearsal](programme-listening.md#a-moderator-switches-screens-then-a-presenter-withdraws)
+  connects one moderator and two synthetic presenters to ten Sapflow
+  players. Withdrawal stops the entire local feed and clears the players,
+  including a paused viewer. Chat continues. Shorter gaps, external
+  playback, captions and scale remain unqualified.
 - **G22b — Deliver through infrastructure the organiser chooses.** Prototype
   programme ingress → Sapflow → operator origins/caches → adaptive player.
   Test compatible H.264/AAC packaging, keyframe alignment, low-bandwidth and
@@ -218,8 +231,24 @@ Follow the [call data rules](research/call-independence-requirements.md).
   distribution. Maintain stage continuity on output failure and offer a
   consent-preserving producer recovery path.
   The [local Sapflow rehearsal](programme-listening.md) connects programme
-  ingress to ten Chromium players. Audience authorisation, production
-  infrastructure and combined stage and viewer load remain open.
+  ingress to ten Chromium players alongside 1,990 HTTP readers while a
+  producer switches between sixteen forwarded stage participants and their
+  two protected screens. The generated stage simulates leases. A separate
+  run checks 2,000 HTTP readers with chat and voting. In the
+  [two-machine test](programme-listening.md#two-machines-and-50-independent-browser-players)
+  two of four 50-player runs with individual joins passed. A
+  [follow-up with a producer audio reserve](programme-listening.md#where-the-audience-lost-microphone-tones)
+  traced a shared loss to the incoming stage audio and found further stalls
+  during joins. [Cold and live starts](programme-listening.md#cold-and-live-starts)
+  with ten players met the three-second target in the low-latency trials
+  with shared startup, but the loaded sixteen-seat stage still lost audio.
+  [Two 60-second repeats](programme-listening.md#checking-brief-pauses-during-a-full-stage)
+  passed with ten local viewers. A 25-viewer run on the shared host lost
+  audio and video during severe operator delays.
+  Isolate the stage from the audience machines and prove
+  repeatability at 50 before scaling. Audience authorisation,
+  production infrastructure and the full sixteen-person stage with 2,000
+  independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound
   activation, captions, quality, fullscreen and “Back to live”. A viewer
   needs no camera permission. Keep hands, moderated questions, reactions and

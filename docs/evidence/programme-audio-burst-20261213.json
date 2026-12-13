@@ -1,0 +1,267 @@
+{
+  "stageRevisions": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "ffmpeg": {
+    "version": "8.0.1",
+    "sha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  },
+  "sapflow": {
+    "revision": "8546dd3abdd682e282ee73a53794096adcf52f08",
+    "sha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a"
+  },
+  "date": "2026-12-13",
+  "base": "072d192ba1fe7796207aaaebc9f210f6d206bac4",
+  "trial": "Synthetic sealed datagrams, M4 Max, 16 publishers and 15 recipients per publisher. One negotiated audio delivery per recipient from the first publisher. Each camera sends five fragments of a 50,000 byte keyframe. Six repetitions per condition in alternating order. Timings from burst start to last successful send, median across those repetitions.",
+  "rawTrialSha256": "41ea8e9f68d07a5f8256a3cd930b8cc24540609cc862d446bdd54ccacd8a3291",
+  "burst": [
+    {
+      "variant": "timer",
+      "simulatedWorkUs": 0,
+      "audio": 90,
+      "video": 7200,
+      "dropped": 0,
+      "medianLastAudioMs": 4.43,
+      "medianLastVideoMs": 0.81
+    },
+    {
+      "variant": "opportunistic",
+      "simulatedWorkUs": 0,
+      "audio": 90,
+      "video": 7200,
+      "dropped": 0,
+      "medianLastAudioMs": 4.8,
+      "medianLastVideoMs": 0.84
+    },
+    {
+      "variant": "timer",
+      "simulatedWorkUs": 80,
+      "audio": 0,
+      "video": 7200,
+      "dropped": 90,
+      "medianLastAudioMs": null,
+      "medianLastVideoMs": 106.49
+    },
+    {
+      "variant": "opportunistic",
+      "simulatedWorkUs": 80,
+      "audio": 90,
+      "video": 7200,
+      "dropped": 0,
+      "medianLastAudioMs": 6.6,
+      "medianLastVideoMs": 109.88
+    }
+  ],
+  "scope": "All trials ran on a shared M4 Max using headless Chromium with hardware audio disabled and synthetic grants. Full stage requested 16 seats, two protected shares and all 270 audio and video paths. Combined trials requested ten concurrent players. None of the combined trials passed the initial stage health check, so no audience players joined. The separate full stage reached measurement.",
+  "counters": "Peak operator timer delay and forwarding counts from retained five-second periodic snapshots, through lastSnapshotSeconds. Decode counts are medians across the 270 paths at final inspection. Run lengths and competing workloads vary. These totals do not measure equivalent throughput.",
+  "trials": [
+    {
+      "variant": "timer",
+      "resultsSha256": "013e0dae052beb907dd01121e8e8c7c90a0ad52b47d31b01f82b07a2ed418963",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "c1c487636ee91629ae4aa73880904232ceb5ac9e83de86c2c450589f64f0515d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "9410a2e9468468b2aca6600326e55d368af5351447e8bd08c229095b3670d37c",
+      "passed": false,
+      "medianIdlePercent": 0.65,
+      "lastSnapshotSeconds": 60.31,
+      "maxSlipMs": 15055.4,
+      "forwarded": 783847,
+      "dropped": 818,
+      "medianAudioFrames": 62.0,
+      "medianVideoFrames": 588.5,
+      "failure": "Realtime qualification timed out"
+    },
+    {
+      "variant": "deferred video only",
+      "resultsSha256": "18af42ecbbe511da3fa6db3c117f2d0801e8e963d73fc719b210ffc1b10dfb16",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "c9329c0637190760cc87d89ffefdbbbb1aaf6a2956f6851c360e645136125be0",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "d5fb1616e48b13490dee65cb4f6725880c0fa07f60c8024dc92777be4c0082b2",
+      "passed": false,
+      "medianIdlePercent": 4.37,
+      "lastSnapshotSeconds": 59.23,
+      "maxSlipMs": 2452.44,
+      "forwarded": 759330,
+      "dropped": 178230,
+      "medianAudioFrames": 1053.0,
+      "medianVideoFrames": 2.0,
+      "failure": "Realtime qualification timed out"
+    },
+    {
+      "variant": "strict audio priority",
+      "resultsSha256": "a7074c0436aa9e6f0e8911fb5fd610311761a1059853696f24f614eef01bd08c",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "d1e6bde0909861e75d8e3610eb384811addef0a61a24a35b44f7c9b47a97a92a",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "c9e06e07233c4163d6ab434788985ade88fb2b030299f857c86b3acdb0ce6785",
+      "passed": false,
+      "medianIdlePercent": 1.1,
+      "lastSnapshotSeconds": 58.98,
+      "maxSlipMs": 3220.85,
+      "forwarded": 241804,
+      "dropped": 680602,
+      "medianAudioFrames": 872.0,
+      "medianVideoFrames": 1.0,
+      "failure": "Realtime qualification timed out"
+    },
+    {
+      "variant": "weighted queue",
+      "resultsSha256": "d61c378daeb4fcca40f999c6910e5b1fb14939a4c31995da50eab49f685d62db",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "bd3e6022e26815a35146daa77ac588525e8b5fe712d07c18fd9a10c2738a457d",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "d4f0d8895a0a340025b5f228e1579d0069ee40f0abccc10e205cf8b385fa357a",
+      "passed": false,
+      "medianIdlePercent": 17.86,
+      "lastSnapshotSeconds": 62.68,
+      "maxSlipMs": 1308.56,
+      "forwarded": 64332,
+      "dropped": 898458,
+      "medianAudioFrames": 91.0,
+      "medianVideoFrames": 4.0,
+      "failure": "Realtime qualification timed out"
+    },
+    {
+      "variant": "opportunistic",
+      "resultsSha256": "fd13051997a2fabf071f52436ddd01330366ceda4fcf2576d43fe4487db5fa9c",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "b7497259547017323a11f01a223f5b28064b8bbfac7f50ac6e061fb7d1881884",
+      "passed": false,
+      "medianIdlePercent": 0.67,
+      "lastSnapshotSeconds": 64.31,
+      "maxSlipMs": 23222.86,
+      "forwarded": 786494,
+      "dropped": 136,
+      "medianAudioFrames": 75.5,
+      "medianVideoFrames": 542.0,
+      "failure": "Realtime qualification timed out"
+    },
+    {
+      "variant": "opportunistic stage only",
+      "resultsSha256": "ef671b3b46c44a4866a9cecd799943ca7a173e4f7e3dac37e813f42dc85009d4",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "audioOperatorSha256": "b7497259547017323a11f01a223f5b28064b8bbfac7f50ac6e061fb7d1881884",
+      "passed": false,
+      "medianIdlePercent": 3.9,
+      "lastSnapshotSeconds": 41.42,
+      "maxSlipMs": 1328.9,
+      "forwarded": 667397,
+      "dropped": 103,
+      "medianAudioFrames": 1630.0,
+      "medianVideoFrames": 514.0,
+      "failure": "A stage worklet output stopped\n\n495 !== 0\n",
+      "video": {
+        "cameras": 240,
+        "hidden": 0,
+        "screens": 30,
+        "minFramesPerSecond": 12.023217435104765,
+        "frozen": 270,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 435,
+          "renderedSamples": 342965471,
+          "missedSamples": 844,
+          "gapSamples": 104945185,
+          "gaps": 7375,
+          "gapsOver20ms": 6915,
+          "gapsOver150ms": 4016
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 60,
+          "renderedSamples": 43259325,
+          "missedSamples": 0,
+          "gapSamples": 12732227,
+          "gaps": 901,
+          "gapsOver20ms": 850,
+          "gapsOver150ms": 484
+        }
+      }
+    }
+  ],
+  "regressions": [
+    {
+      "name": "regression-frames",
+      "resultsSha256": "cea0369bb896ffd3bda87001e9f6fbd596c9851574fb55fdb32320dd48000f63",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "groups": [
+        {
+          "participants": 2,
+          "passed": true
+        },
+        {
+          "participants": 4,
+          "passed": true
+        },
+        {
+          "participants": 8,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "name": "regression-canvas",
+      "resultsSha256": "c1b7aba1d6a36000a372b64ae6a2c515988123cdbcbb3ccb8be18caea790e62c",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "groups": [
+        {
+          "participants": 2,
+          "passed": true
+        },
+        {
+          "participants": 4,
+          "passed": true
+        },
+        {
+          "participants": 8,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "name": "regression-stage-frames",
+      "resultsSha256": "2e27a498f9d0ddd3ec696fb9a6ed3965faa5ca46b50e3cf9799406c29532c939",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "audioOperatorSha256": "b7497259547017323a11f01a223f5b28064b8bbfac7f50ac6e061fb7d1881884",
+      "groups": [
+        {
+          "participants": 4,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "name": "regression-stage-canvas",
+      "resultsSha256": "dbd8292d8d73277f4ebc294a38a2d3c68f9139bdedf1f1fe8fd05dfe8c41cc00",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "audioOperatorSha256": "b7497259547017323a11f01a223f5b28064b8bbfac7f50ac6e061fb7d1881884",
+      "groups": [
+        {
+          "participants": 4,
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

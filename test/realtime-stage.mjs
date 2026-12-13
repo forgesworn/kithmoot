@@ -89,3 +89,74 @@ export function stageAudioPaths(plan, clients, secondary, baseline, samples) {
   }
   return paths;
 }
+
+// Count output independently of decoder submissions. An advancing audio
+// context alone cannot tell us whether a single participant went silent.
+export function stageRender(plan, baseline, samples) {
+  const totals = {};
+  for (const [i, sources] of plan.entries()) {
+    for (const [j, source] of sources.entries()) {
+      const role = source.role === 'screen' ? 'shares' : 'microphones';
+      const path = totals[role] ??= { directions: 0, stalledWindows: 0, renderedSamples: 0,
+        missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
+      path.directions++;
+      const stats = rows => rows[i].adapter.decoders[j].pcmRender;
+      let previous = stats(baseline);
+      for (const rows of samples) {
+        const current = stats(rows);
+        assert(previous && current, 'Missing worklet output counters');
+        for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
+          const delta = current[key] - previous[key];
+          assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
+          path[key] += delta;
+        }
+        if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
+        previous = current;
+      }
+    }
+  }
+  return totals;
+}
+
+// Use the same counter differences as the overall gate. Reports arrive on
+// the next worklet credit, so these are observation times, not onset times.
+export function stageAudioWindows(plan, baseline, samples, times, producer) {
+  const windows = [];
+  let previous = baseline, fromMs = 0;
+  for (const [i, rows] of samples.entries()) {
+    const toMs = times[i];
+    const all = stageRender(plan, previous, [rows]);
+    const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
+    if (over20ms) {
+      const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
+      windows.push({ fromMs, toMs, over20ms, over150ms: all.microphones.gapsOver150ms + all.shares.gapsOver150ms,
+        producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
+        producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
+    }
+    previous = rows;
+    fromMs = toMs;
+  }
+  return windows;
+}
+
+// The fixture's interval counts reset at every snapshot. Exclude setup
+// and teardown. A missing IPC interval (including the bounded sample cap)
+// makes the peak unknown, even when all retained intervals look healthy.
+export function operatorTimerSummary({ measurementStart, measurementEnd, periodic }) {
+  const start = measurementStart?.timer?.until, end = measurementEnd?.timer?.until;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const summary = { ticks: 0, over20ms: 0, over80ms: 0, over150ms: 0, maxSlipMs: 0, peakAtMs: null };
+  let previous = start;
+  for (const { timer } of [...periodic, measurementEnd]) {
+    if (!timer) return null;
+    if (timer.until <= start || timer.until > end) continue;
+    if (timer.since !== previous) return null;
+    previous = timer.until;
+    for (const key of ['ticks', 'over20ms', 'over80ms', 'over150ms']) summary[key] += timer[key];
+    if (timer.maxSlipMs > summary.maxSlipMs) {
+      summary.maxSlipMs = timer.maxSlipMs;
+      summary.peakAtMs = Math.round(timer.peakAtMs - start);
+    }
+  }
+  return summary.ticks ? summary : null;
+}

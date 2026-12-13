@@ -170,18 +170,23 @@ and membership changes separately, including when a presenter leaves.
 
 The optional `audioPriority` setting lets one listener temporarily receive
 fewer cameras without reconnecting. Order the approved sources with the
-most important camera first. The listener checks its local decoder totals
-once a second. If at least three audio frames and at least 5% of played
-plus late frames miss their deadline for two consecutive samples, keep
-only that first camera. Two more bad samples can pause it too. A single
-camera pauses after the first pair of bad samples. Microphones and
-presentations remain subscribed throughout.
+most important camera first. Each second, the listener counts late frames
+and refusals at the decoder and playback queues. With PCM it also measures
+gaps when playback resumes, in units of 960 samples (20 ms). Use the
+larger of these two loss estimates because a refusal can cause a gap.
+Count progress from rendered samples on PCM and decoded frames otherwise.
+Only the resulting camera selection leaves the listener.
+
+If at least three frames and at least 5% of played plus missed frames
+are lost for two consecutive samples, keep only the first camera. Two more
+bad samples can pause it too. A single camera pauses after the first pair
+of bad samples. Microphones and presentations remain subscribed throughout.
 
 Bring back one camera after five samples with audio progress, at most
-2% late frames across those samples and no current pressure. The existing
+2% missed frames across those samples and no current pressure. The existing
 keyframe and picture ordering rules handle the gap. These are experimental
 thresholds. They do not diagnose the cause of delay or measure audible
-quality. A long outage without arrivals provides no lateness signal.
+quality. A complete stall can leave all counters flat.
 Without the option or a matching operator the initial gallery stays fixed.
 See the [temporary video pause protocol](realtime-wire.md#temporary-video-pauses)
 for expiry and the metadata visible to the operator.
@@ -215,6 +220,33 @@ publication ID and releases it when the decoder closes. The mixer still owns
 per-source gain and RMS, and the application still owns the mixer and its
 sink. In this mode `onRemoteStream` supplies video tracks only. An audio-only
 source supplies an empty stream.
+
+The interactive mixer schedules its first PCM block 28 ms ahead in a
+foreground tab, 20 ms in the background. For a dedicated producer use
+`createRealtimeAudioMixer({ playout: 'programme' })` to reserve another
+60 ms for remote microphones and screen audio. Choose it when creating
+the mixer, before attaching sources. It affects both the producer's local
+monitor and authorised programme tracks. The local microphone and video
+do not acquire this delay. Check lip sync before using a producer as a
+speaker. The setting grants no permission to publish.
+
+The extra time applies to the first block and after an explicit reset.
+An underrun uses ordinary restart timing. The limit stays at eight
+outstanding blocks per source and 150 ms to the next scheduled start.
+More reserve leaves less room for incoming bursts. Use interactive timing
+for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
+
+With the built-in PCM mixer, each decoder snapshot includes `pcmRender`.
+The worklet reports 48 kHz sample counts on its existing queue-credit
+messages. `renderedSamples` counts samples copied to that output, including
+digital silence. `missedSamples` counts scheduled samples that expired
+before copying. `gapSamples` counts empty intervals **between** copied
+spans. These can overlap missed samples, so do not add the two. `gaps`,
+`gapsOver20ms` and `gapsOver150ms` count resumed interruptions. Initial
+silence, an open-ended stall and a deliberate reset do not count as
+resumed gaps. Check progress as well. Counts can lag until the next block
+finishes. They carry no audio content and cannot verify sound after gain,
+at the device output or in the room.
 
 To replace an unavailable operator, connect to another explicitly selected
 operator and call `replaceForwarder`. Neither operator receives the room
@@ -300,6 +332,52 @@ counts application datagram bytes, excluding IP/DTLS/TURN overhead; frame-age
 measurements use checksummed synthetic pixel timestamps and same-host clocks.
 Invalid markers are missing observations, not latency values.
 
+### Decoded video delivery
+
+The experimental adapter uses a generated video track when the browser
+provides a writable `MediaStreamTrackGenerator`. It can send a decoded
+picture at the configured size without drawing it to a canvas and then
+capturing the canvas again. It stamps the picture on the listener's
+clock. Other sizes still pass through the configured drawing surface.
+Browsers without a writable generator use the canvas track.
+
+Each output allows one picture write at a time. If the sink falls
+behind, skip a display update and continue decoding dependencies.
+On a discontinuity, queue black after the last write, discard any
+previous recovery picture and require a new keyframe. Keep the first
+new picture if black is still being written. Closing a track discards
+any held recovery picture. The canvas path explicitly requests capture
+of black and the first picture after recovery when supported.
+
+Use `REALTIME_VIDEO_OUTPUT=frames` with an audio/video run to require
+the generated track on every requested video. Use `canvas` to hide the
+generator and verify the fallback in the same Chromium build. Without
+this setting each browser chooses its available output. Per-decoder
+`videoOutput` identifies the path. The checks for masking, advancing
+pictures and sound still apply.
+
+Run `node test/realtime-video.mjs` after installing Chromium for a
+local comparison. One synthetic VP8 sequence drives 17 decoders at
+320 × 180 and 12 fps. The test alternates the order across four pairs.
+Each pass times 96 pictures per decoder including a final 300 ms drain.
+It reports renderer thread time, presented frame callbacks, drops and
+gaps. After timing, it checks the picture turns black on reset and
+returns with just one replacement keyframe. The first canvas attempt
+stayed black until we explicitly requested the recovery frame.
+
+In [the M1 comparison](evidence/programme-video-20261213.json) all
+6,528 expected frame callbacks arrived on each path. Median renderer
+thread time was 111 ms with generated tracks and 268 ms with canvas.
+This measures one renderer thread. Browser-wide CPU, battery life and
+the delay between speech and facial movement need separate tests.
+
+On the M4 Max both paths passed calls with two, four and eight
+participants and a four-person stage with two protected presentations.
+The four-person call included loss and forwarder replacement. The
+eight-person picture age at p95 was 162 ms with generated tracks and
+152 ms with canvas. Lower renderer cost alone does not establish
+lower end-to-end latency. See the [combined stage results](programme-listening.md#video-delivery-and-stage-audio).
+
 ### Forwarded cameras and two protected presentations
 
 ```sh
@@ -311,7 +389,10 @@ Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
 sees the next cameras in a circular order. The first and last participants
 each add a protected share with audio. After setup, every requested video
-and every audio decoder must advance in each sampling window. Check the
+and every audio decoder must advance in each sampling window. In PCM
+mode every worklet output must also advance. The generated sources are
+continuous, so a resumed gap over 150 ms fails this stage check. Reports
+separate microphones and presentations under `measurement.render`. Check the
 covered centre and visible edge of each share and reject delivery of any
 unrequested publication. Then hide and restore one presentation while
 checking picture and audio on the other. CI exercises four participants
@@ -323,8 +404,10 @@ After the ordinary checks, release only that listener's generated audio in
 paused video for 1.25 seconds after removing the delay, progress on every
 audio decoder, the leading camera and both shares, and continued decoding
 of the paused camera at another listener. Require fresh video on the
-original link within ten seconds of that check. Keep these observations
-separate from baseline rates. No physical playback is involved.
+original link within ten seconds of that check. For PCM, repeat after
+recovery by refusing every fourth decoded block at the mixer instead of
+delaying packets. Require both refusals and render gaps. Keep these
+observations separate from baseline rates. No physical playback is involved.
 
 To split the load, use a second disposable Playwright Chromium server on
 loopback with the matching build, headless, `--enable-automation`,
@@ -343,6 +426,14 @@ only cameras in the same browser process as the listener. The audio report
 groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
+
+To exercise one producer and ten or more independent viewers during the same
+measurement, use the [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run).
+The producer requests one post-gain audio track for each permitted source
+with `programmeTrack(id, signal)`. Revoking the signal, detaching the
+source or closing the mixer ends that route. The caller checks permission
+and selects what enters the programme. The listener mix can include
+private sources and must never be used as the broadcast input.
 
 ### Forwarded audio
 
@@ -370,7 +461,12 @@ fresh playback to recover and both directions to meet the normal cadence gate.
 
 The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
-the transfer, within the existing per-source queue limit. Hidden pages
+the transfer, within the existing per-source queue limit. When the lead
+falls to 640 samples (the batch interval plus two 128-sample quanta), the
+mixer sends the waiting batch immediately. After missing a boundary by up
+to 8 ms, the source resumes one 20 ms period after that boundary. This
+leaves at least 12 ms for transfer. Longer interruptions and new sources
+use the full startup lead. Hidden pages
 transfer immediately because browsers may throttle their timers. Playback
 still applies each source's own gain and measures its level independently.
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
@@ -385,14 +481,18 @@ from every source.
 When using this mixer, the adapter selects `attachPcm(id, 1, 'speech')`
 for microphone audio and `'unchanged'` for presentations. Direct callers
 default to `'unchanged'`. Only 20 ms mono speech blocks at 48 kHz qualify.
-Once the next block starts at least 125 ms ahead of playback for ten
-consecutive blocks, the mixer can overlap two matching stretches of
-waveform within one block. It earns 1 ms per qualifying block, spends
-2.5–10 ms per edit and holds at most 10 ms of credit. It keeps no samples
-between edits. A shorter lead, reset, different block size or failed
-match clears the credit. The eight-block cap and 150 ms start limit still
-apply. A scheduled block can therefore be shorter than 20 ms. Measure
-output gaps alongside refused blocks when assessing listening quality.
+When a block starts at least 125 ms ahead of playback, the mixer can
+shorten it by overlapping similar stretches of its waveform. At 40 ms or
+less it starts earning credit to extend speech, but only uses it at 16 ms
+or less. Extension crossfades back within the same block and requires a
+closer match to avoid repeating sharp sounds. Presentation audio is unchanged.
+
+Both directions earn 1 ms per qualifying block and need 10 ms of credit
+before spending 2.5–10 ms on an edit. Credit is capped at 10 ms. A change
+of direction, lead between the two bands, reset, different block size or
+failed match clears the credit. No waveform is retained between blocks.
+The eight-block cap and 150 ms start limit still apply. Measure output gaps
+alongside refused blocks when assessing listening quality.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real

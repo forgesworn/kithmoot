@@ -160,11 +160,18 @@ export class NodeSupervisor {
       return structuredClone(state.offer)
     })
   }
+  offerRecap(ticket: string, id: string, envelope: string) {
+    return this.ledger.recaps.offer(ticket, id, envelope, {
+      open: (sealed, proposal, members, protocol, action) => protocol.open(sealed, proposal, members, this.#receiptKey, action),
+      sign: (proposal, members, offers, now, protocol, action) => protocol.sign(proposal, members, offers, this.#receiptKey, now, action),
+    })
+  }
   tick(): Promise<void> {
     if (this.#ticking) return Promise.resolve()
     this.#ticking = true
     return this.#serial(async () => {
       const now = this.now()
+      this.ledger.collectRecaps()
       for (const room of this.ledger.rooms()) if (room.ends !== undefined && room.ends <= now && room.state === 'active') {
         this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends })
       }

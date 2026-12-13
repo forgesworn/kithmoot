@@ -47,7 +47,12 @@ function setup() {
       if (failSource) throw new Error('private source device detail')
       this.sourceStreams.push(stream); return node()
     })
-    createMediaStreamDestination = vi.fn(() => ({ ...node(), stream: new Stream([output]) }))
+    outputs: Track[] = []
+    createMediaStreamDestination = vi.fn(() => {
+      const track = this.outputs.length ? new Track() : output
+      this.outputs.push(track)
+      return { ...node(), stream: new Stream([track]) }
+    })
     limiter = { ...node(), threshold: parameter(0), knee: parameter(0), ratio: parameter(1), attack: parameter(1), release: parameter(1) }
     createDynamicsCompressor = vi.fn(() => this.limiter)
     constructor(options: AudioContextOptions & { sinkId?: unknown }) {
@@ -84,6 +89,34 @@ describe('conference audio mixer', () => {
     expect(b.contexts[0].limiter.ratio.value).toBe(20)
     expect(b.contexts[0].limiter.threshold.value).toBe(-3)
     mixer.close(); expect(first.stop).not.toHaveBeenCalled(); expect(second.stop).not.toHaveBeenCalled()
+  })
+
+  it('routes only selected inputs and ends their tracks on revocation, detach and close', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer()
+    const caller = new Track(), lease = new AbortController(), next = new AbortController()
+    mixer.attach('private', stream(caller))
+    const decoded = await mixer.attachPcm('public')
+    expect(() => mixer.programmeTrack('unknown', lease.signal)).toThrow()
+    const allowed = mixer.programmeTrack('public', lease.signal)
+    expect(allowed).not.toBe(b.output)
+    expect(b.gains[1].connect).toHaveBeenCalledTimes(1)
+    expect(b.gains[2].connect).toHaveBeenCalledTimes(2)
+    expect(() => mixer.programmeTrack('public', next.signal)).toThrow()
+    lease.abort()
+    expect(allowed.readyState).toBe('ended')
+    expect(() => mixer.programmeTrack('public', lease.signal)).toThrow()
+    expect(b.gains[2].disconnect).toHaveBeenCalledWith(b.contexts[0].createMediaStreamDestination.mock.results[1].value)
+    const second = mixer.programmeTrack('public', next.signal)
+    decoded.close()
+    expect(second.readyState).toBe('ended')
+    mixer.attach('public', stream())
+    expect(b.contexts[0].outputs).toHaveLength(3)
+    const last = mixer.programmeTrack('public', next.signal)
+    expect(b.output.readyState).toBe('live')
+    mixer.close()
+    next.abort()
+    expect(last.readyState).toBe('ended')
+    expect(caller.readyState).toBe('live')
   })
 
   it('bounds source admission and refuses duplicate IDs, invalid gains and empty or ended sources', async () => {
@@ -205,8 +238,12 @@ describe('conference audio mixer', () => {
     const replacement = await mixer.attachPcm('replacement')
     expect(replacement.push(960, copy)).toBe(false)
     expect(copy).toHaveBeenCalledTimes(8)
-    worklet.port.onmessage({ data: [0, 8] })
+    worklet.port.onmessage({ data: [0, 8, 0, 123, 4, 5, 1, 0, 0] })
     expect(replacement.push(960, copy)).toBe(true)
+    expect(replacement.renderStats?.().renderedSamples).toBe(0)
+    worklet.port.onmessage({ data: [0, 1, 9, 959, 1, 2, 1, 0, 0] })
+    expect(replacement.renderStats?.()).toEqual({ renderedSamples: 959, missedSamples: 1,
+      gapSamples: 2, gaps: 1, gapsOver20ms: 0, gapsOver150ms: 0 })
     mixer.close()
   })
 
@@ -238,6 +275,97 @@ describe('conference audio mixer', () => {
     await vi.runOnlyPendingTimersAsync()
     expect(port.postMessage).not.toHaveBeenCalled()
   })
+
+  it('lets a producer absorb a 60 ms scheduling delay without a hole or a change to the sound', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2, playout: 'programme' })
+    const speech = await mixer.attachPcm('mic', 1, 'speech')
+    const share = await mixer.attachPcm('share')
+    const { port } = b.worklets[0]
+    const send = async (stamp: number) => {
+      for (const input of [speech, share]) expect(input.push(960, data => data.fill(stamp))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      return port.postMessage.mock.calls.at(-1)![0] as { start: number; samples: Float32Array }[]
+    }
+    const first = await send(.25)
+    const start = 42 * 48_000 + 88 * 48
+    expect(first.map(block => block.start)).toEqual([start, start])
+    // The second block is due after 20 ms but only arrives at 80 ms.
+    b.contexts[0].currentTime += .080
+    const second = await send(.5)
+    expect(second.map(block => block.start)).toEqual([start + 960, start + 960])
+    for (const block of second) expect(block.samples).toEqual(new Float32Array(960).fill(.5))
+    // Keep the existing 150 ms ceiling even when more blocks arrive together.
+    for (let i = 0; i < 6; i++) await send(.75)
+    // Return the first credit on each slot. The next block is now 168 ms
+    // ahead, so the time limit alone must refuse it.
+    for (const index of [0, 1]) port.onmessage({ data: [index, 1, 0, 960, 0, 0, 0, 0, 0] })
+    expect(speech.push(960, vi.fn())).toBe(false)
+    expect(share.push(960, vi.fn())).toBe(false)
+    mixer.close()
+  })
+
+  it('only takes the extra producer reserve at startup and reset, never again during an underrun', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ playout: 'programme' })
+    const input = await mixer.attachPcm('voice', 1, 'speech')
+    const { port } = b.worklets[0]
+    const push = async () => {
+      expect(input.push(960, samples => samples.fill(.25))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      return port.postMessage.mock.calls.at(-1)![0][0].start as number
+    }
+    const first = await push()
+    const now = first + 960 + 48 * 50
+    b.contexts[0].currentTime = (now - .1) / 48_000
+    expect(await push()).toBe(now + 28 * 48)
+    input.reset()
+    expect(await push()).toBe(now + 88 * 48)
+    mixer.close()
+  })
+
+  it('hands off a near-deadline block in time, flushing the other slots exactly once', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })
+    const first = await mixer.attachPcm('voice', 1, 'speech'), second = await mixer.attachPcm('share')
+    const { port } = b.worklets[0]
+    const copy = (samples: Float32Array) => { samples.fill(.25) }
+    expect(first.push(960, copy)).toBe(true)
+    await vi.advanceTimersByTimeAsync(8)
+    const start = port.postMessage.mock.calls[0][0][0].start
+    const next = start + 960
+    // Only 4 ms left. The ordinary 8 ms handoff would lose the attack.
+    b.contexts[0].currentTime = (next - 192) / 48_000
+    expect(second.push(960, copy)).toBe(true)
+    expect(port.postMessage).toHaveBeenCalledTimes(1)
+    expect(first.push(960, copy)).toBe(true)
+    expect(port.postMessage.mock.calls[1][0]).toEqual([
+      expect.objectContaining({ slot: 1 }),
+      expect.objectContaining({ slot: 0, start: next }),
+    ])
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).toHaveBeenCalledTimes(2)
+    mixer.close()
+  })
+
+  it.each([[0, 20], [4, 20], [8, 20], [9, 37], [180, 208]])(
+    'resumes after a %i ms underrun without replaying or clipping the next block', async (late, expected) => {
+      vi.useFakeTimers()
+      const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+      const input = await mixer.attachPcm('speech', 1, 'speech')
+      const { port } = b.worklets[0]
+      expect(input.push(960, samples => samples.fill(.25))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      const end = port.postMessage.mock.calls[0][0][0].start + 960
+      b.contexts[0].currentTime = (end + late * 48 - .1) / 48_000
+      expect(input.push(960, samples => samples.fill(.5))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      const [block] = port.postMessage.mock.calls[1][0]
+      expect(block.start - end).toBe(expected * 48)
+      expect(block.samples).toEqual(new Float32Array(960).fill(.5))
+      mixer.close()
+    },
+  )
 
   it('transfers audio immediately while the page is hidden', async () => {
     vi.useFakeTimers()
@@ -271,7 +399,7 @@ async function replay(clockRate: number, speech: boolean, burst = false) {
     b.contexts[0].currentTime = now / 48_000
     while (ends.length && ends[0] <= now) {
       ends.shift()
-      port.onmessage({ data: [0, 1] })
+      port.onmessage({ data: [0, 1, 0, 960, 0, 0, 0, 0, 0] })
     }
     // One 500 ms voiced marker per second. Fundamental plus a harmonic.
     for (let i = 0; i < block.length; i++) {
@@ -328,4 +456,19 @@ it('preserves the buffer during a burst followed by a catch-up gap', async () =>
   expect(playback.shortened).toBe(0)
   expect(playback.refused).toBe(0)
   expect(playback.gap).toBe(0)
+})
+
+it('keeps each voiced marker continuous when the render clock runs 3% fast', async () => {
+  const playback = await replay(1.03, true)
+  expect(playback.refused).toBe(0)
+  expect(playback.gap).toBe(0)
+  expect(playback.markers).toHaveLength(30)
+  playback.markers.forEach((frame, i) => expect(Math.abs(frame - i * 48_000 * 1.03)).toBeLessThan(48 * 20))
+  expect(playback.positive * 48_000 / playback.voicedFrames).toBeCloseTo(160, 0)
+  expect(playback.maxStep).toBeLessThan(.03)
+  expect(playback.maxLead).toBeLessThanOrEqual(48 * 26)
+  expect(-playback.shortened).toBeLessThanOrEqual(1500 * 960 * .05)
+  const screen = await replay(1.03, false)
+  expect(screen.shortened).toBe(0)
+  expect(screen.gap).toBeGreaterThan(0)
 })

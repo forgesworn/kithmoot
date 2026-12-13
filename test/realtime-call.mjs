@@ -12,7 +12,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { stageProfile, stageSources, stageMeasurement, stageAudioPaths } from './realtime-stage.mjs';
+import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
+import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -24,6 +25,8 @@ const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
 const audioPlayout = process.env.REALTIME_AUDIO_PLAYOUT ?? 'tracks';
 assert(['pcm', 'tracks'].includes(audioPlayout), 'Unknown audio playback graph');
+const videoOutput = process.env.REALTIME_VIDEO_OUTPUT;
+if (videoOutput !== undefined) assert(media === 'audio-video' && ['canvas', 'frames'].includes(videoOutput), 'Choose canvas or frames for video');
 const oneListener = media === 'audio-listener';
 assert(!oneListener || !meshBaseline, 'The single-listener profile requires forwarding');
 const audioSubscriptions = process.env.REALTIME_AUDIO_SUBSCRIPTIONS ?? 'all';
@@ -36,6 +39,12 @@ const audioOnly = media !== 'audio-video';
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
+const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
+if (audience) {
+  assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
+    'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
+  assert(counts.every(n => n - stage.second >= 2), 'Keep the producer on the first host');
+}
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
 assert(stage || counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
@@ -57,7 +66,12 @@ const children = new Set();
 let browser, secondBrowser, server;
 const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
-  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false, clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host', publicSpry: !!profiles,
+  media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false,
+  clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host',
+  ...(audience && { audienceBrowsers: { localPlayers: audience.local, remotePlayers: audience.remote.map(c => c.players) },
+    audienceStartup: { warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
+      hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
+  publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
@@ -89,9 +103,10 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
   while (Date.now() < end) { const value = await fn(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 150)); }
   throw new Error(message);
 }
-// After the ordinary media checks delay one non-presenter only. Observe
+// After the ordinary media checks impair one non-presenter only. Observe
 // the same second camera on a separate link as a control.
-async function exerciseAudioPriority(pages, expected, target) {
+async function exerciseAudioPriority(pages, expected, target, playout = false) {
+  const inject = playout ? 'refuseStagePcm' : 'delayStageAudio';
   const listener = pages[target], plan = expected[target];
   const cameras = plan.flatMap((s, i) => s.role === 'camera' && s.video ? [i] : []);
   const [first, second] = cameras;
@@ -99,16 +114,19 @@ async function exerciseAudioPriority(pages, expected, target) {
   const common = expected[other].findIndex(s => s.video?.id === plan[second].video.id);
   const read = () => call(listener, 'stageProgress');
   const before = await read();
-  await call(listener, 'delayStageAudio', true);
-  let previous = before;
+  await call(listener, inject, true);
+  // Observe two consecutive 150 ms intervals without the second camera.
+  // Stop injecting before another pair of one-second pressure samples
+  // can pause the leading camera and require a second recovery window.
+  let previous = before, still = 0;
   const paused = await until(async () => {
-    await new Promise(resolve => setTimeout(resolve, 450));
     const now = await read(), last = previous;
     previous = now;
-    return now[second].packets === last[second].packets && now[first].packets > last[first].packets
-      && now.some((row, i) => row.late > before[i].late) && now;
-  }, 10000, 'Listener did not shed the second camera under sustained late audio');
-  await call(listener, 'delayStageAudio', false);
+    still = now[second].packets === last[second].packets && now[first].packets > last[first].packets ? still + 1 : 0;
+    return still >= 2
+      && now.some((row, i) => playout ? row.refused > before[i].refused && row.gaps > before[i].gaps : row.late > before[i].late) && now;
+  }, 10000, 'Listener did not shed the second camera under ' + inject);
+  await call(listener, inject, false);
   const unaffected = (await call(pages[other], 'stageProgress'))[common];
   await new Promise(resolve => setTimeout(resolve, 1250));
   const held = await read();
@@ -124,6 +142,8 @@ async function exerciseAudioPriority(pages, expected, target) {
   }, 10000, 'Camera did not resume decoding on the original link');
   return { audioPaths: plan.filter(s => s.audio).length, shares: plan.filter(s => s.role === 'screen').length,
     lateFrames: paused.reduce((n, row, i) => n + row.late - before[i].late, 0),
+    refusedBlocks: paused.reduce((n, row, i) => n + row.refused - before[i].refused, 0),
+    renderGapSamples: paused.reduce((n, row, i) => n + row.gaps - before[i].gaps, 0),
     pausedPackets: held[second].packets - paused[second].packets, resumedFrames: recovered[second].video - held[second].video };
 }
 async function operator(secretKey, clients, namespace, relay, name) {
@@ -157,7 +177,7 @@ async function operatorSnapshot(child) {
     function receive(message) {
       if (message?.id !== id) return;
       if (!message.forwarding) finish(new Error('Audio operator stopped before taking a snapshot'));
-      else finish(null, { forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
+      else finish(null, { timer: message.timer, forwarding: message.forwarding, loop: message.loop, cpu: message.cpu, uptimeSeconds: message.uptimeSeconds });
     }
     child.on('message', receive);
     child.send(id, error => { if (error) finish(error); });
@@ -246,6 +266,12 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (audience) {
+    const programme = join(output, 'programme.mjs');
+    await build({ entryPoints: [join(root, 'test/realtime-programme.browser.ts')], bundle: true, platform: 'browser', format: 'esm',
+      define: { 'import.meta.env.BASE_URL': '"/"' }, outfile: programme });
+    results.artifacts.programmeSha256 = await digest(programme);
+  }
   if (diagnoseOperator) {
     await build({ entryPoints: [join(root, 'test/realtime-audio-operator.ts')], bundle: true, platform: 'node', format: 'esm',
       outfile: diagnosticOperator });
@@ -256,6 +282,10 @@ try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
       if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><button id="share">Prepare protected share</button><script type="module" src="/fixture.mjs"></script>'); return; }
       const files = { '/fixture.mjs': join(prepared, 'fixture.mjs') };
+      if (audience) {
+        files['/programme.mjs'] = join(output, 'programme.mjs');
+        files['/voice-worklet.js'] = join(root, 'dist/src/programme-worklet.js');
+      }
       for (const name of ['transport.mjs', 'sapflow.mjs', 'sapflow_realtime_bg.wasm']) files['/runtime/' + name] = join(root, 'dist/realtime-runtime', name);
       if (!files[pathname]) { res.writeHead(404); res.end(); return; }
       res.setHeader('content-type', extname(pathname) === '.wasm' ? 'application/wasm' : 'text/javascript'); res.end(await readFile(files[pathname]));
@@ -300,6 +330,8 @@ try {
         const shareHost = oneListener && i > 0 && (i - 1) % lightPeersPerPage !== 0;
         if (!shareHost) {
           const context = await (secondary(i) ? secondBrowser : browser).newContext({ ignoreHTTPSErrors: false }); contexts.push(context);
+          // Exercise the compatibility path in the same browser and bundle.
+          if (videoOutput === 'canvas') await context.addInitScript(() => Reflect.deleteProperty(window, 'MediaStreamTrackGenerator'));
           host = await context.newPage();
           host.on('pageerror', () => { group.browserError = true; });
         }
@@ -307,7 +339,7 @@ try {
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
         descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
-          namespace, index: i, audioOnly, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
+          namespace, index: i, audioOnly, audience: !!audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
       }
@@ -316,7 +348,7 @@ try {
         const popupEvent = page.waitForEvent('popup'); await page.locator('#share').click(); const popup = await popupEvent; protectedPopups.push(popup);
         // The exact generated input used by the product protected-share gate.
         const { syntheticSource } = await import(pathToFileURL(join(prepared, 'protected-source.mjs')).href);
-        await syntheticSource(popup);
+        await syntheticSource(popup, false, audience ? presenters.indexOf(presenter) : undefined);
         await popup.getByRole('button', { name: 'Choose a window or tab' }).click();
         await popup.getByRole('button', { name: 'Hide a region', exact: true }).click();
         await popup.getByRole('button', { name: 'Resize shared area', exact: true }).press('ArrowLeft');
@@ -348,6 +380,11 @@ try {
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
       group.initial = await healthy(pages, expected);
+      if (videoOutput) {
+        for (const [i, sources] of expected.entries()) for (const [j, source] of sources.entries()) {
+          if (source.video) assert.equal(group.initial[i].adapter.decoders[j].videoOutput, videoOutput, 'Wrong video output path');
+        }
+      }
       assert(group.initial.every(row => row.transport.delivery === 'finite-lifetime' && row.transport.maxPacketLifeTimeMs === 250), 'The negotiated finite lifetime must be exactly250ms');
       await new Promise(resolve => setTimeout(resolve, 1500));
       group.continued = await healthy(pages, expected);
@@ -367,10 +404,23 @@ try {
       const windows = (stage?.seconds ?? 4) * 2;
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
-      for (let i = 0; i < windows; i++) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
-      }
+      // Retain stage health checks throughout audience setup, media load,
+      // picture changes and withdrawal, even if they exceed the minimum.
+      const sampleTimes = [], phases = {}, producer = 1;
+      const elapsed = () => Math.round(performance.now() - startedMeasurement);
+      const mark = phase => { phases[phase] = elapsed(); };
+      let complete = !audience, failure;
+      const programme = audience && import('./realtime-audience.mjs')
+        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[producer], clients, viewers, mark)))
+        .then(result => { group.audience = result; }, error => { failure = error; })
+        .finally(() => { complete = true; });
+      try {
+        do {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
+          if (audience) sampleTimes.push(elapsed());
+        } while (!complete || (!failure && samples.length < windows));
+      } finally { await programme; }
       const durationMs = performance.now() - startedMeasurement;
       const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
       const final = samples.at(-1);
@@ -393,6 +443,9 @@ try {
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
       if (stage) {
+        if (audioPlayout === 'pcm') group.measurement.render = stageRender(expected, baseline, samples);
+        if (audience) group.measurement.audienceTiming = { phases,
+          gapWindows: stageAudioWindows(expected, baseline, samples, sampleTimes, producer) };
         group.measurement.audioPaths = stageAudioPaths(expected, clients, secondary, baseline, samples);
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = stageMeasurement(expected, group.measurement.decodedVideoFrames, baseline, samples, durationMs);
@@ -402,6 +455,19 @@ try {
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
+      if (group.operatorSamples) group.measurement.operatorTimer = operatorTimerSummary(group.operatorSamples);
+      if (failure) throw failure;
+      if (audience) {
+        assert(group.audience.joins.length === audience.total && group.audience.joins.every(p =>
+          Number.isFinite(p.firstGalleryMs) && p.firstGalleryMs >= 0 && !p.missingTones && !p.stalls),
+          'An early viewer lost picture or sound while others joined');
+        assert(group.audience.windows.length && group.audience.windows.every(w => w.advancing === audience.total),
+          'A concurrent audience sample lost picture or sound');
+        assert(group.audience.playback.length === audience.total && group.audience.playback.every(p =>
+          p.frames > 0 && p.windows > 0 && p.stalls === 0 && p.seconds > 0), 'Audience playback stalled');
+        assert(group.audience.playback.every(p => p.ticks > 0 && p.missingTones === 0),
+          'A microphone tone went missing at the audience');
+      }
       assert(group.measurement.receivedFrames.every(n => n > 0));
       assert(group.measurement.decodedAudioFrames.every(row => row.every(n => n > 2))
         && (audioOnly || group.measurement.decodedVideoFrames.every((row,i) => row.every((n,j) => expected[i][j].video ? n > 2 : n === 0))),
@@ -413,6 +479,13 @@ try {
         assert(samples.every(rows => rows.every(row => row.sourceTracksLive && !row.errors.length
           && !row.adapter.closed && row.transport.ready && !row.transport.closed)), 'A stage endpoint stopped during measurement');
         assert(final.every(row => row.unrequestedDatagrams === 0), 'Received media outside the selected subscriptions');
+        if (audioPlayout === 'pcm') {
+          const { microphones, shares } = group.measurement.render;
+          assert.equal(microphones.directions, count * (count - 1));
+          assert.equal(shares.directions, shareCount * (count - 1));
+          assert.equal(microphones.stalledWindows + shares.stalledWindows, 0, 'A stage worklet output stopped');
+          assert.equal(microphones.gapsOver150ms + shares.gapsOver150ms, 0, 'Stage audio gap exceeded 150 ms');
+        }
         assert.equal(v.cameras, cameras * count);
         assert.equal(v.hidden, count * (count - 1 - cameras));
         assert.equal(v.screens, shareCount * (count - 1));
@@ -445,7 +518,10 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
-        if (cameras === 2) group.audioPriority = await exerciseAudioPriority(pages, expected, target);
+        if (cameras === 2) {
+          group.audioPriority = await exerciseAudioPriority(pages, expected, target);
+          if (audioPlayout === 'pcm') group.playoutPriority = await exerciseAudioPriority(pages, expected, target, true);
+        }
       }
       if (group.protectedShare && !meshBaseline && !stage) {
         const [protectedPopup] = protectedPopups;

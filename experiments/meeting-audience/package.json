@@ -8,7 +8,7 @@
   "scripts": {
     "build": "esbuild browser.mjs --bundle --format=esm --outfile=dist/audience.js",
     "start": "npm run build && node demo.mjs",
-    "test": "node --test meeting.test.mjs",
+    "test": "node --test meeting.test.mjs programme.test.mjs",
     "test:browser": "npm run build && node --test browser.test.mjs",
     "rehearse": "node rehearsal.mjs"
   },

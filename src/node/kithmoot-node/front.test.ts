@@ -8,9 +8,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { WebSocket, WebSocketServer } from 'ws'
-import { createNodeFront } from './front.js'
+import { createNodeFront, type NodeFrontRoutes } from './front.js'
 
 let directory: string, cert: Buffer, key: Buffer
+let routes: NodeFrontRoutes
 let front: ReturnType<typeof createNodeFront>, frontPort: number
 const servers: (NetServer | HttpServer)[] = [], sockets: TLSSocket[] = []
 const received: { backend: string; path: string; body: Buffer; headers: Record<string, unknown> }[] = []
@@ -37,7 +38,8 @@ beforeEach(async () => {
   websocketServer.on('connection', ws => ws.on('message', data => ws.send(data)))
   const shelterPort = await listen(relay)
   const turnPort = await listen(tcpServer(socket => socket.pipe(socket)))
-  front = createNodeFront({ host: 'node.example', relayIp: '127.0.0.1', deskPort, spryPort, shelterPort, turnPorts: { udpTcp: turnPort, tls: 5349 } }, { cert, key })
+  routes = { host: 'node.example', relayIp: '127.0.0.1', deskPort, spryPort, shelterPort, turnPorts: { udpTcp: turnPort, tls: 5349 } }
+  front = createNodeFront(routes, { cert, key })
   await new Promise<void>(r => front.server.listen(0, '127.0.0.1', r)); const address = front.server.address()
   if (!address || typeof address === 'string') throw Error('front listener'); frontPort = address.port
 })
@@ -111,4 +113,25 @@ it('refuses unknown SNI and safely keeps the current certificate when reload is 
   expect(() => front.reload({ cert: 'invalid', key })).toThrow()
   expect((await request('/node/v1/info')).status).toBe(200)
   expect(() => createNodeFront({ host: 'NODE.example', relayIp: '127.0.0.1', deskPort: 1, spryPort: 2, shelterPort: 3 }, { cert, key })).toThrow()
+})
+
+it('forwards recap traffic only on the opted-in TLS listener, including preflights', async () => {
+  const original = frontPort
+  const enabled = createNodeFront({ ...routes, recapPilot: true }, { cert, key })
+  try {
+    await new Promise<void>(resolve => enabled.server.listen(0, '127.0.0.1', resolve))
+    const address = enabled.server.address()
+    if (!address || typeof address === 'string') throw Error('test listener')
+    for (const path of ['/node/v1/recap/manage', '/node/v1/recap/view', '/node/v1/recap/offer']) {
+      for (const method of ['OPTIONS', 'POST']) {
+        const before = received.length
+        frontPort = original
+        expect((await request(path, { method })).status).toBe(404)
+        expect(received).toHaveLength(before)
+        frontPort = address.port
+        expect((await request(path, { method })).status).toBe(200)
+        expect(received.at(-1)).toMatchObject({ backend: 'desk', path })
+      }
+    }
+  } finally { frontPort = original; await enabled.close() }
 })

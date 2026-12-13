@@ -237,6 +237,28 @@ describe('NostrRelayPool', () => {
     expect(b.connections).toBe(1)
   })
 
+  it('does not lose a replacement socket when the dropped reader closes again after its idle timeout', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+    const seen: string[] = []
+    pool.subscribe([{ kinds: [20461] }], event => seen.push(event.id))
+    await vi.advanceTimersByTimeAsync(1)
+    a.disconnectAll()
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(a.attempts).toBe(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(pool.health()[0]?.state).toBe('connected')
+    const live = evt()
+    const send = pool.publish(live)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await send
+    expect(seen).toEqual([live.id])
+    expect(a.attempts).toBe(2)
+    pool.close()
+    expect(a.connections).toBe(0)
+  })
+
   it('restores readers when a publish reconnects the socket before subscription recovery', async () => {
     vi.useFakeTimers()
     pool.close()

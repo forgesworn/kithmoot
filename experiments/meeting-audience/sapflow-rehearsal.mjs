@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTlsServer } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
+import { prepareProgrammeLoad } from './programme-load.mjs'
 
 const host = '127.0.0.1'
 async function listen(server) {
@@ -18,20 +19,21 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function rehearse(browser, credentials, begin, finish, output) {
+export async function withSapflow(credentials, run, meetingPort = 0) {
   const event = 'event-rehearsal'
   const question = 'Which topic next?'
   const pass = randomBytes(16).toString('hex')
   const state = await mkdtemp(join(tmpdir(), 'km-sapflow-'))
   const sockets = new Set()
-  const pages = []
-  let meeting, origin, closed, ingress, tls
+  let meeting, origin, closed, tls
   const http = createServer(), rtmp = createServer()
   try {
     const port = await listen(http)
     const ingest = await listen(rtmp)
     await Promise.all([http, rtmp].map(server => new Promise(resolve => server.close(resolve))))
+    const mode = process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency'
     origin = spawn(process.env.KITHMOOT_SAPFLOW_BIN, [], { stdio: 'ignore', env: {
+      SAPFLOW_HLS_MODE: mode,
       SAPFLOW_HTTP_ADDR: host + ':' + port, SAPFLOW_RTMP_ADDR: host + ':' + ingest, SAPFLOW_SRT_ADDR: host + ':0',
       SAPFLOW_PUBLISH_USER: 'producer', SAPFLOW_PUBLISH_PASS: pass,
     } })
@@ -55,8 +57,34 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     const now = Date.now()
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
-    meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)), programme: { port, event } })
+    meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port, event, lowLatency: mode === 'low-latency' } })
     const url = meeting.origin + '/#host=' + config.host
+    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
+    return await run({ meeting, config, question, port, event, url, publisher })
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    tls?.close()
+    http.close()
+    rtmp.close()
+    if (origin) {
+      origin.kill('SIGTERM')
+      const timer = setTimeout(() => origin.kill('SIGKILL'), 4000)
+      await closed
+      clearTimeout(timer)
+    }
+    try { await meeting?.close() } finally { await rm(state, { recursive: true, force: true }) }
+  }
+}
+
+export async function rehearse(browser, credentials, begin, finish, output) {
+  return withSapflow(credentials, origin => watchProgramme(browser, origin, begin, finish, output))
+}
+
+async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output) {
+  const pages = []
+  let ingress, load
+  try {
     const requests = new Map()
     const unexpected = new Set()
     for (let i = 0; i < 10; i++) {
@@ -80,12 +108,15 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     await phone.screenshot({ path: join(output, 'before.png') })
     await Promise.all(pages.map(page => page.getByRole('button', { name: 'Watch with sound' }).click()))
     await phone.getByText('Waiting for the programme…', { exact: true }).waitFor({ timeout: 5000 })
-    ingress = await begin({ destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert })
+    ingress = await begin(publisher)
     await Promise.all(pages.map(viewer => viewer.waitForFunction(() => {
       const status = document.getElementById('playback').textContent
       if (status.includes('unavailable')) throw new Error(status)
       return document.querySelector('video').currentTime > 0 && status === 'Playing'
     }, null, { timeout: 25_000 })))
+    if (process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
+      load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), 7)
+    }
     const first = await Promise.all(pages.map(page => page.evaluate(() => window.measurePlayback(true))))
     await phone.screenshot({ path: join(output, 'playing.png') })
     const writer = pages[1]
@@ -94,14 +125,17 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     await phone.getByText('Picture and sound check').waitFor()
     const previous = first.map(v => v.time)
     const minimum = first.map(() => Infinity)
-    for (let tick = 0; tick < 15; tick++) {
-      await delay(1000)
-      await Promise.all(pages.map(async (page, i) => {
-        const time = await page.evaluate(() => document.querySelector('video').currentTime)
-        minimum[i] = Math.min(minimum[i], time - previous[i])
-        previous[i] = time
-      }))
+    async function sample() {
+      for (let tick = 0; tick < 15; tick++) {
+        await delay(1000)
+        await Promise.all(pages.map(async (page, i) => {
+          const time = await page.evaluate(() => document.querySelector('video').currentTime)
+          minimum[i] = Math.min(minimum[i], time - previous[i])
+          previous[i] = time
+        }))
+      }
     }
+    await Promise.all([sample(), load?.run()])
     const last = await Promise.all(pages.map(page => page.evaluate(() => window.measurePlayback(false))))
     const stats = last.map((v, i) => ({ ...v, seconds: v.time - first[i].time, requests: requests.get(pages[i]), minimum: minimum[i] }))
     console.log(JSON.stringify({ browser: browser.version(), viewers: stats }))
@@ -135,19 +169,9 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     assert.equal(unexpected.size, 0)
     await finish()
   } finally {
+    await load?.close()
     await Promise.allSettled(pages.map(page => page.close()))
     const ingressError = await ingress?.close().then(() => null, error => error)
-    for (const socket of sockets) socket.destroy()
-    tls?.close()
-    http.close()
-    rtmp.close()
-    if (origin) {
-      origin.kill('SIGTERM')
-      const timer = setTimeout(() => origin.kill('SIGKILL'), 4000)
-      await closed
-      clearTimeout(timer)
-    }
-    try { await meeting?.close() } finally { await rm(state, { recursive: true, force: true }) }
     if (ingressError) throw ingressError
   }
 }

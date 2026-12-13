@@ -1,6 +1,7 @@
+import { createVideoPlayout } from './video-playout.js'
 import { REALTIME_PCM_WORKLET_NAME, REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
-import type { RealtimePcmInput } from './pcm-playout.js'
+import type { PcmRenderStats, RealtimePcmInput } from './pcm-playout.js'
 import { MAX_LATE_AUDIO_MS, RealtimeAudioTiming } from './audio-timing.js'
 
 /** Only compressed media crosses this boundary. The caller encrypts it. */
@@ -49,7 +50,6 @@ interface AudioBlock extends Closable {
   readonly numberOfFrames: number
   copyTo(destination: Float32Array, options: { planeIndex: number; format: 'f32-planar' }): void
 }
-interface VideoPicture extends Closable { readonly timestamp: number }
 interface Encoder extends Closable {
   readonly state: string
   readonly encodeQueueSize: number
@@ -75,7 +75,7 @@ interface DecoderConstructor<T, Instance extends Decoder = Decoder> {
 interface CodecRuntime {
   VideoEncoder: EncoderConstructor
   AudioEncoder: EncoderConstructor
-  VideoDecoder: DecoderConstructor<VideoPicture>
+  VideoDecoder: DecoderConstructor<VideoFrame>
   AudioDecoder: DecoderConstructor<AudioBlock, AudioDecoder>
   VideoFrame: new (source: HTMLCanvasElement, init: { timestamp: number; duration: number }) => Closable
   AudioData: new (init: { format: 'f32-planar'; sampleRate: number; numberOfFrames: number; numberOfChannels: number; timestamp: number; data: Float32Array }) => AudioBlock
@@ -107,7 +107,7 @@ export interface RealtimeMediaDecoder {
   readonly stream: MediaStream
   push(frame: RealtimeEncodedFrame): boolean
   discontinuity(kind: 'video' | 'audio'): void
-  stats(): Readonly<RealtimeCodecStats & { audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops> }>
+  stats(): Readonly<RealtimeCodecStats & { videoOutput?: 'canvas' | 'frames'; audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops>; pcmRender?: Readonly<PcmRenderStats> }>
   close(): void
 }
 
@@ -306,9 +306,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
     stats.droppedAudio++
     return false
   }
-  const canvas = options.video !== false ? document.createElement('canvas') : undefined
-  const drawing = canvas?.getContext('2d', { alpha: false })
-  if (canvas && (!drawing || typeof canvas.captureStream !== 'function')) throw new Error(REALTIME_CODEC_UNAVAILABLE)
+  let video: ReturnType<typeof createVideoPlayout> | undefined
   const outputTracks: MediaStreamTrack[] = []
   let context: AudioContext | undefined, videoDecoder: Decoder | undefined, audioDecoder: AudioDecoder | undefined
   let closed = false, needsVideoKey = true, nextAudioTime = 0, lastVideoUs = -1, lastAudioUs = -1
@@ -352,7 +350,8 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
     closed = true
     if (audioDecoder) audioDecoder.ondequeue = null
     closeCodec(videoDecoder); closeCodec(audioDecoder); stopAudio(); pcm?.close()
-    for (const track of outputTracks) track.stop()
+    video?.close()
+    for (const track of outputTracks) if (track !== video?.track) track.stop()
     if (context && !options.getAudioContext) void context.close().catch(() => {})
   }
   const fail = () => { if (!closed) { close(); options.onError?.(REALTIME_CODEC_FAILED) } }
@@ -363,25 +362,24 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
   const discontinuity = (kind: 'video' | 'audio') => {
     if (closed) return
     if (kind === 'video') {
-      if (!videoDecoder || !drawing) return
+      if (!videoDecoder || !video) return
       videoDecoder.reset(); videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
       lastVideoUs = -1; requestKey()
-      drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
+      video.clear()
     } else {
       stopAudio(); pcm?.reset(); audioTiming.reset(); lastAudioUs = -1
       if (audioDecoder) resetAudioDecoder(audioDecoder)
     }
   }
   try {
-    if (canvas && drawing) {
-      canvas.width = config.width; canvas.height = config.height
-      drawing.fillStyle = '#000'; drawing.fillRect(0, 0, config.width, config.height)
-      outputTracks.push(...canvas.captureStream(config.framerate).getVideoTracks())
+    if (options.video !== false) {
+      const output = createVideoPlayout(config, () => { stats.videoFrames++ }, fail)
+      video = output
+      outputTracks.push(output.track)
       videoDecoder = new r.VideoDecoder({ error: fail, output: frame => {
         try {
           if (closed || needsVideoKey) return
-          drawing.drawImage(frame as unknown as CanvasImageSource, 0, 0, config.width, config.height)
-          stats.videoFrames++
+          if (!output.show(frame)) stats.droppedVideo++
         } catch { fail() } finally { frame.close() }
       } })
       videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
@@ -479,7 +477,10 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
           stats.droppedVideo++; discontinuity('video'); return false
         }
       },
-      discontinuity, stats: () => ({ ...stats, ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}) }), close,
+      discontinuity, stats: () => ({
+        ...stats, ...(video ? { videoOutput: video.mode } : {}), ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}),
+        ...(pcm?.renderStats ? { pcmRender: pcm.renderStats() } : {}),
+      }), close,
     }
   } catch { close(); throw new Error(REALTIME_CODEC_FAILED) }
 }
