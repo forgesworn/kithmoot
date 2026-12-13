@@ -1,3 +1,4 @@
+import { verifyPersonCredential } from '../src/vmls/binding.js'
 /** Real browser invitation ceremony fixture. Only root provision replies and
  * authenticated witness/node transport are synthetic. No room, session, vault,
  * coordinator, custody or engine operation is replaced. Disposable fixture keys
@@ -362,6 +363,16 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
     send(name: InvitationActorName, text: string) { const a = actor(name); return a.rooms.send(context(a), a.session, (++messageOperation).toString(16).padStart(64, '0'), utf8(text)) },
     read(name: InvitationActorName) { const a = actor(name); return a.rooms.read(context(a), a.session) },
     members(name: InvitationActorName) { const a = actor(name); return a.rooms.members(context(a), a.session) },
+    async observeIssuerTombstone(receiver: InvitationActorName, issuer: InvitationActorName) {
+      const source = actor(issuer), destination = actor(receiver)
+      const stored = await source.vault.credential(context(source).vault)
+      if (!stored.ok) throw new Error('Missing issued credential')
+      const expected = verifyPersonCredential(stored.value.credential, clock, source.persona)
+      const signed = finalizeEvent({ kind: 5, created_at: clock, tags: [['e', expected.id]], content: '' },
+        new Uint8Array(32).fill(42 + names.indexOf(issuer)))
+      const observed = await destination.vault.observeCredentialTombstone(context(destination).vault, expected, signed)
+      if (!observed.ok) throw new Error('Tombstone not witnessed: ' + observed.refusal)
+    },
     restart(name: InvitationActorName) { reopen(actor(name)) },
     remove(name: InvitationActorName, leafId: string) { const a = actor(name); return (admin ? a.rooms.removeAdminInvitationMember.bind(a.rooms) : a.rooms.removeInvitationMember.bind(a.rooms))(context(a), a.session, leafId) },
     saved(name: InvitationActorName) { const a = actor(name); return a.host.transact(a.persona, tx => readMlsRoom(tx, a.session), () => a.active) },

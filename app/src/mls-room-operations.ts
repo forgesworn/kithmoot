@@ -4,7 +4,8 @@ import { adminStorageRequestTarget, isolateLegacyStorageRequests, retainAdminSto
 import { mlsStandaloneRevocationOperation } from './mls-revocation-binding.js'
 import { admin2ProductSelected, roomProfileAllowed, selectedRoomCreateOptions } from './mls-invitation-profile.js'
 import type { Session as AdminSession, PendingAdminInvitation, VmlsAdminInvitationSignRequestV2, Capability as AdminCapability, AdminIntroduction, PendingAdminIntroduction, Platform as AdminPlatform } from '../admin2-native/vmls_wasm.js'
-import { adminInvitationPreviewEnabled, loadAdminInvitationEngine } from './mls-admin-invitation-engine.js'
+import type * as VaultWasm from '../public/vmls-wasm/vmls_wasm.js'
+import { adminInvitationPreviewEnabled, loadAdminInvitationEngine, vaultAdminLab } from './mls-admin-invitation-engine.js'
 import { ADMIN_INVITATION_SIGN_METHOD, readAdminInvitationContext, adminInvitationContextCommitment } from '../../src/vmls/admin-invitation.js'
 import { currentAdminRoles, changedAdminLeaves } from './mls-admin-roles.js'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
@@ -185,9 +186,17 @@ async function assertMembershipMutationAllowed(tx: PersonaReader, wasm: Awaited<
 type MlsRoomOperationScope = {
     host: BrowserMlsSessionHost<Session>; wasm: Awaited<ReturnType<typeof loadMlsEngine>>;
     platform: InstanceType<Awaited<ReturnType<typeof loadMlsEngine>>['Platform']>;
-    binding: { credential: any; expiresAt?: bigint }; device: string; credentialId: string; credentialExpiresAt: number;
+    revoked: Uint8Array[]; binding: { credential: any; expiresAt?: bigint }; device: string; credentialId: string; credentialExpiresAt: number;
     ctx: VaultContext; current: () => boolean; hostContext: MlsSessionContext; rz: string;
   }
+
+// Older preview modules silently ignore an extra JS argument. Refuse to
+// proceed with known tombstones unless the verified pin has the new ABI.
+function requirePolicySupport(revoked: Uint8Array[]) {
+  if (revoked.length && ((adminInvitationPreviewEnabled() && !vaultAdminLab()) || invitationPreviewEnabled())) {
+    throw new MlsRoomRefused('experimental-disabled')
+  }
+}
 
 export class BrowserMlsRoomOperations {
   #epoch = 0
@@ -423,7 +432,7 @@ export class BrowserMlsRoomOperations {
       return scope.host.step(scope.hostContext, id, s => {
         if (!selected || !hex(selected)) throw new MlsRoomRefused('invitation-absent')
         const authorization = (s as unknown as AdminSession).issuedInvitation(hexToBytes(selected), BigInt(this.now()))
-        const inspected = (scope.wasm as unknown as Awaited<ReturnType<typeof loadAdminInvitationEngine>>).inspectAdminInvitation(BigInt(this.now()), authorization)
+        const inspected = scope.wasm.inspectAdminInvitation(BigInt(this.now()), authorization, scope.revoked)
         return { snapshot: null, value: { session: id, invitationId: selected, authorization, expiresAt: Number(inspected.context.expiresAt) } }
       }, this.#edits(scope.ctx, scope, id, room => {
         const issued = room.invitation?.issued ?? []
@@ -441,7 +450,10 @@ export class BrowserMlsRoomOperations {
     const auth = options.authorization.slice()
     try {
       if (!adminInvitationPreviewEnabled() || !hex(options.expectedInviterPersona) || !hex(options.homeBox) || !options.name || options.name.length > 120) return { state: 'refused', reason: 'malformed' }
-      const wasm = await loadAdminInvitationEngine(), inspected = wasm.inspectAdminInvitation(BigInt(this.now()), auth)
+      const identity = checked(await this.vault.engineCredential(context.vault))
+      requirePolicySupport(identity.revoked)
+      const wasm = await loadAdminInvitationEngine()
+      const inspected = (wasm as unknown as typeof VaultWasm).inspectAdminInvitation(BigInt(this.now()), auth, identity.revoked)
       const c = readAdminInvitationContext(inspected.contextBytes), commitment = bytesToHex(adminInvitationContextCommitment(inspected.contextBytes))
       if (c.inviterPersona !== options.expectedInviterPersona || c.joinerPersona !== context.vault.persona || c.joinerRz !== context.rendezvousKey || c.joinerHome !== options.homeBox || c.returnRoute.type !== 'PrivateOob' || c.groupHome !== options.homeBox) return { state: 'refused', reason: 'wrong-invitation-context' }
       const found = await this.coordinator.transact(context.vault.persona, async tx => {
@@ -512,15 +524,26 @@ export class BrowserMlsRoomOperations {
     const auth = authorization.slice(), response = envelope.slice()
     let capability: AdminCapability | undefined, intro: AdminIntroduction | undefined, pending: PendingAdminIntroduction | undefined, platform: AdminPlatform | undefined
     try {
-      const wasm = await loadAdminInvitationEngine(), inspected = wasm.inspectAdminInvitation(BigInt(this.now()), auth)
+      const identity = checked(await this.vault.engineCredential(context.vault))
+      requirePolicySupport(identity.revoked)
+      const wasm = await loadAdminInvitationEngine()
+      const inspected = (wasm as unknown as typeof VaultWasm).inspectAdminInvitation(BigInt(this.now()), auth, identity.revoked)
       const c = readAdminInvitationContext(inspected.contextBytes)
       if (c.inviterPersona !== context.vault.persona || c.inviterRz !== context.rendezvousKey || c.returnRoute.type !== 'PrivateOob') return { state: 'refused', reason: 'wrong-invitation-context' }
-      platform = await this.#adminInvitationPlatform(context)
+      platform = new (wasm as unknown as typeof VaultWasm).Platform(hexToBytes(identity.device.device),
+        hexToBytes(context.rendezvousKey), { fill: n => crypto.getRandomValues(new Uint8Array(n)) }, identity.revoked) as unknown as AdminPlatform
       pending = wasm.prepareAdminInvitationIntroduction(platform, BigInt(this.now()), auth)
       const ask = pending.request(), typed = { v: 1 as const, operation: bytesToHex(ask.operation), peer_rz: bytesToHex(ask.peerRz), expires_at: Number(ask.expiresAt) }
       const answer = custody.derive(typed), shared = custody.accept(typed, answer)
-      try { intro = pending.complete(BigInt(this.now()), ask.operation, shared) } finally { shared.fill(0) }
-      capability = intro.openAdminInvitationCapability(BigInt(this.now()), response)
+      const currentPlatform = platform as unknown as VaultWasm.Platform
+      try {
+        intro = vaultAdminLab()
+          ? (pending as unknown as VaultWasm.PendingAdminIntroduction).complete(currentPlatform, BigInt(this.now()), ask.operation, shared) as unknown as AdminIntroduction
+          : pending.complete(BigInt(this.now()), ask.operation, shared)
+      } finally { shared.fill(0) }
+      capability = vaultAdminLab()
+        ? (intro as unknown as VaultWasm.AdminIntroduction).openAdminInvitationCapability(currentPlatform, BigInt(this.now()), response) as unknown as AdminCapability
+        : intro.openAdminInvitationCapability(BigInt(this.now()), response)
       if (action.type === 'record') {
         return await this.#using(context, scope => scope.host.step(scope.hostContext, id, s => effect(s, (s as unknown as AdminSession).recordInvitationResponse(BigInt(this.now()), capability as unknown as Capability)),
           this.#edits(scope.ctx, scope, id, room => { if (room.profile !== 'InvitationAdmins2' || !room.invitation || room.invitation.groupId !== c.groupId) throw new MlsRoomRefused('wrong-profile') })))
@@ -543,11 +566,6 @@ export class BrowserMlsRoomOperations {
       return await this.addCapabilities(context, id, [owned as unknown as Capability], undefined, this.now(), action.receipt)
     } finally { capability?.free(); intro?.free(); pending?.free(); platform?.free(); auth.fill(0); response.fill(0) }
   }
-  async #adminInvitationPlatform(context: MlsRoomContext): Promise<AdminPlatform> {
-    const identity = checked(await this.vault.credential(context.vault)), wasm = await loadAdminInvitationEngine()
-    return new wasm.Platform(hexToBytes(identity.device.device), hexToBytes(context.rendezvousKey), { fill: (n: number) => crypto.getRandomValues(new Uint8Array(n)) })
-  }
-
   /** Exact applied admin leaf authority; node keeper rights remain separate. */
   removeAdminInvitationMember(context: MlsRoomContext, id: string, leafId: string): Promise<MlsRoomResult<MlsRoomEffect>> {
     context = { ...context, sessionId: id }
@@ -706,10 +724,11 @@ export class BrowserMlsRoomOperations {
     try {
       if (!current()) throw new StaleMlsOperation()
       if (!hex(rz)) throw new MlsRoomRefused('malformed')
-      const identity = checked(await this.vault.credential(ctx)), wasm = await loadMlsEngine()
+      const identity = checked(await this.vault.engineCredential(ctx)), wasm = await loadMlsEngine()
+      requirePolicySupport(identity.revoked)
       if (!current()) throw new StaleMlsOperation()
       const live = () => current() && this.now() < Math.min(identity.device.credentialExpiresAt, validUntil)
-      platform = new wasm.Platform(hexToBytes(identity.device.device), hexToBytes(rz), { fill: (n: number) => crypto.getRandomValues(new Uint8Array(n)) })
+      platform = new wasm.Platform(hexToBytes(identity.device.device), hexToBytes(rz), { fill: (n: number) => crypto.getRandomValues(new Uint8Array(n)) }, identity.revoked)
       const host = new BrowserMlsSessionHost<Session>(this.coordinator, async (id, plaintext, mark, tx) => {
         const room = await readMlsRoom(tx, bytesToHex(id))
         if (!roomProfileAllowed(room)) throw new MlsRoomRefused('experimental-disabled')
@@ -719,7 +738,7 @@ export class BrowserMlsRoomOperations {
       })
       cancel = () => host.invalidate(); this.#cancel.add(cancel)
       const c = identity.credential
-      const value = output = await work({ host, wasm, platform, device: identity.device.device, credentialId: identity.device.credentialId, credentialExpiresAt: identity.device.credentialExpiresAt,
+      const value = output = await work({ host, wasm, platform, revoked: identity.revoked, device: identity.device.device, credentialId: identity.device.credentialId, credentialExpiresAt: identity.device.credentialExpiresAt,
         binding: { credential: { pubkey: hexToBytes(c.pubkey), createdAt: BigInt(c.created_at), tags: structuredClone(c.tags), content: c.content, sig: hexToBytes(c.sig) } },
         ctx, current: live, hostContext: { persona: ctx.persona, current: live }, rz })
       close()

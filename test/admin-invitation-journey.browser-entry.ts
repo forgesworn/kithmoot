@@ -58,3 +58,20 @@ export async function lifecycle() {
 }
 let panel: BrowserMlsRoomDevelopmentPanel | undefined
 export function openPanel() { panel = new BrowserMlsRoomDevelopmentPanel(() => undefined); panel.open() }
+
+export async function revokedInviter() {
+  const f = await invitationFixture('InvitationAdmins2')
+  active('create', await f.create('alice'))
+  const invitation = active('issue', await f.issue('alice', 'bob'))
+  await f.observeIssuerTombstone('bob', 'alice')
+  f.restart('bob')
+  const before = f.stats().leafConsents
+  try {
+    await f.accept('bob', 'alice', invitation.authorization)
+  } catch (error) {
+    const native = error as { kind?: string; code?: string; number?: number }
+    if (native.kind !== 'engine' || native.number !== 32 || native.code !== 'CredentialRevoked') throw error
+    return { code: native.code, leafPrompts: f.stats().leafConsents - before }
+  }
+  throw new Error('The engine did not reject the revoked issuer')
+}

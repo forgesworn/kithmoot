@@ -7,7 +7,9 @@ import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { base32 } from '@scure/base'
-import { finalizeEvent } from 'nostr-tools/pure'
+import { finalizeEvent, type Event } from 'nostr-tools/pure'
+import { verifyCredentialTombstone } from '../../src/vmls/credential-tombstone.js'
+import type { PersonCredential } from '../../src/vmls/binding.js'
 import { createDeviceCredential } from '../../src/credential.js'
 import type { ParticipantIdentity } from '../../src/identity.js'
 import { readMlsRoom } from './mls-room-store.js'
@@ -186,12 +188,24 @@ export class CoordinatedMlsVault {
     return this.#run(ctx, tx => this.#with(tx, ctx.persona, async r => r ? ok(this.#public(r.device)) : refuse('unauthorised')))
   }
 
-  /** Public credential only; private device material never leaves the vault. */
-  credential(ctx: VaultContext): Promise<VaultResult<{ device: EnrolledDevice; credential: DeviceRecord['credential'] }>> {
+  /** Read one witnessed policy and device, so a room operation cannot use
+   * a different revocation snapshot from its signing credential. */
+  engineCredential(ctx: VaultContext): Promise<VaultResult<{
+    device: EnrolledDevice; credential: DeviceRecord['credential']; revoked: Uint8Array[]
+  }>> {
     return this.#run(ctx, tx => this.#with(tx, ctx.persona, async r => {
       const refusal = this.#device(r)
-      return refusal || !r ? refuse(refusal ?? 'unauthorised') : ok({ device: this.#public(r.device), credential: structuredClone(r.device.credential) })
+      return refusal || !r ? refuse(refusal ?? 'unauthorised') : ok({
+        device: this.#public(r.device), credential: structuredClone(r.device.credential),
+        revoked: r.policy.revoked.map(id => hexToBytes(id)),
+      })
     }))
+  }
+  async credential(ctx: VaultContext): Promise<VaultResult<{ device: EnrolledDevice; credential: DeviceRecord['credential'] }>> {
+    const result = await this.engineCredential(ctx)
+    if (!result.ok) return result
+    const { device, credential } = result.value
+    return ok({ device, credential })
   }
   current(ctx: VaultContext): boolean { return this.#current(ctx) }
   usesCoordinator(coordinator: BrowserPersonaCoordinator): boolean { return this.coordinator === coordinator }
@@ -307,17 +321,25 @@ export class CoordinatedMlsVault {
     if (!writing) return Promise.resolve(refuse('stale'))
     return this.#policy(writing, r => { r.policy.approved = r.policy.approved.filter(s => !sameScope(s, scope)); return ok(undefined) })
   }
+  /** A private synchronisation caller must independently verify the
+   * credential against its trusted membership or vault record first. */
+  async observeCredentialTombstone(ctx: VaultContext, expected: PersonCredential, event: Event): Promise<VaultResult<void>> {
+    if (!this.#current(ctx)) return refuse('stale')
+    if (!verifyCredentialTombstone(event, expected, this.#now())) return refuse('unauthorised')
+    return this.revokeCredential(ctx, expected.id)
+  }
   revokeCredential(ctx: VaultContext, credentialId: string): Promise<VaultResult<void>> {
     if (!HEX.test(credentialId)) return Promise.resolve(refuse('malformed'))
     const writing = this.#invalidateContext(ctx)
     if (!writing) return Promise.resolve(refuse('stale'))
-    return this.#policy(writing, r => {
-      if (!r.policy.revoked.includes(credentialId)) {
-        if (r.policy.revoked.length >= 4096) return refuse('busy')
-        r.policy.revoked.push(credentialId)
-      }
+    return this.#run(writing, tx => this.#with(tx, writing.persona, async r => {
+      if (!r) return refuse('unauthorised')
+      if (r.policy.revoked.includes(credentialId)) return ok(undefined)
+      if (r.policy.revoked.length >= 4096) return refuse('busy')
+      r.policy.revoked.push(credentialId)
+      await saveRecord(tx, r)
       return ok(undefined)
-    })
+    }))
   }
 
   #leaf(ctx: VaultContext, req: SignLeafBindingRequest, body: Uint8Array, r: RecordV1 | undefined): VaultResult<ConsentScope> {

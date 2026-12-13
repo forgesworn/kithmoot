@@ -2,22 +2,24 @@ import { test, expect, type BrowserContext } from '@playwright/test'
 import { build } from 'esbuild'
 import { readFileSync } from 'node:fs'
 const origin = 'https://admin-invitation-journey.kithmoot.test'
-let bundle: string, consentBundle: string
+let bundle: string, vaultBundle: string, consentBundle: string
 test.beforeAll(async () => {
   const options = { bundle: true, write: false, format: 'iife' as const, globalName: 'J',
     define: { 'import.meta.env.BASE_URL': '"/"', 'import.meta.env.DEV': 'true', 'import.meta.env.VITE_BROWSER_MLS_INVITATION_PREVIEW': '"false"',
       'import.meta.env.VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW': '"true"', 'import.meta.env.VITE_MIXED_INVITATION_LAB': '"false"' } }
   bundle = (await build({ entryPoints: ['test/admin-invitation-journey.browser-entry.ts'], ...options })).outputFiles![0]!.text
+  vaultBundle = (await build({ entryPoints: ['test/admin-invitation-journey.browser-entry.ts'], ...options,
+    define: { ...options.define, 'import.meta.env.VITE_MIXED_INVITATION_LAB': '"true"', 'import.meta.env.VITE_MIXED_VAULT_ENGINE': '"true"' } })).outputFiles![0]!.text
   consentBundle = (await build({ entryPoints: ['test/admin-invitation-consent.browser-entry.ts'], ...options })).outputFiles![0]!.text
 })
-async function fixture(context: BrowserContext) {
+async function fixture(context: BrowserContext, vaultEngine = false) {
   const external: string[] = [], sockets: string[] = []
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/') return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self'" }, body: '<script src="/fixture.js"></script>' })
-    if (path === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: bundle })
+    if (path === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: vaultEngine ? vaultBundle : bundle })
     if (path === '/consent.js') return route.fulfill({ contentType: 'text/javascript', body: consentBundle })
-    if (/^\/vmls-wasm-admin-invitation\/(?:manifest\.json|vmls_wasm\.js|vmls_wasm_bg\.wasm)$/.test(path)) return route.fulfill({ contentType: path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.json') ? 'application/json' : 'text/javascript', body: readFileSync('app/public' + path) })
+    if (/^\/vmls-wasm-admin-invitation\/(?:manifest\.json|vmls_wasm\.js|vmls_wasm_bg\.wasm)$/.test(path)) return route.fulfill({ contentType: path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.json') ? 'application/json' : 'text/javascript', body: readFileSync('app/public' + (vaultEngine ? path.replace('/vmls-wasm-admin-invitation/', '/vmls-wasm/') : path)) })
     return route.abort()
   })
   const page = await context.newPage()
@@ -77,4 +79,19 @@ test('real Admin2 consent displays complete scope and approves only after explic
   expect(await f.page.evaluate('window.adminConsentDecision')).toBe('approve')
   expect(await f.page.evaluate('window.adminConsentPending')).toBe(false)
   expect(f.external).toEqual([]); expect(f.sockets).toEqual([])
+})
+
+test('vault-aware Admin2 lab refuses an already issued invitation after witnessed revocation and restart', async ({ context }) => {
+  const f = await fixture(context, true)
+  expect(await f.page.evaluate('J.revokedInviter()')).toEqual({ code: 'CredentialRevoked', leafPrompts: 0 })
+  expect(f.external).toEqual([])
+  expect(f.sockets).toEqual([])
+})
+test('vault-aware Admin2 lab still completes membership, messages, restart and removal', async ({ context }) => {
+  const f = await fixture(context, true)
+  expect(await f.page.evaluate('J.lifecycle()')).toMatchObject({
+    memberInviteRefused: true, demotedInviteRefused: true, removedPhase: 'Removed', ordinaryDelivered: true,
+  })
+  expect(f.external).toEqual([])
+  expect(f.sockets).toEqual([])
 })

@@ -377,3 +377,16 @@ test('admission exact exclusive deadline after consent retains an unsigned pendi
   expect(await run(f.page, "M.admissionSign('expiry')")).toMatchObject({ answer: { ok: false, refusal: 'expired' }, asked: 1 })
   expect((await run(f.page, 'M.admissionJournal()')).entries[0].outcome).toBe('pending')
 })
+
+test('only an issuer tombstone changes the witnessed engine policy and replay survives restart', async ({ context }) => {
+  const { page, witness } = await enrolled(context)
+  expect(await run(page, 'M.observeTombstone(true)')).toMatchObject({ ok: false })
+  expect(await run(page, 'M.enginePolicy()')).toEqual([])
+  expect(witness.advances).toBe(1)
+  expect((await run(page, 'M.observeTombstone()')).ok).toBe(true)
+  expect(witness.advances).toBe(2)
+  await run(page, 'M.restart()')
+  expect((await run(page, 'M.observeTombstone()')).ok).toBe(true)
+  expect(witness.advances).toBe(2)
+  expect(await run(page, 'M.enginePolicy()')).toMatchObject({ ok: false, refusal: 'revoked' })
+})

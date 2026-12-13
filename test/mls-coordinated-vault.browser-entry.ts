@@ -8,7 +8,7 @@ import { MlsVault, BrowserMlsVaultStorage, SIGN_METHOD, base64Encode, type Conse
 import { loadMlsEngine } from '../app/src/mls-engine.js'
 import type { WitnessAnswer } from '../app/src/mls-witness-link.js'
 import { encodeUnsignedBinding } from './vmls-encode.js'
-import { bindingDigest } from '../src/vmls/binding.js'
+import { bindingDigest, verifyPersonCredential } from '../src/vmls/binding.js'
 import { createDeviceCredential } from '../src/credential.js'
 export { saveProfile, restoreProfile, damage } from './mls-persona-coordinator.browser-entry.js'
 export { boxRequest } from '../app/src/mls-coordinated-vault.js'
@@ -329,4 +329,15 @@ export async function admissionFullJournal() {
     const bytes = new TextEncoder().encode(JSON.stringify(record))
     try { await tx.putVault(ADMISSION_PROOF_RECORD, bytes) } finally { bytes.fill(0) }
   }, () => true).then(r => r.state)
+}
+
+export async function observeTombstone(foreign = false) {
+  const known = verifyPersonCredential(credential, clock, persona)
+  const signed = finalizeEvent({ kind: 5, created_at: clock, tags: [['e', known.id]], content: '' },
+    foreign ? new Uint8Array(32).fill(17) : secret)
+  return vault.observeCredentialTombstone(ctx(), known, signed)
+}
+export async function enginePolicy() {
+  const result = await vault.engineCredential(ctx())
+  return result.ok ? result.value.revoked.map(id => bytesToHex(id)) : result
 }
