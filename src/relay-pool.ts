@@ -1,3 +1,4 @@
+import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { AbstractSimplePool, SimplePool } from 'nostr-tools/pool'
 import { boundedEventVerifier } from './verify.js'
 import { normalizeURL } from 'nostr-tools/utils'
@@ -256,6 +257,7 @@ export class NostrRelayPool implements RelayTransport {
   #authentication = new Map<string, AuthenticationGrant | null>()
   #authFailures = new Map<string, string>()
   #publishing = 0
+  #sendRecoveries = 0
   /** Relays whose last connection attempt failed, and when the next one may
    *  start, shared with every other pool in the process (relay-dial-gate.ts).
    *  Each publish retry, publish-driven rebind and recovery pass would
@@ -435,7 +437,7 @@ export class NostrRelayPool implements RelayTransport {
         return ensure(url, this, abort => {
           const connecting = super.ensureRelay(url, owner.#authentication.get(normalizeURL(url))
             ? { ...params, abort, connectionTimeout: owner.#authTimeout + 8_000 } : { ...params, abort })
-          owner.#listen(this.relays.get(normalizeURL(url)), normalizeURL(url), generation)
+          owner.#listen(this.relays, normalizeURL(url), generation)
           return closingAbandoned(this.relays.get(normalizeURL(url)), connecting, () => {})
         }, params?.abort)
       }
@@ -445,7 +447,7 @@ export class NostrRelayPool implements RelayTransport {
         override ensureRelay(url: string, params?: Parameters<AbstractSimplePool['ensureRelay']>[1]) {
           return ensure(url, this, abort => {
             const connecting = super.ensureRelay(url, { ...params, abort })
-            owner.#listen(this.relays.get(normalizeURL(url)), normalizeURL(url), generation)
+            owner.#listen(this.relays, normalizeURL(url), generation)
             return closingAbandoned(this.relays.get(normalizeURL(url)), connecting, () => {})
           }, params?.abort)
         }
@@ -478,9 +480,13 @@ export class NostrRelayPool implements RelayTransport {
   /** Read a relay's `NOTICE`s, which nostr-tools only logs. A rate-limit
    *  notice holds new reads and writes across the process. The relay object
    *  is new after every close, so this runs for each dial. */
-  #listen(relay: unknown, url: string, generation: number): void {
-    const target = relay as { onnotice?: (message: string) => void } | undefined
+  #listen(relays: Map<string, AbstractRelay>, url: string, generation: number): void {
+    const target = relays.get(url)
     if (!target) return
+    // nostr-tools removes by URL. A hard close removes this relay, then
+    // closing its last subscription schedules another close 20s later. The
+    // old timer must not remove the replacement and strand its live socket.
+    target.onclose = () => { if (relays.get(url) === target) relays.delete(url) }
     target.onnotice = message => {
       if (generation !== this.#generation || this.#closed || typeof message !== 'string') return
       this.#heard(url)
@@ -799,6 +805,7 @@ export class NostrRelayPool implements RelayTransport {
         if (generation === this.#generation) {
           this.#heard(url)
           this.#answered(url)
+          this.#sendRecoveries = 0
           progress.acknowledged++
           this.#mark(url, { state: 'connected', lastPublishedAt: Date.now(), publishLatencyMs: Date.now() - start, lastError: undefined })
           // Writing an event again asks for it back again, whatever this
@@ -1425,6 +1432,25 @@ export class NostrRelayPool implements RelayTransport {
     sub.resendAt.set(url, Date.now() + resendDelay(closes, this.#random))
   }
 
+  /** Pending chat normally waits for an open route. On a single node that
+   * can mean two 15s background cycles if the first redial fails. Give all
+   * waiting messages together two early attempts per outage. Only a write
+   * acknowledgement replenishes them, never another poll or a socket open. */
+  recoverForSend(): void {
+    if (this.#closed || this.#paused || this.publishing || this.#sendRecoveries >= 2 || this.#relays.length !== 1) return
+    const { url, read, write } = this.#relays[0]!
+    if (!read || !write || this.#authentication.get(url)?.node?.mode !== 'room' || this.#authError(url) ||
+        this.#reconnects.has(url) || this.#dials.readHeld(url) || this.#dials.writeHeld(url) || !this.#dialable(url) ||
+        this.#health.get(url)?.state === 'connecting' || this.#pool.listConnectionStatus().get(url)) return
+    // Reuse the existing reader path. Never close a socket or interrupt a
+    // handshake, and never clear a reader's refusal to get a write through.
+    const readers = [...this.#subscriptions].filter(sub => sub.bindings.get(url)?.closed &&
+      !sub.stuck.has(url) && Date.now() >= (sub.resendAt.get(url) ?? 0))
+    if (!readers.length) return
+    this.#sendRecoveries++
+    for (const sub of readers) this.#startRelay(sub, url)
+  }
+
   #recoverSubscriptions(): void {
     if (this.#closed || this.#paused || this.#subscriptions.size === 0) return
     const connected = this.#pool.listConnectionStatus()
@@ -1522,7 +1548,7 @@ export class NostrRelayPool implements RelayTransport {
 
 /** Route-facing clients do not acquire private native suspension controls
  * merely because an implementation gains another lifecycle method. */
-export type RelayPoolClient = Omit<NostrRelayPool, 'suspend' | 'resume' | 'suspended' | 'joinBackground'>
+export type RelayPoolClient = Omit<NostrRelayPool, 'suspend' | 'resume' | 'suspended' | 'joinBackground' | 'recoverForSend'> & { recoverForSend?(): void }
 
 /** nostr-tools gives up on a socket that has not opened by its connection
  *  timeout without closing it: it only stops listening, and forgets the

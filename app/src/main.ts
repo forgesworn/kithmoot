@@ -631,6 +631,7 @@ const pendingSends = new PendingSends({
   connected: () => sessionTransport
     ? sessionTransport.health().some(relay => relay.state === 'connected')
     : navigator.onLine !== false,
+  onDisconnected: () => sessionTransport?.recoverForSend?.(),
   onChange: () => { outbox.render(); refreshRoomNavigation(); sweepHeldEnvelopes() },
   onAcknowledged: item => {
     // Only messages that render as a row get a tick; a reaction or an edit is not one.
