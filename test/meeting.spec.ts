@@ -223,6 +223,69 @@ test('meeting mode locks an attendee, and holds when the attendee\'s app ignores
   }
 })
 
+test('returning to the audience cancels outstanding mic, camera and screen choices even after promotion', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Use the generated Chromium capture devices')
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage(), b = await guest.newPage()
+    const url = await createRoom(a, baseURL!)
+    await joinWithMedia(a, url, 'Ada')
+    await openMeetingPanel(a)
+    await a.locator('#meetingModeToggle').click()
+    await open(b, url, 'Bob')
+    await join(b)
+    await expect(b.locator('#meetingNotice')).toBeVisible()
+    await openCall(b)
+    const mic = b.locator('#toggleMic')
+    await expect(mic).toHaveClass(/meetingLocked/)
+    const panel = a.locator('#meetingPeople')
+    const promote = panel.getByRole('button', { name: 'Make speaker', exact: true })
+    await promote.click()
+    await expect(mic).not.toHaveClass(/meetingLocked/)
+
+    // Keep the three device responses pending across both policy changes.
+    // The generated inputs must be released locally even if the receiver
+    // would have independently hidden them while Bob was in the audience.
+    await b.evaluate(() => {
+      const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const tracks: MediaStreamTrack[] = []
+      const wait = async (stream: MediaStream) => {
+        tracks.push(...stream.getTracks())
+        await gate
+        return stream
+      }
+      navigator.mediaDevices.getUserMedia = async constraints => wait(await acquire(constraints))
+      navigator.mediaDevices.getDisplayMedia = async () => wait(document.createElement('canvas').captureStream(10))
+      Object.assign(window, { pendingStageCapture: { tracks, release } })
+    })
+    const states = () => b.evaluate(() => (window as unknown as {
+      pendingStageCapture: { tracks: MediaStreamTrack[] }
+    }).pendingStageCapture.tracks.map(t => t.readyState))
+    await mic.click()
+    await b.locator('#toggleCamera').click()
+    await b.locator('#toggleScreen').click()
+    await expect.poll(states).toEqual(['live', 'live', 'live'])
+    await panel.getByRole('button', { name: 'Move to audience', exact: true }).click()
+    await expect(mic).toHaveClass(/meetingLocked/)
+    await promote.click()
+    await expect(mic).not.toHaveClass(/meetingLocked/)
+    await b.evaluate(() => (window as unknown as { pendingStageCapture: { release(): void } }).pendingStageCapture.release())
+    await expect.poll(states, { timeout: 5000 }).toEqual(['ended', 'ended', 'ended'])
+    for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) {
+      await expect(b.locator('#' + id)).toHaveAttribute('data-on', 'false')
+    }
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'true')
+    await b.locator('#toggleCamera').click()
+    await expect(b.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
+  } finally {
+    await Promise.all([guest.close(), host.close()])
+  }
+})
+
 test('a recording is announced to everybody, before joining as well as during, and stays on the recorder\'s device', async ({ browser, baseURL }, info) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
   const aContext = await newDeviceContext(browser, baseURL!)
