@@ -12,7 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { stageProfile, stageSources, stageMeasurement, stageAudioPaths } from './realtime-stage.mjs';
+import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender } from './realtime-stage.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -393,6 +393,7 @@ try {
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
       if (stage) {
+        if (audioPlayout === 'pcm') group.measurement.render = stageRender(expected, baseline, samples);
         group.measurement.audioPaths = stageAudioPaths(expected, clients, secondary, baseline, samples);
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = stageMeasurement(expected, group.measurement.decodedVideoFrames, baseline, samples, durationMs);
@@ -413,6 +414,13 @@ try {
         assert(samples.every(rows => rows.every(row => row.sourceTracksLive && !row.errors.length
           && !row.adapter.closed && row.transport.ready && !row.transport.closed)), 'A stage endpoint stopped during measurement');
         assert(final.every(row => row.unrequestedDatagrams === 0), 'Received media outside the selected subscriptions');
+        if (audioPlayout === 'pcm') {
+          const { microphones, shares } = group.measurement.render;
+          assert.equal(microphones.directions, count * (count - 1));
+          assert.equal(shares.directions, shareCount * (count - 1));
+          assert.equal(microphones.stalledWindows + shares.stalledWindows, 0, 'A stage worklet output stopped');
+          assert.equal(microphones.gapsOver150ms + shares.gapsOver150ms, 0, 'Stage audio gap exceeded 150 ms');
+        }
         assert.equal(v.cameras, cameras * count);
         assert.equal(v.hidden, count * (count - 1 - cameras));
         assert.equal(v.screens, shareCount * (count - 1));

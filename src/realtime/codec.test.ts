@@ -372,7 +372,8 @@ describe('realtime decoded playout', () => {
 
   it('routes decoded audio to the mixer and resets that input on replacement', async () => {
     const b = browser()
-    const input = { push: vi.fn((frames: number, copy: (samples: Float32Array) => void) => {
+    const pcmRender = { renderedSamples: 950, missedSamples: 10, gapSamples: 1200, gaps: 1, gapsOver20ms: 1, gapsOver150ms: 0 }
+    const input = { renderStats: () => pcmRender, push: vi.fn((frames: number, copy: (samples: Float32Array) => void) => {
       copy(new Float32Array(frames))
       return true
     }), reset: vi.fn(), close: vi.fn() }
@@ -385,7 +386,7 @@ describe('realtime decoded playout', () => {
     expect(decoder.stream.getTracks()).toHaveLength(0)
     expect(frame.copyTo).toHaveBeenCalledOnce()
     expect(frame.close).toHaveBeenCalledOnce()
-    expect(decoder.stats()).toMatchObject({ audioFrames: 1, audioDecodeDrops: { playoutQueue: 1 } })
+    expect(decoder.stats()).toMatchObject({ audioFrames: 1, audioDecodeDrops: { playoutQueue: 1 }, pcmRender })
     decoder.discontinuity('audio')
     expect(input.reset).toHaveBeenCalledOnce()
     decoder.close(); decoder.close()

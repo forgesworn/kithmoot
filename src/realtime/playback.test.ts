@@ -205,8 +205,12 @@ describe('conference audio mixer', () => {
     const replacement = await mixer.attachPcm('replacement')
     expect(replacement.push(960, copy)).toBe(false)
     expect(copy).toHaveBeenCalledTimes(8)
-    worklet.port.onmessage({ data: [0, 8] })
+    worklet.port.onmessage({ data: [0, 8, 0, 123, 4, 5, 1, 0, 0] })
     expect(replacement.push(960, copy)).toBe(true)
+    expect(replacement.renderStats?.().renderedSamples).toBe(0)
+    worklet.port.onmessage({ data: [0, 1, 9, 959, 1, 2, 1, 0, 0] })
+    expect(replacement.renderStats?.()).toEqual({ renderedSamples: 959, missedSamples: 1,
+      gapSamples: 2, gaps: 1, gapsOver20ms: 0, gapsOver150ms: 0 })
     mixer.close()
   })
 
@@ -238,6 +242,49 @@ describe('conference audio mixer', () => {
     await vi.runOnlyPendingTimersAsync()
     expect(port.postMessage).not.toHaveBeenCalled()
   })
+
+  it('hands off a near-deadline block in time, flushing the other slots exactly once', async () => {
+    vi.useFakeTimers()
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 2 })
+    const first = await mixer.attachPcm('voice', 1, 'speech'), second = await mixer.attachPcm('share')
+    const { port } = b.worklets[0]
+    const copy = (samples: Float32Array) => { samples.fill(.25) }
+    expect(first.push(960, copy)).toBe(true)
+    await vi.advanceTimersByTimeAsync(8)
+    const start = port.postMessage.mock.calls[0][0][0].start
+    const next = start + 960
+    // Only 4 ms left. The ordinary 8 ms handoff would lose the attack.
+    b.contexts[0].currentTime = (next - 192) / 48_000
+    expect(second.push(960, copy)).toBe(true)
+    expect(port.postMessage).toHaveBeenCalledTimes(1)
+    expect(first.push(960, copy)).toBe(true)
+    expect(port.postMessage.mock.calls[1][0]).toEqual([
+      expect.objectContaining({ slot: 1 }),
+      expect.objectContaining({ slot: 0, start: next }),
+    ])
+    await vi.runOnlyPendingTimersAsync()
+    expect(port.postMessage).toHaveBeenCalledTimes(2)
+    mixer.close()
+  })
+
+  it.each([[0, 20], [4, 20], [8, 20], [9, 37], [180, 208]])(
+    'resumes after a %i ms underrun without replaying or clipping the next block', async (late, expected) => {
+      vi.useFakeTimers()
+      const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+      const input = await mixer.attachPcm('speech', 1, 'speech')
+      const { port } = b.worklets[0]
+      expect(input.push(960, samples => samples.fill(.25))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      const end = port.postMessage.mock.calls[0][0][0].start + 960
+      b.contexts[0].currentTime = (end + late * 48 - .1) / 48_000
+      expect(input.push(960, samples => samples.fill(.5))).toBe(true)
+      await vi.advanceTimersByTimeAsync(8)
+      const [block] = port.postMessage.mock.calls[1][0]
+      expect(block.start - end).toBe(expected * 48)
+      expect(block.samples).toEqual(new Float32Array(960).fill(.5))
+      mixer.close()
+    },
+  )
 
   it('transfers audio immediately while the page is hidden', async () => {
     vi.useFakeTimers()
@@ -271,7 +318,7 @@ async function replay(clockRate: number, speech: boolean, burst = false) {
     b.contexts[0].currentTime = now / 48_000
     while (ends.length && ends[0] <= now) {
       ends.shift()
-      port.onmessage({ data: [0, 1] })
+      port.onmessage({ data: [0, 1, 0, 960, 0, 0, 0, 0, 0] })
     }
     // One 500 ms voiced marker per second. Fundamental plus a harmonic.
     for (let i = 0; i < block.length; i++) {

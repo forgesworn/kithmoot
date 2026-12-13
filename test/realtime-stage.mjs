@@ -89,3 +89,31 @@ export function stageAudioPaths(plan, clients, secondary, baseline, samples) {
   }
   return paths;
 }
+
+// Count output independently of decoder submissions. An advancing audio
+// context alone cannot tell us whether a single participant went silent.
+export function stageRender(plan, baseline, samples) {
+  const totals = {};
+  for (const [i, sources] of plan.entries()) {
+    for (const [j, source] of sources.entries()) {
+      const role = source.role === 'screen' ? 'shares' : 'microphones';
+      const path = totals[role] ??= { directions: 0, stalledWindows: 0, renderedSamples: 0,
+        missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
+      path.directions++;
+      const stats = rows => rows[i].adapter.decoders[j].pcmRender;
+      let previous = stats(baseline);
+      for (const rows of samples) {
+        const current = stats(rows);
+        assert(previous && current, 'Missing worklet output counters');
+        for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
+          const delta = current[key] - previous[key];
+          assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
+          path[key] += delta;
+        }
+        if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
+        previous = current;
+      }
+    }
+  }
+  return totals;
+}
