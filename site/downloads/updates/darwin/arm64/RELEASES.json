@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.264",
+  "currentRelease": "0.1.265",
   "releases": [
     {
-      "version": "0.1.264",
+      "version": "0.1.265",
       "updateTo": {
-        "version": "0.1.264",
-        "name": "0.1.264",
-        "pub_date": "2026-12-12T13:11:56Z",
-        "notes": "Turn on Nearby for a room in KithMoot on Android. In the Desktop saved-room menu, choose Open over Nearby Bluetooth and select your phone. Send messages, create a poll, and vote from the Nearby window. Close the window to disconnect. When the phone confirms a vote, the poll counts it in the chat tally.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.264/KithMoot-0.1.264-mac-arm64.zip",
-        "sha256": "90db62fdbf2db80b1f8ee6b12af0ceaeb2f94cbc02fd77c5995698230c7d479a",
-        "size": 213324041
+        "version": "0.1.265",
+        "name": "0.1.265",
+        "pub_date": "2026-12-13T07:25:17Z",
+        "notes": "If the connection drops while you’re sending a message in a node room, KithMoot tries to reconnect straight away. Messages stay queued until the connection returns. If your voice keeps breaking up, try Prioritise speech in Settings → Calls. KithMoot can temporarily lower your camera quality on a struggling connection while keeping your screen share settings intact. Returning to a call after switching chats keeps your chosen gallery page in view as the call expands. If a host moves you to the audience or requests a mute while you’re choosing a microphone, camera or screen, finishing that old request won’t put you on air. When you can speak again, turn on only what you want to share.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.265/KithMoot-0.1.265-mac-arm64.zip",
+        "sha256": "44004227699a1445e81dfd29bf1cd30287eb76e556878739224eca183b1d5d7f",
+        "size": 213331709
       }
     }
   ]
