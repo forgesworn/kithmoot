@@ -59,7 +59,9 @@ export class RealtimeCallAdapter {
   async #init(): Promise<void> {
     let stream = 1
     for (const source of this.options.remote) {
-      const pcm = source.audio && await this.options.audioMixer?.attachPcm(source.audio.id)
+      const pcm = source.audio && await this.options.audioMixer?.attachPcm(
+        source.audio.id, 1, source.role === 'camera' ? 'speech' : 'unchanged',
+      )
       const decoder = await createRealtimeDecoder({ config: this.options.config,
         audio: !!source.audio, video: !!source.video, pcmPlayout: pcm,
         getAudioContext: () => {

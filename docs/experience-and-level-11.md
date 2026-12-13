@@ -169,7 +169,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   paused and restored a camera for one listener while both shares kept
   moving. Preserving [capture times](stage-listening.md#capture-gaps-and-opus-time)
   kept all 270 audio paths advancing with the full gallery on two hosts.
-  The split run still discarded audio at playout.
+  [Microphone pacing](stage-listening.md#slow-playback-clocks) reduced
+  whole-block losses in a timing replay. Output gaps and physical
+  listening checks remain open.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.

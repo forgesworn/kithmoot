@@ -382,6 +382,18 @@ all 240 playback paths advanced in each window. The slowest scheduled
 the next full-browser run, which timed out waiting for audible playback
 from every source.
 
+When using this mixer, the adapter selects `attachPcm(id, 1, 'speech')`
+for microphone audio and `'unchanged'` for presentations. Direct callers
+default to `'unchanged'`. Only 20 ms mono speech blocks at 48 kHz qualify.
+Once the next block starts at least 125 ms ahead of playback for ten
+consecutive blocks, the mixer can overlap two matching stretches of
+waveform within one block. It earns 1 ms per qualifying block, spends
+2.5–10 ms per edit and holds at most 10 ms of credit. It keeps no samples
+between edits. A shorter lead, reset, different block size or failed
+match clears the credit. The eight-block cap and 150 ms start limit still
+apply. A scheduled block can therefore be shorter than 20 ms. Measure
+output gaps alongside refused blocks when assessing listening quality.
+
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real
 encrypted packet streams and count fresh datagrams from every peer they
