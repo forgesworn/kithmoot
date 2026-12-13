@@ -170,8 +170,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   moving. Preserving [capture times](stage-listening.md#capture-gaps-and-opus-time)
   kept all 270 audio paths advancing with the full gallery on two hosts.
   [Microphone pacing](stage-listening.md#slow-playback-clocks) reduced
-  whole-block losses in a timing replay. Output gaps and physical
-  listening checks remain open.
+  whole-block losses in a timing replay. [Worklet counters](stage-listening.md#worklet-output-gaps)
+  recorded 187 gaps over 20 ms and none over 150 ms in 141.7 seconds
+  across 270 audio paths with twelve clients on one host and four on the
+  other. An eight/eight baseline stalled. Physical listening remains open.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.

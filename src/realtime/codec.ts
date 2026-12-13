@@ -1,6 +1,6 @@
 import { REALTIME_PCM_WORKLET_NAME, REALTIME_PCM_WORKLET_SOURCE } from './codec-worklet.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
-import type { RealtimePcmInput } from './pcm-playout.js'
+import type { PcmRenderStats, RealtimePcmInput } from './pcm-playout.js'
 import { MAX_LATE_AUDIO_MS, RealtimeAudioTiming } from './audio-timing.js'
 
 /** Only compressed media crosses this boundary. The caller encrypts it. */
@@ -107,7 +107,7 @@ export interface RealtimeMediaDecoder {
   readonly stream: MediaStream
   push(frame: RealtimeEncodedFrame): boolean
   discontinuity(kind: 'video' | 'audio'): void
-  stats(): Readonly<RealtimeCodecStats & { audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops> }>
+  stats(): Readonly<RealtimeCodecStats & { audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops>; pcmRender?: Readonly<PcmRenderStats> }>
   close(): void
 }
 
@@ -479,7 +479,10 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
           stats.droppedVideo++; discontinuity('video'); return false
         }
       },
-      discontinuity, stats: () => ({ ...stats, ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}) }), close,
+      discontinuity, stats: () => ({
+        ...stats, ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}),
+        ...(pcm?.renderStats ? { pcmRender: pcm.renderStats() } : {}),
+      }), close,
     }
   } catch { close(); throw new Error(REALTIME_CODEC_FAILED) }
 }

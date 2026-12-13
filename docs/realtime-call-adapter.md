@@ -216,6 +216,18 @@ per-source gain and RMS, and the application still owns the mixer and its
 sink. In this mode `onRemoteStream` supplies video tracks only. An audio-only
 source supplies an empty stream.
 
+With the built-in PCM mixer, each decoder snapshot includes `pcmRender`.
+The worklet reports 48 kHz sample counts on its existing queue-credit
+messages. `renderedSamples` counts samples copied to that output, including
+digital silence. `missedSamples` counts scheduled samples that expired
+before copying. `gapSamples` counts empty intervals **between** copied
+spans. These can overlap missed samples, so do not add the two. `gaps`,
+`gapsOver20ms` and `gapsOver150ms` count resumed interruptions. Initial
+silence, an open-ended stall and a deliberate reset do not count as
+resumed gaps. Check progress as well. Counts can lag until the next block
+finishes. They carry no audio content and cannot verify sound after gain,
+at the device output or in the room.
+
 To replace an unavailable operator, connect to another explicitly selected
 operator and call `replaceForwarder`. Neither operator receives the room
 key, and the replacement does not require a software publisher lookup or
@@ -311,7 +323,10 @@ Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
 sees the next cameras in a circular order. The first and last participants
 each add a protected share with audio. After setup, every requested video
-and every audio decoder must advance in each sampling window. Check the
+and every audio decoder must advance in each sampling window. In PCM
+mode every worklet output must also advance. The generated sources are
+continuous, so a resumed gap over 150 ms fails this stage check. Reports
+separate microphones and presentations under `measurement.render`. Check the
 covered centre and visible edge of each share and reject delivery of any
 unrequested publication. Then hide and restore one presentation while
 checking picture and audio on the other. CI exercises four participants
@@ -370,7 +385,12 @@ fresh playback to recover and both directions to meet the normal cadence gate.
 
 The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
-the transfer, within the existing per-source queue limit. Hidden pages
+the transfer, within the existing per-source queue limit. When the lead
+falls to 640 samples (the batch interval plus two 128-sample quanta), the
+mixer sends the waiting batch immediately. After missing a boundary by up
+to 8 ms, the source resumes one 20 ms period after that boundary. This
+leaves at least 12 ms for transfer. Longer interruptions and new sources
+use the full startup lead. Hidden pages
 transfer immediately because browsers may throttle their timers. Playback
 still applies each source's own gain and measures its level independently.
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized

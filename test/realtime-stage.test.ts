@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-const { stageProfile, stageSources, stageMeasurement, stageAudioPaths } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
+const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
 
 describe('forwarded stage measurements', () => {
   it('keeps stage controls off the default and mesh runs and bounds the second browser', () => {
@@ -42,6 +42,24 @@ describe('forwarded stage measurements', () => {
       'second-first': { directions: 1, stalledWindows: 1, late: 3, playoutQueue: 0 },
       'first-second': { directions: 1, stalledWindows: 0, late: 3, playoutQueue: 0 },
     })
+  })
+
+  it('distinguishes stalled worklet output from healthy decoding and ignores pre-measurement gaps', () => {
+    const samples = (rendered: number, missed: number, gaps: number) => ({
+      audioFrames: 50 + missed, pcmRender: { renderedSamples: rendered, missedSamples: missed,
+        gapSamples: gaps * 1500, gaps, gapsOver20ms: gaps, gapsOver150ms: 0 },
+    })
+    const row = (n: number) => [{ adapter: { decoders: [
+      samples(n === 1 ? 0 : n * 960, n, n + 2), samples(n * 960, 0, 0),
+    ] } }]
+    const plan = [[{ role: 'camera' }, { role: 'screen' }]]
+    expect(stageRender(plan, row(0), [row(1), row(2)])).toEqual({
+      microphones: { directions: 1, stalledWindows: 1, renderedSamples: 1920, missedSamples: 2,
+        gapSamples: 3000, gaps: 2, gapsOver20ms: 2, gapsOver150ms: 0 },
+      shares: { directions: 1, stalledWindows: 0, renderedSamples: 1920, missedSamples: 0,
+        gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 },
+    })
+    expect(() => stageRender(plan, row(2), [row(1)])).toThrow('Invalid worklet output counter')
   })
 
   it('catches temporary freezes, off-page video, a red centre and a missing visible edge independently', () => {

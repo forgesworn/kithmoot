@@ -263,3 +263,65 @@ speech, acoustic echo and physical devices still need listening checks.
 Private receipts in `kithmoot-playout-20261213` include `timings` and
 `guarded16` (timing traces and `mics125.jsonl` replays), `replay.mjs`
 and `final16` (uninstrumented result).
+
+## Worklet output gaps
+
+On 13 December 2026 we measured the last step inside the optional
+[PCM mixer](realtime-call-adapter.md). Each worklet counted 48 kHz
+samples copied into an output before gain. No microphone or speaker
+hardware was active. A sample that arrives after its render deadline
+can be missed even when the decoder and audio clock both advance.
+A gap is the time between copied spans. A gap may include missed
+samples. A stall is a whole polling window with no progress on one
+path. We check stalls separately because a permanent stop never resumes.
+
+Each run used Chromium 151, the pinned RelaySwarm operator and Sapflow
+queue, sixteen generated cameras and microphones and two independently
+protected presentations. All cameras were subscribed. This gave 240
+directed microphone paths and 30 share audio paths. A first eight/eight
+split across M4 Max and M1 Macs failed with 164 stalled output windows,
+139 stalled decoder windows and two frozen video paths. Median idle CPU
+on the M1 was 0.5%. That run predates the 150 ms counter.
+
+The following runs placed twelve clients on the M4 and four on the M1.
+All durations in the gap column sum across the 270 paths. The original
+row includes the new counters with the previous scheduling policy.
+
+| Policy | Measured seconds | Missed samples | Gap seconds | Gaps >20 ms | Gaps >150 ms | Queue refusals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 52.0 | 53,054 | 5.309 | 132 | 0 | 88 |
+| Send urgent batches immediately | 53.8 | 7,397 | 12.865 | 346 | 0 | 290 |
+| Also align short restarts | 52.8 | 448 | 9.947 | 122 | 0 | 153 |
+| Longer run with both changes | 141.7 | 2,452 | 18.590 | 187 | 0 | 505 |
+
+In the four twelve/four runs, all outputs advanced every window, video
+remained live, the private centres stayed covered and independent
+share hiding and recovery passed. The forwarder reported no send
+drops. Machine load varied. The final short run missed fewer samples
+but spent more time in gaps than the original. These runs cannot
+establish a general improvement in listening quality.
+
+### Replay with identical arrival times
+
+We replayed the two earlier sixteen-person timing traces through the
+compiled scheduler, including the shares. Each mixer received its own
+sources in arrival order with the same 160 Hz test input. The model
+fires the batch timer after exactly 8 ms and returns a queue credit at
+the scheduled end. It assumes another 256 samples for worklet delivery.
+It omits actual timer jitter, variable credit delays and speaker hardware.
+
+| Trace | Missed seconds, old → new | Gap seconds, old → new | Gaps >20 ms, old → new | Transfers, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 13.053 → 2.276 | 71.371 → 58.083 | 1,300 → 642 | 72,820 → 76,471 |
+| Long | 36.828 → 7.050 | 246.917 → 211.614 | 4,713 → 2,651 | 192,981 → 202,649 |
+
+The mixer spends more transfers to preserve the start of a block.
+It neither extends the queue nor manufactures replacement sound.
+The new stage check fails if any PCM output stops for a sample window
+or resumes after a gap over 150 ms during continuous generated input.
+Physical listening, battery impact, sustained CPU headroom and a stage
+with the live audience attached remain open.
+
+[Aggregate counters and build identities](evidence/stage-render-20261213.json)
+cover the runs above. Private receipts in `kithmoot-render-gaps-20261213`
+include the run directories, `check.mjs` and the replay logs.
