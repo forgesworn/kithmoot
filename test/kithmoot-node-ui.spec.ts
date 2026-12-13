@@ -1323,7 +1323,7 @@ test(recapWeb
     await expect(entry.locator('.infoRowSub')).toBeVisible()
     await entry.click()
     await expect(page.locator('#recapDialog')).toBeVisible()
-    await expect(page.locator('#recapDialog')).toHaveAccessibleDescription(/Use test keys only/)
+    await expect(page.locator('#recapDialog')).toHaveAccessibleDescription(/Use test keys only.*operator sees each request/)
     await expect(page.locator('#recapNode')).toHaveText('node.example')
     await expect(page.locator('#recapQuestion')).toHaveText('Ask the host for a human-written recap in this room only.')
   }

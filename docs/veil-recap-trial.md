@@ -26,20 +26,21 @@ The feature switch gives no permission to recruit participants.
    Share only the public keys for the roster and distribute the roster
    privately. Check the device clocks against the node before the call.
    Use a low-stakes exercise such as choosing a date for a practice
-   session. Leave agents, recording
-   and transcription off. Keep a direct way to request a recap available
-   throughout. Anyone who needs a recap should get one.
+   session. Leave agents, recording and transcription off. Keep a direct
+   way to request a recap available throughout. Anyone who needs a recap should get one.
 
 ## What to tell everyone
 
 > Opening the panel contacts the operator. It keeps checking for updates
-> even when minimised. The operator sees even one request straight away
-> and may recognise you from timing or your connection. Keep your key
+> even when minimised. Guests can stop checks with Close or Escape.
+> The operator sees even one request straight away and may recognise
+> you from timing or your connection. Keep your key
 > file private. Someone in the call with a copy can ask as you. Anyone
 > with the file and a saved proof can tell whether your key was counted.
 > The keeper may also run the node and can contribute. Anyone with the call
-> ticket can see the eight public enrolment keys from the start. At three
-> requests they can also see the proof. The room sees no running total.
+> ticket can see the eight public enrolment keys from the start. When
+> three distinct keys ask, anyone with the ticket can save the proof.
+> A copy of the same key cannot count twice. There’s no running total.
 > You cannot withdraw a request. You can sit this out or ask me
 > directly. Nobody needs to show a key file, a receipt or a screen.
 > This gives no permission to record or transcribe.

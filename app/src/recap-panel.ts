@@ -23,7 +23,7 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
   dialog.id = 'recapDialog'
   dialog.className = 'profileSettings recapPanel'
   dialog.setAttribute('aria-labelledby', 'recapTitle')
-  dialog.setAttribute('aria-describedby', 'recapPilot recapQuestion')
+  dialog.setAttribute('aria-describedby', 'recapPilot recapQuestion recapPrivacy')
   dialog.innerHTML = `
     <h2 id="recapTitle">Request a written recap</h2>
     <p id="recapPilot" class="recapNote"><strong>Rehearsal.</strong> Use test keys only.</p>
@@ -32,8 +32,8 @@ export function openRecapPanel(client: RecapClient, dock: RecapDock): (() => voi
     <p id="recapResult" class="recapResult" role="status" hidden></p>
     <p id="recapDeadline" class="recapNote" hidden></p>
     <p id="recapHostNote" class="recapNote" hidden>Tell members to look in Room details. Choose Back to call to keep the request open for up to five minutes. Leaving the call or pressing Escape here ends the request.</p>
-    <p id="recapPrivacy" class="recapNote">The room operator sees each request at <bdi id="recapNode"></bdi>, even if you are the only person to ask. This panel checks for updates even when minimised. Timing or connection details may identify you. You can’t withdraw a request.</p>
-    <p id="recapAudience" class="recapNote">Anyone with the call ticket can see all eight public keys as soon as the request opens. Three distinct keys unlock the proof. The keeper can be one of them. There’s no running total.</p>
+    <p id="recapPrivacy" class="recapNote">The room operator sees each request at <bdi id="recapNode"></bdi>, even if you are the only person to ask. This panel checks for updates even when minimised. Guests can stop checks with Close or Escape. Timing or connection details may identify you. You can’t withdraw a request.</p>
+    <p id="recapAudience" class="recapNote">Anyone with the call ticket can see all eight public keys from the start. When three distinct keys ask, anyone with the ticket can save the proof. The keeper can ask and may run the node. There’s no running total.</p>
     <p class="recapNote">This gives no permission to record or transcribe.</p>
     <div id="recapInputs" class="recapInputs" hidden>
       <div id="recapRosterField" class="recapField">
