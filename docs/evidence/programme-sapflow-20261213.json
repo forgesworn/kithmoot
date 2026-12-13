@@ -1,0 +1,265 @@
+{
+  "date": "2026-12-13",
+  "scope": "One host, ten browser contexts, synthetic programme, hardware output disabled",
+  "sapflowRevision": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowBinarySha256": "e1993b84365ccff1f023980db1b5669595437c791d2df30d9b73230e2065bfcf",
+  "ffmpegVersion": "Homebrew 8.0.1_4",
+  "ffmpegBinarySha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4",
+  "hlsJs": "1.7.4",
+  "runs": [
+    {
+      "capture": "default",
+      "chromium": "151.0.7922.34",
+      "width": 1280,
+      "height": 720,
+      "players": [
+        {
+          "advanceSeconds": 15.7333,
+          "smallestPollAdvanceSeconds": 1.00809,
+          "presentedFrames": 462,
+          "pictureTransitions": 197,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73165,
+          "smallestPollAdvanceSeconds": 1.01153,
+          "presentedFrames": 465,
+          "pictureTransitions": 196,
+          "leftToneChanges": 15,
+          "rightToneChanges": 15,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73152,
+          "smallestPollAdvanceSeconds": 1.01306,
+          "presentedFrames": 462,
+          "pictureTransitions": 192,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73461,
+          "smallestPollAdvanceSeconds": 1.01361,
+          "presentedFrames": 465,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73152,
+          "smallestPollAdvanceSeconds": 1.01297,
+          "presentedFrames": 467,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73442,
+          "smallestPollAdvanceSeconds": 1.01297,
+          "presentedFrames": 469,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73442,
+          "smallestPollAdvanceSeconds": 1.01297,
+          "presentedFrames": 464,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73866,
+          "smallestPollAdvanceSeconds": 1.01288,
+          "presentedFrames": 463,
+          "pictureTransitions": 196,
+          "leftToneChanges": 15,
+          "rightToneChanges": 15,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73733,
+          "smallestPollAdvanceSeconds": 1.01226,
+          "presentedFrames": 461,
+          "pictureTransitions": 192,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 181
+        },
+        {
+          "advanceSeconds": 15.73675,
+          "smallestPollAdvanceSeconds": 1.01235,
+          "presentedFrames": 460,
+          "pictureTransitions": 197,
+          "leftToneChanges": 15,
+          "rightToneChanges": 15,
+          "playerAndMediaRequests": 181
+        }
+      ]
+    },
+    {
+      "capture": "forced-mp4",
+      "chromium": "151.0.7922.34",
+      "width": 1280,
+      "height": 720,
+      "players": [
+        {
+          "advanceSeconds": 16.07895,
+          "smallestPollAdvanceSeconds": 1.00716,
+          "presentedFrames": 466,
+          "pictureTransitions": 198,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07909,
+          "smallestPollAdvanceSeconds": 1.00717,
+          "presentedFrames": 478,
+          "pictureTransitions": 201,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07935,
+          "smallestPollAdvanceSeconds": 1.01097,
+          "presentedFrames": 468,
+          "pictureTransitions": 200,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07465,
+          "smallestPollAdvanceSeconds": 1.00859,
+          "presentedFrames": 469,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.0743,
+          "smallestPollAdvanceSeconds": 1.00759,
+          "presentedFrames": 469,
+          "pictureTransitions": 196,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07902,
+          "smallestPollAdvanceSeconds": 1.00717,
+          "presentedFrames": 476,
+          "pictureTransitions": 199,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07907,
+          "smallestPollAdvanceSeconds": 1.01023,
+          "presentedFrames": 476,
+          "pictureTransitions": 199,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07429,
+          "smallestPollAdvanceSeconds": 1.00692,
+          "presentedFrames": 471,
+          "pictureTransitions": 199,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07878,
+          "smallestPollAdvanceSeconds": 1.01054,
+          "presentedFrames": 474,
+          "pictureTransitions": 199,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        },
+        {
+          "advanceSeconds": 16.07401,
+          "smallestPollAdvanceSeconds": 1.00717,
+          "presentedFrames": 467,
+          "pictureTransitions": 198,
+          "leftToneChanges": 16,
+          "rightToneChanges": 16,
+          "playerAndMediaRequests": 166
+        }
+      ]
+    }
+  ],
+  "wholeSegmentControl": {
+    "flvSha256": "2c496c7b897981cb0faca6dd1d7853c61920fb5fb8afadb57d2f9e41b8462bf5",
+    "segments": 4,
+    "sapflow": {
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1280,
+          "height": 720
+        },
+        {
+          "codec_name": "aac",
+          "sample_rate": "44100",
+          "channels": 2
+        }
+      ],
+      "decoded": {
+        "v": 240,
+        "a": 343
+      },
+      "hashes": {
+        "v": "69769f441e1f533cb90bd41c7788300ffb47cf032b4f2113976c4bbc61cd127d",
+        "a": "9da132e30922d80a62fc20982ae37ee251a144cf3d0b30bb2d082d1eb0afb87b"
+      }
+    },
+    "stock": {
+      "streams": [
+        {
+          "codec_name": "aac",
+          "sample_rate": "44100",
+          "channels": 2
+        },
+        {
+          "codec_name": "h264",
+          "width": 1280,
+          "height": 720
+        }
+      ],
+      "decoded": {
+        "v": 240,
+        "a": 346
+      },
+      "hashes": {
+        "v": "69769f441e1f533cb90bd41c7788300ffb47cf032b4f2113976c4bbc61cd127d",
+        "a": "6275f1817f46845d51f5f98c7790ba82e157f4effc27f0e510fd9438b825708d"
+      }
+    },
+    "firstAudioPtsSeconds": {
+      "sapflow": "0.030000",
+      "stock": "0.000000"
+    },
+    "lastAudioPtsSeconds": {
+      "sapflow": "7.970998",
+      "stock": "8.010680"
+    },
+    "matchingAudioPacketsAtStockOffset2": 343,
+    "videoFrameDifferences": 0
+  }
+}

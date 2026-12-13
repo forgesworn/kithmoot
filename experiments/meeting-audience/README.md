@@ -1,6 +1,6 @@
 # KithMoot audience meeting prototype
 
-A local audience page with moderated chat and a signed single-choice poll.
+A local audience page with optional live video, moderated chat and a signed poll.
 Yes/No, True/False and longer lists use the same option IDs and tally format.
 The prototype runs on loopback with its own SQLite state. The audience page
 connects only to that server.
@@ -21,6 +21,31 @@ and choose one answer. The results show all seven totals and verify the host
 signature. The Writer link can post to the same audience stream. The Moderator
 link can hide a message for all readers or mute its writer. Stop the demo
 with Ctrl-C to clear that run's state.
+
+## Watch a local Sapflow programme
+
+For a disposable public test programme already publishing to a local Sapflow
+server, supply the HTTP port and one event ID when starting the demo.
+
+```sh
+SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
+```
+
+Choose **Watch with sound** to load the player and request live video. Use
+the video controls for volume and fullscreen. **Back to live** resumes near
+the live edge after a pause. **Stop watching** releases the media and leaves
+chat and the poll open. Joining the audience requires no capture permission.
+
+The watch panel and media route are absent by default. This loopback
+prototype gives anyone who can reach the page access to the selected
+programme. It has no viewer authorisation. Keep private meetings off it.
+Use an event ID starting with `event-` followed by 1–122 lowercase letters,
+digits or hyphens. The server reads only that event's playlists and MP4
+fragments from 127.0.0.1. It sends no browser credentials to Sapflow,
+follows no redirects and stores no media cache. There is a ceiling of
+96 concurrent upstream requests. The player uses local hls.js 1.7.4
+([Apache 2.0](https://github.com/video-dev/hls.js/blob/v1.7.4/LICENSE))
+with a native HLS fallback. No peer assistance is enabled.
 
 ## Data and trust boundaries
 
@@ -70,3 +95,33 @@ that the signed tally and receipts remain identical.
 This serves a standalone audience page for local qualification. Integration
 with the KithMoot room experience, actual eligibility, TLS, a public origin
 and physical mobile devices each need their own qualification.
+
+## Rehearse the full video path
+
+Use Node 24, OpenSSL, FFmpeg 8.0.1, Playwright Chromium and a local
+[Sapflow checkout](https://github.com/forgesworn/sapflow/tree/8546dd3abdd682e282ee73a53794096adcf52f08).
+From the KithMoot repository root, with that checkout alongside it, run
+
+```sh
+(cd ../sapflow && cargo build --locked --release -p sapflow)
+npm ci
+npm run build:lib
+npm --prefix experiments/meeting-audience ci
+npm --prefix experiments/meeting-audience run build
+KITHMOOT_SAPFLOW_BIN="$PWD/../sapflow/target/release/sapflow" \
+  npx playwright test -c playwright.programme-capture.config.ts \
+  --project=chromium --project=chromium-mp4 -g 'through Sapflow'
+```
+
+The test starts a disposable Sapflow server and a local TLS terminator.
+A synthetic KithMoot programme travels through a single-use ingress ticket
+and one RTMPS publisher. Ten separate browser contexts on one machine
+join before publication. Each checks advancing frames, alternating picture
+levels and changing frequencies in each stereo channel over a common
+15-second window with hardware output disabled. The test also checks
+chat delivery, pause and return to live, release of media requests and
+rejoining. The narrowest viewport is 320 CSS pixels. The synthetic source
+does not exercise room consent or a live panel.
+
+See [programme measurements](../../docs/programme-listening.md) for the
+observed results and open qualification work.

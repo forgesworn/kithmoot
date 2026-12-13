@@ -27,6 +27,8 @@ for (const engine of [chromium, webkit]) {
         moderator.goto(link + '&moderator=' + config.moderatorPass),
       ])
       await viewer.getByRole('heading', { name: 'Which topic?' }).waitFor()
+      assert.equal(await viewer.locator('#programme').count(), 0)
+      assert.equal((await viewer.request.get(meeting.origin + '/programme/index.m3u8')).status(), 404)
       await viewer.getByText('Choose one answer.', { exact: true }).waitFor()
       assert.equal(await viewer.getByText('Voting pass', { exact: true }).isVisible(), false)
       assert.equal(await viewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)

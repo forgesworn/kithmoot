@@ -1,0 +1,19 @@
+<section id="programme" aria-label="Meeting broadcast">
+  <div class="picture">
+    <video playsinline preload="none" aria-label="Meeting programme" hidden></video>
+    <div id="welcome">
+      <svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true">
+        <path stroke="#98E9BC" stroke-width="5" stroke-linecap="round" d="M6 19v6m10-13v20m10-27v34m10-23v12m10-20v28m10-22v16m10-11v6"/>
+      </svg>
+      <h2>Watch the meeting</h2>
+      <p>Join the audience without using your camera or microphone.</p>
+      <button id="watch" type="button">Watch with sound</button>
+    </div>
+  </div>
+  <div class="transport">
+    <span id="playback" role="status"></span>
+    <button id="edge" type="button" hidden>Back to live</button>
+    <button id="leave" type="button" hidden>Stop watching</button>
+  </div>
+</section>
+<script type="module" src="/watch.js"></script>

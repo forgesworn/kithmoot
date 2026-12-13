@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { b64, fromB64, importPollKey, keyBytes, pollEventTag, pollOptions, suite, tokenSerial } from './protocol.mjs'
 
+import { programmeRoute } from './programme.mjs'
 import { createBlindSigner } from './issuer.mjs'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -48,7 +49,8 @@ class Refusal extends Error {
   }
 }
 
-export async function openMeeting(config, { state, assets, clock = Date.now } = {}) {
+export async function openMeeting(config, { state, assets, programme, clock = Date.now } = {}) {
+  const media = programme && programmeRoute(programme)
   const { poll, hostKey, issuerKey } = config
   const publicKey = await importPollKey(poll)
   const blindSign = createBlindSigner(issuerKey)
@@ -241,17 +243,27 @@ export async function openMeeting(config, { state, assets, clock = Date.now } = 
     for (const [path, file, mime] of [['/', 'index.html', 'text/html'], ['/audience.js', 'dist/audience.js', 'text/javascript'], ['/style.css', 'style.css', 'text/css']]) {
       pages.set(path, { body: await readFile(join(assets, file)), mime })
     }
+    if (media) {
+      const index = pages.get('/')
+      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', await readFile(join(assets, 'programme.html'), 'utf8')))
+      pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })
+      pages.set('/hls.js', { body: await readFile(join(assets, 'node_modules/hls.js/dist/hls.min.mjs')), mime: 'text/javascript' })
+      pages.set('/hls-licence.txt', { body: await readFile(join(assets, 'node_modules/hls.js/LICENSE')), mime: 'text/plain' })
+    }
   }
   let origin
   const server = createServer(async (request, response) => {
     response.setHeader('referrer-policy', 'no-referrer')
     response.setHeader('x-content-type-options', 'nosniff')
-    response.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    response.setHeader('permissions-policy', 'camera=(), microphone=(), display-capture=()')
+    const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    response.setHeader('content-security-policy', policy + (media ? "; media-src 'self' blob:" : ''))
     try {
       if (shuttingDown || request.headers.host !== new URL(origin).host
           || request.headers.origin && request.headers.origin !== origin) throw new Refusal(403, 'Request origin was refused')
       const path = request.url
       if (request.method === 'GET') {
+        if (media && path.startsWith('/programme/')) return await media(path, response)
         const asset = pages.get(path)
         if (asset) return response.writeHead(200, { 'content-type': asset.mime + '; charset=utf-8' }).end(asset.body)
         if (path === '/events') return stream(request, response)
