@@ -182,10 +182,21 @@ for (const phone of [false, true]) {
       await expect(pager).toBeVisible()
       await pager.getByRole('button', { name: 'Next gallery page' }).click()
       await expect(pager).toHaveAttribute('data-page', '2')
-      await ada!.evaluate(() => {
+      // A handoff briefly leaves the previous frame as a poster with a
+      // null srcObject. Start the continuity check once all three cameras
+      // and both presentations have live tracks and no poster is left.
+      await expect.poll(() => ada!.evaluate(() => {
         const win = window as unknown as { __callSurface: { stage: Element; room: Element; videos: Array<{ element: HTMLVideoElement; track: MediaStreamTrack }> } }
-        win.__callSurface = { stage: document.getElementById('callStage')!, room: document.getElementById('room')!, videos: Array.from(document.querySelectorAll<HTMLVideoElement>('#room video')).map(element => ({ element, track: (element.srcObject as MediaStream).getVideoTracks()[0]! })) }
-      })
+        const videos: typeof win.__callSurface.videos = []
+        for (const element of Array.from(document.querySelectorAll<HTMLVideoElement>('#room video'))) {
+          const track = element.srcObject instanceof MediaStream && element.srcObject.getVideoTracks()[0]
+          if (!track || track.readyState !== 'live') return false
+          videos.push({ element, track })
+        }
+        if (videos.length !== 5) return false
+        win.__callSurface = { stage: document.getElementById('callStage')!, room: document.getElementById('room')!, videos }
+        return true
+      })).toBe(true)
       // One sound for each other caller, Bo and Cy. Counting whatever had
       // arrived by now raced the second voice on the phone.
       const audioCount = 2
@@ -207,7 +218,7 @@ for (const phone of [false, true]) {
         await expect(ada!.locator('#room audio')).toHaveCount(audioCount)
         expect(await ada!.evaluate(() => {
           const saved = (window as unknown as { __callSurface: { stage: Element; room: Element; videos: Array<{ element: HTMLVideoElement; track: MediaStreamTrack }> } }).__callSurface
-          return saved.stage === document.getElementById('callStage') && saved.stage.parentElement?.id === 'callSurface' && saved.room === document.getElementById('room') && saved.videos.every(({ element, track }) => element.isConnected && (element.srcObject as MediaStream).getVideoTracks()[0] === track)
+          return saved.stage === document.getElementById('callStage') && saved.stage.parentElement?.id === 'callSurface' && saved.room === document.getElementById('room') && saved.videos.every(({ element, track }) => element.isConnected && element.srcObject instanceof MediaStream && element.srcObject.getVideoTracks()[0] === track)
         })).toBe(true)
       }
       for (const room of sides) {

@@ -153,3 +153,32 @@ test('each gallery size from one to 32 keeps the visible page within the stage',
     }
   }
 })
+
+test('docking and reopening keep the chosen page through intermediate gallery sizes', () => {
+  const people = Array.from({ length: 12 }, (_, i) => String(i))
+  const pages = new GalleryPages()
+  pages.update(people, 9)
+  pages.go(1)
+  for (const size of [4, 4, 6, 9]) {
+    pages.update(people, size)
+    expect(pages.visible).toContain('9')
+  }
+  expect(pages.page).toBe(1)
+  pages.go(0)
+  pages.update(people, 4)
+  expect(pages.page).toBe(0)
+})
+
+test('a compact selection survives temporarily fitting on page one without following speaker swaps', () => {
+  const people = ['a', 'b', 'c', 'd', 'e', 'f']
+  const pages = new GalleryPages()
+  pages.update(people, 2)
+  pages.go(1)
+  pages.update(people, 6)
+  pages.update(people, 2)
+  expect(pages.visible).toEqual(['c', 'd'])
+  pages.update(people, 3, ['f'])
+  expect(pages.visible).toEqual(['a', 'b', 'f'])
+  pages.update(people, 3)
+  expect(pages.page).toBe(0)
+})

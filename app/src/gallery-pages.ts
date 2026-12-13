@@ -6,6 +6,7 @@ export class GalleryPages {
   #order: string[] = []
   #size = 9
   #page = 0
+  #selected?: string
 
   get size(): number { return this.#size }
   get page(): number { return this.#page }
@@ -17,7 +18,10 @@ export class GalleryPages {
   update(ids: readonly string[], size: number, priority: readonly string[] = [], focused?: string): void {
     const present = new Set(ids)
     const visible = this.visible
-    const anchor = visible.find(id => present.has(id))
+    // The first tile in a compact layout can belong to the preceding
+    // full-size page. Keep the original selection through every reflow.
+    const selected = this.#selected !== undefined && present.has(this.#selected) ? this.#selected : undefined
+    const anchor = selected ?? visible.find(id => present.has(id))
     const order = this.#order.filter(id => present.has(id))
     const retained = new Set(order)
     for (const id of present) if (!retained.has(id)) order.push(id)
@@ -26,7 +30,8 @@ export class GalleryPages {
     // Preserve a surviving tile from the selected page through resize and
     // departure, instead of letting a roster reorder send the user elsewhere.
     if (anchor !== undefined) this.#page = Math.floor(order.indexOf(anchor) / this.#size)
-    this.go(this.#page)
+    this.#page = Math.min(this.pages - 1, this.#page)
+    this.#selected = this.#page === 0 ? selected : anchor ?? this.visible[0]
     if (this.#page !== 0 || this.pages === 1) return
 
     const preferred = new Set<string>()
@@ -44,10 +49,15 @@ export class GalleryPages {
       order[slot] = id
       slot--
     }
+    // Never follow a first-page speaker swap onto a different page.
+    if (selected !== undefined && !this.visible.includes(selected)) this.#selected = undefined
   }
 
-  go(page: number): void { this.#page = Math.max(0, Math.min(this.pages - 1, Math.floor(page))) }
-  clear(): void { this.#order = []; this.#page = 0 }
+  go(page: number): void {
+    this.#page = Math.max(0, Math.min(this.pages - 1, Math.floor(page)))
+    this.#selected = this.#page === 0 ? undefined : this.visible[0]
+  }
+  clear(): void { this.#order = []; this.#page = 0; this.#selected = undefined }
 }
 
 /** A bounded page fits readable tiles rather than extending below the
