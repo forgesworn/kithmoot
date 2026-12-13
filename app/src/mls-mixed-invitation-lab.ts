@@ -1,3 +1,4 @@
+import { renderInvitationScreens, readResponseScreens } from './mls-invitation-qr-lab.js'
 import { confirmAction } from './confirm-action.js'
 import type { StorageGrantReview } from './mls-storage-grants.js'
 import { startBoxLabTrace, readBoxLabTrace, readLabOperations } from './mls-box-lab-trace.js'
@@ -55,7 +56,6 @@ function install() {
       if (a.privateCodes === true) {
         if (labProfile() !== 'InvitationAdmins2' || 'authorization' in a || 'response' in a ||
             !['issue', 'export', 'import-response', 'registration-request', 'receipt-add'].includes(step)) throw new Error('Invalid QR transfer.')
-        const { renderInvitationScreens, readResponseScreens } = await import('./mls-invitation-qr-lab.js')
         const owner = need(rooms)
         const opened: any = await owner.invitation(a.routeId, step === 'issue'
           ? { type: 'issue', session: a.session, target: a.target } : { type: 'export', session: a.session })

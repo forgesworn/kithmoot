@@ -159,7 +159,10 @@ export class BrowserMlsRoomDevelopmentPanel {
       if (value.authorization) {
         this.#closeCodes?.()
         if (this.#closeCodes) (this.#text('private-response') as HTMLTextAreaElement).value = ''
-        ;(this.#text('private-invitation') as HTMLTextAreaElement).value = base64Encode(value.authorization); value.authorization.fill(0) }
+        const output = this.#text('private-invitation') as HTMLTextAreaElement
+        output.value = base64Encode(value.authorization)
+        value.authorization.fill(0)
+      }
       if (value.registrationRequest) { (this.#text('private-registration') as HTMLTextAreaElement).value = base64Encode(value.registrationRequest); value.registrationRequest.fill(0) }
       if (value.registrationReceipt) { (this.#text('registration-receipt') as HTMLTextAreaElement).value = base64Encode(value.registrationReceipt); value.registrationReceipt.fill(0) }
       if (value.response) { (this.#text('private-response') as HTMLTextAreaElement).value = base64Encode(value.response.envelope); value.response.envelope.fill(0) }

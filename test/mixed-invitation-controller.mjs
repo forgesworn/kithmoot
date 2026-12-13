@@ -262,7 +262,7 @@ function startWindow(name, nextNeedles) {
   generalObservation = newGeneralObservationStore()
   closedWindows.push(previous)
   windowName=transition.name;needles=transition.needles;observations=[];violations=0;observedBytes=0;observerOverflow=false;unattributedFrames=0;frameCount=0;httpBodyUnobserved=0;publicControl=null;controlSubscription=undefined
-  return {started:name,previous}
+  return {started:name,previous,blockedAttemptCount:blockedNetworkAttempts.length,pageErrorCount:failures}
 }
 const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value==='object' ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])) : value
 const same = (left,right) => JSON.stringify(stable(left))===JSON.stringify(stable(right))
