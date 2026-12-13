@@ -87,7 +87,31 @@ describe('room recap dialogue', () => {
     expect(dialog.innerHTML).toContain('even if you are the only person to ask')
     expect(dialog.innerHTML).toContain('all eight public keys')
     expect(dialog.innerHTML).toContain('Use test keys only.')
-    expect(dialog.setAttribute).toHaveBeenCalledWith('aria-describedby', 'recapPilot recapQuestion')
+    expect(dialog.setAttribute).toHaveBeenCalledWith('aria-describedby', 'recapPilot recapQuestion recapPrivacy')
+  })
+
+  it.each(['Close', 'Escape'])('stops guest polling on %s without closing the room request', async action => {
+    const { dialog, get, client } = setup()
+    await advance()
+    expect(client.view).toHaveBeenCalledTimes(1)
+    if (action === 'Escape') dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    else get('Close').click()
+    await advance(12_000)
+    expect(dialog.open).toBe(false)
+    expect(client.view).toHaveBeenCalledTimes(1)
+    expect(client.close).not.toHaveBeenCalled()
+    expect(dialog.innerHTML).toContain('Guests can stop checks with Close or Escape.')
+    expect(dialog.innerHTML).toContain('anyone with the ticket can save the proof')
+  })
+
+  it('explains background checks and key custody before a guest chooses a file', async () => {
+    const { dialog, get, client } = setup()
+    await advance()
+    expect(get('KeyField').hidden).toBe(false)
+    expect(dialog.innerHTML).toContain('checks for updates even when minimised')
+    expect(dialog.innerHTML).toContain('someone in the call can ask as you')
+    expect(dialog.innerHTML).toContain('a saved proof can check whether your key was counted')
+    expect(client.offer).not.toHaveBeenCalled()
   })
 
   it('lets a returning guest check a completed request without a key, offer or extra read', async () => {
@@ -346,6 +370,7 @@ describe('room recap dialogue', () => {
     get('Close').click()
     await advance()
     expect(get('RetryClose').hidden).toBe(false)
+    expect(get('Status').textContent).toContain('The request may already be closed while the node finishes cleanup.')
     view.mockResolvedValue(null)
     await advance(60_000)
     expect(client.renew).not.toHaveBeenCalled()

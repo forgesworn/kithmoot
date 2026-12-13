@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-13-veil-recap-pilot",
+  "id": "2026-12-13-recap-privacy",
   "date": "13 December 2026",
   "title": "Written recap pilot",
   "changes": [
-    "For rehearsals with synthetic keys only. In a hosted call with eight Veil keys, three requests prompt the keeper to write a recap or decline. The node operator can see each request.",
-    "Choose Back to call to keep the request open for up to five minutes. A recap stays in the message box until you send it.",
+    "Use test keys only. Room details now warns you before the panel contacts the operator. The key picker explains what someone with a copy of your file can learn from a saved proof.",
+    "In a hosted call with eight Veil keys, three requests prompt the keeper to write a recap or decline. The operator sees each request. Back to call keeps checking for updates.",
     "Reopened a saved room? You can check a completed request against the original Veil roster on your device without choosing a key file."
   ]
 }

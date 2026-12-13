@@ -1,18 +1,43 @@
 # Written recap pilot review
 
-**13 December 2026 · KithMoot web and hosted node · local candidate**
+**13 December 2026 · KithMoot web and hosted node · disabled by default**
 
 The pilot can demonstrate that three distinct enrolled keys asked the
 keeper for a human-written recap. **The operator can read even one
 request.** A group that needs to hide a request from the operator should
 use a different channel. The keeper may also operate the node.
 
-This is an engineering review with separate agent-assisted readings of
-the implementation and trial design. It covers the pilot at `f80147f3`
-and the guest roster correction at `810312c8`. Independent
-human review, an inspection of the intended installation and a volunteer
-comparison remain open. Use synthetic participants until those first
-two checks are complete.
+The [integrated pilot](https://github.com/forgesworn/kithmoot/pull/1255)
+and [retention fix](https://github.com/forgesworn/kithmoot/pull/1256)
+have had engineering and AI-assisted review. Independent human review,
+inspection of the intended installation and a volunteer comparison
+remain open. Keep rehearsals synthetic.
+
+## Before opening the panel
+
+Room details warns that opening the panel contacts the operator. Even
+without a contribution, checking the service and polling for updates
+can reveal a connection address and timing. Background checks continue
+when a request is minimised. Opening the panel alone does not count as
+asking for a recap.
+
+Each member should generate and keep their own enrolment key. Someone
+in the call with a copy can use that key. A saved proof includes a key
+image for each counted contribution. Anyone with the corresponding
+private key can check whether that key was counted. Three distinct keys
+cannot establish that three different people asked.
+
+## Integrated rehearsal
+
+The local rehearsal at `860a0e4a` used the same source tree as the
+retention merge `862d2170`. It passed 10,007 unit tests with eight skips.
+The 113 focused tests passed again on the merge. Eight synthetic Chromium
+clients completed two rounds, including a returning guest. A separate
+operator run held a reader past the last stop deadline and restarted
+with the pilot off. Once the reader left, none of the six tested digests
+appeared in the active SQLite files. Earlier copies remained readable.
+These results predate the revised panel wording. Repeat the checks on
+the exact build under review.
 
 ## Reviewing the opt-in build
 
@@ -27,7 +52,7 @@ screen recordings and database copies.
 | Ordinary web and Desktop | No menu entry, panel, banner or pilot notes. A node advertising support cannot turn them on. An ordinary guest join stores no circle fingerprint for recap use. |
 | Disabled node | Both HTTPS front and local desk refuse all three routes including OPTIONS. Calls, admission and polls remain available. A fresh database has no recap tables. Check omitted, false and wrongly typed settings. |
 | Pilot web with an older or disabled node | Open Room details during a qualifying call. The panel should report unavailability on a missing opt-in. Check that the browser sends only a credential-free info request in this step. Change the advertised service key and repeat. No ticket, proposal or file should go out. |
-| Enabled pair | Check one request, then two, then three. Compare what the operator, keeper, a returning guest and a ticket holder can see. Inspect the panel text before selecting a key. Check for any logging of headers, paths, bodies or connection addresses. |
+| Enabled pair | Check one request, then two, then three. Compare what the operator, keeper, a returning guest and a ticket holder can see. Check the connection warning before opening the panel and the key warning before choosing a file. Check for any logging of headers, paths, bodies or connection addresses. |
 | Opt-out with a request open | Stop after one offer. Restart with the pilot disabled. Confirm zero rounds and offers, denial at both listeners, and no replay on immediate re-enable. Repeat with an active reader. Verify checkpoint retry even while disabled. |
 | Recovery | Restart the installed front and desk through the actual operator procedure. Confirm both read the intended setting. Check browser caches, stale tabs, diagnostics, storage, external proxy configuration, backups and retention. |
 
@@ -49,6 +74,13 @@ Stop digests in `recap_stopped` last until expiry. Check again after
 the last deadline with the pilot still off. Expect zero stop digests
 and a cleared checkpoint marker once readers release their snapshots.
 Check copies and journals separately. Do not include raw rows in the report.
+
+Check the device clocks against the node. A proposal dated in the
+future is refused, and a slow guest clock can delay proof verification.
+If a close reports pending cleanup, the round may already have closed.
+Check both the live state and the journal. A stop arriving before its
+open can be refused at the shared storage limit. Treat a failed stop
+as unresolved and check again after the lease and proposal expire.
 
 ## What changed during review
 
@@ -172,7 +204,7 @@ identified by SHA-256 for comparison with future rehearsals.
 
 Git's merge preview found no textual conflict between `810312c8` and
 upstream `b7541caa`. The test results above apply to the pilot branch.
-The combined revision still needs its own run.
+See the integrated rehearsal above for the later build.
 
 ## Before inviting people
 
@@ -190,12 +222,10 @@ The combined revision still needs its own run.
   if joining is unreliable, the direct option fails, anyone expects
   operator secrecy or the observed retention exceeds the disclosure.
 
-## Integration after the call work lands
+## Repeating the integration checks
 
-1. Start from the settled KithMoot main branch. The pilot forked at
-   `ea090da3`. Reconcile call lifecycle, room navigation, drafts and
-   release notes in an isolated integration branch. Preserve intervening
-   changes and choose a fresh release ID for the combined web build.
+1. Pin one KithMoot revision for the node and web build. Check the call
+   lifecycle, room navigation, drafts and combined pilot release ID.
 2. Run `npm ci`, `npm run typecheck`, `npm test -- --maxWorkers=4` and
    `npm run build`. Run the [local rehearsal](./kithmoot-node-operations.md#request-a-written-recap-web-pilot)
    on that same revision. Require a passing eight-client case with the
