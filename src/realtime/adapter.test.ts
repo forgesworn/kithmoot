@@ -118,10 +118,20 @@ describe('realtime adapter publication and transport lifetime', () => {
     f.options.audioMixer = { attachPcm }
     factories.decoder.mockRejectedValueOnce(new Error('decoder unavailable'))
     await expect(create(f.options)).rejects.toThrow('decoder unavailable')
-    expect(attachPcm).toHaveBeenCalledExactlyOnceWith(remoteAudio.id)
+    expect(attachPcm).toHaveBeenCalledExactlyOnceWith(remoteAudio.id, 1, 'speech')
     expect(factories.decoder.mock.calls[0][0].pcmPlayout).toBe(input)
     expect(input.close).toHaveBeenCalledOnce()
     expect(f.queue.close).toHaveBeenCalledOnce()
+  })
+
+  it('keeps shared sound out of microphone pacing', async () => {
+    const f = fixture()
+    f.options.remote = [{ sender: SENDER, role: 'screen', audio: remoteAudio }]
+    const attachPcm = vi.fn(async () => ({ close: vi.fn(), reset: vi.fn(), push: vi.fn() }))
+    f.options.audioMixer = { attachPcm }
+    const adapter = await create(f.options)
+    expect(attachPcm).toHaveBeenCalledExactlyOnceWith(remoteAudio.id, 1, 'unchanged')
+    adapter.close()
   })
 
   it('requests fresh video after expiry or audio eviction marks the queue waiting', async () => {

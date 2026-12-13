@@ -215,3 +215,51 @@ late and playback recovered with the existing deadline.
 Receipts in `kithmoot-voice-priority-20261212` are `allcams`, `balanced16`,
 `balanced2`, `clockBalanced16`, `clockBalanced2`, `clockDelay` and
 `clock-proof.jsonl`. The original clock used revision `17b1224b`.
+
+## Slow playback clocks
+
+The optional realtime PCM mixer can shorten repeated microphone sound
+under sustained queue pressure. Shared sound keeps its full duration.
+The normal WebRTC call path is unchanged.
+
+In a 30-second unit test the decoder supplies one block every 20 ms and
+the render clock advances only 19.4 ms. With fixed blocks, the mixer
+refused 39 blocks. With pacing, it refused none, scheduled all 30 voiced
+markers without gaps and kept the 160 Hz fundamental within 0.5 Hz.
+A separate five-block burst followed by a catch-up gap needed no edits.
+
+To separate clock behaviour from changing CPU load, we recorded only
+arrival times in audio frames at mixer input for two full-gallery tests.
+Each had eight listeners on each Mac and 15 remote microphones per
+listener. We replayed each timing trace twice through the compiled
+scheduler with 20 ms periodic input, releasing credits at the scheduled
+end of each block. The input matched every 300 samples. This simulation
+excludes worklet acknowledgement delays and real speech variation.
+Figures sum the 120 microphone paths on each host, including startup.
+
+| Trace | Host | Refused blocks, fixed → paced | Gaps, fixed → paced | Gap seconds, fixed → paced | Seconds shortened |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Short | M4 | 4 → 3 | 634 → 636 | 26.35 → 26.34 | 0.08 |
+| Short | M1 | 1,657 → 1,117 | 458 → 464 | 22.45 → 22.85 | 11.17 |
+| Long | M4 | 11 → 11 | 2,538 → 2,544 | 113.09 → 113.24 | 0.15 |
+| Long | M1 | 5,981 → 4,436 | 1,443 → 1,437 | 61.12 → 61.70 | 31.58 |
+
+The first trial started shortening at 60 ms. A timing model of the short
+M4 trace predicted five times as many restarts because the mixer spent
+the buffer needed to ride out jitter. At 125 ms it rarely touches the
+M4 input. The M1 replay trades some whole-block losses for shorter
+repetitions. Total gap duration can still grow. A frame count alone
+cannot establish that speech sounds better.
+
+A separate run without instrumentation used the same two hosts, headless
+Chromium 151, two protected shares and 240 remote cameras. In 150.5 s
+all 270 audio directions advanced in every sample window. The slowest
+scheduled 48.91 frames/s. We counted 2,014,468 scheduled blocks, 3,879
+playout refusals and 87 late frames. No camera froze and no sampled
+private centre was visible. Independent share hiding and recovery passed.
+The M1 had 12.2% median idle CPU. Hardware output was disabled. Real
+speech, acoustic echo and physical devices still need listening checks.
+
+Private receipts in `kithmoot-playout-20261213` include `timings` and
+`guarded16` (timing traces and `mics125.jsonl` replays), `replay.mjs`
+and `final16` (uninstrumented result).

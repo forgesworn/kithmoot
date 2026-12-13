@@ -251,3 +251,81 @@ describe('conference audio mixer', () => {
     mixer.close()
   })
 })
+
+/** A decoder supplies 20 ms per tick. Release worklet credits only when
+ * the simulated playback clock reaches the last sample of each block. */
+async function replay(clockRate: number, speech: boolean, burst = false) {
+  vi.stubGlobal('document', { hidden: true })
+  const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+  const input = await mixer.attachPcm('speaker', 1, speech ? 'speech' : 'unchanged')
+  const { port } = b.worklets[0]
+  const ends: number[] = [], markers: number[] = []
+  let refused = 0, maxLead = 0, shortened = 0, rendered = 0, gap = 0
+  let lastEnd = 0, lastSample = 0, maxStep = 0, voicedFrames = 0, positive = 0, sounding = false
+  const block = new Float32Array(960)
+  for (let n = 0; n < 1500; n++) {
+    // A five-block initial burst establishes a stable 100 ms lead.
+    // Catch up after one second, when the burst has drained.
+    const tick = burst && n < 50 ? Math.max(0, n - 4) : n
+    const now = Math.round(tick * 960 * clockRate)
+    b.contexts[0].currentTime = now / 48_000
+    while (ends.length && ends[0] <= now) {
+      ends.shift()
+      port.onmessage({ data: [0, 1] })
+    }
+    // One 500 ms voiced marker per second. Fundamental plus a harmonic.
+    for (let i = 0; i < block.length; i++) {
+      const t = ((n % 50) * 960 + i) / 48_000
+      const phase = 2 * Math.PI * 160 * t
+      block[i] = t < .5 ? .7 * Math.sin(phase) + .2 * Math.sin(phase * 3) : 0
+    }
+    if (!input.push(960, samples => samples.set(block))) { refused++; continue }
+    const [{ start, samples }] = port.postMessage.mock.calls.at(-1)![0] as { start: number; samples: Float32Array }[]
+    const voiced = samples.some(x => x > .3)
+    if (voiced && !sounding) markers.push(rendered)
+    if (voiced) voicedFrames += samples.length
+    sounding = voiced
+    for (const sample of samples) {
+      if (sample > .01 && lastSample <= .01) positive++
+      maxStep = Math.max(maxStep, Math.abs(sample - lastSample))
+      lastSample = sample
+    }
+    if (lastEnd) gap = Math.max(gap, start - lastEnd)
+    lastEnd = start + samples.length
+    ends.push(lastEnd)
+    maxLead = Math.max(maxLead, start - now)
+    shortened += 960 - samples.length
+    rendered += samples.length
+  }
+  mixer.close()
+  return { refused, gap, maxLead, shortened, markers, voicedFrames, positive, maxStep }
+}
+
+it('keeps each voiced marker continuous when the render clock runs 3% slow', async () => {
+  const playback = await replay(.97, true)
+  expect(playback.refused).toBe(0)
+  expect(playback.gap).toBe(0)
+  expect(playback.markers).toHaveLength(30)
+  playback.markers.forEach((frame, i) => expect(Math.abs(frame - i * 48_000 * .97)).toBeLessThan(48 * 112))
+  expect(playback.positive * 48_000 / playback.voicedFrames).toBeCloseTo(160, 0)
+  expect(playback.maxStep).toBeLessThan(.03)
+  expect(playback.maxLead).toBeLessThan(48 * 132)
+  expect(playback.shortened).toBeLessThanOrEqual(1500 * 960 * .05)
+})
+
+it('does not shorten healthy speech or apply speech pacing to shared audio', async () => {
+  const normal = await replay(1, true)
+  expect(normal.shortened).toBe(0)
+  expect(normal.refused).toBe(0)
+  const screen = await replay(.97, false)
+  expect(screen.shortened).toBe(0)
+  expect(screen.refused).toBe(39)
+})
+
+it('preserves the buffer during a burst followed by a catch-up gap', async () => {
+  const playback = await replay(1, true, true)
+  expect(playback.maxLead).toBe(48 * 100)
+  expect(playback.shortened).toBe(0)
+  expect(playback.refused).toBe(0)
+  expect(playback.gap).toBe(0)
+})

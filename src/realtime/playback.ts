@@ -18,8 +18,10 @@ export interface RealtimeAudioMixer {
 }
 
 export interface RealtimePcmAudioMixer extends RealtimeAudioMixer {
-  /** Register decoded PCM on the same sink, gain control and meter as a track. */
-  attachPcm(id: string, gain?: number): Promise<RealtimePcmInput>
+  /** Register decoded PCM on the same sink, gain control and meter as a track.
+   * Speech mode can shorten repeated sound under sustained queue pressure.
+   * Leave this unset for music or shared audio. */
+  attachPcm(id: string, gain?: number, mode?: 'speech' | 'unchanged'): Promise<RealtimePcmInput>
 }
 
 interface Input {
@@ -114,7 +116,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
           return { close: () => source.disconnect() }
         })
       },
-      async attachPcm(id, gain = 1) {
+      async attachPcm(id, gain = 1, mode = 'unchanged') {
         validateInput(id, gain)
         const playout = await (pcmReady ??= createPcmPlayout(clock, maxSources).then(created => {
           if (closed) {
@@ -124,7 +126,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
           return pcmPlayout = created
         }).catch(() => { throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE) }))
         validateInput(id, gain)
-        const { source, binding } = addInput(id, gain, level => playout.attach(level))
+        const { source, binding } = addInput(id, gain, level => playout.attach(level, mode))
         return { push: source.push, reset: source.reset, close() {
           if (inputs.get(id) === binding) detach(id)
         } }

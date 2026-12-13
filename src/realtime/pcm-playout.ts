@@ -1,3 +1,5 @@
+import { SpeechPacer } from './speech-pace.js'
+
 // PCM remains inside the listener's audio graph. WebCodecs produces 48 kHz mono.
 const SAMPLE_RATE = 48_000
 const HANDOFF_MS = 8
@@ -108,16 +110,18 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
     }
   }
 
-  const attach = (destination: AudioNode): RealtimePcmInput => {
+  const attach = (destination: AudioNode, mode: 'speech' | 'unchanged' = 'unchanged'): RealtimePcmInput => {
     const index = slots.findIndex(slot => !slot.active)
     if (closed || failed || index < 0) throw new Error('No available conference audio input')
     const slot = slots[index]
     node.connect(destination, index)
     slot.active = true
+    const pacer = mode === 'speech' ? new SpeechPacer() : undefined
     let nextFrame = 0, detached = false
     const reset = () => {
       if (closed || failed || detached) return
       nextFrame = 0
+      pacer?.reset()
       // Retain credits across generations until the processor discards the old audio.
       flush()
       if (!failed) node.port.postMessage([{ slot: index, epoch: ++slot.epoch, clear: true }])
@@ -130,11 +134,12 @@ export async function createPcmPlayout(context: AudioContext, capacity: number) 
         const background = globalThis.document?.hidden
         const start = nextFrame > now ? nextFrame : now + START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
         if (start - now > MAX_AHEAD) return false
-        const samples = new Float32Array(frames), epoch = slot.epoch
-        copy(samples)
+        const decoded = new Float32Array(frames), epoch = slot.epoch
+        copy(decoded)
         if (closed || failed || detached || epoch !== slot.epoch || slot.pending >= MAX_PENDING) return false
+        const samples = pacer?.process(decoded, start - now) ?? decoded
         staged.push({ slot: index, epoch, start, samples })
-        nextFrame = start + frames
+        nextFrame = start + samples.length
         slot.pending++
         // Background pages can have their timers throttled.
         if (background) flush()
