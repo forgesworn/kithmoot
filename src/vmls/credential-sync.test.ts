@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { nip44 } from 'nostr-tools'
@@ -35,4 +36,20 @@ it('rechecks permission between decryptions and never reveals the target in the 
   const interrupted = { ...keeper, decrypt: async (peer: string, body: string) => { calls++; return keeper.decrypt(peer, body) } }
   expect(await openCredentialTombstone(wrap, interrupted, expected, suite.now, () => calls === 0)).toBeUndefined()
   expect(calls).toBe(1)
+})
+
+const exchange = process.env.VMLS_TEST_WRAP_EXCHANGE
+if (exchange) it('exchanges fresh client wraps with the Kotlin test runner', async () => {
+  if (process.env.VMLS_TEST_WRAP_STEP === 'write') {
+    const deletion = await root.signEvent({ kind: 5, tags: [['e', expected.id]], created_at: suite.now, content: 'device revoked' })
+    const event = await sealCredentialTombstone(root, keeper.pubkey, expected, deletion, suite.now, live)
+    writeFileSync(join(exchange, 'web.json'), JSON.stringify(event), { flag: 'wx', mode: 0o600 })
+    return
+  }
+  expect(process.env.VMLS_TEST_WRAP_STEP).toBe('read')
+  const input: Event = JSON.parse(readFileSync(join(exchange, 'android.json'), 'utf8'))
+  const signed = await openCredentialTombstone(input, keeper, expected, suite.now, live)
+  expect(signed).toMatchObject({ kind: 5, tags: [['e', expected.id]], pubkey: expected.identity,
+    created_at: suite.now - 1, content: '' })
+  expect(await unwrapVmlsRevocationRequest(input, keeper, suite.now)).toBeUndefined()
 })
