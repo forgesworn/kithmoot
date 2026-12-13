@@ -68,6 +68,65 @@ record the exact scope. Private diagnostic receipts are under
 `kithmoot-sapflow-20261213` in `capture.log`, `compare.py`, `packet.json`
 and `packet.log`.
 
+## Shared reads under audience load
+
+On 13 December a second rehearsal used one M4 Max, Node 24.21.0 and
+Sapflow 8546dd3a. In a baseline run with the original route from ea9bf306,
+96 of 2,000 simultaneous requests for the same playlist succeeded. The
+others hit the upstream request ceiling. The updated route shares a
+pending read within one event and removes it before delivery. A viewer
+who disconnects leaves the others listening. No completed object is cached.
+
+### Ten players and 1,990 HTTP readers
+
+The KithMoot publisher sent the same synthetic 720p picture and stereo
+markers as above. While the ten Chromium players decoded low-latency
+HLS, 1,990 additional HTTP readers fetched seven playlists, the
+initialisation file and seven successive complete segments from the same
+route. Each mode verified 29,850 HTTP responses. Each burst took one
+matching Sapflow read. The players' other requests for low-latency parts
+and the control reader's requests are outside those counts.
+
+| Capture | Fewest frames | Fewest tone changes per channel | Smallest playback advance per poll (s) | Slowest HTTP burst p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 451 | 15 | 1.002 | 228 |
+| Forced MP4 | 455 | 15 | 1.001 | 243 |
+
+The first default run had a connection timeout during setup. The harness
+now opens sockets in batches of 32, waiting for each batch to finish.
+All readers still request each object together. Both capture modes
+passed on the same build with the publisher's required FFmpeg 8.0.1.
+
+### Two thousand HTTP readers with chat and a poll
+
+A separate synthetic source used stock FFmpeg 8.0.1, 640 × 360 testsrc2
+at 24 fps, H.264 at a 640 kbit/s target, two-second keyframes, and
+stereo AAC at 96 kbit/s. Those simpler source bytes went directly to
+Sapflow over loopback RTMP. Each reader used a persistent HTTP connection
+alongside a chat stream. In 58.161 seconds, all 2,000 readers verified
+30 consecutive two-second media segments, 30 playlists and an initialisation
+file. Each playlist had to advertise the expected segment. Every MP4
+length and SHA-256 digest matched an independent origin read.
+
+All 122,000 responses completed with 61 measured upstream requests.
+The slowest burst's p95 was 604 ms and the longest response took 619 ms.
+The route still sent 11,288,356,000 bytes of MP4 payload to the readers.
+Sharing work at the origin does not remove that bandwidth requirement.
+
+During playback demand, 20 writers generated 40,000 chat deliveries
+with a p95 of 275.4 ms. Two hundred chat readers reconnected. The final
+vote acknowledgement arrived at 4.708 s. Replaying all 2,000 ballots
+after restarting the meeting preserved the receipts and signed tally.
+
+[Measurements and exact build hashes](evidence/programme-load-20261213.json)
+and [run instructions](../experiments/meeting-audience/README.md#rehearse-programme-delivery-with-chat-and-voting)
+cover these two configurations. Private logs are under
+`kithmoot-fanout-20261213` in `before.log`, `mixed-final.log` and
+`final.log`. The HTTP timings include hashing and local scheduling. The
+readers and meeting server ran in the same process. Synchronised demand
+favours sharing. Arrival jitter, slow networks, 2,000 independent decoders
+and one hour with a moderated stage remain unmeasured.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
@@ -75,5 +134,4 @@ selects a single event. Anyone with access to the local page can watch it.
 Room eligibility, caption consent, multiple quality levels, audio-only
 fallback, caching, post-withdrawal buffer lifetime, actual audience devices
 and a production distribution path remain open. Test the sixteen-person
-stage and the player together before increasing the audience. The
-2,000-reader poll rehearsal measures chat and voting separately.
+stage and the player together before publishing a room capacity.
