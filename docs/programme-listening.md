@@ -555,6 +555,56 @@ comparison uses the same input on both paths. The conference trials
 saw different machine loads and cannot establish a relative capacity.
 Private counters and logs are under `kithmoot-stage-budget-20261213`.
 
+## Checking brief pauses during a full stage
+
+A five-second average can hide a pause longer than the operator's 80 ms
+audio deadline. The test operator now schedules a 10 ms timer and counts
+callbacks more than 20, 80 or 150 ms overdue. Each callback counts once
+per threshold crossed, even if it missed many ticks. These are scheduling
+delays, not measurements of packet age or proof that the operator caused
+a dropout. No timer runs in the production operator.
+
+For an audio or stage run, compare `measurement.operatorTimer` with
+`measurement.audienceTiming.gapWindows` when available. The peak time
+marks the delayed callback relative to the operator's start snapshot.
+The browser checks begin after that snapshot returns over IPC. Worklet
+reports can arrive in a later sample. Look for overlapping intervals,
+without assuming exact clock alignment. A missing interval, including
+a gap after the 24 retained periodic snapshots, gives a null summary.
+
+We repeated the full gallery with 16 speakers and two protected shares
+on the M4 Max. Each trial requested a cold simultaneous join, one-second
+keyframes, low-latency parts and 60 seconds after the last verified
+gallery. The first two trials preceded the timer. The following two
+used the same operator timing code with the summary computed afterwards
+from the saved intervals. No media settings or pass thresholds changed.
+
+| Audience | Median CPU idle M4 / M1 | Gallery p95 | Longest timer delay | Stage gaps over 150 ms | Missing tones / checks | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 10 on M1 | 48.75% / 0% | 2,672 ms | — | 0 | 6,872 / 97,024 | Fail |
+| 10 on M4 | 42.69% / — | 2,110 ms | — | 131 | 236 / 96,176 | Fail |
+| 10 on M4 | 33.70% / — | 2,108 ms | 20.39 ms | 0 | 0 / 96,016 | Pass |
+| 10 on M4 | 30.73% / — | 2,003 ms | 53.70 ms | 0 | 0 / 96,176 | Pass |
+| 25 on M4 | 4.44% / — | 2,206 ms | 6,636.38 ms | 7,199 | 132,995 / 241,712 | Fail |
+
+The remote run lost audience sound while the stage had no late audio or
+long gaps. With ten local viewers the first trial lost sound, followed
+by two passes. Even the second pass had 34 stage gaps over 20 ms. Both
+observation windows containing those gaps overlapped a timer delay over
+20 ms. Neither pass had a missing audience tone, a stalled player, a
+frozen stage path or a callback over 80 ms late.
+
+With 25 viewers the first verified gallery still arrived quickly. During
+playback 41 callbacks ran more than 80 ms late. All 270 stage video paths
+froze at least once. There were 105 missing presentation edge observations
+and no exposed red centre. Other tasks shared the M4 Max. We cannot
+attribute the change to the viewer count alone or infer a safe capacity.
+Repeat with separate, lightly loaded viewer hosts before advancing to 50.
+
+[Five trial summaries and checksums](evidence/programme-operator-20261213.json)
+cover generated media only. Private results are under
+`kithmoot-forwarded-speech-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

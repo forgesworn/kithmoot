@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
+const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
 
 describe('forwarded stage measurements', () => {
   it('keeps stage controls off the default and mesh runs and bounds the second browser', () => {
@@ -155,5 +155,27 @@ describe('audience decoder qualification', () => {
       { ...next, audio: 2 }, { ...next, missing: 1 }, { ...next, paused: true }]
     expect(progressWindow(results.map(() => first), results)).toEqual({ advancing: 1, failed: [1, 2, 3, 4, 5, 6] })
     expect(() => progressWindow([first, first], [next])).toThrow()
+  })
+})
+
+describe('forwarding operator timer', () => {
+  const sample = (since: number, until: number, slip: number) => ({
+    timer: { since, until, ticks: 12, over20ms: Number(slip > 20), over80ms: Number(slip > 80),
+      over150ms: Number(slip > 150), maxSlipMs: slip, peakAtMs: until - 20 },
+  })
+  const measurementStart = sample(500, 1000, 300), measurementEnd = sample(1500, 2000, 99)
+
+  it('counts the final partial interval and gives the peak relative to the operator start snapshot', () => {
+    const periodic = [sample(0, 500, 280), sample(1000, 1500, 160), sample(2000, 2500, 210)]
+    expect(operatorTimerSummary({ measurementStart, measurementEnd, periodic })).toEqual({
+      ticks: 24, over20ms: 2, over80ms: 2, over150ms: 1, maxSlipMs: 160, peakAtMs: 480,
+    })
+  })
+
+  it('handles short runs and reports missing coverage as unknown', () => {
+    expect(operatorTimerSummary({ measurementStart, measurementEnd: sample(1000, 1200, 0), periodic: [] }))
+      .toMatchObject({ ticks: 12, maxSlipMs: 0, peakAtMs: null })
+    expect(operatorTimerSummary({ measurementStart, measurementEnd, periodic: [] })).toBeNull()
+    expect(operatorTimerSummary({ measurementStart, periodic: [] })).toBeNull()
   })
 })
