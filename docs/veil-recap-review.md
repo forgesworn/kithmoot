@@ -45,8 +45,10 @@ During an opt-out rehearsal, inspect only aggregate counts. After a
 previously enabled desk restarts, `recap_rounds` and `recap_offers`
 should be empty. The `meta` entry named `recap-checkpoint` should
 disappear once the blocking reader leaves and cleanup runs again.
-Stop digests in `recap_stopped` last until expiry. Check copies and
-journals separately. Do not include raw rows in the report.
+Stop digests in `recap_stopped` last until expiry. Check again after
+the last deadline with the pilot still off. Expect zero stop digests
+and a cleared checkpoint marker once readers release their snapshots.
+Check copies and journals separately. Do not include raw rows in the report.
 
 ## What changed during review
 

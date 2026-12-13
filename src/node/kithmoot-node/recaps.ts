@@ -38,6 +38,10 @@ export class NodeRoomRecaps {
     if (!row) return
     this.db.prepare('INSERT INTO recap_stopped(digest,expires) VALUES(?,?)').run(digest(room + row.id), row.expires)
     this.db.prepare('DELETE FROM recap_rounds WHERE room=?').run(room)
+    this.requireCheckpoint()
+  }
+
+  private requireCheckpoint(): void {
     this.db.exec("INSERT OR REPLACE INTO meta(key,value) VALUES('recap-checkpoint','pending')")
   }
 
@@ -60,11 +64,14 @@ export class NodeRoomRecaps {
 
   collect(): void {
     const now = this.clock()
-    const expired = this.db.prepare('SELECT room FROM recap_rounds WHERE lease<=?').all(now)
-    if (expired.length) this.transaction(() => {
+    this.transaction(() => {
+      const expired = this.db.prepare('SELECT room FROM recap_rounds WHERE lease<=?').all(now)
       for (const row of expired) this.cancel(String(row.room))
+      // Stop digests can outlive their rounds. Commit the retry marker with
+      // their deletion so a crash cannot leave old pages without a checkpoint.
+      const removed = this.db.prepare('DELETE FROM recap_stopped WHERE expires<=?').run(now)
+      if (removed.changes > 0) this.requireCheckpoint()
     })
-    this.db.prepare('DELETE FROM recap_stopped WHERE expires<=?').run(now)
     this.checkpoint()
   }
 
