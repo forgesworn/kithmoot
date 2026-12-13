@@ -16,8 +16,8 @@ process.env.E2E_RELAYS = relays.join(',')
 test('Mac desktop and browser retain video, audio and chat through a desktop signalling interruption and leave independently', async ({ browser }, info) => {
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-call-'))
   const native = await electron.launch({
-    executablePath: process.env.ELECTRON_EXECUTABLE ?? join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
-    args: [desktop, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'],
+    executablePath: process.env.DESKTOP_EXECUTABLE ?? process.env.ELECTRON_EXECUTABLE ?? join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
+    args: [...(process.env.DESKTOP_EXECUTABLE ? [] : [desktop]), `--user-data-dir=${profile}`, '--disable-audio-output', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'],
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
   })
   const context = await browser.newContext({ permissions: ['camera', 'microphone', 'local-network-access'] })
@@ -55,6 +55,9 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
       await route.fulfill({ body: await readFile(path), contentType: types[extname(path)] ?? 'application/octet-stream' })
     })
     const mac = await native.firstWindow()
+    // The development test profile starts hidden. Minimise a real, visible
+    // window so the Dock sends the same restore event as in the packaged app.
+    await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.show())
     const web = await context.newPage()
     for (const page of [mac, web]) {
       await page.addInitScript(INSTRUMENT)
@@ -78,10 +81,12 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     await expectToSeeAndHear(mac, 'Mac desktop')
     await expectToSeeAndHear(web, 'Browser')
     for (const [page, peer] of [[mac, 'Browser test'], [web, 'Desktop test']] as const) {
-      const strip = page.locator('#callAudioActivity')
-      await expect(strip.getByText('You', { exact: true })).toBeVisible()
-      await expect(strip.getByText(peer, { exact: true })).toBeVisible()
-      await expect(strip.locator('.audioSignal[data-speaking]')).toHaveCount(2)
+      const gallery = page.locator('#room')
+      await expect(gallery.getByRole('heading', { name: /[(]you[)]/ })).toBeVisible()
+      await expect(gallery.getByRole('heading', { name: peer, exact: true })).toBeVisible()
+      const meters = gallery.locator('.audioSignalInTile[data-speaking]')
+      await expect(meters).toHaveCount(2)
+      for (const meter of await meters.all()) await expect(meter.locator('.audioSignalState')).toBeVisible()
     }
     await mac.locator('#chatInput').fill('Synthetic desktop hello')
     await mac.locator('#chatInput').press('Enter')
@@ -113,6 +118,15 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
         return now.framesDecoded > before.framesDecoded && now.audioEnergy > before.audioEnergy
       }, { message: 'Both participants must receive fresh camera frames and microphone audio' }).toBe(true)
     }))
+    for (const [page, remote, label] of [[mac, web, 'Browser'], [web, mac, 'Mac desktop']] as const) {
+      const camera = page.locator('#toggleCamera')
+      await camera.click()
+      await expect(camera).toHaveAttribute('data-on', 'false')
+      await camera.click()
+      await expect(camera).toHaveAttribute('data-on', 'true')
+      await expectToSeeAndHear(remote, label)
+      console.log(label, 'receives camera again')
+    }
     for (const [width, height] of [[1320, 852], [1024, 700], [900, 612]]) {
       await native.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height])
       await expect.poll(() => mac.evaluate(() => {
@@ -180,7 +194,11 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
       const frame = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('kithmoot-share-area'))!
       return frame.isAlwaysOnTop() && frame.isVisibleOnAllWorkspaces() && frame.getParentWindow() === null
     })).toBe(true)
-    await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('kithmoot-share-area'))!.minimize())
+    await native.evaluate(({ BrowserWindow }) => new Promise<void>(resolve => {
+      const owner = BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('kithmoot-share-area'))!
+      owner.once('minimize', () => resolve())
+      owner.minimize()
+    }))
     await area.getByRole('button', { name: 'Show KithMoot', exact: true }).click()
     await expect.poll(() => native.evaluate(({ BrowserWindow }) => {
       const owner = BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('kithmoot-share-area'))!

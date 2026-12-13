@@ -37,7 +37,13 @@ export class ShareArea {
     const report = () => { this.tell('desktop:area-state', this.state()); this.reportCheck() }
     window.on('move', report)
     window.on('resize', () => { this.shape(window); report() })
-    window.on('closed', () => { if (this.window === window) { this.window = undefined; this.display = undefined; report() } })
+    window.on('closed', () => {
+      if (this.window !== window) return
+      this.window = undefined
+      this.releaseOwnerFront?.()
+      this.display = undefined
+      report()
+    })
     this.shape(window)
   }
   // Drawing needs the hole back: the pen is taken by a canvas that fills it.
@@ -142,7 +148,27 @@ export class ShareArea {
     const owner = this.owner()
     if (!window || window.isDestroyed() || !owner || owner.isDestroyed()) return
     this.releaseOwnerFront?.()
+    // macOS resets the window level at the end of the Dock animation.
+    // Raise the call only once it has actually returned, and cancel the
+    // request if the frame closes or another request replaces it.
+    if (process.platform === 'darwin' && !this.preview && owner.isMinimized()) {
+      const restored = () => {
+        cancel()
+        if (this.window === window && this.owner() === owner && !owner.isDestroyed()) this.raiseOwner(owner, window)
+      }
+      const cancel = () => {
+        owner.removeListener('restore', restored)
+        this.releaseOwnerFront = undefined
+      }
+      this.releaseOwnerFront = cancel
+      owner.once('restore', restored)
+      owner.restore()
+      return
+    }
     if (owner.isMinimized()) owner.restore()
+    this.raiseOwner(owner, window)
+  }
+  raiseOwner(owner, window) {
     owner.show()
     if (this.preview) return owner.focus()
     // Give the call window the same native level briefly so it can sit above
