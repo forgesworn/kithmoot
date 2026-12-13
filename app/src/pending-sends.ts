@@ -139,6 +139,8 @@ export interface PendingSendsOptions {
   /** Whether a relay can be reached now. A message is not offered to the
    *  relays while this is false, so it stays cleanly unsent. */
   connected: () => boolean
+  /** Request recovery of the active route while the message is still unsent. */
+  onDisconnected?: () => void
   now?: () => number
   onChange?: () => void
   /** A relay acknowledged this message. Not that it was kept: see `delivery-state.ts`. */
@@ -479,7 +481,10 @@ export class PendingSends {
     // From every path, timer, wake, reload or Retry alike: past the limit the old event never goes.
     if (this.#past(item)) { this.#expire(item); return Promise.resolve() }
     if (!asked && !this.#opts.connected()) {
-      item.retryAt = this.#opts.now() + CONNECT_POLL_MS; this.#scheduleRetry(item, CONNECT_POLL_MS); return Promise.resolve()
+      item.retryAt = this.#opts.now() + CONNECT_POLL_MS
+      this.#scheduleRetry(item, CONNECT_POLL_MS)
+      try { this.#opts.onDisconnected?.() } catch { /* The connection poll remains scheduled. */ }
+      return Promise.resolve()
     }
     const version = this.#version(item.roomId)
     const work = this.#send(item, version).catch(error => {
@@ -526,7 +531,8 @@ export class PendingSends {
     if (item.attempts >= MAX_AUTO_ATTEMPTS && (item.state === 'refused' || item.state === 'unknown')) {
       item.gaveUp = true; item.retryAt = undefined; this.#notify(); return
     }
-    const seconds = RETRY_SECONDS[Math.min(item.attempts, RETRY_SECONDS.length - 1)]!
+    // The attempt that just failed was counted before publishing.
+    const seconds = RETRY_SECONDS[Math.min(item.attempts - 1, RETRY_SECONDS.length - 1)]!
     item.retryAt = this.#opts.now() + seconds * 1000; this.#scheduleRetry(item, seconds * 1000)
   }
   /** A timer can run before the wall clock reports its deadline. Keep the

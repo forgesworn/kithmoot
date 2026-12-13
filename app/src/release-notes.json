@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-13-speech-stage-gallery",
+  "id": "2026-12-13-chat-recovery",
   "date": "13 December 2026",
-  "title": "Speech priority and control on stage",
+  "title": "Faster chat recovery",
   "changes": [
-    "If your voice keeps breaking up, try Prioritise speech in Settings → Calls. KithMoot can temporarily lower your camera quality on a struggling connection while keeping your screen share settings intact.",
-    "Returning to a call after switching chats keeps your chosen gallery page in view as the call expands.",
-    "If a host moves you to the audience or requests a mute while you’re choosing a microphone, camera or screen, finishing that old request won’t put you on air. When you can speak again, turn on only what you want to share."
+    "If the connection drops while you’re sending a message in a node room, KithMoot tries to reconnect straight away. Messages stay queued until the connection returns.",
+    "If a send fails, the first automatic retry now starts after five seconds. A relay that asks KithMoot to slow down still gets its full wait."
   ]
 }

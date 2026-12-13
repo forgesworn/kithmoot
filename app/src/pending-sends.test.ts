@@ -86,7 +86,7 @@ describe('unsent messages', () => {
     await flush()
     const callsBefore = publish.mock.calls.length
     const timer = scheduled.shift()!
-    expect(timer.ms).toBe(cause === 'connection' ? CONNECT_POLL_MS : RETRY_SECONDS[1]! * 1000)
+    expect(timer.ms).toBe(cause === 'connection' ? CONNECT_POLL_MS : RETRY_SECONDS[0]! * 1000)
     now += timer.ms - 1
     connected = true
     timer.run()
@@ -153,9 +153,9 @@ describe('unsent messages', () => {
     const item = await add(h.pending, 'one', publish)
     await flush()
     expect(h.pending.items(ROOM).find(saved => saved.id === item.id)?.state).toBe('unknown')
-    await h.advance(RETRY_SECONDS[1]! * 1000)
+    await h.advance(RETRY_SECONDS[0]! * 1000)
     expect(h.pending.items(ROOM).find(saved => saved.id === item.id)?.state).toBe('refused')
-    await h.advance(RETRY_SECONDS[2]! * 1000)
+    await h.advance(RETRY_SECONDS[1]! * 1000)
     expect(publish).toHaveBeenCalledTimes(3)
     expect(h.pending.items(ROOM).find(saved => saved.id === item.id)?.acknowledged).toBe(true)
   })
@@ -598,7 +598,7 @@ describe('an unsent message more than a day old', () => {
     const before = publish.mock.calls.length
     expect(before).toBe(1)
     h.at(WRITTEN_MS + DAY_MS)
-    await h.advance(RETRY_SECONDS[1]! * 1000)
+    await h.advance(RETRY_SECONDS[0]! * 1000)
     expect(publish).toHaveBeenCalledTimes(before)
     expect(h.pending.items(ROOM)[0]!.gaveUp).toBe(true)
   })

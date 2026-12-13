@@ -411,6 +411,7 @@ export function nodeRoomTransport(record: NodeRoomRecord, identity: ParticipantI
     // HTTP reachability cannot detect a half-open signalling stream. Probe
     // this authenticated socket inside its pinned room partition.
     probe: async () => { if (!allowed()) throw new KithmootNodeError(403, 'refused'); await pool.probe() },
+    recoverForSend: () => { if (allowed()) pool.recoverForSend() },
     reconnect: () => { if (allowed()) pool.reconnect() },
     setAuthentication: () => { throw new Error('This room uses its pinned device authentication.') },
     async query(url, filters, timeout, maxEvents) {
