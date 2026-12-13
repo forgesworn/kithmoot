@@ -464,6 +464,60 @@ The other eight included the earlier checks. See the [rehearsal guide](../experi
 Private counters, scan results and build logs are under
 `kithmoot-audio-continuity-20261213`. The generated media was discarded.
 
+## Cold and live starts
+
+We measured from Watch to the first picture with every camera marker
+and microphone tone. All ten Chromium players joined together on the
+same M4 Max as the generated stage and Sapflow. The live comparison
+gave the producer nine seconds before anyone pressed Watch. We kept
+the startup delay separate from each player's timer.
+
+The first cold whole-segment player saw two missing manifests. At
+3.10 seconds its playlist contained seven gaps and one playable
+two-second segment. It played at 3.41 seconds, ran out of media at
+5.29 seconds and received the next playlist at 6.10 seconds. Some
+players only started after that update. The live control started in
+610 ms or less. Simply halving the keyframe interval and trying to
+start earlier with whole segments left at least one player without a
+verified gallery after 30 seconds.
+
+With low-latency parts, the prototype proxy now shares the first wait
+for a manifest across the event. It checks Sapflow locally every
+100 ms for about three seconds on a 404. The same cancellation rules
+apply to the wait and to the media. The player keeps its usual retry
+policy and four-second live target. Two seconds remains the default
+video keyframe interval. One second is an explicit publisher option.
+We have yet to measure the cost in picture quality at a fixed bitrate.
+
+The four-seat runs requested 15 seconds after everyone joined. The
+sixteen-seat runs requested 60. The gallery column gives p95, which is
+the slowest of ten players. CPU is median idle across the host. The
+host also ran unrelated work, so these comparisons cannot isolate
+the effect of one change.
+
+| Stage | Packaging and keyframe interval | Join | Gallery | Missing tones / checks | CPU idle | Result |
+| ---: | --- | --- | ---: | ---: | ---: | --- |
+| 4 | Whole, 2 s | Cold | 6,408 ms | 32 / 6,152 | 11.8% | Fail |
+| 4 | Whole, 2 s | Live | 610 ms | 0 / 6,004 | 5.42% | Pass |
+| 4 | Parts, shared wait, 2 s | Cold | 2,854 ms | 0 / 6,000 | 32.22% | Pass |
+| 4 | Parts, shared wait, 1 s | Cold | 2,098 ms | 0 / 6,008 | 38.8% | Pass |
+| 4 | Parts, shared wait, 1 s | Live | 705 ms | 0 / 6,072 | 40.76% | Pass |
+| 16 | Parts, shared wait, 1 s | Cold | 2,098 ms | 30,459 / 96,400 | 4.93% | Fail |
+| 16 | Parts, shared wait, 1 s | Live | 1,208 ms | 16,984 / 98,160 | 9.3% | Fail |
+
+Both sixteen-seat trials lost audio after the gallery appeared. The
+stage recorded 8,756 and 6,029 gaps over 150 ms respectively across
+its audio paths. Each reported 270 frozen video paths. Starting the
+programme earlier did not restore continuity. The next comparison
+needs separate stage and audience machines with measured spare CPU.
+The three-second startup target alone cannot qualify a room.
+
+[Run summaries and build identities](evidence/programme-start-20261213.json)
+include the failed trials and the earlier experiments with client
+retries. The [rehearsal guide](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+covers both controls. Private counters and logs are retained under
+`kithmoot-audience-start-20261213`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

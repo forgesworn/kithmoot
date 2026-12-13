@@ -7,11 +7,11 @@ import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test' }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -53,6 +53,50 @@ async function fixture(t, signal, onFirstResponse) {
     },
   }
 }
+
+test('low-latency viewers share the first manifest wait and never replay it', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true)
+  const first = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end('private origin details')
+  await ready(1, 2)
+  const late = viewer('index.m3u8')
+  await ready(2, 2)
+  reads[1].response.end('ready')
+  for (const client of [first, late]) assert.deepEqual(await client.done, [200, 'ready'])
+  const again = viewer('index.m3u8')
+  await ready(3, 3)
+  reads[2].response.writeHead(404).end('private origin details')
+  assert.deepEqual(await again.done, [404, ''])
+  assert.equal(reads.length, 3)
+})
+
+test('withdrawing during startup closes the shared origin read and every viewer', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal, undefined, true)
+  const clients = [viewer('index.m3u8'), viewer('index.m3u8')]
+  await ready(2, 1)
+  reads[0].response.writeHead(404).end()
+  await ready(2, 2)
+  const closed = once(reads[1].response, 'close')
+  control.abort()
+  await closed
+  for (const client of clients) assert.deepEqual(await client.done, [410, ''])
+  assert.equal(reads.length, 2)
+})
+
+test('whole segments, part cursors and upstream errors keep their first response', { timeout: 5000 }, async t => {
+  for (const [lowLatency, file, code] of [
+    [false, 'index.m3u8', 404], [true, 'stream.m3u8?_HLS_msn=12', 404], [true, 'index.m3u8', 503],
+  ]) {
+    const { reads, viewer, ready } = await fixture(t, undefined, undefined, lowLatency)
+    const client = viewer(file)
+    await ready(1, 1)
+    reads[0].response.writeHead(code).end('private origin details')
+    assert.deepEqual(await client.done, [code, ''])
+    assert.equal(reads.length, 1)
+  }
+})
 
 test('one overlapping request per exact live cursor, with no cache after completion', { timeout: 10000 }, async t => {
   const { reads, viewer, ready } = await fixture(t)
