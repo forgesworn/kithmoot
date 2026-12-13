@@ -1,3 +1,4 @@
+import { letInReplacement } from './mixed-invitation-let-in.mjs'
 import { openPrivateSignerPicker } from './mixed-invitation-signer-ui.mjs'
 import { accountNetworkState, chooseAccountNetwork } from './mixed-invitation-account-network.mjs'
 import { readRuntimeConfig, readControllerPort } from './mixed-invitation-runtime-config.mjs'
@@ -666,6 +667,16 @@ async function run(step,args) {
     let removedObserved=false
     try{await page.waitForFunction(pubkey=>![...document.querySelectorAll('#sheetRoster [data-participant]')].some(row=>row.dataset.participant===pubkey),participant,{timeout:30000});removedObserved=true}catch{}
     return {scenario:'keeper-created',actor:'alice',participantSha256:digest(participant),nameSha256:digest(name),removeRequested:true,removedObserved}
+  }
+  if(step==='ordinary-host-let-in') {
+    if(ordinaryScenario(args)!=='keeper-created')throw new Error('Expected keeper-created member request')
+    const expectedAccount=expectedPubkey(args.expectedAccountPubkey)
+    const title=expectedHash(args.expectedRoomTitleSha256,'room title')
+    const current=await ordinarySnapshot({...args,expectedAccountPubkey:expectedAccount})
+    if(!current.roomOpen||!current.hostAvailable||!current.accountPresent||current.roomTitleSha256!==title||
+       current.participantSha256.includes(args.removedParticipantSha256))throw new Error('Unexpected room or host after removal')
+    if(await page.locator('#roomSheet').isVisible())await page.locator('#roomSheetClose').click()
+    return letInReplacement(page,args.expectedParticipantSha256,args.removedParticipantSha256,title)
   }
   if(step==='ordinary-snapshot')return ordinarySnapshot(args)
   if(step==='ordinary-account-network-open') {

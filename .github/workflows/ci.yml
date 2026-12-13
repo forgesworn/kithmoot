@@ -397,6 +397,10 @@ jobs:
           }
           NODE
 
+      - name: Exercise exact member approval for the mixed invitation lab
+        if: matrix.project == 'chromium' && matrix.slice == 'clients'
+        run: node --test test/mixed-invitation-let-in.browser-test.mjs
+
       - name: Build production app for entry validation
         if: matrix.slice == 'startup-built'
         run: npm run build
