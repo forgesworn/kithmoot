@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-13-chat-recovery",
+  "id": "2026-12-13-invited-stage",
   "date": "13 December 2026",
-  "title": "Faster chat recovery",
+  "title": "Invite people onto a stage",
   "changes": [
-    "If the connection drops while you’re sending a message in a node room, KithMoot tries to reconnect straight away. Messages stay queued until the connection returns.",
-    "If a send fails, the first automatic retry now starts after five seconds. A relay that asks KithMoot to slow down still gets its full wait."
+    "In a call, open Run this call as a meeting and choose Start invited stage. The host and guests have 16 seats between them. Everyone needs the updated web app.",
+    "Guests can decline or check their devices privately before joining. Your microphone and camera stay off until you switch them on.",
+    "Invitations last a minute. When the stage is full, moderators can queue two invitations."
   ]
 }

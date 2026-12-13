@@ -186,6 +186,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   device, role and room. Exercise owner departure, authorised handover, stale
   actions, demotion, rejoin and refusal. Consent resets on membership changes
   as required. Audience devices have zero capture tracks before opting in.
+  The [invited web stage](invited-stage.md) covers device-bound offers,
+  local checks and moderation in an existing call. Handover and switching
+  from a delayed programme remain open.
 - **G21c — Qualify the stage.** Prove 16 active cameras and mics plus both
   share cases, source-specific audio and protected programme input. Test all
   240 directed speech paths, overlapping talk and a late speaker. Keep private

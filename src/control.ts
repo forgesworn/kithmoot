@@ -127,7 +127,7 @@ export type ControlMessage =
    * inviter pinned in its link and takes only the highest version. Like
    * `relays`, any member may repost it, so it has no `host`.
    */
-  | { op: 'meeting'; on: boolean; speakers: string[]; version: number; sig: string; audio?: string }
+  | { op: 'meeting'; on: boolean; speakers: string[]; version: number; sig: string; audio?: string; stage?: string }
   /**
    * A recording running, or stopped. Signed by the authority as the meeting
    * policy is (`signRecordingNotice`), reposted every
@@ -431,7 +431,7 @@ export function decodeControl(text: string): ControlMessage | null {
         return null
       }
       const audio = m.on && typeof m.audio === 'string' && /^[0-9a-f]{128}$/i.test(m.audio) ? m.audio.toLowerCase() : undefined
-      return { op: 'meeting', on: m.on, speakers: [...(m.speakers as string[])], version: m.version as number, sig: m.sig.toLowerCase(), ...(audio && { audio }) }
+      return { op: 'meeting', on: m.on, speakers: [...(m.speakers as string[])], version: m.version as number, sig: m.sig.toLowerCase(), ...(audio && { audio }), ...(!audio && m.on && !m.speakers.length && typeof m.stage === 'string' && { stage: m.stage }) }
     }
     case 'recording': {
       if (typeof m.on !== 'boolean' || typeof m.id !== 'string' || !/^[0-9a-f]{32}$/.test(m.id)) return null
