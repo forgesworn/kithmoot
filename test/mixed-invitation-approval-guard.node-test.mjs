@@ -73,3 +73,19 @@ test('ordinary context can report a room link before any session exists', () => 
   assert.deepEqual(publicOrdinaryContextDto(waiting),waiting)
   assert.equal(publicOrdinaryContextDto({...waiting,device:'22'.repeat(32)}),undefined)
 })
+
+test('keeper reads bind complete ciphertext and peer, without exporting the content', () => {
+  const method = 'nip44.decrypt'
+  const crypto = { method, peerPubkey: 'cd'.repeat(32), inputPreview: 'AQIDBA==',
+    inputType: 'ciphertext', inputBytes: 8, previewBytes: 8, complete: true }
+  const review = (fields, name = method) => permittedApprovalDto({ ...base, method: name, crypto: { ...crypto, ...fields } }, origin, now, false, true)
+  const dto = review({})
+  assert.equal(dto.decryption.peer, crypto.peerPubkey)
+  assert.match(dto.decryption.ciphertextSha256, /^[0-9a-f]{64}$/)
+  assert.equal(JSON.stringify(dto).includes(crypto.inputPreview), false)
+  assert.notEqual(dto.sha256, review({ inputPreview: 'AQIDBQ==' }).sha256)
+  for (const altered of [{ complete: false }, { inputType: 'plaintext' }, { inputBytes: 9 }, { peerPubkey: '' }]) {
+    assert.equal(review(altered), undefined)
+  }
+  assert.equal(review({}, 'nip44.encrypt'), undefined)
+})

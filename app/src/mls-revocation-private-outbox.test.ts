@@ -1,3 +1,4 @@
+import { depositCredentialTombstone } from './mls-credential-sync.js'
 import { BrowserMlsRevocationOutbox as FrozenA10Outbox, rememberStandaloneRevocations as frozenRemember } from './mls-revocation-outbox-a10-frozen.fixture.js'
 import { storageOutboxCoordinator, storageOutboxTransaction } from './mls-storage-inbox.js'
 import { retainAdminStorageRequest, adminStorageRequestRevision, adminStorageRequestTarget, withAdminStorageRequestGate } from './mls-admin-storage-request.js'
@@ -6,7 +7,8 @@ import { finalizeEvent, generateSecretKey, type Event } from 'nostr-tools/pure'
 import { localIdentity } from '../../src/identity.js'
 import { localPeerCrypt } from '../../src/dm.js'
 import { dmRelayListTemplate } from '../../src/dm-relays.js'
-import { unwrapVmlsRevocationRequest, VMLS_REVOCATION_REQUEST_SECONDS } from '../../src/vmls-revocation-request.js'
+import { verifyPersonCredential } from '../../src/vmls/binding.js'
+import { sealCredentialTombstone, openCredentialTombstone, unwrapVmlsRevocationRequest, VMLS_REVOCATION_REQUEST_SECONDS } from '../../src/vmls-revocation-request.js'
 import { BrowserMlsGrantForeground } from './mls-grant-custody.js'
 import { BrowserMlsGrantEndpoint } from './mls-grant-endpoint.js'
 import { CoordinatedMlsVault } from './mls-coordinated-vault.js'
@@ -133,6 +135,28 @@ const noPublic = (f: Awaited<ReturnType<typeof fixture>>) => {
 }
 
 describe('concrete private standalone revocation sending', () => {
+  it('confirms only a matching private acknowledgement and retries the exact sealed tombstone', async () => {
+    const f = await fixture(), credential = await f.vault.credential(f.ctx())
+    if (!credential.ok) throw new Error(credential.refusal)
+    const known = verifyPersonCredential(credential.value.credential, f.now(), f.identity.pubkey)
+    const signed = await f.identity.signEvent({ kind: 5, created_at: f.now(), tags: [['e', known.id]], content: '' })
+    const event = await sealCredentialTombstone(f.identity, f.keeper.pubkey, known, signed, f.now(), f.options().current)
+    const target = { routeId: f.box.routeId, eventUrl: f.box.eventUrl, node: f.node, keeper: f.keeper.pubkey,
+      permissionId: f.permit.id, transmittingDevice: known.device }
+    const deposit = () => depositCredentialTombstone(f.ctx(), target, event, f.options())
+    f.refuseAck()
+    await expect(deposit()).rejects.toThrow()
+    f.acceptAck()
+    await deposit()
+    expect(f.sent.map(row => row[0])).toEqual(['AUTH', 'EVENT', 'AUTH', 'EVENT'])
+    expect(f.sent[1][1]).toEqual(f.sent[3][1])
+    expect((await openCredentialTombstone(f.sent[3][1], f.keeper, known, f.now(), () => true))?.id).toBe(signed.id)
+    f.unpermit()
+    await expect(deposit()).rejects.toThrow()
+    expect(f.engine.openSocket).toHaveBeenCalledTimes(2)
+    noPublic(f)
+  })
+
   it('the exact a10 public reader cannot observe or send the separate Admin2 outbox', async () => {
     const f = await fixture(86400, true), transmitter = f.permit.tags.find(t => t[0] === 'device')![1]!
     await retainAdminStorageRequest(f.tx, f.identity.pubkey, transmitter,

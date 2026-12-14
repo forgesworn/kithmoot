@@ -5,6 +5,19 @@ import type * as Binding from '../admin2-native/vmls_wasm.js'
 export const adminInvitationPreviewEnabled = () => admin2ProductSelected() || import.meta.env?.DEV === true && import.meta.env?.VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW === 'true'
 // Exact reviewed local qualification build; production assets retain their own pin.
 export const ADMIN_INVITATION_ASSET_PIN = { sourceCommit: '5b3eb5fe28255b5c0cc09d959a3010a3d48f9562', js: '2c07c8c3f0a883440ee9a3c4c2a300bdb20b5e8c9e6d3ff0b65c7b904786c099', wasm: '8c593171bafa5d205e570f58ab1171894b70e5f05d5361b95254228702621560' } as const
+// B4 can separately qualify the current vault-aware engine. This explicit
+// development selection never changes the product candidate or its pins.
+const vaultLabPin = {
+  sourceCommit: 'c154087ecfc43ee9404fa4d548cdc94c0789afef',
+  manifest: 'db4fa9d2b7eaba8ccc70d06cdf37d0883e990318f80f57c5fef5a56b101c8051',
+  js: '25a9f7dca37e6dc2320d1dabb74b5f3b64b34d52cd43f1edb55ae0230c43c02d',
+  wasm: '7f2544dcfdacfa7aa350b077969aebc0c9f8879fd5a80edc83404dafefbd2faf',
+}
+export const vaultAdminLab = () => !admin2ProductSelected() && import.meta.env?.DEV === true &&
+  import.meta.env?.VITE_MIXED_INVITATION_LAB === 'true' && import.meta.env?.VITE_MIXED_VAULT_ENGINE === 'true' &&
+  import.meta.env?.VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW === 'true'
+const sha256 = async (bytes: ArrayBuffer) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
 let binding: Promise<typeof Binding> | undefined
 export function loadAdminInvitationEngine(): Promise<typeof Binding> {
   if (!adminInvitationPreviewEnabled() || import.meta.env?.VITE_BROWSER_MLS_INVITATION_PREVIEW === 'true') return Promise.reject(new Error('Choose only the explicit Admin2 development preview.'))
@@ -15,17 +28,19 @@ export function loadAdminInvitationEngine(): Promise<typeof Binding> {
     if (!response.ok) throw new Error('Missing Admin2 development manifest.')
     const manifestBytes = await response.arrayBuffer()
     if (product) await verifyAdmin2CandidateFile('manifest.json', manifestBytes)
-    const m = JSON.parse(new TextDecoder().decode(manifestBytes)), pin = ADMIN_INVITATION_ASSET_PIN
+    const lab = vaultAdminLab()
+    if (lab && await sha256(manifestBytes) !== vaultLabPin.manifest) throw new Error('Missing exact vault engine manifest.')
+    const m = JSON.parse(new TextDecoder().decode(manifestBytes)), pin = lab ? vaultLabPin : ADMIN_INVITATION_ASSET_PIN
     if (!/^[0-9a-f]{40}$/.test(pin.sourceCommit) || !/^[0-9a-f]{64}$/.test(pin.js) || !/^[0-9a-f]{64}$/.test(pin.wasm) ||
         m.sourceCommit !== pin.sourceCommit || m.target !== 'web' || m.files?.['vmls_wasm.js'] !== pin.js || m.files?.['vmls_wasm_bg.wasm'] !== pin.wasm ||
-        m.qualificationOnly !== true || m.experimental !== true || m.snapshotVersion !== 5 || m.profile !== 'Vennel/invitation-admins/2' || m.policy !== 'designated-leaf-admins/1') throw new Error('Missing exact Admin2 artifact provenance.')
+        (!lab && (m.qualificationOnly !== true || m.experimental !== true || m.snapshotVersion !== 5 || m.profile !== 'Vennel/invitation-admins/2' || m.policy !== 'designated-leaf-admins/1'))) throw new Error('Missing exact Admin2 artifact provenance.')
     const verified = new Map<string, ArrayBuffer>()
     for (const file of ['vmls_wasm.js', 'vmls_wasm_bg.wasm']) {
       const response = await fetch(`${base}${file}`, { cache: 'no-store' })
       if (!response.ok) throw new Error('Missing Admin2 asset.')
       const bytes = await response.arrayBuffer()
       if (product) await verifyAdmin2CandidateFile(file as 'vmls_wasm.js' | 'vmls_wasm_bg.wasm', bytes)
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+      const hash = await sha256(bytes)
       if (hash !== m.files[file]) throw new Error('Admin2 engine bytes differ from the pinned manifest.')
       verified.set(file, bytes)
     }

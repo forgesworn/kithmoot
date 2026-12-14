@@ -1,3 +1,5 @@
+import { deliverTombstone } from './keeper-inbox-link.js'
+import { verifyPersonCredential } from '../src/vmls/binding.js'
 /** Real browser invitation ceremony fixture. Only root provision replies and
  * authenticated witness/node transport are synthetic. No room, session, vault,
  * coordinator, custody or engine operation is replaced. Disposable fixture keys
@@ -65,7 +67,7 @@ function witnessRequest(bytes: Uint8Array): Map<bigint, bigint | Uint8Array> {
   return fields
 }
 
-export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmins2' = 'Invitation1') {
+export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmins2' = 'Invitation1', inboxNode?: string) {
   const admin = profile === 'InvitationAdmins2'
   const instance = crypto.randomUUID(), names: InvitationActorName[] = ['alice', 'bob', 'carol']
   const actors = new Map<InvitationActorName, Actor>()
@@ -109,8 +111,11 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
   const custody = <T>(a: Actor, work: (held: MlsRendezvousCustody) => Promise<T>): Promise<T> =>
     withMlsRendezvous(a.rzVault, a.receipt, () => clock, () => a.active, work)
 
+  // The disposable Bothy fixture has the keeper with seed byte 4 as its master.
+  const rootKey = (name: InvitationActorName) =>
+    new Uint8Array(32).fill(inboxNode && name === 'bob' ? 4 : 42 + names.indexOf(name))
   for (const [index, name] of names.entries()) {
-    const identityKey = new Uint8Array(32).fill(42 + index), childKey = new Uint8Array(32).fill(52 + index), clientKey = new Uint8Array(32).fill(62 + index)
+    const identityKey = rootKey(name), childKey = new Uint8Array(32).fill(52 + index), clientKey = new Uint8Array(32).fill(62 + index)
     const persona = getPublicKey(identityKey), rendezvous = getPublicKey(childKey), clientDevice = getPublicKey(clientKey)
     const a = { name, persona, rendezvous, device: '', session: '', generation: 0, active: true,
       database: `mls-invitation-${instance}-${name}`, rzDatabase: `mls-invitation-child-${instance}-${name}`,
@@ -362,6 +367,19 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
     send(name: InvitationActorName, text: string) { const a = actor(name); return a.rooms.send(context(a), a.session, (++messageOperation).toString(16).padStart(64, '0'), utf8(text)) },
     read(name: InvitationActorName) { const a = actor(name); return a.rooms.read(context(a), a.session) },
     members(name: InvitationActorName) { const a = actor(name); return a.rooms.members(context(a), a.session) },
+    async observeIssuerTombstone(receiver: InvitationActorName, issuer: InvitationActorName) {
+      const source = actor(issuer), destination = actor(receiver)
+      const stored = await source.vault.credential(context(source).vault)
+      if (!stored.ok) throw new Error('Missing issued credential')
+      const expected = verifyPersonCredential(stored.value.credential, clock, source.persona)
+      const signed = finalizeEvent({ kind: 5, created_at: clock, tags: [['e', expected.id]], content: '' },
+        rootKey(issuer))
+      const received = inboxNode === undefined ? signed
+        : await deliverTombstone(inboxNode, rootKey(issuer), rootKey(receiver), expected, signed,
+          () => source.active && destination.active)
+      const observed = await destination.vault.observeCredentialTombstone(context(destination).vault, expected, received)
+      if (!observed.ok) throw new Error('Tombstone not witnessed: ' + observed.refusal)
+    },
     restart(name: InvitationActorName) { reopen(actor(name)) },
     remove(name: InvitationActorName, leafId: string) { const a = actor(name); return (admin ? a.rooms.removeAdminInvitationMember.bind(a.rooms) : a.rooms.removeInvitationMember.bind(a.rooms))(context(a), a.session, leafId) },
     saved(name: InvitationActorName) { const a = actor(name); return a.host.transact(a.persona, tx => readMlsRoom(tx, a.session), () => a.active) },

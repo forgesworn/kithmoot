@@ -1,3 +1,4 @@
+import { installInvitationQr } from './mls-invitation-qr-panel.js'
 import { admin2ProductSelected } from './mls-invitation-profile.js'
 import { adminInvitationPreviewEnabled } from './mls-admin-invitation-engine.js'
 import { BrowserMlsRoomDevelopmentOwner, type MlsRoomDevelopmentContext } from './mls-room-development-owner.js'
@@ -12,6 +13,7 @@ import { addReveal } from './reveal.js'
 export class BrowserMlsRoomDevelopmentPanel {
   readonly dialog: HTMLDialogElement
   readonly #owner: BrowserMlsRoomDevelopmentOwner
+  readonly #closeCodes?: () => void
   #epoch = 0
   #busy = false
   #reviewedRoles?: { session: string; commitment: string }
@@ -76,6 +78,7 @@ export class BrowserMlsRoomDevelopmentPanel {
     for (const name of ['admin-explanation', 'admin-role-controls', 'promote-admin', 'demote-admin']) this.#text(name).hidden = !adminInvitationPreviewEnabled()
     this.#text('invitation-controls').hidden = !(invitationPreviewEnabled() || adminInvitationPreviewEnabled())
     if (adminInvitationPreviewEnabled()) {
+      this.#closeCodes = installInvitationQr(this.dialog)
       this.#text('invitation-controls').querySelector('legend')!.textContent = 'Private invitations with designated admin devices (Admin2)'
       this.#text('invitation-controls').querySelectorAll('p')[1].textContent = 'After recording, a separately authorised keeper may register the package, and a current admin device may invite the member. Node keeper rights do not grant an admin role.'
     }
@@ -153,7 +156,13 @@ export class BrowserMlsRoomDevelopmentPanel {
       const result = this.#value(await this.#owner.invitation(route, action), epoch)
       if (result.state !== 'active') throw new Error(`Invitation action ${result.state}: ${result.reason ?? 'retained state needs a fresh check'}`)
       const value = result.value
-      if (value.authorization) { (this.#text('private-invitation') as HTMLTextAreaElement).value = base64Encode(value.authorization); value.authorization.fill(0) }
+      if (value.authorization) {
+        this.#closeCodes?.()
+        if (this.#closeCodes) (this.#text('private-response') as HTMLTextAreaElement).value = ''
+        const output = this.#text('private-invitation') as HTMLTextAreaElement
+        output.value = base64Encode(value.authorization)
+        value.authorization.fill(0)
+      }
       if (value.registrationRequest) { (this.#text('private-registration') as HTMLTextAreaElement).value = base64Encode(value.registrationRequest); value.registrationRequest.fill(0) }
       if (value.registrationReceipt) { (this.#text('registration-receipt') as HTMLTextAreaElement).value = base64Encode(value.registrationReceipt); value.registrationReceipt.fill(0) }
       if (value.response) { (this.#text('private-response') as HTMLTextAreaElement).value = base64Encode(value.response.envelope); value.response.envelope.fill(0) }
@@ -206,6 +215,7 @@ export class BrowserMlsRoomDevelopmentPanel {
   close(): void { void this.invalidate().catch(() => {}) }
   invalidate(): Promise<void> {
     this.#epoch++
+    this.#closeCodes?.()
     if (this.dialog.open) this.dialog.close()
     for (const name of ['account', 'status', 'route-list', 'room-list', 'bark-device']) this.#text(name).replaceChildren()
     this.#input('code').value = ''; this.#input('relays').value = ''

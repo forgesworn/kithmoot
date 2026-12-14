@@ -1,3 +1,4 @@
+import { letInReplacement } from './mixed-invitation-let-in.mjs'
 import { openPrivateSignerPicker } from './mixed-invitation-signer-ui.mjs'
 import { accountNetworkState, chooseAccountNetwork } from './mixed-invitation-account-network.mjs'
 import { readRuntimeConfig, readControllerPort } from './mixed-invitation-runtime-config.mjs'
@@ -61,7 +62,8 @@ async function startMetadataWindow(args) {
   let spoolDirectory
   if (args.spoolDirectory !== undefined) {
     if (typeof args.spoolDirectory !== 'string') throw Error('Browser metadata spool path required')
-    const runRoot = path.resolve(root, 'release/invitation-preview-b4-20261110')
+    // The harness names its run directory; the spool stays inside it.
+    const runRoot = path.resolve(process.env.MIXED_INVITATION_RUN_ROOT ?? path.join(root, 'release/invitation-preview-b4-20261110'))
     spoolDirectory = path.resolve(args.spoolDirectory)
     if (!spoolDirectory.startsWith(`${runRoot}${path.sep}`)) throw Error('Browser metadata spool must be run scoped')
   }
@@ -260,7 +262,7 @@ function startWindow(name, nextNeedles) {
   generalObservation = newGeneralObservationStore()
   closedWindows.push(previous)
   windowName=transition.name;needles=transition.needles;observations=[];violations=0;observedBytes=0;observerOverflow=false;unattributedFrames=0;frameCount=0;httpBodyUnobserved=0;publicControl=null;controlSubscription=undefined
-  return {started:name,previous}
+  return {started:name,previous,blockedAttemptCount:blockedNetworkAttempts.length,pageErrorCount:failures}
 }
 const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value==='object' ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])) : value
 const same = (left,right) => JSON.stringify(stable(left))===JSON.stringify(stable(right))
@@ -306,6 +308,11 @@ function checkApproval(details, expected) {
     if(!details.provision||!expected.provision||!same(details.provision,expected.provision)||details.event)throw new Error('Bark provision binding mismatch')
   } else if(details.event||details.provision||expected.event||expected.provision)throw new Error('Bark request type mismatch')
   const actual={method:details.method,origin:details.origin,pubkey:details.pubkey,event:details.event??null,provision:details.provision??null}
+  if(['keeper-credential','storage-private-check'].includes(active)&&details.method==='nip44.decrypt'){
+    const dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),false,true)
+    if(!dto?.decryption||!same(dto.decryption,expected.decryption))throw new Error('Keeper decryption binding mismatch')
+    actual.decryption=dto.decryption
+  }
   if(!expected.sha256||digest(JSON.stringify(stable(actual)))!==expected.sha256)throw new Error('Bark request digest mismatch')
 }
 
@@ -481,8 +488,18 @@ async function run(step,args) {
     while(await page.locator('#relayList button[aria-label^="Remove "]').count())await page.locator('#relayList button[aria-label^="Remove "]').first().click()
     await page.locator('#relayUrl').fill(runtimeConfig.publicRelay);await page.locator('#relayAddForm button[type=submit]').click();await page.locator('#relaySave').click();await page.locator('#relaySettingsClose').click()
     await settings();await page.locator('#settingsBack').click();await page.locator('#appProfileSettings').click()
-    await page.locator('#lookupProfiles').uncheck();await page.locator('#verifyAddresses').uncheck();await page.locator('#profileSettingsClose').click()
-    return {configured:true,publicProfiles:false,nip05:false,defaultRelaySha256:digest(runtimeConfig.publicRelay),blockedAttemptsBeforeConfiguration:blockedNetworkAttempts.length}
+    // Private invitations pause both public lookups and disable their controls (KithMoot 77cbeb70):
+    // a disabled control is accepted only in that mode, and is left as the product set it.
+    const network = (await accountNetworkState(page)).mode
+    const quiet = async id => {
+      const control = page.locator(`#${id}`)
+      if (!await control.isDisabled()) { await control.uncheck(); return 'unchecked' }
+      if (network !== 'private-invitations') throw new Error(`${id} is disabled outside private invitations`)
+      return 'paused-by-private-invitations'
+    }
+    const profileLookups = await quiet('lookupProfiles'), addressChecks = await quiet('verifyAddresses')
+    await page.locator('#profileSettingsClose').click()
+    return {configured:true,publicProfiles:false,nip05:false,profileLookups,addressChecks,accountNetwork:network,defaultRelaySha256:digest(runtimeConfig.publicRelay),blockedAttemptsBeforeConfiguration:blockedNetworkAttempts.length}
   }
   if(step==='reload-built-bark') {
     const p = await context.newPage(); await p.goto(`chrome-extension://${extension}/diagnostic.html`)
@@ -656,6 +673,16 @@ async function run(step,args) {
     try{await page.waitForFunction(pubkey=>![...document.querySelectorAll('#sheetRoster [data-participant]')].some(row=>row.dataset.participant===pubkey),participant,{timeout:30000});removedObserved=true}catch{}
     return {scenario:'keeper-created',actor:'alice',participantSha256:digest(participant),nameSha256:digest(name),removeRequested:true,removedObserved}
   }
+  if(step==='ordinary-host-let-in') {
+    if(ordinaryScenario(args)!=='keeper-created')throw new Error('Expected keeper-created member request')
+    const expectedAccount=expectedPubkey(args.expectedAccountPubkey)
+    const title=expectedHash(args.expectedRoomTitleSha256,'room title')
+    const current=await ordinarySnapshot({...args,expectedAccountPubkey:expectedAccount})
+    if(!current.roomOpen||!current.hostAvailable||!current.accountPresent||current.roomTitleSha256!==title||
+       current.participantSha256.includes(args.removedParticipantSha256))throw new Error('Unexpected room or host after removal')
+    if(await page.locator('#roomSheet').isVisible())await page.locator('#roomSheetClose').click()
+    return letInReplacement(page,args.expectedParticipantSha256,args.removedParticipantSha256,title)
+  }
   if(step==='ordinary-snapshot')return ordinarySnapshot(args)
   if(step==='ordinary-account-network-open') {
     await closePanels()
@@ -802,7 +829,7 @@ const server=createServer(async(req,res)=>{
       for(const approval of context.pages().filter(p=>p.url().startsWith(`chrome-extension://${extension}/approve.html`))){
         if(!await approval.locator('#allow-btn').isEnabled().catch(()=>false))continue
         const details=await approvalDetails(approval).catch(()=>null)
-        dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),typeof active==='string'&&active.startsWith('ordinary-'))
+        dto=permittedApprovalDto(details,new URL(app).origin,Date.now(),typeof active==='string'&&active.startsWith('ordinary-'),['keeper-credential','storage-private-check'].includes(active))
         if(dto)break
       }
       res.end(JSON.stringify(dto??null));return

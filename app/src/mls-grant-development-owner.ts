@@ -1,3 +1,5 @@
+import { verifyPersonCredential } from '../../src/vmls/binding.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { adminInvitationPreviewEnabled } from './mls-admin-invitation-engine.js'
 import { adminStorageRequestRevision, adminStorageRequestSource } from './mls-admin-storage-request.js'
 import { storageInboxCoordinator, storageOutboxCoordinator } from './mls-storage-inbox.js'
@@ -44,6 +46,7 @@ interface Active {
   account: MlsGrantDevelopmentContext; identity: ParticipantIdentity; revocation?: VmlsRevocationIdentity
   inbox: MlsRevocationInboxContext; room?: MlsRoomContext; selected?: MlsDevelopmentRoom
   current(): boolean
+  witnessCurrent(): boolean
 }
 interface Services {
   links: BrowserPersonaLinks; coordinator: BrowserPersonaCoordinator; vault: CoordinatedMlsVault
@@ -240,6 +243,25 @@ export class BrowserMlsGrantDevelopmentOwner {
     })
   }
 
+  /** Only the disposable private lab supplies an independently pinned credential.
+   * Require its issuer and id before any network or signer operation. */
+  keeperCredential(routeId: string, issuer: string, id: string, credential: Event, readInbox: boolean) {
+    if (!import.meta.env.DEV || import.meta.env.VITE_MIXED_INVITATION_LAB !== 'true' || !adminInvitationPreviewEnabled() ||
+        !hex(issuer) || !hex(id) || typeof readInbox !== 'boolean' || !/^[A-Za-z0-9._:-]{1,128}(?![\s\S])/.test(routeId)) throw stale()
+    const known = verifyPersonCredential(snapshot(credential, 8192), Math.floor(Date.now() / 1000), issuer)
+    if (known.id !== id || credential.id !== id) throw stale()
+    return this.#run(readInbox ? 'observe-credential' : true, async (services, active) => {
+      if (!readInbox) {
+        const result = await services.vault.engineCredential(active.inbox.vault)
+        if (!result.ok) throw stale()
+        return { revoked: result.value.revoked.some(value => bytesToHex(value) === id) }
+      }
+      if (!active.revocation) throw stale()
+      const fetch = new BrowserMlsKeeperPrivateInboxFetch(services.coordinator, services.inbox, this.#endpoint, () => this.#active?.inbox)
+      const observed = await fetch.observeCredential(active.revocation, { routeId, authenticate: true, current: active.current }, known, services.vault)
+      return { observed }
+    })
+  }
   keeperPermissions() { return this.#run(true, services => services.permissions.records()) }
   prepareKeeperPermission(routeId: string, device: string, seconds: number, operationCurrent: () => boolean) {
     return this.#run(true, (services, active) => services.permissions.prepare(routeId, device, seconds, active.identity, () => operationCurrent() === true && active.current()))
@@ -332,7 +354,7 @@ export class BrowserMlsGrantDevelopmentOwner {
     void this.#stopping.catch(() => {})
     return this.#stopping
   }
-  async #run<T>(network: boolean, work: (services: Services, active: Active) => Promise<T>, room?: MlsDevelopmentRoom): Promise<MlsGrantForegroundResult<T>> {
+  async #run<T>(network: boolean | 'observe-credential', work: (services: Services, active: Active) => Promise<T>, room?: MlsDevelopmentRoom): Promise<MlsGrantForegroundResult<T>> {
     const account = this.context(), previous = this.#lastContext
     if (previous && (!account || account.persona !== previous.persona || account.generation !== previous.generation || account.mode !== previous.mode ||
         !authorityMatches(account.authority, previous.authority))) void this.pause().catch(() => {})
@@ -375,8 +397,14 @@ export class BrowserMlsGrantDevelopmentOwner {
       const services = this.#services ??= this.#create(custody)
       services.links.resume()
       const vault = services.vault.context(location.origin, captured.persona)
-      const live = () => scope.current() && current() && services.vault.current(vault)
-      const active: Active = { account: captured, identity, revocation, current: live, selected,
+      const accountCurrent = () => scope.current() && current()
+      const live = () => accountCurrent() && services.vault.current(vault)
+      // A verified deletion invalidates the inbox revision before writing.
+      // The coordinator supplies the write's own revision predicate to Link.
+      // Keep the foreground/account fence on that channel and the original
+      // revision on the inbox, grant endpoint and all other workflows.
+      const witnessCurrent = network === 'observe-credential' ? accountCurrent : live
+      const active: Active = { account: captured, identity, revocation, current: live, witnessCurrent, selected,
         inbox: { vault, current: live, foreground: () => document.visibilityState === 'visible' },
         ...(selected ? { room: { vault, rendezvousKey: selected.rendezvousKey, current: live } } : {}) }
       this.#active = active
@@ -389,7 +417,7 @@ export class BrowserMlsGrantDevelopmentOwner {
     })
   }
   #create(custody: BrowserMlsGrantCustody): Services {
-    const links = new BrowserPersonaLinks(() => !!this.#active?.current() && this.#active.account.mode === 'normal')
+    const links = new BrowserPersonaLinks(() => !!this.#active?.witnessCurrent() && this.#active.account.mode === 'normal')
     const coordinator = new BrowserPersonaCoordinator(new BrowserMlsPersonaStore(), links.channels)
     const vault = new CoordinatedMlsVault(coordinator, { generation: () => this.#epoch })
     const rooms = new BrowserMlsRoomOperations(coordinator, vault), context = () => this.#active?.inbox

@@ -1,4 +1,4 @@
-import { createVmlsRevocationRumor, VMLS_REVOCATION_REQUEST_SECONDS } from '../../src/vmls-revocation-request.js'
+import { createVmlsRevocationRumor, VMLS_REVOCATION_REQUEST_SECONDS } from './vmls-revocation-request-a10-frozen.fixture.js'
 import { keeperInboxDestination } from './mls-keeper-inbox-auth.js'
 import { InvalidPersonaRecord } from './mls-persona-coordinator.js'
 import { mlsStandaloneRevocationOperation } from './mls-revocation-binding.js'

@@ -1,16 +1,16 @@
 import { sendVmlsRevocationRequest, wrapVmlsRevocationRequest, VMLS_REVOCATION_REQUEST_SECONDS,
-  type VmlsRevocationIdentity, type VmlsRevocationTransport } from '../../src/vmls-revocation-request.js'
+  type VmlsRevocationIdentity, type VmlsRevocationTransport } from './vmls-revocation-request-a10-frozen.fixture.js'
 import { InvalidPersonaRecord, type CoordinationResult, type BrowserPersonaCoordinator, type PersonaTransaction } from './mls-persona-coordinator.js'
 import { mlsStandaloneRevocationOperation, readMlsMembership, saveMlsMembership,
-  type MlsStandaloneRevocationRecord } from './mls-membership-store.js'
+  type MlsStandaloneRevocationRecord } from './mls-membership-store-a10-frozen.fixture.js'
 import { mlsStandaloneState } from './mls-revocation-outbox-state-a10-frozen.fixture.js'
-import { MAX_MLS_STANDALONE_OBSERVATIONS, type MlsStandaloneObservation } from './mls-revocation-outbox-store.js'
+import { MAX_MLS_STANDALONE_OBSERVATIONS, type MlsStandaloneObservation } from './mls-revocation-outbox-store-a10-frozen.fixture.js'
 import type { Event } from 'nostr-tools/pure'
 import { BrowserMlsGrantEndpoint } from './mls-grant-endpoint.js'
 import { CoordinatedMlsVault } from './mls-coordinated-vault.js'
 import { mlsBoxNode } from './mls-grant-ledger.js'
 import { keeperInboxAuthRequest, keeperInboxDestination, keeperInboxPermissionCurrent, keeperInboxPermissionDevice, type KeeperInboxAuthRequest, type KeeperInboxAuthPrompt } from './mls-keeper-inbox-auth.js'
-import type { MlsPrivateRevocationDestination } from './mls-revocation-outbox-store.js'
+import type { MlsPrivateRevocationDestination } from './mls-revocation-outbox-store-a10-frozen.fixture.js'
 import type { VaultContext } from './mls-vault.js'
 
 const hex32 = /^[0-9a-f]{64}$/

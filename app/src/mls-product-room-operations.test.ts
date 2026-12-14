@@ -20,10 +20,15 @@ const h = '11'.repeat(32)
 const context = { vault: { persona: h, principal: 'https://candidate.test', generation: 0 }, rendezvousKey: h, current: () => true } as any
 const credential = { device: { device: h, credentialId: h, credentialExpiresAt: 999 }, credential: { pubkey: h, created_at: 1, tags: [], content: '', sig: h + h } }
 let operations: BrowserMlsRoomOperations
+let revoked: Uint8Array[]
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv('DEV', false); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'admin2'); vi.stubEnv('VITE_ACCOUNT_NETWORK_DEFAULT', 'private-invitations')
   for (const flag of ['VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB']) vi.stubEnv(flag, '')
-  operations = new BrowserMlsRoomOperations({} as any, { current: () => true, credential: async () => ({ ok: true, value: credential }) } as any, () => 1)
+  revoked = []
+  operations = new BrowserMlsRoomOperations({} as any, {
+    current: () => true,
+    engineCredential: async () => ({ ok: true, value: { ...credential, revoked } }),
+  } as any, () => 1)
   mocks.admin.mockImplementation(() => { throw new Error('selected Admin2 native preparation') })
 })
 afterEach(() => vi.unstubAllEnvs())
@@ -46,4 +51,13 @@ test('selected restore dispatches only exact Admin2 trusted restart', async () =
   await operations.read(context, h)
   expect(mocks.openAdmin).toHaveBeenCalledWith(expect.anything(), expect.any(Uint8Array), expect.any(Uint8Array), 1n, 'TrustedLocalRestart')
   expect(mocks.openLegacy).not.toHaveBeenCalled(); expect(mocks.openFull).not.toHaveBeenCalled()
+})
+
+test('the product pin refuses witnessed revocations before native restore', async () => {
+  mocks.room = { profile: 'InvitationAdmins2', invitation: {} }
+  revoked = [new Uint8Array(32).fill(7)]
+  expect(await operations.read(context, h)).toEqual({ state: 'refused', reason: 'experimental-disabled' })
+  expect(mocks.openAdmin).not.toHaveBeenCalled()
+  expect(mocks.openLegacy).not.toHaveBeenCalled()
+  expect(mocks.openFull).not.toHaveBeenCalled()
 })

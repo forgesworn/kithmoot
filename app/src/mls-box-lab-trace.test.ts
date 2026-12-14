@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { boxLabTraceObserver, readBoxLabTrace, startBoxLabTrace } from './mls-box-lab-trace.js'
+import { boxLabTraceObserver, readBoxLabTrace, startBoxLabTrace, countLabOperation, readLabOperations } from './mls-box-lab-trace.js'
 afterEach(() => vi.unstubAllEnvs())
 test('trace requires the explicit development lab', () => {
   vi.stubEnv('DEV', false); vi.stubEnv('VITE_MIXED_INVITATION_LAB', 'true')
@@ -35,4 +35,18 @@ test('transport resolution retains only validated status and drops response deta
   for (const status of [199, 600, 200.5, NaN, Infinity, '403', 'private']) record({ request: 1, phase: 'transport-end', elapsedMs: 0, status } as any)
   record({ request: 1, phase: 'sign-start', elapsedMs: 0, status: 200 } as any)
   expect(readBoxLabTrace().events).toHaveLength(4)
+})
+
+test('lab counts survive detail overflow and carry no caller data between windows', () => {
+  vi.stubEnv('DEV', true); vi.stubEnv('VITE_MIXED_INVITATION_LAB', 'true')
+  startBoxLabTrace()
+  const record = boxLabTraceObserver()!
+  for (let i = 0; i < 300; i++) record({ request: i, phase: 'transport-start', elapsedMs: i })
+  countLabOperation('witnessReads')
+  countLabOperation('private' as never)
+  expect(readLabOperations()).toEqual({ witnessChannels: 0, witnessReads: 1, witnessAdvances: 0, boxAttempts: 300 })
+  startBoxLabTrace()
+  expect(readLabOperations().boxAttempts).toBe(0)
+  vi.stubEnv('DEV', false)
+  expect(() => readLabOperations()).toThrow()
 })
