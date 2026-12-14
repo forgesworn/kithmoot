@@ -778,3 +778,71 @@ replays above to compare timing changes.
 [Aggregate results and build checksums](evidence/stage-speech-drift-20261214.json)
 cover all eight comparisons and both stage checks. Private generated reports
 and replay scripts are in `km-speech-drift-20261214`.
+
+## Keeping both sides of a speech boundary
+
+On 14 December 2026 the higher recovery rate in the [preceding trials](#two-mac-stage-check)
+prompted a closer look at clipped samples. With seven blocks waiting, the
+worklet could play the end of a delayed block over the scheduled start
+of the next one. The following block then lost its opening samples.
+Keeping every block longer risks refusing entire incoming blocks.
+
+The mixer now reserves 256 floats per input. At the original release
+boundary it can copy a shifted block's unplayed tail into that buffer,
+return the credit and play the tail before the next queued block. The
+shift stays within 256 samples of each original start, including after
+repeated transfers. A gap absorbs it. The final block keeps its credit
+until it finishes. Clearing an input also clears the buffer.
+
+In a regression test the first render starts 280 samples late. Ten
+consecutive 960-sample blocks fill and replenish all eight queue slots.
+Only the first 24 samples expire. The other 9,576 play in order, exactly
+once. Separate tests skip part of a carried tail and reassign a slot
+before its tail plays.
+
+### Paired speech results
+
+We rebuilt the two synthetic voices. One waveform differed from the
+earlier run, so we used a fresh control at `cbce5380`. Each comparison
+used identical audio and arrival times for both mixers in one headless
+Chromium instance on the M4. We used two traces, each in both mixer
+creation orders, with 16 listeners, 240 microphone paths and 30 shared
+sound paths per mixer. Audio output was disabled. These totals sum
+across all paths and four runs.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Microphone samples missed inside accepted blocks | 53,228 | 1,352 |
+| Microphone blocks refused | 9,257 | 9,223 |
+| Refused blocks with source RMS at least −40 dBFS | 7,540 | 7,522 |
+| Microphone gap time in seconds | 354.01 | 352.98 |
+| Microphone gaps over 20 ms | 4,257 | 4,252 |
+| Microphone gaps over 150 ms | 16 | 16 |
+| Shared sound samples missed inside accepted blocks | 4,730 | 1,088 |
+| Shared sound blocks refused | 1,569 | 1,568 |
+
+Clipping fell in all four comparisons. Whole-block refusals varied
+between runs, including five extra in an earlier short prototype trial.
+The longer gaps remain. Missed samples and gap time can overlap and
+must be kept separate. Real voices, intelligibility, echo and end-to-end
+latency still need a listening check.
+
+### Two Macs with two protected shares
+
+A four-person smoke test passed. The next rehearsal ran for 129.15 s
+with 14 generated participants on the M4 and two on the M1, four remote
+cameras per listener and two presenters sharing sound. All 270 audio
+paths advanced in every measurement window. No video froze. No accepted
+audio samples expired and no gap exceeded 150 ms.
+
+We observed 137 microphone and 89 shared sound gaps over 20 ms, up
+from 38 and 15 in the previous independent rehearsal. Of these 226 gaps,
+222 were on paths from the M1 to the M4. All 381 refused playback blocks
+were on the M1. The two rehearsals used different arrival times, so use
+the paired runs above for the effect of the mixer change. Investigate
+source timing on the M1 separately. Neither rehearsal included viewers
+or hardware playback.
+
+[Aggregate results and checksums](evidence/stage-playout-clips-20261214.json)
+cover all four paired comparisons and both stage checks. Private reports
+and replay scripts are in `km-stage-clips-20261214`.

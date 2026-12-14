@@ -43,6 +43,7 @@ class PcmPlayout extends AudioWorkletProcessor {
   constructor({ processorOptions: { capacity } }) {
     super();
     this.slots = Array.from({ length: capacity }, () => ({ epoch: 0, blocks: [], released: 0,
+      tail: { start: 0, length: 0, copied: 0, samples: new Float32Array(${RENDER_MARGIN}) },
       end: -1, rendered: 0, missed: 0, missing: 0, gaps: 0, long: 0, severe: 0 }));
     this.port.onmessage = ({ data }) => {
       for (const message of data) {
@@ -51,11 +52,13 @@ class PcmPlayout extends AudioWorkletProcessor {
         if (message.clear) {
           slot.released += slot.blocks.length;
           slot.blocks.length = 0;
+          slot.tail.samples.fill(0);
           slot.epoch = message.epoch;
           slot.end = -1;
           slot.rendered = slot.missed = slot.missing = slot.gaps = slot.long = slot.severe = 0;
         } else if (message.epoch === slot.epoch && slot.blocks.length < ${MAX_PENDING}) {
           message.copied = 0;
+          message.length = message.samples.length;
           slot.blocks.push(message);
         } else {
           slot.released++;
@@ -72,16 +75,15 @@ class PcmPlayout extends AudioWorkletProcessor {
       if (samples) {
         const endFrame = currentFrame + samples.length;
         while (slot.blocks.length) {
-          const block = slot.blocks[0];
+          const head = slot.blocks[0];
+          const block = head.prefix || head;
           if (block.start >= endFrame || slot.end >= endFrame) break;
-          // Recover a late onset once, never a fully expired block. With
-          // only one queue slot left, keep the original release deadline
-          // so a returning burst is less likely to lose a whole block.
-          if (!block.copied && slot.blocks.length < ${MAX_PENDING - 1} && block.start + block.samples.length > currentFrame) {
-            // Bound the shift from each original start, even after a late tail.
+          // Only move a live onset, once. A prefix is already on its final timeline.
+          if (block === head && !block.copied && block.start + block.length > currentFrame) {
+            if (slot.blocks.length >= ${MAX_PENDING - 1}) block.deadline = block.start + block.length;
             block.start = Math.min(block.start + ${RENDER_MARGIN}, Math.max(block.start, currentFrame, slot.end));
           }
-          const end = block.start + block.samples.length;
+          const end = block.start + block.length;
           // Even under pressure a new block cannot overwrite a recovered tail.
           const first = Math.max(block.start, currentFrame, slot.end);
           const last = Math.min(end, endFrame);
@@ -98,8 +100,27 @@ class PcmPlayout extends AudioWorkletProcessor {
             slot.rendered += last - first;
             samples.set(block.samples.subarray(first - block.start, last - block.start), first - currentFrame);
           }
-          if (end > endFrame) break;
-          slot.missed += block.samples.length - block.copied;
+          const next = slot.blocks[1];
+          if (end > endFrame) {
+            if (!next || !block.deadline || block.deadline > endFrame) break;
+            // The successor owns the unplayed tail until its own onset.
+            // The shift limit bounds this copy to two quanta per input.
+            const tail = slot.tail;
+            tail.start = endFrame;
+            tail.length = end - endFrame;
+            tail.copied = 0;
+            tail.samples.set(block.samples.subarray(endFrame - block.start));
+            next.prefix = tail;
+            slot.missed += block.length - block.copied - tail.length;
+          } else {
+            slot.missed += block.length - block.copied;
+          }
+          if (block !== head) {
+            head.prefix = null;
+            continue;
+          }
+          // Keep the original credit schedule until a gap absorbs the shift.
+          if (block.deadline && next && end > next.start) next.deadline = next.start + next.length;
           slot.blocks.shift();
           slot.released++;
         }

@@ -1,0 +1,368 @@
+{
+  "base": "cbce538069df7da24b3411d20f98001929003bf1",
+  "candidateSourceSha256": "537ec216b823bc74f7d396811064f56a38b5937cff118f0aab4534f8cd393253",
+  "beforeAfterBuiltSha256": [
+    "26326a80d136c71d62d4730219d96945d03efc56389ea4f72522d36d36e9304f",
+    "31f538caa253911cc7af92d1db4ca7188871d1a59dc92c03c18095e32c553287"
+  ],
+  "speechPaceSha256": "0058695391f091aa0dcff18cd8687fc4a12c5e711993a854fe7436d67427fe7a",
+  "generatedMediaOnly": true,
+  "physicalDevice": false,
+  "speakerOutput": false,
+  "viewers": 0,
+  "sampleRate": 48000,
+  "replayPaths": {
+    "microphone": 240,
+    "presentation": 30
+  },
+  "arrivalReportSha256": {
+    "timings": "cc222646c6c44cf33d69b56cc474136008b9637013e6b8b98d0dd17e0c47ace2",
+    "guarded16": "6d78aedc0dc6945256c19c594e3edeaedecff39727a04f4cb57932dbfc7a6e03"
+  },
+  "voiceSourceSha256": [
+    "9784c94ec53d4c964be79a8a3e722c6546f442302bb570399ffac6b4bfee5503",
+    "602d93a235cbfa4ff92ee7a713dc420722f2ff34b83b71d9a515cb516dada02e"
+  ],
+  "replays": [
+    {
+      "trace": "timings",
+      "input": "synthesised speech",
+      "candidateFirst": false,
+      "sha256": "7ebff3d67dfe0ea5566232519c55b584438a55f18ba6e2db08d22aa54ad2212d",
+      "blocksPerMixer": 798996,
+      "maxDispatchSlipMs": 17.35,
+      "activeBlocks": 580220,
+      "attenuatedActiveBlocks": 306811,
+      "before": {
+        "renderedSamples": 680917206,
+        "missedSamples": 8825,
+        "gapSamples": 1755331,
+        "gaps": 1326,
+        "gapsOver20ms": 383,
+        "gapsOver150ms": 0,
+        "voiceDrops": 872,
+        "activeDrops": 698,
+        "softDrops": 355,
+        "worstListenerOver150ms": 0,
+        "presentationMissedSamples": 1212,
+        "presentationDrops": 168
+      },
+      "after": {
+        "renderedSamples": 680927096,
+        "missedSamples": 0,
+        "gapSamples": 1748151,
+        "gaps": 1322,
+        "gapsOver20ms": 381,
+        "gapsOver150ms": 0,
+        "voiceDrops": 868,
+        "activeDrops": 697,
+        "softDrops": 352,
+        "worstListenerOver150ms": 0,
+        "presentationMissedSamples": 0,
+        "presentationDrops": 168
+      },
+      "listenersWithFewerGapSamples": 9
+    },
+    {
+      "trace": "timings",
+      "input": "synthesised speech",
+      "candidateFirst": true,
+      "sha256": "e6eb2695c541abdd165b773a98f5fbdf952825e00f80fdf5ec8bdaf60635ac57",
+      "blocksPerMixer": 798996,
+      "maxDispatchSlipMs": 14.67,
+      "activeBlocks": 580220,
+      "attenuatedActiveBlocks": 306811,
+      "before": {
+        "renderedSamples": 680913937,
+        "missedSamples": 9193,
+        "gapSamples": 1744870,
+        "gaps": 1297,
+        "gapsOver20ms": 377,
+        "gapsOver150ms": 0,
+        "voiceDrops": 864,
+        "activeDrops": 695,
+        "softDrops": 343,
+        "worstListenerOver150ms": 0,
+        "presentationMissedSamples": 1024,
+        "presentationDrops": 167
+      },
+      "after": {
+        "renderedSamples": 680925238,
+        "missedSamples": 0,
+        "gapSamples": 1734685,
+        "gaps": 1289,
+        "gapsOver20ms": 377,
+        "gapsOver150ms": 0,
+        "voiceDrops": 860,
+        "activeDrops": 691,
+        "softDrops": 343,
+        "worstListenerOver150ms": 0,
+        "presentationMissedSamples": 192,
+        "presentationDrops": 167
+      },
+      "listenersWithFewerGapSamples": 12
+    },
+    {
+      "trace": "guarded16",
+      "input": "synthesised speech",
+      "candidateFirst": false,
+      "sha256": "14d3505ef8faee67af1ede5509f630407ae3d5424a411e58c91467a8ae1aacce",
+      "blocksPerMixer": 2090322,
+      "maxDispatchSlipMs": 17.35,
+      "activeBlocks": 1518740,
+      "attenuatedActiveBlocks": 802925,
+      "before": {
+        "renderedSamples": 1780218565,
+        "missedSamples": 18187,
+        "gapSamples": 6737074,
+        "gaps": 4853,
+        "gapsOver20ms": 1730,
+        "gapsOver150ms": 8,
+        "voiceDrops": 3768,
+        "activeDrops": 3066,
+        "softDrops": 1553,
+        "worstListenerOver150ms": 3,
+        "presentationMissedSamples": 1535,
+        "presentationDrops": 615
+      },
+      "after": {
+        "renderedSamples": 1780236333,
+        "missedSamples": 484,
+        "gapSamples": 6721544,
+        "gaps": 4816,
+        "gapsOver20ms": 1730,
+        "gapsOver150ms": 8,
+        "voiceDrops": 3757,
+        "activeDrops": 3058,
+        "softDrops": 1554,
+        "worstListenerOver150ms": 3,
+        "presentationMissedSamples": 512,
+        "presentationDrops": 614
+      },
+      "listenersWithFewerGapSamples": 8
+    },
+    {
+      "trace": "guarded16",
+      "input": "synthesised speech",
+      "candidateFirst": true,
+      "sha256": "c7678829f8c4899e33cac356f160ec62c056ed30bb7ae97810ce89c9f6e828e1",
+      "blocksPerMixer": 2090322,
+      "maxDispatchSlipMs": 14.67,
+      "activeBlocks": 1518740,
+      "attenuatedActiveBlocks": 802925,
+      "before": {
+        "renderedSamples": 1780206861,
+        "missedSamples": 17023,
+        "gapSamples": 6755306,
+        "gaps": 4794,
+        "gapsOver20ms": 1767,
+        "gapsOver150ms": 8,
+        "voiceDrops": 3753,
+        "activeDrops": 3081,
+        "softDrops": 1554,
+        "worstListenerOver150ms": 3,
+        "presentationMissedSamples": 959,
+        "presentationDrops": 619
+      },
+      "after": {
+        "renderedSamples": 1780223259,
+        "missedSamples": 868,
+        "gapSamples": 6738825,
+        "gaps": 4778,
+        "gapsOver20ms": 1764,
+        "gapsOver150ms": 8,
+        "voiceDrops": 3738,
+        "activeDrops": 3076,
+        "softDrops": 1540,
+        "worstListenerOver150ms": 3,
+        "presentationMissedSamples": 384,
+        "presentationDrops": 619
+      },
+      "listenersWithFewerGapSamples": 9
+    }
+  ],
+  "stage": [
+    {
+      "sha256": "08586e5a5407aedef71ec5f8ea46845e233956a3acc4050c773a8a865a9df8d8",
+      "fixtureSha256": "4003bc6cd5e98365b40ac48d3c0f6063848bd79969ede0a37a6bf38ff9cb7a0d",
+      "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "participants": 4,
+      "stage": {
+        "camerasPerListener": 2,
+        "presenters": 2,
+        "secondBrowserDevices": 0,
+        "remoteProducer": false
+      },
+      "durationMs": 8108.814624999999,
+      "passed": true,
+      "render": {
+        "microphones": {
+          "directions": 12,
+          "stalledWindows": 0,
+          "renderedSamples": 4666368,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 6,
+          "stalledWindows": 0,
+          "renderedSamples": 2333184,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "paths": {
+        "first-first": {
+          "directions": 18,
+          "stalledWindows": 0,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "render": {
+            "directions": 18,
+            "stalledWindows": 0,
+            "renderedSamples": 6999552,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        }
+      },
+      "video": {
+        "cameras": 8,
+        "hidden": 4,
+        "screens": 6,
+        "minFramesPerSecond": 11.962290974187859,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    {
+      "sha256": "6833bbb9271fb1d8e62bb6ff0cb0b6c7678ab648143e9d765a14b16c07a5909f",
+      "fixtureSha256": "4003bc6cd5e98365b40ac48d3c0f6063848bd79969ede0a37a6bf38ff9cb7a0d",
+      "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 2,
+        "remoteProducer": false
+      },
+      "durationMs": 129146.22683300001,
+      "passed": true,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1486257680,
+          "missedSamples": 0,
+          "gapSamples": 405616,
+          "gaps": 259,
+          "gapsOver20ms": 137,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 185455872,
+          "missedSamples": 0,
+          "gapSamples": 392064,
+          "gaps": 257,
+          "gapsOver20ms": 89,
+          "gapsOver150ms": 0
+        }
+      },
+      "paths": {
+        "first-first": {
+          "directions": 195,
+          "stalledWindows": 0,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "render": {
+            "directions": 195,
+            "stalledWindows": 0,
+            "renderedSamples": 1208479360,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "second-first": {
+          "directions": 42,
+          "stalledWindows": 0,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "render": {
+            "directions": 42,
+            "stalledWindows": 0,
+            "renderedSamples": 259500076,
+            "missedSamples": 0,
+            "gapSamples": 785108,
+            "gaps": 505,
+            "gapsOver20ms": 222,
+            "gapsOver150ms": 0
+          }
+        },
+        "first-second": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 376,
+          "render": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 185224320,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "second-second": {
+          "directions": 3,
+          "stalledWindows": 0,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 5,
+          "render": {
+            "directions": 3,
+            "stalledWindows": 0,
+            "renderedSamples": 18509796,
+            "missedSamples": 0,
+            "gapSamples": 12572,
+            "gaps": 11,
+            "gapsOver20ms": 4,
+            "gapsOver150ms": 0
+          }
+        }
+      },
+      "video": {
+        "cameras": 64,
+        "hidden": 176,
+        "screens": 30,
+        "minFramesPerSecond": 12.040615030981762,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    }
+  ],
+  "chromium": "151.0.7922.34"
+}
