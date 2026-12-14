@@ -1,5 +1,6 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
+import { AudioFlight } from './realtime-flight.js'
 import { datagramPublication } from '../src/realtime/wire.js'
 import { RealtimeCallAdapter, planRealtimeSubscriptions, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
   createRealtimeAudioMixer, type RealtimePcmAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
@@ -139,7 +140,8 @@ async function protectedShare(): Promise<void> {
   const stream = await share.start(true)
   local.push({ ...binding('screen'), stream })
 }
-async function begin(options: { remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; prioritiseAudio?: boolean; otherClock?: string[] }) {
+let outgoing: AudioFlight | undefined, incomingFlight: AudioFlight | undefined
+async function begin(options: { trace?: 'publisher' | 'producer'; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -152,6 +154,35 @@ async function begin(options: { remote: SourceBinding[]; roomKey: string; operat
     return
   }
   const plan = options.visibleCameraIds && planRealtimeSubscriptions(options.remote, new Set(options.visibleCameraIds))
+  const NativeDecoder = window.AudioDecoder
+  if (options.trace === 'publisher') outgoing = new AudioFlight(local[0]!.audio!.id)
+  if (options.trace === 'producer') {
+    // The first remote source is the first presenter's microphone.
+    // Restore the native constructor before creating any other decoder.
+    const probe = incomingFlight = new AudioFlight((plan?.remote ?? options.remote)[0]!.audio!.id)
+    window.AudioDecoder = class extends NativeDecoder {
+      // This fixture submits single 20 ms Opus packets. WebCodecs can
+      // reconstruct a continuous output clock rather than echo capture
+      // timestamps. Match one output per accepted input in decode order.
+      readonly pending: number[]
+      constructor(init: AudioDecoderInit) {
+        const pending: number[] = []
+        super({ ...init, output: frame => {
+          const timestamp = pending.shift()
+          if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
+          init.output(frame)
+        } })
+        this.pending = pending
+        window.AudioDecoder = NativeDecoder
+      }
+      override decode(chunk: EncodedAudioChunk) {
+        probe.decoder(chunk.timestamp, 'submitted')
+        super.decode(chunk)
+        this.pending.push(chunk.timestamp)
+      }
+      override reset() { this.pending.length = 0; super.reset() }
+    }
+  }
   adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: plan?.remote ?? options.remote,
     audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
@@ -180,6 +211,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
   const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
+      incomingFlight?.packet(bytes, 'received')
       if (requested) {
         const id = datagramPublication(bytes) ?? ''
         if (!requested.has(id)) unrequestedDatagrams++
@@ -204,7 +236,13 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
     onKeyFrameRequired: id => adapter!.requestKeyFrame(id), timeoutMs: 30_000 })
   connection = next
   adapter!.replaceForwarder({
-    send: (bytes, options) => !outboundPaused && next.send(bytes, options),
+    send(bytes, options) {
+      if (outboundPaused) return false
+      const at = outgoing && performance.now()
+      const accepted = next.send(bytes, options)
+      if (accepted) outgoing?.packet(bytes, 'sent', at)
+      return accepted
+    },
     close: () => next.close(),
   })
 }
@@ -275,6 +313,7 @@ async function shutdown() {
   return { callerTracksPreserved }
 }
 Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+  flight: () => (outgoing ?? incomingFlight)?.read(),
   refuseStagePcm(enable: boolean) { refusePcm = enable },
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused
