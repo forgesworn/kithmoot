@@ -738,6 +738,10 @@
             <!-- The node's call relay has no ports left for this call. Set by
                  `renderNodeCallsFull` in app/src/main.ts. -->
             <p id="nodeCallsFullNote" class="indicator broken" role="status" hidden></p>
+            <!-- Someone this call's meeting policy keeps off this device is
+                 sending anyway: what is not shown or played, and why. Set by
+                 `renderCallMedia` from `withheldSenders` in app/src/main.ts. -->
+            <p id="withheldMediaNote" class="indicator" role="status" hidden></p>
             <p class="callNetworkNotice indicator" data-call-network role="status" hidden>Network is offline. Check your connection if call audio or video pauses.</p>
             <div id="mediaRecoveryNote" class="indicator" role="status" hidden>
               <span>Call media was interrupted. Resume it here. If it still fails, turn the affected microphone or camera off and on.</span>

@@ -2076,6 +2076,20 @@ button.primary:hover:not(:disabled) {
   border: 1px solid var(--muted);
 }
 
+/* Meeting mode keeps this person's sound and pictures off this device while
+   they are sending (`withheldSenders` in main.ts). A struck eye and words,
+   in the label's own ink, so it reads on a picture and without colour. */
+.badge.withheldMark {
+  display: inline-flex;
+  align-items: center;
+  gap: .25em;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.badge.withheldMark svg.i { width: 1.1em; height: 1.1em; }
+
 /* Identity
  *
  * A name is a claim and a pubkey is not, so they never look the same: the

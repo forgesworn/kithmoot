@@ -1,6 +1,6 @@
 import './audio-activity.css'
 
-export type AudioSignal = number | 'Muted' | 'Off' | 'Listen only' | null
+export type AudioSignal = number | 'Muted' | 'Off' | 'Listen only' | 'Not played' | null
 
 export interface ParticipantSignal {
   id: string

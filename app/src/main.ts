@@ -233,6 +233,7 @@ import { RoomBookmarks, accountRoomStore, type BookmarkAdmissions } from './room
 import { cadenceReservedCounters } from './cadence-store.js'
 import { SpeakingMonitor } from './speaking-monitor.js'
 import { AudioActivity, type AudioSignal, type ParticipantSignal } from './audio-activity.js'
+import { withheldMark, withheldNote, type Withheld } from './withheld-media.js'
 import { MetadataPanel } from './metadata-panel.js'
 import { metadataConnection } from './metadata-connection.js'
 import { cleanAttachment } from './attachment-metadata.js'
@@ -10618,6 +10619,13 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // Nor of anybody meeting mode keeps off the stage. Parked, not removed,
   // so a person made a speaker is back on screen at the next poll.
   for (const [key, entry] of remoteVideos) if (onScreen(entry) && meetingGated(tileDevice(key))) parkRemoteVideo(entry)
+  // Kept off, but never silently: their tile and the call's notice say so.
+  const withheld = withheldSenders(views, me)
+  cachedWithheld = withheld
+  const withheldText = withheldNote([...withheld.values()])
+  const withheldEl = $('withheldMediaNote')
+  if (withheldEl.textContent !== withheldText) withheldEl.textContent = withheldText
+  withheldEl.hidden = !withheldText
 
   const root = $('room')
   const kept = new Set<string>()
@@ -10750,6 +10758,8 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       }
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
+      const held = withheld.get(view.participant)
+      if (held) heading.append(withheldBadge(held))
     }
     if (heading.parentElement !== box) box.prepend(heading)
     syncSpeakingIcon(box)
@@ -13429,6 +13439,58 @@ function meetingGated(device: string): boolean {
   if (!policy?.on) return false
   const owner = mediaSession()?.participants().find(view => view.devices.includes(device))?.participant
   return owner === undefined || !allowsMedia(mediaSession(), policy, owner, device)
+}
+
+/**
+ * Who `meetingGated` keeps off this device while they are sending, and what
+ * they send: advertised in the roster, or actually arriving. Withholding is
+ * the policy; withholding silently is not (#1281). The tile marks, the
+ * call's notice and the level graph all read this. On screen only: none of
+ * it reaches a recording, a broadcast, the diagnostics or storage.
+ */
+function withheldSenders(views: ParticipantView[], me: string): Map<string, Withheld> {
+  const found = new Map<string, Withheld>()
+  const policy = callMeeting()
+  if (!policy?.on || leftCall || !session || session !== mediaSession()) return found
+  const reason = policy.stage ? 'stage' : 'speaker'
+  // A receiver track is unmuted while media flows; a picture must also have
+  // decoded a frame, so a connection that merely stayed open is not news.
+  const arriving = (device: string, roles: TrackAdvert['role'][]): boolean => {
+    for (const [key, entry] of remoteVideos) {
+      const role = tileRole(key)
+      if (tileDevice(key) === device && role && roles.includes(role) && entry.track.readyState === 'live' && !entry.track.muted && entry.el.videoWidth > 0) return true
+    }
+    for (const [key, entry] of remoteAudios) {
+      const role = tileRole(key)
+      if (tileDevice(key) === device && role && roles.includes(role) && entry.track.readyState === 'live' && !entry.track.muted) return true
+    }
+    return false
+  }
+  for (const view of views) {
+    if (view.participant === me) continue
+    let share = false, video = false, audio = false
+    for (const device of view.devices) {
+      if (!meetingGated(device)) continue
+      const advertised = (role: TrackAdvert['role']) => view.tracks.some(track => track.device === device && track.role === role && !track.muted)
+      share ||= advertised('screen') || arriving(device, ['screen'])
+      video ||= advertised('camera') || arriving(device, ['camera'])
+      audio ||= advertised('mic') || advertised('screen-audio') || arriving(device, ['mic', 'screen-audio'])
+    }
+    if (share || video || audio) found.set(view.participant, { name: shownAs(view.participant, view.name).name ?? 'Somebody', reason, share, video, audio })
+  }
+  return found
+}
+
+/** The last `withheldSenders`, as `render()` worked it out, for the level
+ *  graph between renders. */
+let cachedWithheld = new Map<string, Withheld>()
+
+function withheldBadge(held: Withheld): HTMLElement {
+  const badge = document.createElement('span')
+  badge.className = 'badge withheldMark'
+  badge.append(icon('eyeOff'), document.createTextNode(withheldMark(held.reason)))
+  badge.title = withheldNote([held])
+  return badge
 }
 
 /** Whether this device may send to the call under its meeting policy. */
@@ -17645,7 +17707,8 @@ function paintAudioActivity(force = false): void {
       const ownMic = micFor(myView)
       const ownOnThisDevice = !ownMic || ownMic === owner.device
       const statusFor = (participant: string, view: ParticipantView | undefined, device: string | undefined) =>
-        !allowsMedia(owner, meeting, participant, device) ? 'Listen only'
+        participant !== me && cachedWithheld.has(participant) ? 'Not played'
+          : !allowsMedia(owner, meeting, participant, device) ? 'Listen only'
           : !device ? 'Off' : view && selfMutedMic(view) ? 'Muted' : undefined
       callerMics.push({
         id: me, label: 'You', self: true, localMic: ownOnThisDevice,
