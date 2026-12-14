@@ -4,16 +4,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { buildFileEvent } from '../src/attachment.js'
 import { fetchFromTestBlossom } from './blossom.js'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
-import { allowTestFileStorage, openWildbloomAttach, openCall, leaveToChats, showChats, switchToRoom, openRoomSearch, openRoomInfoPage, chooseCallMore } from './browser.js'
-
-/** Leave from the dock: its own button, or the More menu's where the bar keeps only Mute, Return and More. */
-async function leaveDock(page: import('@playwright/test').Page): Promise<void> {
-  if (await page.locator('#callDockLeave').isVisible()) await page.locator('#callDockLeave').click()
-  else {
-    await page.locator('#callDockMore').click()
-    await page.getByRole('menuitem', { name: 'Leave call' }).click()
-  }
-}
+import { allowTestFileStorage, openWildbloomAttach, openCall, leaveToChats, showChats, switchToRoom, openRoomSearch, openRoomInfoPage, chooseCallMore, leaveDock } from './browser.js'
 
 async function setup(browser: Browser, base: string, beforeJoin?: (context: BrowserContext, roomId: string, relay: string) => Promise<void>) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 } })

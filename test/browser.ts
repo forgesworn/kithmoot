@@ -1028,3 +1028,11 @@ export async function requestAdmission(page: Page): Promise<void> {
   await expect(page.locator("#requestAdmission")).toBeVisible()
   await page.locator("#requestAdmission").click()
 }
+
+/** Leave a docked call: the dock's own Leave, or More's where the bar keeps only Mute, Return and More. */
+export async function leaveDock(page: Page, bar: '#callDock' | '#callChatBar' = '#callDock'): Promise<void> {
+  const leave = page.locator(bar === '#callDock' ? '#callDockLeave' : '#callChatBarLeave')
+  if (await leave.isVisible()) { await leave.click(); return }
+  await page.locator(bar === '#callDock' ? '#callDockMore' : '#callChatBarMore').click()
+  await page.getByRole('menuitem', { name: 'Leave call' }).click()
+}

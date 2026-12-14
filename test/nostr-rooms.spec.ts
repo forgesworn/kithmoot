@@ -894,10 +894,16 @@ test('granted contacts pair with explicit fields and a confirmed code, persist a
     // A tile shows a check chip only when something needs attention, so the
     // check's words are read in the room's list of people.
     const expectCheck = async (words: string) => {
+      // The contacts panel is modal, so it is closed while the room's people are read, and put back after.
+      const contactsOpen = await page.locator('#contactsClose').isVisible()
+      if (contactsOpen) await page.locator('#contactsClose').click()
       await expect((await openMember(page, 'Granted Ada')).locator('.verifyChip')).toHaveText(words)
-      // The room's sheet covers the contacts panel, so it is put away before the next step.
       await page.locator('#roomSheetClose').click()
       await expect(page.locator('#roomSheet')).toHaveJSProperty('open', false)
+      if (contactsOpen) {
+        await page.locator('#roomContacts').evaluate(button => (button as HTMLButtonElement).click())
+        await page.locator('#signetContactsAccess').evaluate(el => { (el as HTMLDetailsElement).open = true })
+      }
     }
     await expect(peerTile).toHaveCount(1, { timeout: 30000 })
     await page.locator('#roomContacts').evaluate(button => (button as HTMLButtonElement).click())

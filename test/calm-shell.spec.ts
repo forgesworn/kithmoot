@@ -8,7 +8,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { generateRoomSecret } from '../src/room.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { showChats, openRoomMenu, roomMenuItem, openRoomInfoPage, leaveRoom, openSettings, closeSettings, openNewRoomForm, openRoomDetails, openMember, openBoardsDestination, INSTRUMENT, SYNTHETIC_MIC, inbound, join } from './browser.js'
+import { showChats, openRoomMenu, roomMenuItem, openRoomInfoPage, leaveRoom, openSettings, closeSettings, openNewRoomForm, openRoomDetails, openMember, openBoardsDestination, INSTRUMENT, SYNTHETIC_MIC, inbound, join, leaveDock } from './browser.js'
 
 /**
  * The app shell (calm shell, stage 2): a fixed page with a rail, a list of
@@ -1693,7 +1693,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(page.locator('#callChatBarElapsed')).toHaveAttribute('aria-live', 'off')
     await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d · (Mic on|Muted)$/, { timeout: 5_000 })
     // Mic, Return and Leave, one Leave on screen.
-    await expect(line.getByRole('button')).toHaveText(['Unmute', 'Return', 'Leave'], { useInnerText: true })
+    await expect(line.getByRole('button')).toHaveText(['Unmute', 'Return', 'More'], { useInnerText: true })
     await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)
     await line.locator('#callChatBarMic').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
@@ -1704,7 +1704,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(page.locator('#deviceControls')).toBeVisible()
     // The bar's Chat goes there and back as well, the conversation's one Leave ends the call.
     await page.locator('#callChatToggle').click()
-    await line.locator('#callChatBarLeave').click()
+    await leaveDock(page, '#callChatBar')
     await expect(page.locator('#deviceControls')).toBeHidden()
     await expect(line).toBeHidden()
   } finally { await context.close() }

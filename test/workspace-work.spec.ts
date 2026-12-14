@@ -9,7 +9,7 @@ import { deriveChannel } from '../src/chat.js'
 import { deriveRoom } from '../src/room.js'
 import { ROOM_BOARD_CHANNEL } from '../src/room-board-wire.js'
 import { agentRelaysFor } from './relays.js'
-import { INSTRUMENT, SYNTHETIC_MIC, inbound, newDeviceContext, open, turnOnMedia, leaveToChats, openProjects, openBoardsDestination, showChats, openRoomTasks, openSettings, closeSettings } from './browser.js'
+import { INSTRUMENT, SYNTHETIC_MIC, inbound, newDeviceContext, open, turnOnMedia, leaveToChats, openProjects, openBoardsDestination, showChats, openRoomTasks, openSettings, closeSettings, leaveDock } from './browser.js'
 
 for (const retainCall of [false, true]) {
 test(`cross-project Inbox routes a question, human mention, reply and exact-result review to their origins${retainCall ? ' while a signed-project call stays live' : ''}`, async ({ browser, baseURL }, info) => {
@@ -270,7 +270,7 @@ test(`cross-project Inbox routes a question, human mention, reply and exact-resu
     if (callPeer) {
       // Leave controls still refer to Release while Design is on screen.
       await expect(page.locator('#callDock')).toBeVisible()
-      await page.locator('#callDockLeave').click()
+      await leaveDock(page)
       await expect(page.locator('#callDock')).toBeHidden()
       await expect(page.locator('#roomTitle')).toHaveText('Design room')
       await expect.poll(() => keepers[1]!.session.participants().filter(person => person.call).length).toBe(1)

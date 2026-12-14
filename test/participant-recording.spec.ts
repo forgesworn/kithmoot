@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { encodeRoomLink } from '../src/link.js'
 import { generateRoomSecret } from '../src/room.js'
-import { newDeviceContext, open, openCall, turnOnMedia, leaveToChats, openMember, chooseCallMore } from './browser.js'
+import { newDeviceContext, open, openCall, turnOnMedia, leaveToChats, openMember, chooseCallMore, leaveDock } from './browser.js'
 import { testRelaysFor } from './relays.js'
 
 test.use({ trace: { mode: 'retain-on-failure', screenshots: false, snapshots: true, sources: true } })
@@ -112,7 +112,7 @@ for (const phone of [false, true]) {
           await expect(page.locator('#callDockRecordingNotice')).toContainText('recording')
         }
         holdReceipts = true
-        await page.locator(leave ? '#callDockLeave' : '#recordingStop').click()
+        await (leave ? leaveDock(page) : page.locator('#recordingStop').click())
         await expect.poll(() => held.length).toBeGreaterThan(0)
         if (leave) {
           await expect(page.locator('#callDock')).toBeHidden({ timeout: 2000 })

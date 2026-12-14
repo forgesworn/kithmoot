@@ -226,7 +226,7 @@ for (const phone of [false, true]) {
         await switchToRoom(ada!, `${room.name}`)
         await expect(ada!.locator('#roomTitle')).toHaveText(room.name)
         await expect(ada!.locator('#callSurface')).toBeVisible()
-        await expect(ada!.locator('#callStage')).toBeVisible()
+        await (phone ? expect(ada!.locator('#callStage')).toBeAttached() : expect(ada!.locator('#callStage')).toBeVisible())
         await expect(pager).toHaveAttribute('data-page', keptPage)
         await expect(ada!.locator('#callSurfaceOrigin')).toHaveText(ownerLabel!)
         await ada!.locator('#chatInput').fill(`Hello ${room.name}`); await ada!.locator('#chatInput').press('Enter')
@@ -242,17 +242,19 @@ for (const phone of [false, true]) {
         // The old pane state hid the gallery after its collapse delay, while
         // the outer stage and popouts remained present. Test the gallery itself.
         await ada!.waitForTimeout(PANE_COLLAPSE_MS + 100)
-        await expect(ada!.locator('#callSurface #whoIsHere')).toBeVisible()
-        await expect(ada!.locator('#callSurface #room')).toBeVisible()
+        // On a phone the docked call is one bar and the gallery stays mounted, undrawn, behind it.
+        if (phone) { await expect(ada!.locator('#callSurface #whoIsHere')).toBeAttached(); await expect(ada!.locator('#callSurface #room')).toBeAttached() }
+        else { await expect(ada!.locator('#callSurface #whoIsHere')).toBeVisible(); await expect(ada!.locator('#callSurface #room')).toBeVisible() }
         await continuous()
       }
-      await ada!.locator('#callGalleryCollapse').click()
+      // The collapse button is the gallery's; a phone's dock has no drawn gallery to collapse.
+      if (!phone) await ada!.locator('#callGalleryCollapse').click()
       await expect(ada!.locator('#callStage')).toBeHidden()
-      await expect.poll(() => ada!.locator('#room video').evaluateAll((videos: HTMLVideoElement[]) => videos.every(video => video.paused))).toBe(true)
+      if (!phone) await expect.poll(() => ada!.locator('#room video').evaluateAll((videos: HTMLVideoElement[]) => videos.every(video => video.paused))).toBe(true)
       await expect(ada!.locator('#callDockMic')).toBeVisible()
       await continuous()
-      await ada!.locator('#callGalleryCollapse').click()
-      await expect(ada!.locator('#callStage')).toBeVisible()
+      if (!phone) await ada!.locator('#callGalleryCollapse').click()
+      await (phone ? expect(ada!.locator('#callStage')).toBeAttached() : expect(ada!.locator('#callStage')).toBeVisible())
       await expect(pager).toHaveAttribute('data-page', keptPage)
       // Screen capture initiated while C is read still belongs to A's call.
       await pressDocked(ada!, '#toggleScreen')
@@ -308,11 +310,11 @@ for (const phone of [false, true]) {
       await continuous()
       await leaveToChats(ada!)
       await expect(ada!.locator('#home:visible, #rooms:visible').first()).toBeVisible()
-      await expect(ada!.locator('#callStage')).toBeVisible()
+      await (phone ? expect(ada!.locator('#callStage')).toBeAttached() : expect(ada!.locator('#callStage')).toBeVisible())
       await continuous()
       await ada!.locator('#callDockBack').click()
       await expect(ada!.locator('#callDock')).toBeHidden()
-      await expect(ada!.locator('#callStage')).toBeVisible()
+      await (phone ? expect(ada!.locator('#callStage')).toBeAttached() : expect(ada!.locator('#callStage')).toBeVisible())
       await expect(pager).toHaveAttribute('data-page', keptPage)
       await expect(ada!.locator('#recordingShare')).toBeVisible()
       await continuous()
