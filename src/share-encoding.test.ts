@@ -55,6 +55,63 @@ describe('screen-share encoder preference', () => {
     expect(second.base.encodings[0]?.codec).toEqual(second.base.codecs[1])
   })
 
+  describe('a share is already live when a viewer connects', () => {
+    afterEach(() => vi.useRealTimers())
+
+    function joiningSender() {
+      vi.useFakeTimers()
+      mediaCapabilities()
+      const { sender, base } = makeSender()
+      let framesSent = 1
+      const getStats = vi.fn(async () => new Map([
+        ['audio', { type: 'outbound-rtp', kind: 'audio', framesSent: 99 }],
+        ['other', { type: 'inbound-rtp', kind: 'video', framesSent: 99 }],
+        ['screen', { type: 'outbound-rtp', kind: 'video', framesSent }],
+      ]))
+      return { sender: Object.assign(sender, { getStats }), base, advance: () => { framesSent++ } }
+    }
+
+    it('waits for two outbound pictures and keeps a budget changed during startup', async () => {
+      const { sender, base, advance } = joiningSender()
+      const work = preferEfficientShareEncoding(sender, () => true, true)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(sender.getStats).toHaveBeenCalledOnce()
+      expect(sender.setParameters).not.toHaveBeenCalled()
+      base.encodings[0]!.maxBitrate = 2_500_000
+      advance()
+      await vi.runAllTimersAsync()
+      await work
+      expect(sender.getStats).toHaveBeenCalledTimes(2)
+      expect(base.encodings[0]).toMatchObject({ codec: h264, maxBitrate: 2_500_000 })
+    })
+
+    it('leaves a static screen alone after three short checks', async () => {
+      const { sender } = joiningSender()
+      const work = preferEfficientShareEncoding(sender, () => true, true)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await work
+      expect(sender.getStats).toHaveBeenCalledTimes(3)
+      expect(sender.setParameters).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['retired', 'replaced', 'codec selected', 'stats unavailable'])('keeps a late check from overriding a sender when %s', async change => {
+      const { sender, base, advance } = joiningSender()
+      let active = true
+      const work = preferEfficientShareEncoding(sender, () => active, true)
+      await vi.advanceTimersByTimeAsync(250)
+      advance()
+      if (change === 'retired') active = false
+      if (change === 'replaced') sender.track = capture()
+      if (change === 'codec selected') base.encodings[0]!.codec = vp8
+      if (change === 'stats unavailable') sender.getStats.mockRejectedValueOnce(new Error('unavailable'))
+      await vi.runAllTimersAsync()
+      await work
+      expect(sender.setParameters).not.toHaveBeenCalled()
+      if (change === 'retired' || change === 'replaced') expect(sender.getStats).toHaveBeenCalledOnce()
+    })
+  })
+
   it('leaves the negotiated default when the recipient only accepts VP8 or hardware encoding is unavailable', async () => {
     const probe = mediaCapabilities(vi.fn(async () => ({ ...efficient, powerEfficient: false })))
     const vp8Only = makeSender()

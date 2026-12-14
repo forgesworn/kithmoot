@@ -1,5 +1,6 @@
 interface ShareSender {
   readonly track?: MediaStreamTrack | null
+  getStats?(): Promise<RTCStatsReport>
   getParameters?(): RTCRtpSendParameters
   setParameters?(parameters: RTCRtpSendParameters): Promise<void>
 }
@@ -47,12 +48,31 @@ async function isEfficient(track: MediaStreamTrack, codec: RTCRtpCodecParameters
   return result
 }
 
+// A newly negotiated screen can send one H.264 picture and then stall
+// for seconds while the camera and microphone on that connection continue.
+// Let the browser's initial encoder send a moving picture before changing
+// codec. A slow or static source can keep the negotiated default.
+async function shareHasStarted(sender: ShareSender, current: () => boolean): Promise<boolean> {
+  if (!sender.getStats) return false
+  for (const delay of [250, 500, 1_000]) {
+    await new Promise(resolve => setTimeout(resolve, delay))
+    if (!current()) return false
+    const report = await sender.getStats()
+    if (!current()) return false
+    for (const row of report.values()) {
+      if (row.type === 'outbound-rtp' && row.kind === 'video' && row.framesSent >= 2) return true
+    }
+  }
+  return false
+}
+
 /**
  * Select an efficient encoder already negotiated with this recipient. Keep
  * the browser's default on older engines and for software-only encoding.
+ * When the connection itself is starting, wait for video before switching.
  * Fixed slots can outlive a capture, so only undo settings we applied.
  */
-export function preferEfficientShareEncoding(source: { readonly track?: MediaStreamTrack | null }, isCurrent: () => boolean): Promise<void> {
+export function preferEfficientShareEncoding(source: { readonly track?: MediaStreamTrack | null }, isCurrent: () => boolean, waitForFrames = false): Promise<void> {
   const sender = source as ShareSender
   const { getParameters, setParameters } = sender
   if (typeof getParameters !== 'function' || typeof setParameters !== 'function') return Promise.resolve()
@@ -81,6 +101,8 @@ export function preferEfficientShareEncoding(source: { readonly track?: MediaStr
       }
     }
     if (!efficientCodec && !owned) return
+    if (waitForFrames && efficientCodec && !encoding.codec && !(await shareHasStarted(sender, current))) return
+    if (!current()) return
 
     // getParameters issues a new transaction. Read it after the async probe
     // so a completed negotiation or a bitrate update is preserved.
