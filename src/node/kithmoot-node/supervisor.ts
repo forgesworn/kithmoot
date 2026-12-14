@@ -4,6 +4,7 @@ import { parseGroupEvent, MAX_GRANT_SECONDS, type GroupEvent } from '../../group
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
 import { NODE_VERSION } from './version.js'
+import type { HostAnswer } from './hosts.js'
 
 export interface CloseRequest {
   operation: string
@@ -114,7 +115,32 @@ export class NodeSupervisor {
   cancelDeletion(): Promise<{ deleteReady: false }> {
     return this.#serial(async () => { this.ledger.setMeta('deleting', '0'); return { deleteReady: false } })
   }
-  enrol(room: NodeRoom, admission?: unknown): Promise<void> { return this.#serial(async () => { this.ledger.enrol(room, admission) }).then(() => this.#reconcile()) }
+  enrol(room: NodeRoom, admission?: unknown, host?: string): Promise<void> { return this.#serial(async () => { this.ledger.enrol(room, admission, host) }).then(() => this.#reconcile()) }
+  /** One operator message. Rooms it closes lose call and relay access before
+   * the answer is sent; a closure a child could not finish stays pending and
+   * is retried by the tick, and the answer still says the message applied. */
+  hostEvent(actor: string, event: unknown): Promise<HostAnswer> {
+    return this.#serial(async () => {
+      const answer = this.ledger.hosts.apply(actor, event)
+      await Promise.allSettled(this.#closeHosted().map(op => this.#resume(op)))
+      try { await this.#project() } catch { /* the tick retries the projection */ }
+      return answer
+    })
+  }
+  /** Begin closing every hosted room the node must close now. The node holds
+   * no room authority, so nothing is published: access simply ends. */
+  #closeHosted(): NodeOperation[] {
+    const now = this.now(), closing = new Map(this.ledger.operations().map(op => [op.room, op])), begun: NodeOperation[] = []
+    for (const room of this.ledger.hosts.due(now)) {
+      // A close its keeper began does not hold the node's own back.
+      const held = closing.get(room)
+      if (held) { if (held.phase === 'publishing' || held.phase === 'draining') { this.ledger.hasten(held.id); begun.push(this.ledger.operation(held.id)!) } continue }
+      if (!this.ledger.room(room)) { this.ledger.hosts.closed(room, now); continue }
+      // One room that cannot be begun must not keep the others open.
+      try { begun.push(this.ledger.beginOperation(randomBytes(16).toString('hex'), room, { type: 'host-closed', deadline: now }, true)) } catch { /* the tick tries again */ }
+    }
+    return begun
+  }
   issueVeilChallenge(room: string, device: string, resume?: boolean) {
     return this.#serial(async () => this.ledger.issueVeilChallenge(room, device, resume))
   }
@@ -176,11 +202,14 @@ export class NodeSupervisor {
         // No failure here, a refusal or any other, may stop the rest of the tick: other rooms still close, and old records are still collected.
         try { this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends }, true) } catch { /* tried again next tick */ }
       }
+      this.#closeHosted()
       // A failed operation must not prevent another room's removal or lease.
-      const results = await Promise.allSettled(this.ledger.operations().map(op => this.#resume(op)))
+      const pending = this.ledger.operations()
+      const results = await Promise.allSettled(pending.map(op => this.#resume(op)))
       let projected = true
       try { await this.#project() } catch { projected = false }
-      this.#ready = projected && results.every(r => r.status === 'fulfilled')
+      // A hosted room's close that is still pending is retried; it does not make the node unready for every other room.
+      this.#ready = projected && results.every((r, n) => r.status === 'fulfilled' || this.ledger.hosts.holds(pending[n]!.id))
       // Capacity is advisory: a failed or missing reading never changes readiness.
       try { await this.#readRefusals() } catch { /* the summary is omitted once stale */ }
       if (now - this.#lastCollect >= 60) { this.ledger.collect(); this.#lastCollect = now }
@@ -280,10 +309,14 @@ export class NodeSupervisor {
     return this.ledger.operations().some(op => op.room === room && (op.phase === 'teardown' || Number(op.payload.deadline) <= this.now()))
   }
   async #project(): Promise<void> {
-    const rooms = this.ledger.rooms().filter(r => !this.#tearingDown(r.room))
+    // A hosted room the node must close is out of use from that moment, whether or not its close has begun.
+    const due = new Set(this.ledger.hosts.due(this.now())), hosted = new Set(this.ledger.hosts.hosted())
+    const rooms = this.ledger.rooms().filter(r => !this.#tearingDown(r.room) && !due.has(r.room))
     const devices = this.ledger.devices().filter(d => rooms.some(r => r.room === d.room))
     const acknowledged: string[] = []
-    const results = await Promise.allSettled([this.#projectCalls(rooms, devices, acknowledged), this.relay.sync(rooms, devices)])
+    // The owner's rooms are walked first, so a shortfall in the call budget falls on hosted rooms.
+    const ordered = [...rooms.filter(r => !hosted.has(r.room)), ...rooms.filter(r => hosted.has(r.room))]
+    const results = await Promise.allSettled([this.#projectCalls(ordered, devices, acknowledged), this.relay.sync(rooms, devices)])
     // A room's re-send mark clears only once Spry acknowledged its additions
     // and the relay holds the same projection; any other room keeps its mark.
     if (results[1].status === 'fulfilled') for (const room of acknowledged) this.ledger.setChild(room, 'shelter', { pending: false })
@@ -391,7 +424,7 @@ export class NodeSupervisor {
     let op = this.ledger.operation(initial.id)!
     if (op.phase === 'done') return
     if (op.phase === 'publishing') {
-      if (op.payload.type !== 'expired') {
+      if (op.payload.type !== 'expired' && op.payload.type !== 'host-closed') {
         try {
           await this.relay.publish(op.room, op.payload.events as Event[])
           this.ledger.advance(op.id, 'draining', { ...op.result, published: true })
@@ -433,7 +466,7 @@ export class NodeSupervisor {
       if (result.callsRevoked !== true || result.relayPurged !== true) throw new NodeRefusal(503, 'teardown-pending')
       const closure = op.payload.closure as Event | undefined
       this.ledger.eraseRoom(op.id, closure ? { id: closure.id, sig: closure.sig, createdAt: closure.created_at,
-        operation: op.id, expiration: closure.tags.find(t => t[0] === 'expiration')![1] } : undefined)
+        operation: op.id, expiration: closure.tags.find(t => t[0] === 'expiration')![1] } : op.payload.type === 'host-closed' ? { keep: true } : undefined)
     }
     op = this.ledger.operation(op.id)!
     if (op.phase === 'erasing') {
