@@ -87,7 +87,7 @@ async function smallTargets(page: Page, scope = 'body'): Promise<string[]> {
 }
 
 test('large text and a phone in a call', async ({ browser, baseURL }) => {
-  test.setTimeout(1_500_000)
+  test.setTimeout(900_000)
   test.skip(test.info().project.name !== 'chromium', 'Chromium supplies the fake media')
   const phone = { viewport: { width: 393, height: 851 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, colorScheme: 'dark' as const }
   const contextA = await newDeviceContext(browser, baseURL!, phone)
@@ -100,6 +100,8 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
   // A phone browser with no screen capture: its share is refused (check 19).
   await contextA.addInitScript(() => { try { Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined, configurable: true, writable: true }) } catch { /* already gone */ } })
   const pageA = await contextA.newPage()
+  // Fail fast: an action that cannot find its target is a finding, not a 25 minute wait.
+  pageA.setDefaultTimeout(20_000)
   const cdp: CDPSession = await contextA.newCDPSession(pageA)
   let current: Config = CONFIGS[0]!
 
@@ -237,10 +239,12 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
     })
 
     await sweep('speaking line wraps', by('p393-std-100', 'p393-huge-150'), toCall, async () => {
-      const line = pageA.locator('#speakingLine')
-      await expect.poll(async () => (await line.isVisible()) ? (await line.textContent())?.startsWith('Speaking:') : false, { timeout: 30_000 }).toBe(true)
+      // Whichever of the stage's line and the bar's line is drawn.
+      const line = pageA.locator('#speakingNow:visible, #speakingLine:visible').first()
+      await expect(line).toContainText(/\S/, { timeout: 30_000 })
       const b = await line.boundingBox()
       expect(b!.x, 'the line starts inside the viewport').toBeGreaterThanOrEqual(0)
+      expect(b!.x + b!.width, 'the line ends inside the viewport').toBeLessThanOrEqual((await read(pageA)).vw + 1)
     })
 
     await sweep('speaking icon', by('p393-std-100'), toCall, async () => {
@@ -353,7 +357,7 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
     await sweep('first chat row is not under the chips', CONFIGS, toList, async () => {
       const gap = await pageA.evaluate(() => {
         const first = document.querySelector('#roomList > li')?.getBoundingClientRect()
-        const chips = document.querySelector('#rooms .roomFilters, #rooms [role=group], #roomFilters')?.getBoundingClientRect()
+        const chips = document.querySelector('#chatFilters')?.getBoundingClientRect()
         return first && chips ? first.top - chips.bottom : 0
       })
       expect(gap, 'first row top minus chips bottom').toBeGreaterThanOrEqual(-1)

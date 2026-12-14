@@ -793,3 +793,33 @@ html[data-call-chat-dragging] * { user-select: none; }
 .callNetworkNotice { margin: 0; }
 #roomArea > .callNetworkNotice:not([hidden]) { padding: .3rem .5rem; }
 #callChatBar[hidden] ~ .callNetworkNotice { display: none; }
+
+/* Large text, or a screen with little room left: the call's controls wrap
+   rather than overrun, each at least 44 px, labels capped so a Huge word
+   never outgrows its button, and whatever is only decoration is not drawn.
+   `data-tight-width` and `data-tight-height` are set by app/src/text-size.ts
+   from what the page measures. */
+html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
+html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+  flex: 1 1 calc(33% - var(--s2));
+  min-width: 44px;
+  max-width: none;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: min(var(--fs-1), 24px);
+}
+html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+html:is([data-tight-width], [data-tight-height]) :is(#callAudioActivity, #callView, #openCallStudio) { display: none; }
+html:is([data-tight-width], [data-tight-height]) #speakingLine,
+html:is([data-tight-width], [data-tight-height]) #deviceControls .callBarStatus > :is(#speakingNow, #micIndicator) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+html[data-tight-width] #callWho { overflow-wrap: anywhere; }
+html:is([data-tight-width], [data-tight-height]) :is(.callView, #whoIsHere > .callView) { display: none !important; }
+/* The speaking line fills the bar's width and wraps there, from the start of the line. */
+html[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+/* A name wraps before it is cut. */
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 :is(.name, span) { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 { white-space: normal; overflow: visible; max-height: none; }

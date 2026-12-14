@@ -1691,7 +1691,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(line).toBeVisible()
     await expect(line.locator('#callChatBarRoom')).toHaveText('On a call in Release workshop')
     await expect(page.locator('#callChatBarElapsed')).toHaveAttribute('aria-live', 'off')
-    await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d$/, { timeout: 5_000 })
+    await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d · (Mic on|Muted)$/, { timeout: 5_000 })
     // Mic, Return and Leave, one Leave on screen.
     await expect(line.getByRole('button')).toHaveText(['Turn mic on', 'Return', 'Leave'], { useInnerText: true })
     await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)

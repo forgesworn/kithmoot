@@ -639,6 +639,10 @@ html[data-rail-dragging] * { user-select: none; }
    measured space (text-size.ts), not on one setting. */
 html[data-tight-width] .roomBar :is(#callToggle, #shareScreenFromChat) { display: none; }
 html[data-tight-width] .roomIdentity .roomWho, html[data-tight-width] .roomIdentity .roomMuted { display: none; }
+/* The dial and the logo are the first to go: the title and the menu must stay readable. */
+html:is([data-tight-width], [data-tight-height]) .roomBar :is(#roomPrivacyScore, #roomLogo, #roomDiagnostics) { display: none; }
+html[data-tight-height] .roomIdentity .roomSubline { display: none; }
+html[data-tight-width] .roomIdentity .roomTitle { overflow-wrap: break-word; }
 html:is([data-tight-width], [data-tight-height]) .roomIdentity .roomTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* The tools row is only ever "12 unread" and "Back to results"; with neither
    showing it takes no room. */
@@ -749,3 +753,11 @@ html[data-destination='settings'] main:has(#settingsPane) #workspaceContent { ov
 .publicRelaysList .publicRelayWarn { grid-column: 2; font-size: 0.875rem; font-weight: 600; }
 /* The operator's privacy link sits under its relay, outside the label, so a tap opens it without choosing the relay. */
 .publicRelaysList .publicRelayPrivacy { display: inline-block; margin: var(--s1) 0 0 calc(13px + 0.2rem + var(--s2)); padding: 0.25rem 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+
+/* A rail that is too short for its items scrolls; it never lets them shrink into each other. */
+#rail > *, .railEnd, .railEnd > * { flex-shrink: 0; }
+.railItem { min-height: 44px; }
+/* Large text: a chat name wraps to two lines before it is cut, and the rows leave room above them for the filter chips. */
+html:is([data-tight-width], [data-tight-height]) #roomList .roomName { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+html:is([data-tight-width], [data-tight-height]) #roomList { scroll-padding-top: 4rem; }
+html[data-call-docked]:is([data-tight-width], [data-tight-height]) #workspaceNote { display: none; }

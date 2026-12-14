@@ -147,6 +147,7 @@ import { editableBy, latestEditable } from './composer-edit.js'
 import { installCallStage } from './call-stage.js'
 import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
+import './call-dock-more.js'
 import { observedCallConnection } from './call-connection.js'
 import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
@@ -10169,6 +10170,8 @@ const ACTION_LABEL_TOGGLES = new Set(['toggleMic', 'callDockMic', 'callChatBarMi
 function setToggle(id: string, on: boolean): void {
   $(id).dataset.on = String(on)
   if (!ACTION_LABEL_TOGGLES.has(id)) $(id).setAttribute('aria-pressed', String(on))
+  // The docks' status lines end with the mic state.
+  else try { renderDockElapsed() } catch { /* the docks are not built yet */ }
 }
 
 function stopScreenAudio(): void {
@@ -20875,7 +20878,7 @@ function renderRooms(): void {
   $('appHome').setAttribute('aria-disabled', String(hasUnsentWork()))
   $('workspaceNote').textContent = !session || roomBusyHolds > 0 ? ''
     : busy ? 'Finish sending or stop adding files before switching. You can also open the other room in a new tab.'
-    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose its room again, or Back to the call, to return.'
+    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose Return to go back to it.'
     : hasUnsentWork() ? 'Your drafts stay here while you switch.' : ''
   const focused = document.activeElement as HTMLElement | null
   const focusedRoom = focused && list.contains(focused) ? focused.closest<HTMLElement>('[data-room]')?.dataset.room : undefined
@@ -22331,12 +22334,14 @@ function renderDock(): void {
 /** The dock's clock: how long the call has been going, written once a second
  *  and never announced (the element says `aria-live="off"`). */
 function renderDockElapsed(): void {
+  // The bar ends with the mic's state in words, so it is not only an icon.
+  const mic = micTrack?.enabled ? 'Mic on' : 'Muted'
   const since = dockedCall?.session.call?.since
-  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())}`
+  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())} · ${mic}`
   if ($('callDockElapsed').textContent !== text) $('callDockElapsed').textContent = text
   // The same clock over the conversation of the call this device is on.
   const here = mediaSession()?.call?.since
-  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())}`
+  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())} · ${mic}`
   if ($('callChatBarElapsed').textContent !== line) $('callChatBarElapsed').textContent = line
 }
 setInterval(() => { if (dockedCall || !$('callChatBar').hidden) renderDockElapsed() }, 1000)
