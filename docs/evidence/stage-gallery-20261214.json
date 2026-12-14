@@ -1,0 +1,459 @@
+{
+  "source": "7ff4a436b176938a00c4a0a25e3b641faf4ea887",
+  "generatedMediaOnly": true,
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sources": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "fixtureSha256": "91efafb610c5e8b7624804f347f50ce34d3f138b8d697c89ee40cb91cd8a8546",
+  "diagnosticOperatorSha256": "07cf4fc4409495cd1a19c841d5d58980bbffdfb3c5e97012a501dd422aae9e42",
+  "runs": [
+    {
+      "run": "full4",
+      "reportSha256": "5eb06a4f7f97a2b81fa962b6a8c012441fb7bee54c846bbea14216e83db8b2f8",
+      "participants": 4,
+      "stage": {
+        "camerasPerListener": 2,
+        "presenters": 2,
+        "secondBrowserDevices": 0,
+        "remoteProducer": false
+      },
+      "passed": true,
+      "durationMs": 8101.468500000001,
+      "video": {
+        "cameras": 8,
+        "hidden": 4,
+        "screens": 6,
+        "minFramesPerSecond": 11.973137956408765,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "audioByHost": {
+        "first-first": {
+          "directions": 18,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        }
+      },
+      "render": {
+        "microphones": {
+          "directions": 12,
+          "stalledWindows": 0,
+          "renderedSamples": 4657664,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 6,
+          "stalledWindows": 0,
+          "renderedSamples": 2331136,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "gallery": {
+        "next": {
+          "visible": 2,
+          "offPageCameras": 1,
+          "audioPaths": 5,
+          "protectedShares": 2,
+          "confirmedMs": 14.169875000001412,
+          "freshMs": 166.70225000000028
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 3,
+          "audioPaths": 5,
+          "protectedShares": 2,
+          "confirmedMs": 14.579708999999639,
+          "freshMs": 166.79666700000053
+        },
+        "restored": {
+          "visible": 2,
+          "offPageCameras": 1,
+          "audioPaths": 5,
+          "protectedShares": 2,
+          "confirmedMs": 14.956166999998459,
+          "freshMs": 167.85154199999852
+        }
+      }
+    },
+    {
+      "run": "full16",
+      "reportSha256": "d96ff321e2ba91e87e9eaf45f515d34ae325e655f90760a1736e1ba8272e6e8c",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 2,
+        "remoteProducer": false
+      },
+      "passed": false,
+      "durationMs": 48820.186167,
+      "video": {
+        "cameras": 64,
+        "hidden": 176,
+        "screens": 30,
+        "minFramesPerSecond": 12.02371490334018,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "audioByHost": {
+        "first-first": {
+          "directions": 195,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-first": {
+          "directions": 42,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "first-second": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "late": 130,
+          "playoutQueue": 139
+        },
+        "second-second": {
+          "directions": 3,
+          "stalledWindows": 0,
+          "late": 14,
+          "playoutQueue": 12
+        }
+      },
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 561571539,
+          "missedSamples": 0,
+          "gapSamples": 330413,
+          "gaps": 87,
+          "gapsOver20ms": 44,
+          "gapsOver150ms": 30
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 70175935,
+          "missedSamples": 64,
+          "gapSamples": 63041,
+          "gaps": 40,
+          "gapsOver20ms": 6,
+          "gapsOver150ms": 3
+        }
+      },
+      "longGapsByReceiverAfterSetup": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        17,
+        16
+      ]
+    },
+    {
+      "run": "local16",
+      "reportSha256": "4dab32a78072a91889148915e8a4ebd88943b6f66aed817b5a906be8ee810cb4",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 0,
+        "remoteProducer": false
+      },
+      "passed": true,
+      "durationMs": 48995.868375,
+      "video": {
+        "cameras": 64,
+        "hidden": 176,
+        "screens": 30,
+        "minFramesPerSecond": 12.021421796057718,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "audioByHost": {
+        "first-first": {
+          "directions": 270,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        }
+      },
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 563875840,
+          "missedSamples": 704,
+          "gapSamples": 7424,
+          "gaps": 9,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 70472960,
+          "missedSamples": 640,
+          "gapSamples": 12160,
+          "gaps": 14,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "gallery": {
+        "next": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 25.419874999999593,
+          "freshMs": 332.3212080000012
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 15,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 16.500082999998995,
+          "freshMs": 170.61000000000058
+        },
+        "restored": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 22.08979199999885,
+          "freshMs": 330.21050000000105
+        }
+      }
+    },
+    {
+      "run": "final12plus4",
+      "reportSha256": "1c23b391548e1b8e352a0b17632238e61db99d95d4766016207b4ef3ca78258d",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 4,
+        "remoteProducer": false
+      },
+      "passed": true,
+      "durationMs": 48876.949125,
+      "video": {
+        "cameras": 64,
+        "hidden": 176,
+        "screens": 30,
+        "minFramesPerSecond": 12.030210774740127,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "audioByHost": {
+        "first-first": {
+          "directions": 143,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-first": {
+          "directions": 60,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "first-second": {
+          "directions": 52,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 8
+        },
+        "second-second": {
+          "directions": 15,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 6
+        }
+      },
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 561707909,
+          "missedSamples": 0,
+          "gapSamples": 855419,
+          "gaps": 383,
+          "gapsOver20ms": 265,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 70232512,
+          "missedSamples": 0,
+          "gapSamples": 91840,
+          "gaps": 54,
+          "gapsOver20ms": 21,
+          "gapsOver150ms": 0
+        }
+      },
+      "gallery": {
+        "next": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 66.25279199999932,
+          "freshMs": 406.2368750000023
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 15,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 41.48883399999613,
+          "freshMs": 256.2277499999982
+        },
+        "restored": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 143.9815000000017,
+          "freshMs": 327.0666249999995
+        }
+      }
+    },
+    {
+      "run": "twoMinutes",
+      "reportSha256": "3914eaeeea624d1242e57d66f9ee74bcbd4756addec567ef7f3be65d329b9df8",
+      "participants": 16,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 4,
+        "remoteProducer": false
+      },
+      "passed": true,
+      "durationMs": 129858.96529200001,
+      "video": {
+        "cameras": 64,
+        "hidden": 176,
+        "screens": 30,
+        "minFramesPerSecond": 12.043835375425948,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "audioByHost": {
+        "first-first": {
+          "directions": 143,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-first": {
+          "directions": 60,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 3
+        },
+        "first-second": {
+          "directions": 52,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-second": {
+          "directions": 15,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 8
+        }
+      },
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1495014828,
+          "missedSamples": 0,
+          "gapSamples": 618324,
+          "gaps": 255,
+          "gapsOver20ms": 156,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 186856514,
+          "missedSamples": 0,
+          "gapSamples": 94654,
+          "gaps": 43,
+          "gapsOver20ms": 25,
+          "gapsOver150ms": 0
+        }
+      },
+      "gallery": {
+        "next": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 59.779083000001265,
+          "freshMs": 329.5413750000007
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 15,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 35.62287500000093,
+          "freshMs": 215.3175409999967
+        },
+        "restored": {
+          "visible": 4,
+          "offPageCameras": 11,
+          "audioPaths": 17,
+          "protectedShares": 2,
+          "confirmedMs": 47.44049999999697,
+          "freshMs": 392.46012500001234
+        }
+      }
+    }
+  ]
+}

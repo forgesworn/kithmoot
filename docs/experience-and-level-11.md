@@ -175,7 +175,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   whole-block losses in a timing replay. [Worklet counters](stage-listening.md#worklet-output-gaps)
   recorded 187 gaps over 20 ms and none over 150 ms in 141.7 seconds
   across 270 audio paths with twelve clients on one host and four on the
-  other. An eight/eight baseline stalled. Physical listening remains open.
+  other. An eight/eight baseline stalled. The [live paging exercise](stage-listening.md#changing-pages-during-a-call)
+  switched four remote cameras, released the hidden decoders and kept both
+  protected presentations on one link. Distributed sound remains variable.
+  Physical listening remains open.
   Document what Android and each browser can actually join. A missing
   capability gets a clear alternative before entry. Retain ordinary small
   calls. Deliver a decision and first failing size for each candidate.
