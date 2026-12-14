@@ -23,7 +23,7 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
           if (includeDiagnosticDetails && row.mid !== undefined) stream.mid = row.mid
           for (const key of ['bytesReceived', 'bytesSent', 'packetsReceived', 'packetsSent', 'packetsLost', 'framesDecoded', 'framesEncoded', 'framesPerSecond', 'frameWidth', 'frameHeight', 'jitter', 'jitterBufferDelay', 'jitterBufferEmittedCount', 'totalAudioEnergy', 'totalSamplesDuration',
             'totalSamplesReceived', 'concealedSamples', 'silentConcealedSamples', 'concealmentEvents',
-            'insertedSamplesForDeceleration', 'removedSamplesForAcceleration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason']) {
+            'insertedSamplesForDeceleration', 'removedSamplesForAcceleration', 'totalEncodeTime', 'totalDecodeTime', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason', 'targetBitrate', 'nackCount', 'packetsDiscarded']) {
             if (typeof row[key] === 'number' || typeof row[key] === 'string') stream[key] = row[key]
           }
           const codec = byId.get(row.codecId)
@@ -44,7 +44,7 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
         if (row.type === 'candidate-pair' && selected.has(row.id)) {
           const local = byId.get(row.localCandidateId)
           const remote = byId.get(row.remoteCandidateId)
-          paths.push({ state: row.state, localType: local?.candidateType ?? null, remoteType: remote?.candidateType ?? null, protocol: local?.protocol ?? null, relayProtocol: local?.relayProtocol ?? null, roundTripSeconds: row.currentRoundTripTime ?? null, bytesSent: row.bytesSent ?? null, bytesReceived: row.bytesReceived ?? null })
+          paths.push({ state: row.state, localType: local?.candidateType ?? null, remoteType: remote?.candidateType ?? null, protocol: local?.protocol ?? null, relayProtocol: local?.relayProtocol ?? null, roundTripSeconds: row.currentRoundTripTime ?? null, availableOutgoingBitrate: row.availableOutgoingBitrate ?? null, availableIncomingBitrate: row.availableIncomingBitrate ?? null, bytesSent: row.bytesSent ?? null, bytesReceived: row.bytesReceived ?? null })
         }
       })
     } catch { error = 'getStats failed' }

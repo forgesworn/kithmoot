@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
+import { pairReport, matrix } from './performance-pairs.js'
 import {
   duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
   markerDurationMs, markerOffsetMs, markerPeriodMs, readListening, scheduleListeningDuplicate,
@@ -32,6 +34,28 @@ const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
 const listening = process.env.PERF_LISTENING === '1'
+// Call-load diagnostics. All of these need the device to run in its own browser
+// process, which is launched for it below. Device numbers are 1-based.
+const pairs = process.env.PERF_PAIRS === '1'
+const deviceList = (name: string) => (process.env[name] ?? '').split(',').map(v => v.trim()).filter(Boolean).map(Number)
+const starveDevices = deviceList('PERF_STARVE_DEVICES')
+const starveMode = process.env.PERF_STARVE_MODE ?? 'taskpolicy' // taskpolicy | cdp | both
+const starveRate = Number(process.env.PERF_STARVE_RATE ?? 6)
+// A loopback relay (test/perf-turn-relay.mjs). Listed devices, or all with PERF_RELAY_DEVICES=all, join relay-only
+// through it as user d<device>, so the relay can shape each device's uplink. Chromium's own
+// WebRTC-FakeNetworkSendConfig field trial had no effect in the builds tried, so there is no in-browser cap.
+const relayUrl = process.env.PERF_TURN_URL // for example turn:127.0.0.1:34781?transport=udp
+const relayDevices = process.env.PERF_RELAY_DEVICES === 'all' ? 'all' as const : deviceList('PERF_RELAY_DEVICES')
+// PERF_SPEECH_PRIORITY=1 stores the "Prioritise speech" setting on every device. PERF_SHAPE_GATE names a file the
+// relay watches (--gate): it holds 1 from the start of the measured window, so a cap begins after media is up.
+const speechPriorityOn = process.env.PERF_SPEECH_PRIORITY === '1'
+const shapeGate = process.env.PERF_SHAPE_GATE
+const relayCredential = process.env.PERF_TURN_CREDENTIAL ?? 'perf'
+if (relayUrl && !relayDevices.length) throw new Error('PERF_TURN_URL needs PERF_RELAY_DEVICES=all or a list')
+const isRelayed = (device: number) => !!relayUrl && (relayDevices === 'all' || relayDevices.includes(device))
+if (starveDevices.some(n => !Number.isInteger(n) || n < 1) || !['taskpolicy', 'cdp', 'both'].includes(starveMode)) {
+  throw new Error('PERF_STARVE_DEVICES are 1-based device numbers; PERF_STARVE_MODE is taskpolicy, cdp or both')
+}
 const requestedRelays = testRelays()
 const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST_RELAY_WS
 if (listening) {
@@ -419,8 +443,9 @@ for (const workload of workloads) {
       schemaVersion: 8, qualified: false,
       evidence: secondary ? 'synthetic workload across two browser processes'
         : `synthetic workload in ${localBrowserProcesses} local browser processes on one host`,
-      source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-      dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
+      // A synced copy without .git names its source commit in PERF_SOURCE and PERF_DIRTY.
+      source: process.env.PERF_SOURCE ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+      dirty: process.env.PERF_DIRTY !== undefined ? process.env.PERF_DIRTY === '1' : execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
       host: { platform: os.platform(), release: os.release(), architecture: os.arch(), cpus: os.cpus().length, loadAverageAtStart: os.loadavg() },
       browser: browser.version(), secondBrowserVersion: null as string | null,
       secondBrowserDevices: secondary?.count ?? 0,
@@ -452,6 +477,15 @@ for (const workload of workloads) {
       }>,
       mediaFailure: null as Awaited<ReturnType<typeof mediaFailureSnapshot>> | null,
       lateJoinReadyMs: null as number | null,
+      loadDiagnostics: {
+        pairs, relayDevices: relayUrl ? relayDevices : [],
+        starveDevices, starveMode: starveDevices.length ? starveMode : null, starveRate: starveDevices.length ? starveRate : null,
+        starvedProcesses: 0,
+      },
+      shareFirstFrameMs: null as Array<number | null> | null,
+      pairs: null as ReturnType<typeof pairReport> | null,
+      peerMap: null as Array<{ device: number; connection: number; peer: number | null }> | null,
+      speechPriority: speechPriorityOn, shapeGate: !!shapeGate,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       fixtureInvitationCountOnFailure: null as number | null,
       listening: listening ? {
@@ -481,6 +515,15 @@ for (const workload of workloads) {
         browsers.push(local)
         result.browserProcessVersions.push(local.version())
       }
+      // A starved device gets its own Chromium process, so its priority can be lowered alone.
+      const dedicated = new Map<number, number>()
+      for (const device of new Set(starveDevices)) {
+        if (device > devices) throw new Error('A starved device is outside PERF_DEVICES')
+        const own = await browser.browserType().launch({ ...launchOptions, channel, headless })
+        browsers.push(own)
+        result.browserProcessVersions.push(own.version())
+        dedicated.set(device - 1, browsers.length - 1)
+      }
       if (listening) {
         for (const local of browsers) {
           const session = await local.newBrowserCDPSession()
@@ -500,7 +543,7 @@ for (const workload of workloads) {
         })
       }
       for (let device = 0; device < devices; device++) {
-        const processIndex = secondary ? Number(device < secondary.count) : device % localBrowserProcesses
+        const processIndex = dedicated.get(device) ?? (secondary ? Number(device < secondary.count) : device % localBrowserProcesses)
         const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
         contexts.push(context)
         if (listening) await context.clearPermissions()
@@ -518,6 +561,13 @@ for (const workload of workloads) {
             periodMs: markerPeriodMs, durationMs: markerDurationMs, offsetMs,
           })
         } else await context.addInitScript(SYNTHETIC_MIC)
+        if (isRelayed(device + 1)) {
+          // The saved device setting makes every device, the creator included, join relay-only.
+          await context.addInitScript(value => {
+            try { localStorage.setItem('kithmoot.call-relay.v1', value); localStorage.setItem('kithmoot.hide-ip.v1', '1') } catch { /* not an app origin yet */ }
+          }, JSON.stringify({ urls: [relayUrl], username: `d${device + 1}`, credential: relayCredential }))
+        }
+        if (speechPriorityOn) await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'on') } catch { /* not an app origin yet */ } })
         // Once promoted, a guest starts capture with the button in the call bar.
         if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()
@@ -589,6 +639,21 @@ for (const workload of workloads) {
         await pages[0]!.locator('#toggleScreen').click()
         await expect(pages[0]!.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
         result.sharePublishers++
+        // Time from the click to the first decoded share frame on every other client.
+        if (hasCamera && !lateJoin && pages.length > 1) {
+          const clicked = Date.now()
+          result.shareFirstFrameMs = await Promise.all(pages.slice(1).map(async (page, index) => {
+            const need = Math.min(speakers, devices) - Number(isSpeaker(index + 1)) + 1
+            while (Date.now() - clicked < 60_000) {
+              const sample = await page.evaluate(performanceSample, false).catch(() => null)
+              const decoded = sample?.connections.flatMap(c => c.streams)
+                .filter(stream => stream.direction === 'inbound-rtp' && stream.kind === 'video' && Number(stream.framesDecoded) > 0).length ?? 0
+              if (decoded >= need) return Date.now() - clicked
+              await page.waitForTimeout(250)
+            }
+            return null
+          }))
+        }
       }
       let quietJoinAt: number | undefined
       for (const [index, page] of pages.entries()) {
@@ -689,6 +754,21 @@ for (const workload of workloads) {
         }
         result.joinedMs.push(attempt.elapsedMs)
       }
+      for (const device of starveDevices) {
+        if (starveMode !== 'cdp') {
+          const own = dedicated.get(device - 1)!
+          const session = await browsers[own]!.newBrowserCDPSession()
+          try {
+            const { processInfo } = await session.send('SystemInfo.getProcessInfo')
+            for (const { id } of processInfo) {
+              // Background QoS confines the process to efficiency cores at the lowest priority.
+              execFileSync('taskpolicy', ['-b', '-p', String(id)])
+              result.loadDiagnostics.starvedProcesses++
+            }
+          } finally { await session.detach() }
+        }
+        if (starveMode !== 'taskpolicy') await targets[device - 1]!.monitor.session.send('Emulation.setCPUThrottlingRate', { rate: starveRate })
+      }
       if (workload === 'share' && !lateJoin) await startShare()
       for (const [index, page] of pages.entries()) {
         await expectMedia(page, index, devices, quietJoin && index === devices - 1)
@@ -758,6 +838,8 @@ for (const workload of workloads) {
         })))
       }
       if (studio) await studioFrame(pages[0]!)
+      const pairStart = pairs && hasCall ? await mediaFailureSnapshot(pages) : undefined
+      if (shapeGate) writeFileSync(shapeGate, '1')
       measurementStarted = Date.now()
       result.measurementStartedAt = new Date(measurementStarted).toISOString()
       while (Date.now() - measurementStarted < seconds * 1000) {
@@ -774,9 +856,10 @@ for (const workload of workloads) {
         const clients = await Promise.all(targets.map(async ({ page, device, presentation, monitor }) => {
           const previewFrames = studio && device === 0 ? await studioFrame(page) : undefined
           const media = await page.evaluate(performanceSample, false)
+          const speech = await page.evaluate(() => ({ setting: (document.getElementById('speechPriority') as HTMLInputElement | null)?.checked ?? null, reducing: document.getElementById('speechPriorityStatus')?.hidden === false }))
           const { metrics } = await monitor.session.send('Performance.getMetrics')
           const allowed = new Set(['Timestamp', 'TaskDuration', 'ScriptDuration', 'LayoutDuration', 'JSHeapUsedSize', 'JSHeapTotalSize', 'Nodes'])
-          return { device, presentation, previewFrames, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
+          return { device, presentation, previewFrames, media, speech, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
         if (result.presentationPause) {
@@ -794,6 +877,18 @@ for (const workload of workloads) {
         await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
       }
       measurementEnded = Date.now()
+      if (shapeGate) writeFileSync(shapeGate, '0')
+      if (pairStart) {
+        const pairEnd = await mediaFailureSnapshot(pages)
+        result.pairs = pairReport(pairStart as never, pairEnd as never)
+        // Which connection index at each device faced which peer, so samples can be read per pair afterwards.
+        result.peerMap = pairEnd.flatMap(d => (d.connections ?? []).map(c => ({ device: d.device, connection: c.connection, peer: c.peer })))
+        const bad = result.pairs.audio.filter(pair => pair.bad)
+        console.log(`[pairs] ${devices} devices, ${workload}: ${bad.length}/${result.pairs.audio.length} ordered audio pairs bad (concealed > 5%, loss > 3% or no packets); unmatched connections ${result.pairs.unmatched.length}`)
+        console.log('[pairs] concealed % (rows sender, columns receiver)\n' + matrix(result.pairs, devices, pair => pair.concealedPct === null ? 'n/a' : String(pair.concealedPct)))
+        console.log('[pairs] loss % (rows sender, columns receiver)\n' + matrix(result.pairs, devices, pair => pair.lossPct === null ? 'n/a' : String(pair.lossPct)))
+        console.log('[pairs] uplink ' + JSON.stringify(result.pairs.uplink))
+      }
       if (result.listening) {
         const endMs = measurementEnded
         const startMs = measurementStarted
