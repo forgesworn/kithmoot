@@ -868,13 +868,30 @@ export class StripOrder {
   }
 }
 
-/** Initials for a tile with no picture: the first letter of the first and
- *  last words of a name, or of its only word. */
+/** Initials for a tile with no picture: the first letter or digit of the first
+ *  and last words that have one, or of the only one. A name with no letter or
+ *  digit falls back to its first emoji, else `?`. */
 export function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return '?'
-  const letters = words.length === 1 ? [[...words[0]][0]] : [[...words[0]][0], [...words[words.length - 1]][0]]
-  return letters.join('').toUpperCase()
+  const marks: string[] = []
+  for (const word of name.trim().split(/\s+/)) {
+    const mark = word.match(/[\p{L}\p{N}]/u)
+    if (mark) marks.push(mark[0])
+  }
+  if (marks.length > 0) {
+    const picked = marks.length === 1 ? [marks[0]] : [marks[0], marks[marks.length - 1]]
+    return picked.join('').toUpperCase()
+  }
+  const first = firstGrapheme(name.trim())
+  return first && /\p{Extended_Pictographic}/u.test(first) ? first : '?'
+}
+
+function firstGrapheme(text: string): string | undefined {
+  if (!text) return undefined
+  const Segmenter = (Intl as { Segmenter?: new (l?: string, o?: { granularity: 'grapheme' }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter
+  if (Segmenter) {
+    for (const part of new Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) return part.segment
+  }
+  return [...text][0]
 }
 
 // ---------------------------------------------------------------------------
