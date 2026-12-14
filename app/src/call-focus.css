@@ -819,7 +819,10 @@ html:is([data-tight-width], [data-tight-height]) #deviceControls .callBarStatus 
 html[data-tight-width] #callWho { overflow-wrap: anywhere; }
 html:is([data-tight-width], [data-tight-height]) :is(.callView, #whoIsHere > .callView) { display: none !important; }
 /* The speaking line fills the bar's width and wraps there, from the start of the line. */
-html[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  html[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+}
 /* A name wraps before it is cut. */
 html:is([data-tight-width], [data-tight-height]) #room .participant h3 :is(.name, span) { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 html:is([data-tight-width], [data-tight-height]) #room .participant h3 { white-space: normal; overflow: visible; max-height: none; }

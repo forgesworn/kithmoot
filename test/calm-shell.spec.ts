@@ -1121,7 +1121,7 @@ test('at 1440 Settings opens in the main pane beside the chats, with its pages a
     await expect(page.locator('#settingsTitle')).toBeFocused()
     await page.getByRole('radio', { name: 'Large' }).check()
     await expect(page.locator('html')).toHaveAttribute('data-text-size', 'large')
-    await expect(page.locator('#settingsPane')).toContainText('Light, dark and contrast follow your system settings.')
+    await expect(page.locator('#settingsPane')).toContainText('Text size and Appearance are saved on this device only.')
     await page.locator('#settingsBack').click()
     await expect(page.locator('#settingsRowdisplay')).toBeFocused()
     // Back to the chats.
