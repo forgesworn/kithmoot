@@ -788,7 +788,7 @@ export class Peer implements NegotiatingPeer {
         this.#armAudioSenderStartCheck()
         // Some engines expose no encodings before negotiation; now they do.
         if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
-        this.#preferShareEncoding()
+        this.#preferShareEncoding(true)
       }
       if (state === 'disconnected') {
         opts.onConnectionState?.(state)
@@ -1067,14 +1067,15 @@ export class Peer implements NegotiatingPeer {
     return this.#enqueue(() => this.#start(tracks))
   }
 
-  #preferShareEncoding(): void {
+  #preferShareEncoding(waitForFrames = false): void {
     const tier = this.#opts.context?.tier ?? 'direct'
+    if (this.#pc.connectionState !== 'connected') return
     if (this.#opts.onSender || (tier !== 'direct' && tier !== 'turn')) return
     for (const sender of this.#pc.getSenders?.() ?? []) {
       const track = sender.track
       if (track?.kind !== 'video' || track.contentHint !== 'detail' || !this.#addedTracks.has(track)) continue
       void preferEfficientShareEncoding(sender, () => !this.#closed && !this.#retiring &&
-        this.#pc.signalingState === 'stable' && this.#addedTracks.has(track))
+        this.#pc.connectionState === 'connected' && this.#pc.signalingState === 'stable' && this.#addedTracks.has(track), waitForFrames)
     }
   }
 

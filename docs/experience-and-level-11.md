@@ -147,7 +147,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [12 December 2026 recording selection](video-recording.md) covers two
   synthetic presenters in Chromium, including withdrawal before confirmation.
   [Broadcast selection](call-studio.md#choose-the-broadcast-picture) now
-  covers two presenters in a local receiver. Physical pickers, switching
+  covers two presenters in a local receiver. The [late arrival test](stage-listening.md#joining-during-two-presentations)
+  checks that both screens keep moving in the expected remote tiles.
+  Physical pickers, switching
   individual windows within one composite and rapid capture replacement
   with delayed signalling remain open.
   [Capture requirements](research/call-independence-requirements.md#screen-window-and-area-sharing-with-redaction) · [Display capture](https://www.w3.org/TR/screen-capture/)

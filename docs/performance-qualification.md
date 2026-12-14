@@ -84,7 +84,7 @@ shared measurement host can move concealment by a few percent on its own.
 
 The opt-in local collector starts a production PWA build and a deterministic
 local relay and joins isolated Chromium clients through the real room controls.
-Choose idle, chat-only, audio, video or video with one screen share. Media
+Choose idle, chat-only, audio, video or video with one or two screen shares. Media
 workloads wait for usable audio and decoded video from every expected publisher;
 idle and chat-only clients keep capture off. It saves per-stream counters,
 selected route types, video playback counters, transport counters and renderer
@@ -108,6 +108,26 @@ The last listener arrives after the host starts sharing.
 ```sh
 PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JOIN=1 PERF_SECONDS=15 npx playwright test -c playwright.performance.config.ts
 ```
+
+Use `PERF_SHARES=2` with the offline share workload, at least two speakers
+and at least three clients. Both speakers share before the late arrival.
+For example, run this with two browser processes.
+
+```sh
+E2E_RELAYS=local PERF_LOCAL_BROWSER_PROCESSES=2 PERF_WORKLOAD=share PERF_SHARES=2 \
+  PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_LATE_JOIN=1 PERF_PAIRS=1 PERF_SECONDS=30 \
+  npx playwright test -c playwright.performance.config.ts
+```
+
+The collector reads a source identifier and a moving counter from each
+remote screen in its expected call tile about every two seconds. A missing,
+swapped, repeated or backwards picture fails the run. The first sample
+establishes the baseline. Shorter stalls between samples can escape detection.
+`presentations[].receivers` lists the clients in join order, with a presenter
+number and frame counter for each remote share. It stores no pixels.
+Both synthetic screens are silent. Add `PERF_LISTENING=1` to check microphone
+markers in the rendered tab mix separately. Use foreground tiles without
+docking, a popout, studio, hidden tabs or an intentional presentation pause.
 
 For a late-join check, use `PERF_LATE_JOIN=1` with video or share and at least
 three clients. The collector waits for audio and decoded video in the existing
@@ -217,10 +237,10 @@ a 45-minute synthetic soak. The private JSON is under the run's ignored
 `qualified: false`, zero physical devices and unavailable battery/thermal data.
 This collector covers foreground workloads, a docked call, one share popout and
 one hidden camera tab across configurable local processes or two host placements.
-Locked operation,
-route forcing, network
-impairment, churn, multiple shares, gallery/speaker/pin comparisons and
-physical-device capture remain additional work. It performs no third-party
+It can also check two simultaneous foreground shares or force selected
+clients through the test TURN relay. Locked operation, network impairment,
+churn, gallery/speaker/pin comparisons and physical-device capture remain
+additional work. It performs no third-party
 analytics uploads.
 
 HTTP request/response/failure counts and encoded response bytes, plus WebSocket

@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
+import { presentationFaults, readPresentations, type PresentationFrame } from './performance-presentations.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { pairReport, matrix } from './performance-pairs.js'
 import {
@@ -23,6 +24,7 @@ const workloads = (process.env.PERF_WORKLOADS ?? process.env.PERF_WORKLOAD ?? 'v
 if (new Set(workloads).size !== workloads.length || workloads.some(value => !['idle', 'chat', 'audio', 'video', 'share'].includes(value))) {
   throw new Error('PERF_WORKLOADS must list distinct idle, chat, audio, video or share workloads')
 }
+const shares = Number(process.env.PERF_SHARES ?? 1)
 const docked = process.env.PERF_DOCKED === '1'
 const quietJoin = process.env.PERF_QUIET_JOIN === '1'
 const studio = process.env.PERF_STUDIO === '1'
@@ -58,6 +60,10 @@ if (starveDevices.some(n => !Number.isInteger(n) || n < 1) || !['taskpolicy', 'c
 }
 const requestedRelays = testRelays()
 const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST_RELAY_WS
+if (![1, 2].includes(shares)) throw new Error('PERF_SHARES must be 1 or 2')
+if (shares === 2 && (!fixtureOnly || workloads.some(value => value !== 'share') || docked || hidden || studio || popout || presentationPauseMs)) {
+  throw new Error('Two shares need the offline share workload with foreground call tiles and no deliberate pause')
+}
 if (listening) {
   if (!fixtureOnly || hidden || workloads.some(value => !['audio', 'video', 'share'].includes(value))) {
     throw new Error('PERF_LISTENING needs a visible call workload and the offline test relay')
@@ -409,6 +415,7 @@ for (const workload of workloads) {
     if (moderated && (!hasCall || !Number.isInteger(speakers) || speakers < 1 || speakers > devices)) {
       throw new Error('PERF_SPEAKERS needs an audio, video or share workload and a count from 1 to PERF_DEVICES')
     }
+    if (shares === 2 && (speakers < 2 || devices < 3)) throw new Error('Two shares need two speakers and at least one more device')
     if (quietJoin && (!listening || devices < 3 || speakers >= devices)) {
       throw new Error('PERF_QUIET_JOIN needs PERF_LISTENING=1, at least three devices and a final audience member')
     }
@@ -460,7 +467,7 @@ for (const workload of workloads) {
         requestedMs: presentationPauseMs, startedAtMs: null as number | null, resumedAtMs: null as number | null,
       } : null,
       people: 0, agents: 0, physicalDevices: 0, syntheticBrowserClients: 0,
-      requestedPublishers: { camera: hasCamera ? speakers : 0, audio: hasCall ? speakers : 0, share: workload === 'share' ? 1 : 0 },
+      requestedPublishers: { camera: hasCamera ? speakers : 0, audio: hasCall ? speakers : 0, share: workload === 'share' ? shares : 0 },
       requestedAudienceDevices: moderated ? devices - speakers : 0,
       cameraPublishers: 0, audioPublishers: 0, sharePublishers: 0, audienceDevices: 0,
       popouts: 0, chatMessagesDelivered: 0, chatDeliveryMs: [] as number[],
@@ -498,6 +505,7 @@ for (const workload of workloads) {
         quiet: null as Awaited<ReturnType<typeof quietPlayout>> | null,
         controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
       } : undefined,
+      presentations: shares === 2 ? [] as { elapsedMs: number; receivers: PresentationFrame[][] }[] : undefined,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -603,7 +611,7 @@ for (const workload of workloads) {
         const check: (typeof result.mediaReadiness)[number] = {
           receiver: index + 1, joinedDevices, muted,
           expectedAudio: remoteSpeakers,
-          expectedVideo: (hasCamera ? remoteSpeakers : 0) + (result.sharePublishers > 0 && index > 0 ? 1 : 0),
+          expectedVideo: (hasCamera ? remoteSpeakers : 0) + result.sharePublishers - Number(index < result.sharePublishers),
           observedAudio: null, observedVideo: null, elapsedMs: 0,
         }
         result.mediaReadiness.push(check)
@@ -635,7 +643,18 @@ for (const workload of workloads) {
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
         }
       }
-      async function startShare() {
+      async function startShares() {
+        if (shares === 2) {
+          // Start both with normal controls. The named tile checks below
+          // disambiguate the presentations even if the cameras arrive late.
+          await Promise.all(pages.slice(0, 2).map(async (page, index) => {
+            await page.evaluate(first => { window.__performancePresenter = first ? 1 : 2 }, index === 0)
+            await page.locator('#toggleScreen').click()
+            await expect(page.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
+            result.sharePublishers++
+          }))
+          return
+        }
         await pages[0]!.locator('#toggleScreen').click()
         await expect(pages[0]!.locator('#toggleScreen')).toHaveAttribute('data-on', 'true')
         result.sharePublishers++
@@ -655,14 +674,21 @@ for (const workload of workloads) {
           }))
         }
       }
+      async function readyPresentations(viewers: Page[]) {
+        if (shares !== 2) return
+        await Promise.all(viewers.map((page, index) => expect.poll(async () =>
+          presentationFaults(index + 1, await page.evaluate(readPresentations, index + 1)),
+        { message: `Device ${index + 1} sees each remote presenter's picture in the correct tile` }).toEqual([])))
+      }
       let quietJoinAt: number | undefined
       for (const [index, page] of pages.entries()) {
         if (lateJoin && index === devices - 1) {
           const started = Date.now()
-          if (workload === 'share') await startShare()
+          if (workload === 'share') await startShares()
           for (const [existingIndex, existing] of pages.slice(0, index).entries()) {
             await expectMedia(existing, existingIndex, index)
           }
+          await readyPresentations(pages.slice(0, index))
           result.lateJoinReadyMs = Date.now() - started
         }
         joinPage = page
@@ -769,22 +795,24 @@ for (const workload of workloads) {
         }
         if (starveMode !== 'taskpolicy') await targets[device - 1]!.monitor.session.send('Emulation.setCPUThrottlingRate', { rate: starveRate })
       }
-      if (workload === 'share' && !lateJoin) await startShare()
+      if (workload === 'share' && !lateJoin) await startShares()
       for (const [index, page] of pages.entries()) {
         await expectMedia(page, index, devices, quietJoin && index === devices - 1)
       }
+      await readyPresentations(pages)
       if (presentationCodec && result.presentationCodec) {
-        const host = pages[0]!
-        const senders = await selectPresentationCodec(host, presentationCodec)
-        result.presentationCodec.senders = senders
-        await expect.poll(async () => {
-          const sample = await host.evaluate(performanceSample, false)
-          return sample.connections.filter(connection => connection.state === 'connected' && connection.streams.some(stream => {
-            const source = stream.videoSource as { syntheticPresentation?: boolean } | undefined
-            return source?.syntheticPresentation === true &&
-              typeof stream.codec === 'string' && stream.codec.toLowerCase() === `video/${presentationCodec}`
-          })).length
-        }, { message: `Synthetic presentation links sending ${presentationCodec}` }).toBe(senders)
+        for (const host of pages.slice(0, shares)) {
+          const senders = await selectPresentationCodec(host, presentationCodec)
+          result.presentationCodec.senders += senders
+          await expect.poll(async () => {
+            const sample = await host.evaluate(performanceSample, false)
+            return sample.connections.filter(connection => connection.state === 'connected' && connection.streams.some(stream => {
+              const source = stream.videoSource as { syntheticPresentation?: boolean } | undefined
+              return source?.syntheticPresentation === true &&
+                typeof stream.codec === 'string' && stream.codec.toLowerCase() === `video/${presentationCodec}`
+            })).length
+          }, { message: `Synthetic presentation links sending ${presentationCodec}` }).toBe(senders)
+        }
       }
       if (quietJoin && result.listening) {
         const last = pages[devices - 1]!
@@ -861,6 +889,10 @@ for (const workload of workloads) {
           const allowed = new Set(['Timestamp', 'TaskDuration', 'ScriptDuration', 'LayoutDuration', 'JSHeapUsedSize', 'JSHeapTotalSize', 'Nodes'])
           return { device, presentation, previewFrames, media, speech, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
+        if (result.presentations) {
+          const receivers = await Promise.all(pages.map((page, index) => page.evaluate(readPresentations, index + 1)))
+          result.presentations.push({ elapsedMs: Date.now() - measurementStarted, receivers })
+        }
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
         if (result.presentationPause) {
           result.presentationPause.resumedAtMs = clients[0]?.media.presentationSource?.resumedAtMs ?? null
@@ -924,6 +956,14 @@ for (const workload of workloads) {
             : source.unexpected !== 0)
           .map(source => ({ device: receiver.device, surface: receiver.presentation, ...source })))
         expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+      }
+      if (result.presentations) {
+        const samples = result.presentations
+        expect(samples.length, 'At least two presentation readings').toBeGreaterThan(1)
+        const faults = samples.flatMap(({ receivers, elapsedMs }, i) =>
+          receivers.flatMap((frames, j) => presentationFaults(j + 1, frames, samples[i - 1]?.receivers[j])
+            .map(fault => ({ ...fault, elapsedMs }))))
+        expect(faults, 'Each remote screen advances independently at every sample').toEqual([])
       }
       if (result.presentationPause) {
         const { startedAtMs, resumedAtMs } = result.presentationPause
