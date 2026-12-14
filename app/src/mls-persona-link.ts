@@ -4,6 +4,7 @@ import { linkRelays, readLinkPairing } from './browser-link-pairing.js'
 import type { LinkConfig, LinkEngine, LinkRoute, StartLink } from './browser-link-types.js'
 import type { PersonaWitnessChannels } from './mls-persona-coordinator.js'
 import type { PersonaWitnessRoute } from './mls-persona-store.js'
+import { countLabOperation } from './mls-box-lab-trace.js'
 import { MlsWitnessLink } from './mls-witness-link.js'
 
 /** Dedicated persona endpoints. Call pair/channels only under that persona's
@@ -23,8 +24,15 @@ export class BrowserPersonaLinks {
       cardSerial: BigInt(route.cardSerial), cardVerifiedAt: BigInt(route.cardVerifiedAt) }
     const lease = await this.#open(seed, route.relayUrls, [restored], current)
     if (!lease) return null
+    // The standalone browser build has no Vite environment.
+    const countWitnessTraffic = import.meta.env?.DEV === true && import.meta.env?.VITE_MIXED_INVITATION_LAB === 'true'
+    if (countWitnessTraffic) countLabOperation('witnessChannels')
     const carrier = new MlsWitnessLink({ request: async request => {
       if (!lease.active()) throw new Error('Persona connection is unavailable.')
+      if (countWitnessTraffic) {
+        if (request.path === '/vmls-witness/v1/read') countLabOperation('witnessReads')
+        if (request.path === '/vmls-witness/v1/advance') countLabOperation('witnessAdvances')
+      }
       const reply = await (await lease.engine).request(request)
       if (!lease.active()) throw new Error('Persona connection is unavailable.')
       return reply

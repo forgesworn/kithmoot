@@ -10,7 +10,7 @@ import { publishProgramme } from '../dist/src/programme-publisher.js'
 import { measureViewers } from './realtime-viewers.mjs'
 import { rehearseStage } from '../experiments/meeting-audience/stage-rehearsal.mjs'
 
-export async function watchStage(browser, page, clients, viewers, mark) {
+export async function watchStage(browser, page, clients, viewers, mark, ingressPort = 0) {
   const cohorts = viewers.cohorts.map(c => c.players)
   const players = cohorts.reduce((sum, n) => sum + n, 0)
   const destination = 'UC' + 'g'.repeat(22)
@@ -30,7 +30,7 @@ export async function watchStage(browser, page, clients, viewers, mark) {
     const receiver = createServer((_, response) => response.writeHead(404).end())
     receiver.on('upgrade', ingress.upgrade)
     try {
-      await once(receiver.listen(0, '127.0.0.1'), 'listening')
+      await once(receiver.listen(ingressPort, '127.0.0.1'), 'listening')
       const url = 'ws://127.0.0.1:' + receiver.address().port + '/programme'
       mark('producerStart')
       const points = await page.evaluate(async options => {

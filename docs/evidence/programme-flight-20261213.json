@@ -1,0 +1,782 @@
+{
+  "stageRevisions": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "ffmpeg": {
+    "version": "8.0.1",
+    "sha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  },
+  "sapflow": {
+    "revision": "8546dd3abdd682e282ee73a53794096adcf52f08",
+    "sha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a"
+  },
+  "date": "2026-12-13",
+  "base": "cff008bc6b43cdf53e532d95a7341d5732065d93",
+  "scope": "Synthetic 16-person stage and two protected screens on a shared M4 Max. Each trial requested a simultaneous cold join, low-latency parts, one-second keyframes and 60 seconds of viewing after the last gallery. No hardware audio. All viewer counts refer to independent Chromium decoders.",
+  "timings": "One presenter microphone through programme producer decode, including startup. Viewers are downstream. The initial 25-viewer probe predated the complete count. Relative times are in milliseconds. Host idle is the median of CPU samples. Operator rates are deltas between measurement snapshots.",
+  "runs": [
+    {
+      "trial": "baseline",
+      "audioBatchMs": 4,
+      "viewersM4": 0,
+      "viewersM1": 10,
+      "passed": false,
+      "m4IdlePercent": 31.22,
+      "m1IdlePercent": 22.19,
+      "reportSha256": "1a9f210e266d2db3d210daf2b7012641cf5768d00f1a1316364dc92759b8ad21",
+      "fixtureSha256": "7cc03aff97c1e3284e6d11dd1eaa7d8a6da8de9c260a060918d750e85d4de865",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "b7497259547017323a11f01a223f5b28064b8bbfac7f50ac6e061fb7d1881884",
+      "failure": "An early viewer lost picture or sound while others joined",
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.8,
+        "forwardedDatagramsPerSecond": 16753.2,
+        "forwardedPacketsPerSecond": 6358.6,
+        "droppedPerSecond": 0.0,
+        "cpuCores": 0.612,
+        "maxTimerSlipMs": 45.0
+      },
+      "lateAudio": 0,
+      "stageGapsOver150ms": 0,
+      "frozenPaths": 0,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2806,
+      "toneChecks": 96896,
+      "misses": 3766,
+      "waits": 11,
+      "stalls": 20,
+      "minAdvancing": 8,
+      "clearedMs": 73
+    },
+    {
+      "trial": "separate",
+      "audioBatchMs": 4,
+      "viewersM4": 0,
+      "viewersM1": 10,
+      "passed": false,
+      "m4IdlePercent": 51.27,
+      "m1IdlePercent": 3.78,
+      "reportSha256": "00795bb3e7ecbb5f2397ee52d9e919c474b60252e6c0689cec08d37054987f79",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "807c03b62d9c2146eca84e8ca2306190de430c752fed8ba6086de3cb7385a9ed",
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audioFlight": {
+        "sent": 3438,
+        "complete": 3438,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3438,
+            "median": 23.8,
+            "p95": 28.8,
+            "max": 30.2,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3438,
+            "median": 0.2,
+            "p95": 3.8,
+            "max": 63.3,
+            "over200ms": 0
+          },
+          "inOperator": {
+            "samples": 3438,
+            "median": 2.1,
+            "p95": 4.6,
+            "max": 8.2,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3438,
+            "median": 0.1,
+            "p95": 0.5,
+            "max": 6.6,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 3438,
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 3438,
+            "median": 0.1,
+            "p95": 0.3,
+            "max": 2.8,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3438,
+            "median": 26.2,
+            "p95": 33.7,
+            "max": 94.4,
+            "over200ms": 0
+          },
+          "captureToDecode": {
+            "samples": 3438,
+            "median": 26.4,
+            "p95": 33.8,
+            "max": 94.6,
+            "over200ms": 0
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.9,
+        "forwardedDatagramsPerSecond": 16753.2,
+        "forwardedPacketsPerSecond": 6362.1,
+        "droppedPerSecond": 0.0,
+        "cpuCores": 0.596,
+        "maxTimerSlipMs": 17.1
+      },
+      "lateAudio": 0,
+      "stageGapsOver150ms": 0,
+      "frozenPaths": 0,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2623,
+      "toneChecks": 96528,
+      "misses": 5614,
+      "waits": 55,
+      "stalls": 20,
+      "minAdvancing": 0,
+      "clearedMs": 130
+    },
+    {
+      "trial": "local25",
+      "audioBatchMs": 4,
+      "viewersM4": 25,
+      "viewersM1": 0,
+      "passed": false,
+      "m4IdlePercent": 4.48,
+      "m1IdlePercent": null,
+      "reportSha256": "81c298a311258864d7faeff1b7025fed5bef490382e8c62de4ca87f4e481ffb4",
+      "fixtureSha256": "61c55e0aae3c0f0931040aa4e40c47f9b2dcab3450d9d785ead8652df505a2bb",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "c533650511204d667e36a19e11b7677c26bf9d02c9db7f347364fb3b89512846",
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audioFlight": {
+        "sent": 3355,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3355,
+            "median": 25.6,
+            "p95": 27.7,
+            "max": 40.5,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3355,
+            "median": 37.6,
+            "p95": 377.5,
+            "max": 1433.7,
+            "over200ms": 538
+          },
+          "inOperator": {
+            "samples": 3355,
+            "median": 2.8,
+            "p95": 6.3,
+            "max": 39.6,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3355,
+            "median": 0.4,
+            "p95": 2.2,
+            "max": 62.8,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 2817,
+            "median": 0,
+            "p95": 0.1,
+            "max": 6.3,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 2817,
+            "median": 0.2,
+            "p95": 0.7,
+            "max": 11.8,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3355,
+            "median": 65.1,
+            "p95": 407.3,
+            "max": 1463.6,
+            "over200ms": 665
+          },
+          "captureToDecode": {
+            "samples": 2817,
+            "median": 49.7,
+            "p95": 198.3,
+            "max": 237.8,
+            "over200ms": 130
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.3,
+        "forwardedDatagramsPerSecond": 16739.6,
+        "forwardedPacketsPerSecond": 6180.6,
+        "droppedPerSecond": 5.4,
+        "cpuCores": 0.742,
+        "maxTimerSlipMs": 1479.2
+      },
+      "lateAudio": 157130,
+      "stageGapsOver150ms": 11010,
+      "frozenPaths": 232,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2204,
+      "toneChecks": 240608,
+      "misses": 63436,
+      "waits": 2,
+      "stalls": 4,
+      "minAdvancing": 0,
+      "clearedMs": 252
+    },
+    {
+      "trial": "eight",
+      "audioBatchMs": 8,
+      "viewersM4": 25,
+      "viewersM1": 0,
+      "passed": false,
+      "m4IdlePercent": 11.36,
+      "m1IdlePercent": null,
+      "reportSha256": "8bd60323f1adb1835c0cd690d3419cd553ba25f448a390779b19e6c0ff937bce",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "54cb86bd88f5c8fde7bb61d7eb766fce4e3ecd1f598d96e2cbf1f467c0100ca6",
+      "failure": "An early viewer lost picture or sound while others joined",
+      "audioFlight": {
+        "sent": 3430,
+        "complete": 2640,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3430,
+            "median": 25.9,
+            "p95": 27.4,
+            "max": 34.3,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3430,
+            "median": 7,
+            "p95": 1341.3,
+            "max": 3378.1,
+            "over200ms": 791
+          },
+          "inOperator": {
+            "samples": 3424,
+            "median": 3.2,
+            "p95": 8.7,
+            "max": 51.9,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3424,
+            "median": 0.3,
+            "p95": 1.2,
+            "max": 4.9,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 2640,
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.4,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 2640,
+            "median": 0.1,
+            "p95": 0.4,
+            "max": 4.7,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3424,
+            "median": 36.3,
+            "p95": 1365.8,
+            "max": 3405.3,
+            "over200ms": 831
+          },
+          "captureToDecode": {
+            "samples": 2640,
+            "median": 33.7,
+            "p95": 155.5,
+            "max": 234.8,
+            "over200ms": 47
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.2,
+        "forwardedDatagramsPerSecond": 16737.1,
+        "forwardedPacketsPerSecond": 5632.5,
+        "droppedPerSecond": 6.0,
+        "cpuCores": 0.558,
+        "maxTimerSlipMs": 3517.6
+      },
+      "lateAudio": 216851,
+      "stageGapsOver150ms": 6628,
+      "frozenPaths": 270,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 3004,
+      "toneChecks": 244432,
+      "misses": 69371,
+      "waits": 6,
+      "stalls": 19,
+      "minAdvancing": 0,
+      "clearedMs": 83
+    },
+    {
+      "trial": "four",
+      "audioBatchMs": 4,
+      "viewersM4": 25,
+      "viewersM1": 0,
+      "passed": false,
+      "m4IdlePercent": 3.33,
+      "m1IdlePercent": null,
+      "reportSha256": "6bd9265f88110cfd7ad99a92614cde853c6680096955d60025090964ed8f2633",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "807c03b62d9c2146eca84e8ca2306190de430c752fed8ba6086de3cb7385a9ed",
+      "failure": "An early viewer lost picture or sound while others joined",
+      "audioFlight": {
+        "sent": 3411,
+        "complete": 2458,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3411,
+            "median": 24.3,
+            "p95": 28.8,
+            "max": 32.9,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3411,
+            "median": 30.1,
+            "p95": 1253.4,
+            "max": 2991,
+            "over200ms": 953
+          },
+          "inOperator": {
+            "samples": 3411,
+            "median": 3,
+            "p95": 7.4,
+            "max": 29,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3411,
+            "median": 0.3,
+            "p95": 1.3,
+            "max": 3.8,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 2458,
+            "median": 0,
+            "p95": 0.1,
+            "max": 1.2,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 2458,
+            "median": 0.1,
+            "p95": 0.5,
+            "max": 5.4,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3411,
+            "median": 58.9,
+            "p95": 1287.4,
+            "max": 3017.2,
+            "over200ms": 1016
+          },
+          "captureToDecode": {
+            "samples": 2458,
+            "median": 38.4,
+            "p95": 172.3,
+            "max": 234.8,
+            "over200ms": 63
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.7,
+        "forwardedDatagramsPerSecond": 16740.8,
+        "forwardedPacketsPerSecond": 6102.9,
+        "droppedPerSecond": 10.1,
+        "cpuCores": 0.608,
+        "maxTimerSlipMs": 3161.4
+      },
+      "lateAudio": 262299,
+      "stageGapsOver150ms": 7161,
+      "frozenPaths": 270,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2681,
+      "toneChecks": 242016,
+      "misses": 86080,
+      "waits": 7,
+      "stalls": 27,
+      "minAdvancing": 0,
+      "clearedMs": 77
+    },
+    {
+      "trial": "eightAgain",
+      "audioBatchMs": 8,
+      "viewersM4": 25,
+      "viewersM1": 0,
+      "passed": false,
+      "m4IdlePercent": 16.02,
+      "m1IdlePercent": null,
+      "reportSha256": "4ac455554e7640c2205e5a857f44895e337fc7542fb3a192a85d8082ff846b94",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "54cb86bd88f5c8fde7bb61d7eb766fce4e3ecd1f598d96e2cbf1f467c0100ca6",
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audioFlight": {
+        "sent": 3374,
+        "complete": 3370,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3374,
+            "median": 26.1,
+            "p95": 27.3,
+            "max": 52.5,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3374,
+            "median": 0.9,
+            "p95": 13.5,
+            "max": 234.8,
+            "over200ms": 2
+          },
+          "inOperator": {
+            "samples": 3373,
+            "median": 3.4,
+            "p95": 8.7,
+            "max": 17.6,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3373,
+            "median": 0.3,
+            "p95": 1,
+            "max": 3.8,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 3370,
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.6,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 3370,
+            "median": 0.1,
+            "p95": 0.4,
+            "max": 4.8,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3373,
+            "median": 31.4,
+            "p95": 43.3,
+            "max": 260.8,
+            "over200ms": 8
+          },
+          "captureToDecode": {
+            "samples": 3370,
+            "median": 31.7,
+            "p95": 43.5,
+            "max": 223.1,
+            "over200ms": 5
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.5,
+        "forwardedDatagramsPerSecond": 16747.2,
+        "forwardedPacketsPerSecond": 5592.4,
+        "droppedPerSecond": 0.2,
+        "cpuCores": 0.6,
+        "maxTimerSlipMs": 250.1
+      },
+      "lateAudio": 1421,
+      "stageGapsOver150ms": 84,
+      "frozenPaths": 0,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2207,
+      "toneChecks": 241536,
+      "misses": 1037,
+      "waits": 0,
+      "stalls": 0,
+      "minAdvancing": 0,
+      "clearedMs": 61
+    },
+    {
+      "trial": "balanced",
+      "audioBatchMs": 4,
+      "viewersM4": 8,
+      "viewersM1": 2,
+      "passed": false,
+      "m4IdlePercent": 34.7,
+      "m1IdlePercent": 0.29,
+      "reportSha256": "3156407469829ba37e6d38d15889b02b892e69b39f20fa9157a2ce65afff7d95",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "807c03b62d9c2146eca84e8ca2306190de430c752fed8ba6086de3cb7385a9ed",
+      "failure": "Stage audio gap exceeded 150 ms\n\n222 !== 0\n",
+      "audioFlight": {
+        "sent": 3421,
+        "complete": 3411,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3421,
+            "median": 24.5,
+            "p95": 29.7,
+            "max": 32.6,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3421,
+            "median": 0.6,
+            "p95": 7.9,
+            "max": 260.7,
+            "over200ms": 11
+          },
+          "inOperator": {
+            "samples": 3421,
+            "median": 3.6,
+            "p95": 5.1,
+            "max": 19.5,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3421,
+            "median": 0.2,
+            "p95": 0.7,
+            "max": 3,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 3411,
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.3,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 3411,
+            "median": 0.1,
+            "p95": 0.3,
+            "max": 2.9,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3421,
+            "median": 29.6,
+            "p95": 37.7,
+            "max": 290.1,
+            "over200ms": 17
+          },
+          "captureToDecode": {
+            "samples": 3411,
+            "median": 29.7,
+            "p95": 37.3,
+            "max": 224.4,
+            "over200ms": 7
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.4,
+        "forwardedDatagramsPerSecond": 16744.4,
+        "forwardedPacketsPerSecond": 6294.6,
+        "droppedPerSecond": 0.2,
+        "cpuCores": 0.613,
+        "maxTimerSlipMs": 286.4
+      },
+      "lateAudio": 2731,
+      "stageGapsOver150ms": 222,
+      "frozenPaths": 0,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2006,
+      "toneChecks": 96416,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minAdvancing": 10,
+      "clearedMs": 102
+    },
+    {
+      "trial": "local10",
+      "audioBatchMs": 4,
+      "viewersM4": 10,
+      "viewersM1": 0,
+      "passed": true,
+      "m4IdlePercent": 29.09,
+      "m1IdlePercent": null,
+      "reportSha256": "3e14ee4e62bdf743173397ce8bf1a5812b13d493dfcaa348ad1e2768dd3dbc60",
+      "fixtureSha256": "131d7ad25eefc4244862999bd394f7dcf3fea29229dcff790c30df9bdac75d67",
+      "operatorSha256": "17e9b1a957f3dc9ff842de11157b47f929879b3b52eaa66d92994ba6a1d51cff",
+      "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+      "audioOperatorSha256": "807c03b62d9c2146eca84e8ca2306190de430c752fed8ba6086de3cb7385a9ed",
+      "audioFlight": {
+        "sent": 3323,
+        "complete": 3323,
+        "invalid": 0,
+        "shifted": false,
+        "truncated": false,
+        "milliseconds": {
+          "captureToSend": {
+            "samples": 3323,
+            "median": 26.3,
+            "p95": 28.1,
+            "max": 44.8,
+            "over200ms": 0
+          },
+          "sendToOperator": {
+            "samples": 3323,
+            "median": 0.6,
+            "p95": 9.6,
+            "max": 97.2,
+            "over200ms": 0
+          },
+          "inOperator": {
+            "samples": 3323,
+            "median": 2.9,
+            "p95": 5.1,
+            "max": 10.7,
+            "over200ms": 0
+          },
+          "operatorToBrowser": {
+            "samples": 3323,
+            "median": 0.2,
+            "p95": 0.8,
+            "max": 37.5,
+            "over200ms": 0
+          },
+          "browserToDecode": {
+            "samples": 3323,
+            "median": 0,
+            "p95": 0.1,
+            "max": 0.2,
+            "over200ms": 0
+          },
+          "inDecoder": {
+            "samples": 3323,
+            "median": 0.1,
+            "p95": 0.3,
+            "max": 3.3,
+            "over200ms": 0
+          },
+          "captureToBrowser": {
+            "samples": 3323,
+            "median": 29.2,
+            "p95": 38.3,
+            "max": 125,
+            "over200ms": 0
+          },
+          "captureToDecode": {
+            "samples": 3323,
+            "median": 29.4,
+            "p95": 38.5,
+            "max": 125.1,
+            "over200ms": 0
+          }
+        }
+      },
+      "operator": {
+        "receivedDatagramsPerSecond": 1116.7,
+        "forwardedDatagramsPerSecond": 16750.7,
+        "forwardedPacketsPerSecond": 6377.2,
+        "droppedPerSecond": 0.0,
+        "cpuCores": 0.621,
+        "maxTimerSlipMs": 85.8
+      },
+      "lateAudio": 0,
+      "stageGapsOver150ms": 0,
+      "frozenPaths": 0,
+      "uncovered": 0,
+      "missingEdge": 0,
+      "galleryP95Ms": 2204,
+      "toneChecks": 96112,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minAdvancing": 10,
+      "clearedMs": 32
+    }
+  ],
+  "fixtureChecks": [
+    {
+      "run": "check",
+      "method": "output timestamp",
+      "sent": 496,
+      "matched": 22,
+      "reportSha256": "e37096f0ccea654ca602f5f443114ef30db37ef7f5d224b03a1cc9216bf40d52"
+    },
+    {
+      "run": "linked",
+      "method": "Opus submission order",
+      "sent": 496,
+      "matched": 496,
+      "reportSha256": "125ee8d0d7ee89908252236f453fd357b1867b47fe412d121f828b920353b819"
+    },
+    {
+      "run": "ci4",
+      "method": "Opus submission order",
+      "sent": 697,
+      "matched": 697,
+      "reportSha256": "da1b16f80403a7a0ebde6bc537094dfc2d909a8b5306a17c9c7a698040ffe18b"
+    }
+  ]
+}

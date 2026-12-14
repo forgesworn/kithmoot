@@ -787,8 +787,8 @@ export class Peer implements NegotiatingPeer {
         this.#restarted = false
         this.#armAudioSenderStartCheck()
         // Some engines expose no encodings before negotiation; now they do.
-        if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
-        this.#preferShareEncoding()
+        if (this.#cameraBudget.applies) this.#applyCameraRung()
+        this.#preferShareEncoding(true)
       }
       if (state === 'disconnected') {
         opts.onConnectionState?.(state)
@@ -1067,14 +1067,15 @@ export class Peer implements NegotiatingPeer {
     return this.#enqueue(() => this.#start(tracks))
   }
 
-  #preferShareEncoding(): void {
+  #preferShareEncoding(waitForFrames = false): void {
     const tier = this.#opts.context?.tier ?? 'direct'
+    if (this.#pc.connectionState !== 'connected') return
     if (this.#opts.onSender || (tier !== 'direct' && tier !== 'turn')) return
     for (const sender of this.#pc.getSenders?.() ?? []) {
       const track = sender.track
       if (track?.kind !== 'video' || track.contentHint !== 'detail' || !this.#addedTracks.has(track)) continue
       void preferEfficientShareEncoding(sender, () => !this.#closed && !this.#retiring &&
-        this.#pc.signalingState === 'stable' && this.#addedTracks.has(track))
+        this.#pc.connectionState === 'connected' && this.#pc.signalingState === 'stable' && this.#addedTracks.has(track), waitForFrames)
     }
   }
 
@@ -1089,7 +1090,7 @@ export class Peer implements NegotiatingPeer {
         throw new Error('media pipeline refused sender')
       }
       if (sender !== undefined) tuneShareSender(track, sender)
-      if (sender !== undefined && this.#cameraBudget.current !== undefined) this.#capSender(sender)
+      if (sender !== undefined && this.#cameraBudget.applies) this.#capSender(sender)
       this.#addedTracks.add(track)
       if (track.kind === 'audio') this.#armAudioSenderStartCheck()
     }
@@ -1830,7 +1831,7 @@ export class Peer implements NegotiatingPeer {
   setCameraRung(rung: Readonly<CameraRung> | undefined): void {
     if (this.#closed || rung === this.#cameraBudget.group) return
     this.#cameraBudget.group = rung
-    if (!this.#cameraBudget.reduced) this.#applyCameraRung()
+    this.#applyCameraRung()
   }
 
   #applyCameraRung(): void {
@@ -1840,8 +1841,8 @@ export class Peer implements NegotiatingPeer {
   }
 
   #capSender(sender: unknown): void {
-    const rung = this.#cameraBudget.current
-    capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung)
+    const rung = this.#cameraBudget.current, paused = this.#cameraBudget.reduced
+    capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung && this.#cameraBudget.reduced === paused, paused)
   }
 
   close(): void {

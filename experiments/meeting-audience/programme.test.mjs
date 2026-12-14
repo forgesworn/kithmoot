@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 import { programmeRoute } from './programme.mjs'
 
@@ -230,4 +232,30 @@ test('isolated readers report failed connections and reject one wrong media dige
   } finally {
     await readers.close()
   }
+})
+
+test('a failed scene retains each available meter in order and bounds disconnected players', async () => {
+  const video = { currentTime: 1.251, paused: false, readyState: 3, src: 'private' }
+  const page = window => ({ evaluate: read => runInNewContext('(' + read + ')()', {
+    document: { querySelector: () => video }, window,
+  }) })
+  const started = page({
+    joinStats: () => ({ firstGalleryMs: 2100, ticks: 9, missingTones: 4, stalls: 0, waits: 1 }),
+    progress: () => ({ frames: 12 }),
+    lastSample: { tones: [-41], time: 1.1 },
+  })
+  const closed = { evaluate: async () => { throw new Error('private endpoint') } }
+  const late = Promise.withResolvers()
+  const result = await sceneFailure([closed, started, { evaluate: () => late.promise }, page({})], 0, 10)
+  late.resolve({ stale: true })
+  await Promise.resolve()
+  assert.equal(result.screen, 0)
+  assert.deepEqual(JSON.parse(JSON.stringify(result.players)), [
+    null,
+    { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: 2100, frames: 12, ticks: 9,
+      missingTones: 4, waits: 1, stalls: 0, observation: { tones: [-41], time: 1.1 } },
+    null,
+    { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: null, frames: null, ticks: null,
+      missingTones: null, waits: null, stalls: null, observation: null },
+  ])
 })

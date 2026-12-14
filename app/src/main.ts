@@ -6766,7 +6766,16 @@ function nameOfDevice(device: string): string {
 const callAudioHealth = new CallAudioHealth()
 
 const speechSetting = $('speechPriority') as HTMLInputElement
-const speechPriority = new SpeechPriority(reduced => { $('speechPriorityStatus').hidden = !reduced })
+const SPEECH_PAUSE_TEXT = {
+  connection: 'Your connection is struggling: your camera is paused for some people so you can be heard.',
+  device: 'Your device is struggling: your camera is paused for everyone so you can be heard.',
+} as const
+const speechPriority = new SpeechPriority(pause => {
+  $('speechPriorityStatus').hidden = !pause
+  $('speechPauseNote').hidden = !pause
+  if (pause) $('speechPauseMessage').textContent = SPEECH_PAUSE_TEXT[pause]
+})
+$('speechPauseOverride').addEventListener('click', () => speechPriority.override())
 speechSetting.checked = loadSpeechPriority(deviceStore)
 speechSetting.addEventListener('change', () => {
   storeSpeechPriority(deviceStore, speechSetting.checked)

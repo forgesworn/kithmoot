@@ -147,7 +147,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [12 December 2026 recording selection](video-recording.md) covers two
   synthetic presenters in Chromium, including withdrawal before confirmation.
   [Broadcast selection](call-studio.md#choose-the-broadcast-picture) now
-  covers two presenters in a local receiver. Physical pickers, switching
+  covers two presenters in a local receiver. The [late arrival test](stage-listening.md#joining-during-two-presentations)
+  checks that both screens keep moving in the expected remote tiles.
+  Physical pickers, switching
   individual windows within one composite and rapid capture replacement
   with delayed signalling remain open.
   [Capture requirements](research/call-independence-requirements.md#screen-window-and-area-sharing-with-redaction) · [Display capture](https://www.w3.org/TR/screen-capture/)
@@ -245,8 +247,15 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Two 60-second repeats](programme-listening.md#checking-brief-pauses-during-a-full-stage)
   passed with ten local viewers. A 25-viewer run on the shared host lost
   audio and video during severe operator delays.
-  Isolate the stage from the audience machines and prove
-  repeatability at 50 before scaling. Audience authorisation,
+  [Packet timings](programme-listening.md#following-one-microphone-into-the-producer)
+  showed that speech could already be late when the operator received it.
+  [Native timing and a separate stage browser](programme-listening.md#separating-the-transport-callback-from-the-stage)
+  located delays between native receipt and the router. A
+  [separate operator host](programme-listening.md#forwarder-on-a-separate-mac)
+  still ran out of headroom. Ten-viewer repeats also missed speech under
+  changing load. Give the operator, encoder and players independent CPU
+  headroom and prove repeatability
+  at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

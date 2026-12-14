@@ -15,14 +15,30 @@ export function stageProfile(env, counts, forwardedVideo) {
   assert(forwardedVideo && counts.every(n => [4, 8, 12, 16].includes(n)), 'Select forwarded audio-video at 4, 8, 12 or 16 clients');
   assert(limit === 'all' || (Number.isInteger(+limit) && +limit >= 1 && counts.every(n => +limit < n)), 'Invalid remote camera count');
   assert(Number.isInteger(seconds) && seconds >= 4 && seconds <= 120, 'Choose 4 to 120 stage seconds');
-  assert(Number.isInteger(port) && Number.isInteger(second) && second >= 0 && counts.every(n => second < n)
+  assert(Number.isInteger(port) && Number.isInteger(second) && second >= 0 && counts.every(n => second <= n)
     && Boolean(second) === Boolean(endpoint) && Boolean(second) === Boolean(port), 'Choose a second browser, device count and loopback fixture port together');
   if (second) {
     const url = new URL(endpoint);
-    assert(url.hostname === '127.0.0.1' && url.protocol === 'ws:' && !url.username && !url.password, 'Use a private loopback browser connection');
+    assert(url.hostname === '127.0.0.1' && url.protocol === 'ws:' && !url.username && !url.password && url.port && !url.hash, 'Use a private loopback browser connection');
     assert(Number.isInteger(port) && port >= 1024 && port <= 65535, 'Choose a loopback fixture port');
   }
   return { cameras: limit === 'all' ? undefined : +limit, seconds, second, endpoint, port };
+}
+
+// The second participant mixes the programme. A remote producer must reach
+// the same loopback port through the private test tunnel.
+export function producerPort(env, counts, stage, audience) {
+  const port = Number(env.REALTIME_PRODUCER_PORT ?? 0);
+  const remote = audience && counts.some(n => n - stage.second <= 1);
+  assert(remote ? Number.isInteger(port) && port >= 1024 && port <= 65535 : port === 0,
+    'Set the loopback producer port only with a remote programme producer');
+  if (stage?.second && audience) {
+    const stageUrl = new URL(stage.endpoint).href;
+    assert(!audience.remote.some(peer => new URL(peer.endpoint).href === stageUrl), 'Use separate browsers for the stage and audience');
+  }
+  if (port) assert(![stage.port, audience.port, Number(env.REALTIME_RELAY_PORT ?? 62974)].includes(port),
+    'Keep the producer port separate from the stage, meeting and relay');
+  return port;
 }
 
 export function stageSources(descriptions, listener, cameras) {
@@ -146,17 +162,25 @@ export function operatorTimerSummary({ measurementStart, measurementEnd, periodi
   const start = measurementStart?.timer?.until, end = measurementEnd?.timer?.until;
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   const summary = { ticks: 0, over20ms: 0, over80ms: 0, over150ms: 0, maxSlipMs: 0, peakAtMs: null };
+  const sends = { calls: 0, totalMs: 0, maxMs: 0, over1ms: 0, over20ms: 0 };
+  let complete = true;
   let previous = start;
   for (const { timer } of [...periodic, measurementEnd]) {
     if (!timer) return null;
     if (timer.until <= start || timer.until > end) continue;
     if (timer.since !== previous) return null;
     previous = timer.until;
+    if (!timer.sends) complete = false;
+    else {
+      for (const key of ['calls', 'totalMs', 'over1ms', 'over20ms']) sends[key] += timer.sends[key];
+      sends.maxMs = Math.max(sends.maxMs, timer.sends.maxMs);
+    }
     for (const key of ['ticks', 'over20ms', 'over80ms', 'over150ms']) summary[key] += timer[key];
     if (timer.maxSlipMs > summary.maxSlipMs) {
       summary.maxSlipMs = timer.maxSlipMs;
       summary.peakAtMs = Math.round(timer.peakAtMs - start);
     }
   }
+  if (complete) summary.sends = sends;
   return summary.ticks ? summary : null;
 }

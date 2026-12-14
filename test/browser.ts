@@ -75,6 +75,7 @@ export const SYNTHETIC_MIC = () => {
 
 declare global {
   interface Window {
+    __performancePresenter?: 1 | 2
     __syntheticPresentation?: {
       trackId: string
       drawnFrames: number
@@ -108,6 +109,16 @@ export const SYNTHETIC_SCREEN = () => {
       ctx.fillStyle = '#fff'; ctx.font = '70px sans-serif'; ctx.fillText('Synthetic workshop presentation', 65, 150)
       ctx.fillStyle = '#efb64c'; ctx.fillRect((source.drawnFrames * 7) % 1300, 300, 250, 350)
       ctx.fillStyle = '#65dfba'; ctx.fillRect(1500, 0, 100, 900)
+      // The two-share performance workload checks decoded pixels against
+      // the named tile. The top four bits identify the source, the rest
+      // advance with each draw. Leave the ordinary fixture unchanged.
+      if (window.__performancePresenter) {
+        const word = (window.__performancePresenter === 1 ? 0xa000 : 0x5000) | (source.drawnFrames & 0xfff)
+        for (let bit = 0; bit < 16; bit++) {
+          ctx.fillStyle = word & (1 << bit) ? '#fff' : '#000'
+          ctx.fillRect(100 * bit, 800, 100, 100)
+        }
+      }
       const gapMs = now - source.lastDrawAtMs
       if (source.drawnFrames > 0 && gapMs > source.maxGapMs) {
         source.maxGapMs = gapMs

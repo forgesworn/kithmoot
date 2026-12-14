@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { finalizeEvent, generateSecretKey, type Event } from 'nostr-tools/pure'
 import { localIdentity } from '../../src/identity.js'
 import { localPeerCrypt } from '../../src/dm.js'
-import { wrapVmlsRevocationRequest } from '../../src/vmls-revocation-request.js'
+import { verifyPersonCredential } from '../../src/vmls/binding.js'
+import { sealCredentialTombstone, wrapVmlsRevocationRequest } from '../../src/vmls-revocation-request.js'
 import { planMlsGrant, type MlsGrantRecord } from './mls-grant-ledger.js'
 import { BrowserMlsGrantForeground } from './mls-grant-custody.js'
 import { BrowserMlsGrantEndpoint } from './mls-grant-endpoint.js'
@@ -110,6 +111,30 @@ function noPublic(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe('private keeper inbox on the dedicated grant endpoint', () => {
+  it('observes only a root-signed credential deletion on an authenticated private page', async () => {
+    const f = await fixture(), secret = generateSecretKey()
+    const issuer = { ...localIdentity(secret), ...localPeerCrypt(secret) }
+    const credential = finalizeEvent({ kind: 20460, created_at: f.now(), content: '',
+      tags: [['d', issuer.pubkey], ['device', localIdentity(generateSecretKey()).pubkey],
+        ['expiration', String(f.now() + 3600)], ['scope', 'person']] }, secret)
+    const known = verifyPersonCredential(credential, f.now(), issuer.pubkey)
+    const signed = finalizeEvent({ kind: 5, created_at: f.now(), content: '', tags: [['e', known.id]] }, secret)
+    const observe = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const vault = { current: () => true, usesCoordinator: () => true, observeCredentialTombstone: observe }
+    f.events.push(await sealCredentialTombstone(issuer, f.signer.pubkey, known, signed, f.now(), () => true))
+    f.clock(f.now() + 1)
+    expect(await f.fetch().observeCredential(f.signer, f.permission, known, vault)).toBe(true)
+    expect(observe).toHaveBeenCalledWith(f.context().vault, known, expect.objectContaining({ id: signed.id }))
+    expect(f.sent.map(frame => frame[0])).toEqual(['AUTH', 'REQ', 'CLOSE'])
+    expect((await f.fetch().check(f.signer, f.permission))).toMatchObject({ value: { status: 'rate-limited' } })
+    f.clock(f.now() + 61)
+    f.unpermit()
+    expect(await f.fetch().observeCredential(f.signer, f.permission, known, vault)).toBe(false)
+    expect(observe).toHaveBeenCalledOnce()
+    expect(f.engine.openSocket).toHaveBeenCalledOnce()
+    noPublic(f)
+  })
+
   it('reads a real signed request only after keeper AUTH on the pinned Link route, with no public IO', async () => {
     const f = await fixture(); f.events.push(await f.wrap()); f.clock(f.now() + 1)
     const result = await f.fetch().check(f.signer, f.permission)

@@ -1,6 +1,7 @@
+import { renderInvitationScreens, readResponseScreens } from './mls-invitation-qr-lab.js'
 import { confirmAction } from './confirm-action.js'
 import type { StorageGrantReview } from './mls-storage-grants.js'
-import { startBoxLabTrace, readBoxLabTrace } from './mls-box-lab-trace.js'
+import { startBoxLabTrace, readBoxLabTrace, readLabOperations } from './mls-box-lab-trace.js'
 import type { BrowserMlsAccount } from './mls-persona-account.js'
 import type { BrowserMlsRoomDevelopmentOwner } from './mls-room-development-owner.js'
 import type { BrowserMlsGrantDevelopmentOwner } from './mls-grant-development-owner.js'
@@ -52,6 +53,29 @@ function install() {
       // Every invitation operation selects one explicit engine; the ordinary
       // public-room observation branch remains independently available.
       if (['create', 'drive', 'issue', 'export', 'accept', 'response', 'import-response', 'registration-request', 'register', 'receipt-add', 'update', 'remove', 'send', 'role', 'roles', 'snapshot', 'protected-snapshot'].includes(step)) labProfile()
+      if (a.privateCodes === true) {
+        if (labProfile() !== 'InvitationAdmins2' || 'authorization' in a || 'response' in a ||
+            !['issue', 'export', 'import-response', 'registration-request', 'receipt-add'].includes(step)) throw new Error('Invalid QR transfer.')
+        const owner = need(rooms)
+        const opened: any = await owner.invitation(a.routeId, step === 'issue'
+          ? { type: 'issue', session: a.session, target: a.target } : { type: 'export', session: a.session })
+        const authorization = opened?.value?.value?.authorization
+        if (opened?.state !== 'done' || opened.value?.state !== 'active' || !(authorization instanceof Uint8Array) ||
+            opened.value.value.session !== a.session) throw new Error('Cannot reopen private invitation.')
+        if (step === 'issue' || step === 'export') return { invitationScreens: await renderInvitationScreens(authorization) }
+        let envelope: Uint8Array | undefined
+        try {
+          envelope = await readResponseScreens(authorization, a.responseScreens)
+          if (!envelope) return { incomplete: true }
+          const base = { session: a.session, authorization, envelope }
+          const saved: any = await owner.invitation(a.routeId, step === 'receipt-add'
+            ? { ...base, type: 'add', receipt: bytes(a.receipt) }
+            : step === 'registration-request' ? { ...base, type: 'registration-request' } : { ...base, type: 'record' })
+          if (saved?.state !== 'done' || saved.value?.state !== 'active') throw new Error('Private response refused.')
+          if (step === 'registration-request') return { registrationRequest: base64Encode(saved.value.value.registrationRequest) }
+          return { saved: true }
+        } finally { authorization.fill(0); envelope?.fill(0) }
+      }
       switch (step) {
         case 'ordinary-public-context': if (!ordinaryPublicContext) throw new Error('Actual ordinary context unavailable.'); result = ordinaryPublicContext(); break
         case 'account-state': result = await need(account).state(); break
@@ -62,13 +86,24 @@ function install() {
         case 'device': result = await need(account).vaultState(); break
         case 'pair-room': result = await need(rooms).pair(a.code, a.relays); break
         case 'box-trace-start': result = startBoxLabTrace(); break
-        case 'box-trace-read': result = readBoxLabTrace(); break
+        case 'box-trace-read': result = { ...readBoxLabTrace(), operations: readLabOperations() }; break
         case 'node-health': labProfile(); result = await need(rooms).nodeHealth(a.routeId, a.session); break
         case 'room-device-readiness': labProfile(); result = await need(rooms).deviceReadiness(); break
         case 'routes': result = await need(rooms).routes(); break
         case 'provision': result = await need(rooms).provisionBark(a.index); break
         case 'pair-grant': result = await need(grants).pair(a.code, a.relays); break
         case 'grant-routes': result = await need(grants).routes(); break
+        case 'keeper-prepare':
+          if (labProfile() !== 'InvitationAdmins2') throw new Error('Admin2 required.')
+          result = await need(grants).prepareKeeperPermission(a.routeId, a.device, 3600, () => true)
+          break
+        case 'keeper-publish': result = await need(grants).publishKeeperPermission(a.grant, a.revision, a.revoke, () => true); break
+        case 'keeper-export': result = await need(grants).exportKeeperPermission(a.grant, a.revision); break
+        case 'keeper-records': result = await need(grants).keeperPermissions(); break
+        case 'keeper-credential':
+        case 'keeper-policy':
+          result = await need(grants).keeperCredential(a.routeId, a.issuer, a.id, a.credential, step === 'keeper-credential')
+          break
         case 'storage-records': result = await need(grants).storageRecords(); break
         case 'storage-publish': result = await need(grants).publishStorageGrant(a.grant, a.revision, a.revoke, () => true); break
         case 'storage-binding': result = await need(grants).adminStorageBinding(a.operation); break

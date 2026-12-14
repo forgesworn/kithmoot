@@ -212,8 +212,8 @@ including the pinned RelaySwarm operator and the Sapflow realtime WASM.
 The HLS origin is a separate Sapflow executable. Run from the KithMoot
 root with Node 24, OpenSSL, the compatible FFmpeg publisher and an absolute
 path to that executable. Use disposable synthetic media on loopback.
-Keep the producer (second participant) on the first machine when splitting
-the stage between two privately connected browsers.
+The producer is the second participant. By default it runs on the same
+machine as the operator.
 
 ```sh
 npm run build:lib
@@ -227,6 +227,69 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   KITHMOOT_AUDIENCE_HTTP_READERS=1990 KITHMOOT_AUDIENCE_SEGMENTS=30 \
   npm run test:realtime
 ```
+
+To isolate the operator from every stage decoder, follow the
+[second browser setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
+and set `REALTIME_SECOND_BROWSER_DEVICES` to the full participant count.
+When the producer runs on that browser, set `REALTIME_PRODUCER_PORT` to
+another free port such as 48484. Privately forward that loopback port
+from the stage host to the same port on the runner, in the same direction
+as the stage page and signalling relay. Use distinct ports for the
+meeting page, stage page, relay and producer. Keep all listeners on
+127.0.0.1. Leave the producer port unset for a local producer.
+
+Use separate browser processes for the stage and audience. Assign all
+viewers to remote browsers to remove their decoding cost from the runner.
+The operator, programme encoder and origin still share the runner.
+Confirm `stage.remoteProducer`, `stage.secondBrowserDevices` and the
+audience cohort sizes in the report. Dispose of the browser servers
+and tunnels after the run. Never include private control URLs in evidence.
+
+For a stage run, `groups[].measurement.operatorTimer.sends` counts
+synchronous transport attempts, including refusals. It reports elapsed
+milliseconds in those calls, the slowest call and counts above 1 and 20 ms.
+Missing measurement intervals make the summary unavailable. A long call
+may include time waiting to run. Check the forwarding and playback
+counters independently to establish delivery.
+
+For a stage running on one host, add `REALTIME_TRACE_AUDIO=1` to follow
+the first presenter's generated microphone to the second participant
+(the producer). The audience can still run elsewhere. A second stage
+browser or external ICE profile disables the shared clock assumption
+and is rejected. This option only instruments the disposable browser
+and operator processes.
+
+Read `groups[].audioFlight` alongside playback and operator counters.
+`sent` counts accepted sends from the first unpaused packet through
+collection, including setup. `complete` counts samples matched at all
+seven points. Each pair of points has its own sample count, median,
+95th percentile, maximum and count over 200 ms. Packets discarded before
+decode contribute to earlier measurements. Compare the counts before
+interpreting the percentiles. A fast decoder can coexist with late input.
+
+| Interval | What the probe times |
+| --- | --- |
+| `captureToSend` | Estimated microphone capture through encoding and the sender queue to an accepted send |
+| `sendToOperator` | Browser send to the operator's incoming datagram callback, including channel and callback scheduling |
+| `inOperator` | Arrival through batching and fanout to the producer's accepted send |
+| `operatorToBrowser` | Operator send to the producer's datagram callback after unpacking |
+| `browserToDecode` | Receipt through authentication and queuing to WebCodecs submission |
+| `inDecoder` | Submission to WebCodecs output, including callback scheduling |
+
+`captureToBrowser` and `captureToDecode` measure end-to-end intervals
+on the same packets. Neither includes speaker playout or audience HLS.
+The 200 ms count measures elapsed time. The receiver's late-packet
+test instead measures excess delay relative to that source's fastest
+arrival. The probe cannot distinguish network delay from an application
+waiting to receive a callback.
+
+The harness joins the first 8,192 single-fragment microphone packets by
+sequence and matches Opus output in submission order between resets.
+It retains only aggregate timing in the results file. Check `truncated`
+for a full sample table and `invalid` for reversed clock readings over
+1 ms. A clock shift over 5 ms suppresses the interval summary. Treat a
+missing summary as unknown. The report does not contain any packet
+bytes, absolute timestamps, participant IDs or publication IDs.
 
 Use `KITHMOOT_AUDIENCE_HLS_MODE=whole` for complete segments or omit
 it for Sapflow's low-latency mode. For the ten-player control, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
@@ -358,6 +421,13 @@ Individual playback checks also cover time outside complete rounds.
 An underfilled window or failed stage check fails the run. Inspect the
 round durations and per-player gaps alongside the concurrent count.
 
+If a scene check fails, inspect `groups[].audienceSceneFailure`. The
+`screen` value is −1 for the gallery, 0 for the first share or 1 for the
+second. Each entry in `players` is a partial reading in the original player
+order. A null entry means the player could not be read within two seconds.
+A null `firstGalleryMs` means the meter had not started. The last picture
+and tone observation can predate the failure. These readings never count
+as a completed audience run.
 
 In `groups[].measurement.audienceTiming`, the controller marks producer
 setup, the start of the join process, the verified gallery for everyone,

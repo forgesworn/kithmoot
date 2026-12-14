@@ -653,6 +653,204 @@ the full stage on an idle machine before drawing conclusions about
 conference quality. Private logs are under
 `kithmoot-stage-dispatch-20261213`.
 
+## Following one microphone into the producer
+
+On 13 December we followed the first presenter's microphone through
+the second participant's Opus decoder. The
+[optional timing probe](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+matches individual packets on a single stage host. It includes startup.
+Audience measurements begin separately on each viewer's first verified
+gallery. Both share changes and all 16 microphones stayed in the test.
+
+On the first 25-viewer trial, **538 of 3,355** sends took more than 200 ms
+to reach the forwarder's receive callback. All 3,355 reached the producer
+browser. Only 2,817 entered its decoder. The slowest matched send took
+1,433.7 ms to reach the operator. After that callback the longest measured
+wait to hand a packet back to the channel was 39.6 ms. These are different
+intervals. An operator can meet its own 80 ms residence deadline while
+speech is already stale on arrival.
+
+With ten viewers on the other Mac, the producer decoded all 3,438 traced
+packets. Capture to decoder output took 33.8 ms at p95. No stage path
+froze or had a resumed audio gap over 150 ms. The audience still had 20
+stalled playback windows and 5,614 missing microphone tones. The audience
+Mac had 3.78% median CPU idle. The trace covers only the stage input.
+It cannot establish what a viewer heard.
+
+### Comparing batch intervals
+
+The stage ran on the M4 Max. Each cold join requested 60 seconds of
+playback after the last viewer verified the gallery. The table shows p95
+durations for the same generated microphone. The first interval includes
+the sender channel, transport, native processing and scheduling of the
+incoming callback. The second ends at the forwarder's accepted send.
+The third ends at delivery to the producer browser. The last covers
+WebCodecs submission to output for surviving packets. Do not add these
+percentiles.
+
+| Viewers M4 / M1 | Batch | CPU idle M4 | Send to operator | Inside operator | To browser | Decode | Stage gaps over 150 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 / 10 | 4 ms | 51.27% | 3.8 ms | 4.6 ms | 0.5 ms | 0.3 ms | 0 |
+| 25 / 0 | 4 ms | 4.48% | 377.5 ms | 6.3 ms | 2.2 ms | 0.7 ms | 11,010 |
+| 25 / 0 | 8 ms | 11.36% | 1,341.3 ms | 8.7 ms | 1.2 ms | 0.4 ms | 6,628 |
+| 25 / 0 | 4 ms | 3.33% | 1,253.4 ms | 7.4 ms | 1.3 ms | 0.5 ms | 7,161 |
+| 25 / 0 | 8 ms | 16.02% | 13.5 ms | 8.7 ms | 1.0 ms | 0.4 ms | 84 |
+| 8 / 2 | 4 ms | 34.70% | 7.9 ms | 5.1 ms | 0.7 ms | 0.3 ms | 222 |
+| 10 / 0 | 4 ms | 29.09% | 9.6 ms | 5.1 ms | 0.8 ms | 0.3 ms | 0 |
+
+The 8 ms experiment reduced accepted sends from 6,103–6,181 per second
+to 5,592–5,633. All four 25-viewer trials failed. The machines had other
+workloads, and none of these four trials retained 25% idle CPU. Keep the
+4 ms window. To separate channel delay from native callback scheduling,
+time ingress before the handoff to JavaScript on an isolated operator.
+
+
+### Checking stage and viewer results separately
+
+Splitting the viewers eight and two gave a clean audience sample but
+222 resumed stage audio gaps over 150 ms. The M1 had 0.29% median CPU
+idle. Moving all ten viewers to the M4 gave one passing minute with
+no stage gaps over 150 ms, frozen video paths, stalls or missing tones.
+The producer decoded all 3,323 packets from the sampled microphone.
+The gallery opened in 2,204 ms at p95. The hosts were shared and load
+changed between runs. This does not establish a viewer limit.
+
+An early four-person check matched only 22 of 496 decoder outputs by
+timestamp. WebCodecs can reconstruct the output clock. Matching each
+generated 20 ms Opus input to the next output in order matched all 496
+on repeat and all 697 in the four-seat, two-camera check. This assumption
+is specific to the generated stream.
+
+[Measurements and checksums](evidence/programme-flight-20261213.json)
+cover all eight full-stage trials, including the untraced baseline.
+
+## Separating the transport callback from the stage
+
+On 14 December we tested the gap before the operator handles an incoming
+packet. In two 16-seat trials with 25 Chromium players on the M4 Max,
+the native callback received every sampled microphone packet within
+43 ms of the sender handing it to the channel. The longest waits from
+that callback to the JavaScript router were 346.8 and 299.4 ms.
+
+| Trial | Packets timed | Send to native p95 | Callback to router p95 | Inside router p95 | Callback waits over 200 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native timing | 3,373 | 3.0 ms | 40.8 ms | 5.7 ms | 13 |
+| Native timing and send cost | 3,363 | 3.2 ms | 30.8 ms | 5.4 ms | 14 |
+
+The disposable binding recorded a monotonic clock reading on receipt
+of a binary message and computed elapsed time while preparing the
+JavaScript arguments. The fixture subtracted this duration at JavaScript
+entry. Any intervening scheduling delay is charged to the first interval.
+This measures callback backlog on this host. It does not distinguish CPU
+scheduling from transport work, or establish behaviour over the internet.
+
+In the second trial the operator spent 31.94 of 39.70 active event loop
+seconds in synchronous send calls. This includes pauses during a call.
+The rehearsal now measures that cost with the ordinary pinned binding.
+The native timing patch was only used for diagnosis.
+
+### Experiments rejected
+
+- Sending video to eight recipients per event loop turn left 8,410
+  speech gaps over 150 ms. All 270 video paths froze during the run.
+- Combining small video and audio frames in 1,150 bytes still left 870
+  long gaps. Increasing the envelope to 4,096 bytes roughly halved the
+  send count in one trial. It still missed 446 tones. A repeat under load
+  missed 31,047 and failed the clock check. Extending the wait to 8 ms
+  missed 4,469. These formats were confined to the trial.
+- Four transport processes with a single router refused 70,440 sends
+  during measurement. A further 3,672 accepted packets failed or expired
+  in the workers. Counting submissions alone would hide this loss.
+
+Keep the current wire format, four millisecond audio window and single
+operator. None of the experimental alternatives qualified. The trials
+ran under different background loads, so the counts cannot rank their
+steady-state capacity.
+
+### Moving all stage browsers off the runner
+
+The [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+can now put all the stage clients, including the producer, on a second
+browser. On two Macs the four-person stage passed. With the M4 running
+16 stage clients and 25 viewers the M1 still had to run the operator,
+encoder and origin. Every viewer reached the gallery. A later check
+timed out. Median idle CPU was 0.47% on the M1, and the operator missed
+a timer by 23.7 seconds. A complete playback report was unavailable.
+
+On the M4 alone, using a separate stage browser, both ten-viewer runs
+passed. Both 25-viewer runs failed. The final pair used the checked-in
+send timer with the reviewed native sources. Each viewer checked 16
+tones every 100 ms, starting on its own first verified gallery. We
+continued for a minute after the last verified gallery.
+
+| Viewers | Gallery p95 | Time inside sends | Slowest send | Missing tones / checks | Stage gaps over 150 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2,009 ms | 19.93 s | 5.96 ms | 0 / 96,128 | 0 |
+| 25 | 2,405 ms | 34.39 s | 78.11 ms | 8,600 / 241,568 | 1,968 |
+
+No viewer stalled in this pair. Neither run froze a video path. A
+playback progress check alone would have missed the audio failure.
+Separate the encoder and origin from the operator on hosts with spare
+capacity before drawing conclusions about sustainable audience size.
+
+[Aggregate results and checksums](evidence/programme-ingress-20261214.json)
+include setup failures. The transport experiments and original native
+trace remain private in the run evidence under
+`kithmoot-stage-ingress-20261214`. The temporary builds were discarded.
+
+## Forwarder on a separate Mac
+
+On 14 December we put only the forwarding service and its test controller
+on the M1. The M4 Max ran all sixteen generated stage clients, both
+protected presentations, FFmpeg, Sapflow and 25 simultaneous Chromium
+viewers. Signalling used a private tunnel. Media used direct ICE. The
+temporary controller passed generated client public keys and a disposable
+namespace to the M1, which generated its own operator key. Both machines
+were shared.
+
+Every viewer reached the gallery. The first screen check timed out.
+Median idle CPU was 5.97% on the M1 and 16.84% on the M4. One operator
+timer ran 9.76 seconds late. The slowest individual send was 55 ms. In
+the interval containing the longest slip, 46,430 sends took a combined
+88 ms, including refusals. The router reported 77,868 dropped datagrams
+in that interval. We still need to establish where the rest of that
+interval went. A four-person run with ten players had no long stage
+gap but every viewer missed the same two microphone tones together.
+
+### Keeping the evidence from a failed scene
+
+The stage now reuses one cleared canvas per listener for video checks.
+In 120 pairs of 17 generated Chromium feeds the median time to sample
+the pictures fell from 1.2 ms to 0.4 ms. All 270 video paths still get
+checked. A failed scene retains partial per-player readings, including
+players that never saw the gallery. On the M4 alone, a first-share
+timeout left readings for all 25 players. Every one had waited for media at
+least once. Median idle CPU was 1.71%.
+
+We also tested [shorter mixer restarts](stage-listening.md#recovering-after-a-long-gap)
+on the M4. The following runs used one-second keyframes, low-latency
+parts and a full minute after the last verified gallery. Each player
+listened for every microphone from its own first verified gallery.
+
+| Players | Restart | Median idle CPU | Gallery p95 | Missing tones / checks | Stage gaps over 150 ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 10 | Original | 31.28% | 1,994 ms | 36 / 96,016 | 11 |
+| 10 | Original | 6.85% | 2,343 ms | 7,267 / 96,272 | 3,998 |
+| 10 | Shorter | 36.00% | 1,909 ms | 175 / 96,000 | 0 |
+| 25 | Shorter | 1.69% | 2,403 ms | 106,728 / 241,040 | 17,569 |
+
+All four runs failed the audience sound check. None reported a viewer
+stall. Changing background loads prevent a comparison of the mixer
+settings here. Use the matched replay for that comparison. Before
+increasing the audience, repeat on machines with measured CPU reserve
+for the operator, encoder and viewers throughout the run. Include short
+interruptions in the producer inputs even when stage gaps stay under
+150 ms.
+
+[Results and checksums](evidence/programme-operator-20261214.json) include
+all attempts. The temporary two-host scripts, original reports and mixer
+replay are retained privately under `kithmoot-stage-operator-20261214`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

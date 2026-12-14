@@ -57,20 +57,27 @@ function provisionRequest(value) {
 }
 
 // For the private loopback handoff only. This never makes an approval decision.
-export function permittedApprovalDto(details, appOrigin, now = Date.now(), ordinary = false) {
+export function permittedApprovalDto(details, appOrigin, now = Date.now(), ordinary = false, keeperRead = false) {
   if (!plain(details) || details.origin !== appOrigin || !HEX64.test(details.pubkey) ||
       !Number.isFinite(details.expiresAt) || details.expiresAt <= now) return
-  let event = null, provision = null
+  let event = null, provision = null, decryption
   if (details.method === 'signEvent') {
     event = eventRequest(details.event, appOrigin, ordinary)
     if (!event || details.provision) return
   } else if (details.method === 'heartwood_provision_rendezvous') {
     provision = provisionRequest(details.provision)
     if (!provision || details.event) return
+  } else if (keeperRead && details.method === 'nip44.decrypt') {
+    const c = details.crypto
+    if (details.event || details.provision || !plain(c) || c.method !== details.method || c.inputType !== 'ciphertext' ||
+        c.complete !== true || !HEX64.test(c.peerPubkey) || typeof c.inputPreview !== 'string' ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(c.inputPreview) || c.inputPreview.length > 4096 ||
+        c.inputBytes !== c.inputPreview.length || c.previewBytes !== c.inputBytes) return
+    decryption = { peer: c.peerPubkey, ciphertextSha256: sha256(c.inputPreview) }
   } else if (details.method === 'getPublicKey' || details.method === 'getRelays' ||
       ordinary && ['nip44.encrypt', 'nip44.decrypt'].includes(details.method)) {
     if (details.event || details.provision) return
   } else return
-  const exact = { method:details.method, origin:details.origin, pubkey:details.pubkey, event, provision }
+  const exact = { method:details.method, origin:details.origin, pubkey:details.pubkey, event, provision, ...(decryption ? { decryption } : {}) }
   return { ...exact, expiresAt:details.expiresAt, sha256:sha256(JSON.stringify(stable(exact))) }
 }

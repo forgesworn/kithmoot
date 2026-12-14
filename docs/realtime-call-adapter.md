@@ -231,8 +231,9 @@ do not acquire this delay. Check lip sync before using a producer as a
 speaker. The setting grants no permission to publish.
 
 The extra time applies to the first block and after an explicit reset.
-An underrun uses ordinary restart timing. The limit stays at eight
-outstanding blocks per source and 150 ms to the next scheduled start.
+Both modes use the same restart timing after an underrun. The limit stays
+at eight outstanding blocks per source and 150 ms to the next scheduled
+start.
 More reserve leaves less room for incoming bursts. Use interactive timing
 for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
 
@@ -418,7 +419,10 @@ using the same port numbers. Forward the browser control socket in the
 opposite direction, also on loopback. Set `REALTIME_SECOND_BROWSER_WS` to
 its private `ws://127.0.0.1` endpoint on the runner and
 `REALTIME_SECOND_BROWSER_DEVICES` to the number of trailing participants
-on that browser. Close the browser server and tunnels afterwards.
+on that browser. Set it to the full participant count to leave all
+stage decoding off the operator host. A remote programme producer also
+needs a private loopback port as described in the combined rehearsal.
+Close the browser server and tunnels afterwards.
 
 The split run uses direct ICE with generated participants. Media travels
 through the operator independently of the control tunnels. Frame age uses
@@ -465,9 +469,13 @@ the transfer, within the existing per-source queue limit. When the lead
 falls to 640 samples (the batch interval plus two 128-sample quanta), the
 mixer sends the waiting batch immediately. After missing a boundary by up
 to 8 ms, the source resumes one 20 ms period after that boundary. This
-leaves at least 12 ms for transfer. Longer interruptions and new sources
-use the full startup lead. Hidden pages
-transfer immediately because browsers may throttle their timers. Playback
+leaves at least 12 ms for transfer. For a slip over 8 ms and under 80 ms,
+use the ordinary startup lead. After at least 80 ms without scheduled
+audio, send the next block immediately and aim to play it 12 ms later.
+This saves 16 ms in the foreground and 8 ms in the background, at the
+cost of less time to handle a second delay. New sources and resets keep
+their startup reserve. Hidden pages transfer immediately because browsers
+may throttle their timers. Playback
 still applies each source's own gain and measures its level independently.
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
 blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.

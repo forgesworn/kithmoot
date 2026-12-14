@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { capCameraSender, cameraRungFor, CAMERA_RUNG_MEDIUM, CAMERA_RUNG_SMALL } from './camera-budget.js'
 import { Mesh } from './mesh.js'
@@ -57,6 +57,63 @@ describe('capCameraSender', () => {
     expect(scale(fakeTrack('video'))).toBe(1)
   })
 
+  describe('camera dimensions arrive after the sender starts', () => {
+    const starting = () => {
+      const settings: MediaTrackSettings = {}
+      const getSettings = vi.fn(() => settings)
+      const track = Object.assign(fakeTrack('video'), { getSettings })
+      return { settings, getSettings, track, s: sender(track) }
+    }
+
+    it('caps rate immediately then scales the first usable picture, preserving later sender settings', async () => {
+      vi.useFakeTimers()
+      try {
+        const { s, settings } = starting()
+        capCameraSender(s, CAMERA_RUNG_SMALL)
+        expect(s.calls[0]!.encodings[0]).toMatchObject({ maxBitrate: 500_000, maxFramerate: 15, scaleResolutionDownBy: 1 })
+        await vi.advanceTimersToNextTimerAsync()
+        expect(s.calls).toHaveLength(1)
+        await s.setParameters({ encodings: [{ ...s.getParameters().encodings[0], active: false }] })
+        Object.assign(settings, { width: 480, height: 640 })
+        await vi.runAllTimersAsync()
+        expect(s.calls).toHaveLength(3)
+        expect(s.getParameters().encodings[0]).toMatchObject({ active: false, scaleResolutionDownBy: 480 / 360 })
+      } finally { vi.useRealTimers() }
+    })
+
+    it.each(['lift', 'replace', 'share', 'stop', 'close'])('abandons the delayed cap on %s', async change => {
+      vi.useFakeTimers()
+      try {
+        const { s, settings, track } = starting()
+        let current = true
+        capCameraSender(s, CAMERA_RUNG_SMALL, () => current)
+        if (change === 'lift') capCameraSender(s, undefined)
+        if (change === 'replace') s.track = sized(1280, 720)
+        if (change === 'share') track.contentHint = 'detail'
+        if (change === 'stop') track.stop()
+        if (change === 'close') current = false
+        const count = s.calls.length
+        Object.assign(settings, { width: 640, height: 480 })
+        await vi.runAllTimersAsync()
+        expect(s.calls).toHaveLength(count)
+      } finally { vi.useRealTimers() }
+    })
+
+    it('keeps one bounded wait per sender when dimensions stay private', async () => {
+      vi.useFakeTimers()
+      try {
+        const { s, getSettings } = starting()
+        capCameraSender(s, CAMERA_RUNG_MEDIUM)
+        capCameraSender(s, CAMERA_RUNG_SMALL)
+        expect(vi.getTimerCount()).toBe(1)
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(vi.getTimerCount()).toBe(0)
+        expect(getSettings.mock.calls.length).toBeLessThanOrEqual(6)
+        expect(s.calls).toHaveLength(2)
+      } finally { vi.useRealTimers() }
+    })
+  })
+
   it('lifts the rung again, and asks nothing when there is nothing to change', () => {
     const s = sender(sized(640, 480))
     expect(capCameraSender(s, undefined)).toBe(false)
@@ -65,6 +122,15 @@ describe('capCameraSender', () => {
     expect(capCameraSender(s, undefined)).toBe(true)
     expect(s.calls.at(-1)).toEqual({ encodings: [{ scaleResolutionDownBy: 1 }] })
     expect(s.calls).toHaveLength(2)
+  })
+
+  it('pauses and resumes the encoding without touching its other fields', () => {
+    const s = sender(sized(640, 480), [{ active: true, scaleResolutionDownBy: 1 }])
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, true)).toBe(true)
+    expect(s.calls.at(-1)!.encodings[0]).toMatchObject({ active: false, maxBitrate: 500_000 })
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, true)).toBe(false)
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, false)).toBe(true)
+    expect(s.calls.at(-1)!.encodings[0]).toMatchObject({ active: true, maxBitrate: 500_000 })
   })
 
   it('never touches a screen share, audio, an empty sender or one with no encodings yet', () => {
@@ -127,23 +193,45 @@ describe('Peer.setCameraRung', () => {
     peer.close()
   })
 
-  it('restores the latest group ceiling after a temporary speech limit', async () => {
+  it('stops the camera encoding for speech without renegotiating, and resumes at the latest group ceiling', async () => {
     let limit!: (on: boolean) => void
     const factory = Object.assign(createFakeFactory(), {
       onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
     })
     const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
-    const camera = fakeTrack('video')
-    await peer.start([camera]); await settle()
-    const sender = sendersOf(factory.instances[0]!).find(s => s.track === camera)!
+    const camera = fakeTrack('video'), mic = fakeTrack('audio')
+    await peer.start([camera, mic]); await settle()
+    const pc = factory.instances[0]!
+    const callsBefore = pc.calls.length
+    const sender = sendersOf(pc).find(s => s.track === camera)!
+    const audio = sendersOf(pc).find(s => s.track === mic)!
     limit(true)
+    expect(sender.parameters.encodings[0]!.active).toBe(false)
     peer.setCameraRung(CAMERA_RUNG_SMALL)
-    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(180_000)
-    limit(false)
+    expect(sender.parameters.encodings[0]!.active).toBe(false)
     expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    limit(false)
+    expect(sender.parameters.encodings[0]!.active).toBe(true)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    expect(audio.parameterCalls).toEqual([])
+    expect(pc.calls.slice(callsBefore).filter((c) => c.method !== 'getStats')).toEqual([])
     peer.close()
     limit(true)
-    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    expect(sender.parameters.encodings[0]!.active).toBe(true)
+  })
+
+  it('leaves a screen share sending while the camera is stopped, and stops a camera added later', async () => {
+    let limit!: (on: boolean) => void
+    const factory = Object.assign(createFakeFactory(), {
+      onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
+    })
+    const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
+    const screen = share()
+    await peer.start([screen]); await settle()
+    limit(true)
+    const pc = factory.instances[0]!
+    expect(sendersOf(pc).find(s => s.track === screen)!.parameters.encodings[0]!.active).not.toBe(false)
+    peer.close()
   })
 
   it('caps a camera added after the cap was set, and leaves a share alone', async () => {

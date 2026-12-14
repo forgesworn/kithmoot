@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-const { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
+const { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
 
 describe('forwarded stage measurements', () => {
   it('keeps stage controls off the default and mesh runs and bounds the second browser', () => {
@@ -13,6 +13,26 @@ describe('forwarded stage measurements', () => {
     expect(() => stageProfile(split, [16], true)).toThrow()
     expect(() => stageProfile({ ...split, REALTIME_SECOND_BROWSER_WS: 'ws://test.invalid/' }, [16], true)).toThrow()
     expect(stageProfile({ ...split, REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/test' }, [16], true)).toMatchObject({ second: 2, cameras: 4 })
+  })
+
+  it('can put the entire stage on a private browser while reserving a separate producer port', () => {
+    const env = { REALTIME_STAGE_CAMERAS: 'all', REALTIME_STAGE_PORT: '62360', REALTIME_RELAY_PORT: '62361',
+      REALTIME_SECOND_BROWSER_DEVICES: '16', REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/stage' }
+    const stage = stageProfile(env, [16], true)
+    const audience = { port: 62362, remote: [{ endpoint: 'ws://127.0.0.1:62364/audience' }] }
+    expect(stage.second).toBe(16)
+    expect(() => stageProfile(env, [12, 16], true)).toThrow()
+    expect(producerPort(env, [16], stage, false)).toBe(0)
+    expect(producerPort(env, [16], { ...stage, second: 14 }, audience)).toBe(0)
+    expect(() => producerPort(env, [16], stage, audience)).toThrow()
+    for (const port of ['1', '1024.5', '65536', '62360', '62361', '62362', 'NaN']) {
+      expect(() => producerPort({ ...env, REALTIME_PRODUCER_PORT: port }, [16], stage, audience)).toThrow()
+    }
+    const configured = { ...env, REALTIME_PRODUCER_PORT: '62365' }
+    expect(producerPort(configured, [16], stage, audience)).toBe(62365)
+    expect(producerPort(configured, [16], { ...stage, second: 15 }, audience)).toBe(62365)
+    expect(() => producerPort(configured, [16], stage, false)).toThrow()
+    expect(() => producerPort(configured, [16], stage, { ...audience, remote: [{ endpoint: stage.endpoint }] })).toThrow()
   })
 
   it('balances four camera slots across sixteen publishers without hiding either presentation', () => {
@@ -170,6 +190,16 @@ describe('forwarding operator timer', () => {
     expect(operatorTimerSummary({ measurementStart, measurementEnd, periodic })).toEqual({
       ticks: 24, over20ms: 2, over80ms: 2, over150ms: 1, maxSlipMs: 160, peakAtMs: 480,
     })
+  })
+
+  it('isolates synchronous send time within the measured intervals and omits incomplete data', () => {
+    const sends = { calls: 4, totalMs: 30, maxMs: 24, over1ms: 2, over20ms: 1 }
+    const end = { timer: { ...measurementEnd.timer, sends } }
+    const middle = sample(1000, 1500, 10)
+    const periodic = [{ timer: { ...middle.timer, sends: { ...sends, totalMs: 41, maxMs: 32 } } }]
+    expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic }).sends)
+      .toEqual({ calls: 8, totalMs: 71, maxMs: 32, over1ms: 4, over20ms: 2 })
+    expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic: [middle] })).not.toHaveProperty('sends')
   })
 
   it('handles short runs and reports missing coverage as unknown', () => {

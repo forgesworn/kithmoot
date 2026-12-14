@@ -43,11 +43,49 @@ gallery page and popout count fixed across before/after comparisons. Record any
 change instead of treating the runs as comparable. A plugged-in Mac mini can
 provide CPU and media measurements, but no battery result.
 
+## Constrained devices and per-pair verdicts
+
+These options are for diagnosing a poor group call. They run each impaired
+device in its own browser process on the measurement host, so they model a
+constrained uplink or a busy device, not a real phone, radio or carrier NAT.
+
+- `PERF_PAIRS=1` records audio for every ordered pair (sender, receiver):
+  packet loss, concealed samples as a share of samples received and jitter
+  buffer delay. A pair is bad when more than 5% of its samples are concealed,
+  more than 3% of its packets are lost, or the listening probe reports a gap.
+  The matrix shows when one listener hears a sender and another does not.
+- `PERF_STARVE_DEVICES=2,5` starves those devices of CPU. `PERF_STARVE_MODE`
+  is `taskpolicy` (macOS background priority for the device's own processes;
+  the default), `cdp` (renderer main thread only, at `PERF_STARVE_RATE`,
+  default 6) or `both`. Main-thread throttling alone does not touch audio.
+- `PERF_TURN_URL` with `PERF_RELAY_DEVICES=all` or a device list joins those
+  devices relay-only through the loopback relay in `test/perf-turn-relay.mjs`,
+  as user `d<device>`. Start the relay first:
+
+  ```sh
+  node test/perf-turn-relay.mjs --port 34781 --stats /tmp/turn-stats.json --shape d2=750:50:1,d3=750:50:1
+  PERF_DEVICES=7 PERF_WORKLOADS=video PERF_PAIRS=1 PERF_TURN_URL='turn:127.0.0.1:34781?transport=udp' PERF_RELAY_DEVICES=all E2E_PORT=4373 npx playwright test -c playwright.performance.config.ts
+  ```
+
+  `--shape user=kbps:queueMs:lossPercent` limits what that device sends, and
+  `--down` what it receives. Chromium's `WebRTC-FakeNetworkSendConfig` field
+  trial had no effect in the builds tried, so the relay is the only way the
+  collector caps an uplink.
+- `PERF_SHAPE_GATE` names a file the relay watches (`--gate`). The collector
+  writes 1 to it when the measured window starts, so a cap begins after media
+  is flowing.
+- `PERF_SPEECH_PRIORITY=off` stores the "Prioritise speech" setting as off on
+  every device. It is on by default, so leave the variable unset for the app's
+  own behaviour and use `off` for the comparison run. `=1` stores `on`.
+
+Run each comparison back to back and record host load before and after: a
+shared measurement host can move concealment by a few percent on its own.
+
 ## Measurements and acceptance
 
 The opt-in local collector starts a production PWA build and a deterministic
 local relay and joins isolated Chromium clients through the real room controls.
-Choose idle, chat-only, audio, video or video with one screen share. Media
+Choose idle, chat-only, audio, video or video with one or two screen shares. Media
 workloads wait for usable audio and decoded video from every expected publisher;
 idle and chat-only clients keep capture off. It saves per-stream counters,
 selected route types, video playback counters, transport counters and renderer
@@ -71,6 +109,26 @@ The last listener arrives after the host starts sharing.
 ```sh
 PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_WORKLOAD=share PERF_LATE_JOIN=1 PERF_SECONDS=15 npx playwright test -c playwright.performance.config.ts
 ```
+
+Use `PERF_SHARES=2` with the offline share workload, at least two speakers
+and at least three clients. Both speakers share before the late arrival.
+For example, run this with two browser processes.
+
+```sh
+E2E_RELAYS=local PERF_LOCAL_BROWSER_PROCESSES=2 PERF_WORKLOAD=share PERF_SHARES=2 \
+  PERF_DEVICES=8 PERF_SPEAKERS=2 PERF_LATE_JOIN=1 PERF_PAIRS=1 PERF_SECONDS=30 \
+  npx playwright test -c playwright.performance.config.ts
+```
+
+The collector reads a source identifier and a moving counter from each
+remote screen in its expected call tile about every two seconds. A missing,
+swapped, repeated or backwards picture fails the run. The first sample
+establishes the baseline. Shorter stalls between samples can escape detection.
+`presentations[].receivers` lists the clients in join order, with a presenter
+number and frame counter for each remote share. It stores no pixels.
+Both synthetic screens are silent. Add `PERF_LISTENING=1` to check microphone
+markers in the rendered tab mix separately. Use foreground tiles without
+docking, a popout, studio, hidden tabs or an intentional presentation pause.
 
 For a late-join check, use `PERF_LATE_JOIN=1` with video or share and at least
 three clients. The collector waits for audio and decoded video in the existing
@@ -180,10 +238,10 @@ a 45-minute synthetic soak. The private JSON is under the run's ignored
 `qualified: false`, zero physical devices and unavailable battery/thermal data.
 This collector covers foreground workloads, a docked call, one share popout and
 one hidden camera tab across configurable local processes or two host placements.
-Locked operation,
-route forcing, network
-impairment, churn, multiple shares, gallery/speaker/pin comparisons and
-physical-device capture remain additional work. It performs no third-party
+It can also check two simultaneous foreground shares or force selected
+clients through the test TURN relay. Locked operation, network impairment,
+churn, gallery/speaker/pin comparisons and physical-device capture remain
+additional work. It performs no third-party
 analytics uploads.
 
 HTTP request/response/failure counts and encoded response bytes, plus WebSocket

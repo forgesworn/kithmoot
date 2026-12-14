@@ -186,12 +186,13 @@ export async function createPcmPlayout(context: AudioContext, capacity: number, 
         const lead = START_LEAD + (background ? 0 : HANDOFF_SAMPLES)
         let start = nextFrame || now + lead + reserve
         if (start <= now) {
-          // If we missed the boundary by at most one batch interval,
-          // resume on the next 20 ms boundary with at least 12 ms left.
-          // A longer interruption needs the full startup lead again.
-          start = now - start <= HANDOFF_SAMPLES
-            ? start + START_LEAD
-            : now + lead
+          const late = now - start
+          // Keep the next 20 ms boundary for small slips. After four
+          // missing periods, use the same minimum lead (12 ms) and
+          // hand off immediately, leaving room for the returning burst.
+          if (late <= HANDOFF_SAMPLES) start += START_LEAD
+          else if (late >= 4 * START_LEAD) start = now + START_LEAD - HANDOFF_SAMPLES
+          else start = now + lead
         }
         if (start - now > MAX_AHEAD) return false
         const decoded = new Float32Array(frames), epoch = slot.epoch

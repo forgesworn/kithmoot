@@ -1,5 +1,21 @@
 [
   {
+    "desktopVersion": "0.1.268",
+    "date": "14 December 2026",
+    "title": "Joining while someone is sharing",
+    "changes": [
+      "Fixed a pause that could leave you looking at the first frame of a shared screen for several seconds when you joined a call."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.267",
+    "date": "14 December 2026",
+    "title": "Camera quality in group calls",
+    "changes": [
+      "When you switch on your camera in a group call, KithMoot now checks the picture size again if the camera starts slowly. It can then reduce the work your device does to send video without reducing screen share quality."
+    ]
+  },
+  {
     "desktopVersion": "0.1.266",
     "date": "13 December 2026",
     "title": "Camera recovery and invited stages",

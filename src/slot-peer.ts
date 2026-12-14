@@ -359,7 +359,7 @@ export class SlotPeer implements NegotiatingPeer {
   setCameraRung(rung: Readonly<CameraRung> | undefined): void {
     if (this.#closed || rung === this.#cameraBudget.group) return
     this.#cameraBudget.group = rung
-    if (!this.#cameraBudget.reduced) this.#applyCameraRung()
+    this.#applyCameraRung()
   }
 
   #applyCameraRung(): void {
@@ -367,8 +367,8 @@ export class SlotPeer implements NegotiatingPeer {
     // A slot's sender belongs to its transceiver; ask for those directly.
     const senders = this.#pc?.getTransceivers?.().map((transceiver) => transceiver.sender) ?? this.#pc?.getSenders?.() ?? []
     for (const sender of senders) {
-      const rung = this.#cameraBudget.current
-      if (sender.track && published.has(sender.track)) capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung)
+      const rung = this.#cameraBudget.current, paused = this.#cameraBudget.reduced
+      if (sender.track && published.has(sender.track)) capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung && this.#cameraBudget.reduced === paused, paused)
     }
   }
 
@@ -524,8 +524,8 @@ export class SlotPeer implements NegotiatingPeer {
       this.#restarted = false
       // A new generation's senders start uncapped; so do engines that expose
       // no encodings before negotiation.
-      if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
-      this.#preferShareEncoding()
+      if (this.#cameraBudget.applies) this.#applyCameraRung()
+      this.#preferShareEncoding(true)
       if (this.#retiring && this.#handoverTimer === undefined) {
         this.#handoverTimer = this.#clock.setTimer(MEDIA_HANDOVER_SETTLE_MS, () => {
           this.#handoverTimer = undefined
@@ -834,7 +834,7 @@ export class SlotPeer implements NegotiatingPeer {
 
   // ------------------------------------------------------------------ slots
 
-  #preferShareEncoding(): void {
+  #preferShareEncoding(waitForFrames = false): void {
     const pc = this.#pc
     const slots = this.#slots
     if ((this.#tier !== 'direct' && this.#tier !== 'turn') || !pc?.currentLocalDescription ||
@@ -842,8 +842,9 @@ export class SlotPeer implements NegotiatingPeer {
     const sender = slots.sender('screen')
     if (!sender) return
     const track = sender.track
+    if (track && pc.connectionState !== 'connected') return
     void preferEfficientShareEncoding(sender, () => !this.#closed && this.#pc === pc &&
-      pc.signalingState === 'stable' && (!track || this.#tracks.includes(track)))
+      pc.signalingState === 'stable' && (!track || (pc.connectionState === 'connected' && this.#tracks.includes(track))), waitForFrames)
   }
 
   async #applyTracks(): Promise<void> {
@@ -859,7 +860,7 @@ export class SlotPeer implements NegotiatingPeer {
     }
     if (!slots) return
     const broken = await slots.apply(this.#tracks, resolve)
-    if (this.#cameraBudget.current !== undefined) this.#applyCameraRung()
+    if (this.#cameraBudget.applies) this.#applyCameraRung()
     this.#preferShareEncoding()
     if (broken.length === 0) return
     // The only path in §3.1 where a slot change still costs a negotiation.
