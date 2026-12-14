@@ -196,12 +196,14 @@ export async function createPcmPlayout(context: AudioContext, capacity: number, 
         let start = nextFrame || now + lead + reserve
         if (start <= now) {
           const late = now - start
-          // Keep the next 20 ms boundary for small slips. After four
-          // missing periods, use the same minimum lead (12 ms) and
-          // hand off immediately, leaving room for the returning burst.
-          if (late <= HANDOFF_SAMPLES) start += START_LEAD
+          // Keep the next boundary if we can still give the worklet
+          // 8 ms. Otherwise restart within one period. After four
+          // missing periods, hand off immediately with 12 ms of lead.
+          // After six, 8 ms fits a full burst (8 + 7 × 20 = 148 ms).
+          if (late <= START_LEAD - HANDOFF_SAMPLES) start += START_LEAD
+          else if (late >= 6 * START_LEAD) start = now + HANDOFF_SAMPLES
           else if (late >= 4 * START_LEAD) start = now + START_LEAD - HANDOFF_SAMPLES
-          else start = now + lead
+          else start = now + START_LEAD
         }
         if (start - now > MAX_AHEAD) return false
         const decoded = new Float32Array(frames), epoch = slot.epoch
