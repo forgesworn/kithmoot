@@ -105,10 +105,13 @@ test('authenticated installation replacement holds the room before fetching', as
   expect(await run(page, 'C.status()')).toMatchObject({ calls: 1 })
   expect((await run(page, 'C.local()')).value).toHaveLength(1)
 })
+async function holdManualRound(page: Page, session: string, at: string) {
+  const state = await page.evaluate(({ session, at }) => (window as any).C.manualUntilHeld(session, at), { session, at })
+  expect(state).toMatchObject({ phase: at, settled: false })
+}
 for (const at of ['pre', 'fetch', 'stop']) test(`manual owner retains actual native ownership until ${at} settles`, async ({ context }) => {
   const { page, session } = await saved(context)
-  await page.evaluate(({ at, session }) => { (window as any).C.configure('manual-hold-' + at); (window as any).C.manual(session) }, { at, session })
-  await expect.poll(() => run(page, 'C.status()')).toMatchObject({ phase: at, settled: false })
+  await holdManualRound(page, session, at)
   expect(await run(page, 'C.lockAvailable()')).toBe(false)
   if (at !== 'stop') expect(await page.evaluate(id => (window as any).C.driverLockAvailable(id), session)).toBe(false)
   await run(page, 'C.release()')
@@ -118,8 +121,7 @@ for (const at of ['pre', 'fetch', 'stop']) test(`manual owner retains actual nat
 })
 for (const kind of ['owner','generation','mode','key','rollback','deadline','hidden','pause']) test(`manual owner withholds counts after ${kind} during real cleanup`, async ({ context }) => {
   const { page, session } = await saved(context)
-  await page.evaluate(session => { (window as any).C.configure('manual-hold-stop'); (window as any).C.manual(session) }, session)
-  await expect.poll(() => run(page, 'C.status()')).toMatchObject({ phase: 'stop', settled: false })
+  await holdManualRound(page, session, 'stop')
   // Time can pass while native cleanup is held without another clock observation.
   if (kind === 'rollback') await run(page, 'C.advanceClock(2)')
   await page.evaluate(kind => (window as any).C.interrupt(kind), kind)
@@ -130,8 +132,7 @@ for (const kind of ['owner','generation','mode','key','rollback','deadline','hid
 })
 test('fresh generation written during cleanup cannot inherit an earlier round result', async ({ context }) => {
   const { page, session } = await saved(context)
-  await page.evaluate(session => { (window as any).C.configure('manual-hold-stop'); (window as any).C.manual(session) }, session)
-  await expect.poll(() => run(page, 'C.status()')).toMatchObject({ phase: 'stop', settled: false })
+  await holdManualRound(page, session, 'stop')
   await page.evaluate(id => (window as any).C.queue(id), session)
   await run(page, 'C.release()')
   expect(await run(page, 'C.finish()')).toMatchObject({ state: 'done', value: { state: 'pending' } })
