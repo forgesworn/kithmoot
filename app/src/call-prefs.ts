@@ -52,8 +52,9 @@ export function storeNoiseGate(store: DeviceStore, threshold: number | null): vo
 const MIC_DEVICE_KEY = 'kithmoot.call.micDeviceId'
 const SPEECH_PRIORITY_KEY = 'kithmoot.call.speechPriority'
 
+/** On unless this device saved 'off'. */
 export function loadSpeechPriority(store: DeviceStore): boolean {
-  return readString(store, SPEECH_PRIORITY_KEY) === 'on'
+  return readString(store, SPEECH_PRIORITY_KEY) !== 'off'
 }
 
 export function storeSpeechPriority(store: DeviceStore, on: boolean): void {

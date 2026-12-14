@@ -145,7 +145,7 @@ test('your tile opens the live gate and remembers the threshold without muting',
   await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
 })
 
-for (const profile of ['1', '2']) test(`speech priority lowers only camera quality and recovers on the same call (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
+for (const profile of ['1', '2']) test(`speech priority is on by default, pauses only the camera until the person shows it (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium', 'Needs microphone source and receiver reports')
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
   try {
@@ -156,8 +156,7 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
     const link = await createRoom(sender, baseURL!)
     await openSettings(sender, 'Calls')
     const choice = sender.getByRole('checkbox', { name: 'Prioritise speech' })
-    await expect(choice).not.toBeChecked()
-    await choice.check()
+    await expect(choice).toBeChecked()
     await closeSettings(sender)
     await joinWithMedia(sender, link, 'Ada')
     await joinWithMedia(listener, link, 'Bob')
@@ -169,7 +168,7 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
       const senders = pcs.filter(p => p.connectionState === 'connected').flatMap(pc => pc.getSenders())
       const videos = senders.filter(s => s.track?.kind === 'video')
       const encoding = (share: boolean) => videos.find(s => (s.track?.contentHint === 'detail') === share)?.getParameters().encodings[0]
-      return { camera: encoding(false)?.maxBitrate ?? null, screen: encoding(true)?.maxBitrate ?? null,
+      return { camera: encoding(false)?.active !== false, screen: encoding(true)?.active !== false,
         both: !!encoding(true) && !!encoding(false),
         mic: senders.some(s => s.track?.kind === 'audio' && s.track.enabled) }
     })
@@ -178,19 +177,11 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
     await expect.poll(async () => (await limits()).both).toBe(true)
     const initial = await limits()
     expect(initial.mic).toBe(true)
-    expect(initial.camera).toBeNull()
-    // Model a camera whose size is missing on the first settings read when
-    // speech priority kicks in. Keep capture and encoders live and change
-    // only the loss counter in the receiver reports.
+    expect(initial).toMatchObject({ camera: true, screen: true })
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    // Change only the cumulative loss reported for outgoing audio. Actual
+    // capture, packet counts, receiver reports and video senders stay live.
     await sender.evaluate(() => {
-      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
-      const camera = pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getSenders())
-        .find(s => s.track?.kind === 'video' && s.track.contentHint !== 'detail')!.track!
-      const settings = camera.getSettings.bind(camera)
-      camera.getSettings = () => {
-        camera.getSettings = settings
-        return {}
-      }
       const get = RTCPeerConnection.prototype.getStats
       let lost = 0
       const w = window as unknown as { recover: () => void }
@@ -208,24 +199,23 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
         return report as RTCStatsReport
       }
     })
-    await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: 180_000 })
-    const cameraHeight = () => sender.evaluate(async () => {
-      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
-      const camera = pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getSenders())
-        .find(s => s.track?.kind === 'video' && s.track.contentHint !== 'detail')
-      if (!camera) return undefined
-      return [...(await camera.getStats()).values()].find(s => s.type === 'outbound-rtp' && s.kind === 'video')?.frameHeight
-    })
-    await expect.poll(cameraHeight).toBeLessThanOrEqual(180)
+    await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: false })
+    await expect(sender.locator('#speechPauseNote')).toBeVisible()
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Your connection is struggling: your camera is paused for some people so you can be heard\.$/)
+    await expect(sender.getByRole('button', { name: 'Show camera anyway' })).toBeVisible()
     const before = await listener.evaluate(inbound)
     await expect.poll(async () => {
       const now = await listener.evaluate(inbound)
-      return now.videoStreams >= 2 && now.framesDecoded > before.framesDecoded && now.audioEnergy > before.audioEnergy
+      return now.audioEnergy > before.audioEnergy
     }).toBe(true)
     await sender.evaluate(() => (window as unknown as { recover(): void }).recover())
-    // Five distinct RTCP reports can take over 30 seconds in Chromium.
-    await expect.poll(limits, { timeout: 60_000 }).toEqual(initial)
-    await expect.poll(cameraHeight).toBeGreaterThan(180)
+    // Loss clearing does not bring the camera back: it stays paused for the call.
+    await sender.waitForTimeout(15_000)
+    expect(await limits()).toEqual({ ...initial, camera: false })
+    await expect(sender.locator('#speechPauseNote')).toBeVisible()
+    await sender.getByRole('button', { name: 'Show camera anyway' }).click()
+    await expect.poll(limits, { timeout: 15_000 }).toEqual(initial)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
     await openSettings(sender, 'Calls')
     await expect(choice).toBeChecked()
   } finally { await Promise.all([a.close(), b.close()]) }

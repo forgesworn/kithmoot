@@ -74,8 +74,9 @@ constrained uplink or a busy device, not a real phone, radio or carrier NAT.
 - `PERF_SHAPE_GATE` names a file the relay watches (`--gate`). The collector
   writes 1 to it when the measured window starts, so a cap begins after media
   is flowing.
-- `PERF_SPEECH_PRIORITY=1` stores the "Prioritise speech" setting on every
-  device.
+- `PERF_SPEECH_PRIORITY=off` stores the "Prioritise speech" setting as off on
+  every device. It is on by default, so leave the variable unset for the app's
+  own behaviour and use `off` for the comparison run. `=1` stores `on`.
 
 Run each comparison back to back and record host load before and after: a
 shared measurement host can move concealment by a few percent on its own.
