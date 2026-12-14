@@ -799,8 +799,8 @@ html[data-call-chat-dragging] * { user-select: none; }
    never outgrows its button, and whatever is only decoration is not drawn.
    `data-tight-width` and `data-tight-height` are set by app/src/text-size.ts
    from what the page measures. */
-html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
-html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+html[data-tight-width][data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
+html[data-tight-width][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
   flex: 1 1 calc(33% - var(--s2));
   min-width: 44px;
   max-width: none;
@@ -809,7 +809,20 @@ html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls 
   overflow-wrap: anywhere;
   font-size: min(var(--fs-1), 24px);
 }
-html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+html[data-tight-width][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+@media (orientation: portrait) {
+  html[data-tight-height][data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
+  html[data-tight-height][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+    flex: 1 1 calc(33% - var(--s2));
+    min-width: 44px;
+    max-width: none;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: min(var(--fs-1), 24px);
+  }
+  html[data-tight-height][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+}
 html:is([data-tight-width], [data-tight-height]) :is(#callAudioActivity, #callView, #openCallStudio) { display: none; }
 html:is([data-tight-width], [data-tight-height]) #speakingLine,
 html:is([data-tight-width], [data-tight-height]) #deviceControls .callBarStatus > :is(#speakingNow, #micIndicator) {

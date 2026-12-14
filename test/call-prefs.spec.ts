@@ -139,7 +139,7 @@ test('your tile opens the live gate and remembers the threshold without muting',
   await page.getByRole('button', { name: 'More call controls' }).click()
   await page.getByRole('menuitem', { name: 'Room mixer…' }).click()
   const mixer = page.getByRole('dialog', { name: 'Room mixer' })
-  await expect(mixer.getByRole('img', { name: /Combined frequency response/ })).toBeVisible()
+  await expect(mixer.getByRole('img', { name: /Equaliser curve/ })).toBeVisible()
   expect(await mixer.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   await mixer.getByText('Channels', { exact: true }).click()
   await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
