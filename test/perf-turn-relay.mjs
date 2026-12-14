@@ -23,6 +23,7 @@ import { performance } from 'node:perf_hooks'
 const args = process.argv.slice(2)
 const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : undefined }
 const port = Number(option('port') ?? 34781), statsFile = option('stats'), delayMs = Number(option('delay') ?? 0)
+const maxAlloc = Number(option('max-alloc') ?? Infinity), perUser = Number(option('per-user') ?? Infinity)
 const credential = option('credential') ?? 'perf', realm = 'perf.relay'
 const rules = text => new Map((text ?? '').split(',').filter(Boolean).map(item => {
   const [user, spec] = item.split('='), [kbps, queueMs, loss] = spec.split(':').map(Number)
@@ -62,7 +63,7 @@ function parse(raw) {
 
 const socket = createSocket('udp4')
 const clients = new Map() // "ip:port" -> allocation
-const totals = { allocations: 0, refreshes: 0, sendIndications: 0, channelData: 0, fromPeers: 0, refusedPeers: 0 }
+const totals = { quotaRefused: 0, allocations: 0, refreshes: 0, sendIndications: 0, channelData: 0, fromPeers: 0, refusedPeers: 0 }
 
 function shaped(rule, bytes, send) {
   if (!rule) { if (delayMs) setTimeout(send, delayMs); else send(); return }
@@ -124,6 +125,13 @@ socket.on('message', (raw, rinfo) => {
   const user = request.attributes.get(ATTR.USERNAME)?.toString()
   if (!request.attributes.has(ATTR.INTEGRITY) || !user) {
     reply(rinfo, request.type | 0x0110, request, [errorAttr(401, 'Unauthorized'), attr(ATTR.REALM, Buffer.from(realm)), attr(ATTR.NONCE, Buffer.from(nonce))]); return
+  }
+  if (request.type === 0x0003 && !entry) {
+    const live = [...clients.values()]
+    if (live.length >= maxAlloc || live.filter(other => other.user === user).length >= perUser) {
+      totals.quotaRefused++
+      reply(rinfo, 0x0113, request, [errorAttr(486, 'Allocation Quota Reached')]); return
+    }
   }
   if (request.type === 0x0003) { if (entry) reply(rinfo, 0x0103, request, [errorAttr(437, 'Allocation Mismatch')]); else allocate(rinfo, request, user); return }
   if (!entry) { reply(rinfo, request.type | 0x0110, request, [errorAttr(437, 'Allocation Mismatch')]); return }
