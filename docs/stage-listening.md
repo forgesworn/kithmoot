@@ -587,3 +587,44 @@ remove long network interruptions or qualify a live event.
 [Aggregate counters and build identities](evidence/stage-pcm-onsets-20261214.json)
 cover the short and long comparisons. Private generated timing receipts
 and replay drivers are in `kithmoot-speech-recovery-20261214`.
+
+## Tracing both presenters
+
+On 14 December we ran two Chromium processes with 14 generated participants
+in one and two in the other. The first browser and native forwarder stayed
+on the M4 Max. We ran the second browser on the M4 and then the M1.
+Each of the 16 participants sent a camera and microphone, watched four
+remote cameras and received all remote audio. Participants 1 and 16 also
+shared protected windows with sound. There were no viewers or physical
+audio devices. Both machines were shared.
+
+| Second browser | Measured seconds | Microphone gaps >150 ms | Share gaps >150 ms | Longest operator timer slip |
+| --- | ---: | ---: | ---: | ---: |
+| M4 | 127.3 | 0 | 0 | 4.71 ms |
+| M1 | 127.9 | 30 | 15 | 7.72 ms |
+
+These are counts across 240 microphone paths and 30 share paths. A pause
+on one source can affect many listeners. The second run failed the existing
+150 ms limit. By the later failure snapshot all 16 listeners had recorded
+at least one long gap. All 61 cumulative gaps were on audio sent from
+participants 15 and 16 on the M1. The snapshot includes time outside the
+measurement window, including collection of the traces.
+
+The [four presenter traces](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio)
+include setup. On one Mac the longest interval at decoder output was
+33.7 ms. Across Macs each path had 248 or 249 pauses over 80 ms, with
+median repeat intervals of 524.0–524.4 ms. All 991 matched pauses first
+crossed the threshold on the receiving side of the inter-machine hop,
+at forwarder input for M1 senders and browser receipt for M1 listeners.
+This span includes browser, OS and network scheduling.
+
+Each trace also had one unmatched decoder pause above 150 ms. We cannot
+assign those four pauses to a particular step or pair them with individual
+output gaps. An earlier exploratory two-Mac run had 247 pauses over 80 ms
+per trace and no output gap over 20 ms. The regular pauses alone do not
+explain the failure. The next comparison should isolate the M1 uplink and
+record missing or reordered frames at each hop before changing playout.
+
+[Aggregate counters and build identities](evidence/stage-continuity-20261214.json)
+cover the final fixture, including both four-person checks. Private reports
+and launch scripts are in `kithmoot-stage-continuity-20261214`.

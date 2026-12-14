@@ -1,5 +1,5 @@
 // This entry point is compiled by the audio fixture only. Its private parent
-// pipe also supports an opt-in trace for one synthetic microphone.
+// pipe also supports an opt-in trace for selected synthetic audio paths.
 import { AudioFlight } from './realtime-flight.js'
 import { RealtimeForwarder } from '../src/realtime/forwarder.js'
 import { isAudioBatch, unpackAudioBatch } from '../src/realtime/audio-batch.js'
@@ -39,11 +39,11 @@ function sendSnapshot(id?: number) {
 }
 // This isolated fixture process hosts exactly one operator. Observe the
 // native link boundary without changing the shipped forwarding path.
-let flight: AudioFlight | undefined
-let sourceId: string | undefined, producerId: string | undefined
+type Route = { publication: string; publisher: string; producer: string }
+let flights: (Route & { probe: AudioFlight })[] | undefined
 const { receive, attach } = RealtimeForwarder.prototype
 RealtimeForwarder.prototype.receive = function (id, bytes) {
-  if (id === sourceId) flight?.packet(bytes, 'entered')
+  if (flights) for (const path of flights) if (path.publisher === id) path.probe.packet(bytes, 'entered')
   return receive.call(this, id, bytes)
 }
 RealtimeForwarder.prototype.attach = function (id, link, ...args) {
@@ -62,26 +62,24 @@ RealtimeForwarder.prototype.attach = function (id, link, ...args) {
       if (cost > 1) sends.over1ms++
       if (cost > 20) sends.over20ms++
     }
-    if (accepted && flight && id === producerId) {
+    if (accepted && flights) for (const { producer, probe } of flights) {
+      if (producer !== id) continue
       if (isAudioBatch(bytes)) {
-        for (const packet of unpackAudioBatch(bytes) ?? []) flight.packet(packet, 'left', at)
-      } else flight.packet(bytes, 'left', at)
+        for (const packet of unpackAudioBatch(bytes) ?? []) probe.packet(packet, 'left', at)
+      } else probe.packet(bytes, 'left', at)
     }
     return accepted
   }
   return attach.call(this, id, link, ...args)
 }
-type Request = { id: number; trace: 'read' | { publication: string; publisher: string; producer: string } }
+type Request = { id: number; trace: 'read' | Route[] }
 process.on('message', raw => {
   if (typeof raw === 'number' && Number.isSafeInteger(raw)) { sendSnapshot(raw); return }
   const message = raw as Request
   if (Number.isSafeInteger(message?.id) && message.trace) {
-    if (message.trace === 'read') process.send?.({ id: message.id, flight: flight?.read() })
-    else if (!flight) {
-      const { publication, publisher, producer } = message.trace
-      sourceId = publisher
-      producerId = producer
-      flight = new AudioFlight(publication)
+    if (message.trace === 'read') process.send?.({ id: message.id, flight: flights?.map(({ probe }) => probe.read()) })
+    else if (!flights && Array.isArray(message.trace) && message.trace.length <= 4) {
+      flights = message.trace.map(route => ({ ...route, probe: new AudioFlight(route.publication) }))
       process.send?.({ id: message.id, flight: true })
     }
   }

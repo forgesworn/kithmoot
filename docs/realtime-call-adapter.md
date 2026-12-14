@@ -475,6 +475,32 @@ groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
 
+#### Finding pauses in generated stage audio
+
+Add `REALTIME_TRACE_AUDIO=presenters` to either stage command above.
+This works with one or two browsers and direct ICE. It follows the first
+and last participants' microphones and protected presentation audio in
+both directions. For a single local microphone with elapsed times between
+points, use `REALTIME_TRACE_AUDIO=1` on one machine.
+
+Read `audioContinuity` in each result group. It covers setup through the
+end of sampling. Each point measures intervals between successive frames
+on its own clock. Capture uses the timestamps of sent packets. The other
+points observe the sender, operator input and accepted send, browser
+receipt, decoder submission and output. The fixture matches one Opus
+output per accepted input in decode order. It keeps at most 8,192 packets
+per traced publication in memory and writes only aggregate timing data.
+
+For decoder pauses over 80 or 150 ms, `firstObserved` counts where that
+pair of frames first exceeded the threshold and stayed above it through
+decode. Only consecutive sequences adjacent at all seven points count
+towards `complete`. Other pauses count as `unmatched`. With at least
+three pauses over 80 ms, `medianRepeatOver80Ms` gives the median time
+between their ends. These intervals include scheduling effects. They
+cannot measure one-way network delay. Check `measurement.render` for
+gaps in actual PCM output during the measurement window across all
+sources. See the [two-Mac comparison](stage-listening.md#tracing-both-presenters).
+
 To exercise one producer and ten or more independent viewers during the same
 measurement, use the [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run).
 The producer requests one post-gain audio track for each permitted source

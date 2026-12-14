@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AudioFlight } from './realtime-flight.js'
 import { FrameSealer, fragmentPacket } from '../src/realtime/wire.js'
 
-const { flightSummary } = await import(new URL('./realtime-flight.mjs', import.meta.url).href)
+const { flightSummary, continuitySummary } = await import(new URL('./realtime-flight.mjs', import.meta.url).href)
 const sample = (...rows: unknown[]) => ({ rows, clockShiftMs: 0, overflow: false })
 describe('generated single-host microphone timing', () => {
   it('attributes a 250 ms delay to the uplink and keeps missing packets out of decoder percentiles', () => {
@@ -52,5 +52,52 @@ describe('generated single-host microphone timing', () => {
     expect(other.read().rows).toEqual([])
     expect(JSON.stringify(probe.read())).not.toContain(pub.id)
     sealer.close()
+  })
+})
+
+describe('generated audio continuity on independent clocks', () => {
+  const order = ['capture', 'sent', 'entered', 'left', 'received', 'submitted', 'decoded']
+  function gaps(...elapsed: number[]) {
+    const build = (origin: number, start: number, end: number) => sample(...[0, 1].map(i => [
+      4 + i, Object.fromEntries(order.slice(start, end).map((key, j) => [key, origin + j * 1000 + i * elapsed[start + j]])),
+    ]))
+    return [build(9e9, 0, 2), build(1e6, 2, 4), build(2e8, 4, 7)]
+  }
+
+  it('measures the median interval between the ends of recurring pauses on one clock', () => {
+    const listener = sample(...[0, 110, 130, 590, 610, 1110].map((decoded, i) => [i, { decoded }]))
+    const result = continuitySummary(sample(), sample(), listener)
+    expect(result.intervals.decoded).toMatchObject({ over80: 3, medianRepeatOver80Ms: 500 })
+    expect(result.decodedOver80.unmatched).toBe(3)
+  })
+
+  it.each(order)(
+    'identifies the first sustained gap at %s despite unrelated clock origins', name => {
+      const result = continuitySummary(...gaps(...order.map((_, i) => i < order.indexOf(name) ? 20 : 210)))
+      expect(result.complete).toBe(1)
+      expect(result.decodedOver150.firstObserved[name]).toBe(1)
+      expect(result.intervals.decoded).toEqual({ samples: 2, maxMs: 210, over80: 1, over150: 1, medianRepeatOver80Ms: null })
+      expect(JSON.stringify(result)).not.toContain('9000000000')
+      expect(result).not.toHaveProperty('rows')
+    },
+  )
+
+  it('counts the final continuous gap and keeps the thresholds strict', () => {
+    const result = continuitySummary(...gaps(180, 80, 90, 150, 151, 166, 170))
+    expect(result.decodedOver80.firstObserved.entered).toBe(1)
+    expect(result.decodedOver150.firstObserved.received).toBe(1)
+    expect(result.intervals.sent.over80).toBe(0)
+    expect(result.intervals.left.over150).toBe(0)
+  })
+
+  it('does not assign a delay to a missing, skipped or reordered pair', () => {
+    const [a, b, c] = gaps(20, 20, 20, 20, 170, 170, 170)
+    const missing = { ...b, rows: b.rows.slice(1), overflow: true }
+    const reordered = sample([5, { entered: 100, left: 101 }], [4, { entered: 120, left: 121 }])
+    const skipped = sample([4, { decoded: 20 }], [6, { decoded: 190 }])
+    for (const inputs of [[a, missing, c], [a, reordered, c], [a, b, skipped]]) {
+      expect(continuitySummary(...inputs)).toMatchObject({ complete: 0, decodedOver150: { unmatched: 1 } })
+    }
+    expect(continuitySummary(a, missing, c)).toMatchObject({ truncated: true, intervals: { entered: { maxMs: null } } })
   })
 })

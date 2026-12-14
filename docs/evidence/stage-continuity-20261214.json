@@ -1,0 +1,654 @@
+{
+  "source": "5d39ee89e50494fc0973caff684594e65bbbcd11",
+  "generatedMediaOnly": true,
+  "audience": 0,
+  "operator": "M4",
+  "runs": [
+    {
+      "run": "legacy4",
+      "browsers": "M4",
+      "reportSha256": "6fb81486d9a4925903f0b51d61d9d33509836da3f3f655a787c506d17efb1857",
+      "passed": true,
+      "participants": 4,
+      "camerasPerListener": 2,
+      "presenters": 2,
+      "secondBrowserDevices": 0,
+      "remoteProducer": false,
+      "requestedDurationMs": 8000,
+      "durationMs": 8123,
+      "operatorMaxSlipMs": 2.85,
+      "render": {
+        "microphones": {
+          "directions": 12,
+          "stalledWindows": 0,
+          "renderedSamples": 4675328,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 6,
+          "stalledWindows": 0,
+          "renderedSamples": 2338560,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "traces": [
+        {
+          "from": 1,
+          "to": 2,
+          "audio": "microphone",
+          "complete": 496,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 22.6,
+            "sent": 26.8,
+            "entered": 26.9,
+            "left": 26.7,
+            "received": 26.8,
+            "submitted": 26.8,
+            "decoded": 26.7
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        }
+      ],
+      "pathsByBrowser": {
+        "first-first": {
+          "directions": 18,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        }
+      },
+      "matchedLocalFrames": 497
+    },
+    {
+      "run": "chosen4",
+      "browsers": "M4",
+      "reportSha256": "2ab670497e76b5a8419b47a7483cd470ad4f8cd911752ac42f05b58cc02497a3",
+      "passed": true,
+      "participants": 4,
+      "camerasPerListener": 2,
+      "presenters": 2,
+      "secondBrowserDevices": 0,
+      "remoteProducer": false,
+      "requestedDurationMs": 8000,
+      "durationMs": 8111,
+      "operatorMaxSlipMs": 2.83,
+      "render": {
+        "microphones": {
+          "directions": 12,
+          "stalledWindows": 0,
+          "renderedSamples": 4671744,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 6,
+          "stalledWindows": 0,
+          "renderedSamples": 2338560,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "traces": [
+        {
+          "from": 1,
+          "to": 4,
+          "audio": "microphone",
+          "complete": 495,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 20.9,
+            "sent": 26.7,
+            "entered": 26.8,
+            "left": 26.7,
+            "received": 26.7,
+            "submitted": 26.7,
+            "decoded": 26.5
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 1,
+          "to": 4,
+          "audio": "presentation",
+          "complete": 495,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 21.1,
+            "sent": 24,
+            "entered": 23.8,
+            "left": 27.5,
+            "received": 27.4,
+            "submitted": 27.4,
+            "decoded": 27.4
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 4,
+          "to": 1,
+          "audio": "microphone",
+          "complete": 495,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 21.2,
+            "sent": 26.8,
+            "entered": 26.8,
+            "left": 26.6,
+            "received": 26.7,
+            "submitted": 26.7,
+            "decoded": 26.7
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 4,
+          "to": 1,
+          "audio": "presentation",
+          "complete": 495,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 21.4,
+            "sent": 25.8,
+            "entered": 25.9,
+            "left": 25.8,
+            "received": 25.7,
+            "submitted": 25.7,
+            "decoded": 25.8
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        }
+      ],
+      "pathsByBrowser": {
+        "first-first": {
+          "directions": 18,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        }
+      }
+    },
+    {
+      "run": "control16",
+      "browsers": "M4 + M4",
+      "reportSha256": "a127fb903c226148effedd1f62f559a34376b9b71c55eb6979150eee5a5e13b9",
+      "passed": true,
+      "participants": 16,
+      "camerasPerListener": 4,
+      "presenters": 2,
+      "secondBrowserDevices": 2,
+      "remoteProducer": false,
+      "requestedDurationMs": 120000,
+      "durationMs": 127278,
+      "operatorMaxSlipMs": 4.71,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1465935616,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 183236864,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "traces": [
+        {
+          "from": 1,
+          "to": 16,
+          "audio": "microphone",
+          "complete": 6464,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 22.7,
+            "sent": 27.7,
+            "entered": 31.2,
+            "left": 31.9,
+            "received": 33.6,
+            "submitted": 33.6,
+            "decoded": 33.7
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 1,
+          "to": 16,
+          "audio": "presentation",
+          "complete": 6464,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 23.2,
+            "sent": 26.2,
+            "entered": 26.5,
+            "left": 30.7,
+            "received": 30.8,
+            "submitted": 30.8,
+            "decoded": 30.8
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 16,
+          "to": 1,
+          "audio": "microphone",
+          "complete": 6464,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 25.1,
+            "sent": 26.7,
+            "entered": 30.1,
+            "left": 32.6,
+            "received": 32.5,
+            "submitted": 32.6,
+            "decoded": 32.7
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        },
+        {
+          "from": 16,
+          "to": 1,
+          "audio": "presentation",
+          "complete": 6464,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 23.4,
+            "sent": 29.7,
+            "entered": 29.1,
+            "left": 29.5,
+            "received": 29.5,
+            "submitted": 29.5,
+            "decoded": 29.4
+          },
+          "medianRepeatOver80Ms": null,
+          "decodedOver80": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          },
+          "decodedOver150": {
+            "count": 0,
+            "firstObserved": {},
+            "unmatched": 0
+          }
+        }
+      ],
+      "pathsByBrowser": {
+        "first-first": {
+          "directions": 195,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-first": {
+          "directions": 42,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "first-second": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-second": {
+          "directions": 3,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        }
+      }
+    },
+    {
+      "run": "repeat16",
+      "browsers": "M4 + M1",
+      "reportSha256": "a3cbfac9f6f334059cd68c7636847327edb027e4ee85091bb50b23001fdb96b4",
+      "passed": false,
+      "participants": 16,
+      "camerasPerListener": 4,
+      "presenters": 2,
+      "secondBrowserDevices": 2,
+      "remoteProducer": false,
+      "requestedDurationMs": 120000,
+      "durationMs": 127884,
+      "operatorMaxSlipMs": 7.72,
+      "render": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1472339076,
+          "missedSamples": 0,
+          "gapSamples": 480380,
+          "gaps": 86,
+          "gapsOver20ms": 58,
+          "gapsOver150ms": 30
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 183949824,
+          "missedSamples": 0,
+          "gapSamples": 160256,
+          "gaps": 17,
+          "gapsOver20ms": 17,
+          "gapsOver150ms": 15
+        }
+      },
+      "traces": [
+        {
+          "from": 1,
+          "to": 16,
+          "audio": "microphone",
+          "complete": 6500,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 25.5,
+            "sent": 29.7,
+            "entered": 29.8,
+            "left": 32.2,
+            "received": 219.2,
+            "submitted": 235.8,
+            "decoded": 237.7
+          },
+          "medianRepeatOver80Ms": 524.3,
+          "decodedOver80": {
+            "count": 249,
+            "firstObserved": {
+              "received": 248
+            },
+            "unmatched": 1
+          },
+          "decodedOver150": {
+            "count": 1,
+            "firstObserved": {},
+            "unmatched": 1
+          }
+        },
+        {
+          "from": 1,
+          "to": 16,
+          "audio": "presentation",
+          "complete": 6500,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 25.4,
+            "sent": 30.3,
+            "entered": 30.7,
+            "left": 31.3,
+            "received": 219.2,
+            "submitted": 236,
+            "decoded": 237.6
+          },
+          "medianRepeatOver80Ms": 524.4,
+          "decodedOver80": {
+            "count": 249,
+            "firstObserved": {
+              "received": 248
+            },
+            "unmatched": 1
+          },
+          "decodedOver150": {
+            "count": 1,
+            "firstObserved": {},
+            "unmatched": 1
+          }
+        },
+        {
+          "from": 16,
+          "to": 1,
+          "audio": "microphone",
+          "complete": 6496,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 31.5,
+            "sent": 39.2,
+            "entered": 217.3,
+            "left": 213.7,
+            "received": 213.8,
+            "submitted": 216.1,
+            "decoded": 217.4
+          },
+          "medianRepeatOver80Ms": 524,
+          "decodedOver80": {
+            "count": 249,
+            "firstObserved": {
+              "entered": 248
+            },
+            "unmatched": 1
+          },
+          "decodedOver150": {
+            "count": 1,
+            "firstObserved": {},
+            "unmatched": 1
+          }
+        },
+        {
+          "from": 16,
+          "to": 1,
+          "audio": "presentation",
+          "complete": 6496,
+          "truncated": false,
+          "maxIntervalMs": {
+            "capture": 29.9,
+            "sent": 33.1,
+            "entered": 319,
+            "left": 315,
+            "received": 315.2,
+            "submitted": 317.5,
+            "decoded": 318.8
+          },
+          "medianRepeatOver80Ms": 524.2,
+          "decodedOver80": {
+            "count": 248,
+            "firstObserved": {
+              "entered": 247
+            },
+            "unmatched": 1
+          },
+          "decodedOver150": {
+            "count": 1,
+            "firstObserved": {},
+            "unmatched": 1
+          }
+        }
+      ],
+      "pathsByBrowser": {
+        "first-first": {
+          "directions": 195,
+          "stalledWindows": 0,
+          "late": 0,
+          "playoutQueue": 0
+        },
+        "second-first": {
+          "directions": 42,
+          "stalledWindows": 0,
+          "late": 238,
+          "playoutQueue": 137
+        },
+        "first-second": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "late": 66,
+          "playoutQueue": 113
+        },
+        "second-second": {
+          "directions": 3,
+          "stalledWindows": 0,
+          "late": 24,
+          "playoutQueue": 10
+        }
+      },
+      "failure": "Stage audio gap exceeded 150 ms",
+      "cumulativeGapsOver150msBySourceThenListenerAtFailure": {
+        "15 microphone": {
+          "1": 1,
+          "2": 1,
+          "3": 1,
+          "4": 1,
+          "5": 1,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1,
+          "10": 1,
+          "11": 1,
+          "12": 1,
+          "13": 1,
+          "14": 1,
+          "16": 1
+        },
+        "16 microphone": {
+          "1": 1,
+          "2": 1,
+          "3": 1,
+          "4": 1,
+          "5": 1,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1,
+          "10": 1,
+          "11": 1,
+          "12": 1,
+          "13": 1,
+          "14": 1,
+          "15": 2
+        },
+        "16 share": {
+          "1": 2,
+          "2": 2,
+          "3": 2,
+          "4": 2,
+          "5": 2,
+          "6": 2,
+          "7": 2,
+          "8": 2,
+          "9": 2,
+          "10": 2,
+          "11": 2,
+          "12": 2,
+          "13": 2,
+          "14": 2,
+          "15": 2
+        }
+      }
+    }
+  ],
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sources": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "fixtureSha256": "8873269a505181ad73691584a4469052f48f92e288e8502dffc8b3cd638ccb75",
+  "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e"
+}

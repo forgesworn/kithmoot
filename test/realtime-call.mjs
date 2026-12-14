@@ -12,7 +12,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { flightSummary } from './realtime-flight.mjs';
+import { continuitySummary, flightSummary } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
 import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
@@ -46,8 +46,12 @@ if (audience) {
     'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
-const traceAudio = process.env.REALTIME_TRACE_AUDIO === '1';
-if (traceAudio) assert(stage && !stage.second && !profiles, 'Audio timing requires a single local stage and loopback operator');
+const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
+const traceAudio = tracePresenters || process.env.REALTIME_TRACE_AUDIO === '1';
+if (traceAudio) {
+  assert(stage && !profiles, 'Audio timing requires a generated stage with direct ICE');
+  assert(tracePresenters || !stage.second, 'Use presenters for separate clocks');
+}
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
 const supportedCounts = audioOnly && !meshBaseline ? [2, 4, 8, 12, 16, 24, 32] : [2, 4, 8];
 assert(stage || counts.every(n => supportedCounts.includes(n)), 'Participant count is outside the fixture profile');
@@ -203,9 +207,11 @@ async function operator(secretKey, clients, namespace, relay, name) {
   const child = diagnoseOperator
     ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
     : start('dist/realtime-forwarder.mjs', [config]);
+  // Five-second snapshots must cover startup as well as the full 120-second stage.
+  const sampleLimit = stage ? 36 : 24;
   child.periodicSamples = [];
   if (diagnoseOperator) child.on('message', message => {
-    if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < 24) child.periodicSamples.push(message);
+    if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < sampleLimit) child.periodicSamples.push(message);
   });
   let ready = false, failed = false;
   child.stdout.on('data', data => { if (data.toString().includes('Realtime operator ready')) ready = true; });
@@ -364,11 +370,24 @@ try {
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
     let first, second;
+    const routes = tracePresenters
+      ? [0, count - 1].flatMap(from => ['camera', 'screen'].map((role, slot) => ({ from, to: count - 1 - from, role, slot })))
+      : traceAudio ? [{ from: 0, to: 1, role: 'camera', slot: 0 }] : [];
     const collectFlight = async () => {
-      const [source, relay, listener] = await Promise.all([
-        call(pages[0], 'flight'), operatorSnapshot(first, 'read'), call(pages[1], 'flight'),
+      const endpoints = [...new Set(routes.flatMap(r => [r.from, r.to]))];
+      const [relay, browsers] = await Promise.all([
+        operatorSnapshot(first, 'read'),
+        Promise.all(endpoints.map(i => call(pages[i], 'flight'))),
       ]);
-      group.audioFlight = flightSummary(source, relay, listener);
+      const reports = routes.map((route, i) => {
+        const { from, to, role, slot } = route;
+        const source = browsers[endpoints.indexOf(from)].sent[slot];
+        const listener = browsers[endpoints.indexOf(to)].received[slot];
+        if (!tracePresenters) group.audioFlight = flightSummary(source, relay[i], listener);
+        return { from: from + 1, to: to + 1, audio: role === 'camera' ? 'microphone' : 'presentation',
+          ...continuitySummary(source, relay[i], listener) };
+      });
+      group.audioContinuity = reports;
     };
     const protectedPopups = [];
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
@@ -417,12 +436,18 @@ try {
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
-      if (traceAudio) await operatorSnapshot(first, { publication: descriptions[0][0].audio.id, publisher: clients[0], producer: clients[1] });
+      const publication = ({ from, role }) => descriptions[from].find(s => s.role === role).audio.id;
+      if (traceAudio) await operatorSnapshot(first, routes.map(r => ({
+        publication: publication(r), publisher: clients[r.from], producer: clients[r.to],
+      })));
       const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras)
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
-        trace: traceAudio && i < 2 ? (i === 0 ? 'publisher' : 'producer') : undefined,
+        trace: traceAudio ? {
+          send: routes.filter(r => r.from === i).map(publication),
+          receive: routes.filter(r => r.to === i).map(publication),
+        } : undefined,
         remote: stage ? descriptions.filter((_, j) => i !== j).flat() : expected[i],
         otherClock: stage?.second ? clients.filter((_, j) => secondary(i) !== secondary(j)) : undefined,
         pageable: !!stage && cameras > 1 && cameras < count - 1 && i === target,
@@ -522,7 +547,8 @@ try {
       await endSample;
       if (traceAudio) {
         await collectFlight();
-        assert(group.audioFlight.milliseconds && group.audioFlight.complete > 0, 'Missing matched local audio timings');
+        if (tracePresenters) assert(group.audioContinuity.every(p => p.complete > 0 && !p.truncated), 'Missing or incomplete audio continuity trace');
+        else assert(group.audioFlight.milliseconds && group.audioFlight.complete > 0, 'Missing matched local audio timings');
       }
       if (group.operatorSamples) group.measurement.operatorTimer = operatorTimerSummary(group.operatorSamples);
       if (failure) throw failure;
@@ -641,7 +667,7 @@ try {
       if (diagnoseOperator && first?.connected) {
         group.operatorSamples ??= { periodic: first.periodicSamples };
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', true).catch(() => {})));
-        if (traceAudio && !group.audioFlight) await collectFlight().catch(() => { group.audioFlight = { unavailable: true }; });
+        if (traceAudio && !group.audioContinuity) await collectFlight().catch(() => { group.audioContinuity = { unavailable: true }; });
         group.operatorSamples.afterPausingPublishers = await operatorSnapshot(first).catch(() => null);
         group.finalTransports = await Promise.all(pages.map(page => call(page, 'transportStats').catch(() => null)));
       }
