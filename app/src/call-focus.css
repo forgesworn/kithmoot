@@ -395,15 +395,19 @@ html[data-call-bar] #deviceControls > #callExtras {
   font: inherit;
   font-size: var(--fs-1);
   line-height: 1.15;
-  /* A word that no longer fits at a large text size takes a second line
-     inside its own button, never the button beside it. */
-  white-space: normal;
-  text-align: center;
-  text-wrap: balance;
+  white-space: nowrap;
   overflow: visible;
   text-overflow: clip;
   cursor: pointer;
   list-style: none;
+}
+/* At Large and Huge text a word such as Mic setup no longer fits its
+   button: it takes a second line inside it, never the button beside it.
+   Standard keeps one line, so the bar keeps its height. */
+html:is([data-text-size='large'], [data-text-size='huge'])[data-call-bar] #deviceControls :is(.toggles > button, #leaveCall, .callBarEnd > button, #callExtras) {
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
 }
 html[data-call-bar] #deviceControls .toggles > button:hover,
 html[data-call-bar] #deviceControls .callBarEnd > button:hover,

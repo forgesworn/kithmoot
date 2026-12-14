@@ -12,7 +12,11 @@
  * diagnostics or storage.
  */
 
-export type WithheldReason = 'speaker' | 'stage'
+/** `speaker`: meeting mode, and they are not a speaker. `stage`: an invited
+ *  stage, and they hold no seat on it. `seat-elsewhere`: they hold a seat,
+ *  but on another connection (a rejoin or a second device), so what this
+ *  one sends is not theirs to send. */
+export type WithheldReason = 'speaker' | 'stage' | 'seat-elsewhere'
 
 export interface Withheld {
   name: string
@@ -24,7 +28,7 @@ export interface Withheld {
 
 /** The few words on the person's tile. */
 export function withheldMark(reason: WithheldReason): string {
-  return reason === 'stage' ? 'Not on the stage' : 'Not a speaker'
+  return reason === 'seat-elsewhere' ? 'Seated elsewhere' : reason === 'stage' ? 'Not on the stage' : 'Not a speaker'
 }
 
 const sending = (w: Withheld): boolean => w.share || w.video || w.audio
@@ -49,14 +53,17 @@ function doing(w: Withheld): string {
 export function withheldNote(list: Withheld[]): string {
   const senders = list.filter(sending)
   if (senders.length === 0) return ''
-  const stage = senders.some(w => w.reason === 'stage')
+  const elsewhere = senders.every(w => w.reason === 'seat-elsewhere')
+  const stage = senders.some(w => w.reason !== 'speaker')
   const seen = senders.some(w => w.share || w.video), heard = senders.some(w => w.audio)
   const verbs = seen && heard ? 'showing or playing' : seen ? 'showing' : 'playing'
   if (senders.length === 1) {
     const w = senders[0]!
-    const rule = stage ? "isn't on the stage" : "isn't a speaker in this meeting"
+    const rule = elsewhere ? "from a connection that doesn't hold their seat on the stage, such as a rejoin or a second device"
+      : stage ? "isn't on the stage" : "isn't a speaker in this meeting"
     return `${w.name} is ${doing(w)}, but ${rule}, so this app isn't ${verbs} it.`
   }
-  const rule = stage ? "aren't on the stage" : "aren't speakers in this meeting"
+  const rule = elsewhere ? "from connections that don't hold their seats on the stage"
+    : stage ? "aren't on the stage" : "aren't speakers in this meeting"
   return `${names(senders)} are sending sound or video, but ${rule}, so this app isn't showing or playing it.`
 }

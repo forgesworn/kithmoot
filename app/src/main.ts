@@ -13452,7 +13452,6 @@ function withheldSenders(views: ParticipantView[], me: string): Map<string, With
   const found = new Map<string, Withheld>()
   const policy = callMeeting()
   if (!policy?.on || leftCall || !session || session !== mediaSession()) return found
-  const reason = policy.stage ? 'stage' : 'speaker'
   // A receiver track is unmuted while media flows; a picture must also have
   // decoded a frame, so a connection that merely stayed open is not news.
   const arriving = (device: string, roles: TrackAdvert['role'][]): boolean => {
@@ -13476,7 +13475,11 @@ function withheldSenders(views: ParticipantView[], me: string): Map<string, With
       video ||= advertised('camera') || arriving(device, ['camera'])
       audio ||= advertised('mic') || advertised('screen-audio') || arriving(device, ['mic', 'screen-audio'])
     }
-    if (share || video || audio) found.set(view.participant, { name: shownAs(view.participant, view.name).name ?? 'Somebody', reason, share, video, audio })
+    if (!share && !video && !audio) continue
+    // On an invited stage a seat belongs to one connection. A seated speaker
+    // whose rejoin or second device is sending is still on the stage.
+    const reason: Withheld['reason'] = !policy.stage ? 'speaker' : allowsMedia(mediaSession(), policy, view.participant) ? 'seat-elsewhere' : 'stage'
+    found.set(view.participant, { name: shownAs(view.participant, view.name).name ?? 'Somebody', reason, share, video, audio })
   }
   return found
 }

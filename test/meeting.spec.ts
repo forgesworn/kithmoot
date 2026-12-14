@@ -1412,6 +1412,7 @@ test('invited stage lets the returning owner resume hosting without reopening th
   const audience = await newDeviceContext(browser, baseURL!)
   try {
     const a = await host.newPage(), b = await speaker.newPage(), c = await audience.newPage()
+    await a.addInitScript(INSTRUMENT)
     const url = await createRoom(a, baseURL!)
     await joinWithMedia(a, url, 'Ada')
     await openMeetingPanel(a)
@@ -1442,8 +1443,18 @@ test('invited stage lets the returning owner resume hosting without reopening th
     await expect(resume).toBeInViewport()
     await expect(a.locator('#stageCount')).toContainText('2 of 16')
     await a.locator('#meetingPanel').screenshot({ path: info.outputPath('resume-hosting.png') })
+    // Ada's seat is still on the old connection. If the new one sends
+    // anyway, the audience is told it is a seat held elsewhere, not that the
+    // host is off the stage, and is never left with a silent tile.
+    expect(await a.evaluate(sendAnyway), 'the rejoined page found senders to use').toBeGreaterThan(0)
+    const adaTile = c.locator('#room .participant', { hasText: 'Ada' })
+    await expect(adaTile.locator('.withheldMark')).toHaveText('Seated elsewhere', { timeout: 30_000 })
+    await expect(c.locator('#withheldMediaNote')).toContainText('Ada is ')
+    await expect(c.locator('#withheldMediaNote')).toContainText("from a connection that doesn't hold their seat on the stage")
     await resume.click()
     await expect(resume).toBeHidden()
+    // Seated again on this connection: nothing withheld, nothing said.
+    await expect(adaTile.locator('.withheldMark')).toHaveCount(0)
     await expect(a.locator('#stageCount')).toContainText('2 of 16')
     await expect(a.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
     for (const id of ['toggleMic', 'toggleCamera']) await expect(a.locator('#' + id)).toHaveAttribute('data-on', 'false')
