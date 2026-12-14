@@ -43,6 +43,43 @@ gallery page and popout count fixed across before/after comparisons. Record any
 change instead of treating the runs as comparable. A plugged-in Mac mini can
 provide CPU and media measurements, but no battery result.
 
+## Constrained devices and per-pair verdicts
+
+These options are for diagnosing a poor group call. They run each impaired
+device in its own browser process on the measurement host, so they model a
+constrained uplink or a busy device, not a real phone, radio or carrier NAT.
+
+- `PERF_PAIRS=1` records audio for every ordered pair (sender, receiver):
+  packet loss, concealed samples as a share of samples received and jitter
+  buffer delay. A pair is bad when more than 5% of its samples are concealed,
+  more than 3% of its packets are lost, or the listening probe reports a gap.
+  The matrix shows when one listener hears a sender and another does not.
+- `PERF_STARVE_DEVICES=2,5` starves those devices of CPU. `PERF_STARVE_MODE`
+  is `taskpolicy` (macOS background priority for the device's own processes;
+  the default), `cdp` (renderer main thread only, at `PERF_STARVE_RATE`,
+  default 6) or `both`. Main-thread throttling alone does not touch audio.
+- `PERF_TURN_URL` with `PERF_RELAY_DEVICES=all` or a device list joins those
+  devices relay-only through the loopback relay in `test/perf-turn-relay.mjs`,
+  as user `d<device>`. Start the relay first:
+
+  ```sh
+  node test/perf-turn-relay.mjs --port 34781 --stats /tmp/turn-stats.json --shape d2=750:50:1,d3=750:50:1
+  PERF_DEVICES=7 PERF_WORKLOADS=video PERF_PAIRS=1 PERF_TURN_URL='turn:127.0.0.1:34781?transport=udp' PERF_RELAY_DEVICES=all E2E_PORT=4373 npx playwright test -c playwright.performance.config.ts
+  ```
+
+  `--shape user=kbps:queueMs:lossPercent` limits what that device sends, and
+  `--down` what it receives. Chromium's `WebRTC-FakeNetworkSendConfig` field
+  trial had no effect in the builds tried, so the relay is the only way the
+  collector caps an uplink.
+- `PERF_SHAPE_GATE` names a file the relay watches (`--gate`). The collector
+  writes 1 to it when the measured window starts, so a cap begins after media
+  is flowing.
+- `PERF_SPEECH_PRIORITY=1` stores the "Prioritise speech" setting on every
+  device.
+
+Run each comparison back to back and record host load before and after: a
+shared measurement host can move concealment by a few percent on its own.
+
 ## Measurements and acceptance
 
 The opt-in local collector starts a production PWA build and a deterministic
