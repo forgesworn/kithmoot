@@ -431,7 +431,10 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=4 REA
 
 Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
-sees the next cameras in a circular order. The first and last participants
+sees the next cameras in a circular order. With an audience, the
+programme producer always receives the full approved gallery so that
+paging on other devices does not remove a speaker from the programme.
+The first and last participants
 each add a protected share with audio. After setup, every requested video
 and every audio decoder must advance in each sampling window. In PCM
 mode every worklet output must also advance. The generated sources are

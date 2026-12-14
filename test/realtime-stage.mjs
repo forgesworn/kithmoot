@@ -41,12 +41,12 @@ export function producerPort(env, counts, stage, audience) {
   return port;
 }
 
-export function stageSources(descriptions, listener, cameras) {
-  // Each camera has the same number of subscribers, including across the
-  // end of the gallery. Neither publisher receives its own presentation.
+export function stageSources(descriptions, listener, cameras, producer) {
+  // Only the programme producer needs every camera for the broadcast grid.
+  // Other listeners wrap around the gallery. No one receives their own feed.
   const n = descriptions.length;
   return descriptions.flatMap((sources, sender) => sender === listener ? [] : sources.map(source =>
-    source.role === 'screen' || (sender - listener + n) % n <= cameras
+    listener === producer || source.role === 'screen' || (sender - listener + n) % n <= cameras
       ? source : { ...source, video: undefined }));
 }
 

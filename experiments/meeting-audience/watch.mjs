@@ -58,30 +58,36 @@ async function start() {
     }
     const player = new Hls({
       enableWorker: false, lowLatencyMode: true, backBufferLength: 15,
-      // Keep part delivery while allowing two segment durations for a
-      // busy origin. Catch up to the live position after extended stalls.
+      // A single programme has no interstitials. Their scheduler can
+      // override the starting fragment when media attaches late.
+      interstitialsController: undefined,
       liveSyncDuration: 4, liveMaxLatencyDuration: 7,
       manifestLoadPolicy: { default: { ...Hls.DefaultConfig.manifestLoadPolicy.default, errorRetry } },
     })
     session.player = player
     player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
-    // Sapflow can initially advertise more gaps than playable media.
-    // If the target fell in a gap, restart once the target is playable.
+    // A cold playlist can start with gap markers. Parts can refill the
+    // buffer immediately. With whole segments, wait for the live target
+    // to catch up so playback can survive the next playlist refresh.
     let waitingForMedia = false
     const onPlaylist = (_, { details }) => {
       const target = player.liveSyncPosition
+      const first = details.fragments.find(f => !f.gap)
       if (target == null) return
-      const playable = details.fragments.find(f => !f.gap)
-      if (!playable || playable.start > target) {
+      if (!first || (!details.partTarget && target < first.start)) {
         waitingForMedia = true
         return
       }
-      player.off(Hls.Events.LEVEL_LOADED, onPlaylist)
-      if (waitingForMedia && !video.currentTime && !video.buffered.length) {
-        player.startLoad(target)
+      player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
+      if (video.currentTime || video.buffered.length) return
+      // Once the programme has four seconds of media, fetch complete
+      // segments to avoid waiting on a part at the previous boundary.
+      if (details.partTarget && target >= first.start) player.lowLatencyMode = false
+      if (waitingForMedia || target < first.start) {
+        player.startLoad(Math.max(target, first.start))
       }
     }
-    player.on(Hls.Events.LEVEL_LOADED, onPlaylist)
+    player.on(Hls.Events.LEVEL_UPDATED, onPlaylist)
     player.loadSource(source)
     player.attachMedia(video)
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {

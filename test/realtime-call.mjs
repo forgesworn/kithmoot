@@ -42,8 +42,8 @@ const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Num
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
 const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
-  assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
-    'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
+  assert(stage && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
+    'The audience needs a forwarded stage, PCM and a loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
 const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
@@ -393,10 +393,13 @@ try {
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
     const shareCount = presenters.length;
     const cameras = stage?.cameras ?? count - 1;
-    const target = stage?.second >= 2 ? count - 2 : 1;
+    const producer = audience ? 1 : undefined;
+    // Keep paging and deliberate link faults off the producer and both presenters.
+    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(1) } }),
+      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
+        ...(audience && { producerCameras: count - 1 }) } }),
       protectedShare: !!shareCount, forwarderReplacement: false };
     try {
       let host;
@@ -440,7 +443,7 @@ try {
       if (traceAudio) await operatorSnapshot(first, routes.map(r => ({
         publication: publication(r), publisher: clients[r.from], producer: clients[r.to],
       })));
-      const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras)
+      const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras, producer)
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
@@ -493,7 +496,7 @@ try {
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       // Retain stage health checks throughout audience setup, media load,
       // picture changes and withdrawal, even if they exceed the minimum.
-      const sampleTimes = [], phases = {}, producer = 1;
+      const sampleTimes = [], phases = {};
       const elapsed = () => Math.round(performance.now() - startedMeasurement);
       const mark = phase => { phases[phase] = elapsed(); };
       let complete = !audience, failure;
@@ -581,8 +584,9 @@ try {
           assert.equal(microphones.stalledWindows + shares.stalledWindows, 0, 'A stage worklet output stopped');
           assert.equal(microphones.gapsOver150ms + shares.gapsOver150ms, 0, 'Stage audio gap exceeded 150 ms');
         }
-        assert.equal(v.cameras, cameras * count);
-        assert.equal(v.hidden, count * (count - 1 - cameras));
+        const hidden = (count - (audience ? 1 : 0)) * (count - 1 - cameras);
+        assert.equal(v.cameras, count * (count - 1) - hidden);
+        assert.equal(v.hidden, hidden);
         assert.equal(v.screens, shareCount * (count - 1));
         assert.equal(v.unexpected + v.redCentre + v.missingEdge + v.frozen, 0, 'Unexpected, uncovered, missing or frozen stage video');
       }

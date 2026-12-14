@@ -130,3 +130,62 @@ for (const engine of [chromium, webkit]) {
     }
   })
 }
+
+test('a new viewer skips leading gaps before choosing the first programme fragment', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-start-'))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Which topic?', labels: ['Alpha', 'Beta'],
+    opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
+  const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+    programme: { port: 1, event: 'event-start' } })
+  let browser
+  try {
+    browser = await chromium.launch({ args: ['--disable-audio-output'] })
+    for (const gaps of [7, 0]) {
+      const viewer = await browser.newPage()
+      // Nine seconds on the timeline. The normal four-second live offset
+      // lands in segment five, which may be one of Sapflow's initial gaps.
+      const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:0']
+      playlist.push('#EXT-X-PART-INF:PART-TARGET=0.500')
+      for (let i = 0; i < 9; i++) {
+        if (i < gaps) playlist.push('#EXT-X-GAP')
+        else {
+          playlist.push('#EXT-X-PART:DURATION=0.500,INDEPENDENT=YES,URI="part' + i + '_0.mp4"')
+          playlist.push('#EXT-X-PART:DURATION=0.500,URI="part' + i + '_1.mp4"')
+        }
+        playlist.push('#EXTINF:1.000,', 'chunk_seg' + i + '.mp4')
+      }
+      await viewer.route('**/programme/index.m3u8', route => route.fulfill({
+        contentType: 'application/vnd.apple.mpegurl',
+        body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\nstream.m3u8\n',
+      }))
+      await viewer.route('**/programme/stream.m3u8*', route => route.fulfill({
+        contentType: 'application/vnd.apple.mpegurl', body: playlist.join('\n') + '\n',
+      }))
+      await viewer.route('**/programme/*.mp4', route => route.abort())
+      await viewer.goto(meeting.origin + '/#host=' + config.host)
+      // hls.js can reject a gap before making an HTTP request. Observe
+      // the actual fragment decision, including those rejected locally.
+      await viewer.evaluate(async () => {
+        const { default: Hls } = await import('/hls.js')
+        const trigger = Hls.prototype.trigger
+        Hls.prototype.trigger = function (event, data) {
+          if (event === Hls.Events.FRAG_LOADING && typeof data.frag.sn === 'number') {
+            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode }
+          }
+          return trigger.apply(this, arguments)
+        }
+      })
+      await viewer.getByRole('button', { name: 'Watch with sound' }).click()
+      await viewer.waitForFunction(() => window.firstFragment !== undefined, undefined, { timeout: 5000 })
+      assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
+        sequence: Math.max(gaps, 5), parts: gaps > 5,
+      })
+      await viewer.close()
+    }
+  } finally {
+    await browser?.close()
+    await meeting.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
