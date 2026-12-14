@@ -81,6 +81,46 @@ The browser can also scale down under load. This measures encoded picture
 size only. Repeat the larger listening workload before attributing any
 change in CPU usage or speech quality to this fix.
 
+## Joining during two presentations
+
+On 14 December 2026 two speakers each shared a moving 1600 × 900 screen.
+Six audience clients joined, the last after both shares were visible.
+The [offline two-share workload](performance-qualification.md) used two
+Chromium processes on one M4 with `PERF_LISTENING=1`. In both 30-second
+runs all 266 expected microphone markers arrived. The receivers sampled
+14 remote screen tiles 15 times each.
+
+| Revision | Last arrival’s decoded frames on the two shares | Repeated pictures |
+| --- | --- | ---: |
+| `580759f1` | 1 and 1 at 87 ms, still 1 and 1 at 2,140 ms | 2 |
+| `8dd38a01` | 18 and 16 at 37 ms, then 43 and 41 at 2,088 ms | 0 |
+
+Times start at measurement readiness, after joining. Waiting for a
+connected transport alone still reproduced the pause with four clients.
+On a new connection the sender now waits for two sent video frames before
+requesting efficient H.264. If that evidence never arrives during the
+short startup check, it leaves the browser's initial codec in place.
+The last sample still had all 14 outgoing screens at 900p H.264.
+A separate four-client check on an M1 passed with 36 screen readings and
+42 expected microphone markers. Its eight-client listening runs failed
+the reference signal check before measurement. Without tab recording
+two M1 runs received only one of the two expected videos on the first
+speaker before the eighth arrival. An overloaded comparison run was
+stopped. On the M4 that variant passed all 84 readings over 15 seconds
+using VP8. The M1 result remains open.
+
+A separate twelve-camera run on `62afe00d` ended with 132 camera streams
+at 480 × 360 and 11 screen streams at 1600 × 900. Other workloads shared
+the machine and no listening reference was valid. Only the dimensions
+are usable from that run.
+
+The 45-second M4 repeat at `8dd38a01` kept those dimensions with all
+twelve listening references valid. All 3,828 expected markers arrived
+across 132 audio paths. The worst path had 205 ms p95 onset and the
+largest concealment ratio was 0.04%. Median host CPU idle was 6.9% across
+13 samples. This is below the 25% headroom target. Split the load before
+attempting sixteen cameras. None of these runs measures battery life.
+
 ## Direct-path decision
 
 Keep direct calls as the small-room reference. Compare the same scenes on
