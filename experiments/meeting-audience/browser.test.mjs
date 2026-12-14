@@ -1,5 +1,5 @@
 import { channel } from 'node:diagnostics_channel'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -141,26 +141,33 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const gaps of [7, 0]) {
+    for (const [gaps, duration, parts] of [[7, 1, false], [0, 1, false], [8, 2, true]]) {
       const viewer = await browser.newPage()
-      // Nine seconds on the timeline. The normal four-second live offset
-      // lands in segment five, which may be one of Sapflow's initial gaps.
-      const playlist = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:0']
-      playlist.push('#EXT-X-PART-INF:PART-TARGET=0.500')
-      for (let i = 0; i < 9; i++) {
-        if (i < gaps) playlist.push('#EXT-X-GAP')
-        else {
-          playlist.push('#EXT-X-PART:DURATION=0.500,INDEPENDENT=YES,URI="part' + i + '_0.mp4"')
-          playlist.push('#EXT-X-PART:DURATION=0.500,URI="part' + i + '_1.mp4"')
+      // With seven gaps and one-second segments the first response has
+      // just one second of real media. Wait for a refresh before starting.
+      let reads = 0
+      function playlist() {
+        reads++
+        const count = gaps === 7 && reads === 1 ? 8 : 9
+        const lines = ['#EXTM3U', '#EXT-X-VERSION:9', '#EXT-X-TARGETDURATION:' + duration,
+          '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PART-INF:PART-TARGET=0.500']
+        for (let i = 0; i < count; i++) {
+          if (i < gaps) lines.push('#EXT-X-GAP')
+          else for (let part = 0; part < 2 * duration; part++) {
+            lines.push('#EXT-X-PART:DURATION=0.500,' + (part ? '' : 'INDEPENDENT=YES,')
+              + 'URI="part' + i + '_' + part + '.mp4"')
+          }
+          lines.push('#EXTINF:' + duration + '.000,', 'chunk_seg' + i + '.mp4')
         }
-        playlist.push('#EXTINF:1.000,', 'chunk_seg' + i + '.mp4')
+        lines.push('#EXT-X-PART:DURATION=0.500,INDEPENDENT=YES,URI="part' + count + '_0.mp4"')
+        return lines.join('\n') + '\n'
       }
       await viewer.route('**/programme/index.m3u8', route => route.fulfill({
         contentType: 'application/vnd.apple.mpegurl',
         body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\nstream.m3u8\n',
       }))
       await viewer.route('**/programme/stream.m3u8*', route => route.fulfill({
-        contentType: 'application/vnd.apple.mpegurl', body: playlist.join('\n') + '\n',
+        contentType: 'application/vnd.apple.mpegurl', body: playlist(),
       }))
       await viewer.route('**/programme/*.mp4', route => route.abort())
       await viewer.goto(meeting.origin + '/#host=' + config.host)
@@ -169,9 +176,11 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
       await viewer.evaluate(async () => {
         const { default: Hls } = await import('/hls.js')
         const trigger = Hls.prototype.trigger
+        let updates = 0
         Hls.prototype.trigger = function (event, data) {
+          if (event === Hls.Events.LEVEL_UPDATED) updates++
           if (event === Hls.Events.FRAG_LOADING && typeof data.frag.sn === 'number') {
-            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode }
+            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode, updates }
           }
           return trigger.apply(this, arguments)
         }
@@ -179,12 +188,40 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
       await viewer.getByRole('button', { name: 'Watch with sound' }).click()
       await viewer.waitForFunction(() => window.firstFragment !== undefined, undefined, { timeout: 5000 })
       assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
-        sequence: Math.max(gaps, 5), parts: gaps > 5,
+        sequence: Math.max(gaps, 9 - 4 / duration), parts, updates: gaps === 7 ? 2 : 1,
       })
       await viewer.close()
     }
   } finally {
     await browser?.close()
+    await meeting.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
+
+test('a burst shares the precompressed player scripts and preserves identity responses', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-assets-'))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Topic?', labels: ['One', 'Two'],
+    opens: now - 1000, closes: now + 60_000, voters: 1, writers: [] })
+  const assets = fileURLToPath(new URL('.', import.meta.url))
+  const meeting = await openMeeting(config, { state, assets, programme: { port: 1, event: 'event-assets' } })
+  try {
+    for (const [url, file] of [['/audience.js', 'dist/audience.js'], ['/watch.js', 'watch.mjs'],
+      ['/hls.js', 'node_modules/hls.js/dist/hls.min.mjs']]) {
+      const script = await readFile(join(assets, file))
+      const variants = ['gzip, deflate', 'br, GZip; q=1.0', 'gzip;q=0', 'identity']
+      await Promise.all(variants.map(async (encoding, i) => {
+        const reply = await fetch(meeting.origin + url, { headers: { 'accept-encoding': encoding } })
+        assert.equal(reply.headers.get('vary'), 'Accept-Encoding')
+        assert.equal(reply.headers.get('content-encoding'), i < 2 ? 'gzip' : null)
+        const bytes = Number(reply.headers.get('content-length'))
+        if (i < 2) assert(bytes > 0 && bytes < script.length)
+        else assert.equal(bytes, script.length)
+        assert.deepEqual(Buffer.from(await reply.arrayBuffer()), script)
+      }))
+    }
+  } finally {
     await meeting.close()
     await rm(state, { recursive: true, force: true })
   }

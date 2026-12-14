@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { observeDecoder } from './stage-rehearsal.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 import { programmeRoute } from './programme.mjs'
@@ -258,4 +259,30 @@ test('a failed scene retains each available meter in order and bounds disconnect
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: null, frames: null, ticks: null,
       missingTones: null, waits: null, stalls: null, observation: null },
   ])
+})
+
+test('each viewer reports only the observed decoder class, including changes', async () => {
+  const open = async () => {
+    const session = new EventEmitter()
+    session.send = async name => assert.equal(name, 'Media.enable')
+    const read = await observeDecoder({ context: () => ({ newCDPSession: async () => session }) })
+    const update = value => session.emit('Media.playerPropertiesChanged', {
+      playerId: 'private', properties: [
+        { name: 'kFrameUrl', value: 'private' }, { name: 'kIsPlatformVideoDecoder', value },
+      ],
+    })
+    return { read, update }
+  }
+  const a = await open(), b = await open()
+  assert.equal(a.read(), 'unknown')
+  a.update('unexpected')
+  assert.equal(a.read(), 'unknown')
+  a.update('true')
+  a.update('true')
+  b.update('false')
+  assert.equal(a.read(), 'platform')
+  assert.equal(b.read(), 'software')
+  a.update('false')
+  assert.equal(a.read(), 'mixed')
+  assert.equal(b.read(), 'software')
 })

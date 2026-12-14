@@ -66,9 +66,8 @@ async function start() {
     })
     session.player = player
     player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
-    // A cold playlist can start with gap markers. Parts can refill the
-    // buffer immediately. With whole segments, wait for the live target
-    // to catch up so playback can survive the next playlist refresh.
+    // A cold playlist can start with gap markers. Whole-segment
+    // origins need the usual live target to pass the last leading gap.
     let waitingForMedia = false
     const onPlaylist = (_, { details }) => {
       const target = player.liveSyncPosition
@@ -78,11 +77,20 @@ async function start() {
         waitingForMedia = true
         return
       }
+      // One second plus three 200 ms parts, allowing 50 ms for timestamp
+      // rounding. Keep refreshing the playlist while holding segment
+      // requests. Starting on complete segments avoids a stale final part.
+      const reserve = 1.55
+      const short = details.partTarget && first.duration < reserve
+      if (short && target < first.start && details.edge - first.start < reserve && details.live) {
+        waitingForMedia = true
+        player.pauseBuffering()
+        return
+      }
       player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
       if (video.currentTime || video.buffered.length) return
-      // Once the programme has four seconds of media, fetch complete
-      // segments to avoid waiting on a part at the previous boundary.
-      if (details.partTarget && target >= first.start) player.lowLatencyMode = false
+      // Longer segments still need parts until the live target is playable.
+      if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
       if (waitingForMedia || target < first.start) {
         player.startLoad(Math.max(target, first.start))
       }

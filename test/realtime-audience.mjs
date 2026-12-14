@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { disposableCertificate } from '../dist/test/programme-certificate.js'
 import { createProgrammeIngress } from '../dist/src/programme-ingress.js'
 import { publishProgramme } from '../dist/src/programme-publisher.js'
-import { measureViewers } from './realtime-viewers.mjs'
+import { audienceQuality, measureViewers } from './realtime-viewers.mjs'
 import { rehearseStage } from '../experiments/meeting-audience/stage-rehearsal.mjs'
 
 export async function watchStage(browser, page, clients, viewers, mark, ingressPort = 0) {
@@ -70,7 +70,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       mark('cleanup')
       assert(endedAt >= start && endedAt <= clearedAt)
       assert.equal(publications, 1)
-      report = { publications, players, cohorts, windows, joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
+      report = { publications, players, cohorts, windows, quality: audienceQuality(joins, playback), joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
         additionalHttpReaders: Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS ?? 0),
         scenes, joins, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
     } finally {

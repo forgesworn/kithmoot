@@ -55,6 +55,11 @@ counts up to 64 MiB of shared payloads, including objects still being
 sent. The per-object limits are 512 KiB for playlists and 8 MiB for MP4.
 These limits exclude HTTP, socket and runtime overhead. The source gets
 20 seconds to complete. Each viewer socket has a 25-second idle timeout.
+The meeting prepares gzip copies of its fixed scripts before admitting
+viewers. It serves those copies on an explicit full-preference gzip
+request. Other clients can still use the uncompressed scripts. This
+optimisation covers no chat, voting, event or media responses.
+
 A full or failed read returns 503. Missing objects return 404. The player uses local hls.js 1.7.4
 ([Apache 2.0](https://github.com/video-dev/hls.js/blob/v1.7.4/LICENSE))
 with a native HLS fallback. No peer assistance is enabled.
@@ -244,11 +249,13 @@ Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
 `KITHMOOT_AUDIENCE_JOIN_BATCH=1` and
 `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=400`. Watch for stalls during
 joins as well as once everyone sees the gallery. The hls.js player
-uses parts for a cold low-latency playlist when the four-second live
-target falls inside the initial gap markers. Once that target is
-playable, new viewers request complete segments. The native HLS fallback
-is unchanged. For a repeat with 25 viewers, set
-`KITHMOOT_AUDIENCE_PLAYERS=25` and put ten on the second machine
+waits for at least 1.55 seconds of media when a cold low-latency
+playlist starts with one-second segments and the four-second live target
+falls in a gap. It then requests complete segments. With longer segments
+it still uses parts until the target becomes playable. Whole-segment
+origins and the native HLS fallback keep their previous behaviour.
+For the 50-viewer comparison, set `KITHMOOT_AUDIENCE_PLAYERS=50`,
+select full Chromium on both Macs and put ten on the second machine
 using the distributed setup below.
 
 To isolate the operator from every stage decoder, follow the
@@ -350,7 +357,18 @@ It cannot establish that another viewer heard or saw the event.
 The forwarded stage can use several disposable Chromium servers. Each player
 has its own browser context, chat connection, HLS player, audio analyser and
 video element. The runner starts audience Chromium separately from the stage.
-The default is ten local players. HTTP readers remain a separate count.
+The default is ten local players in Chromium Headless Shell. HTTP readers
+remain a separate count.
+
+To exercise the full browser, install the matching Playwright Chromium
+build and set `KITHMOOT_AUDIENCE_LOCAL_BROWSER=chromium` on the runner.
+Use `channel: 'chromium'` in the remote launch below for the same choice
+on another host. Run headless and disable audio output. To compare
+with the shell, omit the channel and use `KITHMOOT_AUDIENCE_LOCAL_BROWSER=shell`.
+Leave the stage browser unchanged. The runner prepares up to four viewer
+pages at once to limit CPU bursts during navigation. This still measures
+stage audio throughout preparation. The join settings independently control
+when viewers press Watch.
 
 On each authorised viewer host use the same Playwright and Chromium builds
 as the runner. Start a disposable browser from the repository root and
@@ -425,7 +443,7 @@ Other stage participants use interactive timing.
 Report a join burst and a gradual start separately.
 
 The report's `clientNetwork` covers the stage. `audienceBrowsers` lists the
-local and remote player counts even if setup fails.
+local browser choice and player counts even if setup fails.
 In `groups[].audience`, `cohorts` gives player counts in order, starting
 with the local browser if used. `joins` is a snapshot of each player's
 counters just before the common sampling period. `firstGalleryMs` measures
@@ -433,6 +451,21 @@ from clicking Watch to the first verified gallery. `firstMediaMs` is its
 position on the player's timeline. Stalls or missing tones after that
 first gallery during the join period also fail the run. `playback` includes
 the join counters, so do not add them together.
+
+Each viewer records the Chromium video decoder flag as `platform`,
+`software`, `mixed` if it changes, or `unknown` if absent. A platform
+decoder alone cannot establish hardware use or energy savings.
+`totalVideoFrames` and `droppedVideoFrames` are browser counter changes
+since the first verified gallery. `frames` counts presentation callbacks.
+`waitingMs` includes the final unfinished wait until measurement stops.
+
+`quality` gives the 95th percentile of time to the gallery, the percentage
+of each viewer's measured time spent waiting and the percentage of frames
+dropped per viewer. It also gives the lowest presentation rate and longest
+frame gap among viewers. Compare these with the [call and audience targets](../../docs/experience-and-level-11.md)
+separately from the pass or fail checks below. Neither the gallery timer
+nor the distance from the seekable end measures stage-to-viewer latency.
+
 `windows` samples all players roughly every
 second between gallery approval and the end of the sample period. Each
 player must present fresh frames, advance both the media clock and audio
