@@ -836,6 +836,11 @@ html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls 
 @media (max-width: 599px) {
   html[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
 }
-/* A name wraps before it is cut. */
-html:is([data-tight-width], [data-tight-height]) #room .participant h3 :is(.name, span) { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
-html:is([data-tight-width], [data-tight-height]) #room .participant h3 { white-space: normal; overflow: visible; max-height: none; }
+/* A name wraps before it is cut, at a word boundary first, and stays inside
+   its own tile: three lines at most, so a long name never covers the tile
+   above it. */
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 :is(.name, span) { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 { white-space: normal; overflow: hidden; max-height: calc(100% - 16px); }
+/* Short landscape tiles have room for two lines. */
+html[data-tight-height]:not([data-tight-width]) #room .participant h3 .name { -webkit-line-clamp: 2; }
