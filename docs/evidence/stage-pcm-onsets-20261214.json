@@ -1,0 +1,319 @@
+{
+  "baseline": "ca111df0a717c9828d440d3bb27c75f2393af196",
+  "source": "3cc70fd747af9e87b87cddf8d6f21100c7e5efd8",
+  "generatedAudioOnly": true,
+  "physicalDevice": false,
+  "sampleRate": 48000,
+  "participants": 16,
+  "paths": 270,
+  "fixtureDirectory": "kithmoot-speech-recovery-20261214",
+  "sha256": {
+    "pcm-playout.js": "9e0b09a0328558a8c80bcc68cbd6ea5f57bda205f25e0e129011fe9a37554eed",
+    "chosen.mjs": "3e7a1148b8237e5a349c993fce4d04b81a66b80f304fc3984662f42ca03f6cd1",
+    "spare.mjs": "28b82c1ac51907be7c78d5b5daa576338f4942af4f37b10e6ed7b0e2543e97ed",
+    "free.mjs": "1e121e9d357573561e7f9ad81bf7bcbc384bd86c53a9981bb99c7044a98cff68",
+    "atpush.mjs": "b6e6a4cbc1fc2b90eba2112e0e75ee4af46f1a56e5047819834b46dd0b304438",
+    "recovery.mjs": "d578c3a4a836992c208cc59ea6c33122276d70a0359bb3fd642eaf0126dcf6da",
+    "speech-pace.js": "01e10015c9576c6ce5a2a76ab8cec13ba299c58d40149f10f1a835835db116d7",
+    "chosen-pair.mjs": "365ed69021f43ea036b8774dfb43ad412cbb1883df00205be8e725e653ffbf0f",
+    "pressure.mjs": "562499c0019c3f9b954535e8415d2ee97ac1ed1a36aff0f254c2b9f649ca30cc",
+    "full.mjs": "fe4796d27567e35df641daaf6c988a6fe7a86893d41c8cfc963484fc7a244bfb"
+  },
+  "profiles": [
+    {
+      "run": "short",
+      "fixture": "full.mjs",
+      "versions": [
+        "pcm-playout.js",
+        "recovery.mjs"
+      ],
+      "trace": "timings",
+      "traceReportSha256": "cc222646c6c44cf33d69b56cc474136008b9637013e6b8b98d0dd17e0c47ace2",
+      "blocksPerVersion": 798996,
+      "trials": [
+        {
+          "reportSha256": "d3127836a33f3fb9c470195eeec20290cfef3bc889fce2761888fcc35a4f3c04",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": false,
+          "pairsCrossingClockTick": 258,
+          "maxReplaySlipMs": 12.020833333333334,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1239,
+              "ok": 797757,
+              "renderedSamples": 765316517,
+              "missedSamples": 36403,
+              "gapSamples": 2711830,
+              "gaps": 1720,
+              "gapsOver20ms": 695,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "recovery.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1280,
+              "ok": 797716,
+              "renderedSamples": 765342660,
+              "missedSamples": 0,
+              "gapSamples": 2681163,
+              "gaps": 1708,
+              "gapsOver20ms": 696,
+              "gapsOver150ms": 0
+            }
+          ]
+        },
+        {
+          "reportSha256": "187c5f5199c567d24a95ead7bd0123024351ef5daa8cbda8fe57a5c554631e7a",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": true,
+          "pairsCrossingClockTick": 294,
+          "maxReplaySlipMs": 12.020833333333334,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1219,
+              "ok": 797777,
+              "renderedSamples": 765347430,
+              "missedSamples": 23190,
+              "gapSamples": 2684187,
+              "gaps": 1695,
+              "gapsOver20ms": 639,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "recovery.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1254,
+              "ok": 797742,
+              "renderedSamples": 765353972,
+              "missedSamples": 448,
+              "gapSamples": 2676662,
+              "gaps": 1698,
+              "gapsOver20ms": 639,
+              "gapsOver150ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "backlog",
+      "fixture": "pressure.mjs",
+      "versions": [
+        "pcm-playout.js",
+        "free.mjs",
+        "spare.mjs",
+        "atpush.mjs"
+      ],
+      "trace": "timings",
+      "traceReportSha256": "cc222646c6c44cf33d69b56cc474136008b9637013e6b8b98d0dd17e0c47ace2",
+      "blocksPerVersion": 798996,
+      "trials": [
+        {
+          "reportSha256": "9df22a973a4797ea74093350251ad9eb75f358cd4a794662649362971e2800f1",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": false,
+          "pairsCrossingClockTick": 557,
+          "maxReplaySlipMs": 22.6875,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1267,
+              "ok": 797729,
+              "renderedSamples": 765249049,
+              "missedSamples": 88091,
+              "gapSamples": 2795705,
+              "gaps": 2063,
+              "gapsOver20ms": 711,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "free.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1284,
+              "ok": 797712,
+              "renderedSamples": 765325104,
+              "missedSamples": 1116,
+              "gapSamples": 2721012,
+              "gaps": 1987,
+              "gapsOver20ms": 710,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "spare.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1249,
+              "ok": 797747,
+              "renderedSamples": 765331202,
+              "missedSamples": 9418,
+              "gapSamples": 2714758,
+              "gaps": 1982,
+              "gapsOver20ms": 707,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "atpush.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1260,
+              "ok": 797736,
+              "renderedSamples": 765329859,
+              "missedSamples": 11901,
+              "gapSamples": 2715537,
+              "gaps": 1981,
+              "gapsOver20ms": 704,
+              "gapsOver150ms": 0
+            }
+          ]
+        },
+        {
+          "reportSha256": "1d581e6d130c3dedb860d81cd4023e45bdd3e348bb938daaeb7bb24da042261c",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": true,
+          "pairsCrossingClockTick": 490,
+          "maxReplaySlipMs": 28.020833333333332,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1374,
+              "ok": 797622,
+              "renderedSamples": 765174285,
+              "missedSamples": 70035,
+              "gapSamples": 2858323,
+              "gaps": 2101,
+              "gapsOver20ms": 663,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "free.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1426,
+              "ok": 797570,
+              "renderedSamples": 765208708,
+              "missedSamples": 3692,
+              "gapSamples": 2825504,
+              "gaps": 2059,
+              "gapsOver20ms": 671,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "spare.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1381,
+              "ok": 797615,
+              "renderedSamples": 765221246,
+              "missedSamples": 14254,
+              "gapSamples": 2815230,
+              "gaps": 2049,
+              "gapsOver20ms": 666,
+              "gapsOver150ms": 0
+            },
+            {
+              "module": "atpush.mjs",
+              "worstListenerGapsOver150ms": 0,
+              "drops": 1367,
+              "ok": 797629,
+              "renderedSamples": 765229515,
+              "missedSamples": 16125,
+              "gapSamples": 2807657,
+              "gaps": 2048,
+              "gapsOver20ms": 663,
+              "gapsOver150ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "long",
+      "fixture": "chosen-pair.mjs",
+      "versions": [
+        "pcm-playout.js",
+        "chosen.mjs"
+      ],
+      "trace": "guarded16",
+      "traceReportSha256": "6d78aedc0dc6945256c19c594e3edeaedecff39727a04f4cb57932dbfc7a6e03",
+      "blocksPerVersion": 2090322,
+      "trials": [
+        {
+          "reportSha256": "441bc34102297c994154b87e16ab07d0fd9372923a9b27cb97f9d108d4a6b2f6",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": false,
+          "pairsCrossingClockTick": 625,
+          "maxReplaySlipMs": 28.020833333333332,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 3,
+              "drops": 5040,
+              "ok": 2085282,
+              "renderedSamples": 2000385694,
+              "missedSamples": 122426,
+              "gapSamples": 10000261,
+              "gaps": 6346,
+              "gapsOver20ms": 2683,
+              "gapsOver150ms": 18
+            },
+            {
+              "module": "chosen.mjs",
+              "worstListenerGapsOver150ms": 3,
+              "drops": 5029,
+              "ok": 2085293,
+              "renderedSamples": 2000509593,
+              "missedSamples": 15987,
+              "gapSamples": 9879265,
+              "gaps": 6262,
+              "gapsOver20ms": 2682,
+              "gapsOver150ms": 18
+            }
+          ]
+        },
+        {
+          "reportSha256": "6a3e4ea18d0fc688dc0a4f0494023a1f565ef8efb73ee78c5b02d2a5fc1ba4e5",
+          "chromium": "151.0.7922.34",
+          "reversedCreation": true,
+          "pairsCrossingClockTick": 554,
+          "maxReplaySlipMs": 17.354166666666668,
+          "totals": [
+            {
+              "module": "pcm-playout.js",
+              "worstListenerGapsOver150ms": 3,
+              "drops": 4946,
+              "ok": 2085376,
+              "renderedSamples": 2000460832,
+              "missedSamples": 97028,
+              "gapSamples": 9911681,
+              "gaps": 6149,
+              "gapsOver20ms": 2655,
+              "gapsOver150ms": 18
+            },
+            {
+              "module": "chosen.mjs",
+              "worstListenerGapsOver150ms": 3,
+              "drops": 4935,
+              "ok": 2085387,
+              "renderedSamples": 2000560779,
+              "missedSamples": 9741,
+              "gapSamples": 9816207,
+              "gaps": 6113,
+              "gapsOver20ms": 2650,
+              "gapsOver150ms": 18
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variants": {
+    "pcm-playout.js": "Unmodified base",
+    "recovery.mjs": "Recover regardless of queue depth",
+    "free.mjs": "Stop recovery at eight worklet blocks",
+    "spare.mjs": "Stop recovery at seven worklet blocks, trial version",
+    "atpush.mjs": "Stop recovery when the last credit is spent at submission",
+    "chosen.mjs": "Stop recovery at seven worklet blocks, compiled from source revision"
+  }
+}

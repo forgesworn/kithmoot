@@ -533,3 +533,57 @@ same 11 severe gaps disappeared and missed sample time rose from
 had larger costs. A 20 ms trigger added 267 gaps over 20 ms on the long
 trace at 256 samples. Keep the change specific to long interruptions.
 These simulated results need a physical listening check.
+
+## Recovering the start of a late audio block
+
+On 14 December 2026 a regression test sent a single impulse in the
+first sample of a speech block. The sender handed it off with 128 samples
+left before its scheduled start. Delivery took 256 samples. At
+`ca111df0` the impulse vanished. At `3cc70fd7` the worklet played it once,
+counted the actual 128-sample gap and released the block. Other tests
+exercise expired audio, recovery across successive blocks, queue pressure
+and reset.
+
+Moving every near-deadline block later created extra interruptions in
+Chromium. Moving only blocks that really arrived late preserved their
+onsets, but held queue credits longer. Two short runs refused 76 more
+whole blocks in total. We then tested three ways to stop recovery when
+a burst fills the queue. Keeping the original deadline with seven or
+eight blocks waiting reduced clipped sample time from 3.294 s to 0.493 s
+and refusals from 2,641 to 2,630 across the two four-way comparisons.
+All timings sum across paths. Each comparison ran the original player
+alongside the candidates in the same browser.
+
+### Longer browser comparison
+
+These trials replay the [earlier arrival traces](#replay-with-identical-arrival-times)
+in real time in Chromium 151 on one M1. Sixteen listeners each used a
+before and after mixer on the same 48 kHz processing clock with speaker
+output disabled. Each received all remote microphones and presentation
+audio, 270 paths per version. A generated 160 Hz input replaced each
+decoded block. The replay aligns each listener's first arrival, reads the
+same clock value for both pushes and alternates which version goes first.
+The second run reverses mixer creation order. A busy browser can dispatch
+late and the real worklet can advance between paired submissions.
+
+| Run | Player | Clipped ms | Gap seconds | Gaps >20 ms | Gaps >150 ms | Refused blocks |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Before | 2,550.5 | 208.339 | 2,683 | 18 | 5,040 |
+| 1 | After | 333.1 | 205.818 | 2,682 | 18 | 5,029 |
+| 2 | Before | 2,021.4 | 206.493 | 2,655 | 18 | 4,946 |
+| 2 | After | 202.9 | 204.504 | 2,650 | 18 | 4,935 |
+
+Each player received 2,090,322 blocks per run. Across both runs the new
+player lost 88% less of the accepted audio and refused 22 fewer blocks.
+The worst listener still had three gaps over 150 ms in each run.
+
+Clipped time covers missing samples of accepted blocks. A refusal loses
+a whole 20 ms input block. Gap time measures output between copied spans
+and can overlap clipping. A block can play up to 5.33 ms later. Total
+call latency remains unmeasured here. The original network, decoder and device load
+are absent. These results cannot establish physical listening quality,
+remove long network interruptions or qualify a live event.
+
+[Aggregate counters and build identities](evidence/stage-pcm-onsets-20261214.json)
+cover the short and long comparisons. Private generated timing receipts
+and replay drivers are in `kithmoot-speech-recovery-20261214`.
