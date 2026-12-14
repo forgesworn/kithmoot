@@ -1225,7 +1225,7 @@ for (const [label, size, touch, words] of [
       expect(shown, `${label}: the words under the buttons`).toEqual(words)
       // The mic's name is Microphone and it says whether it is pressed; its word says what a press does.
       await expect(bar.locator('#toggleMic')).toHaveAccessibleName('Microphone')
-      await expect(bar.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+      await expect(bar.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
       await expect(bar.locator('#toggleCamera')).toHaveAccessibleName('Camera')
       await expect(bar.locator('#leaveCall')).toHaveAccessibleName('Leave call')
       // One Leave on screen, never two (the room bar's own call button steps aside).
@@ -1243,7 +1243,7 @@ for (const [label, size, touch, words] of [
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.locator('#toggleMic').click()
-      await expect(bar.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+      await expect(bar.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
       await expect(bar.locator('#toggleMic')).toContainText('Mute')
     } finally { await context.close() }
   })
@@ -1316,7 +1316,7 @@ test('the first unmute in a call with an agent asks once whether agents may hear
     // Asked once per call: mute and unmute again, and it stays away.
     await page.locator('#toggleMic').click()
     await page.locator('#toggleMic').click()
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await expect(prompt).toBeHidden()
     await page.locator('#callExtras').click()
     await expect(page.locator('#callMoreMenu').getByRole('menuitemcheckbox', { name: 'Let agents hear me' })).toHaveAttribute('aria-checked', 'false')
@@ -1453,8 +1453,8 @@ test('three account devices ring as one: answering on one stops the others, and 
     await expect(guest.page.locator('#ringBanner')).toBeHidden()
     // The suite's saved preferences keep this visitor's microphone off on
     // joining; the account's devices have the default, mic on.
-    if (await guest.page.locator('#toggleMic').getAttribute('aria-pressed') !== 'true') await guest.page.locator('#toggleMic').click()
-    await expect(guest.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+    if (await guest.page.locator('#toggleMic').getAttribute('data-on') !== 'true') await guest.page.locator('#toggleMic').click()
+    await expect(guest.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
     for (const page of [caller, answered, declined]) await expect(page.locator('#ringBanner')).toBeVisible({ timeout: 60_000 })
     await declined.locator('#ringDecline').click()
     await expect(declined.locator('#ringBanner')).toBeHidden()
@@ -1462,7 +1462,7 @@ test('three account devices ring as one: answering on one stops the others, and 
     await answered.locator('#ringAnswer').click()
     await expect(answered.locator('#ringBanner')).toBeHidden()
     await expect(answered.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
-    await expect(answered.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(answered.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await expect(answered.locator('#toggleCamera')).toHaveAttribute('aria-pressed', 'false')
     // Answered on one device: the account's other devices stop ringing.
     await expect(caller.locator('#ringBanner')).toBeHidden({ timeout: 30_000 })
@@ -1472,18 +1472,18 @@ test('three account devices ring as one: answering on one stops the others, and 
     // person moves them.
     await caller.locator('#callToggle').click()
     await expect(caller.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
-    await expect(caller.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(caller.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await expect(caller.locator('#monitorIndicator')).toHaveText('Mic and sound are on your other device.')
-    await expect(answered.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(answered.locator('#micIndicator')).toHaveText('Mic on · this device')
     await expect(answered.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
-    await expect(answered.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(answered.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     // By hand, then: one control, and the measured device takes the mic and
     // the speaker together (3 December 2026).
     await caller.locator('#claimMic').click()
     await expect(caller.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
-    await expect(caller.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(caller.locator('#micIndicator')).toHaveText('Mic on · this device')
     await expect(answered.locator('#micIndicator')).toHaveText('Your microphone is on your other device.')
-    await expect(answered.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(answered.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     for (const page of [caller, guest.page]) await page.locator('#toggleCamera').click()
     const movingMedia = async (page: Page) => {
       await expect.poll(async () => {
@@ -1502,7 +1502,7 @@ test('three account devices ring as one: answering on one stops the others, and 
     // mute button would take the sound from the measured device too.
     await answered.locator('#callExtras').click()
     await answered.locator('#callMoreMenu [data-action="micOnlyHere"]').click()
-    await expect(answered.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(answered.locator('#micIndicator')).toHaveText('Mic on · this device')
     await expect(caller.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')
     await expect(declined.locator('#ringBanner')).toBeHidden()
     await expect(caller.locator('#ringBanner')).toBeHidden()
@@ -1514,7 +1514,7 @@ test('three account devices ring as one: answering on one stops the others, and 
     await join(guest.page)
     await expect(guest.page.locator('#ringBanner')).toBeVisible({ timeout: 60_000 })
     await guest.page.locator('#ringAnswer').click()
-    await expect(guest.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(guest.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await guest.page.locator('#toggleCamera').click()
     for (const page of [caller, guest.page]) await movingMedia(page)
     for (const page of [caller, answered, declined]) await expect(page.locator('#ringBanner')).toBeHidden()
@@ -1661,7 +1661,7 @@ test('Answer joins the call with the microphone on and the camera off', async ({
     await ada.page.locator('#ringAnswer').click()
     await expect(ada.page.locator('#ringBanner')).toBeHidden()
     await expect(ada.page.locator('#deviceControls')).toBeVisible({ timeout: 30_000 })
-    await expect(ada.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+    await expect(ada.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
     await expect(ada.page.locator('#toggleCamera')).toHaveAttribute('aria-pressed', 'false')
   } finally { await close() }
 })
@@ -1696,7 +1696,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(line.getByRole('button')).toHaveText(['Turn mic on', 'Return', 'Leave'], { useInnerText: true })
     await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)
     await line.locator('#callChatBarMic').click()
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await expect(line.locator('#callChatBarMic')).toHaveAttribute('data-on', 'true')
     await line.locator('#callChatBarReturn').click()
     await expect(page.locator('#roomArea')).toHaveAttribute('data-mobile-view', 'call')
