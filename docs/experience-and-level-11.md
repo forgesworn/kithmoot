@@ -248,8 +248,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Packet timings](programme-listening.md#following-one-microphone-into-the-producer)
   showed that speech could already be late when the operator received it.
   [Native timing and a separate stage browser](programme-listening.md#separating-the-transport-callback-from-the-stage)
-  located delays between native receipt and the router. Give the operator,
-  encoder and players independent CPU headroom and prove repeatability
+  located delays between native receipt and the router. A
+  [separate operator host](programme-listening.md#forwarder-on-a-separate-mac)
+  still ran out of headroom. Ten-viewer repeats also missed speech under
+  changing load. Give the operator, encoder and players independent CPU
+  headroom and prove repeatability
   at 50 before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

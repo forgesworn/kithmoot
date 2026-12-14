@@ -798,6 +798,59 @@ include setup failures. The transport experiments and original native
 trace remain private in the run evidence under
 `kithmoot-stage-ingress-20261214`. The temporary builds were discarded.
 
+## Forwarder on a separate Mac
+
+On 14 December we put only the forwarding service and its test controller
+on the M1. The M4 Max ran all sixteen generated stage clients, both
+protected presentations, FFmpeg, Sapflow and 25 simultaneous Chromium
+viewers. Signalling used a private tunnel. Media used direct ICE. The
+temporary controller passed generated client public keys and a disposable
+namespace to the M1, which generated its own operator key. Both machines
+were shared.
+
+Every viewer reached the gallery. The first screen check timed out.
+Median idle CPU was 5.97% on the M1 and 16.84% on the M4. One operator
+timer ran 9.76 seconds late. The slowest individual send was 55 ms. In
+the interval containing the longest slip, 46,430 sends took a combined
+88 ms, including refusals. The router reported 77,868 dropped datagrams
+in that interval. We still need to establish where the rest of that
+interval went. A four-person run with ten players had no long stage
+gap but every viewer missed the same two microphone tones together.
+
+### Keeping the evidence from a failed scene
+
+The stage now reuses one cleared canvas per listener for video checks.
+In 120 pairs of 17 generated Chromium feeds the median time to sample
+the pictures fell from 1.2 ms to 0.4 ms. All 270 video paths still get
+checked. A failed scene retains partial per-player readings, including
+players that never saw the gallery. On the M4 alone, a first-share
+timeout left readings for all 25 players. Every one had waited for media at
+least once. Median idle CPU was 1.71%.
+
+We also tested [shorter mixer restarts](stage-listening.md#recovering-after-a-long-gap)
+on the M4. The following runs used one-second keyframes, low-latency
+parts and a full minute after the last verified gallery. Each player
+listened for every microphone from its own first verified gallery.
+
+| Players | Restart | Median idle CPU | Gallery p95 | Missing tones / checks | Stage gaps over 150 ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 10 | Original | 31.28% | 1,994 ms | 36 / 96,016 | 11 |
+| 10 | Original | 6.85% | 2,343 ms | 7,267 / 96,272 | 3,998 |
+| 10 | Shorter | 36.00% | 1,909 ms | 175 / 96,000 | 0 |
+| 25 | Shorter | 1.69% | 2,403 ms | 106,728 / 241,040 | 17,569 |
+
+All four runs failed the audience sound check. None reported a viewer
+stall. Changing background loads prevent a comparison of the mixer
+settings here. Use the matched replay for that comparison. Before
+increasing the audience, repeat on machines with measured CPU reserve
+for the operator, encoder and viewers throughout the run. Include short
+interruptions in the producer inputs even when stage gaps stay under
+150 ms.
+
+[Results and checksums](evidence/programme-operator-20261214.json) include
+all attempts. The temporary two-host scripts, original reports and mixer
+replay are retained privately under `kithmoot-stage-operator-20261214`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

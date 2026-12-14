@@ -382,3 +382,39 @@ listening quality on a real device.
 [Aggregate measurements and build identities](evidence/stage-audio-headroom-20261213.json)
 include the failed checks. Private run logs and replay scripts are in
 `kithmoot-audio-headroom-20261213`.
+
+## Recovering after a long gap
+
+On 14 December 2026 a ten-viewer control with sixteen people on stage had no forwarding
+drops, late decoder rejections or frozen video paths. The mixer still
+refused 373 blocks. All eleven gaps over 150 ms were reported in one
+sampling window near gallery startup. The counts alone cannot tell us
+what caused the original interruption.
+
+When a decoded block arrives at least four 20 ms periods after the last
+scheduled sample, the PCM mixer now sends it immediately with 12 ms of
+lead. This is the minimum already used for a short aligned restart. A
+130 ms interruption now schedules a 142 ms gap in the foreground instead
+of 158 ms. The eight-block limit, 150 ms ceiling and startup reserve
+are unchanged. This cannot replace sound that was never received.
+
+We repeated the [same arrival traces](#replay-with-identical-arrival-times)
+with the current speech pacer and a 256-sample worklet handoff. Totals
+sum over 270 paths. The short run was unchanged on every measure below.
+
+| Long replay | Before | After |
+| --- | ---: | ---: |
+| Gaps over 150 ms | 29 | 18 |
+| Gaps over 20 ms | 2,646 | 2,647 |
+| Total gap time | 211.455 s | 210.815 s |
+| Refused blocks | 4,894 | 4,862 |
+| Missed sample time | 7.041 s | 7.074 s |
+| Transfers | 202,643 | 202,702 |
+
+The shorter lead resumed the generated sound sooner after long delays. The model
+also lost 33 ms more of accepted blocks. With a 512-sample handoff the
+same 11 severe gaps disappeared and missed sample time rose from
+42.959 s to 43.132 s. Applying this change after shorter interruptions
+had larger costs. A 20 ms trigger added 267 gaps over 20 ms on the long
+trace at 256 samples. Keep the change specific to long interruptions.
+These simulated results need a physical listening check.

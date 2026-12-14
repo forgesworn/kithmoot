@@ -255,13 +255,27 @@ async function delayIncomingAudio(ms: number) {
   for (const datagram of queued) adapter.receive(datagram)
   return queued.length
 }
+// A full stage checks 270 videos twice a second. Reuse one readback
+// surface per listener and clear it even if the next video has no picture.
+let probe: CanvasRenderingContext2D | undefined
+function samplePicture(video: HTMLVideoElement) {
+  if (!probe) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    probe = canvas.getContext('2d', { willReadFrequently: true })!
+  }
+  probe.clearRect(0, 0, 320, 180)
+  probe.drawImage(video, 0, 0, 320, 180)
+  return probe
+}
+
 async function metrics(includeIce = false) {
   const media = received.map(row => {
     const rms = row.source.audio ? mixer.sampleRms(row.source.audio.id) : 0
     let pixels: number[] = [], latencyMs: number | null = null, markerValid = false
     if (row.video?.videoWidth) {
-      const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
-      const ctx = canvas.getContext('2d')!; ctx.drawImage(row.video, 0, 0, 320, 180)
+      const ctx = samplePicture(row.video)
       pixels = [...ctx.getImageData(160, 90, 1, 1).data, ...ctx.getImageData(20, 20, 1, 1).data]
       if (row.source.role === 'camera' && !otherClock.has(row.source.sender)) {
         let marker = 0, clearBits = true
@@ -302,6 +316,7 @@ async function metrics(includeIce = false) {
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }
 }
 async function shutdown() {
+  probe = undefined
   clearInterval(pressureTimer)
   pressureAudio.length = 0
   opusLoad?.close(); adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()

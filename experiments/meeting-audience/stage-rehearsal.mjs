@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { prepareProgrammeLoad } from './programme-load.mjs'
+import { sceneFailure } from './scene-failure.mjs'
 import { withSapflow } from './sapflow-rehearsal.mjs'
 
 export function rehearseStage(browser, credentials, run, options = {}) {
@@ -59,7 +60,9 @@ export function rehearseStage(browser, credentials, run, options = {}) {
             }, { points, screen }, { timeout: 30_000, polling: 100 })
             return result.jsonValue()
           })).catch(async error => {
-            console.log(JSON.stringify({ screen, observations: await Promise.all(pages.map(p => p.evaluate(() => window.lastSample))) }))
+            const failure = await sceneFailure(pages, screen)
+            options.onSceneFailure?.(failure)
+            console.log(JSON.stringify({ screen, observations: failure.players.map(p => p?.observation) }))
             throw error
           })
           console.log(JSON.stringify({ screen, samples }))
@@ -75,7 +78,9 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         async load(change, segments = 7, sampleSeconds = 0) {
           if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
             if (!sampleSeconds) return change()
-            await Promise.all([change(), new Promise(resolve => setTimeout(resolve, sampleSeconds * 1000))])
+            const timer = new AbortController()
+            try { await Promise.all([change(), delay(sampleSeconds * 1000, undefined, { signal: timer.signal })]) }
+            finally { timer.abort() }
             return
           }
           load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), segments)
