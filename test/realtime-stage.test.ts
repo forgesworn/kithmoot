@@ -55,13 +55,29 @@ describe('forwarded stage measurements', () => {
 
   it('separates directional audio stalls and subtracts setup drops without persisting identities', () => {
     const sample = (counts: number[], late = 3) => counts.map(audioFrames => ({
-      adapter: { decoders: [{ audioFrames, audioDecodeDrops: { late, playoutQueue: 1 } }] },
+      adapter: { decoders: [{ audioFrames, audioDecodeDrops: { late, decoderQueue: 2 * late, playoutQueue: 1 } }] },
     }))
     expect(stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
       sample([1, 2]), [sample([1, 5]), sample([9, 10], 6)])).toEqual({
-      'second-first': { directions: 1, stalledWindows: 1, late: 3, playoutQueue: 0 },
-      'first-second': { directions: 1, stalledWindows: 0, late: 3, playoutQueue: 0 },
+      'second-first': { directions: 1, stalledWindows: 1, late: 3, decoderQueue: 6, playoutQueue: 0 },
+      'first-second': { directions: 1, stalledWindows: 0, late: 3, decoderQueue: 6, playoutQueue: 0 },
     })
+  })
+
+  it('locates real output gaps even when both decoders keep advancing', () => {
+    const row = (n: number) => [0, 1].map(i => ({ adapter: { decoders: [{
+      audioFrames: 10 + n, audioDecodeDrops: { late: 0, decoderQueue: 0, playoutQueue: 0 },
+      pcmRender: { renderedSamples: 960 * n, missedSamples: 0, gapSamples: 2000 * (1 + i * n),
+        gaps: 1 + i * n, gapsOver20ms: 1 + i * n, gapsOver150ms: 0 },
+    }] } }))
+    const paths = stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
+      row(0), [row(1), row(2)])
+    expect(paths['first-second']).toMatchObject({ stalledWindows: 0, render: { gapsOver20ms: 2, gapSamples: 4000 } })
+    expect(paths['second-first'].render.gapsOver20ms).toBe(0)
+    const invalid = row(2)
+    invalid[0].adapter.decoders[0].audioDecodeDrops.decoderQueue = -1
+    expect(() => stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
+      row(0), [invalid])).toThrow('Invalid audio drop counter')
   })
 
   it('distinguishes stalled worklet output from healthy decoding and ignores pre-measurement gaps', () => {
