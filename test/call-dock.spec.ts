@@ -58,7 +58,7 @@ test('a call carries on while its member chats in another room, and comes back w
     await expect(pageA.locator('#callDock [data-call-network]')).toBeHidden()
     await expect(pageA.locator('#callDockElapsed')).toHaveText(/^· \d\d:\d\d$/)
     await expect(pageA.locator('#callDockElapsed')).toHaveAttribute('aria-live', 'off')
-    await expect(pageA.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(pageA.locator('#callDockMic')).toHaveAttribute('data-on', 'true')
     await expect(pageA.locator('#callBay')).toBeHidden()
     await pageA.locator('#chatInput').fill('Just popping in here')
     await pageA.keyboard.press('Enter')

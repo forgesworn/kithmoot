@@ -39,7 +39,7 @@ test('Control+D and Control+E toggle the mic and camera, including with focus in
   await chatInput.focus()
   await page.keyboard.press('Control+d')
   await expect(mic).toHaveAttribute('data-on', 'true')
-  await expect(page.locator('#callShortcutAnnounce')).toHaveText('Microphone on')
+  await expect(page.locator('#callShortcutAnnounce')).toHaveText('Mic on')
   await page.keyboard.press('Control+e')
   await expect(camera).toHaveAttribute('data-on', 'true')
 

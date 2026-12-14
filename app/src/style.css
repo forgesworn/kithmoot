@@ -1366,7 +1366,7 @@ dialog.shareViewer { position: fixed; inset: 1rem; margin: auto; width: calc(100
 /* On a touch screen drawing has to be switched on before a finger draws, so
    the button that does it stands out from the zoom controls beside it. */
 @media (pointer: coarse) { .shareViewerControls .shareDrawButton { border-color: var(--accent); color: var(--accent); font-weight: 600; } }
-.shareViewport { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #080b0d; touch-action: none; }
+.shareViewport { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--viewer-bg); touch-action: none; }
 .shareViewport.zoomed { cursor: grab; }
 .shareViewport.zoomed:active { cursor: grabbing; }
 .shareViewport.drawing { cursor: crosshair; }
@@ -4925,7 +4925,12 @@ dialog.attachmentViewer { width: calc(100vw - 2rem); height: calc(100dvh - 2rem)
 #callDockMic[data-on='false'] > .callLabelOn,
 #callChatBarMic[data-on='true'] > .callLabelOff,
 #callChatBarMic[data-on='false'] > .callLabelOn { display: none; }
+/* The word is the action: exactly one of Mute and Unmute shows, in every
+   layout, because it is also the button's accessible name. */
+#toggleMic[data-on='true'] > .callLabelOff,
+#toggleMic[data-on='false'] > .callLabelOn { display: none; }
 /* The mic's state is the shape of its icon and the word, not a colour. */
+#callDockMic > .callIcon, #callChatBarMic > .callIcon { display: block; flex: none; }
 #callDockMic, #callChatBarMic { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); }
 #callDockMic[data-on='true'] > .callIconOff,
 #callDockMic[data-on='false'] > .callIconOn,
@@ -4993,6 +4998,9 @@ html[data-call-docked] #callToggle { display: none !important; }
 #roomFuseBurn::after { content: ''; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--r-full); background: currentColor; box-shadow: 0 0 10px 2px currentColor; }
 .roomFuse[data-stage='final'] .roomFuseSpark { animation-duration: 1.2s; }
 @keyframes fuseGlow { 50% { transform: scale(1.18) rotate(30deg); opacity: .75; } }
+/* Fixed artwork: the self-destruct effect has its own ground and the same
+   colours in every theme, so its literals are not tokens (theme/literals.test.ts
+   counts them). */
 .destructEffect { position: fixed; inset: 0; z-index: 10000; pointer-events: none; display: grid; place-items: center; color: #ffcf92; background: radial-gradient(ellipse at center, #321a11ef, #101114f5); animation: destructVeil 3.2s ease both; }
 .destructArt { position: absolute; top: 42%; left: 50%; width: 0; height: 0; }
 .destructRing { position: absolute; width: 110px; height: 110px; margin: -55px; border: 2px solid #ffcf92; border-radius: var(--r-full); box-shadow: 0 0 35px #ff8a45, inset 0 0 20px #ff8a45; animation: destructRing 1.8s ease-out both; }
@@ -5330,7 +5338,9 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .trustAccountList button { min-height: 36px; }
 
-/* The dial uses its own instrument colours in every app theme. The guide
+/* Fixed artwork: the dial instrument below has its own ground and the same
+   colours in every theme, so its literals are not tokens. The dial uses its
+   own instrument colours in every app theme. The guide
    below follows the current theme and text size. */
 .privacyDial {
   display: grid;

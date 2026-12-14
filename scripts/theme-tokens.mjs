@@ -186,8 +186,46 @@ export function generate(tokens) {
   return parts.join('\n')
 }
 
+const camel = name => name.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())
+const pascal = text => text.replace(/(^|-)([a-z0-9])/g, (_, __, c) => c.toUpperCase())
+
+/** `Color(0xAARRGGBB)` for a hex or rgb(r g b / a%) value, or undefined for a non-colour. */
+function kotlinColour(value) {
+  let m = value.match(/^#([0-9a-f]{6})$/i)
+  if (m) return `Color(0xFF${m[1].toUpperCase()})`
+  m = value.match(/^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/)
+  if (!m) return undefined
+  const hex = n => Number(n).toString(16).padStart(2, '0').toUpperCase()
+  return `Color(0x${hex(Math.round(Number(m[4]) * 2.55))}${hex(m[1])}${hex(m[2])}${hex(m[3])})`
+}
+
+/** The Android palette: one object per resolved combination, colours only. */
+export function generateKotlin(tokens) {
+  const lines = ['// Generated from app/src/theme/tokens.json by scripts/theme-tokens.mjs --kotlin. Do not edit.', 'package dev.forgesworn.kithmoot.ui.theme', '', 'import androidx.compose.ui.graphics.Color', '']
+  for (const palette of ['standard', 'blue-yellow']) {
+    for (const theme of ['dark', 'light', 'contrast-dark', 'contrast-light']) {
+      const values = resolve(tokens, { theme, palette })
+      lines.push(`internal object ${pascal(theme)}${palette === 'standard' ? '' : pascal(palette)} {`)
+      for (const [k, v] of Object.entries(values)) {
+        const colour = kotlinColour(v)
+        if (colour) lines.push(`    val ${camel(k)} = ${colour}`)
+      }
+      lines.push('}', '')
+    }
+  }
+  return lines.join('\n')
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const tokens = JSON.parse(readFileSync(TOKENS_PATH, 'utf8'))
+  const kotlinAt = process.argv.indexOf('--kotlin')
+  if (kotlinAt !== -1) {
+    const target = process.argv[kotlinAt + 1]
+    if (!target) { console.error('Usage: theme-tokens.mjs --kotlin <path>'); process.exit(2) }
+    writeFileSync(target, generateKotlin(tokens))
+    console.log(`wrote ${target}`)
+    process.exit(0)
+  }
   const css = generate(tokens)
   if (process.argv.includes('--check')) {
     let disk = ''

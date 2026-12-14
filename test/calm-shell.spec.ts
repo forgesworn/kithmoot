@@ -1697,7 +1697,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)
     await line.locator('#callChatBarMic').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
-    await expect(line.locator('#callChatBarMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(line.locator('#callChatBarMic')).toHaveAttribute('data-on', 'true')
     await line.locator('#callChatBarReturn').click()
     await expect(page.locator('#roomArea')).toHaveAttribute('data-mobile-view', 'call')
     await expect(line).toBeHidden()

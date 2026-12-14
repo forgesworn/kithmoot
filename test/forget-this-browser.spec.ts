@@ -38,6 +38,8 @@ test('Forget this browser removes the visitor identity, kept rooms and signer co
     // saved connection is a signet-login key, separate from anything this
     // app writes itself, and Forget this browser has to reach it too.
     await page.evaluate(() => localStorage.setItem('signet:login.clientSk', '11'.repeat(32)))
+    // The appearance choices are kept on this device too, so they must go with the rest.
+    await page.evaluate(() => { localStorage.setItem('kithmoot.appearance', 'dark'); localStorage.setItem('kithmoot.palette', 'blue-yellow') })
 
     const before = await page.evaluate(() => ({
       participant: localStorage.getItem('kithmoot.participant'),

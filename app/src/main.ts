@@ -9349,6 +9349,7 @@ function renderEffectFailureNotice(): void {
       : camera!.blurPath === 'solid'
         ? 'Others see a plain cover, not you. This browser cannot blur the camera picture.'
         : 'Others see a full blur, not you. Background cut-outs are unavailable.'
+  outer.prepend(icon('warn'))
 }
 
 let savedNoiseGate = loadNoiseGate(deviceStore)

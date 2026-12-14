@@ -53,8 +53,8 @@ test('both sides are shown the same words, and verifying is remembered', async (
     const bobOnAda = await openMember(pageA, 'Bob')
     const adaOnBob = await openMember(pageB, 'Ada')
 
-    await expect(bobOnAda.locator('.verifyChip')).toHaveText('Is this really them?')
-    await expect(adaOnBob.locator('.verifyChip')).toHaveText('Is this really them?')
+    await expect(bobOnAda.locator('.verifyChip')).toHaveText('Not checked')
+    await expect(adaOnBob.locator('.verifyChip')).toHaveText('Not checked')
 
     await bobOnAda.locator('.verifyChip').click()
     await expect(pageA.locator('#verifyConfirm')).toBeDisabled()
@@ -75,7 +75,7 @@ test('both sides are shown the same words, and verifying is remembered', async (
     await pageA.keyboard.press('Escape')
     await pageB.keyboard.press('Escape')
     await expect(pageA.locator('#verifyDialog')).toBeHidden()
-    await expect(bobOnAda.locator('.verifyChip'), 'dismissing must not verify').toHaveText('Is this really them?')
+    await expect(bobOnAda.locator('.verifyChip'), 'dismissing must not verify').toHaveText('Not checked')
 
     // The whole ritual, in two assertions: what each says is what the other
     // is waiting to hear.
@@ -98,7 +98,7 @@ test('both sides are shown the same words, and verifying is remembered', async (
 
     // And it is this device's memory, not the room's: Bob's view of Ada is
     // untouched by Ada verifying Bob.
-    await expect(adaOnBob.locator('.verifyChip')).toHaveText('Is this really them?')
+    await expect(adaOnBob.locator('.verifyChip')).toHaveText('Not checked')
   } finally {
     await contextA.close()
     await contextB.close()
