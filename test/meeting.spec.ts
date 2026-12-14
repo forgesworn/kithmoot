@@ -186,6 +186,12 @@ test('meeting mode locks an attendee, and holds when the attendee\'s app ignores
     await expect(a.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await expect(a.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
 
+    // An audience member whose app has stopped sending is not news: Ada's
+    // screen says nothing about Bob until something of his actually arrives.
+    await a.waitForTimeout(3_000)
+    await expect(a.locator('#withheldMediaNote')).toBeHidden()
+    await expect(a.locator('#room .participant', { hasText: 'Bob' }).locator('.withheldMark')).toHaveCount(0)
+
     // Now Bob's page sends anyway.
     const before = await a.evaluate(bytesIn)
     expect(await b.evaluate(sendAnyway), 'the hostile page found senders to use').toBeGreaterThan(0)
@@ -198,6 +204,14 @@ test('meeting mode locks an attendee, and holds when the attendee\'s app ignores
     await a.waitForTimeout(3_000)
     expect(await a.evaluate(remotePictures), 'Ada is shown a picture from somebody who is not a speaker').toHaveLength(0)
     for (const el of await a.evaluate(audioFrom, 'Bob')) expect(el.muted, 'Ada is played sound from somebody who is not a speaker').toBe(true)
+    // Withheld, but never silently: Bob's tile and the call's own notice say
+    // what Ada is not being shown, and why.
+    const bobTile = a.locator('#room .participant', { hasText: 'Bob' })
+    await expect(bobTile.locator('.withheldMark')).toHaveText('Not a speaker', { timeout: 15_000 })
+    await expect(a.locator('#withheldMediaNote')).toBeVisible()
+    // The hostile page fills every video sender, so a share slot may carry it too.
+    await expect(a.locator('#withheldMediaNote')).toHaveText(/^Bob is (sending video and sound|sharing a screen and sending sound), but isn't a speaker in this meeting, so this app isn't showing or playing it\.$/)
+    expect(await a.evaluate(remotePictures), 'the notice is not a picture').toHaveLength(0)
 
     // Bob raises his hand; Ada sees it.
     await b.locator('#raiseHand').click()
@@ -213,6 +227,9 @@ test('meeting mode locks an attendee, and holds when the attendee\'s app ignores
     await b.locator('#toggleCamera').click()
     await expect(b.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
     await expect.poll(async () => (await a.evaluate(remotePictures)).length, { message: 'a speaker is seen again', timeout: 60_000 }).toBeGreaterThan(0)
+    // Nothing is withheld from a speaker, so nothing is announced.
+    await expect(bobTile.locator('.withheldMark')).toHaveCount(0)
+    await expect(a.locator('#withheldMediaNote')).toBeHidden()
     await a.locator('#meetingPeople').getByRole('button', { name: 'Move to audience', exact: true }).click()
     await expect(b.locator('#toggleMic')).toHaveClass(/meetingLocked/)
     await expect(b.locator('#toggleCamera')).toHaveAttribute('data-on', 'false')
@@ -1395,6 +1412,7 @@ test('invited stage lets the returning owner resume hosting without reopening th
   const audience = await newDeviceContext(browser, baseURL!)
   try {
     const a = await host.newPage(), b = await speaker.newPage(), c = await audience.newPage()
+    await a.addInitScript(INSTRUMENT)
     const url = await createRoom(a, baseURL!)
     await joinWithMedia(a, url, 'Ada')
     await openMeetingPanel(a)
@@ -1425,8 +1443,18 @@ test('invited stage lets the returning owner resume hosting without reopening th
     await expect(resume).toBeInViewport()
     await expect(a.locator('#stageCount')).toContainText('2 of 16')
     await a.locator('#meetingPanel').screenshot({ path: info.outputPath('resume-hosting.png') })
+    // Ada's seat is still on the old connection. If the new one sends
+    // anyway, the audience is told it is a seat held elsewhere, not that the
+    // host is off the stage, and is never left with a silent tile.
+    expect(await a.evaluate(sendAnyway), 'the rejoined page found senders to use').toBeGreaterThan(0)
+    const adaTile = c.locator('#room .participant', { hasText: 'Ada' })
+    await expect(adaTile.locator('.withheldMark')).toHaveText('Seated elsewhere', { timeout: 30_000 })
+    await expect(c.locator('#withheldMediaNote')).toContainText('Ada is ')
+    await expect(c.locator('#withheldMediaNote')).toContainText("from a connection that doesn't hold their seat on the stage")
     await resume.click()
     await expect(resume).toBeHidden()
+    // Seated again on this connection: nothing withheld, nothing said.
+    await expect(adaTile.locator('.withheldMark')).toHaveCount(0)
     await expect(a.locator('#stageCount')).toContainText('2 of 16')
     await expect(a.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
     for (const id of ['toggleMic', 'toggleCamera']) await expect(a.locator('#' + id)).toHaveAttribute('data-on', 'false')

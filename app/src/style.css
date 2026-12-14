@@ -371,6 +371,11 @@ section {
   color: var(--text);
 }
 
+/* The room's privacy dial is drawn in rem, so it grows with the text size;
+   its button grows with it rather than letting the dial spill onto the
+   button beside it. */
+#roomPrivacyScore { width: max(var(--ctl), 2.25rem); height: max(var(--ctl), 2.25rem); }
+
 .barBack:hover,
 .barBtn:hover,
 .barBtn[aria-expanded='true'],
@@ -2070,6 +2075,20 @@ button.primary:hover:not(:disabled) {
   color: var(--muted);
   border: 1px solid var(--muted);
 }
+
+/* Meeting mode keeps this person's sound and pictures off this device while
+   they are sending (`withheldSenders` in main.ts). A struck eye and words,
+   in the label's own ink, so it reads on a picture and without colour. */
+.badge.withheldMark {
+  display: inline-flex;
+  align-items: center;
+  gap: .25em;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.badge.withheldMark svg.i { width: 1.1em; height: 1.1em; }
 
 /* Identity
  *

@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.270",
+    "date": "14 December 2026",
+    "title": "Clearer meetings and large text that fits",
+    "changes": [
+      "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why.",
+      "At Large and Huge text, the room's privacy dial and the call bar's words stay inside their own buttons instead of covering the button beside them."
+    ]
+  },
+  {
     "desktopVersion": "0.1.269",
     "date": "14 December 2026",
     "title": "Resume hosting and keep speech clear",

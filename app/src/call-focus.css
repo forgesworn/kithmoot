@@ -401,6 +401,14 @@ html[data-call-bar] #deviceControls > #callExtras {
   cursor: pointer;
   list-style: none;
 }
+/* At Large and Huge text a word such as Mic setup no longer fits its
+   button: it takes a second line inside it, never the button beside it.
+   Standard keeps one line, so the bar keeps its height. */
+html:is([data-text-size='large'], [data-text-size='huge'])[data-call-bar] #deviceControls :is(.toggles > button, #leaveCall, .callBarEnd > button, #callExtras) {
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+}
 html[data-call-bar] #deviceControls .toggles > button:hover,
 html[data-call-bar] #deviceControls .callBarEnd > button:hover,
 html[data-call-bar] #deviceControls > #callExtras:hover { background: var(--control-hover); }
