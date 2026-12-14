@@ -145,7 +145,7 @@ test('your tile opens the live gate and remembers the threshold without muting',
   await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
 })
 
-for (const profile of ['1', '2']) test(`speech priority is on by default, pauses only the camera and recovers on the same call (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
+for (const profile of ['1', '2']) test(`speech priority is on by default, pauses only the camera until the person shows it (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium', 'Needs microphone source and receiver reports')
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
   try {
@@ -209,8 +209,12 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, pauses
       return now.audioEnergy > before.audioEnergy
     }).toBe(true)
     await sender.evaluate(() => (window as unknown as { recover(): void }).recover())
-    // Five distinct RTCP reports can take over 30 seconds in Chromium.
-    await expect.poll(limits, { timeout: 60_000 }).toEqual(initial)
+    // Loss clearing does not bring the camera back: it stays paused for the call.
+    await sender.waitForTimeout(15_000)
+    expect(await limits()).toEqual({ ...initial, camera: false })
+    await expect(sender.locator('#speechPauseNote')).toBeVisible()
+    await sender.getByRole('button', { name: 'Show camera anyway' }).click()
+    await expect.poll(limits, { timeout: 15_000 }).toEqual(initial)
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
     await openSettings(sender, 'Calls')
     await expect(choice).toBeChecked()
