@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
-import { parseGroupEvent, type GroupEvent } from '../../group-grants.js'
+import { parseGroupEvent, MAX_GRANT_SECONDS, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
 import { NODE_VERSION } from './version.js'
@@ -173,7 +173,8 @@ export class NodeSupervisor {
       const now = this.now()
       this.ledger.collectRecaps()
       for (const room of this.ledger.rooms()) if (room.ends !== undefined && room.ends <= now && room.state === 'active') {
-        this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends })
+        // No failure here, a refusal or any other, may stop the rest of the tick: other rooms still close, and old records are still collected.
+        try { this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends }, true) } catch { /* tried again next tick */ }
       }
       // A failed operation must not prevent another room's removal or lease.
       const results = await Promise.allSettled(this.ledger.operations().map(op => this.#resume(op)))
@@ -250,7 +251,8 @@ export class NodeSupervisor {
         if (!record || record.authority !== actor) throw new NodeRefusal(403, 'room-authority-required')
         if (!Number.isSafeInteger(request.deadline) || request.deadline < now || request.deadline > now + 120) throw new NodeRefusal(400, 'invalid-drain-deadline')
         const reset = parseGroupEvent(request.reset, { now, servers: [this.host], keepers: [actor] })
-        if (!reset.ok || reset.parsed.type !== 'reset' || reset.parsed.roomId !== room || reset.parsed.createdAt < now - 60) throw new NodeRefusal(400, 'invalid-close-reset')
+        if (!reset.ok || reset.parsed.type !== 'reset' || reset.parsed.roomId !== room || reset.parsed.createdAt < now - 60
+          || reset.parsed.expiration !== reset.parsed.createdAt + MAX_GRANT_SECONDS) throw new NodeRefusal(400, 'invalid-close-reset')
         // Canonical reset tags make the later compact proof reconstructable
         // using the member's pinned room authority, room ID and node host.
         const canonical = [['t', 'reset'], ['d', room], ['server', this.host], ['expiration', String(reset.parsed.expiration)]]
@@ -401,7 +403,10 @@ export class NodeSupervisor {
     op = this.ledger.operation(op.id)!
     if (op.phase === 'draining') {
       if (this.now() < Number(op.payload.deadline)) return
-      if (op.payload.reset) this.ledger.apply(op.payload.reset)
+      // The room is about to be erased whether or not its last reset still
+      // applies. One that no longer does must not hold the close for ever.
+      // A failure that may pass (the store, the clock) is still retried.
+      if (op.payload.reset) try { this.ledger.apply(op.payload.reset) } catch (error) { if (!(error instanceof NodeRefusal) || error.status >= 500) throw error }
       this.ledger.advance(op.id, 'teardown', op.result)
     }
     op = this.ledger.operation(op.id)!

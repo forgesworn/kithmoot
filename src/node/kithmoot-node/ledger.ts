@@ -376,14 +376,16 @@ export class NodeLedger {
   setChild(room: string, name: 'spry' | 'shelter', value: Record<string, unknown>): void {
     this.#db.prepare('INSERT INTO children(room,name,value) VALUES(?,?,?) ON CONFLICT(room,name) DO UPDATE SET value=excluded.value').run(room, name, JSON.stringify(value))
   }
-  beginOperation(id: string, room: string, payload: Record<string, unknown>): NodeOperation {
+  /** `own` marks a close the node began itself, when a room reached its end.
+   * It is never refused for want of room in the table. */
+  beginOperation(id: string, room: string, payload: Record<string, unknown>, own = false): NodeOperation {
     if (!/^[0-9a-f]{32}$/.test(id)) refusal(400, 'invalid-operation')
     const result = this.#transaction(() => {
       const binding = hash(canonical({ room, payload }))
       const old = this.operation(id)
       if (old) { if (old.binding !== binding) refusal(409, 'operation-rebound'); return old }
       if (!this.room(room)) refusal(404, 'room-not-found')
-      if (Number(this.#db.prepare('SELECT count(*) AS n FROM operations').get()?.n) >= 4096) refusal(429, 'operation-limit')
+      if (!own && Number(this.#db.prepare('SELECT count(*) AS n FROM operations').get()?.n) >= 4096) refusal(429, 'operation-limit')
       if (this.operations().some(op => op.room === room)) refusal(409, 'room-already-closing')
       this.#recaps?.cancel(room)
       this.#db.prepare("UPDATE rooms SET state='closing' WHERE room=?").run(room)
