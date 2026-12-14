@@ -262,7 +262,14 @@ speaker. The setting grants no permission to publish.
 The extra time applies to the first block and after an explicit reset.
 Both modes use the same restart timing after an underrun. The limit stays
 at eight outstanding blocks per source and 150 ms to the next scheduled
-start.
+start. At render time, a block that is still live can move up to 256
+samples (5.33 ms) later to preserve its first samples. This also lets
+the next block follow a recovered tail without overwriting it. The limit
+is relative to each original start. A gap absorbs the shift. With seven
+or eight blocks in that input's worklet queue the next block keeps its
+original deadline, even if this costs part of its start. Fully expired
+blocks stay expired. See the [late onset measurements](stage-listening.md#recovering-the-start-of-a-late-audio-block).
+
 More reserve leaves less room for incoming bursts. Use interactive timing
 for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
 
