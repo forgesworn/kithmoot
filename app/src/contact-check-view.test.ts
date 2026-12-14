@@ -12,10 +12,10 @@ it('labels the actual granted method without turning it into a local word compar
 it('withdraws stale, revoked and missing granted claims without confusing local observations', () => {
   for (const status of ['stale', 'lapsed', 'revoked', 'waiting', 'disconnected'] as const) {
     const granted = { ...view(), status }
-    expect(contactCheckView(granted, peer, { status: 'unknown' }).label).toBe('not checked')
+    expect(contactCheckView(granted, peer, { status: 'unknown' }).label).toBe('Not checked')
     expect(contactCheckView(granted, peer, { status: 'verified', verifiedAt: 1800000000 }).label).toBe('checked here')
   }
-  expect(contactCheckView(view(), 'b'.repeat(64), { status: 'unknown' }).label).toBe('not checked')
+  expect(contactCheckView(view(), 'b'.repeat(64), { status: 'unknown' }).label).toBe('Not checked')
 })
 it('blocks override local and granted checks, while name changes remain visible without a granted check', () => {
   const granted = view(); granted.blocked.add(peer)

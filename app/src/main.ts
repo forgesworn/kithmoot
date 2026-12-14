@@ -1481,6 +1481,8 @@ const recentProblems: Array<{ at: string; message: string }> = []
 function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem', diagnostic?: { symptom: Symptom; failed?: Finding }): void {
   const el = $('status')
   el.textContent = message
+  // A problem carries a shape as well as its words, so it is not red text alone.
+  if (message && tone === 'problem') el.prepend(icon('warn'))
   el.title = ''
   el.classList.toggle('progress', tone === 'progress')
   el.classList.toggle('done', tone === 'done')
@@ -4919,7 +4921,8 @@ function pictureOf(shown: Shown, withFallback = false, nameless = ''): HTMLEleme
   // Says the figure, says what it is computed against, and says who is
   // vouching for it, which is nobody. The arithmetic happened in this
   // browser out of receipts anybody can read.
-  ring.title = `${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
+  // The ring's colour is the only visual cue for the level, so the level is also in words.
+  ring.title = `Supporter level ${tier.ring.replace('ring-', '')} of 5. ${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
   ring.append(avatar)
   return ring
 }
@@ -8095,6 +8098,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
       if (selfMutedMic(view)) chip.append(selfMuteBadge())
       else if (!view.tracks.some((track) => track.role === 'mic')) chip.append(noMicBadge())
     }
+    syncSpeakingIcon(chip)
     row.append(chip)
   }
 }
@@ -9285,6 +9289,7 @@ function renderEffectState(state: VideoEffectState): void {
     const fallback = camera?.blurPath === 'solid' ? 'your backdrop or a plain cover' : 'your backdrop or a full blur'
     line.textContent = `Background effects have stopped working: ${state.error ?? 'the model would not load'}. Your camera is not being shown - only ${fallback} is, while it keeps retrying.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
   } else if (state.status === 'loading' || state.status === 'idle') {
     line.textContent =
       state.mode === 'replace'
@@ -9381,14 +9386,15 @@ function renderVoiceState(state: MicState): void {
   markSegmented('voicePresets', 'preset', state.preset)
   const notice = $('voiceFailureNotice')
   notice.hidden = !state.blocked
-  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Microphone to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
+  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Unmute to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
   const line = $('voiceStatus')
   line.classList.remove('broken', 'working')
   if (state.status === 'degraded') {
     line.textContent = state.blocked
-      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Microphone to try again, or choose Off and unmute to use your own voice.`
+      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Unmute to try again, or choose Off and unmute to use your own voice.`
       : `Masking is set to Off. The browser's audio graph is unavailable; your own voice is available when unmuted.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
     return
   }
   line.classList.add('working')
@@ -9636,7 +9642,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     const owner = mediaSession()
     if (!owner || owner.closed || meetingRefuses()) return
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error('Screen sharing is unavailable in this browser. Try a desktop browser or the KithMoot Android app.')
+      throw new Error("Screen sharing isn't available in this browser. To share your screen, use a desktop browser or the KithMoot Android app.")
     }
     // Processing left off: shared sound is usually a video or music playing
     // in a tab, not somebody's voice, and echo cancellation tuned for speech
@@ -10155,9 +10161,13 @@ function publishActiveTracks(): void {
   }
 }
 
+/** The mic buttons say the action ("Mute" or "Unmute") and show the state in
+ *  the icon and the status line, so they are not toggle buttons: their name
+ *  changes with the state, which `aria-pressed` forbids. */
+const ACTION_LABEL_TOGGLES = new Set(['toggleMic', 'callDockMic', 'callChatBarMic'])
 function setToggle(id: string, on: boolean): void {
   $(id).dataset.on = String(on)
-  $(id).setAttribute('aria-pressed', String(on))
+  if (!ACTION_LABEL_TOGGLES.has(id)) $(id).setAttribute('aria-pressed', String(on))
 }
 
 function stopScreenAudio(): void {
@@ -10563,15 +10573,25 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     ;($('micOnlyHere') as HTMLButtonElement).hidden = !line.micOnly
     $('deviceControls').toggleAttribute('data-other-device', line.bothElsewhere)
   }
+  // The mic's state in words and a shape, never in colour alone.
   const micEl = $('micIndicator')
+  let micWords: string
+  let micLive = false
   if (mine?.mic) {
-    micEl.textContent = mine.mic === myDeviceId
-      ? (micTrack?.enabled ? 'Mic: this device' : 'Mic: this device (muted)')
+    micLive = mine.mic === myDeviceId && !!micTrack?.enabled
+    micWords = mine.mic === myDeviceId
+      ? (micTrack?.enabled ? 'Mic on · this device' : 'Muted · this device')
       : 'Your microphone is on your other device.'
-    micEl.classList.toggle('mine', mine.mic === myDeviceId)
   } else {
-    micEl.textContent = micTrack ? 'Mic: on, not yet claimed' : 'Microphone off — turn it on to speak.'
-    micEl.classList.remove('mine')
+    micLive = !!micTrack
+    micWords = micTrack ? 'Mic on, not yet claimed' : 'Mic off. Unmute to speak.'
+  }
+  const micKey = `${micLive ? 'mic' : 'micOff'}|${micWords}`
+  if (micEl.dataset.written !== micKey) {
+    micEl.dataset.written = micKey
+    const words = document.createElement('span')
+    words.textContent = micWords
+    micEl.replaceChildren(icon(micLive ? 'mic' : 'micOff'), words)
   }
   ;($('claimMic') as HTMLButtonElement).hidden = !line.useBoth
 
@@ -10685,14 +10705,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     // style.css for why that matters more than it sounds like it does.
     const devices = document.createElement('span')
     devices.className = 'devices'
+    // Said only for a person on more than one device: one device is not news.
+    if (view.devices.length === 1) devices.dataset.single = ''
     devices.textContent = ` · ${view.devices.length} device${view.devices.length === 1 ? '' : 's'}`
     identity.append(devices)
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     if (view.agent) {
       // Self-declared, like a name: it says what this participant claims to
       // be, and it is what the "agents can hear me" switch acts on.
@@ -10710,12 +10726,20 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       heading.append(identity)
     } else {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      if (!existingCheck) heading.append(check)
-      heading.insertBefore(identity, check)
+      // On a tile the chip is only for what needs attention: a changed code
+      // or a request to compare. The rest is in the person's sheet and the roster.
+      if (!check.classList.contains('key-changed') && check.textContent !== 'check requested') {
+        check.remove()
+        heading.append(identity)
+      } else {
+        if (!existingCheck) heading.append(check)
+        heading.insertBefore(identity, check)
+      }
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
     }
     if (heading.parentElement !== box) box.prepend(heading)
+    syncSpeakingIcon(box)
     const place = (mediaEl: HTMLDivElement | undefined, label = ''): void => {
       if (!mediaEl || mediaEl.childElementCount === 0) { if (mediaEl?.parentElement === box) mediaEl.remove(); return }
       mediaEl.dataset.cameraLabel = label
@@ -11028,18 +11052,9 @@ function renderSheetRoster(views: ParticipantView[], me: string): void {
       if (view.owner) identity.append(ownerRun(view.owner))
       else if (view.ownerClaim) identity.append(ownerClaimRun(view.ownerClaim))
     }
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     const existingCheck = row.querySelector<HTMLButtonElement>('.verifyChip')
     if (view.participant !== me) {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      // Said as the question it answers, not as a state: "not checked" was the
-      // most common label in the room and told nobody anything.
-      if (check.classList.contains('unknown') && check.textContent === 'not checked') check.textContent = 'Is this really them?'
       if (check.classList.contains('verified')) {
         const badge = document.createElement('span')
         badge.className = 'badge checked'
@@ -15979,6 +15994,8 @@ function unreadBadge(className: string, count: number, label: string, opts: { st
   // accessible name; standing alone, outside a labelled control, it needs
   // one that does, or the fuller label is never heard.
   if (opts.standalone) badge.setAttribute('role', 'img')
+  // Agent counts differ from people's by more than their fill: a robot mark.
+  if (className.split(' ').includes('agent')) badge.prepend(icon('agent'))
   return badge
 }
 
@@ -17492,8 +17509,17 @@ function verifyChip(view: ParticipantView, name: string, existing?: HTMLButtonEl
       chip.title = 'They asked to compare words. Open to accept or decline.'
     }
   } catch { /* Saved protocol failure is explained when the dialog opens. */ }
-  chip.toggleAttribute('data-call-neutral', label === 'not checked' || (shown.status === 'verified' && label === shown.label))
-  if (chip.textContent !== label) chip.textContent = label
+  chip.toggleAttribute('data-call-neutral', label === 'Not checked' || (shown.status === 'verified' && label === shown.label))
+  // A shape beside the words: a warning for a changed code, an information
+  // mark for what has not been checked. Neither rests on colour.
+  const mark = label === 'code changed' ? 'warn' : label === 'Not checked' ? 'info' : undefined
+  const key = `${mark ?? ''}|${label}`
+  if (chip.dataset.written !== key) {
+    chip.dataset.written = key
+    const words = document.createElement('span')
+    words.textContent = label
+    chip.replaceChildren(...(mark ? [icon(mark)] : []), words)
+  }
   chip.onclick = () => showVerification(view, name, seen.status)
   return chip
 }
@@ -17637,8 +17663,24 @@ function paintSpeaking(): void {
   for (const box of document.querySelectorAll<HTMLElement>('[data-devices]')) {
     const devices = (box.dataset.devices ?? '').split(' ').filter(Boolean)
     box.classList.toggle('speaking', devices.some((d) => speaking.has(d)))
+    syncSpeakingIcon(box)
   }
   paintSpeakingLine()
+}
+
+/** A speaking tile or chip carries the speaker icon before its name, so it
+ *  is not told apart by a ring or a plate colour alone. Decorative: the
+ *  Speaking line says who, and speakers are never announced. */
+function syncSpeakingIcon(box: HTMLElement): void {
+  const label = box.classList.contains('callChip') ? box : box.querySelector<HTMLElement>(':scope > h3')
+  if (!label) return
+  const present = label.querySelector(':scope > svg.speakingIcon')
+  const speaking = box.classList.contains('speaking')
+  if (speaking && !present) {
+    const mark = icon('speaking')
+    mark.classList.add('speakingIcon')
+    label.prepend(mark)
+  } else if (!speaking && present) present.remove()
 }
 
 /** How long a name stays on the "Speaking:" line after that person stops -
@@ -22899,7 +22941,7 @@ function announceCallShortcut(message: string): void {
 
 function micToggleFromShortcut(): void {
   toggleMic()
-    .then(() => announceCallShortcut(micTrack?.enabled ? 'Microphone on' : 'Microphone off'))
+    .then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted'))
     .catch((err) => setStatus(describeError(err)))
 }
 
@@ -24865,7 +24907,7 @@ $('toggleMirror').addEventListener('click', () => {
   deviceStore.set('kithmoot.mirror-self', String(!mirrorSelf()))
   applyMirrorSelf()
 })
-$('callDockMic').addEventListener('click', () => { void toggleMic().catch(err => noteMediaBlocked('Microphone', err)) })
+$('callDockMic').addEventListener('click', () => { void toggleMic().then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted')).catch(err => noteMediaBlocked('Microphone', err)) })
 for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
   $(id).addEventListener('click', () => {
     galleryCollapsed = !$('callSurface').hasAttribute('data-gallery-collapsed')
@@ -27039,7 +27081,7 @@ $('shareQrDetails').addEventListener('toggle', () => {
 })
 
 $('toggleMic').addEventListener('click', () => {
-  toggleMic().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Microphone', err))
+  toggleMic().then(() => { noteMediaBlocked(undefined); announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted') }).catch((err) => noteMediaBlocked('Microphone', err))
 })
 $('toggleCamera').addEventListener('click', () => {
   toggleCamera().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Camera', err))

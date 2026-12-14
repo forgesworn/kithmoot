@@ -276,7 +276,7 @@
 #room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 :is(img, .avatar, .picture) { display: none; }
 /* Full identity checks remain in the room roster; give the name the tile's space. */
 #room[data-layout] > .participant > h3 .verifyChip[data-call-neutral] { display: none; }
-#room[data-layout] > .participant > h3 :is(.devices, .pubkey, .nip05, .idkind) { display: none; }
+#room[data-layout] > .participant > h3 :is(.pubkey, .nip05, .idkind, .devices[data-single]) { display: none; }
 #room[data-layout] > .participant > h3 :is(.badge, .verifyChip, button) { font-size: .7rem; padding: 0 .3rem; flex: 0 0 auto; background: transparent; border-color: currentColor; }
 #room[data-layout] > .participant > h3 :is(img, .avatar, .picture) { width: 1.1rem; height: 1.1rem; }
 
@@ -483,3 +483,14 @@
 }
 #room .participant > h3 .micSettingsAvatar:is(:hover, :focus-visible) { border-color: currentColor; }
 #room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 .micSettingsAvatar { display: none; }
+
+/* The speaker mark before a speaking name: a shape for who is talking, in
+   the label's own ink, so it does not rest on the ring or the plate colour. */
+.participant > h3 > svg.speakingIcon,
+.callChip > svg.speakingIcon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  margin-inline-end: .25em;
+  vertical-align: -.2em;
+}
