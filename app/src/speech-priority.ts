@@ -88,17 +88,24 @@ function reading(stats: readonly StatLike[], out: StatLike): Loss | undefined {
   return { id: remote.id, timestamp: remote.timestamp, sent, lost }
 }
 
-function packetTime(stats: readonly StatLike[], out: StatLike): number {
+function format(stats: readonly StatLike[], out: StatLike): string {
   const codec = stats.find(s => s.type === 'codec' && s.id === out.codecId)
-  const line = typeof codec?.sdpFmtpLine === 'string' ? codec.sdpFmtpLine : ''
+  return typeof codec?.sdpFmtpLine === 'string' ? codec.sdpFmtpLine : ''
+}
+
+function packetTime(line: string): number {
   const ptime = Number(/(?:^|;)\s*ptime=(\d+)/.exec(line)?.[1])
   return Number.isFinite(ptime) && ptime >= 10 && ptime <= 120 ? ptime : DEFAULT_PTIME_MS
 }
 
 function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
+  const line = format(stats, out)
+  // Discontinuous transmission sends next to nothing in silence: the rate
+  // says nothing about a busy device then.
+  if (/(?:^|;)\s*usedtx=1/.test(line)) return
   const sent = out.packetsSent, at = out.timestamp
   if (typeof sent !== 'number' || !Number.isSafeInteger(sent) || sent < 0 || typeof at !== 'number' || !Number.isFinite(at)) return
-  return { id: out.id as string, timestamp: at, sent, ptime: packetTime(stats, out) }
+  return { id: out.id as string, timestamp: at, sent, ptime: packetTime(line) }
 }
 
 /** Speech comes before the camera. Two things stop this device's camera

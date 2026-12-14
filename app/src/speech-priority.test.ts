@@ -127,6 +127,14 @@ it('reads the expected rate from the negotiated packet time', () => {
   expect(reduce).not.toHaveBeenCalled()
 })
 
+it('ignores the packet rate when the format negotiates discontinuous transmission', () => {
+  const reduce = vi.fn(), connection = {}
+  const priority = new SpeechPriority(vi.fn())
+  priority.register(connection, reduce)
+  for (let n = 0; n <= 6; n++) priority.update('a', connection, reports(n * 2000, n * 5, 0, 'mic', 'minptime=10;usedtx=1'), 'mic')
+  expect(reduce).not.toHaveBeenCalled()
+})
+
 it('lets mute and unmute clear a busy pause instead of leaving the camera stopped', () => {
   const { priority, calls, connections, poll, changed } = setup(['a', 'b'])
   poll(1, 0, 0.1); poll(2, 0, 0.1)
