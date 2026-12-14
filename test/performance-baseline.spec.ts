@@ -50,7 +50,9 @@ const relayUrl = process.env.PERF_TURN_URL // for example turn:127.0.0.1:34781?t
 const relayDevices = process.env.PERF_RELAY_DEVICES === 'all' ? 'all' as const : deviceList('PERF_RELAY_DEVICES')
 // PERF_SPEECH_PRIORITY=1 stores the "Prioritise speech" setting on every device. PERF_SHAPE_GATE names a file the
 // relay watches (--gate): it holds 1 from the start of the measured window, so a cap begins after media is up.
-const speechPriorityOn = process.env.PERF_SPEECH_PRIORITY === '1'
+// PERF_SPEECH_PRIORITY=off stores 'off' (the app default is now on).
+const speechPriorityValue = process.env.PERF_SPEECH_PRIORITY === '1' ? 'on' : process.env.PERF_SPEECH_PRIORITY === 'off' ? 'off' : undefined
+const speechPriorityOn = speechPriorityValue === 'on'
 const shapeGate = process.env.PERF_SHAPE_GATE
 const relayCredential = process.env.PERF_TURN_CREDENTIAL ?? 'perf'
 if (relayUrl && !relayDevices.length) throw new Error('PERF_TURN_URL needs PERF_RELAY_DEVICES=all or a list')
@@ -492,7 +494,7 @@ for (const workload of workloads) {
       shareFirstFrameMs: null as Array<number | null> | null,
       pairs: null as ReturnType<typeof pairReport> | null,
       peerMap: null as Array<{ device: number; connection: number; peer: number | null }> | null,
-      speechPriority: speechPriorityOn, shapeGate: !!shapeGate,
+      speechPriority: speechPriorityValue !== 'off', shapeGate: !!shapeGate,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       fixtureInvitationCountOnFailure: null as number | null,
       listening: listening ? {
@@ -575,7 +577,7 @@ for (const workload of workloads) {
             try { localStorage.setItem('kithmoot.call-relay.v1', value); localStorage.setItem('kithmoot.hide-ip.v1', '1') } catch { /* not an app origin yet */ }
           }, JSON.stringify({ urls: [relayUrl], username: `d${device + 1}`, credential: relayCredential }))
         }
-        if (speechPriorityOn) await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'on') } catch { /* not an app origin yet */ } })
+        if (speechPriorityValue) await context.addInitScript(value => { try { localStorage.setItem('kithmoot.call.speechPriority', value) } catch { /* not an app origin yet */ } }, speechPriorityValue)
         // Once promoted, a guest starts capture with the button in the call bar.
         if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()

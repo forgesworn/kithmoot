@@ -124,6 +124,15 @@ describe('capCameraSender', () => {
     expect(s.calls).toHaveLength(2)
   })
 
+  it('pauses and resumes the encoding without touching its other fields', () => {
+    const s = sender(sized(640, 480), [{ active: true, scaleResolutionDownBy: 1 }])
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, true)).toBe(true)
+    expect(s.calls.at(-1)!.encodings[0]).toMatchObject({ active: false, maxBitrate: 500_000 })
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, true)).toBe(false)
+    expect(capCameraSender(s, CAMERA_RUNG_SMALL, () => true, false)).toBe(true)
+    expect(s.calls.at(-1)!.encodings[0]).toMatchObject({ active: true, maxBitrate: 500_000 })
+  })
+
   it('never touches a screen share, audio, an empty sender or one with no encodings yet', () => {
     for (const s of [sender(share()), sender(fakeTrack('audio')), sender(null), sender(fakeTrack('video'), [])]) {
       expect(capCameraSender(s, CAMERA_RUNG_SMALL)).toBe(false)
@@ -184,23 +193,45 @@ describe('Peer.setCameraRung', () => {
     peer.close()
   })
 
-  it('restores the latest group ceiling after a temporary speech limit', async () => {
+  it('stops the camera encoding for speech without renegotiating, and resumes at the latest group ceiling', async () => {
     let limit!: (on: boolean) => void
     const factory = Object.assign(createFakeFactory(), {
       onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
     })
     const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
-    const camera = fakeTrack('video')
-    await peer.start([camera]); await settle()
-    const sender = sendersOf(factory.instances[0]!).find(s => s.track === camera)!
+    const camera = fakeTrack('video'), mic = fakeTrack('audio')
+    await peer.start([camera, mic]); await settle()
+    const pc = factory.instances[0]!
+    const callsBefore = pc.calls.length
+    const sender = sendersOf(pc).find(s => s.track === camera)!
+    const audio = sendersOf(pc).find(s => s.track === mic)!
     limit(true)
+    expect(sender.parameters.encodings[0]!.active).toBe(false)
     peer.setCameraRung(CAMERA_RUNG_SMALL)
-    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(180_000)
-    limit(false)
+    expect(sender.parameters.encodings[0]!.active).toBe(false)
     expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    limit(false)
+    expect(sender.parameters.encodings[0]!.active).toBe(true)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    expect(audio.parameterCalls).toEqual([])
+    expect(pc.calls.slice(callsBefore).filter((c) => c.method !== 'getStats')).toEqual([])
     peer.close()
     limit(true)
-    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    expect(sender.parameters.encodings[0]!.active).toBe(true)
+  })
+
+  it('leaves a screen share sending while the camera is stopped, and stops a camera added later', async () => {
+    let limit!: (on: boolean) => void
+    const factory = Object.assign(createFakeFactory(), {
+      onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
+    })
+    const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
+    const screen = share()
+    await peer.start([screen]); await settle()
+    limit(true)
+    const pc = factory.instances[0]!
+    expect(sendersOf(pc).find(s => s.track === screen)!.parameters.encodings[0]!.active).not.toBe(false)
+    peer.close()
   })
 
   it('caps a camera added after the cap was set, and leaves a share alone', async () => {
