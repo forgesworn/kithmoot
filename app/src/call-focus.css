@@ -395,7 +395,11 @@ html[data-call-bar] #deviceControls > #callExtras {
   font: inherit;
   font-size: var(--fs-1);
   line-height: 1.15;
-  white-space: nowrap;
+  /* A word that no longer fits at a large text size takes a second line
+     inside its own button, never the button beside it. */
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
   overflow: visible;
   text-overflow: clip;
   cursor: pointer;

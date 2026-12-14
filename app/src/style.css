@@ -371,6 +371,11 @@ section {
   color: var(--text);
 }
 
+/* The room's privacy dial is drawn in rem, so it grows with the text size;
+   its button grows with it rather than letting the dial spill onto the
+   button beside it. */
+#roomPrivacyScore { width: max(var(--ctl), 2.25rem); height: max(var(--ctl), 2.25rem); }
+
 .barBack:hover,
 .barBtn:hover,
 .barBtn[aria-expanded='true'],
