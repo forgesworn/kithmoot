@@ -6,6 +6,15 @@ import { fetchFromTestBlossom } from './blossom.js'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 import { allowTestFileStorage, openWildbloomAttach, openCall, leaveToChats, showChats, switchToRoom, openRoomSearch, openRoomInfoPage, chooseCallMore } from './browser.js'
 
+/** Leave from the dock: its own button, or the More menu's where the bar keeps only Mute, Return and More. */
+async function leaveDock(page: import('@playwright/test').Page): Promise<void> {
+  if (await page.locator('#callDockLeave').isVisible()) await page.locator('#callDockLeave').click()
+  else {
+    await page.locator('#callDockMore').click()
+    await page.getByRole('menuitem', { name: 'Leave call' }).click()
+  }
+}
+
 async function setup(browser: Browser, base: string, beforeJoin?: (context: BrowserContext, roomId: string, relay: string) => Promise<void>) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
   const relay = new URL('/__test-relay', base); relay.protocol = 'wss:'
@@ -140,7 +149,7 @@ test('switching rooms docks a live call instead of leaving it, and the dock lead
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await switchToRoom(page, 'Project room')
     await expect(page.locator('#callDock')).toBeVisible()
-    await page.locator('#callDockLeave').click()
+    await leaveDock(page)
     await expect(page.locator('#callDock')).toBeHidden()
     await expect(page.locator('#roomTitle')).toHaveText('Project room')
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
@@ -204,7 +213,7 @@ test('a late media permission result lands on the docked call, and leaving the d
       await expect(page.locator('#callDock')).toBeVisible()
       await page.evaluate(() => (window as any).releaseMedia())
       await expect.poll(() => page.evaluate(() => (window as any).lateTracks.some((track: MediaStreamTrack) => track.readyState === 'live'))).toBe(true)
-      await page.locator('#callDockLeave').click()
+      await leaveDock(page)
       await expect(page.locator('#callDock')).toBeHidden()
       await expect.poll(() => page.evaluate(() => (window as any).lateTracks.every((track: MediaStreamTrack) => track.readyState === 'ended'))).toBe(true)
       for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) await expect(page.locator('#' + id)).toHaveAttribute('data-on', 'false')
