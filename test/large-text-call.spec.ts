@@ -198,6 +198,8 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
       const { vw, vh } = await read(pageA)
       for (const id of ['toggleMic', 'toggleCamera', 'callChatToggle', 'callExtras', 'leaveCall']) {
         const el = pageA.locator(`#${id}`)
+        // On its side the controls are a column that scrolls; reachable by scrolling is on screen.
+        if (vw > vh) await el.scrollIntoViewIfNeeded()
         const b = await el.boundingBox()
         expect(b, `${id} is on screen`).not.toBeNull()
         expect(b!.x >= -1 && b!.y >= -1 && b!.x + b!.width <= vw + 1 && b!.y + b!.height <= vh + 1, `${id} inside the viewport (${JSON.stringify(b)})`).toBe(true)

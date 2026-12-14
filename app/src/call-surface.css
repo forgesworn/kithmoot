@@ -473,6 +473,9 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
   html[data-call-docked] :is(#callDockLeave, #dockMicSetup) { display: none; }
   html[data-call-docked] #callDock .callDockMore { display: inline-flex; align-items: center; justify-content: center; }
   html[data-call-docked] #callDock #callDockMoreMenu:not(:popover-open) { display: none; }
+}
+/* The one-line bar over the call's own conversation: the same three buttons. On a phone on its side it stays in the room's header row. */
+@media (max-width: 700px) and (orientation: portrait) {
   #callChatBar:not([hidden]) { height: auto; }
   #roomArea > .callChatBar:not([hidden]) { position: static; width: auto; margin: 0; padding: var(--s2) 0; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--s2); max-height: 40dvh; background: transparent; }
   .callChatBar .callDockLine { display: block; white-space: normal; }
@@ -484,14 +487,14 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
   html[data-call-docked] #callSurface { max-height: 33dvh; }
-  html[data-call-docked] #callDock, .callChatBar { flex-direction: row; align-items: center; }
-  html[data-call-docked] #callDock .callDockLine, .callChatBar .callDockLine { font-size: min(var(--fs-2), 24px); line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  html[data-call-docked] #callDock { flex-direction: row; align-items: center; }
+  html[data-call-docked] #callDock .callDockLine { font-size: min(var(--fs-2), 24px); line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   html[data-call-docked] #callDock .callDockText { display: inline; -webkit-line-clamp: unset; }
   html[data-call-docked] #callSurface { max-height: 33dvh; }
   html[data-call-docked] #callDock { padding: var(--s1) 0; gap: var(--s2); }
-  html[data-call-docked] #callDock .callDockActions > button, .callChatBar .callDockActions > button { flex: 0 0 auto; padding-inline: var(--s3); }
-  html[data-call-docked] #callDock .callDockLine, .callChatBar .callDockLine { flex: 1 1 0; }
-  html[data-call-docked] #callDock .callDockActions, .callChatBar .callDockActions { width: auto; flex: 0 1 auto; }
+  html[data-call-docked] #callDock .callDockActions > button { flex: 0 0 auto; padding-inline: var(--s3); }
+  html[data-call-docked] #callDock .callDockLine { flex: 1 1 0; }
+  html[data-call-docked] #callDock .callDockActions { width: auto; flex: 0 1 auto; }
 }
 /* Large text on a screen over 700 px wide that is still tight: the same bar. */
 html[data-call-docked][data-tight-width] #callSurface, html[data-call-docked][data-tight-height] #callSurface { max-height: 40dvh; overflow: hidden; }
