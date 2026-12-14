@@ -147,6 +147,8 @@ export function installStudioEqGraph(
   })
   new ResizeObserver(draw).observe(canvas)
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', draw)
+  matchMedia('(prefers-contrast: more)').addEventListener('change', draw)
+  document.addEventListener('kithmoot:appearance', draw)
 
   return (next: Record<StudioEqBand, number>, canEdit: boolean): void => {
     if (selected && !canEdit) selected = undefined
