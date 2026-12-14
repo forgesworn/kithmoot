@@ -1211,7 +1211,7 @@ async function startCall(page: Page, index = 0) {
 }
 
 for (const [label, size, touch, words] of [
-  ['1440 by 900', { width: 1440, height: 900 }, false, ['Turn mic on', 'Mic setup', 'Camera', 'Share', 'Chat', 'More', 'Leave', 'Full screen']],
+  ['1440 by 900', { width: 1440, height: 900 }, false, ['Unmute', 'Mic setup', 'Camera', 'Share', 'Chat', 'More', 'Leave', 'Full screen']],
   ['390 by 844', { width: 390, height: 844 }, true, ['Turn on', 'Camera', 'Chat', 'More', 'Leave']],
 ] as const) {
   test(`at ${label} the call bar is a toolbar of buttons with a word under each, and one red Leave`, async ({ browser, baseURL }) => {
@@ -1223,8 +1223,8 @@ for (const [label, size, touch, words] of [
       const shown: string[] = []
       for (const button of await bar.locator('button:visible, #callExtras:visible').all()) shown.push((await button.innerText()).trim())
       expect(shown, `${label}: the words under the buttons`).toEqual(words)
-      // The mic's name is Microphone and it says whether it is pressed; its word says what a press does.
-      await expect(bar.locator('#toggleMic')).toHaveAccessibleName('Microphone')
+      // The mic's name is what a press does; whether it is on is data-on, a struck picture and the status line, not a pressed state.
+      await expect(bar.locator('#toggleMic')).toHaveAccessibleName('Unmute')
       await expect(bar.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
       await expect(bar.locator('#toggleCamera')).toHaveAccessibleName('Camera')
       await expect(bar.locator('#leaveCall')).toHaveAccessibleName('Leave call')
@@ -1693,7 +1693,7 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(page.locator('#callChatBarElapsed')).toHaveAttribute('aria-live', 'off')
     await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d · (Mic on|Muted)$/, { timeout: 5_000 })
     // Mic, Return and Leave, one Leave on screen.
-    await expect(line.getByRole('button')).toHaveText(['Turn mic on', 'Return', 'Leave'], { useInnerText: true })
+    await expect(line.getByRole('button')).toHaveText(['Unmute', 'Return', 'Leave'], { useInnerText: true })
     await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)
     await line.locator('#callChatBarMic').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
