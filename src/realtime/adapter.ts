@@ -63,7 +63,7 @@ export class RealtimeCallAdapter {
         source.audio.id, 1, source.role === 'camera' ? 'speech' : 'unchanged',
       )
       const decoder = await createRealtimeDecoder({ config: this.options.config,
-        audio: !!source.audio, video: !!source.video, pcmPlayout: pcm,
+        audio: !!source.audio, video: !!source.video, deferVideo: source.role === 'camera', pcmPlayout: pcm,
         getAudioContext: () => {
           if (this.#closed) throw new Error('Realtime call stopped')
           return this.#playbackContext ??= createRealtimeProcessingAudioContext()
@@ -153,6 +153,19 @@ export class RealtimeCallAdapter {
       if (frame.kind === 'video') receiver.videoOrder!.push({ ...frame, kind: 'video' })
       else if (frame.sequence > receiver.sequence && receiver.decoder.push(frame)) receiver.sequence = frame.sequence
     }
+  }
+  /** Only remote bindings and playback controls leave the adapter. A hidden
+   * camera keeps its stream identity, audio clock and replay protection. */
+  get gallery() {
+    const remote = this.options.remote
+    return { remote, hide: (ids: readonly string[]) => {
+      for (const source of remote) {
+        if (source.role !== 'camera' || !source.video || !ids.includes(source.video.id)) continue
+        const receiver = this.#receivers.get(source.video.id)
+        receiver?.videoOrder?.suspend()
+        receiver?.decoder.suspendVideo()
+      }
+    } }
   }
   requestKeyFrame(publication?: string): void {
     if (publication) this.#sealers.get(publication)?.encoder?.requestKeyFrame()

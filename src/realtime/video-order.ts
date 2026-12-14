@@ -142,6 +142,12 @@ export class VideoFrameOrder {
     if (this.#closed) return
     const now = this.#time(); this.#clear(); this.#fence(now)
   }
+  /** Drop an off-page backlog without requesting a picture we don't want. */
+  suspend(): void {
+    if (this.#closed) return
+    this.#clear()
+    this.#waiting = this.#fenced = true
+  }
   close(): void { if (!this.#closed) { this.#closed = true; this.#clear(); this.#waiting = true } }
   stats() {
     return { ...this.#counts, bufferedFrames: this.#pending.size, bufferedBytes: this.#bytes,

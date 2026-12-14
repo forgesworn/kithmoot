@@ -108,6 +108,53 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
 }
 // After the ordinary media checks impair one non-presenter only. Observe
 // the same second camera on a separate link as a control.
+async function exerciseGallery(pages, expected, target) {
+  const listener = pages[target], sources = expected[target];
+  const first = [], hidden = [], screens = [];
+  sources.forEach((source, index) => {
+    if (source.role === 'screen') screens.push(index);
+    else (source.video ? first : hidden).push(index);
+  });
+  const next = [...hidden, ...first.slice(1)].slice(0, first.length);
+  const other = pages.findIndex((_, i) => i !== target && expected[i].some(s => s.video?.id === sources[first[0]].video.id));
+  const shared = expected[other].findIndex(s => s.video?.id === sources[first[0]].video.id);
+  const read = () => call(listener, 'stageProgress');
+  const check = async visible => {
+    const before = await read();
+    const witness = (await call(pages[other], 'stageProgress'))[shared];
+    const started = performance.now();
+    assert(await call(listener, 'selectCameras', visible), 'Operator did not confirm the camera selection');
+    const confirmedMs = performance.now() - started;
+    const wanted = [...visible, ...screens];
+    const ready = await until(async () => {
+      const rows = await read();
+      return wanted.every(i => rows[i].video >= before[i].video + 2) && rows;
+    }, 6000, 'New gallery did not deliver fresh pictures');
+    const freshMs = performance.now() - started;
+    // Let in-flight packets drain, then count on the wire before the local page filter.
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const settled = await read();
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const end = await read();
+    for (const [i, row] of end.entries()) {
+      assert(row.audio > settled[i].audio, 'Audio stopped during a page change');
+      if (audioPlayout === 'pcm') {
+        assert(row.rendered > settled[i].rendered && row.longGaps === before[i].longGaps, 'Audio gap during a page change');
+      }
+      assert.equal(row.decodingVideo, wanted.includes(i), 'Video decoder allocation disagrees with the gallery');
+      if (wanted.includes(i)) assert(row.video > settled[i].video && row.video > ready[i].video, 'A selected picture stopped');
+      else assert(row.wire === settled[i].wire && row.video === settled[i].video, 'An off-page camera kept streaming');
+    }
+    const { media, errors, unrequestedDatagrams } = await call(listener, 'metrics');
+    assert(!errors.length && !unrequestedDatagrams && screens.length === 2 && screens.every(i =>
+      media[i].pixels[0] < 80 && media[i].pixels[5] > 130 && media[i].rms > .003), 'A protected share failed during paging');
+    assert((await call(pages[other], 'stageProgress'))[shared].video > witness.video, 'Page selection changed a second listener');
+    return { visible: visible.length, offPageCameras: end.length - wanted.length, audioPaths: end.length,
+      protectedShares: screens.length, confirmedMs, freshMs };
+  };
+  return { next: await check(next), audioAndShares: await check([]), restored: await check(first) };
+}
+
 async function exerciseAudioPriority(pages, expected, target, playout = false) {
   const inject = playout ? 'refuseStagePcm' : 'delayStageAudio';
   const listener = pages[target], plan = expected[target];
@@ -378,6 +425,7 @@ try {
         trace: traceAudio && i < 2 ? (i === 0 ? 'publisher' : 'producer') : undefined,
         remote: stage ? descriptions.filter((_, j) => i !== j).flat() : expected[i],
         otherClock: stage?.second ? clients.filter((_, j) => secondary(i) !== secondary(j)) : undefined,
+        pageable: !!stage && cameras > 1 && cameras < count - 1 && i === target,
         prioritiseAudio: !!stage && cameras === 2 && i === target,
         visibleCameraIds: stage ? expected[i].flatMap(s => s.role === 'camera' && s.video ? [s.video.id] : []) : undefined });
       if (diagnoseOperator) {
@@ -539,6 +587,7 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
+        if (cameras > 1 && cameras < count - 1) group.gallery = await exerciseGallery(pages, expected, target);
         if (cameras === 2) {
           group.audioPriority = await exerciseAudioPriority(pages, expected, target);
           if (audioPlayout === 'pcm') group.playoutPriority = await exerciseAudioPriority(pages, expected, target, true);

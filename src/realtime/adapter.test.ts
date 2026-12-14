@@ -17,7 +17,7 @@ function compressed(kind: 'audio' | 'video' = 'video', type: 'key' | 'delta' = '
 }
 function encoderHandle() { return { close: vi.fn(), requestKeyFrame: vi.fn(), stats: vi.fn(codecStats) } }
 function decoderHandle() {
-  return { close: vi.fn(), push: vi.fn((_frame: CompressedFrame & { sequence: number }) => true),
+  return { close: vi.fn(), suspendVideo: vi.fn(), push: vi.fn((_frame: CompressedFrame & { sequence: number }) => true),
     discontinuity: vi.fn((_kind: 'video' | 'audio') => {}), stats: vi.fn(codecStats), stream: {} as MediaStream }
 }
 type Encoder = ReturnType<typeof encoderHandle>
@@ -80,6 +80,26 @@ afterEach(() => {
 })
 
 describe('realtime adapter publication and transport lifetime', () => {
+  it('suspends only camera decoders and preserves the last accepted sequence across pages', async () => {
+    const f = fixture(), screen = publication('5')
+    const adapter = await create({ ...f.options, remote: [...f.options.remote, { sender: SENDER, role: 'screen', video: screen }] })
+    const sealer = new FrameSealer(remoteVideo, ROOM_KEY)
+    const frame = (type: 'key' | 'delta') => fragmentPacket(sealer.seal(compressed('video', type)).packet)[0]
+    const first = frame('key')
+    adapter.receive(first)
+    frame('delta')
+    adapter.receive(frame('delta'))
+    adapter.gallery.hide([remoteVideo.id, screen.id, remoteAudio.id])
+    expect(f.decoders[0].suspendVideo).toHaveBeenCalledOnce()
+    expect(f.decoders[1].suspendVideo).not.toHaveBeenCalled()
+    expect(adapter.snapshot().videoOrdering[0]).toMatchObject({ deliveredSequence: 0, bufferedFrames: 0, waitingForKeyframe: true })
+    expect(f.options.onKeyFrameRequired).not.toHaveBeenCalled()
+    adapter.receive(first)
+    expect(f.decoders[0].push).toHaveBeenCalledOnce()
+    adapter.receive(frame('key'))
+    expect(f.decoders[0].push).toHaveBeenCalledTimes(2)
+    sealer.close()
+  })
   it('queues already encrypted complete frames and marks audio independent of WebCodecs key type', async () => {
     const f = fixture(), adapter = await create(f.options), link = linkFixture()
     adapter.replaceForwarder(link)

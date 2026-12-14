@@ -107,7 +107,8 @@ export interface RealtimeMediaDecoder {
   readonly stream: MediaStream
   push(frame: RealtimeEncodedFrame): boolean
   discontinuity(kind: 'video' | 'audio'): void
-  stats(): Readonly<RealtimeCodecStats & { videoOutput?: 'canvas' | 'frames'; audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops>; pcmRender?: Readonly<PcmRenderStats> }>
+  suspendVideo(): void
+  stats(): Readonly<RealtimeCodecStats & { videoDecoderActive?: boolean; videoOutput?: 'canvas' | 'frames'; audioDecodeDrops?: Readonly<RealtimeAudioDecodeDrops>; pcmRender?: Readonly<PcmRenderStats> }>
   close(): void
 }
 
@@ -289,6 +290,7 @@ export interface RealtimeDecoderOptions {
   config?: RealtimeCodecConfig
   audio?: boolean
   video?: boolean
+  deferVideo?: boolean
   /** The call owns this clock. Each decoder still owns its source track. */
   getAudioContext?(): AudioContext
   pcmPlayout?: RealtimePcmInput
@@ -359,6 +361,17 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
     needsVideoKey = true
     if (!requestedKey) { requestedKey = true; options.onKeyFrameRequired?.() }
   }
+  const startVideo = (output: ReturnType<typeof createVideoPlayout>) => {
+    const decoder: Decoder = new r.VideoDecoder({ error: () => { if (decoder === videoDecoder) fail() }, output: frame => {
+      try {
+        if (closed || decoder !== videoDecoder || needsVideoKey) return
+        if (!output.show(frame)) stats.droppedVideo++
+      } catch { fail() } finally { frame.close() }
+    } })
+    videoDecoder = decoder
+    decoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
+    return decoder
+  }
   const discontinuity = (kind: 'video' | 'audio') => {
     if (closed) return
     if (kind === 'video') {
@@ -376,13 +389,7 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
       const output = createVideoPlayout(config, () => { stats.videoFrames++ }, fail)
       video = output
       outputTracks.push(output.track)
-      videoDecoder = new r.VideoDecoder({ error: fail, output: frame => {
-        try {
-          if (closed || needsVideoKey) return
-          if (!output.show(frame)) stats.droppedVideo++
-        } catch { fail() } finally { frame.close() }
-      } })
-      videoDecoder.configure({ codec: 'vp8', codedWidth: config.width, codedHeight: config.height })
+      if (!options.deferVideo) startVideo(output)
     }
     if (options.audio !== false) {
       const audioContext = pcm ? undefined : (context = options.getAudioContext?.() ?? createRealtimeProcessingAudioContext())
@@ -462,7 +469,11 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
             return true
           } catch { return dropAudio('decoderError') }
         }
-        if (!videoDecoder) return false
+        if (!video) return false
+        if (!videoDecoder) {
+          if (frame.type !== 'key') { stats.droppedVideo++; requestKey(); return false }
+          try { videoDecoder = startVideo(video) } catch { fail(); return false }
+        }
         if (frame.timestampUs <= lastVideoUs) { stats.droppedVideo++; return false }
         if (videoDecoder.decodeQueueSize >= MAX_CODEC_QUEUE) {
           stats.droppedVideo++; discontinuity('video')
@@ -477,8 +488,18 @@ export async function createRealtimeDecoder(options: RealtimeDecoderOptions = {}
           stats.droppedVideo++; discontinuity('video'); return false
         }
       },
+      suspendVideo() {
+        if (closed || !videoDecoder) return
+        const previous = videoDecoder
+        videoDecoder = undefined
+        closeCodec(previous)
+        needsVideoKey = true
+        requestedKey = false
+        lastVideoUs = -1
+        video?.clear()
+      },
       discontinuity, stats: () => ({
-        ...stats, ...(video ? { videoOutput: video.mode } : {}), ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}),
+        ...stats, ...(video ? { videoOutput: video.mode, videoDecoderActive: !!videoDecoder } : {}), ...(audioDecoder ? { audioDecodeDrops: { ...audioDecodeDrops } } : {}),
         ...(pcm?.renderStats ? { pcmRender: pcm.renderStats() } : {}),
       }), close,
     }
