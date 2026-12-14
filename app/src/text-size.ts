@@ -32,7 +32,7 @@ function saved(): TextSize {
 function apply(size: TextSize): void {
   document.documentElement.style.fontSize = TEXT_SIZES[size]
   document.documentElement.dataset.textSize = size
-  for (const input of document.querySelectorAll<HTMLInputElement>('[data-text-size] input[type=radio]')) {
+  for (const input of document.querySelectorAll<HTMLInputElement>('fieldset[data-text-size] input[type=radio]')) {
     input.checked = input.value === size
   }
 }
@@ -41,7 +41,7 @@ apply(saved())
 
 document.addEventListener('change', (event) => {
   const input = event.target
-  if (!(input instanceof HTMLInputElement) || !input.closest('[data-text-size]') || !isTextSize(input.value)) return
+  if (!(input instanceof HTMLInputElement) || !input.closest('fieldset[data-text-size]') || !isTextSize(input.value)) return
   try { localStorage.setItem(KEY, input.value) } catch { /* private mode: the choice lasts this visit */ }
   apply(input.value)
 })

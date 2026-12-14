@@ -2680,7 +2680,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- your visitor identity\n'
         + '- every room kept here, its keys and the history this browser kept of it\n'
         + '- contacts and verified people\n'
-        + '- text size and volume choices\n'
+        + '- text size, appearance and volume choices\n'
         + '- saved connections to Nostr signers\n\n'
         + "It does not remove anything from relays or from other people's devices. "
         + 'Signed-in room bookmarks on your Nostr account stay unless you Forget each room first.',
@@ -26341,12 +26341,31 @@ function currentTextSize(): 'standard' | 'large' | 'huge' {
   const size = document.documentElement.dataset.textSize
   return size === 'large' || size === 'huge' ? size : 'standard'
 }
+/** The appearance and palette chosen on this device, as appearance.ts wrote them on the root. */
+function currentAppearance(): { appearance: string; palette: string } {
+  const { theme, palette } = document.documentElement.dataset
+  return { appearance: theme ?? 'system', palette: palette ?? 'standard' }
+}
+/** Choose an appearance through the radios appearance.ts already listens to
+ *  (main.ts must not import it, for the same reason as the text size). */
+function chooseAppearance(value: string): void {
+  const radio = document.querySelector<HTMLInputElement>(`[data-appearance] input[type=radio][value="${value}"]`)
+  if (!radio) return
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
+}
+function choosePalette(on: boolean): void {
+  const box = document.querySelector<HTMLInputElement>('[data-appearance] input[type=checkbox][value="blue-yellow"]')
+  if (!box) return
+  box.checked = on
+  box.dispatchEvent(new Event('change', { bubbles: true }))
+}
 /** Choose a text size through the radios text-size.ts already listens to.
  *  main.ts must not import text-size.ts: the startup gate loads that module
  *  on its own, first (ordinary-startup-entry.ts), and a static import here
  *  would fetch it again once the gate has closed. */
 function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
-  const radio = document.querySelector<HTMLInputElement>(`[data-text-size] input[type=radio][value="${size}"]`)
+  const radio = document.querySelector<HTMLInputElement>(`fieldset[data-text-size] input[type=radio][value="${size}"]`)
   if (!radio) return
   radio.checked = true
   // The change bubbles to text-size.ts, which saves and applies it, and to
@@ -26369,7 +26388,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
         call: $('callToggle').getAttribute('aria-label') ?? 'Start call',
         search: model.open, invite: model.open && model.invite, agent: model.open && model.agent,
         polls: model.open && model.polls,
-        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(),
+        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(), ...currentAppearance(),
         leaveLabel: model.peer ? 'Leave private chat…' : 'Leave room…',
       }
       const key = JSON.stringify(state)
@@ -26396,6 +26415,13 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       'text-size-standard': () => chooseTextSize('standard'),
       'text-size-large': () => chooseTextSize('large'),
       'text-size-huge': () => chooseTextSize('huge'),
+      'appearance-system': () => chooseAppearance('system'),
+      'appearance-light': () => chooseAppearance('light'),
+      'appearance-dark': () => chooseAppearance('dark'),
+      'appearance-contrast-light': () => chooseAppearance('contrast-light'),
+      'appearance-contrast-dark': () => chooseAppearance('contrast-dark'),
+      'palette-standard': () => choosePalette(false),
+      'palette-blue-yellow': () => choosePalette(true),
       call: inRoom(() => $('callToggle').click()),
       search: inRoom(() => conversationSearch.open($('chatSearch'))),
       invite: inRoom(() => { if (roomMenuModel().invite) openInviteDialog(false) }),
@@ -26413,7 +26439,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
     // The room opens and closes behind a `hidden` attribute, and the text size
     // is chosen on radios the page already listens to.
     new MutationObserver(() => publishDesktopMenu()).observe($('roomArea'), { attributes: true, attributeFilter: ['hidden'] })
-    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('[data-text-size]')) publishDesktopMenu() })
+    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('fieldset[data-text-size], [data-appearance]')) publishDesktopMenu() })
     document.addEventListener('shell:destination', () => publishDesktopMenu())
     publishDesktopMenu()
   }

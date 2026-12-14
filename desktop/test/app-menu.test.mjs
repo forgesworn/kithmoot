@@ -144,3 +144,33 @@ test('the call relay menu items open its page by a closed command, and Stop is m
   assert.ok(MENU_COMMANDS.includes('call-relay'))
   assert.equal(MENU_COMMANDS.some(command => command.includes('hosting')), false)
 })
+
+test('the View menu has an Appearance submenu only when the page says an appearance', () => {
+  assert.equal(find(build('linux', { room: true }), 'View', 'Appearance'), undefined)
+  const menu = build('linux', { room: true, appearance: 'contrast-dark', palette: 'blue-yellow' })
+  const submenu = find(menu, 'View', 'Appearance').submenu
+  assert.deepEqual(submenu.filter(i => i.type === 'radio').map(i => [i.label, i.checked]),
+    [['System', false], ['Light', false], ['Dark', false], ['High contrast light', false], ['High contrast dark', true]])
+  assert.equal(submenu.filter(i => i.type === 'separator').length, 1)
+  const box = submenu.find(i => i.type === 'checkbox')
+  assert.equal(box.label, 'Colour vision palette')
+  assert.equal(box.checked, true)
+})
+
+test('the palette checkbox sends the opposite of what is ticked, and each appearance sends its own name', () => {
+  const sent = []
+  const on = find(build('linux', { appearance: 'system', palette: 'blue-yellow' }, command => sent.push(command)), 'View', 'Appearance').submenu
+  on.find(i => i.type === 'checkbox').click()
+  const off = find(build('linux', { appearance: 'system', palette: 'standard' }, command => sent.push(command)), 'View', 'Appearance').submenu
+  off.find(i => i.type === 'checkbox').click()
+  for (const item of off.filter(i => i.type === 'radio')) item.click()
+  assert.deepEqual(sent, ['palette-standard', 'palette-blue-yellow', 'appearance-system', 'appearance-light', 'appearance-dark', 'appearance-contrast-light', 'appearance-contrast-dark'])
+  for (const command of sent) assert.ok(MENU_COMMANDS.includes(command), command)
+})
+
+test('unknown appearance values are dropped and an old page keeps the standard palette', () => {
+  assert.equal(sanitiseRoomMenuState({ room: true, appearance: 'sepia' }).appearance, undefined)
+  assert.equal(sanitiseRoomMenuState({ room: true, appearance: 'dark', palette: 'rainbow' }).palette, 'standard')
+  assert.equal(sanitiseRoomMenuState({ room: true, appearance: 'dark', palette: 'blue-yellow' }).palette, 'blue-yellow')
+  assert.equal(sanitiseRoomMenuState({ room: true }).appearance, undefined)
+})

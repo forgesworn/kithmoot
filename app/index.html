@@ -231,14 +231,26 @@
                 </div>
         </section>
         <section class="settingsPage" data-settings-page="display" data-settings-title="Display" hidden>
-        <section id="offlineArtwork" hidden><h3>Offline artwork</h3><button type="button" class="quiet" id="saveOfflineArtwork">Download stickers and emoji for offline use</button><p class="note" id="offlineArtworkStatus" role="status">About 17 MB. Otherwise artwork is saved as you use it.</p></section>
         <fieldset class="textSizeChoice" data-text-size>
           <legend>Text size</legend>
           <label><input type="radio" name="appTextSize" value="standard" checked /> Standard</label>
           <label><input type="radio" name="appTextSize" value="large" /> Large</label>
           <label><input type="radio" name="appTextSize" value="huge" /> Huge</label>
         </fieldset>
-        <p class="note">Light, dark and contrast follow your system settings.</p>
+        <p class="note">Adds to your browser's own text size, up to twice the standard size.</p>
+        <fieldset class="textSizeChoice appearanceChoice" data-appearance>
+          <legend>Appearance</legend>
+          <label><input type="radio" name="appAppearance" value="system" checked /> System</label>
+          <label><input type="radio" name="appAppearance" value="light" /> Light</label>
+          <label><input type="radio" name="appAppearance" value="dark" /> Dark</label>
+          <label><input type="radio" name="appAppearance" value="contrast-light" /> High contrast light</label>
+          <label><input type="radio" name="appAppearance" value="contrast-dark" /> High contrast dark</label>
+          <p class="note">System follows your device's light, dark and contrast settings.</p>
+          <label class="appearancePalette"><input type="checkbox" name="appPalette" value="blue-yellow" aria-describedby="appPaletteNote" /> Colour vision palette</label>
+          <p class="note" id="appPaletteNote">Shows meanings in blue, yellow and pink instead of red and green. Designed for red-green and blue-yellow colour vision differences, and checked with simulations of both.</p>
+        </fieldset>
+        <p class="note">Text size and Appearance are saved on this device only.</p>
+        <section id="offlineArtwork" hidden><h3>Offline artwork</h3><button type="button" class="quiet" id="saveOfflineArtwork">Download stickers and emoji for offline use</button><p class="note" id="offlineArtworkStatus" role="status">About 17 MB. Otherwise artwork is saved as you use it.</p></section>
         </section>
         <section class="settingsPage" data-settings-page="privacy" data-settings-title="Privacy" hidden>
         <div id="devicePrivacyDial"></div>

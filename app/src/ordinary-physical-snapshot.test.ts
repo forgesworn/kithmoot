@@ -63,6 +63,15 @@ describe('complete reserved physical namespace routing', () => {
       ['kithmoot.spry-consent.v1', JSON.stringify([`${h}:${j}`])]])
     expect(validate(image, { kind: 'browser' })).toMatchObject({ protectedRecords: 4, families: { private: 2, routing: 2 } })
   })
+  for (const [name, values] of [['kithmoot.appearance', ['light', 'dark', 'contrast-light', 'contrast-dark']], ['kithmoot.palette', ['blue-yellow']]] as const) {
+    it(`classifies ${name} as appearance`, () => expect(route(name, 'browser')).toMatchObject({ family: 'appearance' }))
+    for (const value of values) it(`protects exact ${name} ${value}`, () => expect(validate(new Map([[name, value]]), { kind: 'browser' }).protectedRecords).toBe(1))
+    for (const value of ['system', 'standard', '', 'Dark', 'colour-blind']) it(`holds ${name} ${JSON.stringify(value)}`, () => expect(() => validate(new Map([[name, value]]), { kind: 'browser' })).toThrow(OrdinaryStateHold))
+  }
+  it('holds a palette value in the appearance key and the reverse', () => {
+    expect(() => validate(new Map([['kithmoot.appearance', 'blue-yellow']]), { kind: 'browser' })).toThrow(OrdinaryStateHold)
+    expect(() => validate(new Map([['kithmoot.palette', 'dark']]), { kind: 'browser' })).toThrow(OrdinaryStateHold)
+  })
   for (const size of ['standard', 'large', 'huge']) it(`protects exact ${size} text size`, () => expect(validate(new Map([['kithmoot.textSize', size]]), { kind: 'browser' }).protectedRecords).toBe(1))
   for (const [name, raw] of [['kithmoot.textSize', 'giant'], ['kithmoot-mls-vault-v1.revision', 'private-room'], ['kithmoot.mls-coordinated-vault.revision', uuid.toUpperCase()], ['kithmoot-rendezvous-vault-v1:revision', ''], ['kithmoot.ordinary-tab.v1', uuid]] as const) it(`holds malformed special ${name}`, () => expect(() => validate(new Map([[name, raw]]), { kind: name.includes('ordinary-tab') ? 'tab' : 'browser' })).toThrow(OrdinaryStateHold))
   for (const key of ['', h + '|' + j, 'opaque'.repeat(100)]) it(`keeps callable call-lock key length ${key.length} inert`, () => {
