@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.267",
+  "currentRelease": "0.1.268",
   "releases": [
     {
-      "version": "0.1.267",
+      "version": "0.1.268",
       "updateTo": {
-        "version": "0.1.267",
-        "name": "0.1.267",
-        "pub_date": "2026-12-14T02:04:52Z",
-        "notes": "When you switch on your camera in a group call, KithMoot now checks the picture size again if the camera starts slowly. It can then reduce the work your device does to send video without reducing screen share quality.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.267/KithMoot-0.1.267-mac-arm64.zip",
-        "sha256": "dd48fb9e4fd6b8289b162202be41358b6c8a9928d9a0b9b095463d727f3caacd",
-        "size": 213345338
+        "version": "0.1.268",
+        "name": "0.1.268",
+        "pub_date": "2026-12-14T03:15:19Z",
+        "notes": "Fixed a pause that could leave you looking at the first frame of a shared screen for several seconds when you joined a call.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.268/KithMoot-0.1.268-mac-arm64.zip",
+        "sha256": "3cc48fa1e21d54578998df98414e51630d10eac136fb1e1dcd056478fe8466d3",
+        "size": 213344834
       }
     }
   ]
