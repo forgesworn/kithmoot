@@ -24,10 +24,12 @@ export class BrowserPersonaLinks {
       cardSerial: BigInt(route.cardSerial), cardVerifiedAt: BigInt(route.cardVerifiedAt) }
     const lease = await this.#open(seed, route.relayUrls, [restored], current)
     if (!lease) return null
-    if (import.meta.env.DEV && import.meta.env.VITE_MIXED_INVITATION_LAB === 'true') countLabOperation('witnessChannels')
+    // The standalone browser build has no Vite environment.
+    const countWitnessTraffic = import.meta.env?.DEV === true && import.meta.env?.VITE_MIXED_INVITATION_LAB === 'true'
+    if (countWitnessTraffic) countLabOperation('witnessChannels')
     const carrier = new MlsWitnessLink({ request: async request => {
       if (!lease.active()) throw new Error('Persona connection is unavailable.')
-      if (import.meta.env.DEV && import.meta.env.VITE_MIXED_INVITATION_LAB === 'true') {
+      if (countWitnessTraffic) {
         if (request.path === '/vmls-witness/v1/read') countLabOperation('witnessReads')
         if (request.path === '/vmls-witness/v1/advance') countLabOperation('witnessAdvances')
       }

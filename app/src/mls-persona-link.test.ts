@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { base64, base64urlnopad } from '@scure/base'
+import { readLabOperations, startBoxLabTrace } from './mls-box-lab-trace.js'
 import { BrowserPersonaLinks } from './mls-persona-link.js'
 import type { LinkConfig, LinkEngine, LinkPairing, LinkResponse, LinkRoute } from './browser-link-types.js'
 import type { PersonaWitnessRoute } from './mls-persona-store.js'
@@ -30,6 +31,19 @@ describe('persona Link lifetime', () => {
     expect(s.engine.stop).toHaveBeenCalledOnce()
     expect(await channel.advance(new Uint8Array([1]))).toEqual({ type: 'unavailable' })
     expect(s.engine.request).toHaveBeenCalledOnce()
+  })
+  it('counts witness traffic only in the explicit development lab without changing refusals', async () => {
+    vi.stubEnv('DEV', true)
+    vi.stubEnv('VITE_MIXED_INVITATION_LAB', 'true')
+    try {
+      startBoxLabTrace()
+      const channel = (await setup().open())!
+      try {
+        expect(await channel.read(new Uint8Array([1]))).toEqual({ type: 'refused' })
+        expect(await channel.advance(new Uint8Array([1]))).toEqual({ type: 'refused' })
+        expect(readLabOperations()).toEqual({ witnessChannels: 1, witnessReads: 1, witnessAdvances: 1, boxAttempts: 0 })
+      } finally { await channel.close!() }
+    } finally { vi.unstubAllEnvs() }
   })
   it('refuses absent routes, stale accounts and disallowed modes before startup', async () => {
     const s = setup()
