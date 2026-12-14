@@ -1,9 +1,8 @@
 {
-  "id": "2026-12-13-camera-recovery",
-  "date": "13 December 2026",
-  "title": "Camera recovery during calls",
+  "id": "2026-12-14-group-camera",
+  "date": "14 December 2026",
+  "title": "Camera quality in group calls",
   "changes": [
-    "Fixed a call setup issue that could freeze both pictures when one person switched on their camera before their microphone.",
-    "If you switch your camera back on while a relay is slow to respond, KithMoot retries the same request so others can see you again without rejoining the call."
+    "When you switch on your camera in a group call, KithMoot now checks the picture size again if the camera starts slowly. It can then reduce the work your device does to send video without reducing screen share quality."
   ]
 }

@@ -69,15 +69,22 @@ interface ParameterisedSender {
   setParameters?: (parameters: RTCRtpSendParameters) => Promise<void>
 }
 
-/** How far to scale a track down to fit a height ceiling: never up. */
-function scaleFor(track: MediaStreamTrack, maxHeight: number): number {
+// Chromium can publish a camera before its first frame has a size. Cap
+// bitrate and frame rate straight away, then allow a short startup window
+// for the dimensions. Some tracks never expose them.
+const SIZE_RECHECK_MS = [100, 400, 1_500]
+const sizeChecks = new WeakMap<ParameterisedSender, ReturnType<typeof setTimeout>>()
+
+/** Undefined means the camera size is still unknown. */
+function scaleFor(track: MediaStreamTrack, maxHeight: number): number | undefined {
   let height = 0
   try {
     const settings = track.getSettings?.()
     // The short side, so a portrait phone camera is judged like a landscape one.
     height = Math.min(settings?.height ?? 0, settings?.width ?? settings?.height ?? 0)
   } catch { /* a track that hides its size is not scaled */ }
-  return height > maxHeight ? height / maxHeight : 1
+  if (!(height > 0)) return undefined
+  return Math.max(1, height / maxHeight)
 }
 
 /**
@@ -95,12 +102,21 @@ function scaleFor(track: MediaStreamTrack, maxHeight: number): number {
  * WebRTC) are skipped.
  */
 export function capCameraSender(sender: unknown, rung: Readonly<CameraRung> | undefined, isCurrent: () => boolean = () => true): boolean {
-  const s = sender as ParameterisedSender | null
-  const track = s?.track
+  return applyRung(sender as ParameterisedSender | null, rung, isCurrent, 0)
+}
+
+function applyRung(s: ParameterisedSender | null, rung: Readonly<CameraRung> | undefined, isCurrent: () => boolean, attempt: number): boolean {
+  if (!s) return false
+  const pending = sizeChecks.get(s)
+  if (pending !== undefined) {
+    clearTimeout(pending)
+    sizeChecks.delete(s)
+  }
+  const track = s.track
   if (!track || track.kind !== 'video' || track.contentHint === 'detail') return false
   if (typeof s.getParameters !== 'function' || typeof s.setParameters !== 'function') return false
   try {
-    const parameters = s.getParameters.call(sender)
+    const parameters = s.getParameters()
     const encoding = parameters.encodings?.[0]
     if (!encoding) return false
     const before = JSON.stringify([encoding.maxBitrate, encoding.maxFramerate, encoding.scaleResolutionDownBy ?? 1])
@@ -111,22 +127,31 @@ export function capCameraSender(sender: unknown, rung: Readonly<CameraRung> | un
     } else {
       encoding.maxBitrate = rung.maxBitrate
       encoding.maxFramerate = rung.maxFramerate
-      encoding.scaleResolutionDownBy = scaleFor(track, rung.maxHeight)
+      const scale = scaleFor(track, rung.maxHeight)
+      encoding.scaleResolutionDownBy = scale ?? 1
+      const delay = SIZE_RECHECK_MS[attempt]
+      if (scale === undefined && delay !== undefined && typeof track.getSettings === 'function') {
+        sizeChecks.set(s, setTimeout(() => {
+          sizeChecks.delete(s)
+          if (s.track !== track || track.readyState === 'ended' || !isCurrent()) return
+          applyRung(s, rung, isCurrent, attempt + 1)
+        }, delay))
+      }
     }
     if (JSON.stringify([encoding.maxBitrate, encoding.maxFramerate, encoding.scaleResolutionDownBy ?? 1]) === before) return false
-    void s.setParameters.call(sender, parameters).catch(() => {
+    void s.setParameters(parameters).catch(() => {
       // An engine that refuses the frame-rate or size ceiling would lose the
       // bitrate ceiling with it: ask again for that alone, which every engine
       // that has `setParameters` takes. Lifting needs no fallback, and nor
       // does a rung the caller has since moved off: the refusal can settle
       // after a newer rung (or a lift) was applied, and must not undo it.
-      if (rung === undefined || !isCurrent()) return
+      if (rung === undefined || s.track !== track || track.contentHint === 'detail' || track.readyState === 'ended' || !isCurrent()) return
       try {
-        const retry = s.getParameters!.call(sender)
+        const retry = s.getParameters!()
         const first = retry.encodings?.[0]
         if (!first || first.maxBitrate === rung.maxBitrate) return
         first.maxBitrate = rung.maxBitrate
-        void s.setParameters!.call(sender, retry).catch(() => {})
+        void s.setParameters!(retry).catch(() => {})
       } catch { /* closed meanwhile */ }
     })
     return true

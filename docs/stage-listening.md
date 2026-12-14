@@ -49,6 +49,38 @@ The slowest stream averaged 11.6 decoded frames/s against a synthetic
 alone had zero concealment events. This comparison cannot isolate camera
 encoding, decoding, screen sharing, composition or scheduler delays.
 
+## Camera size on joining a busy room · 14 December
+
+In the last twelve-camera sample above, 60 of 132 outgoing camera
+streams were still 640 × 480. From the fifth speaker onwards each new
+camera sent the larger picture to everyone already in the room. The
+500 kbit/s limit alone does not establish the picture size.
+
+A five-speaker Chromium 151.0.7922.34 replay on one Apple Silicon Mac
+reproduced the pattern on `74309205`. When the fifth speaker switched on
+their camera, the browser initially returned no height on any of the four
+senders. All accepted a scale of one. The later 480-line reading did not
+trigger a new scale. Checking again after 100, 500 and 2,000 ms, stopping
+as soon as the dimensions arrive, changed the last sample as follows.
+
+| Outgoing video | Before | After |
+| --- | ---: | ---: |
+| Camera at 640 × 480 | 4 | 0 |
+| Camera at 480 × 360 | 16 | 20 |
+| Presentation at 1600 × 900 | 4 | 4 |
+
+Reproduce with the offline relay and Chromium's synthetic devices.
+
+```sh
+E2E_RELAYS=local PERF_WORKLOAD=share PERF_DEVICES=5 PERF_SPEAKERS=5 PERF_SECONDS=12 \
+  npx playwright test --config playwright.performance.config.ts
+```
+
+Compare outbound video dimensions in the final sample of `baseline.json`.
+The browser can also scale down under load. This measures encoded picture
+size only. Repeat the larger listening workload before attributing any
+change in CPU usage or speech quality to this fix.
+
 ## Direct-path decision
 
 Keep direct calls as the small-room reference. Compare the same scenes on
