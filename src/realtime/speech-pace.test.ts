@@ -87,3 +87,38 @@ it('can use credit earned near playout but leaves healthy speech and short block
   pacer.reset()
   expect(pacer.process(block, 700)).toBe(block)
 })
+
+it('bridges a brief refill between low points but forgets it after a stable queue or reset', () => {
+  for (const pause of ['brief', 'stable', 'reset', 'pressure'] as const) {
+    const pacer = new SpeechPacer()
+    const block = tone(300)
+    expect(pacer.process(block, 700)).toBe(block)
+    for (let n = 0; n < (pause === 'stable' ? 31 : 25); n++) {
+      expect(pacer.process(block, 4800)).toBe(block)
+    }
+    if (pause === 'reset') pacer.reset()
+    if (pause === 'pressure') expect(pacer.process(block, 5760)).toBe(block)
+    expect(pacer.process(block, 700)).toHaveLength(pause === 'brief' ? 1260 : 960)
+  }
+})
+
+it('can prepare to shorten at six queued blocks but only edits speech at 125 ms', () => {
+  const pacer = new SpeechPacer()
+  const block = tone(300)
+  for (let n = 0; n < 10; n++) expect(pacer.process(block, 5760)).toBe(block)
+  expect(pacer.process(block, 5999)).toBe(block)
+  expect(pacer.process(block, 6000)).toHaveLength(660)
+})
+
+it('leaves a single dip after a healthy queue and an unvoiced burst untouched', () => {
+  const pacer = new SpeechPacer()
+  const block = tone(300)
+  for (let n = 0; n < 50; n++) expect(pacer.process(block, 4800)).toBe(block)
+  expect(pacer.process(block, 700)).toBe(block)
+  for (let n = 0; n < 25; n++) expect(pacer.process(block, 4800)).toBe(block)
+  const burst = new Float32Array(960)
+  burst[479] = .003
+  const original = burst.slice()
+  expect(pacer.process(burst, 700)).toBe(burst)
+  expect(burst).toEqual(original)
+})
