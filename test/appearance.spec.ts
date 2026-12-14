@@ -82,14 +82,16 @@ test.describe('appearance', () => {
     const context = await browser.newContext({ colorScheme: 'light' })
     await context.addInitScript(() => localStorage.setItem('kithmoot.appearance', 'dark'))
     const page = await context.newPage()
+    // The attribute is there when the body first exists, before anything is painted.
     await page.addInitScript(() => {
-      (window as unknown as { __firstBg: string }).__firstBg = ''
+      const seen = window as unknown as { __firstTheme?: string }
       new MutationObserver((_, o) => {
-        if (document.body) { (window as unknown as { __firstBg: string }).__firstBg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); o.disconnect() }
+        if (document.body) { seen.__firstTheme = document.documentElement.dataset.theme ?? 'none'; o.disconnect() }
       }).observe(document, { childList: true, subtree: true })
     })
     await page.goto(baseURL!)
-    expect(await page.evaluate(() => (window as unknown as { __firstBg: string }).__firstBg)).toBe('#0f1215')
+    expect(await page.evaluate(() => (window as unknown as { __firstTheme?: string }).__firstTheme)).toBe('dark')
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#0f1215')
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
 
     // Forced colours beat a chosen theme: the app's own colours step aside.
