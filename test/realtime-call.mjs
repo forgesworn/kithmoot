@@ -425,7 +425,10 @@ try {
       const mark = phase => { phases[phase] = elapsed(); };
       let complete = !audience, failure;
       const programme = audience && import('./realtime-audience.mjs')
-        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[producer], clients, viewers, mark, secondary(producer) ? ingressPort : 0)))
+        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers =>
+          watchStage(browser, pages[producer], clients, {
+            ...viewers, onSceneFailure: failure => { group.audienceSceneFailure = failure; },
+          }, mark, secondary(producer) ? ingressPort : 0)))
         .then(result => { group.audience = result; }, error => { failure = error; })
         .finally(() => { complete = true; });
       try {

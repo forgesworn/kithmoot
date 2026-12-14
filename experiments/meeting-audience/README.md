@@ -421,6 +421,13 @@ Individual playback checks also cover time outside complete rounds.
 An underfilled window or failed stage check fails the run. Inspect the
 round durations and per-player gaps alongside the concurrent count.
 
+If a scene check fails, inspect `groups[].audienceSceneFailure`. The
+`screen` value is −1 for the gallery, 0 for the first share or 1 for the
+second. Each entry in `players` is a partial reading in the original player
+order. A null entry means the player could not be read within two seconds.
+A null `firstGalleryMs` means the meter had not started. The last picture
+and tone observation can predate the failure. These readings never count
+as a completed audience run.
 
 In `groups[].measurement.audienceTiming`, the controller marks producer
 setup, the start of the join process, the verified gallery for everyone,
