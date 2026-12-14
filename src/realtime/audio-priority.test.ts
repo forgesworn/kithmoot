@@ -21,6 +21,26 @@ function monitor() {
 }
 
 describe('listener audio priority', () => {
+  it('carries the reduced camera budget onto the replacement page and restores its cameras', () => {
+    const { advance, send, stop } = monitor()
+    advance(2, 70, 30)
+    stop.select(['fourth', 'first'])
+    expect(send).toHaveBeenLastCalledWith(2, ['first'])
+    advance(5, 50, 0)
+    expect(send).toHaveBeenLastCalledWith(4, [])
+    stop()
+  })
+
+  it('keeps pressure limits across a brief switch to shares only', () => {
+    const { advance, send, stop } = monitor()
+    advance(2, 60, 40)
+    stop.select([])
+    expect(send).toHaveBeenLastCalledWith(2, [])
+    stop.select(['next', 'more'])
+    expect(send).toHaveBeenLastCalledWith(3, ['more'])
+    stop()
+  })
+
   it('requires sustained lateness, protects the first camera longest and restores one at a time', () => {
     const { advance, send, stop } = monitor()
     advance(1, 5, 25)

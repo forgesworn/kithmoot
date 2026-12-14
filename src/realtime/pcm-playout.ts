@@ -6,7 +6,8 @@ const HANDOFF_MS = 8
 const START_LEAD = SAMPLE_RATE / 50
 const HANDOFF_SAMPLES = SAMPLE_RATE * HANDOFF_MS / 1_000
 // Leave two 128-sample render quanta for the worklet handoff.
-const URGENT_LEAD = HANDOFF_SAMPLES + 2 * 128
+const RENDER_MARGIN = 2 * 128
+const URGENT_LEAD = HANDOFF_SAMPLES + RENDER_MARGIN
 const MAX_AHEAD = SAMPLE_RATE * .15
 const MAX_BLOCK_FRAMES = SAMPLE_RATE / 5
 const MAX_PENDING = 8
@@ -72,9 +73,17 @@ class PcmPlayout extends AudioWorkletProcessor {
         const endFrame = currentFrame + samples.length;
         while (slot.blocks.length) {
           const block = slot.blocks[0];
-          if (block.start >= endFrame) break;
+          if (block.start >= endFrame || slot.end >= endFrame) break;
+          // Recover a late onset once, never a fully expired block. With
+          // only one queue slot left, keep the original release deadline
+          // so a returning burst is less likely to lose a whole block.
+          if (!block.copied && slot.blocks.length < ${MAX_PENDING - 1} && block.start + block.samples.length > currentFrame) {
+            // Bound the shift from each original start, even after a late tail.
+            block.start = Math.min(block.start + ${RENDER_MARGIN}, Math.max(block.start, currentFrame, slot.end));
+          }
           const end = block.start + block.samples.length;
-          const first = Math.max(block.start, currentFrame);
+          // Even under pressure a new block cannot overwrite a recovered tail.
+          const first = Math.max(block.start, currentFrame, slot.end);
           const last = Math.min(end, endFrame);
           if (first < last) {
             if (slot.end >= 0 && first > slot.end) {
@@ -187,12 +196,14 @@ export async function createPcmPlayout(context: AudioContext, capacity: number, 
         let start = nextFrame || now + lead + reserve
         if (start <= now) {
           const late = now - start
-          // Keep the next 20 ms boundary for small slips. After four
-          // missing periods, use the same minimum lead (12 ms) and
-          // hand off immediately, leaving room for the returning burst.
-          if (late <= HANDOFF_SAMPLES) start += START_LEAD
+          // Keep the next boundary if we can still give the worklet
+          // 8 ms. Otherwise restart within one period. After four
+          // missing periods, hand off immediately with 12 ms of lead.
+          // After six, 8 ms fits a full burst (8 + 7 × 20 = 148 ms).
+          if (late <= START_LEAD - HANDOFF_SAMPLES) start += START_LEAD
+          else if (late >= 6 * START_LEAD) start = now + HANDOFF_SAMPLES
           else if (late >= 4 * START_LEAD) start = now + START_LEAD - HANDOFF_SAMPLES
-          else start = now + lead
+          else start = now + START_LEAD
         }
         if (start - now > MAX_AHEAD) return false
         const decoded = new Float32Array(frames), epoch = slot.epoch

@@ -525,3 +525,127 @@ describe('temporary video pauses', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('live gallery subscriptions', () => {
+  const third = identifier(30), microphone = identifier(31), screen = identifier(32)
+  const video = (id: string) => ({ sender: CLIENT, id })
+  const gallery = [PUBLICATION, SECOND, third].map(id => ({ sender: CLIENT, role: 'camera' as const, video: video(id) }))
+  const remote = [...gallery, { sender: CLIENT, role: 'screen' as const, video: video(screen), audio: video(microphone) }]
+  const initial = [PUBLICATION, SECOND, screen, microphone]
+  const packet = (id: string, kind: 'video' | 'audio' = 'video') => fragmentPacket(new FrameSealer(video(id),
+    new Uint8Array(32).fill(17)).seal({ kind, type: 'key', timestampUs: 1, durationUs: 20_000, data: Uint8Array.of(1) }).packet)[0]
+
+  it('routes an approved replacement on just one link, even after temporary pauses expire', () => {
+    vi.useFakeTimers()
+    const { session } = host()
+    bind(session, OTHER, 2, [PUBLICATION, third, screen, microphone])
+    bind(session, THIRD, 3, [], [PUBLICATION])
+    session.receive(CLIENT, 'live-bind', identifier(1), { subscriptions: initial, publications: [], gallery: 1,
+      cameraPool: [PUBLICATION, SECOND, third], videoPause: 1 })
+    const [owner, other, viewer] = Peer.instances
+    const send = (id: string) => owner.options.onDatagram(packet(id, id === microphone ? 'audio' : 'video'))
+    const show = (sequence: number, visible: string[], id = 1) =>
+      session.receive(CLIENT, 'live-gallery', identifier(id), { sequence, visible })
+    const acks = () => session.sendSignal.mock.calls.filter(([, s]) => s.type === 'live-gallery-applied')
+    show(1, [third])
+    session.receive(CLIENT, 'live-ready', identifier(1), {})
+    send(third)
+    expect(viewer.send).not.toHaveBeenCalled()
+    send(PUBLICATION)
+    expect(viewer.send).toHaveBeenCalledTimes(1)
+    show(1, [third], 4)
+    show(0, [third])
+    show(2, [third, third])
+    show(2, [third, screen])
+    show(2, [microphone])
+    show(2, [identifier(404)])
+    expect(acks()).toHaveLength(0)
+    show(1, [third])
+    show(1, [third])
+    show(1, [PUBLICATION])
+    expect(acks()).toHaveLength(2)
+    session.receive(CLIENT, 'live-video-pause', identifier(1), { sequence: 1, paused: [third] })
+    send(third)
+    expect(viewer.send).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(12_001)
+    send(PUBLICATION)
+    expect(other.send).toHaveBeenCalledTimes(2)
+    expect(viewer.send).toHaveBeenCalledTimes(1)
+    send(third)
+    expect(viewer.send).toHaveBeenCalledTimes(2)
+    show(2, [])
+    show(1, [third])
+    send(third)
+    send(screen)
+    send(microphone)
+    expect(viewer.send).toHaveBeenCalledTimes(4)
+    bind(session, CLIENT, 4, [], [PUBLICATION])
+    show(3, [third])
+    expect(acks()).toHaveLength(3)
+  })
+
+  async function connect(accepted = true) {
+    const session = new Session(), onDatagram = vi.fn()
+    const pending = connectRealtimeService({ runtime, session, operator: OTHER, ice, publications: [],
+      subscriptions: initial, gallery: { remote, hide: vi.fn() }, onDatagram })
+    const bind = session.sendSignal.mock.calls[0][1]
+    expect(bind.payload).toMatchObject({ subscriptions: initial, gallery: 1, cameraPool: [PUBLICATION, SECOND, third] })
+    session.receive(OTHER, 'live-bound', bind.requestId, { ...BOUND_POLICY, ...(accepted && { gallery: 1 }) })
+    const link = await pending
+    return { link, session, onDatagram, receive: Peer.instances.at(-1)!.options.onDatagram,
+      ack: (sequence: number, from = OTHER, requestId = bind.requestId) =>
+        session.receive(from, 'live-gallery-applied', requestId, { sequence }) }
+  }
+
+  it('requires the right confirmation, retries the latest page and ignores late pictures', async () => {
+    vi.useFakeTimers()
+    const { link, session, ack, receive, onDatagram } = await connect()
+    for (const ids of [[screen], [microphone], [identifier(78)], [third, third]]) expect(await link.selectCameras(ids)).toBe(false)
+    const obsolete = link.selectCameras([])
+    const page = [third]
+    const selected = link.selectCameras(page)
+    page[0] = PUBLICATION
+    expect(await obsolete).toBe(false)
+    ack(1)
+    ack(2, CLIENT)
+    ack(2, OTHER, identifier(77))
+    vi.advanceTimersByTime(1000)
+    const updates = session.sendSignal.mock.calls.filter(([, s]) => s.type === 'live-gallery')
+    expect(updates.map(([, s]) => s.payload)).toEqual([{ sequence: 1, visible: [] },
+      { sequence: 2, visible: [third] }, { sequence: 2, visible: [third] }])
+    ack(2)
+    expect(await selected).toBe(true)
+    expect(session.sendSignal.mock.calls.at(-1)![1]).toMatchObject({ type: 'live-keyframe', payload: { publication: third } })
+    receive(packet(PUBLICATION))
+    receive(packet(third))
+    receive(packet(screen))
+    receive(packet(microphone, 'audio'))
+    expect(onDatagram).toHaveBeenCalledTimes(3)
+    const lost = link.selectCameras([])
+    vi.advanceTimersByTime(3000)
+    expect(await lost).toBe(false)
+    const pending = link.selectCameras([PUBLICATION])
+    link.close()
+    expect(await pending).toBe(false)
+    expect(await link.selectCameras([])).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps the fixed page on older operators', async () => {
+    const { link, onDatagram, receive } = await connect(false)
+    expect(await link.selectCameras([third])).toBe(false)
+    receive(packet(third))
+    receive(packet(PUBLICATION))
+    expect(onDatagram).toHaveBeenCalledTimes(1)
+    link.close()
+  })
+
+  it('rejects inconsistent original subscriptions before contacting an operator', async () => {
+    const session = new Session()
+    for (const subscriptions of [[PUBLICATION], [...initial, identifier(78)]]) {
+      await expect(connectRealtimeService({ runtime, session, operator: OTHER, ice, publications: [], subscriptions,
+        gallery: { remote, hide: vi.fn() }, onDatagram() {} })).rejects.toThrow(/Gallery/)
+    }
+    expect(session.sendSignal).not.toHaveBeenCalled()
+  })
+})

@@ -32,9 +32,24 @@ function delayStageAudio(enable: boolean) {
   pressureTimer = enable ? setInterval(drain, 440) : undefined
   if (!enable) drain()
 }
+const incomingPictures = new Map<string, number>()
+let requestedPage: Set<string> | undefined
+async function selectCameras(indices: number[]) {
+  const ids = indices.map(index => received[index]!.source.video!.id)
+  for (const { source } of received) {
+    if (source.role !== 'camera' || !source.video) continue
+    if (ids.includes(source.video.id)) requestedPage!.add(source.video.id)
+    else requestedPage!.delete(source.video.id)
+  }
+  return connection!.selectCameras(ids)
+}
 function stageProgress() {
   const decoders = adapter!.snapshot().decoders
   return received.map(({ source }, index) => ({
+    decodingVideo: decoders[index]!.videoDecoderActive,
+    wire: source.video ? incomingPictures.get(source.video.id) ?? 0 : 0,
+    rendered: decoders[index]!.pcmRender?.renderedSamples ?? 0,
+    longGaps: decoders[index]!.pcmRender?.gapsOver150ms ?? 0,
     packets: source.video ? arrivals.get(source.video.id) ?? 0 : 0,
     video: decoders[index]!.videoFrames, audio: decoders[index]!.audioFrames,
     late: decoders[index]!.audioDecodeDrops?.late ?? 0,
@@ -140,8 +155,8 @@ async function protectedShare(): Promise<void> {
   const stream = await share.start(true)
   local.push({ ...binding('screen'), stream })
 }
-let outgoing: AudioFlight | undefined, incomingFlight: AudioFlight | undefined
-async function begin(options: { trace?: 'publisher' | 'producer'; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; prioritiseAudio?: boolean; otherClock?: string[] }) {
+let outgoing: AudioFlight[] | undefined, incomingFlights: AudioFlight[] | undefined
+async function begin(options: { trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -154,64 +169,85 @@ async function begin(options: { trace?: 'publisher' | 'producer'; remote: Source
     return
   }
   const plan = options.visibleCameraIds && planRealtimeSubscriptions(options.remote, new Set(options.visibleCameraIds))
+  const remote = options.pageable ? options.remote : plan?.remote ?? options.remote
   const NativeDecoder = window.AudioDecoder
-  if (options.trace === 'publisher') outgoing = new AudioFlight(local[0]!.audio!.id)
-  if (options.trace === 'producer') {
-    // The first remote source is the first presenter's microphone.
-    // Restore the native constructor before creating any other decoder.
-    const probe = incomingFlight = new AudioFlight((plan?.remote ?? options.remote)[0]!.audio!.id)
+  if (options.trace?.send.length) outgoing = options.trace.send.map(id => new AudioFlight(id))
+  if (options.trace?.receive.length) {
+    const probes = incomingFlights = options.trace.receive.map(id => new AudioFlight(id))
+    // Adapter construction creates one decoder per audio binding, in order.
+    const bindings = remote.flatMap(s => s.audio ? [s.audio.id] : [])
     window.AudioDecoder = class extends NativeDecoder {
       // This fixture submits single 20 ms Opus packets. WebCodecs can
       // reconstruct a continuous output clock rather than echo capture
       // timestamps. Match one output per accepted input in decode order.
       readonly pending: number[]
+      readonly probe?: AudioFlight
       constructor(init: AudioDecoderInit) {
+        const publication = bindings.shift()
+        const probe = probes.find(p => p.publication === publication)
         const pending: number[] = []
-        super({ ...init, output: frame => {
+        super(probe ? { ...init, output: frame => {
           const timestamp = pending.shift()
           if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
           init.output(frame)
-        } })
+        } } : init)
         this.pending = pending
-        window.AudioDecoder = NativeDecoder
+        this.probe = probe
       }
       override decode(chunk: EncodedAudioChunk) {
-        probe.decoder(chunk.timestamp, 'submitted')
+        this.probe?.decoder(chunk.timestamp, 'submitted')
         super.decode(chunk)
-        this.pending.push(chunk.timestamp)
+        if (this.probe) this.pending.push(chunk.timestamp)
       }
       override reset() { this.pending.length = 0; super.reset() }
     }
   }
-  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: plan?.remote ?? options.remote,
-    audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
-    config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
-    onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
-      let video: HTMLVideoElement | undefined
-      if (source.video) {
-        video = document.createElement('video'); video.muted = true; video.playsInline = true; video.autoplay = true
-        video.width = 240; video.height = 135; video.srcObject = new MediaStream(stream.getVideoTracks())
-        document.body.append(video); void video.play().catch(error)
-      }
-      if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
-      received.push({ source, video })
-    } })
-  if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio)
+  try {
+    adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote,
+      audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
+      config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
+      onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
+        let video: HTMLVideoElement | undefined
+        if (source.video) {
+          video = document.createElement('video'); video.muted = true; video.playsInline = true; video.autoplay = true
+          video.width = 240; video.height = 135; video.srcObject = new MediaStream(stream.getVideoTracks())
+          document.body.append(video); void video.play().catch(error)
+        }
+        if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
+        received.push({ source, video })
+      } })
+  } finally {
+    if (options.trace?.receive.length) window.AudioDecoder = NativeDecoder
+  }
+  if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio, options.pageable)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
     ice: { iceServers: [], iceTransportPolicy: 'all' }, onDatagram: bytes => adapter!.receive(bytes) })
 }
 async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh!) }
-async function replace(operator: string, planned?: string[], prioritiseAudio = false) {
+async function replace(operator: string, planned?: string[], prioritiseAudio = false, pageable = false) {
   const publications = local.flatMap(publicationIds)
   const subscriptions = planned ?? received.flatMap(v => publicationIds(v.source))
   const requested = planned && new Set(planned)
+  if (pageable) requestedPage = requested
   const held: Uint8Array[] = []
   const remote = received.map(row => row.source)
   const audio = new Set(remote.flatMap(source => source.audio ? [source.audio.id] : []))
-  const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
+  // Count packets before the connection drops late off-page pictures. A
+  // local filter alone must never satisfy the bandwidth check.
+  const transport = pageable ? { ...runtime, RealtimePeer: class extends runtime.RealtimePeer {
+    constructor(options: ConstructorParameters<TransportRuntime['RealtimePeer']>[0]) {
+      super({ ...options, onDatagram(bytes) {
+        const id = datagramPublication(bytes)
+        if (id && !audio.has(id)) incomingPictures.set(id, (incomingPictures.get(id) ?? 0) + 1)
+        options.onDatagram(bytes)
+      } })
+    }
+  } } : runtime
+  const next = await connectRealtimeService({ runtime: transport, session, operator, publications, subscriptions, ice, receiveAudioBatches,
+    gallery: pageable ? adapter!.gallery : undefined,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
-      incomingFlight?.packet(bytes, 'received')
+      if (incomingFlights) for (const probe of incomingFlights) probe.packet(bytes, 'received')
       if (requested) {
         const id = datagramPublication(bytes) ?? ''
         if (!requested.has(id)) unrequestedDatagrams++
@@ -240,7 +276,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
       if (outboundPaused) return false
       const at = outgoing && performance.now()
       const accepted = next.send(bytes, options)
-      if (accepted) outgoing?.packet(bytes, 'sent', at)
+      if (accepted && outgoing) for (const probe of outgoing) probe.packet(bytes, 'sent', at)
       return accepted
     },
     close: () => next.close(),
@@ -327,8 +363,8 @@ async function shutdown() {
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }
-Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
-  flight: () => (outgoing ?? incomingFlight)?.read(),
+Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, selectCameras, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+  flight: () => ({ sent: outgoing?.map(probe => probe.read()), received: incomingFlights?.map(probe => probe.read()) }),
   refuseStagePcm(enable: boolean) { refusePcm = enable },
   setOutboundPaused(paused: boolean) {
     outboundPaused = paused

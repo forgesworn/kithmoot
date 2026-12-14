@@ -92,18 +92,44 @@ export function stageAudioPaths(plan, clients, secondary, baseline, samples) {
       const sender = clients.indexOf(source.sender);
       assert(sender >= 0 && sender !== i, 'Missing or local stage sender');
       const route = side(secondary(sender)) + '-' + side(secondary(i));
-      const path = paths[route] ??= { directions: 0, stalledWindows: 0, late: 0, playoutQueue: 0 };
+      const path = paths[route] ??= { directions: 0, stalledWindows: 0, late: 0, decoderQueue: 0, playoutQueue: 0 };
       path.directions++;
       const decode = rows => rows[i].adapter.decoders[j];
       for (const [k, rows] of samples.entries()) {
         if (decode(rows).audioFrames === decode(k ? samples[k - 1] : baseline).audioFrames) path.stalledWindows++;
       }
-      for (const reason of ['late', 'playoutQueue']) {
-        path[reason] += decode(final).audioDecodeDrops[reason] - decode(baseline).audioDecodeDrops[reason];
+      if (decode(baseline).pcmRender) {
+        accumulateRender(path.render ??= renderCounters(), rows => decode(rows).pcmRender, baseline, samples);
+      }
+      for (const reason of ['late', 'decoderQueue', 'playoutQueue']) {
+        const delta = decode(final).audioDecodeDrops[reason] - decode(baseline).audioDecodeDrops[reason];
+        assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid audio drop counter');
+        path[reason] += delta;
       }
     }
   }
   return paths;
+}
+
+function renderCounters() {
+  return { directions: 0, stalledWindows: 0, renderedSamples: 0,
+    missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
+}
+
+function accumulateRender(path, stats, baseline, samples) {
+  path.directions++;
+  let previous = stats(baseline);
+  for (const rows of samples) {
+    const current = stats(rows);
+    assert(previous && current, 'Missing worklet output counters');
+    for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
+      const delta = current[key] - previous[key];
+      assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
+      path[key] += delta;
+    }
+    if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
+    previous = current;
+  }
 }
 
 // Count output independently of decoder submissions. An advancing audio
@@ -113,22 +139,8 @@ export function stageRender(plan, baseline, samples) {
   for (const [i, sources] of plan.entries()) {
     for (const [j, source] of sources.entries()) {
       const role = source.role === 'screen' ? 'shares' : 'microphones';
-      const path = totals[role] ??= { directions: 0, stalledWindows: 0, renderedSamples: 0,
-        missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
-      path.directions++;
-      const stats = rows => rows[i].adapter.decoders[j].pcmRender;
-      let previous = stats(baseline);
-      for (const rows of samples) {
-        const current = stats(rows);
-        assert(previous && current, 'Missing worklet output counters');
-        for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
-          const delta = current[key] - previous[key];
-          assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
-          path[key] += delta;
-        }
-        if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
-        previous = current;
-      }
+      const path = totals[role] ??= renderCounters();
+      accumulateRender(path, rows => rows[i].adapter.decoders[j].pcmRender, baseline, samples);
     }
   }
   return totals;

@@ -165,8 +165,37 @@ const connection = await connectRealtimeService({
 })
 ```
 
-The initial set caps the gallery for this connection. Enforce permissions
-and membership changes separately, including when a presenter leaves.
+### Live camera pages
+
+The fixed plan above caps the gallery for this connection. For live
+paging, build the adapter with **all approved remote bindings** and pass
+its gallery controls to the service. Keep the initial subscriptions small.
+
+```ts
+const { subscriptions } = planRealtimeSubscriptions(approvedRemoteSources, firstPage)
+const adapter = await RealtimeCallAdapter.create({ ...mediaOptions, remote: approvedRemoteSources })
+const connection = await connectRealtimeService({
+  ...serviceOptions, subscriptions, gallery: adapter.gallery,
+  audioPriority: { remote: approvedRemoteSources, sample: () => adapter.snapshot() },
+})
+const confirmed = await connection.selectCameras(nextPageVideoIds)
+```
+
+Pass an array of camera video IDs in priority order, with a pin first.
+An empty array keeps every microphone and approved share. The service
+acknowledges only the routing change. Wait for fresh decoded pictures
+before displaying a live tile. A false result can mean unsupported
+paging, invalid input, a newer selection, closure or missing confirmation.
+After a timeout send the complete desired page again. Keep the last
+request pending in the UI until confirmed or superseded.
+
+The endpoint releases off-page camera decoders and keeps each stream,
+audio clock and publication sequence. It creates a decoder for a returning
+camera on a new keyframe. The operator learns the candidate video IDs
+and which page is visible. Use fixed subscriptions when the operator
+should only learn about the initial selection. Enforce permissions and
+membership changes separately, including when a presenter leaves.
+See [live camera pages](realtime-wire.md#live-camera-pages).
 
 The optional `audioPriority` setting lets one listener temporarily receive
 fewer cameras without reconnecting. Order the approved sources with the
@@ -187,7 +216,7 @@ Bring back one camera after five samples with audio progress, at most
 keyframe and picture ordering rules handle the gap. These are experimental
 thresholds. They do not diagnose the cause of delay or measure audible
 quality. A complete stall can leave all counters flat.
-Without the option or a matching operator the initial gallery stays fixed.
+Audio priority needs a matching operator. It works with either fixed or live pages.
 See the [temporary video pause protocol](realtime-wire.md#temporary-video-pauses)
 for expiry and the metadata visible to the operator.
 
@@ -233,7 +262,14 @@ speaker. The setting grants no permission to publish.
 The extra time applies to the first block and after an explicit reset.
 Both modes use the same restart timing after an underrun. The limit stays
 at eight outstanding blocks per source and 150 ms to the next scheduled
-start.
+start. At render time, a block that is still live can move up to 256
+samples (5.33 ms) later to preserve its first samples. This also lets
+the next block follow a recovered tail without overwriting it. The limit
+is relative to each original start. A gap absorbs the shift. With seven
+or eight blocks in that input's worklet queue the next block keeps its
+original deadline, even if this costs part of its start. Fully expired
+blocks stay expired. See the [late onset measurements](stage-listening.md#recovering-the-start-of-a-late-audio-block).
+
 More reserve leaves less room for incoming bursts. Use interactive timing
 for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
 
@@ -399,6 +435,14 @@ unrequested publication. Then hide and restore one presentation while
 checking picture and audio on the other. CI exercises four participants
 and two remote cameras each. Loss and replacement run in the original suite.
 
+With at least two cameras per listener and at least one omitted camera,
+one non-presenter changes page, hides all cameras and restores the first
+page on the same connection. Check for fresh pictures on the selected
+page, released off-page video decoders, no incoming off-page camera packets
+after a 350 ms drain, continuous audio progress and two protected shares.
+Another listener must keep receiving a camera dropped by the first.
+The timings in `gallery` include polling for two new decoded frames.
+
 With two cameras per listener, one non-presenter opts into audio priority.
 After the ordinary checks, release only that listener's generated audio in
 440 ms bursts. Verify actual late discards, zero additional packets on the
@@ -430,6 +474,50 @@ only cameras in the same browser process as the listener. The audio report
 groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
+
+#### Finding pauses in generated stage audio
+
+Add `REALTIME_TRACE_AUDIO=presenters` to either stage command above.
+This works with one or two browsers and direct ICE. It follows the first
+and last participants' microphones and protected presentation audio in
+both directions. For a single local microphone with elapsed times between
+points, use `REALTIME_TRACE_AUDIO=1` on one machine.
+
+Read `audioContinuity` in each result group. It covers setup through the
+end of sampling. Each point measures intervals between successive frames
+on its own clock. Capture uses the timestamps of sent packets. The other
+points observe the sender, operator input and accepted send, browser
+receipt, decoder submission and output. The fixture matches one Opus
+output per accepted input in decode order. It keeps at most 8,192 packets
+per traced publication in memory and writes only aggregate timing data.
+
+Use `sequence` to distinguish omissions from changes in arrival order.
+The comparison uses only the sequence range common to all seven points
+and returns `null` when there is no overlap. At each point, `absent` counts
+frames seen at the previous point but missing here. A `reordered` frame
+arrived after a higher sequence. Of those frames, `notSubmitted` counts
+ones missing at decoder submission. `maxBehind` measures the largest
+sequence difference and `maxWaitMs` the longest interval from the first
+overtaking frame to the delayed arrival at the same point. Check
+`truncated` before interpreting the totals.
+
+For the measurement window alone, `measurement.audioPaths` groups all
+sources by sending and receiving browser. For example, `first-second`
+covers sources on the first browser playing on the second. Check
+`decoderQueue` for compressed audio dropped before decoding and
+`playoutQueue` for refused output blocks. In PCM mode each route also
+has `render` counters. A gap on several paths can count several times
+even when it happens to one listener at the same moment.
+
+For decoder pauses over 80 or 150 ms, `firstObserved` counts where that
+pair of frames first exceeded the threshold and stayed above it through
+decode. Only consecutive sequences adjacent at all seven points count
+towards `complete`. Other pauses count as `unmatched`. With at least
+three pauses over 80 ms, `medianRepeatOver80Ms` gives the median time
+between their ends. These intervals include scheduling effects. They
+cannot measure one-way network delay. Check `measurement.render` for
+gaps in actual PCM output during the measurement window across all
+sources. See the [two-Mac comparison](stage-listening.md#tracing-both-presenters).
 
 To exercise one producer and ten or more independent viewers during the same
 measurement, use the [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run).
@@ -467,16 +555,24 @@ The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
 the transfer, within the existing per-source queue limit. When the lead
 falls to 640 samples (the batch interval plus two 128-sample quanta), the
-mixer sends the waiting batch immediately. After missing a boundary by up
-to 8 ms, the source resumes one 20 ms period after that boundary. This
-leaves at least 12 ms for transfer. For a slip over 8 ms and under 80 ms,
-use the ordinary startup lead. After at least 80 ms without scheduled
-audio, send the next block immediately and aim to play it 12 ms later.
-This saves 16 ms in the foreground and 8 ms in the background, at the
-cost of less time to handle a second delay. New sources and resets keep
-their startup reserve. Hidden pages transfer immediately because browsers
-may throttle their timers. Playback
-still applies each source's own gain and measures its level independently.
+mixer sends the waiting batch immediately. After missing a boundary the
+source uses the following restart times.
+
+| Time since scheduled audio ended | Next scheduled start |
+| --- | --- |
+| Up to 12 ms | 20 ms after the missed boundary, leaving at least 8 ms for transfer |
+| Over 12 ms and under 80 ms | 20 ms from now |
+| 80 ms to under 120 ms | 12 ms from now |
+| 120 ms or more | 8 ms from now |
+
+With the shortest lead, the last of eight 20 ms blocks arriving together
+can start 148 ms ahead. The 150 ms scheduling ceiling and eight outstanding
+block limit still apply. Earlier starts leave less time to absorb another
+delay. See the [burst tests](stage-listening.md#recovering-a-full-burst).
+New sources and resets keep their startup reserve. Hidden pages transfer
+immediately because browsers may throttle their timers. Playback still
+applies each source's own gain and measures its level independently.
+
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
 blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.
 The previous immediate path needed about 6,400 transfers. All 31 sources

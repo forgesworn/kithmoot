@@ -5,7 +5,7 @@ import { inspectDatagram } from './wire.js'
 export interface DatagramSender { send(bytes: Uint8Array, options?: { deadlineMs?: number }): boolean; close(): void }
 interface PendingAudio { from: AttachedPeer; bytes: Uint8Array; deadlineMs: number }
 interface AudioQueue { entries: PendingAudio[]; size: number }
-interface AttachedPeer { id: string; link: DatagramSender; publications: Set<string>; subscriptions: Set<string>; paused?: Set<string>; audio?: AudioQueue }
+interface AttachedPeer { id: string; link: DatagramSender; publications: Set<string>; subscriptions: Set<string>; paused?: Set<string>; hidden?: Set<string>; audio?: AudioQueue }
 const ID = /^[0-9a-f]{32}$/
 
 /** A transport operator explicitly attaches authenticated links. This object
@@ -40,6 +40,13 @@ export class RealtimeForwarder {
     peer.paused = publications.length ? new Set(publications) : undefined
     return true
   }
+  /** A gallery selection persists independently of the short audio-pressure lease. */
+  hideVideos(id: string, hidden: readonly string[]): boolean {
+    const peer = this.#peers.get(id)
+    if (!peer || hidden.length > peer.subscriptions.size || hidden.some(key => !peer.subscriptions.has(key))) return false
+    peer.hidden = hidden.length ? new Set(hidden) : undefined
+    return true
+  }
   receive(id: string, bytes: Uint8Array): void {
     const from = this.#peers.get(id), meta = inspectDatagram(bytes)
     if (this.#closed || !from || !meta || !from.publications.has(meta.publication)) { this.#counters.rejected++; return }
@@ -57,7 +64,7 @@ export class RealtimeForwarder {
     let pending: PendingAudio | undefined
     for (const peer of this.#peers.values()) {
       if (peer.id === id || !peer.subscriptions.has(meta.publication)) continue
-      if (meta.kind === 'video' && peer.paused?.has(meta.publication)) continue
+      if (meta.kind === 'video' && (peer.paused?.has(meta.publication) || peer.hidden?.has(meta.publication))) continue
       if (peer.audio && batchable) {
         // A single owned copy can be retained by all subscribed queues.
         pending ??= { from, bytes: new Uint8Array(bytes), deadlineMs }

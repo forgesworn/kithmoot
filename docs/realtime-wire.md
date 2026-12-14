@@ -112,16 +112,44 @@ a bounded, expiring map to reject replay during the signalling replay window.
 Subscribing does not confer decryption or room membership. Clients reject
 unbound publications irrespective of what the operator forwards.
 
+### Live camera pages
+
+A listener can offer `gallery:1` and a distinct `cameraPool` of 1–32
+approved camera video publication IDs in `live-bind`. The union of the
+pool and `subscriptions` must fit the existing routing limits. The initial
+subscriptions include the visible cameras and every approved audio and
+screen route. A participating operator echoes `gallery:1` in `live-bound`
+and suppresses other pool videos from the first packet. A legacy operator
+receives only the ordinary initial subscription request for routing.
+
+After `live-ready` the listener sends `live-gallery` on the same link with
+a positive safe integer `sequence` and a complete ordered `visible` array
+of distinct pool IDs. Empty is valid. Reject a stale sequence, wrong link,
+or invalid list without changing the selection. A newer accepted update
+replaces the selection for this link until changed or disconnected.
+Return `live-gallery-applied` with the same sequence. A duplicate with
+the same sequence and identical list earns the same reply. The listener
+retries twice at one-second intervals. Only the newest pending selection
+can complete. Loss of a reply leaves the operator state uncertain.
+
+The listener immediately drops incoming pictures from omitted cameras,
+including those already in flight. The operator also omits keyframe
+requests for hidden cameras. Temporary video pauses apply independently
+on top of the selected page. Expiry of a pause never expands the page.
+The operator can associate opaque candidate IDs, priorities, page changes
+and their timing with this listener. No display names, tile coordinates,
+room keys or audio measurements are needed. Paging confers no room rights.
+
 ### Temporary video pauses
 
 A listener can offer `videoPause:1` in `live-bind`. A supporting operator
 echoes that value in `live-bound`. After readiness, an authenticated
 `live-video-pause` for this link carries a positive, strictly increasing
 safe integer `sequence` and a `paused` array. Each array replaces the
-previous one. Accept only distinct IDs from the initial subscription set
-(up to 64). Reject an invalid update as a whole, without consuming its
+previous one. Accept only distinct IDs from the bound subscription set
+(including any camera pool, up to 64). Reject an invalid update as a whole, without consuming its
 sequence. Suppress only video to the requesting link. An empty array
-restores all its original routes. Ignore earlier sequences even after
+removes the temporary omissions on its current page. Ignore earlier sequences even after
 expiry. Discard the state and timer on replacement or closure.
 
 The listener sends a full update on change and refreshes a pause every

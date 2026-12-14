@@ -1,3 +1,6 @@
+import { cameraPool, GallerySelection, GALLERY_VERSION } from './gallery.js'
+import type { RealtimeCallAdapter } from './adapter.js'
+import { datagramPublication } from './wire.js'
 import { eligibleCameras, monitorAudio, VIDEO_PAUSE_LEASE_MS, VIDEO_PAUSE_VERSION, type AudioPriority } from './audio-priority.js'
 import { AUDIO_BATCH_VERSION, isAudioBatch, unpackAudioBatch } from './audio-batch.js'
 import { RealtimeForwarder } from './forwarder.js'
@@ -21,6 +24,7 @@ export interface ServiceIce { iceServers: RTCIceServer[]; iceTransportPolicy: RT
 export class RealtimeServiceHost {
   readonly router: RealtimeForwarder
   #links = new Map<string, { peer: RealtimePeer; id: string; publications: string[]; subscriptions: string[];
+    gallery?: { cameras: string[]; visible: string[]; sequence: number }
     pause?: { sequence: number; timer?: ReturnType<typeof setTimeout> }
     started: boolean; readyTimer: ReturnType<typeof setTimeout> }>()
   #unlisten: () => void
@@ -50,12 +54,29 @@ export class RealtimeServiceHost {
     if (type === 'live-keyframe') {
       const link = this.#links.get(event.from), publication = payload.publication
       if (!link || link.id !== id || typeof publication !== 'string' || !link.subscriptions.includes(publication)) return
+      if (link.gallery?.cameras.includes(publication) && !link.gallery.visible.includes(publication)) return
       const at = performance.now(), previous = this.#keyframeAt.get(publication) ?? -Infinity
       if (at - previous < 500) return
       for (const [owner, connection] of this.#links) if (connection.publications.includes(publication)) {
         this.#keyframeAt.set(publication, at)
         this.session.sendSignal(owner, { type: 'live-keyframe', transport: TRANSPORT, requestId: connection.id, payload: { publication } })
       }
+      return
+    }
+    if (type === 'live-gallery') {
+      const link = this.#links.get(event.from), gallery = link?.gallery
+      const sequence = payload.sequence, visible = routes(payload.visible, 32)
+      if (!link?.started || link.id !== id || !gallery || typeof sequence !== 'number' || !Number.isSafeInteger(sequence)
+        || sequence < 1 || sequence < gallery.sequence || !visible || visible.some(key => !gallery.cameras.includes(key))) return
+      if (sequence === gallery.sequence) {
+        // The acknowledgement may have been lost. A retry cannot change the page.
+        if (visible.length !== gallery.visible.length || visible.some((key, i) => key !== gallery.visible[i])) return
+      } else {
+        if (!this.router.hideVideos(event.from, gallery.cameras.filter(key => !visible.includes(key)))) return
+        gallery.sequence = sequence
+        gallery.visible = visible.slice()
+      }
+      this.session.sendSignal(event.from, { type: 'live-gallery-applied', transport: TRANSPORT, requestId: id, payload: { sequence } })
       return
     }
     if (type === 'live-video-pause') {
@@ -72,8 +93,13 @@ export class RealtimeServiceHost {
       return
     }
     if (type !== 'live-bind') return
-    const publications = routes(payload.publications, 4), subscriptions = routes(payload.subscriptions, 64)
-    if (!publications || !subscriptions) return
+    const publications = routes(payload.publications, 4), initial = routes(payload.subscriptions, 64)
+    if (!publications || !initial) return
+    const pool = payload.gallery === GALLERY_VERSION ? routes(payload.cameraPool, 32) : []
+    if (!pool || (payload.gallery === GALLERY_VERSION && !pool.length)) return
+    const subscriptions = [...new Set([...initial, ...pool])]
+    if (subscriptions.length > Math.min(64, this.router.maxPeers * 4)) return
+    const gallery = pool.length ? { cameras: pool.slice(), visible: initial.filter(key => pool.includes(key)), sequence: 0 } : undefined
     const batchAudio = payload.audioBatch === AUDIO_BATCH_VERSION
     const existing = this.#links.get(event.from)
     if (existing?.id === id) return
@@ -104,6 +130,7 @@ export class RealtimeServiceHost {
           }
         } })
       this.router.attach(event.from, peer, publications, subscriptions, batchAudio)
+      if (gallery) this.router.hideVideos(event.from, pool.filter(key => !initial.includes(key)))
     } catch { peer?.close(); return }
     const readyTimer = setTimeout(() => {
       if (this.#links.get(event.from)?.id === id) {
@@ -112,9 +139,10 @@ export class RealtimeServiceHost {
       }
     }, 15_000)
     const pause = payload.videoPause === VIDEO_PAUSE_VERSION ? { sequence: 0 } : undefined
-    this.#links.set(event.from, { peer, id, publications, subscriptions, pause, started: false, readyTimer })
+    this.#links.set(event.from, { peer, id, publications, subscriptions, pause, gallery, started: false, readyTimer })
     this.session.sendSignal(event.from, { type: 'live-bound', transport: TRANSPORT, requestId: id,
       payload: { offerer: 'operator', maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS,
+        ...(gallery ? { gallery: GALLERY_VERSION } : {}),
         ...(pause ? { videoPause: VIDEO_PAUSE_VERSION } : {}),
         ...(batchAudio ? { audioBatch: AUDIO_BATCH_VERSION } : {}) } })
   }
@@ -126,7 +154,11 @@ export class RealtimeServiceHost {
   }
 }
 
-export interface ForwarderConnection extends RealtimePeer { requestKeyFrame(publication: string): void }
+export interface ForwarderConnection extends RealtimePeer {
+  requestKeyFrame(publication: string): void
+  /** Complete page in priority order. True only after matching operator confirmation. */
+  selectCameras(visible: readonly string[]): Promise<boolean>
+}
 
 /** The caller selects a pinned independent service. The room's trusted
  * control path supplies opaque publications, never a provider directory. */
@@ -135,55 +167,80 @@ export async function connectRealtimeService(options: {
   ice: ServiceIce; onDatagram: (bytes: Uint8Array) => void; onKeyFrameRequired?: (publication: string) => void; timeoutMs?: number;
   receiveAudioBatches?: boolean
   audioPriority?: AudioPriority
+  /** All approved remote bindings supplied to the adapter. Subscriptions set the initial page. */
+  gallery?: RealtimeCallAdapter['gallery']
 }): Promise<ForwarderConnection> {
   if (!HEX64.test(options.operator) || !routes(options.publications, 4) || !routes(options.subscriptions, 64)) throw new Error('Invalid selected call service')
   const id = requestId(), timeoutMs = options.timeoutMs ?? 15_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new Error('Invalid call service timeout')
   const offeredBatching = options.receiveAudioBatches !== false
   const priority = options.audioPriority
-  const cameras = priority ? eligibleCameras(priority.remote, options.subscriptions) : []
+  const initial = options.subscriptions.slice()
+  const playback = options.gallery
+  const pool = playback ? cameraPool(playback.remote, initial) : []
+  const cameras = pool.length ? initial.filter(key => pool.includes(key)) : priority ? eligibleCameras(priority.remote, initial) : []
+  const offerPause = !!priority && !!(pool.length || cameras.length)
+  const subscriptions = new Set([...initial, ...pool])
+  let gallery: GallerySelection | undefined
   let receiveAudioBatches: boolean, videoPause: boolean
-  let stopMonitor: (() => void) | undefined
+  let stopMonitor: ReturnType<typeof monitorAudio> | undefined
   let unlisten = () => {}, timer: ReturnType<typeof setTimeout> | undefined
-  const bound = new Promise<{ receiveAudioBatches: boolean; videoPause: boolean }>((resolve, reject) => {
+  const bound = new Promise<{ receiveAudioBatches: boolean; videoPause: boolean; gallery: boolean }>((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('Selected call service did not respond')), timeoutMs)
     unlisten = options.session.onSignal(event => {
       if (event.from === options.operator && event.payload.transport === TRANSPORT && event.payload.requestId === id && event.payload.type === 'live-bound') {
         const value = event.payload.payload
         if (value.offerer !== 'operator' || value.maxPacketLifeTimeMs !== REALTIME_PACKET_LIFETIME_MS) reject(new Error('Selected call service uses an unsupported channel policy'))
         else resolve({ receiveAudioBatches: offeredBatching && value.audioBatch === AUDIO_BATCH_VERSION,
-          videoPause: cameras.length > 0 && value.videoPause === VIDEO_PAUSE_VERSION })
+          gallery: pool.length > 0 && value.gallery === GALLERY_VERSION,
+          videoPause: offerPause && value.videoPause === VIDEO_PAUSE_VERSION })
       }
     })
   })
   try {
     options.session.sendSignal(options.operator, { type: 'live-bind', transport: TRANSPORT, requestId: id,
-      payload: { publications: options.publications, subscriptions: options.subscriptions,
-        ...(cameras.length ? { videoPause: VIDEO_PAUSE_VERSION } : {}),
+      payload: { publications: options.publications, subscriptions: initial,
+        ...(pool.length ? { gallery: GALLERY_VERSION, cameraPool: pool.slice() } : {}),
+        ...(offerPause ? { videoPause: VIDEO_PAUSE_VERSION } : {}),
         ...(offeredBatching ? { audioBatch: AUDIO_BATCH_VERSION } : {}) } })
     const policy = await bound
     receiveAudioBatches = policy.receiveAudioBatches
     videoPause = policy.videoPause
+    if (policy.gallery) gallery = new GallerySelection(pool, cameras, (sequence, visible) => {
+      options.session.sendSignal(options.operator, { type: 'live-gallery', transport: TRANSPORT, requestId: id, payload: { sequence, visible } })
+    }, visible => {
+      playback?.hide(pool.filter(key => !visible.includes(key)))
+      stopMonitor?.select(visible)
+    })
   } finally { clearTimeout(timer); unlisten() }
   const requestedKeys = new Map<string, number>(), incomingKeys = new Map<string, number>()
   let closed = false
+  const selected = (key: string) => subscriptions.has(key) && (gallery ? gallery.accepts(key) : initial.includes(key))
+  const deliver = (bytes: Uint8Array) => {
+    if (pool.length) {
+      const key = datagramPublication(bytes)
+      if (!key || !selected(key)) return
+    }
+    options.onDatagram(bytes)
+  }
   const peer = new options.runtime.RealtimePeer({ session: options.session, peerPubkey: options.operator, initiator: false,
     requestId: id, ...options.ice, timeoutMs, maxPacketLifeTimeMs: REALTIME_PACKET_LIFETIME_MS, onDatagram: bytes => {
       if (closed) return
-      if (!isAudioBatch(bytes)) { options.onDatagram(bytes); return }
+      if (!isAudioBatch(bytes)) { deliver(bytes); return }
       if (!receiveAudioBatches) return
       const datagrams = unpackAudioBatch(bytes)
       if (datagrams) for (const datagram of datagrams) {
         if (closed) break
-        options.onDatagram(datagram)
+        deliver(datagram)
       }
     }, onClose: () => {
-      closed = true; stopMonitor?.(); unlisten(); requestedKeys.clear(); incomingKeys.clear()
+      closed = true; gallery?.close(); stopMonitor?.(); unlisten(); requestedKeys.clear(); incomingKeys.clear()
     } })
   unlisten = options.session.onSignal(event => {
+    if (closed || event.from !== options.operator || event.payload.transport !== TRANSPORT || event.payload.requestId !== id) return
+    if (event.payload.type === 'live-gallery-applied') gallery?.acknowledge(event.payload.payload.sequence)
     const publication = event.payload.payload.publication
-    if (!closed && event.from === options.operator && event.payload.transport === TRANSPORT && event.payload.requestId === id
-      && event.payload.type === 'live-keyframe' && typeof publication === 'string' && options.publications.includes(publication)) {
+    if (event.payload.type === 'live-keyframe' && typeof publication === 'string' && options.publications.includes(publication)) {
       const now = performance.now(), previous = incomingKeys.get(publication) ?? -Infinity
       if (now - previous < 1_000) return
       incomingKeys.set(publication, now); options.onKeyFrameRequired?.(publication)
@@ -197,12 +254,23 @@ export async function connectRealtimeService(options: {
   if (!closed && videoPause && priority) stopMonitor = monitorAudio(priority, cameras, (sequence, paused) => {
     options.session.sendSignal(options.operator, { type: 'live-video-pause', transport: TRANSPORT, requestId: id, payload: { sequence, paused } })
   })
-  return Object.assign(peer, { requestKeyFrame(publication: string) {
-    if (closed || !options.subscriptions.includes(publication)) return
+  const requestKeyFrame = (publication: string) => {
+    if (closed || !selected(publication)) return
     const now = performance.now(), previous = requestedKeys.get(publication) ?? -Infinity
     if (now - previous < 1_000) return
     requestedKeys.set(publication, now)
     options.session.sendSignal(options.operator, { type: 'live-keyframe', transport: TRANSPORT, requestId: id, payload: { publication } })
+  }
+  return Object.assign(peer, { requestKeyFrame, async selectCameras(ids: readonly string[]) {
+    if (closed || !gallery) return false
+    if (ids.length > pool.length) return false
+    const page = [...ids]
+    const added = page.filter(key => !selected(key))
+    if (!await gallery.select(page) || closed) return false
+    for (const key of added) {
+      try { requestKeyFrame(key) } catch { /* regular encoder keyframes still arrive */ }
+    }
+    return true
   } })
 }
 
