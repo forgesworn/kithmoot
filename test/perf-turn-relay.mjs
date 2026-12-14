@@ -17,13 +17,21 @@
 // --delay milliseconds added to every relayed packet in both directions.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 
 const args = process.argv.slice(2)
 const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : undefined }
 const port = Number(option('port') ?? 34781), statsFile = option('stats'), delayMs = Number(option('delay') ?? 0)
 const maxAlloc = Number(option('max-alloc') ?? Infinity), perUser = Number(option('per-user') ?? Infinity)
+const gateFile = option('gate')
+let gateOn = !gateFile, gateRead = 0
+function gated() {
+  if (!gateFile) return true
+  const now = performance.now()
+  if (now - gateRead > 100) { gateRead = now; try { gateOn = readFileSync(gateFile, 'utf8').trim() === '1' } catch { gateOn = false } }
+  return gateOn
+}
 const credential = option('credential') ?? 'perf', realm = 'perf.relay'
 const rules = text => new Map((text ?? '').split(',').filter(Boolean).map(item => {
   const [user, spec] = item.split('='), [kbps, queueMs, loss] = spec.split(':').map(Number)
@@ -66,7 +74,7 @@ const clients = new Map() // "ip:port" -> allocation
 const totals = { quotaRefused: 0, allocations: 0, refreshes: 0, sendIndications: 0, channelData: 0, fromPeers: 0, refusedPeers: 0 }
 
 function shaped(rule, bytes, send) {
-  if (!rule) { if (delayMs) setTimeout(send, delayMs); else send(); return }
+  if (!rule || !gated()) { if (delayMs) setTimeout(send, delayMs); else send(); return }
   rule.packets++
   if (rule.loss && Math.random() * 100 < rule.loss) { rule.lost++; return }
   const now = performance.now(), start = Math.max(now, rule.busyUntil), wait = start - now

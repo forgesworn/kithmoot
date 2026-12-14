@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
@@ -45,6 +46,10 @@ const starveRate = Number(process.env.PERF_STARVE_RATE ?? 6)
 // WebRTC-FakeNetworkSendConfig field trial had no effect in the builds tried, so there is no in-browser cap.
 const relayUrl = process.env.PERF_TURN_URL // for example turn:127.0.0.1:34781?transport=udp
 const relayDevices = process.env.PERF_RELAY_DEVICES === 'all' ? 'all' as const : deviceList('PERF_RELAY_DEVICES')
+// PERF_SPEECH_PRIORITY=1 stores the "Prioritise speech" setting on every device. PERF_SHAPE_GATE names a file the
+// relay watches (--gate): it holds 1 from the start of the measured window, so a cap begins after media is up.
+const speechPriorityOn = process.env.PERF_SPEECH_PRIORITY === '1'
+const shapeGate = process.env.PERF_SHAPE_GATE
 const relayCredential = process.env.PERF_TURN_CREDENTIAL ?? 'perf'
 if (relayUrl && !relayDevices.length) throw new Error('PERF_TURN_URL needs PERF_RELAY_DEVICES=all or a list')
 const isRelayed = (device: number) => !!relayUrl && (relayDevices === 'all' || relayDevices.includes(device))
@@ -479,6 +484,8 @@ for (const workload of workloads) {
       },
       shareFirstFrameMs: null as Array<number | null> | null,
       pairs: null as ReturnType<typeof pairReport> | null,
+      peerMap: null as Array<{ device: number; connection: number; peer: number | null }> | null,
+      speechPriority: speechPriorityOn, shapeGate: !!shapeGate,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       fixtureInvitationCountOnFailure: null as number | null,
       listening: listening ? {
@@ -560,6 +567,7 @@ for (const workload of workloads) {
             try { localStorage.setItem('kithmoot.call-relay.v1', value); localStorage.setItem('kithmoot.hide-ip.v1', '1') } catch { /* not an app origin yet */ }
           }, JSON.stringify({ urls: [relayUrl], username: `d${device + 1}`, credential: relayCredential }))
         }
+        if (speechPriorityOn) await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'on') } catch { /* not an app origin yet */ } })
         // Once promoted, a guest starts capture with the button in the call bar.
         if (moderated && device > 0) await context.addInitScript(() => localStorage.setItem('kithmoot.call.micOnJoin', 'off'))
         const page = await context.newPage()
@@ -831,6 +839,7 @@ for (const workload of workloads) {
       }
       if (studio) await studioFrame(pages[0]!)
       const pairStart = pairs && hasCall ? await mediaFailureSnapshot(pages) : undefined
+      if (shapeGate) writeFileSync(shapeGate, '1')
       measurementStarted = Date.now()
       result.measurementStartedAt = new Date(measurementStarted).toISOString()
       while (Date.now() - measurementStarted < seconds * 1000) {
@@ -847,9 +856,10 @@ for (const workload of workloads) {
         const clients = await Promise.all(targets.map(async ({ page, device, presentation, monitor }) => {
           const previewFrames = studio && device === 0 ? await studioFrame(page) : undefined
           const media = await page.evaluate(performanceSample, false)
+          const speech = await page.evaluate(() => ({ setting: (document.getElementById('speechPriority') as HTMLInputElement | null)?.checked ?? null, reducing: document.getElementById('speechPriorityStatus')?.hidden === false }))
           const { metrics } = await monitor.session.send('Performance.getMetrics')
           const allowed = new Set(['Timestamp', 'TaskDuration', 'ScriptDuration', 'LayoutDuration', 'JSHeapUsedSize', 'JSHeapTotalSize', 'Nodes'])
-          return { device, presentation, previewFrames, media, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
+          return { device, presentation, previewFrames, media, speech, network: { ...monitor.network }, renderer: Object.fromEntries(metrics.filter(m => allowed.has(m.name)).map(m => [m.name, m.value])) }
         }))
         result.samples.push({ elapsedMs: Date.now() - measurementStarted, clients })
         if (result.presentationPause) {
@@ -867,9 +877,12 @@ for (const workload of workloads) {
         await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
       }
       measurementEnded = Date.now()
+      if (shapeGate) writeFileSync(shapeGate, '0')
       if (pairStart) {
         const pairEnd = await mediaFailureSnapshot(pages)
         result.pairs = pairReport(pairStart as never, pairEnd as never)
+        // Which connection index at each device faced which peer, so samples can be read per pair afterwards.
+        result.peerMap = pairEnd.flatMap(d => (d.connections ?? []).map(c => ({ device: d.device, connection: c.connection, peer: c.peer })))
         const bad = result.pairs.audio.filter(pair => pair.bad)
         console.log(`[pairs] ${devices} devices, ${workload}: ${bad.length}/${result.pairs.audio.length} ordered audio pairs bad (concealed > 5%, loss > 3% or no packets); unmatched connections ${result.pairs.unmatched.length}`)
         console.log('[pairs] concealed % (rows sender, columns receiver)\n' + matrix(result.pairs, devices, pair => pair.concealedPct === null ? 'n/a' : String(pair.concealedPct)))
