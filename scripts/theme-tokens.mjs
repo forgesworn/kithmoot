@@ -186,34 +186,58 @@ export function generate(tokens) {
   return parts.join('\n')
 }
 
-const camel = name => name.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())
-const pascal = text => text.replace(/(^|-)([a-z0-9])/g, (_, __, c) => c.toUpperCase())
+const camel = key => key.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0')
+const pascal = text => text.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join('')
 
-/** `Color(0xAARRGGBB)` for a hex or rgb(r g b / a%) value, or undefined for a non-colour. */
 function kotlinColour(value) {
-  let m = value.match(/^#([0-9a-f]{6})$/i)
+  let m = /^#([0-9a-f]{6})$/i.exec(value)
   if (m) return `Color(0xFF${m[1].toUpperCase()})`
-  m = value.match(/^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/)
-  if (!m) return undefined
-  const hex = n => Number(n).toString(16).padStart(2, '0').toUpperCase()
-  return `Color(0x${hex(Math.round(Number(m[4]) * 2.55))}${hex(m[1])}${hex(m[2])}${hex(m[3])})`
+  m = /^rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)$/.exec(value)
+  if (m) return `Color(0x${hex2(Math.floor(Number(m[4]) * 255 / 100 + 0.5))}${hex2(+m[1])}${hex2(+m[2])}${hex2(+m[3])})`
+  throw new Error(`unreadable colour ${value}`)
 }
 
-/** The Android palette: one object per resolved combination, colours only. */
+/** The Android palette: one object per resolved combination, colours only (the shadow is dropped). */
 export function generateKotlin(tokens) {
-  const lines = ['// Generated from app/src/theme/tokens.json by scripts/theme-tokens.mjs --kotlin. Do not edit.', 'package dev.forgesworn.kithmoot.ui.theme', '', 'import androidx.compose.ui.graphics.Color', '']
+  const keys = Object.keys(tokens.themes.dark.values).filter(k => k !== 'shadow')
+  const combos = []
   for (const palette of ['standard', 'blue-yellow']) {
-    for (const theme of ['dark', 'light', 'contrast-dark', 'contrast-light']) {
-      const values = resolve(tokens, { theme, palette })
-      lines.push(`internal object ${pascal(theme)}${palette === 'standard' ? '' : pascal(palette)} {`)
-      for (const [k, v] of Object.entries(values)) {
-        const colour = kotlinColour(v)
-        if (colour) lines.push(`    val ${camel(k)} = ${colour}`)
-      }
-      lines.push('}', '')
-    }
+    for (const theme of ['dark', 'light', 'contrast-dark', 'contrast-light']) combos.push({ theme, more: false, palette })
+    for (const theme of ['dark', 'light']) combos.push({ theme, more: true, palette })
   }
-  return lines.join('\n')
+  const name = c => pascal(c.theme) + (c.more ? 'MoreContrast' : '') + (c.palette === 'standard' ? '' : 'BlueYellow')
+  const key = c => c.theme + (c.more ? '+more' : '') + (c.palette === 'standard' ? '' : '+blue-yellow')
+  let out = `package dev.forgesworn.kithmoot.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Resolved from app/src/test/resources/theme/tokens.json (the web app's token
+// file, vendored) by the web checkout's generator (npm run theme -- --kotlin).
+// ThemeTokensTest fails if a value here drifts from the token file, so a stale
+// copy cannot ship. Do not edit by hand.
+//
+// One object per combination that can be on screen: the four themes, dark and
+// light again with the system's "high contrast text" bump (MoreContrast), each
+// with and without the blue-yellow colour vision palette. The cascade is the
+// web's: theme, then the more-contrast bump, then the palette.
+
+/** Every colour token of one resolved combination, named as the token file names them in camel case. */
+internal open class ThemeValues(
+${keys.map(k => `    val ${camel(k)}: Color,`).join('\n')}
+) {
+    /** The colours by token name, for the test that compares them with the token file. */
+    fun byToken(): Map<String, Color> = mapOf(
+${keys.map(k => `        "${k}" to ${camel(k)},`).join('\n')}
+    )
+}
+`
+  for (const c of combos) {
+    const v = resolve(tokens, { ...c })
+    out += `\ninternal object ${name(c)} : ThemeValues(\n${keys.map(k => `    ${camel(k)} = ${kotlinColour(v[k])},`).join('\n')}\n)\n`
+  }
+  out += `\n/** Every combination by the key the token file's resolution uses, for the test. */\ninternal val ResolvedThemes: Map<String, ThemeValues> = mapOf(\n${combos.map(c => `    "${key(c)}" to ${name(c)},`).join('\n')}\n)\n`
+  return out
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

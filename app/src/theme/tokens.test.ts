@@ -73,3 +73,19 @@ describe('generated sheet', () => {
     expect(css).toContain('--focus-glow: transparent;')
   })
 })
+
+describe('Android palette emitter', () => {
+  it('writes the twelve combinations and every colour token, shadow dropped', async () => {
+    // @ts-expect-error plain ESM module
+    const { generateKotlin } = await import('../../../scripts/theme-tokens.mjs')
+    const kotlin: string = generateKotlin(tokens)
+    expect([...kotlin.matchAll(/^internal object (\w+) : ThemeValues\(/gm)].map(m => m[1])).toEqual([
+      'Dark', 'Light', 'ContrastDark', 'ContrastLight', 'DarkMoreContrast', 'LightMoreContrast',
+      'DarkBlueYellow', 'LightBlueYellow', 'ContrastDarkBlueYellow', 'ContrastLightBlueYellow',
+      'DarkMoreContrastBlueYellow', 'LightMoreContrastBlueYellow',
+    ])
+    const colourTokens = Object.keys(tokens.themes.dark.values).filter(k => k !== 'shadow').length
+    expect(kotlin.match(/^    val \w+: Color,$/gm)).toHaveLength(colourTokens)
+    expect(kotlin).not.toContain('shadow =')
+  })
+})
