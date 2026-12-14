@@ -23054,10 +23054,10 @@ const NARROW_ROOM_BAR = '(max-width: 599px)'
 const ROOM_INFO_KEYS = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘I' : 'Ctrl+I'
 
 /** Whether the header has put its call and share actions in the menu:
- *  320 px wide with Huge text, where the title would have no room. */
+ *  under 18 rem across (text-size.ts), where the title would have no room. */
 function callActionsInMenu(): boolean {
   const root = document.documentElement
-  return window.matchMedia('(max-width: 359px)').matches && root.dataset.textSize === 'huge' && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
+  return root.hasAttribute('data-tight-width') && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
 }
 
 function currentKnownRoom(): KnownRoom | undefined {

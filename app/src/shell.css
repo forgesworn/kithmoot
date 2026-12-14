@@ -633,12 +633,13 @@ html[data-rail-dragging] * { user-select: none; }
 @media (max-width: 599px) {
   .roomBar :is(#chatSearch, #roomMicSetup, #shareScreenFromChat, #roomBoardButton, #roomDiagnostics:not(.statsOn)) { display: none; }
 }
-@media (max-width: 359px) {
-  html[data-text-size="huge"] .roomBar :is(#callToggle, #shareScreenFromChat) { display: none; }
-  html[data-text-size="huge"] .roomIdentity .roomWho, html[data-text-size="huge"] .roomIdentity .roomMuted { display: none; }
-  /* The name may take two lines rather than a few letters and an ellipsis. */
-  html[data-text-size="huge"] .roomIdentity .roomTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-}
+/* At large text the title may take two lines rather than a few letters and
+   an ellipsis, the call actions are in the menu and the subtitle and the
+   privacy dial give way, so the room menu button is never covered. Keyed on
+   measured space (text-size.ts), not on one setting. */
+html[data-tight-width] .roomBar :is(#callToggle, #shareScreenFromChat) { display: none; }
+html[data-tight-width] .roomIdentity .roomWho, html[data-tight-width] .roomIdentity .roomMuted { display: none; }
+html:is([data-tight-width], [data-tight-height]) .roomIdentity .roomTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* The tools row is only ever "12 unread" and "Back to results"; with neither
    showing it takes no room. */
 .conversationTools:not(:has(> button:not([hidden]))) { display: none; }
