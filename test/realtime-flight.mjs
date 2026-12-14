@@ -1,5 +1,6 @@
 // Synthetic stage only. Keep raw samples and absolute clocks out of reports.
 const stages = ['capture', 'sent', 'entered', 'left', 'received', 'submitted', 'decoded']
+const submission = stages.indexOf('submitted')
 
 // These cross-point durations require a single host.
 export function flightSummary(source, operator, listener) {
@@ -36,6 +37,39 @@ export function flightSummary(source, operator, listener) {
   }
 }
 
+// Compare only the sequence range seen at every point. A snapshot can
+// end while several frames are in flight. Count observed frames, never
+// iterate over an untrusted sequence range or assume every number was sent.
+function sequenceSummary(events) {
+  const ids = events.map(rows => rows.map(([seq]) => seq))
+  const first = Math.max(...ids.map(seq => Math.min(...seq)))
+  const last = Math.min(...ids.map(seq => Math.max(...seq)))
+  if (last < first) return null
+  const present = ids.map(seq => new Set(seq.filter(n => n >= first && n <= last)))
+  return Object.fromEntries(stages.map((name, i) => {
+    let absent = 0, reordered = 0, notSubmitted = 0, maxBehind = 0, maxWaitMs = 0
+    if (i) for (const seq of present[i - 1]) if (!present[i].has(seq)) absent++
+    // For each overtaken frame find the first higher sequence that
+    // preceded it. Record highs are ordered by both time and sequence.
+    const highs = []
+    for (const [seq, at] of events[i]) {
+      if (!present[i].has(seq)) continue
+      if (!highs.length || seq > highs.at(-1)[0]) { highs.push([seq, at]); continue }
+      reordered++
+      if (!present[submission].has(seq)) notSubmitted++
+      maxBehind = Math.max(maxBehind, highs.at(-1)[0] - seq)
+      let low = 0, high = highs.length - 1
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (highs[mid][0] > seq) high = mid
+        else low = mid + 1
+      }
+      maxWaitMs = Math.max(maxWaitMs, at - highs[low][1])
+    }
+    return [name, { observed: present[i].size, absent, reordered, notSubmitted, maxBehind, maxWaitMs: Math.round(maxWaitMs * 10) / 10 }]
+  }))
+}
+
 // Match the same two audio frames at each observation point. Each interval
 // uses a single clock. Never subtract timestamps from different machines.
 export function continuitySummary(source, operator, listener) {
@@ -43,7 +77,9 @@ export function continuitySummary(source, operator, listener) {
   const events = stages.map((name, i) => probes[i].rows
     .filter(([, row]) => Number.isFinite(row[name]))
     .map(([seq, row]) => [seq, row[name]])
-    .sort((a, b) => a[1] - b[1] || a[0] - b[0]))
+    // Receipt order is the Map insertion order, including equal timestamps.
+    // Decoder callbacks can share a clock tick after an ordered submission.
+    .sort((a, b) => a[1] - b[1] || (i >= submission ? a[0] - b[0] : 0)))
   const intervals = events.map(rows => {
     const pairs = new Map()
     let max = 0, over150 = 0
@@ -81,6 +117,7 @@ export function continuitySummary(source, operator, listener) {
     return { firstObserved, unmatched }
   }
   return {
+    sequence: sequenceSummary(events),
     complete: decoded.filter(([seq]) => intervals.every(({ pairs }) => pairs.has(seq))).length,
     truncated: probes.some(probe => probe.overflow),
     intervals: Object.fromEntries(stages.map((name, i) => [name, intervals[i].stats])),

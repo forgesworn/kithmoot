@@ -491,6 +491,24 @@ receipt, decoder submission and output. The fixture matches one Opus
 output per accepted input in decode order. It keeps at most 8,192 packets
 per traced publication in memory and writes only aggregate timing data.
 
+Use `sequence` to distinguish omissions from changes in arrival order.
+The comparison uses only the sequence range common to all seven points
+and returns `null` when there is no overlap. At each point, `absent` counts
+frames seen at the previous point but missing here. A `reordered` frame
+arrived after a higher sequence. Of those frames, `notSubmitted` counts
+ones missing at decoder submission. `maxBehind` measures the largest
+sequence difference and `maxWaitMs` the longest interval from the first
+overtaking frame to the delayed arrival at the same point. Check
+`truncated` before interpreting the totals.
+
+For the measurement window alone, `measurement.audioPaths` groups all
+sources by sending and receiving browser. For example, `first-second`
+covers sources on the first browser playing on the second. Check
+`decoderQueue` for compressed audio dropped before decoding and
+`playoutQueue` for refused output blocks. In PCM mode each route also
+has `render` counters. A gap on several paths can count several times
+even when it happens to one listener at the same moment.
+
 For decoder pauses over 80 or 150 ms, `firstObserved` counts where that
 pair of frames first exceeded the threshold and stayed above it through
 decode. Only consecutive sequences adjacent at all seven points count
