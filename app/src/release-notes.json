@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-13-camera-recovery",
-  "date": "13 December 2026",
-  "title": "Camera recovery during calls",
+  "id": "2026-12-14-appearance-and-large-text",
+  "date": "14 December 2026",
+  "title": "Appearance, colour vision and large text",
   "changes": [
-    "Fixed a call setup issue that could freeze both pictures when one person switched on their camera before their microphone.",
-    "If you switch your camera back on while a relay is slow to respond, KithMoot retries the same request so others can see you again without rejoining the call."
+    "Settings > Display now lets you choose Light, Dark or a high contrast appearance, and a colour vision palette that shows meanings in blue, yellow and pink instead of red and green. Both stay on this device.",
+    "The microphone, speaking and problem markers now show a shape and words as well as a colour.",
+    "Calls fit better at large text sizes and on narrow screens: the controls wrap, the docked call is one short bar with a More menu, and Huge text stops at twice the standard size."
   ]
 }

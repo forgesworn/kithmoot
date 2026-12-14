@@ -19,7 +19,7 @@
 <main id="main" class="wrap">
 <section class="legal-page">
 <h1>Privacy notice</h1>
-<p class="dated">Draft published for review. Last updated 5 December 2026.</p>
+<p class="dated">Draft published for review. Last updated 14 December 2026.</p>
 <div class="draft-note">
 <p><strong>This page is a draft.</strong> It has not been reviewed by a lawyer and it is not final.</p>
 </div>
@@ -101,12 +101,13 @@
 <li>for rooms this browser created, the secret that lets it manage the room;</li>
 <li>the latest room keys the app has worked out, and an archive of room events you have received, still encrypted to the room, kept in IndexedDB under a key the browser will not export;</li>
 <li>messages waiting to be sent, kept for up to 24 hours;</li>
-<li>your display name, pinned rooms, contacts and blocked people, read positions, which of your messages others have confirmed (kept for seven days), and your settings: text size, send delay, delivery confirmations, call devices and effects, relay lists, the call relay login and STUN choice (section 4.5), and the privacy choices in section 7;</li>
+<li>your display name, pinned rooms, contacts and blocked people, read positions, which of your messages others have confirmed (kept for seven days), and your settings: text size and appearance (the theme and colour palette you choose), send delay, delivery confirmations, call devices and effects, relay lists, the call relay login and STUN choice (section 4.5), and the privacy choices in section 7;</li>
 <li>if you turn on public call relays (section 4.5), that choice, the newest advert seen from each operator, kept as the time and identifier of that advert so an older one cannot replace it and forgotten after two hours, and the last public relay that worked for you (its address and key). The adverts themselves and any login stay in memory only. Turning the setting off clears all of it;</li>
 <li>in the desktop and Android apps, if you turn on the built-in call relay (section 4.5), the relay's own keys, sealed by the operating system's keychain or the Android Keystore; the relay's record of the device keys of the people who use it in each room; how much it relayed today; and, on a computer, whether to start it when KithMoot opens. On a phone these are kept in storage excluded from backups. The result of an outside check is held in memory only;</li>
 <li>if you sign in with a Nostr signer, the sign-in details the signer library keeps so you stay signed in (your public key, the method and, for a remote signer, its connection link and a client key) under the <code>signet:login.</code> prefix. If you use more than one persona, the encrypted persona store (IndexedDB, under a key the browser will not export) keeps each persona's connection link, session key and its own long-lived client key instead (for a remote signer paired from this browser, the session key is that same client key); one persona's client key is never used for another, and it is erased when you remove that persona, sign it out or choose Forget this browser.</li>
 </ul>
 <p>Much of this is held as ordinary, unencrypted local storage, so anyone who can open your browser profile or computer can read it. We do not set advertising or tracking cookies and the app does not use storage to track you. Storage the app needs in order to work does not need your consent. Clearing the site's data in your browser, or choosing Forget this browser in the app, removes it, and with it your access to saved rooms on this device unless you have their links.</p>
+<p>Text size and Appearance are kept so the app looks the way you chose on this device. They stay on this device: they are not published to relays, included in your synced bookmarks, or sent to us or anyone else. Until you choose, the app follows your device’s own settings. To remove these choices, choose Forget this browser or clear the site’s data in your browser; on Android, clear the app’s storage. Setting Appearance back to System, or turning off Colour vision palette, removes that choice on its own.</p>
 
 <h3>4.7 Optional drawings over a shared window</h3>
 <p>Desktop 0.1.163 and Android 0.6.159 can show and draw call marks directly over the app or display you are sharing. Marks use the existing call annotation channel. Native desktop helpers read only the selected window’s bounds and visibility, locally. On native Wayland, an optional GNOME or Plasma companion exchanges ephemeral drawing points, colour and fading with KithMoot over authenticated loopback on your own computer. Its private connection capability is replaced per share and removed when sharing ends. No room keys, participant names, window list or captured video pass over this local connection.</p>
