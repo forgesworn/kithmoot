@@ -159,10 +159,27 @@ it('holds a pause longer each time it has to be applied again soon after it lift
   bad()
   expect(reduce.mock.calls).toEqual([[true], [false], [true]])
   good(5)
-  // Ten seconds clean is not enough the second time: it is held for twenty.
+  // Ten seconds clean is not enough the second time: it is held for thirty.
   expect(reduce.mock.calls).toHaveLength(3)
-  good(5)
+  good(9)
+  expect(reduce.mock.calls).toHaveLength(3)
+  good(1)
   expect(reduce.mock.calls).toEqual([[true], [false], [true], [false]])
+})
+
+it('brings the camera back on every paused connection together, because the uplink is shared', () => {
+  const { priority, calls, connections } = setup(['a', 'b'])
+  const both = (n: number, a: number, b: number) => {
+    priority.update('a', connections.get('a')!, reports(n * 2000, n * 100, a), 'mic')
+    priority.update('b', connections.get('b')!, reports(n * 2000, n * 100, b), 'mic')
+  }
+  both(1, 10, 10); both(2, 20, 20)
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true]], [[true]]])
+  // a is clean from here on; b keeps losing audio for six more polls.
+  for (let n = 3; n <= 8; n++) { vi.advanceTimersByTime(2000); both(n, 20, 20 + 10 * (n - 2)) }
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true]], [[true]]])
+  for (let n = 9; n <= 13; n++) { vi.advanceTimersByTime(2000); both(n, 20, 80) }
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true], [false]], [[true], [false]]])
 })
 
 it('keeps sending once the person chooses to, until the call ends', () => {

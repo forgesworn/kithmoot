@@ -17,12 +17,14 @@ const BUSY_BELOW = 0.6
 const BUSY_RECOVERED = 0.8
 const BUSY_POLLS = 2
 const RECOVERY_POLLS = 5
-// The camera itself can be what starves the audio, so a pause that is
-// lifted and has to be applied again within a minute is held longer each
-// time, up to two minutes, rather than cycling every fifteen seconds.
-const REPEAT_WITHIN_MS = 60_000
-const FIRST_HOLD_MS = 20_000
-const MAX_HOLD_MS = 120_000
+// The camera itself can be what starves the audio: a capped uplink holds
+// until the camera climbs back to it, and a busy device until the encoder
+// runs again. A pause that is lifted and has to be applied again within three
+// minutes is held longer each time (30 s, 60 s, ... up to four minutes)
+// rather than cycling every fifteen seconds.
+const REPEAT_WITHIN_MS = 180_000
+const FIRST_HOLD_MS = 30_000
+const MAX_HOLD_MS = 240_000
 
 /** What the person is told: the camera is paused on some connections because
  * the path is losing audio, or on all of them because this device is too busy
@@ -56,6 +58,7 @@ type Path = {
   loss?: Loss
   pressure: AudioPressure
   lossPaused: boolean
+  recovered: boolean
   lossExpiry?: ReturnType<typeof setTimeout>
   lossHold: Hold
   rate?: Rate
@@ -131,13 +134,14 @@ export class SpeechPriority {
     if (path && (path.reduce !== reduce || path.mic !== mic)) { this.forget(key); path = undefined }
     if (!path) {
       path = {
-        reduce, mic, applied: false, pressure: new AudioPressure(), lossPaused: false, lossHold: new Hold(),
+        reduce, mic, applied: false, pressure: new AudioPressure(), lossPaused: false, recovered: false, lossHold: new Hold(),
         lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(),
       }
       this.#paths.set(key, path)
     }
     this.#rate(path, sample(stats, out))
     this.#lossRule(path, reading(stats, out))
+    this.#restoreLoss()
     this.#sync()
   }
 
@@ -219,7 +223,9 @@ export class SpeechPriority {
     }
     const now = Date.now()
     const action = path.pressure.sample(sent - missed, missed, path.lossPaused)
-    if (action === 'restore' && !path.lossHold.holding(now)) return this.#endLossPause(path, true)
+    // Recovered, not yet restored: the uplink is shared by every connection,
+    // so the camera comes back on all of them together (see #restoreLoss).
+    path.recovered = path.lossPaused && action === 'restore' && !path.lossHold.holding(now)
     if (!path.lossPaused && action !== 'reduce') return
     clearTimeout(path.lossExpiry)
     path.lossExpiry = setTimeout(() => { this.#endLossPause(path, false); this.#sync() }, EXPIRY_MS)
@@ -230,10 +236,18 @@ export class SpeechPriority {
     }
   }
 
+  /** Several connections share one uplink: one that has recovered while
+   * another is still losing audio would only start the queue filling again. */
+  #restoreLoss(): void {
+    const paused = [...this.#paths.values()].filter(p => p.lossPaused)
+    if (paused.length && paused.every(p => p.recovered)) for (const path of paused) this.#endLossPause(path, true)
+  }
+
   #endLossPause(path: Path, recovered: boolean): void {
     clearTimeout(path.lossExpiry)
     if (path.lossPaused && recovered) path.lossHold.release(Date.now())
     path.lossPaused = false
+    path.recovered = false
     path.pressure.reset()
   }
 
