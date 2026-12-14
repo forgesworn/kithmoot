@@ -153,13 +153,14 @@ describe('audience decoder qualification', () => {
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
-    expect(audienceProfile(split)).toEqual({ local: 10, total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
       warmupMs: 0, keyframeSeconds: 2 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_PLAYERS: '40' }).local).toBe(0)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' }).joinMs).toBe(1500)
     for (const change of [
+      { KITHMOOT_AUDIENCE_LOCAL_BROWSER: 'chrome' }, { KITHMOOT_AUDIENCE_LOCAL_BROWSER: '' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '15001' }, { KITHMOOT_AUDIENCE_WARMUP_MS: '-1' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '1.5' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1.5' },
       { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '0' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '3' },
@@ -175,6 +176,24 @@ describe('audience decoder qualification', () => {
         KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([{ ...remote, ...fields }]),
       })),
     ]) expect(() => audienceProfile({ ...split, ...change })).toThrow()
+  })
+
+  it.each(['shell', 'chromium'])('launches the selected %s audience separately with sound disabled', async localBrowser => {
+    const { withViewers, audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const profile = audienceProfile({ KITHMOOT_AUDIENCE_LOCAL_BROWSER: localBrowser })
+    const viewer = { close: async () => { stopped = true } }
+    let stopped = false
+    const chromium = {
+      launch: async (options: { headless: boolean; args: string[]; channel?: string }) => {
+        expect(options.headless).toBe(true)
+        expect(options.args).toContain('--disable-audio-output')
+        expect(options.channel).toBe(localBrowser === 'shell' ? undefined : 'chromium')
+        return viewer
+      },
+    }
+    const result = await withViewers(chromium, {}, profile, async (settings: unknown) => settings)
+    expect(result).toMatchObject({ cohorts: [{ browser: viewer, players: 10 }], measureDecoder: true })
+    expect(stopped).toBe(true)
   })
 
   it('checks browser audio isolation and disconnects every cohort after a failure', async () => {
@@ -198,6 +217,23 @@ describe('audience decoder qualification', () => {
     flags.push('--disable-audio-output')
     await expect(withViewers(chromium, browser, profile, run)).rejects.toThrow(/Interrupted/)
     expect(stopped).toEqual(['control', 'local', 'remote'])
+  })
+
+  it('measures buffering and presentation per viewer before comparing the wave', async () => {
+    const { audienceQuality } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const joins = Array.from({ length: 20 }, (_, i) => ({ firstGalleryMs: 1000 - 10 * i }))
+    const good = { wallMs: 10_000, waitingMs: 0, frames: 300, maxFrameGapMs: 40, totalVideoFrames: 300, droppedVideoFrames: 0 }
+    const short = { wallMs: 1000, waitingMs: 5, frames: 24, maxFrameGapMs: 120, totalVideoFrames: 30, droppedVideoFrames: 6 }
+    const viewers = [...Array(18).fill(good), short, { ...short, frames: 12, waitingMs: 500, droppedVideoFrames: 18 }]
+    expect(audienceQuality(joins, viewers)).toEqual({
+      galleryP95Ms: 990, bufferingP95Percent: .5, minimumPresentedFps: 12,
+      maximumFrameGapMs: 120, droppedFramesP95Percent: 20,
+    })
+    expect(() => audienceQuality([], [])).toThrow()
+    expect(() => audienceQuality(joins, viewers.slice(1))).toThrow()
+    for (const patch of [{ totalVideoFrames: 0 }, { droppedVideoFrames: 301 }, { wallMs: 0 }, { waitingMs: 10_001 }]) {
+      expect(() => audienceQuality(joins, [{ ...good, ...patch }, ...viewers.slice(1)])).toThrow()
+    }
   })
 
   it('counts concurrent pictures and sound and never substitutes a different player for a stalled one', async () => {

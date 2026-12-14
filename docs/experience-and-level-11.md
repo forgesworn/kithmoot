@@ -260,8 +260,12 @@ Follow the [call data rules](research/call-independence-requirements.md).
   changing load. [Paging the stage while keeping the producer's full gallery](programme-listening.md#keeping-the-broadcast-complete-while-the-stage-pages)
   reduced stage download by 39%. After the player startup changes,
   two runs with 25 gradually joining viewers across two Macs passed
-  the picture and sound checks. Give the operator, encoder and players
-  independent CPU headroom and prove repeatability at 50 before scaling.
+  the picture and sound checks. [Fifty viewers](programme-listening.md#fifty-viewers-with-browser-decoder-measurements)
+  also passed repeated gradual starts with the full Chromium browser
+  and paced setup. Simultaneous joins still missed microphone
+  tones even after the long playback stalls cleared.
+  Give the operator, encoder and viewers independent CPU headroom.
+  Repeat both join patterns at 50 before scaling.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

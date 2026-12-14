@@ -934,6 +934,116 @@ media and simulated permissions. We did not test physical microphones,
 speakers, public delivery or audience admission. Private reports are
 under `km-producer-gallery-20261214`.
 
+## Fifty viewers with browser decoder measurements
+
+We used the paged sixteen-person stage above with one-second keyframes,
+low-latency Sapflow and stock FFmpeg 8.0.1. For 50-viewer trials the
+M4 Max ran the operator, stage, origin and 40 audience players. The M1
+ran ten more. We checked each player for 1280 × 720 video, all 16
+microphone tones and both protected shares in turn. We requested a minute after the last gallery.
+The tests kept the audio output disabled on both Macs.
+
+### Encoder placement
+
+A temporary adapter sent only the generated programme to a publisher
+on the M1 over private loopback tunnels. RTMPS returned to the same
+Sapflow on the M4. The first 50-viewer run and a control with everything
+except ten viewers on the M4 passed. The second split run missed 611
+tone checks. The M1 had 3.92% median idle CPU and all ten viewers there
+reported waiting with more than three seconds buffered. Three early
+viewers on the M4 ran out of media. We kept the encoder on the M4 for
+the remaining tests.
+
+### What the players displayed
+
+Chromium Headless Shell reported software decoding on both hosts.
+On the M4, the 40 viewers dropped 12,501 of 89,336 video frames in a
+run that passed the continuity checks. In full headless Chromium the
+decoder reported platform playback. The corresponding losses were
+164 of 89,242 and 35 of 88,605 in two runs. The decoder flag does not
+measure energy use. We did not change the player, source bitrate,
+resolution or viewer count between those three runs.
+
+All 50 players advanced without a missed microphone check in each of
+the three runs. Both full-browser runs still failed the stage check.
+All 150 and 225 audio gaps over 150 ms occurred during viewer setup,
+before the producer began. Peak operator timer delays reached 218 and
+283 ms. The rehearsal now prepares up to four pages at a time while
+the stage continues running. This limits simultaneous navigation and
+meter setup. It leaves the timing of Watch clicks under separate control.
+
+Two initial repeats with that change passed. We then added a timer for
+buffering, including any unfinished wait when sampling stops. The
+following runs used the [full browser on both hosts](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines).
+Gradual joins were one click every 400 ms. A burst issued all 50 clicks
+together after preparing the pages.
+
+| Join | Scripts | Gallery p95 | Buffering p95 | Lowest fps | Longest frame gap | Missing tones | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Gradual | Plain | 914 ms | 0.00% | 26.7 | 93 ms | 0 / 572,944 | Pass |
+| Gradual | Plain | 915 ms | 0.00% | 28.0 | 101 ms | 0 / 571,168 | Pass |
+| Burst | Plain | 2,428 ms | 7.91% | 27.1 | 4,975 ms | 4,127 / 483,024 | Fail |
+| Gradual | gzip | 912 ms | 0.00% | 28.8 | 101 ms | 0 / 573,648 | Pass |
+| Gradual | gzip | 911 ms | 0.00% | 28.4 | 107 ms | 0 / 572,256 | Pass |
+| Burst | gzip | 2,463 ms | 7.54% | 27.6 | 4,634 ms | 5,038 / 489,824 | Fail |
+| Burst | gzip | 2,545 ms | 7.71% | 27.3 | 4,724 ms | 5,344 / 485,280 | Fail |
+
+In the first burst, five players waited for new media for about five
+seconds. A separate trial began publication six seconds before the
+burst. The first attempt lost a peer during setup. On the repeat, no
+player waited but 766 tone checks failed. Another experiment waited
+for nearly two seconds of complete segments before starting the cold
+stream. Both bursts still missed tones and the gallery p95 exceeded
+3.7 seconds. We dropped that experiment.
+
+The server now compresses the three fixed JavaScript files once before
+the meeting opens. On the final build their combined size went from
+753,174 to 226,502 bytes per new viewer when gzip was accepted. That saves
+about 1.05 GB at 2,000 fresh loads. The media rate is unchanged. The
+comparison cannot establish a causal effect on sound.
+
+A longer gradual run reached all 50 players in all 114 common sampling
+windows over two minutes. It missed none of 1,053,360 tone checks.
+With the same startup policy, two of ten Headless Shell players ran
+out of buffered media in a separate test. They waited up to 3.87 s.
+
+### Keeping the first viewers playing
+
+With one-second segments the player now lets the playlist advance
+until it contains at least 1.55 seconds of playable media at startup,
+then requests complete segments. With a part every 200 ms that usually
+means one full segment and three parts. This only changes cold starts
+where the normal four-second target still falls in a gap. Long segments
+can still use parts. A browser regression starts with just 1.5 seconds
+available and checks the first request after the next playlist update.
+It also checks a mature stream and a cold stream with two-second segments.
+
+Two preliminary bursts showed no buffering after this change but lost
+687 and 1,410 microphone checks respectively. A third attempt lost a
+peer during setup. The final build used the same 1.55 second threshold.
+The first row used Headless Shell with six viewers on the M4 and four
+on the M1. Both machines used full Chromium for the 50-viewer rows.
+
+| Viewers | Join | Gallery p95 | Buffering p95 | Lowest fps | Missing tones | Result |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 10 | Gradual | 2,204 ms | 0.00% | 29.2 | 0 / 98,608 | Pass |
+| 50 | Gradual | 1,410 ms | 0.00% | 25.7 | 0 / 574,512 | Pass |
+| 50 | Gradual | 1,413 ms | 0.00% | 27.1 | 0 / 574,848 | Pass |
+| 50 | Cold burst | 3,430 ms | 0.00% | 29.1 | 596 / 496,288 | Fail |
+| 50 | Live burst | 2,009 ms | 0.00% | 27.1 | 1,635 / 489,648 | Fail |
+
+The live burst gave the publisher six seconds before the Watch clicks.
+We still lack sustained headroom. On the final gradual 50-player repeats
+the M4's median idle CPU was 19.89% and 18.14%, below the 25% target.
+These machines also ran unrelated work. The next test needs dedicated
+viewer capacity separate from the live stage and origin.
+
+[Aggregate results including failed runs](evidence/programme-encoder-20261214.json)
+give the builds, browser observations and per-host totals. Private reports
+are under `km-split-encoder-20261214`. These generated sources and simulated
+permissions cannot establish live speech quality, physical-device playback,
+real audience authorisation or sustained capacity.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

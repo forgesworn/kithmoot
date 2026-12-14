@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function audienceProfile(env) {
+  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? 'shell'
+  assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
   const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
@@ -33,7 +35,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { local, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds }
+  return { local, localBrowser, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -43,6 +45,7 @@ export async function withViewers(chromium, browser, profile, run) {
     // Keep audience contexts out of the Chromium process running the stage.
     if (profile.local) {
       const local = await chromium.launch({ headless: true,
+        ...(profile.localBrowser === 'chromium' && { channel: 'chromium' }),
         args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] })
       connected.push(local)
       cohorts.push({ browser: local, players: profile.local })
@@ -63,9 +66,30 @@ export async function withViewers(chromium, browser, profile, run) {
       cohorts.push({ browser: peer, players })
     }
     return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
-      warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds })
+      warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))
+  }
+}
+
+// Duration fractions are per viewer. A long-running early arrival
+// must not dilute buffering experienced by later arrivals.
+export function audienceQuality(joins, playback) {
+  assert(joins.length && joins.length === playback.length)
+  const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+  for (const p of playback) {
+    assert(Number.isFinite(p.wallMs) && p.wallMs > 0 && p.waitingMs >= 0 && p.waitingMs <= p.wallMs,
+      'Invalid viewer buffering interval')
+    assert(Number.isInteger(p.totalVideoFrames) && p.totalVideoFrames > 0 &&
+      Number.isInteger(p.droppedVideoFrames) && p.droppedVideoFrames >= 0 && p.droppedVideoFrames <= p.totalVideoFrames,
+      'Invalid viewer frame counters')
+  }
+  return {
+    galleryP95Ms: p95(joins.map(p => p.firstGalleryMs)),
+    bufferingP95Percent: p95(playback.map(p => 100 * p.waitingMs / p.wallMs)),
+    minimumPresentedFps: Math.min(...playback.map(p => 1000 * p.frames / p.wallMs)),
+    maximumFrameGapMs: Math.max(...playback.map(p => p.maxFrameGapMs)),
+    droppedFramesP95Percent: p95(playback.map(p => 100 * p.droppedVideoFrames / p.totalVideoFrames)),
   }
 }
 
