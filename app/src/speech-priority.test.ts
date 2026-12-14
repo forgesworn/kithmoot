@@ -35,7 +35,7 @@ function setup(keys = ['a']) {
   return { priority, changed, reduce: calls.get(keys[0]!)!, calls, connections, poll }
 }
 
-it('stops one camera after two fresh bad intervals and lifts it after five good ones', () => {
+it('stops one camera after two fresh bad intervals and keeps it stopped for the call', () => {
   const { priority, changed, reduce, calls, connections } = setup(['a', 'b'])
   const bystander = calls.get('b')!
   // Loss on one connection only: b reports clean, a does not.
@@ -47,11 +47,28 @@ it('stops one camera after two fresh bad intervals and lifts it after five good 
   expect(reduce.mock.calls).toEqual([[true]])
   expect(bystander).not.toHaveBeenCalled()
   expect(changed).toHaveBeenLastCalledWith('connection')
-  for (let i = 4; i <= 8; i++) { vi.advanceTimersByTime(2000); split(i, 12) }
-  expect(reduce.mock.calls).toEqual([[true], [false]])
-  expect(changed).toHaveBeenLastCalledWith(undefined)
-  expect(bystander).not.toHaveBeenCalled()
+  // A clean minute does not bring it back, nor does a stall in the reports.
+  for (let i = 4; i <= 40; i++) { vi.advanceTimersByTime(2000); split(i, 12) }
+  vi.advanceTimersByTime(60_000)
+  expect(reduce.mock.calls).toEqual([[true]])
+  expect(changed).toHaveBeenLastCalledWith('connection')
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('keeps a loss pause through mute and a new peer connection, and drops it when the connection closes', () => {
+  const { priority, reduce, connections, poll, changed } = setup()
+  poll(1, 10); poll(2, 20)
+  expect(reduce.mock.calls).toEqual([[true]])
+  // Muted: the watch stops and the encoder is released, the notice stays.
+  priority.update('a', connections.get('a'), [], undefined)
+  expect(reduce.mock.calls).toEqual([[true], [false]])
+  expect(changed).toHaveBeenLastCalledWith('connection')
+  // Unmuted: paused again straight away, with no new loss needed.
+  poll(3, 20)
+  expect(reduce.mock.calls).toEqual([[true], [false], [true]])
+  priority.forget('a')
+  expect(reduce.mock.calls).toEqual([[true], [false], [true], [false]])
+  expect(changed).toHaveBeenLastCalledWith(undefined)
 })
 
 it('has no trigger across counter resets, missing streams or a gap in samples', () => {
@@ -66,33 +83,14 @@ it('has no trigger across counter resets, missing streams or a gap in samples', 
   expect(reduce).not.toHaveBeenCalled()
 })
 
-it('lets a loss pause expire when receiver reports stall, and resumes on mute or opt-out', () => {
-  const { priority, reduce, connections, poll, changed } = setup()
-  poll(1, 10); poll(2, 20)
-  vi.advanceTimersByTime(8000)
-  poll(2, 20)
-  vi.advanceTimersByTime(4000)
-  expect(reduce.mock.calls).toEqual([[true], [false]])
-  expect(changed).toHaveBeenLastCalledWith(undefined)
-  poll(9, 30); poll(10, 40); poll(11, 50)
-  // Mute (no microphone passed): the camera is not left stopped.
-  priority.update('a', connections.get('a'), [], undefined)
-  expect(reduce.mock.calls).toEqual([[true], [false], [true], [false]])
-  poll(12, 60); poll(13, 70); poll(14, 80)
-  priority.clear()
-  expect(reduce).toHaveBeenLastCalledWith(false)
-  expect(vi.getTimerCount()).toBe(0)
-})
-
-it('uses fresh reports eight seconds apart without counting repeated polls as new evidence', () => {
+it('counts reports eight seconds apart, not repeated polls, as evidence', () => {
   const { poll, reduce } = setup()
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 3; i++) {
     vi.advanceTimersByTime(8000)
     poll(i * 4, Math.min(2, i) * 30)
-    if (i >= 2 && i < 7) expect(reduce.mock.calls).toEqual([[true]])
+    poll(i * 4, Math.min(2, i) * 30)
   }
-  expect(reduce.mock.calls).toEqual([[true], [false]])
-  expect(vi.getTimerCount()).toBe(0)
+  expect(reduce.mock.calls).toEqual([[true]])
 })
 
 it('stops the camera on every connection when the microphone sends well under its packet rate, and says why', () => {
@@ -157,37 +155,39 @@ it('lets a busy pause expire when polls stop', () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('holds a pause longer each time it has to be applied again soon after it lifted', () => {
-  const { reduce, poll } = setup()
-  let n = 0, lost = 0
-  const bad = () => { for (let i = 0; i < 2; i++) { lost += 10; poll(++n, lost); vi.advanceTimersByTime(2000) } }
-  const good = (polls: number) => { for (let i = 0; i < polls; i++) { poll(++n, lost); vi.advanceTimersByTime(2000) } }
-  bad(); good(5)
+it('holds a busy pause longer each time it has to be applied again soon after it lifted', () => {
+  const { calls, poll } = setup()
+  const reduce = calls.get('a')!
+  let n = 0
+  const run = (polls: number, rate: number) => { for (let i = 0; i < polls; i++) { poll(++n, 0, rate); vi.advanceTimersByTime(2000) } }
+  run(2, 0.1); run(5, 1)
   expect(reduce.mock.calls).toEqual([[true], [false]])
-  bad()
+  run(2, 0.1)
   expect(reduce.mock.calls).toEqual([[true], [false], [true]])
-  good(5)
   // Ten seconds clean is not enough the second time: it is held for thirty.
+  run(5, 1)
   expect(reduce.mock.calls).toHaveLength(3)
-  good(9)
+  run(9, 1)
   expect(reduce.mock.calls).toHaveLength(3)
-  good(1)
+  run(1, 1)
   expect(reduce.mock.calls).toEqual([[true], [false], [true], [false]])
 })
 
-it('brings the camera back on every paused connection together, because the uplink is shared', () => {
-  const { priority, calls, connections } = setup(['a', 'b'])
-  const both = (n: number, a: number, b: number) => {
-    priority.update('a', connections.get('a')!, reports(n * 2000, n * 100, a), 'mic')
-    priority.update('b', connections.get('b')!, reports(n * 2000, n * 100, b), 'mic')
+it('resumes every loss-paused camera together on Show camera anyway, and does not pause again', () => {
+  const { priority, calls, connections, changed } = setup(['a', 'b'])
+  const both = (n: number, lost: number) => {
+    for (const key of ['a', 'b']) priority.update(key, connections.get(key)!, reports(n * 2000, n * 100, lost), 'mic')
   }
-  both(1, 10, 10); both(2, 20, 20)
+  both(1, 10); both(2, 20)
   expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true]], [[true]]])
-  // a is clean from here on; b keeps losing audio for six more polls.
-  for (let n = 3; n <= 8; n++) { vi.advanceTimersByTime(2000); both(n, 20, 20 + 10 * (n - 2)) }
-  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true]], [[true]]])
-  for (let n = 9; n <= 13; n++) { vi.advanceTimersByTime(2000); both(n, 20, 80) }
+  priority.override()
   expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true], [false]], [[true], [false]]])
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  for (let n = 3; n <= 9; n++) both(n, 20 + 20 * (n - 2))
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true], [false]], [[true], [false]]])
+  priority.clear()
+  for (let n = 10; n <= 12; n++) both(n, 200 + 20 * n)
+  expect(calls.get('a')!.mock.calls.at(-1)).toEqual([true])
 })
 
 it('keeps sending once the person chooses to, until the call ends', () => {
