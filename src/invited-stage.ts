@@ -18,6 +18,7 @@ export interface InvitedStage {
 }
 type Base = MeetingPolicy & { sig: string }
 type Action =
+  | { action: 'resume'; participant: string; endpoint: string }
   | { action: 'invite'; participant: string }
   | { action: 'remove'; participant: string }
   | { action: 'accept' | 'decline'; participant: string; endpoint: string; offered: number }
@@ -39,7 +40,14 @@ export function hasSeat(stage: InvitedStage, participant: string, endpoint?: str
 export function advanceStage(stage: InvitedStage, change: Action, version: number): InvitedStage {
   const seats = stage.seats.filter(s => 'endpoint' in s || version - s.offered < OFFER_MS)
   const waiting = [...stage.waiting]
-  if (change.action !== 'expire') {
+  if (change.action === 'resume') {
+    // Only the original host may move the first seat. Replace its binding
+    // in the same signed revision that expires any unanswered offers.
+    const host = seats[0]
+    if (!host || !('endpoint' in host) || host.participant !== change.participant ||
+        seats.some(s => 'endpoint' in s && s.endpoint === change.endpoint)) return stage
+    seats[0] = { participant: host.participant, endpoint: change.endpoint }
+  } else if (change.action !== 'expire') {
     const participant = change.participant
     const queued = waiting.indexOf(participant)
     const index = seats.findIndex(s => s.participant === participant)

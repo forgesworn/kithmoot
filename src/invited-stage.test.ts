@@ -72,3 +72,29 @@ it('accepts only scoped fresh replies with no supplied identity', () => {
   expect(state.ingest([message], 'moderated', 26)).toEqual([])
   expect(state.ingest([{ ...message, text: JSON.stringify({ ...payload, epoch: 3 }) }], 'moderated', 10)).toEqual([])
 })
+
+it('moves only the host seat to a fresh join and keeps a full stage and queue signed', () => {
+  const full = { ...stage(16), waiting: [id(16), id(17)] }
+  const resume = { action: 'resume' as const, participant: id(0), endpoint: stageEndpoint(id(10), scope.call) }
+  for (const invalid of [{ participant: id(1) }, { participant: id(18) }, { endpoint: id(50) }, { endpoint: id(51) }]) {
+    expect(advanceStage(full, { ...resume, ...invalid }, 102)).toBe(full)
+  }
+  const next = advanceStage(full, resume, 102)
+  expect(hasSeat(next, id(0), id(50))).toBe(false)
+  expect(hasSeat(next, id(0), resume.endpoint)).toBe(true)
+  expect(hasSeat(full, id(0), id(50))).toBe(true)
+  expect(next.seats.slice(1)).toEqual(full.seats.slice(1))
+  expect(next.waiting).toEqual(full.waiting)
+  const policy = { on: true, speakers: [], version: 102 }
+  const base = { ...policy, sig: signMeetingPolicy({ roomId: room, policy, authoritySk: key }) }
+  expect(readStage(room, base, signStage(room, base, next, key), authority)).toEqual(next)
+})
+
+it('resuming expires overdue offers and promotes the queue without extending outstanding invitations', () => {
+  const pending = invite(invite(invite(stage(14), 14, 101), 15, 105), 16, 108)
+  const resume = { action: 'resume' as const, participant: id(0), endpoint: id(99) }
+  const next = advanceStage(pending, resume, 101 + OFFER_MS)
+  expect(next.seats.slice(-2)).toEqual([{ participant: id(15), offered: 105 }, { participant: id(16), offered: 101 + OFFER_MS }])
+  expect(next.waiting).toEqual([])
+  expect(advanceStage(next, { action: 'accept', participant: id(14), endpoint: id(100), offered: 101 }, 102 + OFFER_MS)).toBe(next)
+})

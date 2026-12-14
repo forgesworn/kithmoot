@@ -1,13 +1,10 @@
 {
-  "id": "2026-12-14-appearance-and-speech",
+  "id": "2026-12-14-resume-hosting",
   "date": "14 December 2026",
-  "title": "Appearance, large text, and your voice first in calls",
+  "title": "Resume hosting and choose your display settings",
   "changes": [
-    "Settings > Display now lets you choose Light, Dark or a high contrast appearance, and a colour vision palette that shows meanings in blue, yellow and pink instead of red and green. Both stay on this device.",
-    "The microphone, speaking and problem markers now show a shape and words as well as a colour.",
-    "Calls fit better at large text sizes and on narrow screens: the controls wrap, the docked call is one short bar with a More menu, and Huge text stops at twice the standard size.",
-    "Prioritise speech is now on by default. If your voice is breaking up on a connection, or your device is too busy to send it properly, KithMoot pauses your camera so you can be heard, and says so in the call. Show camera anyway sends it again for the rest of the call. Turn it off in Settings, Calls.",
-    "While your camera is paused, other people stop receiving your picture, not your voice. On a struggling connection it stays paused for the rest of the call unless you choose Show camera anyway; if your device was too busy, it comes back once your device keeps up. Screen sharing is not paused.",
-    "Fixed a pause that could leave you looking at the first frame of a shared screen for several seconds when you joined a call."
+    "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on.",
+    "Choose a light, dark or high contrast appearance and a colour vision palette in Settings under Display. Call controls fit better at large text sizes, and shapes and words help you spot who is speaking.",
+    "Prioritise speech is now on by default. If your voice starts breaking up, KithMoot can pause your camera while you keep talking. Screen sharing continues. Choose Show camera anyway to override this for the call."
   ]
 }

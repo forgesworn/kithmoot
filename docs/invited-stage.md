@@ -18,9 +18,14 @@ the call. A raised hand is a request, never permission to publish.
 - **Leave stage** stops local capture immediately and asks the host to free
   the seat. **Move to audience** withdraws permission. After a call disconnect
   and fresh join, the host can free a previous seat and invite the guest again.
-- Keep the owner in the call and the room open to process changes. An absent
-  owner cannot sign new grants. After the owner rejoins, end the old stage
-  before starting another. Ending a stage returns to an ordinary open call.
+- While the owner is away, new invitations and changes to seats must wait.
+  When the same owner rejoins the same call, choose **Resume hosting** in
+  **Run as a meeting**. This moves the host seat to the new connection.
+  The microphone and camera stay off. Speakers keep their seats, the audience
+  stays muted and the queue keeps its order. Invitations keep their original
+  deadlines. Expired offers free seats for the next people in the queue.
+- A different call or membership epoch cannot take over the old stage.
+  **End invited stage** returns everyone to an ordinary open call.
 
 ## Authority and compatibility
 

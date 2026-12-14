@@ -13595,6 +13595,29 @@ async function startStage(): Promise<void> {
   })
 }
 
+function canResumeStage(s = session, stage = currentStage(s)): boolean {
+  return !!s && s === session && s === mediaSession() && !!mixState(s) && isRoomAuthority() &&
+    !!s.callJoin && stage?.seats[0]?.participant === s.participant &&
+    !hasSeat(stage, s.participant, stageEndpoint(s.device, s.callJoin))
+}
+
+async function resumeStage(): Promise<void> {
+  const held = studioForWrite(), s = held.session
+  const stage = currentStage(s), join = s.callJoin
+  await queueStage(held, async () => {
+    if (!stage || !join || stage !== currentStage(s) || join !== s.callJoin || !canResumeStage(s, stage)) {
+      throw new Error('The stage changed. Check the call before resuming.')
+    }
+    const next = withMeetingMode(stagePolicy(), true, Date.now())
+    const updated = advanceStage(stage, { action: 'resume', participant: s.participant, endpoint: stageEndpoint(s.device, join) }, next.version)
+    if (updated === stage) throw new Error('This device cannot resume hosting.')
+    stopSending()
+    held.additions = undefined
+    await publishMeeting(next, false, updated)
+    if (currentStage() === updated && document.activeElement === document.body) $('stageCount').focus()
+  })
+}
+
 async function moderateSeat(held: StudioBinding, participant: string, invite: boolean, version: number): Promise<void> {
   const stage = currentStage(held.session), current = stagePolicy().version
   if (!stage || participant === stage.seats[0].participant) return
@@ -14364,6 +14387,11 @@ $('reviewSeat').addEventListener('click', () => {
 })
 $('declineSeat').addEventListener('click', () => { void answerSeat('decline', myOffer()) })
 $('leaveSeat').addEventListener('click', () => { void answerSeat('leave', stagePolicy().version) })
+$('resumeStage').addEventListener('click', () => {
+  const button = $('resumeStage') as HTMLButtonElement
+  button.disabled = true
+  resumeStage().catch(err => setStatus(describeError(err))).finally(() => { button.disabled = false })
+})
 $('startStage').addEventListener('click', () => { startStage().catch(err => setStatus(describeError(err))) })
 
 /** Meeting mode, as each person needs it: the notice and the hand for an
@@ -14433,6 +14461,9 @@ function renderMeeting(): void {
   else record.removeAttribute('aria-describedby')
   record.title = recordingHere ? 'Stop recording' : !permitted ? authorityHint.textContent! : record.disabled ? (canRecord ? 'Join the call to record it.' : 'This browser cannot record calls.') : 'Record audio or video'
 
+  const resume = canResumeStage(session, stage)
+  $('meetingModeNote').hidden = resume
+  $('stageReturn').hidden = !resume
   const panel = $('meetingPanel') as HTMLDetailsElement
   panel.hidden = !moderator
   if (!moderator) return
@@ -14452,6 +14483,7 @@ function renderMeeting(): void {
 
   const list = $('meetingPeople')
   list.replaceChildren()
+  if (resume) return
   if (policy?.stage && (!stage || (owner && !speaker))) {
     $('stageCount').hidden = false
     $('stageCount').textContent = 'This stage belongs to an earlier call or device. End it to start a new stage.'
