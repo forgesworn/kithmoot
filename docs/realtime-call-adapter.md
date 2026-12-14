@@ -265,10 +265,15 @@ at eight outstanding blocks per source and 150 ms to the next scheduled
 start. At render time, a block that is still live can move up to 256
 samples (5.33 ms) later to preserve its first samples. This also lets
 the next block follow a recovered tail without overwriting it. The limit
-is relative to each original start. A gap absorbs the shift. With seven
-or eight blocks in that input's worklet queue the next block keeps its
-original deadline, even if this costs part of its start. Fully expired
-blocks stay expired. See the [late onset measurements](stage-listening.md#recovering-the-start-of-a-late-audio-block).
+is relative to each original start. A gap absorbs the shift. Fully expired
+blocks stay expired.
+
+With seven or eight blocks waiting at the onset, the worklet returns
+the queue credit on the original schedule. The following block can
+carry up to 256 unplayed samples from its predecessor. Each input has
+one 1 KiB buffer for this. Carried samples count as rendered only when
+copied to the output. A reset clears the buffer. The last block keeps
+its credit until it finishes. See the [burst measurements](stage-listening.md#keeping-both-sides-of-a-speech-boundary).
 
 More reserve leaves less room for incoming bursts. Use interactive timing
 for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).

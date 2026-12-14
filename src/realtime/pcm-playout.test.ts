@@ -112,7 +112,7 @@ it('keeps recovered blocks in order, takes up available gaps and never accumulat
   expect(totals).toEqual([0, 4, 0, 1236, 44, 64, 1, 0, 0])
 })
 
-it('protects the recovered tail but releases the next block on schedule under queue pressure', () => {
+it('keeps both sides of a recovered boundary and returns the credit on time under pressure', () => {
   const { port, send, block, render } = processorFixture(128)
   const make = (i: number) => block(0, 0, i * 192, Array(192).fill(i + 1))
   send(make(0))
@@ -120,8 +120,60 @@ it('protects the recovered tail but releases the next block on schedule under qu
   // Seven blocks arrive while the first still has 64 samples to play.
   send(...Array.from({ length: 7 }, (_, i) => make(i + 1)))
   expect(render(192)[0]).toEqual([...Array(64).fill(1), ...Array(64).fill(2)])
-  expect(render(320)[0]).toEqual([...Array(64).fill(2), ...Array(64).fill(3)])
-  expect(port.postMessage).toHaveBeenLastCalledWith([0, 1, 0, 128, 64, 0, 0, 0, 0])
+  expect(render(320)[0]).toEqual(Array(128).fill(2))
+  expect(port.postMessage).toHaveBeenLastCalledWith([0, 1, 0, 128, 0, 0, 0, 0, 0])
+  expect(render(448)[0]).toEqual(Array(128).fill(3))
+  expect(port.postMessage).toHaveBeenCalledTimes(3)
+  expect(render(576)[0]).toEqual([...Array(64).fill(3), ...Array(64).fill(4)])
+})
+
+it('carries at most two quanta through a full queue without dropping an onset or delaying a credit', () => {
+  const { port, send, block, render } = processorFixture(128)
+  const make = (i: number) => block(0, 0, i * 960, Array.from({ length: 960 }, (_, j) => i * 960 + j + 1))
+  send(...Array.from({ length: 8 }, (_, i) => make(i)))
+  const output: number[] = []
+  // The first 24 samples are beyond the 256-sample recovery limit.
+  for (let t = 280; t < 960 * 10 + 256; t += 128) {
+    output.push(...render(t)[0])
+    // Only the final block has no successor and needs its credit until drained.
+    const due = t + 128 >= 960 * 10 + 256 ? 10 : Math.min(9, Math.floor((t + 128) / 960))
+    expect(port.postMessage).toHaveBeenCalledTimes(due)
+    if (t < 960 && t + 128 >= 960) send(make(8))
+    if (t < 1920 && t + 128 >= 1920) send(make(9))
+  }
+  expect(output.slice(0, 9576)).toEqual(Array.from({ length: 9576 }, (_, i) => 25 + i))
+  expect(output.slice(9576)).toEqual(Array(output.length - 9576).fill(0))
+  const totals = Array<number>(9).fill(0)
+  for (const [data] of port.postMessage.mock.calls) {
+    data.forEach((count: number, i: number) => { totals[i] += count })
+  }
+  expect(totals).toEqual([0, 10, 0, 9576, 24, 0, 0, 0, 0])
+})
+
+it('counts expired prefix samples once and absorbs the shift at a gap', () => {
+  const { port, send, block, render } = processorFixture(128)
+  const make = (i: number) => block(0, 0, i * 512, Array(512).fill(i + 1))
+  send(make(0), ...Array.from({ length: 6 }, (_, i) => make(i + 2)))
+  render(256)
+  render(384)
+  // Skip 128 frames of the first block's tail. The next starts at 1024.
+  expect(render(640)[0]).toEqual(Array(128).fill(1))
+  expect(render(768)[0]).toEqual(Array(128).fill(0))
+  expect(render(896)[0]).toEqual(Array(128).fill(0))
+  for (let t = 1024; t < 1536; t += 128) expect(render(t)[0]).toEqual(Array(128).fill(3))
+  expect(port.postMessage).toHaveBeenCalledTimes(2)
+  expect(port.postMessage).toHaveBeenLastCalledWith([0, 1, 0, 640, 128, 384, 2, 0, 0])
+})
+
+it('discards the carried samples and returns only outstanding credits on reassignment', () => {
+  const { port, send, block, render } = processorFixture(128)
+  send(...Array.from({ length: 8 }, (_, i) => block(0, 0, i * 512, Array(512).fill(i + 1))))
+  expect(render(256)[0]).toEqual(Array(128).fill(1))
+  expect(render(384)[0]).toEqual(Array(128).fill(1))
+  expect(port.postMessage).toHaveBeenLastCalledWith([0, 1, 0, 256, 0, 0, 0, 0, 0])
+  send({ slot: 0, epoch: 1, clear: true }, block(0, 1, 512, [42]))
+  expect(render(512)[0]).toEqual([42, ...Array(127).fill(0)])
+  expect(port.postMessage).toHaveBeenLastCalledWith([0, 8, 1, 1, 0, 0, 0, 0, 0])
 })
 
 it('plays all eight returning blocks once and reports the full interruption', async () => {
