@@ -799,13 +799,18 @@
                  app/src/main.ts. -->
             <details id="meetingPanel" class="meetingPanel" hidden>
               <summary>Run this call as a meeting</summary>
-              <p class="note">
+              <p class="note" id="meetingModeNote">
                 In <strong>meeting mode</strong> only speakers can talk or show
                 video. Everybody else's app locks their microphone and camera,
                 and every app in the room refuses to play anybody who is not a
                 speaker, so a changed app cannot get round it. People can raise
                 a hand to ask to speak.
               </p>
+              <p class="note" id="stageCount" tabindex="-1" hidden></p>
+              <div id="stageReturn" hidden>
+                <p class="note" id="stageReturnNote">Move hosting to this device. Speakers and the queue stay in place. Your mic and camera stay off.</p>
+                <button type="button" id="resumeStage" class="primary" aria-describedby="stageReturnNote">Resume hosting</button>
+              </div>
               <div class="hostRow">
                 <button id="meetingModeToggle" type="button" aria-pressed="false">Start meeting mode</button>
                 <button id="meetingAudioToggle" type="button" hidden>Start live audio</button>
@@ -814,7 +819,6 @@
                 <p class="note">Up to 16 seats including you. Guests get a minute to accept. Everyone needs the updated web app to hear this stage.</p>
                 <button type="button" id="startStage">Start invited stage</button>
               </div>
-              <p class="note" id="stageCount" hidden></p>
               <div id="meetingPeople"></div>
             </details>
             <details id="callMore" class="callMore">

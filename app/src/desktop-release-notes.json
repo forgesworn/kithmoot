@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.269",
+    "date": "14 December 2026",
+    "title": "Resume hosting and keep speech clear",
+    "changes": [
+      "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on.",
+      "Prioritise speech is now on by default. If your voice starts breaking up, KithMoot can pause your camera while you keep talking. Screen sharing continues. Choose Show camera anyway to override this for the call.",
+      "Choose a light, dark or high contrast appearance and a colour vision palette in Settings under Display. Call controls fit better at large text sizes, and shapes and words help you spot who is speaking."
+    ]
+  },
+  {
     "desktopVersion": "0.1.268",
     "date": "14 December 2026",
     "title": "Joining while someone is sharing",
