@@ -4,7 +4,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { testRelaysFor } from './relays.js'
 import { PANE_COLLAPSE_MS } from '../app/src/call-stance.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { createRoom, inbound, joinWithMedia, newDeviceContext, open, openNewRoomForm, turnOnMedia, leaveToChats, switchToRoom, chooseCallLayout, chooseCallMore, join, nameCreator } from './browser.js'
+import { createRoom, inbound, joinWithMedia, newDeviceContext, open, openNewRoomForm, turnOnMedia, leaveToChats, switchToRoom, chooseCallLayout, chooseCallMore, join, nameCreator, leaveDock } from './browser.js'
 
 // Three encoded-media clients and two live popouts produced over 5,000 trace
 // screencast frames (about 200 MB) during this journey on the hosted runner.
@@ -338,7 +338,7 @@ for (const phone of [false, true]) {
       await startRecordingThenDock(ada!, 'audio')
       await expect(bo!.locator('#recordingBanner')).toBeVisible()
       await continuous()
-      await ada!.locator('#callDockLeave').click()
+      await leaveDock(ada!)
       await expect(ada!.locator('#callSurface')).toBeHidden()
       await expect(ada!.locator('#roomTitle')).toHaveText('Side B')
       for (const popup of popups) await expect.poll(() => popup.isClosed()).toBe(true)

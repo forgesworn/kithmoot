@@ -1692,9 +1692,9 @@ test('on a phone the call bar\'s Chat swaps the stage for the conversation, with
     await expect(line.locator('#callChatBarRoom')).toHaveText('On a call in Release workshop')
     await expect(page.locator('#callChatBarElapsed')).toHaveAttribute('aria-live', 'off')
     await expect(page.locator('#callChatBarElapsed')).toHaveText(/^· \d\d:\d\d · (Mic on|Muted)$/, { timeout: 5_000 })
-    // Mic, Return and Leave, one Leave on screen.
+    // Mic, Return and More; Leave is in More, so no Leave button is drawn on this bar.
     await expect(line.getByRole('button')).toHaveText(['Unmute', 'Return', 'More'], { useInnerText: true })
-    await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Leave call', exact: true }).and(page.locator(':visible'))).toHaveCount(0)
     await line.locator('#callChatBarMic').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await expect(line.locator('#callChatBarMic')).toHaveAttribute('data-on', 'true')
