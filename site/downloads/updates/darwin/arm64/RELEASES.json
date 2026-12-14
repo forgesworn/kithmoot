@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.269",
+  "currentRelease": "0.1.270",
   "releases": [
     {
-      "version": "0.1.269",
+      "version": "0.1.270",
       "updateTo": {
-        "version": "0.1.269",
-        "name": "0.1.269",
-        "pub_date": "2026-12-14T10:46:43Z",
-        "notes": "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on. Prioritise speech is now on by default. If your voice starts breaking up, KithMoot can pause your camera while you keep talking. Screen sharing continues. Choose Show camera anyway to override this for the call. Choose a light, dark or high contrast appearance and a colour vision palette in Settings under Display. Call controls fit better at large text sizes, and shapes and words help you spot who is speaking.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.269/KithMoot-0.1.269-mac-arm64.zip",
-        "sha256": "8f4a44229464629c56f7528a22e4d995f5ccf13a7b9da35a4d5c0d317f421425",
-        "size": 213357449
+        "version": "0.1.270",
+        "name": "0.1.270",
+        "pub_date": "2026-12-14T14:47:35Z",
+        "notes": "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why. At Large and Huge text, the room's privacy dial and the call bar's words stay inside their own buttons instead of covering the button beside them.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.270/KithMoot-0.1.270-mac-arm64.zip",
+        "sha256": "aa67b635c996574fd0d1fe29bcf908a7dd1939b0b0f78af32802c42743c2bf80",
+        "size": 213357495
       }
     }
   ]
