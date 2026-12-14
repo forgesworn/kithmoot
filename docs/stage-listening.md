@@ -507,10 +507,10 @@ sampling window near gallery startup. The counts alone cannot tell us
 what caused the original interruption.
 
 When a decoded block arrives at least four 20 ms periods after the last
-scheduled sample, the PCM mixer now sends it immediately with 12 ms of
-lead. This is the minimum already used for a short aligned restart. A
-130 ms interruption now schedules a 142 ms gap in the foreground instead
-of 158 ms. The eight-block limit, 150 ms ceiling and startup reserve
+scheduled sample, the mixer in this trial sent it immediately with 12 ms
+of lead. This was the minimum for a short aligned restart. A 130 ms
+interruption scheduled a 142 ms gap in the foreground instead of 158 ms.
+The [later burst tests](#recovering-a-full-burst) refine this timing. The eight-block limit, 150 ms ceiling and startup reserve
 are unchanged. This cannot replace sound that was never received.
 
 We repeated the [same arrival traces](#replay-with-identical-arrival-times)
@@ -622,9 +622,90 @@ Each trace also had one unmatched decoder pause above 150 ms. We cannot
 assign those four pauses to a particular step or pair them with individual
 output gaps. An earlier exploratory two-Mac run had 247 pauses over 80 ms
 per trace and no output gap over 20 ms. The regular pauses alone do not
-explain the failure. The next comparison should isolate the M1 uplink and
-record missing or reordered frames at each hop before changing playout.
+explain the failure. Isolating the M1 uplink and recording missing or reordered frames at each
+hop remain open. The mixer tests below address a separate, reproducible
+loss after decoding.
 
 [Aggregate counters and build identities](evidence/stage-continuity-20261214.json)
 cover the final fixture, including both four-person checks. Private reports
 and launch scripts are in `kithmoot-stage-continuity-20261214`.
+
+## Recovering a full burst
+
+After a long interruption, eight 20 ms blocks could arrive at the mixer
+together with all eight slots free. The last one needed a start 152 ms
+ahead, beyond the 150 ms ceiling. Once a source has gone 120 ms without
+scheduled audio, we now send its first returning block immediately with
+8 ms of lead. The eighth starts 148 ms ahead. The ninth still needs a
+credit from the worklet.
+
+The scheduler tests reproduce the refusal on the original mixer for
+speech and presentation audio. With the new timing both fit. In a separate
+worklet test, after 128 ms without scheduled audio, all 7,680 returning
+samples played in order exactly once. The worklet reported the full 136 ms
+gap including the restart lead.
+
+Shorter slips matter too. A block arriving 9 ms late used to get a fresh
+28 ms lead in a foreground tab. It can still make the next boundary with
+11 ms to spare, reducing the scheduled gap from 37 ms to 20 ms. We keep
+this boundary through 12 ms of lateness. For slips over 12 ms and below
+80 ms the mixer now allows one 20 ms period from arrival. New calls and
+explicit resets retain their startup timing.
+
+### Comparing the same arrival times
+
+We tested the long-gap change alone first. In two long Chromium replays
+it reduced gaps over 150 ms from 35 to 28 in total but refused 12 more
+blocks and added 0.34 s of combined gap time. We also tried earning
+speech pacing credit earlier. That cost extra gaps when a delayed group
+of packets caught up. The final comparison keeps speech pacing unchanged.
+
+Both mixers received the [same recorded arrival schedules](#replay-with-identical-arrival-times)
+with generated audio on the same 48 kHz Chromium processing clock. We
+reversed mixer creation order for the second run of each trace and
+alternated which mixer received each block first. Scheduler dispatch
+could lag by up to 30.65 ms. Each pair covers 270 paths with hardware
+output disabled. Counts and times sum across paths.
+
+| Replay | Mixer | Refused blocks | Gap seconds | Gaps >20 ms | Gaps >150 ms | Clipped ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Short 1 | Before | 1,402 | 58.325 | 698 | 0 | 509.6 |
+| Short 1 | After | 1,287 | 55.142 | 507 | 0 | 267.1 |
+| Short 2 | Before | 1,238 | 55.944 | 639 | 0 | 88.8 |
+| Short 2 | After | 1,147 | 53.585 | 494 | 0 | 114.9 |
+| Long 1 | Before | 5,011 | 205.882 | 2,705 | 18 | 300.3 |
+| Long 1 | After | 4,757 | 199.187 | 2,267 | 17 | 296.7 |
+| Long 2 | Before | 4,955 | 204.532 | 2,652 | 17 | 219.6 |
+| Long 2 | After | 4,701 | 198.141 | 2,286 | 17 | 254.0 |
+
+All 16 listeners had less combined gap time in each comparison. Across
+5,778,636 blocks per mixer, the new timing refused 714 fewer blocks and
+reduced combined gap time by 18.63 seconds. There were more individual
+interruptions (15,799 to 17,949). Some restarts now fall exactly on the
+20 ms boundary. Gaps strictly over 20 ms fell from 6,694 to 5,554.
+Clipping increased in two runs. A listener still experienced three gaps
+over 150 ms in each long run. Shorter aggregate gaps cannot establish
+audible improvement or resolve the earlier two-Mac failure.
+
+### Live stage checks
+
+We used the [same two-browser layout](#tracing-both-presenters) with
+16 generated stage publishers, four remote cameras per listener and
+two protected shares. No audience was present.
+
+| Mixer | Second browser | Seconds | Refused blocks | Gaps >20 ms | Gaps >150 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Long restart change only | M1 | 129.2 | 566 | 489 | 0 |
+| Combined | M4 | 128.4 | 0 | 4 | 0 |
+| Combined | M1 | 127.8 | 55 | 440 | 0 |
+
+All three passed the stage checks. All refusals occurred on the two M1
+listeners. The four traced paths in the final split run had no decoder
+interval over 150 ms. This time the upstream pauses were shorter than in
+the failed run. The machines were shared and load varied. Use the paired
+replays for the timing comparison. Real speakers and microphones, repeated
+long outages and audience sound still need verification.
+
+[Aggregate measurements and checksums](evidence/stage-burst-20261214.json)
+cover all six paired replays and the three live stages. Private generated
+reports and replay drivers are in `kithmoot-stage-burst-20261214`.

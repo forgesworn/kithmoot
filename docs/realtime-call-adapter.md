@@ -537,16 +537,24 @@ The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
 the transfer, within the existing per-source queue limit. When the lead
 falls to 640 samples (the batch interval plus two 128-sample quanta), the
-mixer sends the waiting batch immediately. After missing a boundary by up
-to 8 ms, the source resumes one 20 ms period after that boundary. This
-leaves at least 12 ms for transfer. For a slip over 8 ms and under 80 ms,
-use the ordinary startup lead. After at least 80 ms without scheduled
-audio, send the next block immediately and aim to play it 12 ms later.
-This saves 16 ms in the foreground and 8 ms in the background, at the
-cost of less time to handle a second delay. New sources and resets keep
-their startup reserve. Hidden pages transfer immediately because browsers
-may throttle their timers. Playback
-still applies each source's own gain and measures its level independently.
+mixer sends the waiting batch immediately. After missing a boundary the
+source uses the following restart times.
+
+| Time since scheduled audio ended | Next scheduled start |
+| --- | --- |
+| Up to 12 ms | 20 ms after the missed boundary, leaving at least 8 ms for transfer |
+| Over 12 ms and under 80 ms | 20 ms from now |
+| 80 ms to under 120 ms | 12 ms from now |
+| 120 ms or more | 8 ms from now |
+
+With the shortest lead, the last of eight 20 ms blocks arriving together
+can start 148 ms ahead. The 150 ms scheduling ceiling and eight outstanding
+block limit still apply. Earlier starts leave less time to absorb another
+delay. See the [burst tests](stage-listening.md#recovering-a-full-burst).
+New sources and resets keep their startup reserve. Hidden pages transfer
+immediately because browsers may throttle their timers. Playback still
+applies each source's own gain and measures its level independently.
+
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
 blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.
 The previous immediate path needed about 6,400 transfers. All 31 sources
