@@ -77,6 +77,7 @@ interface ParameterisedSender {
 // bitrate and frame rate straight away, then allow a short startup window
 // for the dimensions. Some tracks never expose them.
 const SIZE_RECHECK_MS = [100, 400, 1_500]
+const pausedHere = new WeakSet<ParameterisedSender>()
 const sizeChecks = new WeakMap<ParameterisedSender, ReturnType<typeof setTimeout>>()
 
 /** Undefined means the camera size is still unknown. */
@@ -128,8 +129,10 @@ function applyRung(s: ParameterisedSender | null, rung: Readonly<CameraRung> | u
     if (!encoding) return false
     const state = () => JSON.stringify([encoding.maxBitrate, encoding.maxFramerate, encoding.scaleResolutionDownBy ?? 1, encoding.active !== false])
     const before = state()
-    if (paused) encoding.active = false
-    else if (encoding.active === false) encoding.active = true
+    // Only a pause made here is lifted here: an `active` the sender was given
+    // by something else is preserved with the rest of its settings.
+    if (paused) { encoding.active = false; pausedHere.add(s) }
+    else if (pausedHere.delete(s)) encoding.active = true
     if (rung === undefined) {
       delete encoding.maxBitrate
       delete encoding.maxFramerate
