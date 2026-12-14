@@ -26,9 +26,12 @@ setInterval(() => {
   if (slip > maxSlipMs) { maxSlipMs = slip; peakAtMs = now }
 }, tickMs).unref()
 
+const newInterval = () => ({ calls: 0, totalMs: 0, maxMs: 0, over1ms: 0, over20ms: 0 })
+let sends = newInterval()
 function sendSnapshot(id?: number) {
   const until = performance.now()
-  const timer = { since, until, ticks, over20ms, over80ms, over150ms, maxSlipMs, peakAtMs }
+  const timer = { since, until, ticks, over20ms, over80ms, over150ms, maxSlipMs, peakAtMs, sends }
+  sends = newInterval()
   since = until
   ticks = over20ms = over80ms = over150ms = maxSlipMs = peakAtMs = 0
   process.send?.({ id, timer, forwarding: snapshot(), loop: performance.eventLoopUtilization(), cpu: process.cpuUsage(),
@@ -37,30 +40,36 @@ function sendSnapshot(id?: number) {
 // This isolated fixture process hosts exactly one operator. Observe the
 // native link boundary without changing the shipped forwarding path.
 let flight: AudioFlight | undefined
-function trace(publication: string, publisher: string, producer: string) {
-  const probe = new AudioFlight(publication)
-  const { receive, attach } = RealtimeForwarder.prototype
-  RealtimeForwarder.prototype.receive = function (id, bytes) {
-    if (id === publisher) probe.packet(bytes, 'entered')
-    return receive.call(this, id, bytes)
-  }
-  RealtimeForwarder.prototype.attach = function (id, link, ...args) {
-    if (id === producer) {
-      const send = link.send.bind(link)
-      link.send = (bytes, options) => {
-        const at = performance.now()
-        const accepted = send(bytes, options)
-        if (accepted) {
-          if (isAudioBatch(bytes)) {
-            for (const packet of unpackAudioBatch(bytes) ?? []) probe.packet(packet, 'left', at)
-          } else probe.packet(bytes, 'left', at)
-        }
-        return accepted
-      }
+let sourceId: string | undefined, producerId: string | undefined
+const { receive, attach } = RealtimeForwarder.prototype
+RealtimeForwarder.prototype.receive = function (id, bytes) {
+  if (id === sourceId) flight?.packet(bytes, 'entered')
+  return receive.call(this, id, bytes)
+}
+RealtimeForwarder.prototype.attach = function (id, link, ...args) {
+  const send = link.send.bind(link)
+  link.send = (bytes, options) => {
+    const at = performance.now()
+    let accepted: boolean
+    try { accepted = send(bytes, options) }
+    finally {
+      // Time spent inside the synchronous transport call includes any
+      // descheduling. It is neither CPU time nor delivery confirmation.
+      const cost = performance.now() - at
+      sends.calls++
+      sends.totalMs += cost
+      sends.maxMs = Math.max(sends.maxMs, cost)
+      if (cost > 1) sends.over1ms++
+      if (cost > 20) sends.over20ms++
     }
-    return attach.call(this, id, link, ...args)
+    if (accepted && flight && id === producerId) {
+      if (isAudioBatch(bytes)) {
+        for (const packet of unpackAudioBatch(bytes) ?? []) flight.packet(packet, 'left', at)
+      } else flight.packet(bytes, 'left', at)
+    }
+    return accepted
   }
-  return probe
+  return attach.call(this, id, link, ...args)
 }
 type Request = { id: number; trace: 'read' | { publication: string; publisher: string; producer: string } }
 process.on('message', raw => {
@@ -70,7 +79,9 @@ process.on('message', raw => {
     if (message.trace === 'read') process.send?.({ id: message.id, flight: flight?.read() })
     else if (!flight) {
       const { publication, publisher, producer } = message.trace
-      flight = trace(publication, publisher, producer)
+      sourceId = publisher
+      producerId = producer
+      flight = new AudioFlight(publication)
       process.send?.({ id: message.id, flight: true })
     }
   }

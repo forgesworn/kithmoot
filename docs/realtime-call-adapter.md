@@ -418,7 +418,10 @@ using the same port numbers. Forward the browser control socket in the
 opposite direction, also on loopback. Set `REALTIME_SECOND_BROWSER_WS` to
 its private `ws://127.0.0.1` endpoint on the runner and
 `REALTIME_SECOND_BROWSER_DEVICES` to the number of trailing participants
-on that browser. Close the browser server and tunnels afterwards.
+on that browser. Set it to the full participant count to leave all
+stage decoding off the operator host. A remote programme producer also
+needs a private loopback port as described in the combined rehearsal.
+Close the browser server and tunnels afterwards.
 
 The split run uses direct ICE with generated participants. Media travels
 through the operator independently of the control tunnels. Frame age uses

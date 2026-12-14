@@ -724,6 +724,80 @@ is specific to the generated stream.
 [Measurements and checksums](evidence/programme-flight-20261213.json)
 cover all eight full-stage trials, including the untraced baseline.
 
+## Separating the transport callback from the stage
+
+On 14 December we tested the gap before the operator handles an incoming
+packet. In two 16-seat trials with 25 Chromium players on the M4 Max,
+the native callback received every sampled microphone packet within
+43 ms of the sender handing it to the channel. The longest waits from
+that callback to the JavaScript router were 346.8 and 299.4 ms.
+
+| Trial | Packets timed | Send to native p95 | Callback to router p95 | Inside router p95 | Callback waits over 200 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native timing | 3,373 | 3.0 ms | 40.8 ms | 5.7 ms | 13 |
+| Native timing and send cost | 3,363 | 3.2 ms | 30.8 ms | 5.4 ms | 14 |
+
+The disposable binding recorded a monotonic clock reading on receipt
+of a binary message and computed elapsed time while preparing the
+JavaScript arguments. The fixture subtracted this duration at JavaScript
+entry. Any intervening scheduling delay is charged to the first interval.
+This measures callback backlog on this host. It does not distinguish CPU
+scheduling from transport work, or establish behaviour over the internet.
+
+In the second trial the operator spent 31.94 of 39.70 active event loop
+seconds in synchronous send calls. This includes pauses during a call.
+The rehearsal now measures that cost with the ordinary pinned binding.
+The native timing patch was only used for diagnosis.
+
+### Experiments rejected
+
+- Sending video to eight recipients per event loop turn left 8,410
+  speech gaps over 150 ms. All 270 video paths froze during the run.
+- Combining small video and audio frames in 1,150 bytes still left 870
+  long gaps. Increasing the envelope to 4,096 bytes roughly halved the
+  send count in one trial. It still missed 446 tones. A repeat under load
+  missed 31,047 and failed the clock check. Extending the wait to 8 ms
+  missed 4,469. These formats were confined to the trial.
+- Four transport processes with a single router refused 70,440 sends
+  during measurement. A further 3,672 accepted packets failed or expired
+  in the workers. Counting submissions alone would hide this loss.
+
+Keep the current wire format, four millisecond audio window and single
+operator. None of the experimental alternatives qualified. The trials
+ran under different background loads, so the counts cannot rank their
+steady-state capacity.
+
+### Moving all stage browsers off the runner
+
+The [combined rehearsal](../experiments/meeting-audience/README.md#forwarded-stage-and-audience-in-one-run)
+can now put all the stage clients, including the producer, on a second
+browser. On two Macs the four-person stage passed. With the M4 running
+16 stage clients and 25 viewers the M1 still had to run the operator,
+encoder and origin. Every viewer reached the gallery. A later check
+timed out. Median idle CPU was 0.47% on the M1, and the operator missed
+a timer by 23.7 seconds. A complete playback report was unavailable.
+
+On the M4 alone, using a separate stage browser, both ten-viewer runs
+passed. Both 25-viewer runs failed. The final pair used the checked-in
+send timer with the reviewed native sources. Each viewer checked 16
+tones every 100 ms, starting on its own first verified gallery. We
+continued for a minute after the last verified gallery.
+
+| Viewers | Gallery p95 | Time inside sends | Slowest send | Missing tones / checks | Stage gaps over 150 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2,009 ms | 19.93 s | 5.96 ms | 0 / 96,128 | 0 |
+| 25 | 2,405 ms | 34.39 s | 78.11 ms | 8,600 / 241,568 | 1,968 |
+
+No viewer stalled in this pair. Neither run froze a video path. A
+playback progress check alone would have missed the audio failure.
+Separate the encoder and origin from the operator on hosts with spare
+capacity before drawing conclusions about sustainable audience size.
+
+[Aggregate results and checksums](evidence/programme-ingress-20261214.json)
+include setup failures. The transport experiments and original native
+trace remain private in the run evidence under
+`kithmoot-stage-ingress-20261214`. The temporary builds were discarded.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
