@@ -73,7 +73,7 @@ test('the home page leads with room actions, fits both themes and starts a named
     await expect(page.locator('#home')).toBeHidden()
     await expect(page.locator('#joinRoomForm')).toBeHidden()
     await expect(page.locator('#roomTitle')).toHaveText('Saturday workshop')
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await expect(page.locator('#toggleCamera')).toHaveAttribute('aria-pressed', 'false')
     // Exercise the desktop CSS in every engine, including WebKit, without
     // requiring that engine's test runner to expose a synthetic camera.

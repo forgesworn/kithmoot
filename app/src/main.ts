@@ -147,6 +147,7 @@ import { editableBy, latestEditable } from './composer-edit.js'
 import { installCallStage } from './call-stage.js'
 import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
+import './call-dock-more.js'
 import { observedCallConnection } from './call-connection.js'
 import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
@@ -1481,6 +1482,8 @@ const recentProblems: Array<{ at: string; message: string }> = []
 function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem', diagnostic?: { symptom: Symptom; failed?: Finding }): void {
   const el = $('status')
   el.textContent = message
+  // A problem carries a shape as well as its words, so it is not red text alone.
+  if (message && tone === 'problem') el.prepend(icon('warn'))
   el.title = ''
   el.classList.toggle('progress', tone === 'progress')
   el.classList.toggle('done', tone === 'done')
@@ -2680,7 +2683,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- your visitor identity\n'
         + '- every room kept here, its keys and the history this browser kept of it\n'
         + '- contacts and verified people\n'
-        + '- text size and volume choices\n'
+        + '- text size, appearance and volume choices\n'
         + '- saved connections to Nostr signers\n\n'
         + "It does not remove anything from relays or from other people's devices. "
         + 'Signed-in room bookmarks on your Nostr account stay unless you Forget each room first.',
@@ -4919,7 +4922,8 @@ function pictureOf(shown: Shown, withFallback = false, nameless = ''): HTMLEleme
   // Says the figure, says what it is computed against, and says who is
   // vouching for it, which is nobody. The arithmetic happened in this
   // browser out of receipts anybody can read.
-  ring.title = `${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
+  // The ring's colour is the only visual cue for the level, so the level is also in words.
+  ring.title = `Supporter level ${tier.ring.replace('ring-', '')} of 5. ${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
   ring.append(avatar)
   return ring
 }
@@ -8104,6 +8108,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
       if (selfMutedMic(view)) chip.append(selfMuteBadge())
       else if (!view.tracks.some((track) => track.role === 'mic')) chip.append(noMicBadge())
     }
+    syncSpeakingIcon(chip)
     row.append(chip)
   }
 }
@@ -9294,6 +9299,7 @@ function renderEffectState(state: VideoEffectState): void {
     const fallback = camera?.blurPath === 'solid' ? 'your backdrop or a plain cover' : 'your backdrop or a full blur'
     line.textContent = `Background effects have stopped working: ${state.error ?? 'the model would not load'}. Your camera is not being shown - only ${fallback} is, while it keeps retrying.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
   } else if (state.status === 'loading' || state.status === 'idle') {
     line.textContent =
       state.mode === 'replace'
@@ -9353,6 +9359,7 @@ function renderEffectFailureNotice(): void {
       : camera!.blurPath === 'solid'
         ? 'Others see a plain cover, not you. This browser cannot blur the camera picture.'
         : 'Others see a full blur, not you. Background cut-outs are unavailable.'
+  outer.prepend(icon('warn'))
 }
 
 let savedNoiseGate = loadNoiseGate(deviceStore)
@@ -9390,14 +9397,15 @@ function renderVoiceState(state: MicState): void {
   markSegmented('voicePresets', 'preset', state.preset)
   const notice = $('voiceFailureNotice')
   notice.hidden = !state.blocked
-  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Microphone to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
+  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Unmute to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
   const line = $('voiceStatus')
   line.classList.remove('broken', 'working')
   if (state.status === 'degraded') {
     line.textContent = state.blocked
-      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Microphone to try again, or choose Off and unmute to use your own voice.`
+      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Unmute to try again, or choose Off and unmute to use your own voice.`
       : `Masking is set to Off. The browser's audio graph is unavailable; your own voice is available when unmuted.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
     return
   }
   line.classList.add('working')
@@ -9645,7 +9653,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     const owner = mediaSession()
     if (!owner || owner.closed || meetingRefuses()) return
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error('Screen sharing is unavailable in this browser. Try a desktop browser or the KithMoot Android app.')
+      throw new Error("Screen sharing isn't available in this browser. To share your screen, use a desktop browser or the KithMoot Android app.")
     }
     // Processing left off: shared sound is usually a video or music playing
     // in a tab, not somebody's voice, and echo cancellation tuned for speech
@@ -10164,9 +10172,15 @@ function publishActiveTracks(): void {
   }
 }
 
+/** The mic buttons say the action ("Mute" or "Unmute") and show the state in
+ *  the icon and the status line, so they are not toggle buttons: their name
+ *  changes with the state, which `aria-pressed` forbids. */
+const ACTION_LABEL_TOGGLES = new Set(['toggleMic', 'callDockMic', 'callChatBarMic'])
 function setToggle(id: string, on: boolean): void {
   $(id).dataset.on = String(on)
-  $(id).setAttribute('aria-pressed', String(on))
+  if (!ACTION_LABEL_TOGGLES.has(id)) $(id).setAttribute('aria-pressed', String(on))
+  // The docks' status lines end with the mic state.
+  else try { renderDockElapsed() } catch { /* the docks are not built yet */ }
 }
 
 function stopScreenAudio(): void {
@@ -10572,15 +10586,25 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     ;($('micOnlyHere') as HTMLButtonElement).hidden = !line.micOnly
     $('deviceControls').toggleAttribute('data-other-device', line.bothElsewhere)
   }
+  // The mic's state in words and a shape, never in colour alone.
   const micEl = $('micIndicator')
+  let micWords: string
+  let micLive = false
   if (mine?.mic) {
-    micEl.textContent = mine.mic === myDeviceId
-      ? (micTrack?.enabled ? 'Mic: this device' : 'Mic: this device (muted)')
+    micLive = mine.mic === myDeviceId && !!micTrack?.enabled
+    micWords = mine.mic === myDeviceId
+      ? (micTrack?.enabled ? 'Mic on · this device' : 'Muted · this device')
       : 'Your microphone is on your other device.'
-    micEl.classList.toggle('mine', mine.mic === myDeviceId)
   } else {
-    micEl.textContent = micTrack ? 'Mic: on, not yet claimed' : 'Microphone off — turn it on to speak.'
-    micEl.classList.remove('mine')
+    micLive = !!micTrack
+    micWords = micTrack ? 'Mic on, not yet claimed' : 'Mic off. Unmute to speak.'
+  }
+  const micKey = `${micLive ? 'mic' : 'micOff'}|${micWords}`
+  if (micEl.dataset.written !== micKey) {
+    micEl.dataset.written = micKey
+    const words = document.createElement('span')
+    words.textContent = micWords
+    micEl.replaceChildren(icon(micLive ? 'mic' : 'micOff'), words)
   }
   ;($('claimMic') as HTMLButtonElement).hidden = !line.useBoth
 
@@ -10694,14 +10718,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     // style.css for why that matters more than it sounds like it does.
     const devices = document.createElement('span')
     devices.className = 'devices'
+    // Said only for a person on more than one device: one device is not news.
+    if (view.devices.length === 1) devices.dataset.single = ''
     devices.textContent = ` · ${view.devices.length} device${view.devices.length === 1 ? '' : 's'}`
     identity.append(devices)
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     if (view.agent) {
       // Self-declared, like a name: it says what this participant claims to
       // be, and it is what the "agents can hear me" switch acts on.
@@ -10719,12 +10739,20 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       heading.append(identity)
     } else {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      if (!existingCheck) heading.append(check)
-      heading.insertBefore(identity, check)
+      // On a tile the chip is only for what needs attention: a changed code
+      // or a request to compare. The rest is in the person's sheet and the roster.
+      if (!check.classList.contains('key-changed') && check.textContent !== 'check requested') {
+        check.remove()
+        heading.append(identity)
+      } else {
+        if (!existingCheck) heading.append(check)
+        heading.insertBefore(identity, check)
+      }
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
     }
     if (heading.parentElement !== box) box.prepend(heading)
+    syncSpeakingIcon(box)
     const place = (mediaEl: HTMLDivElement | undefined, label = ''): void => {
       if (!mediaEl || mediaEl.childElementCount === 0) { if (mediaEl?.parentElement === box) mediaEl.remove(); return }
       mediaEl.dataset.cameraLabel = label
@@ -11037,18 +11065,9 @@ function renderSheetRoster(views: ParticipantView[], me: string): void {
       if (view.owner) identity.append(ownerRun(view.owner))
       else if (view.ownerClaim) identity.append(ownerClaimRun(view.ownerClaim))
     }
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     const existingCheck = row.querySelector<HTMLButtonElement>('.verifyChip')
     if (view.participant !== me) {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      // Said as the question it answers, not as a state: "not checked" was the
-      // most common label in the room and told nobody anything.
-      if (check.classList.contains('unknown') && check.textContent === 'not checked') check.textContent = 'Is this really them?'
       if (check.classList.contains('verified')) {
         const badge = document.createElement('span')
         badge.className = 'badge checked'
@@ -15988,6 +16007,8 @@ function unreadBadge(className: string, count: number, label: string, opts: { st
   // accessible name; standing alone, outside a labelled control, it needs
   // one that does, or the fuller label is never heard.
   if (opts.standalone) badge.setAttribute('role', 'img')
+  // Agent counts differ from people's by more than their fill: a robot mark.
+  if (className.split(' ').includes('agent')) badge.prepend(icon('agent'))
   return badge
 }
 
@@ -17501,8 +17522,17 @@ function verifyChip(view: ParticipantView, name: string, existing?: HTMLButtonEl
       chip.title = 'They asked to compare words. Open to accept or decline.'
     }
   } catch { /* Saved protocol failure is explained when the dialog opens. */ }
-  chip.toggleAttribute('data-call-neutral', label === 'not checked' || (shown.status === 'verified' && label === shown.label))
-  if (chip.textContent !== label) chip.textContent = label
+  chip.toggleAttribute('data-call-neutral', label === 'Not checked' || (shown.status === 'verified' && label === shown.label))
+  // A shape beside the words: a warning for a changed code, an information
+  // mark for what has not been checked. Neither rests on colour.
+  const mark = label === 'code changed' ? 'warn' : label === 'Not checked' ? 'info' : undefined
+  const key = `${mark ?? ''}|${label}`
+  if (chip.dataset.written !== key) {
+    chip.dataset.written = key
+    const words = document.createElement('span')
+    words.textContent = label
+    chip.replaceChildren(...(mark ? [icon(mark)] : []), words)
+  }
   chip.onclick = () => showVerification(view, name, seen.status)
   return chip
 }
@@ -17646,8 +17676,24 @@ function paintSpeaking(): void {
   for (const box of document.querySelectorAll<HTMLElement>('[data-devices]')) {
     const devices = (box.dataset.devices ?? '').split(' ').filter(Boolean)
     box.classList.toggle('speaking', devices.some((d) => speaking.has(d)))
+    syncSpeakingIcon(box)
   }
   paintSpeakingLine()
+}
+
+/** A speaking tile or chip carries the speaker icon before its name, so it
+ *  is not told apart by a ring or a plate colour alone. Decorative: the
+ *  Speaking line says who, and speakers are never announced. */
+function syncSpeakingIcon(box: HTMLElement): void {
+  const label = box.classList.contains('callChip') ? box : box.querySelector<HTMLElement>(':scope > h3')
+  if (!label) return
+  const present = label.querySelector(':scope > svg.speakingIcon')
+  const speaking = box.classList.contains('speaking')
+  if (speaking && !present) {
+    const mark = icon('speaking')
+    mark.classList.add('speakingIcon')
+    label.prepend(mark)
+  } else if (!speaking && present) present.remove()
 }
 
 /** How long a name stays on the "Speaking:" line after that person stops -
@@ -20841,7 +20887,7 @@ function renderRooms(): void {
   $('appHome').setAttribute('aria-disabled', String(hasUnsentWork()))
   $('workspaceNote').textContent = !session || roomBusyHolds > 0 ? ''
     : busy ? 'Finish sending or stop adding files before switching. You can also open the other room in a new tab.'
-    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose its room again, or Back to the call, to return.'
+    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose Return to go back to it.'
     : hasUnsentWork() ? 'Your drafts stay here while you switch.' : ''
   const focused = document.activeElement as HTMLElement | null
   const focusedRoom = focused && list.contains(focused) ? focused.closest<HTMLElement>('[data-room]')?.dataset.room : undefined
@@ -22297,12 +22343,14 @@ function renderDock(): void {
 /** The dock's clock: how long the call has been going, written once a second
  *  and never announced (the element says `aria-live="off"`). */
 function renderDockElapsed(): void {
+  // The bar ends with the mic's state in words, so it is not only an icon.
+  const mic = micTrack?.enabled ? 'Mic on' : 'Muted'
   const since = dockedCall?.session.call?.since
-  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())}`
+  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())} · ${mic}`
   if ($('callDockElapsed').textContent !== text) $('callDockElapsed').textContent = text
   // The same clock over the conversation of the call this device is on.
   const here = mediaSession()?.call?.since
-  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())}`
+  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())} · ${mic}`
   if ($('callChatBarElapsed').textContent !== line) $('callChatBarElapsed').textContent = line
 }
 setInterval(() => { if (dockedCall || !$('callChatBar').hidden) renderDockElapsed() }, 1000)
@@ -22908,7 +22956,7 @@ function announceCallShortcut(message: string): void {
 
 function micToggleFromShortcut(): void {
   toggleMic()
-    .then(() => announceCallShortcut(micTrack?.enabled ? 'Microphone on' : 'Microphone off'))
+    .then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted'))
     .catch((err) => setStatus(describeError(err)))
 }
 
@@ -23021,10 +23069,10 @@ const NARROW_ROOM_BAR = '(max-width: 599px)'
 const ROOM_INFO_KEYS = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘I' : 'Ctrl+I'
 
 /** Whether the header has put its call and share actions in the menu:
- *  320 px wide with Huge text, where the title would have no room. */
+ *  under 18 rem across (text-size.ts), where the title would have no room. */
 function callActionsInMenu(): boolean {
   const root = document.documentElement
-  return window.matchMedia('(max-width: 359px)').matches && root.dataset.textSize === 'huge' && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
+  return root.hasAttribute('data-tight-width') && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
 }
 
 function currentKnownRoom(): KnownRoom | undefined {
@@ -24874,7 +24922,7 @@ $('toggleMirror').addEventListener('click', () => {
   deviceStore.set('kithmoot.mirror-self', String(!mirrorSelf()))
   applyMirrorSelf()
 })
-$('callDockMic').addEventListener('click', () => { void toggleMic().catch(err => noteMediaBlocked('Microphone', err)) })
+$('callDockMic').addEventListener('click', () => { void toggleMic().then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted')).catch(err => noteMediaBlocked('Microphone', err)) })
 for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
   $(id).addEventListener('click', () => {
     galleryCollapsed = !$('callSurface').hasAttribute('data-gallery-collapsed')
@@ -26350,12 +26398,31 @@ function currentTextSize(): 'standard' | 'large' | 'huge' {
   const size = document.documentElement.dataset.textSize
   return size === 'large' || size === 'huge' ? size : 'standard'
 }
+/** The appearance and palette chosen on this device, as appearance.ts wrote them on the root. */
+function currentAppearance(): { appearance: string; palette: string } {
+  const { theme, palette } = document.documentElement.dataset
+  return { appearance: theme ?? 'system', palette: palette ?? 'standard' }
+}
+/** Choose an appearance through the radios appearance.ts already listens to
+ *  (main.ts must not import it, for the same reason as the text size). */
+function chooseAppearance(value: string): void {
+  const radio = document.querySelector<HTMLInputElement>(`[data-appearance] input[type=radio][value="${value}"]`)
+  if (!radio) return
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
+}
+function choosePalette(on: boolean): void {
+  const box = document.querySelector<HTMLInputElement>('[data-appearance] input[type=checkbox][value="blue-yellow"]')
+  if (!box) return
+  box.checked = on
+  box.dispatchEvent(new Event('change', { bubbles: true }))
+}
 /** Choose a text size through the radios text-size.ts already listens to.
  *  main.ts must not import text-size.ts: the startup gate loads that module
  *  on its own, first (ordinary-startup-entry.ts), and a static import here
  *  would fetch it again once the gate has closed. */
 function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
-  const radio = document.querySelector<HTMLInputElement>(`[data-text-size] input[type=radio][value="${size}"]`)
+  const radio = document.querySelector<HTMLInputElement>(`fieldset[data-text-size] input[type=radio][value="${size}"]`)
   if (!radio) return
   radio.checked = true
   // The change bubbles to text-size.ts, which saves and applies it, and to
@@ -26378,7 +26445,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
         call: $('callToggle').getAttribute('aria-label') ?? 'Start call',
         search: model.open, invite: model.open && model.invite, agent: model.open && model.agent,
         polls: model.open && model.polls,
-        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(),
+        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(), ...currentAppearance(),
         leaveLabel: model.peer ? 'Leave private chat…' : 'Leave room…',
       }
       const key = JSON.stringify(state)
@@ -26405,6 +26472,13 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       'text-size-standard': () => chooseTextSize('standard'),
       'text-size-large': () => chooseTextSize('large'),
       'text-size-huge': () => chooseTextSize('huge'),
+      'appearance-system': () => chooseAppearance('system'),
+      'appearance-light': () => chooseAppearance('light'),
+      'appearance-dark': () => chooseAppearance('dark'),
+      'appearance-contrast-light': () => chooseAppearance('contrast-light'),
+      'appearance-contrast-dark': () => chooseAppearance('contrast-dark'),
+      'palette-standard': () => choosePalette(false),
+      'palette-blue-yellow': () => choosePalette(true),
       call: inRoom(() => $('callToggle').click()),
       search: inRoom(() => conversationSearch.open($('chatSearch'))),
       invite: inRoom(() => { if (roomMenuModel().invite) openInviteDialog(false) }),
@@ -26422,7 +26496,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
     // The room opens and closes behind a `hidden` attribute, and the text size
     // is chosen on radios the page already listens to.
     new MutationObserver(() => publishDesktopMenu()).observe($('roomArea'), { attributes: true, attributeFilter: ['hidden'] })
-    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('[data-text-size]')) publishDesktopMenu() })
+    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('fieldset[data-text-size], [data-appearance]')) publishDesktopMenu() })
     document.addEventListener('shell:destination', () => publishDesktopMenu())
     publishDesktopMenu()
   }
@@ -27022,7 +27096,7 @@ $('shareQrDetails').addEventListener('toggle', () => {
 })
 
 $('toggleMic').addEventListener('click', () => {
-  toggleMic().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Microphone', err))
+  toggleMic().then(() => { noteMediaBlocked(undefined); announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted') }).catch((err) => noteMediaBlocked('Microphone', err))
 })
 $('toggleCamera').addEventListener('click', () => {
   toggleCamera().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Camera', err))

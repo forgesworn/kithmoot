@@ -35,7 +35,7 @@
 .audioSignal[data-speaking] { border-color: var(--accent); }
 .audioSignal[data-speaking] .audioSignalState { color: var(--text); font-weight: 600; }
 .audioTrace, .audioLevel { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 18px; color: #fff; background: #1b1b1f; border-radius: 3px; }
-.audioSignal[data-speaking] :is(.audioTrace, .audioLevel) { color: #52d5ff; }
+.audioSignal[data-speaking] :is(.audioTrace, .audioLevel) { color: var(--speak-ink); }
 .audioBaseline { fill: none; stroke: #fff; stroke-width: 1; }
 .audioEnvelope { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .audioLevel { display: none; height: 8px; border: 1px solid currentColor; }

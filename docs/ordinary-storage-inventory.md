@@ -109,7 +109,23 @@ JSON/labels hold intact. See [board-context custody](ordinary-board-context.md).
 The physical classifier keeps protected the exact browser key
 `kithmoot.textSize` with `standard`, `large` or `huge`, from independently loaded
 `text-size.ts`. It contains no identifier and only selects a root-font scale.
-Invalid values hold during strict preflight. The independent module is now
+Invalid values hold during strict preflight.
+
+Two more exact browser keys sit in the same `appearance` family, from
+independently loaded `appearance.ts`. Neither contains an identifier; each only
+selects a set of colours, and absence of the key means System (and the standard
+palette), so choosing System or turning the palette off removes the key rather
+than writing a value.
+
+| Key | Allowed values |
+|---|---|
+| `kithmoot.appearance` | `light`, `dark`, `contrast-light`, `contrast-dark` |
+| `kithmoot.palette` | `blue-yellow` |
+
+Anything else, including `system`, `standard`, an empty string and a different
+case, holds during strict preflight. Neither key is published, synced,
+bookmarked or sent anywhere; Forget this browser removes both with every other
+`kithmoot.` key. The independent module is now
 imported only after the root absence guard. Its protected appearance consumer
 remains unmounted; no visual exception is adopted.
 

@@ -69,7 +69,7 @@ names('entryLayout', ['kithmoot.notify', 'kithmoot.notify-text', 'kithmoot.hide-
   'kithmoot.desktopChatDrawerOpen', 'kithmoot.desktopProjectsRailOpen', 'kithmoot.desktopProjectsRailWidth'])
 add('entryLayout', `kithmoot\\.(?:knock|invited)\\.v1\\.${H}`)
 add('entryLayout', `kithmoot\\.conversation\\.v1\\.${A}\\.(?:${H}|undefined)`, ['tab'])
-names('appearance', ['kithmoot.textSize'])
+names('appearance', ['kithmoot.textSize', 'kithmoot.appearance', 'kithmoot.palette'])
 names('callCoordination', ['kithmoot.call-tab-lock.msg'])
 
 function notificationName(name: string): boolean {
@@ -105,7 +105,11 @@ function specialValue(name: string, family: OrdinaryPhysicalRoute['family'], raw
   if (family === 'operationMarkers') { if (ordinaryOperationNames(validateOrdinaryOperationMarker(raw).tab).marker !== name) hold() }
   else if (family === 'signal') { if (!UUID.test(raw)) hold() }
   else if (family === 'tabMarker') { if (!/^[0-9a-f]{64}$/.test(raw)) hold() }
-  else if (family === 'appearance') { if (!['standard', 'large', 'huge'].includes(raw)) hold() }
+  else if (family === 'appearance') {
+    const allowed = name === 'kithmoot.appearance' ? ['light', 'dark', 'contrast-light', 'contrast-dark']
+      : name === 'kithmoot.palette' ? ['blue-yellow'] : ['standard', 'large', 'huge']
+    if (!allowed.includes(raw)) hold()
+  }
   else if (family === 'callCoordination') {
     const v: unknown = JSON.parse(raw)
     const object = (o: unknown, fields: string[]): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).join(',') === fields.join(',')

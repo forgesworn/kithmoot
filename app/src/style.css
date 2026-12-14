@@ -1,54 +1,14 @@
+@import './theme-tokens.css';
+
 :root {
-  /* Every colour in the sheet is named here and nowhere else.
+  /* Colour lives in app/src/theme/tokens.json and is generated into
+     theme-tokens.css (npm run theme): the dark and light themes, the two
+     high contrast themes, the colour vision palette and the forced-colours
+     rules. This block keeps only what is not colour.
 
      One token set for the web, the desktop window and Android, taken from
      the logo's turquoise and deep blue on cool neutrals (design-calm-shell,
-     section 4.2). Body text is 7:1 or better on every surface it sits on in
-     both themes, muted text 6.4:1 at worst, and each focus ring and control
-     boundary at least 3:1 on its ground.
-
-     A few names from before the calm shell stay, as aliases at the end of
-     each theme block, so the rules that still use them resolve to the new
-     values and can be retired one at a time. */
-  color-scheme: dark light;
-
-  /* Grounds. The canvas, the chrome around it, menus and fields, and the
-     fill of a hovered, pressed or chosen row. */
-  --bg: #0f1215;
-  --surface: #15191d;
-  --raised: #1d2226;
-  --bubble: #1d2226;
-  --selected: #262c32;
-
-  /* Lines. A hairline only separates; it is never the one thing marking
-     the edge of a control. A control's own boundary is --control-line. */
-  --line: #2a3036;
-  --control-line: #707b86;
-
-  /* Ink */
-  --text: #ecf0f3;
-  --muted: #afbac4;
-  --accent: #2cc5cc;
-  --on-accent: #032326;
-  --link: #62d7dc;
-  --focus: #62d7dc;
-  --mine: #0c5961;
-  --on-mine: #ecf0f3;
-
-  /* Meanings */
-  --danger: #ff8a80;
-  --danger-fill: #b3261e;
-  --on-danger-fill: #ffffff;
-  --ok: #6dd18a;
-  --warn: #f3cd8e;
-  --agent: #b9afff;
-
-  /* A picture is letterboxed against black in either theme: that is what a
-     video is shown against, not a property of the page around it. */
-  --video-bg: #000;
-
-  /* One shadow, for what floats: menus, popovers, sheets. */
-  --shadow: 0 8px 24px rgb(0 0 0 / 45%), 0 1px 2px rgb(0 0 0 / 40%);
+     section 4.2). */
 
   /* Type: five sizes. Times, previews and captions; body and menus (a
      touch larger where a finger is the pointer); titles; destination
@@ -77,106 +37,6 @@
   --r-full: 999px;
   --ctl: 36px;
   --row: 36px;
-
-  /* Text that sits ON a filled danger patch. It flips with the theme,
-     because the fill does: a bright pink wants dark ink, a deep red white. */
-  --on-danger: #2a0a0a;
-
-  /* The agent label on a roster tile or a call chip is a fill with white
-     ink; in the conversation it is an outlined pill in --agent. */
-  --on-agent: #fff;
-  --agent-fill: #6a5fc4;
-
-  /* The self-destruct countdown: a fill and its ink per stage, then the
-     final minute's banner. Each ink is at least 4.5:1 on its fill in both
-     themes (checked by hand with the WCAG formula; see the commit). */
-  --fuse-green: #12301c;
-  --on-fuse-green: #8ee3ab;
-  --fuse-amber: #3b2a06;
-  --on-fuse-amber: #ffcf6e;
-  --fuse-red: #4a1212;
-  --on-fuse-red: #ffb0aa;
-  --fuse-neutral: #24262b;
-  --on-fuse-neutral: #c9c4b8;
-  --fuse-banner: #7a1712;
-  --on-fuse-banner: #ffffff;
-
-  /* Names from before the calm shell. */
-  --panel: var(--surface);
-  --border: var(--line);
-  --box-border: var(--line);
-  --control: var(--selected);
-  --control-hover: var(--line);
-  --control-border: var(--line);
-  --field: var(--raised);
-  --field-border: var(--control-line);
-  --accent-dim: var(--selected);
-  --focus-glow: transparent;
-  --pair-bg: var(--surface);
-  --chip: var(--selected);
-  --drop-shadow: rgb(0 0 0 / 50%);
-  --danger-border: #a33;
-  --live: var(--ok);
-  --on-live: #08210a;
-  --agent-bubble: var(--surface);
-  --bubble-mine-border: var(--mine);
-  --system-ink: var(--muted);
-}
-
-/* The same app, in the light the reader asked for.
-
-   Only the tokens change. Every rule below is written once and neither
-   theme is the special case - which is the only way a second theme stays
-   true a month later. The accent goes DARK here rather than staying bright:
-   a colour that carries text on a dark ground has to carry it on a pale one
-   too, and a bright turquoise on white is unreadable. */
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #ffffff;
-    --surface: #f3f6f8;
-    --raised: #ffffff;
-    --bubble: #eef2f5;
-    --selected: #e2e9ef;
-
-    --line: #dce3e9;
-    --control-line: #75828f;
-
-    --text: #102a43;
-    --muted: #3f5468;
-    --accent: #073b7a;
-    --on-accent: #ffffff;
-    --link: #0a4c96;
-    --focus: #0a4c96;
-    --mine: #073b7a;
-    --on-mine: #ffffff;
-
-    --danger: #a3130e;
-    --danger-fill: #a3130e;
-    --ok: #1c6f38;
-    --warn: #6b4310;
-    --agent: #4b3fb0;
-
-    --shadow: 0 8px 24px rgb(16 42 67 / 16%), 0 1px 2px rgb(16 42 67 / 12%);
-
-    --on-danger: #ffffff;
-    --agent-fill: #5b4fbe;
-
-    --drop-shadow: rgb(40 34 24 / 22%);
-    --danger-border: #b8524e;
-    --on-live: #ffffff;
-
-    /* Amber on a pale ground needs a dark ink, not an amber one. */
-    --fuse-green: #dff2e5;
-    --on-fuse-green: #145a2c;
-    --fuse-amber: #fbedc8;
-    --on-fuse-amber: #5c3b00;
-    --fuse-red: #fadedb;
-    --on-fuse-red: #8a1a16;
-    --fuse-neutral: #ebe7de;
-    --on-fuse-neutral: #4a463e;
-    --fuse-banner: #9c2420;
-    --on-fuse-banner: #ffffff;
-  }
 }
 
 /* Touch gets taller controls and rows. `any-pointer`, because a touchscreen
@@ -186,49 +46,6 @@
     --ctl: 44px;
     --row: 48px;
     --fs-2: 1rem;
-  }
-}
-
-/* Turned up when the OS asks for more contrast (`prefers-contrast: more`):
-   every line reads as a line rather than a suggestion, muted text moves
-   closer to the page's own foreground, and the focus ring below thickens.
-   Modest on purpose - this sits on top of the light/dark values above, the
-   same way light already sits on top of dark, rather than a third theme. */
-@media (prefers-contrast: more) {
-  :root {
-    --muted: #d4dce3;
-    --line: #707b86;
-    --control-line: #9aa5b0;
-    --on-fuse-green: #b5f0c9;
-    --on-fuse-amber: #ffe2a6;
-    --on-fuse-red: #ffd0cc;
-    --on-fuse-neutral: #e6e2d8;
-  }
-}
-@media (prefers-contrast: more) and (prefers-color-scheme: light) {
-  :root {
-    --muted: #24384c;
-    --control-line: #4e5b68;
-    --line: #75828f;
-    --on-fuse-green: #0b3d1c;
-    --on-fuse-amber: #3f2800;
-    --on-fuse-red: #640f0c;
-    --on-fuse-neutral: #2e2b26;
-  }
-}
-
-/* Forced colours (Windows contrast themes) take the system's own palette
-   for everything. What the tokens drew with fills alone is given a real
-   border here, because a background is thrown away and a box-shadow is not
-   a boundary; each component adds its own line to this block as it gains
-   one. */
-@media (forced-colors: active) {
-  :root {
-    --line: CanvasText;
-    --control-line: CanvasText;
-    --focus: Highlight;
-    --link: LinkText;
-    --agent: CanvasText;
   }
 }
 
@@ -399,6 +216,9 @@ summary:focus-visible,
   :is(input, textarea, select, button, summary, [role=tab]):focus-visible {
     outline-width: 3px;
   }
+}
+:root[data-theme^="contrast"] :is(input, textarea, select, button, summary, [role=tab]):focus-visible {
+  outline-width: 3px;
 }
 
 section {
@@ -672,7 +492,7 @@ section {
 .arrivalRoomBrand { display: flex; align-items: center; gap: .65rem; margin-top: 1rem; min-width: 0; }
 #arrivalRoomBrandName { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .logoEditor { box-sizing: border-box; width: min(29rem, calc(100vw - 1rem)); max-width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); padding: 1rem; border-radius: var(--r-m); overflow-y: auto; background: var(--bg); color: var(--text); box-shadow: var(--shadow); border: 0;}
-.logoEditor::backdrop { background: rgb(0 0 0 / 55%); }
+.logoEditor::backdrop { background: var(--scrim); }
 .logoEditor h2 { margin: 0 0 .75rem; font-size: var(--fs-4); overflow-wrap: anywhere; }
 .logoEditor figure { margin: .75rem auto; width: min(100%, 14rem); text-align: center; }
 .logoEditor canvas { display: block; width: 100%; height: auto; border-radius: var(--r-m); background: var(--panel); }
@@ -873,7 +693,7 @@ section {
   color: var(--danger);
 }
 
-.toggle[data-on='true'] {
+.toggle[data-on='true']:not(#toggleMic) {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -891,10 +711,6 @@ section {
   font-size: var(--fs-2);
   color: var(--muted);
   min-height: 1.1rem;
-}
-
-.indicator.mine {
-  color: var(--ok);
 }
 
 /* The preview strip: where your own picture sits until you join. Once you
@@ -972,10 +788,10 @@ section {
 }
 
 /* The device count is worth a card's space and not a chip's: on a chip it
-   is the same nine characters after every single name. The claim it makes
-   - one person, two devices - is carried by the `linked` badge and the
-   accent border, which are still here. */
-#room .participant:not(:has(video)) h3 .devices {
+   is the same nine characters after every single name. It is shown for a
+   person on two or more devices, which is the claim it makes; the `linked`
+   accent border says the same. */
+#room .participant:not(:has(video)) h3 .devices[data-single] {
   display: none;
 }
 
@@ -1508,7 +1324,7 @@ video {
   font-weight: 600;
 }
 .profileSettings { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; border-radius: var(--r-m); background: var(--panel); color: var(--text); box-shadow: var(--shadow); border: 0;}
-.profileSettings::backdrop { background: rgb(0 0 0 / 55%); }
+.profileSettings::backdrop { background: var(--scrim); }
 .profileSettingsHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .profileSettingsHeader h2 { font-size: var(--fs-4); margin: 0; }
 .profileSettingsHeader button { min-height: 44px; }
@@ -1534,7 +1350,7 @@ video.screenPreview.selfMirrorGuard { visibility: hidden; }
   padding: .5rem 1rem;
   font-size: var(--fs-1);
   color: #fff;
-  background: #101114;
+  background: var(--viewer-bg);
 }
 dialog.shareViewer { position: fixed; inset: 1rem; margin: auto; width: calc(100vw - 2rem); max-width: none; height: calc(100dvh - 2rem); max-height: none; padding: 0; border-radius: var(--r-m); box-shadow: var(--shadow); border: 0;}
 .shareViewer { background: var(--panel); color: var(--text); }
@@ -1550,7 +1366,7 @@ dialog.shareViewer { position: fixed; inset: 1rem; margin: auto; width: calc(100
 /* On a touch screen drawing has to be switched on before a finger draws, so
    the button that does it stands out from the zoom controls beside it. */
 @media (pointer: coarse) { .shareViewerControls .shareDrawButton { border-color: var(--accent); color: var(--accent); font-weight: 600; } }
-.shareViewport { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #080b0d; touch-action: none; }
+.shareViewport { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--viewer-bg); touch-action: none; }
 .shareViewport.zoomed { cursor: grab; }
 .shareViewport.zoomed:active { cursor: grabbing; }
 .shareViewport.drawing { cursor: crosshair; }
@@ -2375,24 +2191,24 @@ button.primary:hover:not(:disabled) {
 }
 
 .donorRing.ring-1 {
-  border-color: #6b4a2c;
+  border-color: var(--donor-1);
 }
 
 .donorRing.ring-2 {
-  border-color: #8e5c28;
+  border-color: var(--donor-2);
 }
 
 .donorRing.ring-3 {
-  border-color: #b87020;
+  border-color: var(--donor-3);
 }
 
 .donorRing.ring-4 {
-  border-color: #d98218;
+  border-color: var(--donor-4);
 }
 
 /* Bitcoin orange, and the only one that glows. */
 .donorRing.ring-5 {
-  border-color: #f7931a;
+  border-color: var(--donor-5);
   box-shadow: 0 0 6px 1px rgb(247 147 26 / 70%);
 }
 
@@ -3201,7 +3017,7 @@ label.note {
   box-shadow: var(--shadow);
   border: 0;
 }
-.actionDialog::backdrop { background: rgb(0 0 0 / 55%); backdrop-filter: blur(3px); }
+.actionDialog::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .actionDialog h2 { margin: 0 0 .75rem; font-size: var(--fs-4); text-transform: none; color: var(--text); }
 .actionDialog p { margin: 0; line-height: 1.55; white-space: pre-line; }
 .roomBusy h2 { display: flex; align-items: center; gap: .65rem; }
@@ -3610,25 +3426,15 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
 }
 .roomAvatar { position: relative; overflow: hidden; }
 .roomAvatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* Eight colours, each 4.5:1 or better against its white initial. */
-.roomAvatar[data-slot='0'] { --avatar: #0e7fa3; }
-.roomAvatar[data-slot='1'] { --avatar: #7a5fc4; }
-.roomAvatar[data-slot='2'] { --avatar: #b54c25; }
-.roomAvatar[data-slot='3'] { --avatar: #357d46; }
-.roomAvatar[data-slot='4'] { --avatar: #9c4479; }
-.roomAvatar[data-slot='5'] { --avatar: #6b7020; }
-.roomAvatar[data-slot='6'] { --avatar: #2a6db0; }
-.roomAvatar[data-slot='7'] { --avatar: #8c5616; }
-@media (prefers-color-scheme: light) {
-  .roomAvatar[data-slot='0'] { --avatar: #0b6b8a; }
-  .roomAvatar[data-slot='1'] { --avatar: #6a4fb3; }
-  .roomAvatar[data-slot='2'] { --avatar: #a2431f; }
-  .roomAvatar[data-slot='3'] { --avatar: #2f6f3e; }
-  .roomAvatar[data-slot='4'] { --avatar: #8a3a6b; }
-  .roomAvatar[data-slot='5'] { --avatar: #5b5f1c; }
-  .roomAvatar[data-slot='6'] { --avatar: #1f5f9e; }
-  .roomAvatar[data-slot='7'] { --avatar: #7a4a12; }
-}
+/* Eight colours (tokens --avatar-0 to --avatar-7), checked against the white initial. */
+.roomAvatar[data-slot='0'] { --avatar: var(--avatar-0); }
+.roomAvatar[data-slot='1'] { --avatar: var(--avatar-1); }
+.roomAvatar[data-slot='2'] { --avatar: var(--avatar-2); }
+.roomAvatar[data-slot='3'] { --avatar: var(--avatar-3); }
+.roomAvatar[data-slot='4'] { --avatar: var(--avatar-4); }
+.roomAvatar[data-slot='5'] { --avatar: var(--avatar-5); }
+.roomAvatar[data-slot='6'] { --avatar: var(--avatar-6); }
+.roomAvatar[data-slot='7'] { --avatar: var(--avatar-7); }
 .roomAvatar[data-slot='ended'] { background: var(--control-hover); color: var(--muted); }
 /* One line, truncated with an ellipsis rather than crowding the time and
    pill beside it - the row's own min-width:0 track still shrinks at 200%
@@ -3776,6 +3582,8 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
   .bubble { border: 1px solid var(--control-line); }
   .messageReactions button { box-shadow: inset 0 0 0 1px var(--control-line); }
 }
+:root[data-theme^="contrast"] .bubble { border: 1px solid var(--control-line); }
+:root[data-theme^="contrast"] .messageReactions button { box-shadow: inset 0 0 0 1px var(--control-line); }
 
 @media (display-mode: standalone) {
   html, body { overscroll-behavior: none; }
@@ -3929,12 +3737,12 @@ select {
 }
 .roomProject { display: inline-block; font-size: var(--fs-1); color: var(--accent); margin-bottom: .25rem; }
 #projectEditor { width: min(34rem, calc(100vw - 2rem)); padding: 0; color: var(--text); background: var(--bg); border-radius: var(--r-m); max-height: calc(100svh - 2rem); }
-#projectEditor::backdrop { background: rgb(0 0 0 / 55%); }
+#projectEditor::backdrop { background: var(--scrim); }
 #projectRoomName { font-weight: 600; overflow-wrap: anywhere; }
 #projectName { font-family: inherit; }
 .organiseRoom { margin: 0; font-size: var(--fs-1); min-height: 44px; }
 .sharedProjectsSheet { width: min(48rem, calc(100vw - 2rem)); padding: 0; color: var(--text); background: var(--bg); border-radius: var(--r-m); max-height: calc(100svh - 2rem); box-shadow: var(--shadow); border: 0;}
-.sharedProjectsSheet::backdrop { background: rgb(0 0 0 / 55%); }
+.sharedProjectsSheet::backdrop { background: var(--scrim); }
 .sharedProjectsLead { font-size: var(--fs-3); margin-top: 0; }
 .sharedProjectsActions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .sharedProjectsActions button { margin: 0; }
@@ -4064,6 +3872,8 @@ button.replyQuote:focus-visible { outline: 2px solid var(--focus); outline-offse
   .bubble .replyQuote { border: 1px solid currentColor; border-left-width: 3px; }
   .bubble .replyQuote .quoteLine, .msg.mine .bubble .replyQuote .quoteLine { color: inherit; opacity: 1; }
 }
+:root[data-theme^="contrast"] .bubble .replyQuote { border: 1px solid currentColor; border-left-width: 3px; }
+:root[data-theme^="contrast"] .bubble .replyQuote .quoteLine, :root[data-theme^="contrast"] .msg.mine .bubble .replyQuote .quoteLine { color: inherit; opacity: 1; }
 /* The composer's bar for a reply wears the same bar. */
 .composerContext.replying { border-left: 3px solid var(--accent); border-radius: var(--r-s); }
 .composerContext.replying .contextExcerpt { color: var(--muted); }
@@ -4156,8 +3966,8 @@ button.replyQuote:focus-visible { outline: 2px solid var(--focus); outline-offse
 .relayCircle input { width: 1.2rem; height: 1.2rem; }
 .relayAddress, .relayHealth { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .relayHealth { font-size: var(--fs-1); color: var(--muted); }
-.relayHealth[data-state="connected"] { color: #168368; }
-.relayHealth[data-state="disconnected"] { color: #b95040; }
+.relayHealth[data-state="connected"] { color: var(--ok); }
+.relayHealth[data-state="disconnected"] { color: var(--danger); }
 .relayRoomNote { grid-column: 1 / -1; font-size: var(--fs-1); color: var(--muted); }
 .relayAddForm { display: grid; gap: .5rem; margin: 1rem 0; }
 @media (max-width: 36rem) {
@@ -4204,7 +4014,7 @@ button.replyQuote:focus-visible { outline: 2px solid var(--focus); outline-offse
 
 /* Inviting people is a primary room action; the same controls remain in details. */
 #inviteDialog { width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border-radius: var(--r-m); background: var(--bg); color: var(--text); overflow-wrap: anywhere; box-shadow: var(--shadow); border: 0;}
-#inviteDialog::backdrop { background: rgb(0 0 0 / 55%); backdrop-filter: blur(3px); }
+#inviteDialog::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 #inviteDialog .sheetBar { flex-wrap: wrap; }
 #inviteDialog .sheetBar h2 { font-size: var(--fs-3); text-transform: none; }
 #inviteDialog .linkBox { margin: 0; padding: 0; border: 0; }
@@ -4642,7 +4452,7 @@ button.primary:hover:not(:disabled) {
     top: .3rem;
     left: .3rem;
     z-index: 1;
-    background: rgb(0 0 0 / 55%);
+    background: var(--scrim);
     color: #fff;
     padding: .1rem .4rem;
     border-radius: var(--r-s);
@@ -4736,7 +4546,7 @@ input[type="search"] { font-family: inherit; }
   box-sizing: border-box; width: min(420px, 94vw); max-height: calc(100dvh - 2rem); padding: var(--s4);
   border: 0; border-radius: var(--r-m); background: var(--panel); color: var(--text); box-shadow: var(--shadow);
 }
-#inviteToRoom::backdrop { background: rgb(0 0 0 / 55%); }
+#inviteToRoom::backdrop { background: var(--scrim); }
 #inviteToRoom[open] { display: flex; flex-direction: column; }
 #inviteToRoomForm { display: flex; flex-direction: column; gap: var(--s3); min-height: 0; }
 #inviteToRoomTitle { margin: 0; font-size: var(--fs-4); overflow-wrap: anywhere; }
@@ -4951,7 +4761,7 @@ input[type="search"] { font-family: inherit; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant > .tracks { margin-top: .2rem; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant:has(video) { order: -1; position: relative; display: block; padding: .3rem; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 { margin: 0 0 .2rem; font-size: var(--fs-1); }
-  #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 .devices { display: none; }
+  #callStage #whoIsHere :where(#room:not([data-layout])) .participant h3 .devices[data-single] { display: none; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant:has(video) > .tracks { display: none; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media { margin-top: 0; }
   #callStage #whoIsHere :where(#room:not([data-layout])) .participant .media video,
@@ -4975,6 +4785,8 @@ input[type="search"] { font-family: inherit; }
 .textSizeChoice label:has(input:checked) { border-color: var(--accent); background: var(--accent-dim); color: var(--text); font-weight: 600; }
 .textSizeChoice label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .textSizeChoice input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+.appearanceChoice .note { flex: 1 1 100%; margin: 0; }
+.appearanceChoice .appearancePalette { flex: 1 1 100%; justify-content: flex-start; }
 
 /* Hints inside a field at AA. The browser's own placeholder grey measured
    3.9:1 on the dark field. */
@@ -5078,7 +4890,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 .tidyUp .checkRow { display: flex; gap: .5rem; align-items: flex-start; margin: .75rem 0; }
 
 .attachment .attachmentImage { position: relative; display: block; max-width: 100%; }
-.attachmentPreviewFrame { display: block; border: 0; background: #101114; }
+.attachmentPreviewFrame { display: block; border: 0; background: var(--viewer-bg); }
 .attachment .attachmentPreviewFrame { width: 100%; border-radius: var(--r-s); }
 .attachment .attachmentPreview-image,
 .attachment .attachmentPreview-video { height: 320px; }
@@ -5113,6 +4925,18 @@ dialog.attachmentViewer { width: calc(100vw - 2rem); height: calc(100dvh - 2rem)
 #callDockMic[data-on='false'] > .callLabelOn,
 #callChatBarMic[data-on='true'] > .callLabelOff,
 #callChatBarMic[data-on='false'] > .callLabelOn { display: none; }
+/* The word is the action: exactly one of Mute and Unmute shows, in every
+   layout, because it is also the button's accessible name. */
+#toggleMic[data-on='true'] > .callLabelOff,
+#toggleMic[data-on='false'] > .callLabelOn { display: none; }
+/* The mic's state is the shape of its icon and the word, not a colour. */
+#callDockMic > .callIcon, #callChatBarMic > .callIcon { display: block; flex: none; }
+#callDockMic, #callChatBarMic { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); }
+#callDockMic[data-on='true'] > .callIconOff,
+#callDockMic[data-on='false'] > .callIconOn,
+#callChatBarMic[data-on='true'] > .callIconOff,
+#callChatBarMic[data-on='false'] > .callIconOn { display: none; }
+#micIndicator { display: flex; align-items: center; gap: var(--s1); color: var(--text); }
 .callChatBar { flex: 0 0 auto; margin: 0 0 .4rem; }
 html[data-call-docked] #callBay,
 html[data-call-docked] #callStrip,
@@ -5174,6 +4998,9 @@ html[data-call-docked] #callToggle { display: none !important; }
 #roomFuseBurn::after { content: ''; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--r-full); background: currentColor; box-shadow: 0 0 10px 2px currentColor; }
 .roomFuse[data-stage='final'] .roomFuseSpark { animation-duration: 1.2s; }
 @keyframes fuseGlow { 50% { transform: scale(1.18) rotate(30deg); opacity: .75; } }
+/* Fixed artwork: the self-destruct effect has its own ground and the same
+   colours in every theme, so its literals are not tokens (theme/literals.test.ts
+   counts them). */
 .destructEffect { position: fixed; inset: 0; z-index: 10000; pointer-events: none; display: grid; place-items: center; color: #ffcf92; background: radial-gradient(ellipse at center, #321a11ef, #101114f5); animation: destructVeil 3.2s ease both; }
 .destructArt { position: absolute; top: 42%; left: 50%; width: 0; height: 0; }
 .destructRing { position: absolute; width: 110px; height: 110px; margin: -55px; border: 2px solid #ffcf92; border-radius: var(--r-full); box-shadow: 0 0 35px #ff8a45, inset 0 0 20px #ff8a45; animation: destructRing 1.8s ease-out both; }
@@ -5511,7 +5338,9 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 .trustAccountList li { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 .trustAccountList button { min-height: 36px; }
 
-/* The dial uses its own instrument colours in every app theme. The guide
+/* Fixed artwork: the dial instrument below has its own ground and the same
+   colours in every theme, so its literals are not tokens. The dial uses its
+   own instrument colours in every app theme. The guide
    below follows the current theme and text size. */
 .privacyDial {
   display: grid;
@@ -5942,3 +5771,6 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
 #seatVideo, #seatMeter { width: 100%; max-height: 30vh; }
 #backstage .hostRow { flex-wrap: wrap; margin-top: .8rem; justify-content: space-between; }
 #backstage button { margin: 0; min-height: 44px; }
+
+/* The robot mark in an agent's unread count: its own shape beside the digits. */
+:is(.unread, .conversationUnread).agent > svg.i { width: .9em; height: .9em; margin-inline-end: .2em; vertical-align: -.1em; }

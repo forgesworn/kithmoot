@@ -36,7 +36,7 @@ test('a full node says so instead of showing a silent call', async ({ baseURL },
   // devices speak up before anything can meet the node's relay.
   async function micOn(page: Page) {
     await page.locator('#toggleMic:visible').click()
-    await expect(page.locator('#toggleMic:visible')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#toggleMic:visible')).toHaveAttribute('data-on', 'true')
   }
   try {
     // The scratch room and its device take ports exactly as a second call would.

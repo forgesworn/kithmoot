@@ -604,6 +604,15 @@ test('initials', () => {
   expect(initialsOf('bob')).toBe('B')
   expect(initialsOf('  ')).toBe('?')
   expect(initialsOf('Jean Luc Picard')).toBe('JP')
+  expect(initialsOf('Bobo (speak)')).toBe('BS')
+  expect(initialsOf('(Ada)')).toBe('A')
+  expect(initialsOf('🙂 Ada')).toBe('A')
+  expect(initialsOf('Ada')).toBe('A')
+  expect(initialsOf('Medium room tester')).toBe('MT')
+  expect(initialsOf('Łukasz Żółw')).toBe('ŁŻ')
+  expect(initialsOf('42 Club')).toBe('4C')
+  expect(initialsOf('🙂')).toBe('🙂')
+  expect(initialsOf('((( )))')).toBe('?')
 })
 
 describe('prefs', () => {

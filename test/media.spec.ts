@@ -775,7 +775,7 @@ test('the laptop takes the microphone back from a paired phone whose clock runs 
     await expect(pageLaptop.locator('#roomArea')).toBeVisible()
     await openCall(pageLaptop)
     await pageLaptop.locator('#toggleMic').click()
-    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic on · this device')
     const pairUrl = await offerPairing(pageLaptop)
 
     await Promise.all([open(pagePhone, pairUrl, 'Ada'), pageLaptop.getByRole('button', { name: 'Add device', exact: true }).click()])
@@ -785,15 +785,15 @@ test('the laptop takes the microphone back from a paired phone whose clock runs 
     await pagePhone.locator('#toggleMic').click()
 
     // The phone picked the microphone up last, so it has it.
-    await expect(pagePhone.locator('#micIndicator')).toHaveText('Mic: this device', { timeout: 60_000 })
+    await expect(pagePhone.locator('#micIndicator')).toHaveText('Mic on · this device', { timeout: 60_000 })
     await expect(pageLaptop.locator('#micIndicator')).toHaveText('Your microphone is on your other device.', { timeout: 60_000 })
 
     // The laptop takes it back, and keeps it past the next few renders.
     await pageLaptop.locator('#claimMic').click()
-    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic: this device', { timeout: 30_000 })
+    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic on · this device', { timeout: 30_000 })
     await expect(pagePhone.locator('#micIndicator')).toHaveText('Your microphone is on your other device.', { timeout: 30_000 })
     await pageLaptop.waitForTimeout(3000)
-    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic: this device')
+    await expect(pageLaptop.locator('#micIndicator')).toHaveText('Mic on · this device')
   } finally {
     await laptop.close()
     await phone.close()

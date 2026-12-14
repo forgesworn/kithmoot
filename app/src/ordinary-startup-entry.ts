@@ -33,6 +33,8 @@ async function start(): Promise<void> {
     lifetime.commitLegacy(); legacyMayRun = true
     await import('./text-size.js')
     check()
+    await import('./appearance.js')
+    check()
     await import('./call-folds.js')
     check()
     await import('./main.js')

@@ -410,8 +410,14 @@ export class BoardsPanel {
     // A blank window does not reliably load the parent's stylesheet links.
     // Give it the small board stylesheet directly, with the host's colours.
     const style = doc.createElement('style'); style.textContent = popupStyles; doc.head.append(style)
-    const colours = getComputedStyle(this.root.body)
-    for (const name of ['--bg', '--text', '--border']) doc.body.style.setProperty(name, colours.getPropertyValue(name))
+    const copyColours = (): void => {
+      if (popup.closed) { this.root.removeEventListener('kithmoot:appearance', copyColours); return }
+      const colours = getComputedStyle(this.root.body)
+      for (const name of ['--bg', '--text', '--border']) doc.body.style.setProperty(name, colours.getPropertyValue(name))
+    }
+    copyColours()
+    // The appearance can change while the board is detached: copy again.
+    this.root.addEventListener('kithmoot:appearance', copyColours)
     const bar = doc.createElement('header'); bar.className = 'boardsBar'
     const heading = doc.createElement('h1'); heading.className = 'boardsContext'; heading.textContent = boardContextTitle(context); heading.style.fontSize = '1rem'
     const back = doc.createElement('button'); back.type = 'button'; back.textContent = 'Return to workspace'

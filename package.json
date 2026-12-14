@@ -87,6 +87,7 @@
     "docs/evidence/realtime-adapter-20261024.json"
   ],
   "scripts": {
+    "theme": "node scripts/theme-tokens.mjs",
     "brand:build": "node scripts/build-brand-assets.mjs",
     "brand:site": "node scripts/build-site-brand.mjs",
     "artwork:generate": "node scripts/build-artwork-derivatives.mjs",

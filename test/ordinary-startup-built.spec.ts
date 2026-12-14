@@ -90,7 +90,7 @@ test('actual built protected profile imports no SDK, legacy storage or provider'
     window.WebSocket = class extends NativeSocket { constructor(url: string | URL, protocols?: string | string[]) { w.early.sockets++; super(url, protocols) } }
   })
   const requests: string[] = []
-  page.on('request', request => { if (/\/(main|text-size|call-folds)-[^/]+\.js/.test(request.url())) requests.push(request.url()) })
+  page.on('request', request => { if (/\/(main|text-size|appearance|call-folds)-[^/]+\.js/.test(request.url())) requests.push(request.url()) })
   await page.goto(origin + '/j/')
   await page.waitForFunction("document.documentElement.dataset.ordinaryStartup === 'held'")
   expect(await page.evaluate('early')).toEqual({ storage: 0, entropy: 0, provider: 0, sockets: 0 })
@@ -99,13 +99,13 @@ test('actual built protected profile imports no SDK, legacy storage or provider'
   for (const lock of locks) await expect.poll(() => available(page, lock)).toBe(true)
 })
 
-for (const module of ['text-size', 'call-folds', 'main']) {
+for (const module of ['text-size', 'appearance', 'call-folds', 'main']) {
   test(`delayed real ${module} evaluation remains fenced after pagehide`, async ({ page, context }) => {
     let arrived!: () => void, release!: () => void
     const arriving = new Promise<void>(resolve => { arrived = resolve }), gate = new Promise<void>(resolve => { release = resolve })
     const requested: string[] = []
     page.on('request', request => {
-      for (const name of ['text-size', 'call-folds', 'main']) if (new RegExp('/' + name + '-[^/]+\\.js').test(request.url())) requested.push(name)
+      for (const name of ['text-size', 'appearance', 'call-folds', 'main']) if (new RegExp('/' + name + '-[^/]+\\.js').test(request.url())) requested.push(name)
     })
     await context.route(new RegExp('/' + module + '-[^/]+\\.js'), async route => {
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response })
@@ -117,7 +117,7 @@ for (const module of ['text-size', 'call-folds', 'main']) {
     for (const lock of locks) expect(await available(probe, lock)).toBe(false)
     release()
     await page.waitForFunction("document.documentElement.dataset.ordinaryStartup === 'held'")
-    expect(requested).toEqual(['text-size', 'call-folds', 'main'].slice(0, ['text-size', 'call-folds', 'main'].indexOf(module) + 1))
+    expect(requested).toEqual(['text-size', 'appearance', 'call-folds', 'main'].slice(0, ['text-size', 'appearance', 'call-folds', 'main'].indexOf(module) + 1))
     for (const lock of locks) expect(await available(probe, lock)).toBe(false)
     await page.close()
     for (const lock of locks) await expect.poll(() => available(probe, lock)).toBe(true)

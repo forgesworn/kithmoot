@@ -4,7 +4,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { buildFileEvent } from '../src/attachment.js'
 import { fetchFromTestBlossom } from './blossom.js'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
-import { allowTestFileStorage, openWildbloomAttach, openCall, leaveToChats, showChats, switchToRoom, openRoomSearch, openRoomInfoPage, chooseCallMore } from './browser.js'
+import { allowTestFileStorage, openWildbloomAttach, openCall, leaveToChats, showChats, switchToRoom, openRoomSearch, openRoomInfoPage, chooseCallMore, leaveDock } from './browser.js'
 
 async function setup(browser: Browser, base: string, beforeJoin?: (context: BrowserContext, roomId: string, relay: string) => Promise<void>) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
@@ -127,20 +127,20 @@ test('switching rooms docks a live call instead of leaving it, and the dock lead
     await expect(page.locator('#actionConfirm')).toBeHidden()
     await expect(page.locator('#callDock')).toBeVisible()
     await expect(page.locator('#callDockText')).toHaveText('On a call in Town hall')
-    await expect(page.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#callDockMic')).toHaveAttribute('data-on', 'true')
     await page.screenshot({ path: '/tmp/kithmoot-call-dock.png' })
     // The dock's own microphone control is the call's.
     await page.locator('#callDockMic').click()
-    await expect(page.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#callDockMic')).toHaveAttribute('data-on', 'false')
     await page.locator('#callDockMic').click()
-    await expect(page.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#callDockMic')).toHaveAttribute('data-on', 'true')
     await page.locator('#callDockBack').click()
     await expect(page.locator('#roomTitle')).toHaveText('Town hall')
     await expect(page.locator('#callDock')).toBeHidden()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await switchToRoom(page, 'Project room')
     await expect(page.locator('#callDock')).toBeVisible()
-    await page.locator('#callDockLeave').click()
+    await leaveDock(page)
     await expect(page.locator('#callDock')).toBeHidden()
     await expect(page.locator('#roomTitle')).toHaveText('Project room')
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
@@ -204,7 +204,7 @@ test('a late media permission result lands on the docked call, and leaving the d
       await expect(page.locator('#callDock')).toBeVisible()
       await page.evaluate(() => (window as any).releaseMedia())
       await expect.poll(() => page.evaluate(() => (window as any).lateTracks.some((track: MediaStreamTrack) => track.readyState === 'live'))).toBe(true)
-      await page.locator('#callDockLeave').click()
+      await leaveDock(page)
       await expect(page.locator('#callDock')).toBeHidden()
       await expect.poll(() => page.evaluate(() => (window as any).lateTracks.every((track: MediaStreamTrack) => track.readyState === 'ended'))).toBe(true)
       for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) await expect(page.locator('#' + id)).toHaveAttribute('data-on', 'false')
@@ -409,7 +409,7 @@ test('the rooms list keeps a live call docked, and a room from the list brings i
     await expect(page.locator('#roomArea')).toBeHidden()
     await expect(page.locator('#callSurface #callDock')).toBeVisible()
     await expect(page.locator('#callDockText')).toHaveText('On a call in Town hall')
-    await expect(page.locator('#callDockMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#callDockMic')).toHaveAttribute('data-on', 'true')
     expect(await page.evaluate(() => (window as any).sameDocument)).toBe(true)
     expect(new URL(page.url()).hash).toBe('')
     // Another room from the list: the call stays docked above it.
