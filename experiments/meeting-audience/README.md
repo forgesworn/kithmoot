@@ -228,6 +228,29 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   npm run test:realtime
 ```
 
+To run a four-camera page on each ordinary stage device while keeping
+the entire gallery in the broadcast, set `REALTIME_STAGE_CAMERAS=4` at
+16 participants. The producer receives all 15 remote cameras and adds
+its own. The other participants keep all approved audio and both remote
+presentations where applicable. This makes 75 remote camera paths, 30
+screen paths and 270 audio paths. Check `stage.producerCameras`,
+`stage.camerasPerListener` and `measurement.video`. With `all`, every
+stage participant receives all 15 remote cameras.
+
+For a cold start with ten simultaneous players and no extra readers,
+omit the whole-segment mode and HTTP reader settings in the example.
+Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
+`KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. For a gradual start also set
+`KITHMOOT_AUDIENCE_JOIN_BATCH=1` and
+`KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=400`. Watch for stalls during
+joins as well as once everyone sees the gallery. The hls.js player
+uses parts for a cold low-latency playlist when the four-second live
+target falls inside the initial gap markers. Once that target is
+playable, new viewers request complete segments. The native HLS fallback
+is unchanged. For a repeat with 25 viewers, set
+`KITHMOOT_AUDIENCE_PLAYERS=25` and put ten on the second machine
+using the distributed setup below.
+
 To isolate the operator from every stage decoder, follow the
 [second browser setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
 and set `REALTIME_SECOND_BROWSER_DEVICES` to the full participant count.

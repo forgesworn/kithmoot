@@ -257,9 +257,12 @@ Follow the [call data rules](research/call-independence-requirements.md).
   located delays between native receipt and the router. A
   [separate operator host](programme-listening.md#forwarder-on-a-separate-mac)
   still ran out of headroom. Ten-viewer repeats also missed speech under
-  changing load. Give the operator, encoder and players independent CPU
-  headroom and prove repeatability
-  at 50 before scaling. Audience authorisation,
+  changing load. [Paging the stage while keeping the producer's full gallery](programme-listening.md#keeping-the-broadcast-complete-while-the-stage-pages)
+  reduced stage download by 39%. After the player startup changes,
+  two runs with 25 gradually joining viewers across two Macs passed
+  the picture and sound checks. Give the operator, encoder and players
+  independent CPU headroom and prove repeatability at 50 before scaling.
+  Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

@@ -851,6 +851,89 @@ interruptions in the producer inputs even when stage gaps stay under
 all attempts. The temporary two-host scripts, original reports and mixer
 replay are retained privately under `kithmoot-stage-operator-20261214`.
 
+## Keeping the broadcast complete while the stage pages
+
+In the [local audience rehearsal](../experiments/meeting-audience/README.md)
+we sent the producer all 15 remote cameras. The other 15 people each
+received the next four cameras. This kept all 16 faces in the broadcast
+and reduced the number of remote camera feeds from 240 to 75. All 240
+microphone paths and 30 protected share paths, including share audio,
+remained active. After the measurement a listener changed page, hid all
+cameras and restored the first page while a second listener kept watching.
+
+The M4 ran a separate browser for the stage, the operator, the encoder
+and local viewers. Each viewer checked every generated microphone tone
+every 100 ms from its first verified gallery. These simultaneous starts
+used the original player, one-second keyframes and low-latency parts.
+We measured at least a minute after the last viewer saw the gallery.
+
+| Viewers | Other listeners' cameras | Stage download | Gallery p95 | Missing tones / checks | Median idle CPU |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 15 | 36.91 Mbit/s | 2,106 ms | 0 / 96,000 | 22.33% |
+| 10 | 4 | 22.43 Mbit/s | 1,905 ms | 0 / 96,000 | 45.47% |
+| 25 | 15 | 36.89 Mbit/s | 2,190 ms | 141 / 240,464 | 15.56% |
+| 25 | 4 | 22.44 Mbit/s | 2,266 ms | 43 / 240,688 | 23.20% |
+
+Paging saved about 39% of aggregate stage download. Both 25-viewer
+runs still failed the sound check. CPU load varied between runs.
+
+We then admitted one viewer every 400 ms. On a cold start the
+four-second live target could land in a gap before the first playable
+fragment. In a ten-viewer trace three players stalled. Choosing the first
+playable fragment before hls.js starts loading cleared all three stalls
+in the repeat. A Chromium regression checks both that case and a playlist
+where the normal live target is already playable.
+
+With 15 viewers on the M4 and ten on the M1 over a private tunnel,
+two runs missed 1,850 and 2,084 tones. Choosing the first playable
+fragment brought that down to 928 and 685 in two further runs. In
+those two runs all misses were on the M1. In a separate trace, new
+media appeared in the playlist while some players stopped requesting
+it for about six seconds. A run with all 25 on the M4 still saw an
+early viewer stall. An earlier local attempt stopped during setup
+when a peer closed.
+
+A three-second buffer cap still missed tones in both runs. Restarting
+an idle player passed once and failed on repeat. Loading a single
+complete segment during recovery also failed. Starting every player
+in whole-segment mode against the low-latency playlist left some
+viewers without a gallery. We discarded those approaches.
+
+For a viewer who can already start four seconds behind live, we tried
+fetching complete segments from the start. That cleared the later
+stalls on the M1 in two runs. Early viewers still stalled on the M4.
+A browser trace showed the hls.js interstitial scheduler replacing the
+chosen first fragment with a gap when the media element attached late.
+The rehearsal carries a single programme with no interstitials, so we
+disabled that scheduler. We kept the original wait for whole-segment
+origins after an early start there led to a pause in both capture formats.
+
+Both 25-viewer repeats with the revised player passed. All 25 players
+advanced in every concurrent sampling window. Across the two runs
+they missed none of 525,904 tone checks. The 95th percentile time to
+the first complete gallery was 1,208 and 1,209 ms. Withdrawal cleared
+the players in 83 and 65 ms, including the paused viewer.
+
+At 50 viewers we kept ten on the M1 and put 40 on the M4. Neither
+run had a playback stall. The first missed eight of 574,992 microphone
+checks, with as few as 45 players advancing together in one window.
+The repeat missed four of 576,000 during joins. The producer measured
+three and four audio gaps over 20 ms respectively. These runs failed.
+
+Moving five more viewers to the M1 gave 35 on the M4 and 15 on the
+M1. We missed 3,926 of 580,112 checks and then 36,237 of 577,792.
+The stage recorded 3,441 audio gaps longer than 150 ms on the second
+run. Median idle CPU on the M4 was 16% and 13%. The two Macs shared
+other work. We need independent capacity for the operator, encoder
+and players before drawing a limit from these measurements.
+
+[Aggregate results and build identifiers](evidence/programme-gallery-20261214.json)
+include unsuccessful trials. The ten-viewer instrumented checks used
+15 seconds and the longer runs requested 60. The stage used synthetic
+media and simulated permissions. We did not test physical microphones,
+speakers, public delivery or audience admission. Private reports are
+under `km-producer-gallery-20261214`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

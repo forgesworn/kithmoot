@@ -53,6 +53,23 @@ describe('forwarded stage measurements', () => {
     expect(subscribers).toEqual(Array(16).fill(4))
   })
 
+  it('keeps the full broadcast gallery while other listeners take only their page', () => {
+    const descriptions = Array.from({ length: 16 }, (_, sender) =>
+      (sender === 0 || sender === 15 ? ['camera', 'screen'] : ['camera'])
+        .map(role => ({ role, sender, video: true, audio: true })))
+    for (const cameras of [1, 4, 15]) {
+      const plan = descriptions.map((_, i) => stageSources(descriptions, i, cameras, 1))
+      for (const [listener, sources] of plan.entries()) {
+        const pictures = sources.filter((s: { role: string; video?: boolean }) => s.role === 'camera' && s.video)
+        expect(pictures).toHaveLength(listener === 1 ? 15 : cameras)
+        expect(sources).toEqual(listener === 1
+          ? descriptions.filter((_, sender) => sender !== 1).flat()
+          : stageSources(descriptions, listener, cameras))
+      }
+      expect(plan.flat()).toHaveLength(270)
+    }
+  })
+
   it('separates directional audio stalls and subtracts setup drops without persisting identities', () => {
     const sample = (counts: number[], late = 3) => counts.map(audioFrames => ({
       adapter: { decoders: [{ audioFrames, audioDecodeDrops: { late, decoderQueue: 2 * late, playoutQueue: 1 } }] },
