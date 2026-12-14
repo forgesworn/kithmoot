@@ -179,9 +179,18 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
     const initial = await limits()
     expect(initial.mic).toBe(true)
     expect(initial.camera).toBeNull()
-    // Change only the cumulative loss reported for outgoing audio. Actual
-    // capture, packet counts, receiver reports and video senders stay live.
+    // Model a camera whose size is missing on the first settings read when
+    // speech priority kicks in. Keep capture and encoders live and change
+    // only the loss counter in the receiver reports.
     await sender.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const camera = pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getSenders())
+        .find(s => s.track?.kind === 'video' && s.track.contentHint !== 'detail')!.track!
+      const settings = camera.getSettings.bind(camera)
+      camera.getSettings = () => {
+        camera.getSettings = settings
+        return {}
+      }
       const get = RTCPeerConnection.prototype.getStats
       let lost = 0
       const w = window as unknown as { recover: () => void }
@@ -200,6 +209,14 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
       }
     })
     await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: 180_000 })
+    const cameraHeight = () => sender.evaluate(async () => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const camera = pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getSenders())
+        .find(s => s.track?.kind === 'video' && s.track.contentHint !== 'detail')
+      if (!camera) return undefined
+      return [...(await camera.getStats()).values()].find(s => s.type === 'outbound-rtp' && s.kind === 'video')?.frameHeight
+    })
+    await expect.poll(cameraHeight).toBeLessThanOrEqual(180)
     const before = await listener.evaluate(inbound)
     await expect.poll(async () => {
       const now = await listener.evaluate(inbound)
@@ -208,6 +225,7 @@ for (const profile of ['1', '2']) test(`speech priority lowers only camera quali
     await sender.evaluate(() => (window as unknown as { recover(): void }).recover())
     // Five distinct RTCP reports can take over 30 seconds in Chromium.
     await expect.poll(limits, { timeout: 60_000 }).toEqual(initial)
+    await expect.poll(cameraHeight).toBeGreaterThan(180)
     await openSettings(sender, 'Calls')
     await expect(choice).toBeChecked()
   } finally { await Promise.all([a.close(), b.close()]) }

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { capCameraSender, cameraRungFor, CAMERA_RUNG_MEDIUM, CAMERA_RUNG_SMALL } from './camera-budget.js'
 import { Mesh } from './mesh.js'
@@ -55,6 +55,63 @@ describe('capCameraSender', () => {
     expect(scale(sized(720, 1280))).toBe(720 / 540)
     expect(scale(sized(640, 480))).toBe(1)
     expect(scale(fakeTrack('video'))).toBe(1)
+  })
+
+  describe('camera dimensions arrive after the sender starts', () => {
+    const starting = () => {
+      const settings: MediaTrackSettings = {}
+      const getSettings = vi.fn(() => settings)
+      const track = Object.assign(fakeTrack('video'), { getSettings })
+      return { settings, getSettings, track, s: sender(track) }
+    }
+
+    it('caps rate immediately then scales the first usable picture, preserving later sender settings', async () => {
+      vi.useFakeTimers()
+      try {
+        const { s, settings } = starting()
+        capCameraSender(s, CAMERA_RUNG_SMALL)
+        expect(s.calls[0]!.encodings[0]).toMatchObject({ maxBitrate: 500_000, maxFramerate: 15, scaleResolutionDownBy: 1 })
+        await vi.advanceTimersToNextTimerAsync()
+        expect(s.calls).toHaveLength(1)
+        await s.setParameters({ encodings: [{ ...s.getParameters().encodings[0], active: false }] })
+        Object.assign(settings, { width: 480, height: 640 })
+        await vi.runAllTimersAsync()
+        expect(s.calls).toHaveLength(3)
+        expect(s.getParameters().encodings[0]).toMatchObject({ active: false, scaleResolutionDownBy: 480 / 360 })
+      } finally { vi.useRealTimers() }
+    })
+
+    it.each(['lift', 'replace', 'share', 'stop', 'close'])('abandons the delayed cap on %s', async change => {
+      vi.useFakeTimers()
+      try {
+        const { s, settings, track } = starting()
+        let current = true
+        capCameraSender(s, CAMERA_RUNG_SMALL, () => current)
+        if (change === 'lift') capCameraSender(s, undefined)
+        if (change === 'replace') s.track = sized(1280, 720)
+        if (change === 'share') track.contentHint = 'detail'
+        if (change === 'stop') track.stop()
+        if (change === 'close') current = false
+        const count = s.calls.length
+        Object.assign(settings, { width: 640, height: 480 })
+        await vi.runAllTimersAsync()
+        expect(s.calls).toHaveLength(count)
+      } finally { vi.useRealTimers() }
+    })
+
+    it('keeps one bounded wait per sender when dimensions stay private', async () => {
+      vi.useFakeTimers()
+      try {
+        const { s, getSettings } = starting()
+        capCameraSender(s, CAMERA_RUNG_MEDIUM)
+        capCameraSender(s, CAMERA_RUNG_SMALL)
+        expect(vi.getTimerCount()).toBe(1)
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(vi.getTimerCount()).toBe(0)
+        expect(getSettings.mock.calls.length).toBeLessThanOrEqual(6)
+        expect(s.calls).toHaveLength(2)
+      } finally { vi.useRealTimers() }
+    })
   })
 
   it('lifts the rung again, and asks nothing when there is nothing to change', () => {
