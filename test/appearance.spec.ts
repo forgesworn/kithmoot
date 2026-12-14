@@ -36,10 +36,10 @@ test.describe('appearance', () => {
       await page.getByRole('radio', { name: RADIO[theme], exact: true }).check()
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       expect(await stored(page, 'kithmoot.appearance')).toBe(theme)
-      seen.add(await token(page, '--bg'))
+      seen.add(`${await token(page, '--bg')}|${await token(page, '--text')}|${await token(page, '--line')}`)
       await page.screenshot({ path: `${OUT}/appearance--${theme}-standard.png` })
     }
-    expect(seen.size, 'four themes, four backgrounds').toBe(4)
+    expect(seen.size, 'four themes, four different sets of surface, text and line colours').toBe(4)
 
     // The palette changes the meanings, not the surfaces.
     await page.getByRole('radio', { name: 'Dark', exact: true }).check()
@@ -85,11 +85,11 @@ test.describe('appearance', () => {
     await page.addInitScript(() => {
       (window as unknown as { __firstBg: string }).__firstBg = ''
       new MutationObserver((_, o) => {
-        if (document.body) { (window as unknown as { __firstBg: string }).__firstBg = getComputedStyle(document.body).backgroundColor; o.disconnect() }
+        if (document.body) { (window as unknown as { __firstBg: string }).__firstBg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); o.disconnect() }
       }).observe(document, { childList: true, subtree: true })
     })
     await page.goto(baseURL!)
-    expect(await page.evaluate(() => (window as unknown as { __firstBg: string }).__firstBg)).toBe('rgb(15, 18, 21)')
+    expect(await page.evaluate(() => (window as unknown as { __firstBg: string }).__firstBg)).toBe('#0f1215')
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
 
     // Forced colours beat a chosen theme: the app's own colours step aside.

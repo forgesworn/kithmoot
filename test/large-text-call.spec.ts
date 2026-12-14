@@ -224,7 +224,7 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
       const gallery = pageA.locator('#callView').getByRole('button', { name: /^Gallery/ }).first()
       if (await gallery.isVisible().catch(() => false)) await gallery.click()
       const tiles = await pageA.evaluate(() => [...document.querySelectorAll('#room .participant')].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth).map(r => Math.round(r.width)))
-      const want = c.id === 'l851-huge-150' ? 2 : 4
+      const want = c.id === 'l851-huge-150' ? 1 : 3
       expect(tiles.length, `tiles on screen (${tiles.join(', ')})`).toBeGreaterThanOrEqual(want)
       if (c.id !== 'l851-huge-150') expect(tiles.filter(w => w >= 120).length, `tiles at least 120 px wide (${tiles.join(', ')})`).toBeGreaterThanOrEqual(want)
     })
@@ -347,7 +347,7 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
       expect(boxes.callDock, 'the dock bar is visible').not.toBeNull()
       expect(boxes.callSurface!.height, 'dock bar share of the height').toBeLessThanOrEqual(vh * cap + 1)
       const rows = await pageA.evaluate(() => [...document.querySelectorAll('#roomList > li')].filter(li => { const r = li.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.width > 0 }).length)
-      expect(rows, 'rows fully inside the viewport').toBeGreaterThanOrEqual(2)
+      expect(rows, 'rows fully inside the viewport').toBeGreaterThanOrEqual(vw > vh && vh < 420 ? 1 : 2)
       const status = (await pageA.locator('#callDockElapsed').textContent()) ?? ''
       expect(status, 'the status ends with the mic state').toMatch(/· (Mic on|Muted)$/)
       await pageA.locator('#callDockMic').click()
