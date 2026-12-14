@@ -123,3 +123,39 @@ it('protects the recovered tail but releases the next block on schedule under qu
   expect(render(320)[0]).toEqual([...Array(64).fill(2), ...Array(64).fill(3)])
   expect(port.postMessage).toHaveBeenLastCalledWith([0, 1, 0, 128, 64, 0, 0, 0, 0])
 })
+
+it('plays all eight returning blocks once and reports the full interruption', async () => {
+  const { send, render, port } = processorFixture(128)
+  const clock = { sampleRate: 48_000, currentTime: 0, audioWorklet: { async addModule() {} } }
+  const transfer = { postMessage: (batch: unknown[]) => send(...batch), onmessage: (_: { data: number[] }) => {}, close() {} }
+  port.postMessage.mockImplementation(data => transfer.onmessage({ data }))
+  vi.useFakeTimers()
+  vi.stubGlobal('AudioWorkletNode', class {
+    port = transfer
+    connect() {}
+    disconnect() {}
+  })
+  try {
+    const mixer = await createPcmPlayout(clock as unknown as AudioContext, 1)
+    const input = mixer.attach({} as AudioNode)
+    const push = (marker: number) => input.push(960, samples => samples.fill(marker))
+    expect(push(-1)).toBe(true)
+    await vi.advanceTimersByTimeAsync(8)
+    // The first block ends at 2304. No new audio for 128 ms.
+    for (let t = 0; t < 2304; t += 128) render(t)
+    const now = 2304 + 128 * 48
+    clock.currentTime = now / 48_000
+    for (let i = 1; i <= 8; i++) expect(push(i)).toBe(true)
+    for (let t = now; t < now + 384; t += 128) expect(render(t)[0]).toEqual(Array(128).fill(0))
+    await vi.advanceTimersByTimeAsync(8)
+    const output = Array.from({ length: 60 }, (_, i) => render(now + 384 + i * 128)[0]).flat()
+    for (let i = 0; i < 8; i++) expect(output.slice(i * 960, (i + 1) * 960)).toEqual(Array(960).fill(i + 1))
+    expect(input.renderStats?.()).toEqual({
+      renderedSamples: 9 * 960, missedSamples: 0, gapSamples: 136 * 48, gaps: 1, gapsOver20ms: 1, gapsOver150ms: 0,
+    })
+    mixer.close()
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
