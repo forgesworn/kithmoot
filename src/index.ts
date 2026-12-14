@@ -7,14 +7,14 @@ export {
   KithmootNodeError, parseKithmootNodePairingLink, claimKithmootNode, enrolNodeRoom,
   requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission,
   manageNodeRoomPoll, readNodeRoomPoll, castNodeRoomPollBallot,
-  queryKithmootNodeStatus, postNodeGrant, queryNodeAccess, nodeTurnCredentials, closeNodeRoom,
+  queryKithmootNodeStatus, openHostedKithmootNode, queryNodeHostGrant, postNodeGrant, queryNodeAccess, nodeTurnCredentials, closeNodeRoom,
   queryNodeCloseOperation, assertNodeRoomTransport, nodeQuietRoomTransport, assertNodeCallFactory,
   nodeRoomTransport, nodeKeeperInbox, nodeCallFactory,
 } from './kithmoot-node.js'
 export type {
   NodeClientOptions, NodeRoomEnrolmentOptions, NodeRelayOptions, PairedKithmootNode,
   NodeOwnerStatus, NodeCallCapacity, NodeCallDiagnostics, NodeClosePhase, NodeCloseInstruction, NodeCloseStatus,
-  NodePairingLink, NodeDeviceAccess,
+  NodePairingLink, NodeDeviceAccess, NodeHostGrant,
 } from './kithmoot-node.js'
 export * from './node-device-access.js'
 export * from './node-admission.js'
