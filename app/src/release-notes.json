@@ -1,8 +1,10 @@
 {
-  "id": "2026-12-14-live-screen-join",
+  "id": "2026-12-14-speech-first",
   "date": "14 December 2026",
-  "title": "Joining while someone is sharing",
+  "title": "Your voice comes first in calls",
   "changes": [
+    "Prioritise speech is now on by default. If your voice is breaking up on a connection, or your device is too busy to send it properly, KithMoot pauses your camera so you can be heard, and says so in the call. Show camera anyway sends it again for the rest of the call. Turn it off in Settings, Calls.",
+    "While your camera is paused, other people stop receiving your picture, not your voice. It comes back by itself once your voice is getting through. Screen sharing is not paused.",
     "Fixed a pause that could leave you looking at the first frame of a shared screen for several seconds when you joined a call."
   ]
 }
