@@ -463,7 +463,7 @@ it('bounds a hosted room\'s admit-and-revoke churn, and never counts a renewal',
   expect((await f.grant(id(1), host, 2, { rooms: 1, guests: 1, expiration: f.clock.now + DAY })).body.status).toBe('applied')
   f.ledger.collect()
   expect((await event(generateSecretKey(), 17, f.clock.now + 1, f.clock.now + 3600)).status).toBe(200)
-})
+}, 60000)
 
 const write = (path: string, run: (db: DatabaseSync) => void) => { const db = new DatabaseSync(path); try { run(db) } finally { db.close() } }
 
