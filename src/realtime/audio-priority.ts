@@ -22,10 +22,16 @@ export function eligibleCameras(remote: readonly SourceBinding[], subscriptions:
  * still counts as playback. The first cut keeps the leading
  * camera. Further pressure can release that last tile too. */
 export function monitorAudio(priority: AudioPriority, cameras: readonly string[],
-  send: (sequence: number, paused: string[]) => void): () => void {
+  send: (sequence: number, paused: string[]) => void) {
   let previous: { played: number; refused: number; gaps: number } | undefined
   const pressure = new AudioPressure()
-  let idle = 0, visible = cameras.length, sequence = 0, refresh = 0
+  // Keep the current budget across a smaller page or an audio-only view.
+  // Only recovery samples or lease expiry should lift an active limit.
+  let budget = Infinity, idle = 0, sequence = 0, refresh = 0
+  const notify = () => {
+    refresh = 4
+    try { send(++sequence, cameras.slice(budget)) } catch { /* lease expires */ }
+  }
   const tick = () => {
     const before = previous
     const total = { played: 0, refused: 0, gaps: 0 }
@@ -41,7 +47,7 @@ export function monitorAudio(priority: AudioPriority, cameras: readonly string[]
     } catch {
       // No observation. Let any outstanding pause expire at the operator.
       previous = undefined
-      visible = cameras.length
+      budget = Infinity
       idle = 0
       pressure.reset()
       return
@@ -61,19 +67,24 @@ export function monitorAudio(priority: AudioPriority, cameras: readonly string[]
     // Stopped capture and a stalled link can both leave counters flat.
     // Neither justifies extending a pause indefinitely without evidence.
     idle = frames === 0 && missed === 0 ? idle + 1 : 0
-    if (idle >= VIDEO_PAUSE_LEASE_MS / 1000) visible = cameras.length
-    const old = visible
-    const change = pressure.sample(frames, missed, visible < cameras.length)
-    if (change === 'reduce') visible = visible > 1 ? 1 : 0
-    if (change === 'restore') visible++
-    if (old !== visible) pressure.reset()
-    if (old === visible && (visible === cameras.length || idle || --refresh > 0)) return
-    refresh = 4
-    // Best effort. Each refresh is a complete replacement. A lost resume
-    // cannot strand a frozen tile beyond the operator's finite lease.
-    try { send(++sequence, cameras.slice(visible)) } catch { /* lease expires */ }
+    if (idle >= VIDEO_PAUSE_LEASE_MS / 1000) budget = Infinity
+    const old = budget
+    const change = pressure.sample(frames, missed, budget !== Infinity)
+    if (change === 'reduce' && cameras.length) budget = Math.min(budget, cameras.length) > 1 ? 1 : 0
+    if (change === 'restore') budget = budget + 1 >= cameras.length ? Infinity : budget + 1
+    if (old !== budget) pressure.reset()
+    if (old === budget && (budget >= cameras.length || idle || --refresh > 0)) return
+    // Each refresh is a complete replacement. A lost resume cannot
+    // strand a frozen tile beyond the operator's finite lease.
+    notify()
   }
   tick()
   const timer = setInterval(tick, 1000)
-  return () => clearInterval(timer)
+  return Object.assign(() => clearInterval(timer), {
+    select(next: readonly string[]) {
+      cameras = next
+      // Move a live omission to the new page, including a change of pin.
+      if (budget !== Infinity) notify()
+    },
+  })
 }

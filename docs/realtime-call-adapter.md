@@ -165,8 +165,37 @@ const connection = await connectRealtimeService({
 })
 ```
 
-The initial set caps the gallery for this connection. Enforce permissions
-and membership changes separately, including when a presenter leaves.
+### Live camera pages
+
+The fixed plan above caps the gallery for this connection. For live
+paging, build the adapter with **all approved remote bindings** and pass
+its gallery controls to the service. Keep the initial subscriptions small.
+
+```ts
+const { subscriptions } = planRealtimeSubscriptions(approvedRemoteSources, firstPage)
+const adapter = await RealtimeCallAdapter.create({ ...mediaOptions, remote: approvedRemoteSources })
+const connection = await connectRealtimeService({
+  ...serviceOptions, subscriptions, gallery: adapter.gallery,
+  audioPriority: { remote: approvedRemoteSources, sample: () => adapter.snapshot() },
+})
+const confirmed = await connection.selectCameras(nextPageVideoIds)
+```
+
+Pass an array of camera video IDs in priority order, with a pin first.
+An empty array keeps every microphone and approved share. The service
+acknowledges only the routing change. Wait for fresh decoded pictures
+before displaying a live tile. A false result can mean unsupported
+paging, invalid input, a newer selection, closure or missing confirmation.
+After a timeout send the complete desired page again. Keep the last
+request pending in the UI until confirmed or superseded.
+
+The endpoint releases off-page camera decoders and keeps each stream,
+audio clock and publication sequence. It creates a decoder for a returning
+camera on a new keyframe. The operator learns the candidate video IDs
+and which page is visible. Use fixed subscriptions when the operator
+should only learn about the initial selection. Enforce permissions and
+membership changes separately, including when a presenter leaves.
+See [live camera pages](realtime-wire.md#live-camera-pages).
 
 The optional `audioPriority` setting lets one listener temporarily receive
 fewer cameras without reconnecting. Order the approved sources with the
@@ -187,7 +216,7 @@ Bring back one camera after five samples with audio progress, at most
 keyframe and picture ordering rules handle the gap. These are experimental
 thresholds. They do not diagnose the cause of delay or measure audible
 quality. A complete stall can leave all counters flat.
-Without the option or a matching operator the initial gallery stays fixed.
+Audio priority needs a matching operator. It works with either fixed or live pages.
 See the [temporary video pause protocol](realtime-wire.md#temporary-video-pauses)
 for expiry and the metadata visible to the operator.
 
@@ -398,6 +427,14 @@ covered centre and visible edge of each share and reject delivery of any
 unrequested publication. Then hide and restore one presentation while
 checking picture and audio on the other. CI exercises four participants
 and two remote cameras each. Loss and replacement run in the original suite.
+
+With at least two cameras per listener and at least one omitted camera,
+one non-presenter changes page, hides all cameras and restores the first
+page on the same connection. Check for fresh pictures on the selected
+page, released off-page video decoders, no incoming off-page camera packets
+after a 350 ms drain, continuous audio progress and two protected shares.
+Another listener must keep receiving a camera dropped by the first.
+The timings in `gallery` include polling for two new decoded frames.
 
 With two cameras per listener, one non-presenter opts into audio priority.
 After the ordinary checks, release only that listener's generated audio in

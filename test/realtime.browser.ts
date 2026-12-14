@@ -32,9 +32,24 @@ function delayStageAudio(enable: boolean) {
   pressureTimer = enable ? setInterval(drain, 440) : undefined
   if (!enable) drain()
 }
+const incomingPictures = new Map<string, number>()
+let requestedPage: Set<string> | undefined
+async function selectCameras(indices: number[]) {
+  const ids = indices.map(index => received[index]!.source.video!.id)
+  for (const { source } of received) {
+    if (source.role !== 'camera' || !source.video) continue
+    if (ids.includes(source.video.id)) requestedPage!.add(source.video.id)
+    else requestedPage!.delete(source.video.id)
+  }
+  return connection!.selectCameras(ids)
+}
 function stageProgress() {
   const decoders = adapter!.snapshot().decoders
   return received.map(({ source }, index) => ({
+    decodingVideo: decoders[index]!.videoDecoderActive,
+    wire: source.video ? incomingPictures.get(source.video.id) ?? 0 : 0,
+    rendered: decoders[index]!.pcmRender?.renderedSamples ?? 0,
+    longGaps: decoders[index]!.pcmRender?.gapsOver150ms ?? 0,
     packets: source.video ? arrivals.get(source.video.id) ?? 0 : 0,
     video: decoders[index]!.videoFrames, audio: decoders[index]!.audioFrames,
     late: decoders[index]!.audioDecodeDrops?.late ?? 0,
@@ -141,7 +156,7 @@ async function protectedShare(): Promise<void> {
   local.push({ ...binding('screen'), stream })
 }
 let outgoing: AudioFlight | undefined, incomingFlight: AudioFlight | undefined
-async function begin(options: { trace?: 'publisher' | 'producer'; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; prioritiseAudio?: boolean; otherClock?: string[] }) {
+async function begin(options: { trace?: 'publisher' | 'producer'; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -183,7 +198,7 @@ async function begin(options: { trace?: 'publisher' | 'producer'; remote: Source
       override reset() { this.pending.length = 0; super.reset() }
     }
   }
-  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: plan?.remote ?? options.remote,
+  adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote: options.pageable ? options.remote : plan?.remote ?? options.remote,
     audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
     config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
     onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
@@ -196,19 +211,32 @@ async function begin(options: { trace?: 'publisher' | 'producer'; remote: Source
       if (!usePcmPlayout && source.audio) mixer.attach(source.audio.id, stream)
       received.push({ source, video })
     } })
-  if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio)
+  if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio, options.pageable)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
     ice: { iceServers: [], iceTransportPolicy: 'all' }, onDatagram: bytes => adapter!.receive(bytes) })
 }
 async function startMesh() { await mesh!.start(); adapter!.replaceForwarder(mesh!) }
-async function replace(operator: string, planned?: string[], prioritiseAudio = false) {
+async function replace(operator: string, planned?: string[], prioritiseAudio = false, pageable = false) {
   const publications = local.flatMap(publicationIds)
   const subscriptions = planned ?? received.flatMap(v => publicationIds(v.source))
   const requested = planned && new Set(planned)
+  if (pageable) requestedPage = requested
   const held: Uint8Array[] = []
   const remote = received.map(row => row.source)
   const audio = new Set(remote.flatMap(source => source.audio ? [source.audio.id] : []))
-  const next = await connectRealtimeService({ runtime, session, operator, publications, subscriptions, ice, receiveAudioBatches,
+  // Count packets before the connection drops late off-page pictures. A
+  // local filter alone must never satisfy the bandwidth check.
+  const transport = pageable ? { ...runtime, RealtimePeer: class extends runtime.RealtimePeer {
+    constructor(options: ConstructorParameters<TransportRuntime['RealtimePeer']>[0]) {
+      super({ ...options, onDatagram(bytes) {
+        const id = datagramPublication(bytes)
+        if (id && !audio.has(id)) incomingPictures.set(id, (incomingPictures.get(id) ?? 0) + 1)
+        options.onDatagram(bytes)
+      } })
+    }
+  } } : runtime
+  const next = await connectRealtimeService({ runtime: transport, session, operator, publications, subscriptions, ice, receiveAudioBatches,
+    gallery: pageable ? adapter!.gallery : undefined,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
       incomingFlight?.packet(bytes, 'received')
@@ -327,7 +355,7 @@ async function shutdown() {
   own.forEach(v => v.stop()); own = []; received = []; local = []
   return { callerTracksPreserved }
 }
-Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, selectCameras, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
   flight: () => (outgoing ?? incomingFlight)?.read(),
   refuseStagePcm(enable: boolean) { refusePcm = enable },
   setOutboundPaused(paused: boolean) {

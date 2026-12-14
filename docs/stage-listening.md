@@ -200,8 +200,51 @@ route before changing queue or latency limits.
 Private receipts in `kithmoot-stage-forward-20261212` are `final16-full`,
 `final16-page`, `split16-audit`, `split4-control`, `split8-control` and
 `split16-single`. These are short generated-media checks. Physical
-speakerphone sound, live gallery changes, moderation, long calls and
+speakerphone sound, live gallery controls, moderation, long calls and
 audience capacity need separate qualification.
+
+### Changing pages during a call
+
+On 14 December 2026 the [experimental adapter](realtime-call-adapter.md#live-camera-pages)
+at `7ff4a436` ran on the M4 alone and with listeners on an M1. All
+sixteen participants sent generated video and speech to the same M4
+operator. Every listener received four other cameras, each other
+microphone and every remote protected share with its audio. This gave
+64 camera paths, 30 share video paths and 270 audio paths.
+
+After measuring those paths and checking independent share hiding, one
+listener selected four different cameras, then no cameras, then the
+original four. The listener used the same connection throughout.
+The test checks actual camera packet counts before local filtering,
+active decoders and playback on another listener. Each hidden camera
+had to receive zero packets during a second after a 350 ms drain.
+Every visible video had to advance by at least two frames, and the
+listener kept both protected shares and 17 audio paths throughout.
+
+| M4 + M1 participants | Requested baseline | Mic gaps >20 ms | Share gaps >20 ms | All gaps >150 ms | New page / return |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 14 + 2 | 45 s | 44 | 6 | 33 | Stopped before paging |
+| 16 + 0 | 45 s | 0 | 0 | 0 | 332 / 330 ms |
+| 12 + 4 | 45 s | 265 | 21 | 0 | 406 / 327 ms |
+| 12 + 4 | 120 s | 156 | 25 | 0 | 330 / 392 ms |
+
+Gap totals count resumed PCM output per path during the baseline. Page
+times include polling for fresh pictures after a request. The 14 + 2 run
+had one long gap on each of the 33 paths into the M1. No paths into
+the M4 had a long gap. The longest measured operator timer slip was
+11.55 ms. This distribution points to the receiving host or its network
+path. The counters cannot distinguish them. In earlier development
+trials at 12 + 4, one connection closed before publishing and a second
+run had two long microphone gaps. Neither reached the paging check.
+
+The [build identities and aggregate measurements](evidence/stage-gallery-20261214.json)
+cover the final code, including the failed run. Private receipts are
+under `kithmoot-gallery-pages-20261214`. Repeat with the [forwarded
+stage settings](realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
+using `REALTIME_STAGE_CAMERAS=4` and PCM output. These are generated
+320 × 180 cameras at 12 fps on shared hosts. A real gallery, physical
+listening, high-resolution video, long calls and attached viewers still
+need qualification.
 
 ## Audio priority under load
 
