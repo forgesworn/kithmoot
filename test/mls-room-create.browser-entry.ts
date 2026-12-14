@@ -38,7 +38,16 @@ let lastRequest = '', transportError = '', deposits = 0
 let ceremonyStartedAt: number | undefined
 const heldPhases = new Set<string>(), slotRecords = new Map<string, { envelope: Uint8Array; attempt: number; receipt: Uint8Array }>()
 const path = { status: 'up', relay: null, direct: null, cause: '' }
-async function hold(at: string) { phase = at; if (!heldPhases.has(at) && (mode === 'hold-' + at || mode === 'manual-hold-' + at)) { heldPhases.add(at); await new Promise<void>(resolve => { released = resolve }) } }
+let notifyHeld: (() => void) | undefined
+async function hold(at: string) {
+  phase = at
+  if (heldPhases.has(at) || (mode !== 'hold-' + at && mode !== 'manual-hold-' + at)) return
+  heldPhases.add(at)
+  await new Promise<void>(resolve => {
+    released = resolve
+    notifyHeld?.()
+  })
+}
 export function configure(next = '') { mode = next; calls = 0; confirmations = 0; phase = ''; result = undefined; transportError = ''; lastRequest = ''; deposits = 0; heldPhases.clear(); slotRecords.clear() }
 export function release() { released?.(); released = undefined }
 export function status() { return { mode, phase, calls, starts, stops, settled: result !== undefined, lastRequest, transportError, deposits } }
@@ -170,6 +179,17 @@ export function finish() { return task }
 export function manual(session: string, route = roomRoute) {
   ceremonyStartedAt = Date.now()
   task = owner.manualRound(route, session).then(value => { result = value; return value }, error => { result = { error: error.message }; return result })
+}
+// A real witnessed round can outlast Playwright's default assertion poll.
+// Report early completion as well, so it cannot masquerade as a held request.
+export async function manualUntilHeld(session: string, at: string) {
+  configure('manual-hold-' + at)
+  const held = new Promise<void>(resolve => { notifyHeld = resolve })
+  try {
+    manual(session)
+    await Promise.race([held, task])
+    return status()
+  } finally { notifyHeld = undefined }
 }
 export async function queue(session: string) {
   const result = await new BrowserMlsRoomOperations(host, vault).update({ vault: vault.context(location.origin, persona), rendezvousKey: rz, current: () => true }, session, Math.floor(Date.now() / 1000) + 86400, async () => 'approve')
