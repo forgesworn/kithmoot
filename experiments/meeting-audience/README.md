@@ -212,8 +212,8 @@ including the pinned RelaySwarm operator and the Sapflow realtime WASM.
 The HLS origin is a separate Sapflow executable. Run from the KithMoot
 root with Node 24, OpenSSL, the compatible FFmpeg publisher and an absolute
 path to that executable. Use disposable synthetic media on loopback.
-Keep the producer (second participant) on the first machine when splitting
-the stage between two privately connected browsers.
+The producer is the second participant. By default it runs on the same
+machine as the operator.
 
 ```sh
 npm run build:lib
@@ -227,6 +227,30 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   KITHMOOT_AUDIENCE_HTTP_READERS=1990 KITHMOOT_AUDIENCE_SEGMENTS=30 \
   npm run test:realtime
 ```
+
+To isolate the operator from every stage decoder, follow the
+[second browser setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
+and set `REALTIME_SECOND_BROWSER_DEVICES` to the full participant count.
+When the producer runs on that browser, set `REALTIME_PRODUCER_PORT` to
+another free port such as 48484. Privately forward that loopback port
+from the stage host to the same port on the runner, in the same direction
+as the stage page and signalling relay. Use distinct ports for the
+meeting page, stage page, relay and producer. Keep all listeners on
+127.0.0.1. Leave the producer port unset for a local producer.
+
+Use separate browser processes for the stage and audience. Assign all
+viewers to remote browsers to remove their decoding cost from the runner.
+The operator, programme encoder and origin still share the runner.
+Confirm `stage.remoteProducer`, `stage.secondBrowserDevices` and the
+audience cohort sizes in the report. Dispose of the browser servers
+and tunnels after the run. Never include private control URLs in evidence.
+
+For a stage run, `groups[].measurement.operatorTimer.sends` counts
+synchronous transport attempts, including refusals. It reports elapsed
+milliseconds in those calls, the slowest call and counts above 1 and 20 ms.
+Missing measurement intervals make the summary unavailable. A long call
+may include time waiting to run. Check the forwarding and playback
+counters independently to establish delivery.
 
 For a stage running on one host, add `REALTIME_TRACE_AUDIO=1` to follow
 the first presenter's generated microphone to the second participant

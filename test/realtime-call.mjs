@@ -13,7 +13,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { flightSummary } from './realtime-flight.mjs';
-import { stageProfile, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
+import { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
 import { audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
@@ -44,8 +44,8 @@ const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(
 if (audience) {
   assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
     'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
-  assert(counts.every(n => n - stage.second >= 2), 'Keep the producer on the first host');
 }
+const ingressPort = producerPort(process.env, counts, stage, audience);
 const traceAudio = process.env.REALTIME_TRACE_AUDIO === '1';
 if (traceAudio) assert(stage && !stage.second && !profiles, 'Audio timing requires a single local stage and loopback operator');
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
@@ -302,7 +302,9 @@ try {
   await until(async () => { if (relay.exitCode !== null) throw new Error('Local relay did not start'); try { return (await fetch(`http://127.0.0.1:${relayPort}`)).ok; } catch { return false; } }, 10000);
   browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
   if (stage?.second) {
-    secondBrowser = await chromium.connect(stage.endpoint);
+    secondBrowser = await chromium.connect(stage.endpoint, { timeout: 10_000 }).catch(() => {
+      throw new Error('Cannot reach the private stage browser');
+    });
     const control = await secondBrowser.newBrowserCDPSession();
     let flags;
     try { flags = (await control.send('Browser.getBrowserCommandLine')).arguments; }
@@ -328,7 +330,7 @@ try {
     const target = stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second } }),
+      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(1) } }),
       protectedShare: !!shareCount, forwarderReplacement: false };
     try {
       let host;
@@ -423,7 +425,7 @@ try {
       const mark = phase => { phases[phase] = elapsed(); };
       let complete = !audience, failure;
       const programme = audience && import('./realtime-audience.mjs')
-        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[producer], clients, viewers, mark)))
+        .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers => watchStage(browser, pages[producer], clients, viewers, mark, secondary(producer) ? ingressPort : 0)))
         .then(result => { group.audience = result; }, error => { failure = error; })
         .finally(() => { complete = true; });
       try {
