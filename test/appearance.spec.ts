@@ -4,7 +4,7 @@ import { openSettings } from './browser.js'
 
 /**
  * Appearance and the colour vision palette: chosen in Settings > Display,
- * painted before the first frame, kept on the device, and never a reason for
+ * set before the app is first shown, kept on the device, and never a reason for
  * the system's own contrast and forced-colour settings to stop winning.
  * Screenshots go to test-results/a11y/appearance--<theme>-<palette>.png.
  */
@@ -77,20 +77,23 @@ test.describe('appearance', () => {
     await context.close()
   })
 
-  test('there is no paint in the wrong theme, and the system wins where it must', async ({ browser, baseURL }) => {
-    // A saved dark choice on a light system: the first frame is already dark.
+  test('the app is never shown in the wrong theme, and the system wins where it must', async ({ browser, baseURL }) => {
+    // A saved dark choice on a light system: the app is already dark when it is shown.
     const context = await browser.newContext({ colorScheme: 'light' })
     await context.addInitScript(() => localStorage.setItem('kithmoot.appearance', 'dark'))
     const page = await context.newPage()
-    // The attribute is there when the body first exists, before anything is painted.
+    // The protected startup keeps the app hidden until it is ready, and reads
+    // no storage before then, so the theme must be set by the time it is shown.
     await page.addInitScript(() => {
-      const seen = window as unknown as { __firstTheme?: string }
+      const seen = window as unknown as { __themeWhenShown?: string }
       new MutationObserver((_, o) => {
-        if (document.body) { seen.__firstTheme = document.documentElement.dataset.theme ?? 'none'; o.disconnect() }
-      }).observe(document, { childList: true, subtree: true })
+        const root = document.documentElement
+        if (root.dataset.ordinaryStartup === 'ready') { seen.__themeWhenShown = root.dataset.theme ?? 'none'; o.disconnect() }
+      }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-ordinary-startup'] })
     })
     await page.goto(baseURL!)
-    expect(await page.evaluate(() => (window as unknown as { __firstTheme?: string }).__firstTheme)).toBe('dark')
+    await page.waitForFunction(() => document.documentElement.dataset.ordinaryStartup === 'ready')
+    expect(await page.evaluate(() => (window as unknown as { __themeWhenShown?: string }).__themeWhenShown)).toBe('dark')
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#0f1215')
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
 
