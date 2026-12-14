@@ -295,20 +295,22 @@ protocol or change the existing KithMoot room wire format.
 
 ## Speech priority in ordinary web calls
 
-Settings → Calls → Prioritise speech is a separate, per-device opt-in.
-It uses the same two bad samples and five recovery samples as the listener
-above. The input is different. Every two seconds, the app checks existing
-WebRTC reports for the outgoing microphone. It compares newly reported
-packet losses with packets sent in the interval. The two counters can cover
-slightly different times. This is a congestion hint, not a listening test.
+Settings → Calls → Prioritise speech is on by default. This per-device
+setting uses ordinary WebRTC reports for the outgoing microphone. It opens
+no extra connection and does not enable the experimental transport.
 
-On an affected peer connection the app requests a camera ceiling of
-180 kbit/s, 10 frames per second and 180 lines on the short side. Screen
-shares keep their own budget. As the path recovers, the current group
-ceiling returns. Switching off the setting lifts the limit immediately.
-If fresh reports stop, a limit expires after 12 seconds. Browsers without
-matching reports or sender controls retain their existing behaviour.
-This choice opens no extra connection and does not enable the SDK transport.
+- If two consecutive loss samples each show at least three packets missing
+  and at least 5% loss, the sender pauses its camera on that connection for
+  the rest of the call. Sender and receiver reports cover slightly different
+  intervals, so this is an estimate.
+- If a majority of measured connections send microphone packets at less
+  than 60% of their expected rate for two polls, the camera pauses on all
+  connections. Five polls at 80% or more can clear this device pause. Repeated
+  pauses have a minimum hold time. The device pause expires if fresh reports
+  stop. The app skips this rate check when discontinuous transmission is on.
+
+Screen sharing continues. **Show camera anyway** overrides both rules for
+the rest of this call.
 
 ## Independent operator
 
@@ -585,18 +587,23 @@ from every source.
 When using this mixer, the adapter selects `attachPcm(id, 1, 'speech')`
 for microphone audio and `'unchanged'` for presentations. Direct callers
 default to `'unchanged'`. Only 20 ms mono speech blocks at 48 kHz qualify.
-When a block starts at least 125 ms ahead of playback, the mixer can
-shorten it by overlapping similar stretches of its waveform. At 40 ms or
-less it starts earning credit to extend speech, but only uses it at 16 ms
-or less. Extension crossfades back within the same block and requires a
-closer match to avoid repeating sharp sounds. Presentation audio is unchanged.
+The mixer can adjust the duration of a repeating sound within a block.
+It leaves presentation audio untouched.
+
+- At 40 ms of queued sound or less, the mixer starts earning an allowance
+  to extend speech. It remembers this low point through up to 30 intervening
+  blocks (600 ms of input) so a brief refill does not erase it. Only a block
+  starting at most 16 ms ahead can be extended. A close waveform match is
+  required to avoid repeating sharp sounds.
+- At 120 ms or more, the mixer starts earning an allowance to shorten speech.
+  It needs at least 125 ms of queued sound to shorten a block.
 
 Both directions earn 1 ms per qualifying block and need 10 ms of credit
-before spending 2.5–10 ms on an edit. Credit is capped at 10 ms. A change
-of direction, lead between the two bands, reset, different block size or
-failed match clears the credit. No waveform is retained between blocks.
-The eight-block cap and 150 ms start limit still apply. Measure output gaps
-alongside refused blocks when assessing listening quality.
+before spending 2.5–10 ms on a crossfade. Credit is capped at 10 ms.
+Changing direction, resetting the input, receiving a different block size
+or failing to find a match clears the credit. No waveform is retained
+between blocks. The eight-block cap and 150 ms start limit still apply.
+Measure output gaps alongside refused blocks when assessing listening quality.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real

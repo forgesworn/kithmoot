@@ -417,7 +417,7 @@ describe('conference audio mixer', () => {
 
 /** A decoder supplies 20 ms per tick. Release worklet credits only when
  * the simulated playback clock reaches the last sample of each block. */
-async function replay(clockRate: number, speech: boolean, burst = false) {
+async function replay(clockRate: number, speech: boolean, burst: 'none' | 'initial' | 'periodic' = 'none') {
   vi.stubGlobal('document', { hidden: true })
   const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
   const input = await mixer.attachPcm('speaker', 1, speech ? 'speech' : 'unchanged')
@@ -429,7 +429,10 @@ async function replay(clockRate: number, speech: boolean, burst = false) {
   for (let n = 0; n < 1500; n++) {
     // A five-block initial burst establishes a stable 100 ms lead.
     // Catch up after one second, when the burst has drained.
-    const tick = burst && n < 50 ? Math.max(0, n - 4) : n
+    // Periodic stalls hold four blocks every 520 ms and then release
+    // them together. The decoder supplies the same number of samples.
+    const tick = burst === 'periodic' ? n + Math.max(0, 4 - n % 26)
+      : burst === 'initial' && n < 50 ? Math.max(0, n - 4) : n
     const now = Math.round(tick * 960 * clockRate)
     b.contexts[0].currentTime = now / 48_000
     while (ends.length && ends[0] <= now) {
@@ -486,7 +489,7 @@ it('does not shorten healthy speech or apply speech pacing to shared audio', asy
 })
 
 it('preserves the buffer during a burst followed by a catch-up gap', async () => {
-  const playback = await replay(1, true, true)
+  const playback = await replay(1, true, 'initial')
   expect(playback.maxLead).toBe(48 * 100)
   expect(playback.shortened).toBe(0)
   expect(playback.refused).toBe(0)
@@ -506,4 +509,20 @@ it('keeps each voiced marker continuous when the render clock runs 3% fast', asy
   const screen = await replay(1.03, false)
   expect(screen.shortened).toBe(0)
   expect(screen.gap).toBeGreaterThan(0)
+})
+
+it('keeps voiced markers continuous through recurring stalls and a 1% fast render clock', async () => {
+  const playback = await replay(1.01, true, 'periodic')
+  expect(playback.gap).toBe(0)
+  expect(playback.refused).toBe(0)
+  expect(playback.markers).toHaveLength(30)
+  expect(playback.positive * 48_000 / playback.voicedFrames).toBeCloseTo(160, 0)
+  expect(playback.maxStep).toBeLessThan(.03)
+  playback.markers.forEach((frame, i) => expect(Math.abs(frame - i * 48_000 * 1.01)).toBeLessThan(48 * 20))
+  expect(playback.maxLead).toBeLessThan(48 * 110)
+  expect(-playback.shortened).toBeLessThanOrEqual(1500 * 960 * .05)
+  const steady = await replay(1, true, 'periodic')
+  expect(steady.shortened).toBe(0)
+  expect(steady.gap).toBe(0)
+  expect(steady.refused).toBe(0)
 })

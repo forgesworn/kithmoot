@@ -709,3 +709,72 @@ long outages and audience sound still need verification.
 [Aggregate measurements and checksums](evidence/stage-burst-20261214.json)
 cover all six paired replays and the three live stages. Private generated
 reports and replay drivers are in `kithmoot-stage-burst-20261214`.
+
+## Speech through recurring stalls
+
+The two-Mac traces showed bursts about half a second apart. A separate
+30-second test now holds four 20 ms blocks every 520 ms, then releases
+them with the next block. When the render clock ran 1% fast, each refill
+cleared the speech mixer's allowance to extend sound. At `549f6fb9` the
+longest output gap was 20 ms. With the new timing there was no gap or
+refusal. All 30 voiced markers survived. At normal speed the same pattern
+needed no edits. This isolates a playback failure without establishing
+the cause of the original network pauses.
+
+The experimental PCM mixer now remembers a low queue for up to 600 ms
+of intervening audio. At the other extreme, it starts observing a full
+queue 5 ms earlier. It can still adjust only a close waveform match in
+a 20 ms microphone block, by at most 5% of the input over time. Shared
+sound keeps its duration. The normal WebRTC call path is unchanged.
+
+### Paired Chromium replays
+
+Each mixer received the [same arrival schedules](#replay-with-identical-arrival-times)
+for 16 listeners and 270 paths, including 240 microphone paths. The
+two mixers shared a 48 kHz audio clock. We alternated dispatch order
+and reversed creation order on the second run of each trace. We ran
+both traces twice with tones on the M1 and twice with two synthesised
+voices on the M4. The replay loop could lag by up to 86.69 ms. Compare
+each input against its own control. Hardware output was disabled.
+
+The table sums microphone results across four runs for each input.
+A refusal discards a whole 20 ms block. Clipped time measures samples
+missed within accepted blocks. Output gaps can overlap clipping.
+
+| Microphone measure | Tone before | Tone after | Speech before | Speech after |
+| --- | ---: | ---: | ---: | ---: |
+| Refused blocks | 15,662 | 14,278 | 11,565 | 9,353 |
+| Gaps over 20 ms | 5,910 | 4,765 | 4,448 | 4,230 |
+| Gaps over 150 ms | 20 | 16 | 16 | 16 |
+| Combined gap seconds | 513.55 | 380.64 | 420.92 | 356.00 |
+| Clipped seconds | 5.254 | 5.469 | 0.872 | 1.255 |
+
+We also counted blocks with a source RMS of at least −40 dBFS before
+applying gain. Of those, 9,549 were refused before and 7,664 after.
+On channels attenuated by 20 dB the corresponding counts were 4,859
+and 3,863. Speech gap time fell in 61 of 64 listener comparisons. The
+worst listener still had three gaps over 150 ms in each long speech run.
+The extra clipping and remaining interruptions need listening tests with
+real speakers, including overlap. This replay cannot establish intelligibility,
+mouth-to-ear delay or echo cancellation.
+
+### Two-Mac stage check
+
+A four-person smoke test passed, followed by a 129.01 s generated call
+with 14 publishers and the forwarder on the M4 and two publishers on the M1.
+Each participant sent audio and video, received four remote cameras and
+processed all other microphone sources. Two participants
+shared protected windows with sound. No audience or hardware playback was
+involved.
+
+All 240 microphone paths and 30 shared-audio paths advanced in every
+measurement window. No video path froze. There were 38 microphone and
+15 shared-audio gaps over 20 ms, none over 150 ms. All 140 refused PCM
+blocks were on the M1. No compressed audio was discarded as late or due
+to decoder queue pressure. The minimum video rate was 12.04 frames/s.
+This single live rehearsal checks operation under load. Use the paired
+replays above to compare timing changes.
+
+[Aggregate results and build checksums](evidence/stage-speech-drift-20261214.json)
+cover all eight comparisons and both stage checks. Private generated reports
+and replay scripts are in `km-speech-drift-20261214`.
