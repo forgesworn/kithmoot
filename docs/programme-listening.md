@@ -1044,6 +1044,96 @@ are under `km-split-encoder-20261214`. These generated sources and simulated
 permissions cannot establish live speech quality, physical-device playback,
 real audience authorisation or sustained capacity.
 
+## How long a screen change takes with fifty viewers
+
+The meeting can sound continuous and still lag behind the stage. We now
+time each change separately from the command to the producer until each
+player confirms the new picture, covered centre, selected screen tone,
+absence of the previous screen tone and all sixteen microphones. The
+controller uses one clock. Its times include the 100 ms polling interval
+and the return journey from remote players. They measure the delay in
+changing the programme scene. Camera capture, speaker playback and
+physical display timing need separate measurements.
+
+We kept the paged sixteen-person stage, two protected shares, 720p
+programme, stock FFmpeg 8.0.1, low-latency Sapflow and full headless
+Chromium. We used generated media with sound output disabled and
+simulated permission to broadcast. The M4 Max ran the stage, forwarding
+service, producer, encoder and origin. The M1 ran a second viewer
+browser via a private tunnel. Other workloads varied on both Macs.
+
+### Separating audience work from the stage
+
+With all ten viewers on the M1, a one-minute simultaneous start passed
+96,704 microphone checks. The gallery p95 was 3,363 ms, above the
+three-second goal. At 50 we initially put 40 viewers on the M4 and ten
+on the M1. In two 45-second bursts, the default launch missed 553 tone
+checks and launching just the M4 viewer browser at nice 12 missed 20.
+Preloading the player script before Watch still missed 35, 125 and
+1,323 checks in three shorter tests. The script remains opt-in.
+
+Clamping all 40 viewers on the M4 to the macOS utility class left no
+producer gaps over 20 ms, but those players recorded 197 and 278 stalls.
+Restricting the clamp to ten viewers still left 310 and 275 stalls,
+all on those ten. We also tried the light player bundle. All three
+trials missed tones, and M4 median idle CPU fell as low as 0.3%.
+We kept the full bundle. The trials cannot isolate the effect of
+the bundle from other work.
+
+### Moving closer to live
+
+With the M4 viewer browser at nice 19 and a six-second head start
+for the producer, 50 simultaneous viewers passed the 30-second sound
+and picture checks. Both screen changes took over six seconds for all
+50 viewers. A 2.7-second playback target brought both p95 times below
+five seconds. The player now targets 2.5 seconds behind live on short
+segments with low-latency parts. The startup reserve stays at 1.55
+seconds. Longer segments and whole-segment streams keep the four-second
+target. The browser test checks the actual fragment selected in each
+short and long low-latency case.
+
+For the following one-minute tests we launched a separate full Chromium
+server on the M4 using `nice -n 19`. The M1 viewer server ran at normal
+priority. Cold and live joins clicked Watch simultaneously. Live joins
+gave publication six seconds to start. Gradual joins were 400 ms apart.
+Timing requires a gallery p95 within three seconds, each change p95
+within five seconds and p95 buffering at most 0.5%. Continuity covers
+the stage and every viewer, including early arrivals.
+
+| M4 / M1 | Join | Gallery p95 | Share p95, first / second | Missing tones / checks | Continuity | Timing |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| 40 / 10 | Cold | 2,837 ms | 3,234 / 3,299 ms | 0 / 483,616 | Pass | Pass |
+| 40 / 10 | Live | 1,384 ms | 4,683 / 4,716 ms | 377 / 485,984 | Fail | Pass |
+| 40 / 10 | Gradual | 1,412 ms | 3,889 / 3,873 ms | 0 / 570,336 | Pass | Pass |
+| 34 / 16 | Live | 1,635 ms | 4,616 / 4,637 ms | 81 / 489,856 | Fail | Pass |
+| 34 / 16 | Cold | 3,043 ms | 3,464 / 3,510 ms | 0 / 485,776 | Pass | Fail |
+| 34 / 16 | Live | 1,984 ms | 5,279 / 5,263 ms | 456 / 488,016 | Fail | Fail |
+| 34 / 16 | Cold | 3,376 ms | 3,991 / 3,923 ms | 103 / 489,888 | Fail | Fail |
+| 30 / 20 | Live | 2,246 ms | 5,180 / 5,197 ms | 7 / 489,296 | Fail | Fail |
+| 30 / 20 | Cold | 3,557 ms | 4,061 / 4,177 ms | 174 / 497,040 | Fail | Fail |
+| 40 / 10 | Live | 1,728 ms | 4,681 / 4,707 ms | 153 / 484,496 | Fail | Pass |
+| 40 / 10 | Cold | 2,918 ms | 3,376 / 3,310 ms | 1,454 / 482,976 | Fail | Fail |
+| 40 / 10 | Gradual | 1,512 ms | 3,851 / 3,910 ms | 0 / 570,976 | Pass | Pass |
+
+Both gradual runs passed all 1,141,312 microphone checks between them.
+One simultaneous cold start met both targets. We have yet to repeat
+that result reliably. The two live 40 / 10 runs confirmed both changes
+within 4.8 seconds on every viewer. They also had 16 and 12 producer
+audio gaps over 20 ms respectively, with missed tones on both machines.
+
+On the last cold start, all six stalls and 1,454 missed tone checks were
+on the M1. Its median idle CPU was 6.37%. The producer had no audio gap
+over 20 ms. Buffering p95 was 1.73%. A single average across the audience
+would obscure the difference between these failures.
+
+[Aggregate measurements and build identities](evidence/programme-burst-20261214.json)
+include the failed playback trials. Two earlier launcher errors stopped
+before playback and are excluded. The private reports are under
+`km-burst-20261214`. Follow the [viewer setup](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+to repeat these checks. Keep simultaneous cold and live joins at 50
+open until tested with sustained capacity on independent viewer hosts.
+No run here qualifies physical speech, audience admission or a public event.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

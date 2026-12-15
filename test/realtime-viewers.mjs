@@ -72,11 +72,24 @@ export async function withViewers(chromium, browser, profile, run) {
   }
 }
 
+const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+
+// Keep cuts separate. A slow second share can disappear in a pooled
+// percentile. Each confirmation includes the decoded mask and sound.
+export function screenChangeTiming(samples, players) {
+  assert(players > 0 && samples.length === players)
+  const delays = samples.map(s => {
+    assert(s.masked === true && Number.isSafeInteger(s.confirmedMs) && s.confirmedMs > 0,
+      'Missing protected share confirmation')
+    return s.confirmedMs
+  })
+  return { p95Ms: p95(delays), maxMs: Math.max(...delays), overFiveSeconds: delays.filter(ms => ms > 5000).length }
+}
+
 // Duration fractions are per viewer. A long-running early arrival
 // must not dilute buffering experienced by later arrivals.
 export function audienceQuality(joins, playback) {
   assert(joins.length && joins.length === playback.length)
-  const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
   for (const p of playback) {
     assert(Number.isFinite(p.wallMs) && p.wallMs > 0 && p.waitingMs >= 0 && p.waitingMs <= p.wallMs,
       'Invalid viewer buffering interval')

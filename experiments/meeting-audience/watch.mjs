@@ -70,8 +70,14 @@ async function start() {
     // origins need the usual live target to pass the last leading gap.
     let waitingForMedia = false
     const onPlaylist = (_, { details }) => {
-      const target = player.liveSyncPosition
       const first = details.fragments.find(f => !f.gap)
+      // Leave room in the five-second scene-change budget for capture,
+      // encoding and delivery. Longer segments need the full four seconds.
+      const reserve = 1.55
+      const short = details.partTarget && first && first.duration < reserve
+      const closer = short && details.live
+      if (closer) player.targetLatency = 2.5
+      const target = player.liveSyncPosition
       if (target == null) return
       if (!first || (!details.partTarget && target < first.start)) {
         waitingForMedia = true
@@ -80,9 +86,7 @@ async function start() {
       // One second plus three 200 ms parts, allowing 50 ms for timestamp
       // rounding. Keep refreshing the playlist while holding segment
       // requests. Starting on complete segments avoids a stale final part.
-      const reserve = 1.55
-      const short = details.partTarget && first.duration < reserve
-      if (short && target < first.start && details.edge - first.start < reserve && details.live) {
+      if (closer && target < first.start && details.edge - first.start < reserve) {
         waitingForMedia = true
         player.pauseBuffering()
         return
@@ -91,7 +95,8 @@ async function start() {
       if (video.currentTime || video.buffered.length) return
       // Longer segments still need parts until the live target is playable.
       if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
-      if (waitingForMedia || target < first.start) {
+      // hls.js chose its initial position before the playlist callback.
+      if (closer || waitingForMedia || target < first.start) {
         player.startLoad(Math.max(target, first.start))
       }
     }

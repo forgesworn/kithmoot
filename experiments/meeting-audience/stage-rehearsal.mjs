@@ -74,14 +74,16 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           console.log(JSON.stringify({ scene: colour, samples }))
           return samples
         },
-        async forwarded(points, screen) {
+        async forwarded(points, screen, requested) {
           const samples = await Promise.all(pages.map(async page => {
             const result = await page.waitForFunction(({ points, screen }) => {
               const status = document.getElementById('playback').textContent
               if (status.includes('unavailable') || status.includes('ended')) throw new Error(status)
               return window.readForwarded(points, screen)
             }, { points, screen }, { timeout: 30_000, polling: 100 })
-            return result.jsonValue()
+            const sample = await result.jsonValue()
+            if (screen !== -1) sample.confirmedMs = Math.ceil(performance.now() - requested)
+            return sample
           })).catch(async error => {
             const failure = await sceneFailure(pages, screen)
             options.onSceneFailure?.(failure)
