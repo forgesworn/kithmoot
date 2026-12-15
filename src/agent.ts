@@ -146,6 +146,10 @@ export interface KeeperState {
   known?: string[]
   /** That room's retirement of its old link, published again at every start. */
   retirement?: Event
+  /** That room's epoch when it changed. Whoever held its old link may hold
+   *  that epoch's key, so the change ends with a rekey past it, made again
+   *  at a start that finds the room still there. Only beside `retirement`. */
+  changedAtEpoch?: number
   secret: Uint8Array
   inviterSk: Uint8Array
   bearer: Uint8Array
@@ -322,6 +326,9 @@ const MAX_OPEN_KNOCKS = 8
 /** An account an admin let in is let in again, with no card, for this long:
  *  a "let in" that came after the knock expired, and the person tried again. */
 const LET_IN_REMEMBERED_SECONDS = 600
+/** How soon a keeper tries again the rekey that ends a change to asking first. */
+const CHANGE_REKEY_RETRY_MS = 30_000
+
 /** How long an agent waits for an admin to let it into an ask-first room. */
 const KNOCK_WAIT_MS = 90_000
 
@@ -646,6 +653,8 @@ export class RoomAgent {
   readonly #rekeyEvery: number
   #rekeyFirstTimer?: ReturnType<typeof setTimeout>
   #rekeyTimer?: ReturnType<typeof setInterval>
+  /** Retrying the rekey that ends a change to asking first. */
+  #changeTimer?: ReturnType<typeof setTimeout>
   /** Set while a scheduled check is running, so two never overlap. */
   #rekeyChecking = false
   readonly #epochListeners = new Set<(notice: RekeyNotice) => void>()
@@ -1393,6 +1402,9 @@ export class RoomAgent {
     if (opts.keeper && !opts.liveKeeper && agent.#storage) agent.#keepStorageAnnounced()
     if (opts.keeper && agent.#forwarders.length) agent.#keepDescribing()
     if (opts.keeper) agent.#keepRekeying()
+    // A room that changed to asking first, stopped before the rekey that
+    // ends the change: made now.
+    if (opts.keeper?.changedAtEpoch !== undefined) void agent.#moveOnFromChange().catch(() => {})
     agent.#keepEnd(opts.endsAt ?? opts.keeper?.endsAt)
     return agent
   }
@@ -2289,13 +2301,22 @@ export class RoomAgent {
    *    now (its member list and admins) and to the people let in from here
    *    on: the room's old key went to everybody who ever held its link, so
    *    proving it proves nothing. This device's own member desk shuts too.
-   * 2. A rekey that removes nobody, sealed as a scheduled one is, to every
-   *    device seen in the last month: members carry on without knocking.
-   * 3. The state, as version 3, with the new link's bearer and the signed
-   *    retirement of the old link.
+   * 2. A room never rekeyed moves to epoch 1 first, removing nobody: a room
+   *    that asks first is never written at epoch 0. Nothing is lost by it.
+   *    Epoch 1 is still the room before the change, and whoever holds the
+   *    old link could already read that.
+   * 3. The state, as version 3, with the new link's bearer, the signed
+   *    retirement of the old link and the epoch the room changed at.
    * 4. The old door shut, the new one open, the old link retired, the
    *    storage list signed again under a later version, and the new state
-   *    and link announced, signed.
+   *    and link announced, signed, under the key the room has now.
+   * 5. Then a rekey that removes nobody, sealed as a scheduled one is, to
+   *    every device seen in the last month: members carry on without
+   *    knocking. It comes last so that every updated member has heard the
+   *    new link, and shut its own desk, before the new key exists: a member
+   *    desk still open then would hand the new key to anybody holding the
+   *    old link. A rekey that fails here is tried again, and a keeper that
+   *    stops first makes it when it starts (`changedAtEpoch`).
    *
    * What it cannot do: close the desks on members' devices running apps
    * from before the switch, which hand the key to anybody holding the old
@@ -2303,52 +2324,51 @@ export class RoomAgent {
    * signed announcements once updated.
    */
   async #convert(by: string | undefined): Promise<void> {
-    const keeper = this.#keeper!
     const old = this.#link.invitation!
     const transport = this.#hostTransport
     if (!transport || !this.#epochDesk) throw new Error('this keeper is not answering its link')
     if (this.session.behind || this.session.awaitingEpoch) throw new Error('the room is changing its key; ask again in a moment')
-    const before = this.session.currentEpoch().epoch
-    // When the room left epoch 0, before the rekey moves it on. A newcomer
-    // reads epoch 0 up to this time, and is handed every epoch since.
-    const zeroLeftAt = before > 0
-      ? (this.session.pastSecrets().find((e) => e.epoch === 0)?.leftAt ?? this.session.rekeyedAt(1) ?? (before === 1 ? keeper.epochAt : undefined))
-      : undefined
+    const rekey = () => this.session.rekey({ authoritySk: this.#keeper!.inviterSk, scheduled: true, ...(by ? { by } : {}) })
     // 1.
     const known = new Set([...this.session.memberList(), ...this.admins].map(normaliseHex))
     for (const p of this.session.removed) known.delete(p)
     this.#deskKnown = known
     this.session.stopMemberEpochDesk()
     // 2.
-    let notice: RekeyNotice
-    try {
-      notice = await this.session.rekey({ authoritySk: keeper.inviterSk, scheduled: true, ...(by ? { by } : {}) })
-    } catch (error) {
-      this.#deskKnown = undefined
-      throw error
+    if (this.session.currentEpoch().epoch === 0) {
+      try {
+        await rekey()
+      } catch (error) {
+        this.#deskKnown = undefined
+        throw error
+      }
     }
     // 3.
+    const keeper = this.#keeper!
+    const changedAtEpoch = this.session.currentEpoch().epoch
     const now = this.#now()
-    const rotatedAt = Math.max(1, Math.min(notice.at, before === 0 ? notice.at : (zeroLeftAt ?? notice.at - HISTORY_WINDOW_SECONDS)))
+    // When the room left epoch 0. A newcomer reads epoch 0 up to this time,
+    // and is handed every epoch since.
+    const zeroLeftAt = this.session.pastSecrets().find((e) => e.epoch === 0)?.leftAt ?? this.session.rekeyedAt(1) ?? (changedAtEpoch === 1 ? keeper.epochAt : undefined)
+    const rotatedAt = Math.max(1, Math.min(now, zeroLeftAt ?? now - HISTORY_WINDOW_SECONDS))
     const bearer = randomBytes(32)
     const invitation: RoomInvitation = { ...roomInvitation(bearer, old.inviter, false), ownerApprovedRoom: this.roomId }
     const retirement = encodeInvitationRetirement({ invitation: old, inviterSk: keeper.inviterSk, now })
-    const current = this.#keeper!
     // A list a persistent invitation versioned by its own time goes on from above it.
-    const storageAt = current.storage !== undefined
-      ? Math.max(now, (current.invitation?.created_at ?? 0) + 1, (current.storageAt ?? 0) + 1, (this.#storage?.version ?? 0) + 1)
+    const storageAt = keeper.storage !== undefined
+      ? Math.max(now, (keeper.invitation?.created_at ?? 0) + 1, (keeper.storageAt ?? 0) + 1, (this.#storage?.version ?? 0) + 1)
       : undefined
-    const { persistent: _p, invitation: _i, compat: _c, storageAt: _s, ...rest } = current
+    const { persistent: _p, invitation: _i, compat: _c, storageAt: _s, ...rest } = keeper
     this.#keeper = {
-      ...rest, bearer, askFirst: true, rotatedAt, askingAt: Math.max(now, rotatedAt), retirement,
+      ...rest, bearer, askFirst: true, rotatedAt, askingAt: Math.max(now, rotatedAt), retirement, changedAtEpoch,
       ...(storageAt !== undefined ? { storageAt } : {}),
     }
     try {
       await this.#persist()
     } catch (error) {
-      // Not written: still the room it was, under its new epoch, with its
-      // old door open. A restart reads the same.
-      this.#keeper = current
+      // Not written: still the room it was, perhaps a key further on, with
+      // its old door open. A restart reads the same.
+      this.#keeper = keeper
       this.#deskKnown = undefined
       throw error
     }
@@ -2360,13 +2380,38 @@ export class RoomAgent {
     this.#host?.close()
     this.#host = this.#hostAskFirst(transport, invitation, this.#keeper, keeper.secret)
     transport.publish(retirement).catch(() => {})
-    if (current.storage !== undefined && storageAt !== undefined) {
-      this.#storage = { nodes: [...current.storage], version: storageAt }
+    if (keeper.storage !== undefined && storageAt !== undefined) {
+      this.#storage = { nodes: [...keeper.storage], version: storageAt }
       this.#storageOp = this.#signStorage(this.#storage, this.#keeper)
       this.#postStorage()
     }
     await this.#announceDoor()
     await this.#announceAdmins()
+    // 5.
+    await this.#moveOnFromChange(by)
+  }
+
+  /**
+   * A room that changed to asking first and is still at the epoch it
+   * changed at: rekey it, removing nobody. Whoever held the old link may hold
+   * that epoch's key; nobody outside the room gets the next one. Tried again
+   * every half minute until it is made.
+   */
+  async #moveOnFromChange(by?: string): Promise<void> {
+    clearTimeout(this.#changeTimer)
+    this.#changeTimer = undefined
+    const keeper = this.#keeper
+    if (!keeper?.askFirst || keeper.changedAtEpoch === undefined || this.#left || this.session.closed) return
+    if (this.session.currentEpoch().epoch > keeper.changedAtEpoch) return
+    try {
+      if (this.session.behind || this.session.awaitingEpoch) throw new Error('behind')
+      await this.session.rekey({ authoritySk: keeper.inviterSk, scheduled: true, ...(by ? { by } : {}) })
+    } catch {
+      if (this.#left || this.session.closed) return
+      const timer = setTimeout(() => { void this.#moveOnFromChange(by).catch(() => {}) }, CHANGE_REKEY_RETRY_MS)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      this.#changeTimer = timer
+    }
   }
 
   /**
@@ -2605,6 +2650,7 @@ export class RoomAgent {
       ...(keeper.askFirst && keeper.askingAt !== undefined ? { askingAt: keeper.askingAt } : {}),
       ...(keeper.askFirst && this.#deskKnown ? { known: [...this.#deskKnown].sort() } : {}),
       ...(keeper.askFirst && keeper.retirement ? { retirement: keeper.retirement } : {}),
+      ...(keeper.askFirst && keeper.retirement && keeper.changedAtEpoch !== undefined ? { changedAtEpoch: keeper.changedAtEpoch } : {}),
       epoch: current.epoch,
       removed: [...this.session.removed].sort(),
       members: this.session.memberList(),
@@ -2923,6 +2969,7 @@ export class RoomAgent {
     if (this.#rekeyFirstTimer !== undefined) clearTimeout(this.#rekeyFirstTimer)
     this.#rekeyFirstTimer = undefined
     if (this.#rekeyTimer !== undefined) clearInterval(this.#rekeyTimer)
+    clearTimeout(this.#changeTimer)
     this.#rekeyTimer = undefined
     for (const [id, open] of this.#approvals) {
       clearTimeout(open.timer)

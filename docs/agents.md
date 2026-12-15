@@ -130,16 +130,25 @@ carries its key, the first `on` changes the door for good, in this order:
    in; never again to somebody merely because they hold the room's key, which
    everybody who ever held the old link does. The roster adds nobody. The
    keeper's own member desk shuts.
-2. The room rekeys, removing nobody, sealed as a scheduled rekey is to every
-   device seen in the last month. Members carry on without knocking; one
-   away at the time catches up from the keeper's desk.
+2. A room never rekeyed moves to epoch 1 first, removing nobody: a room
+   that asks first is never written at epoch 0. Epoch 1 is still the room
+   before the change, which the old link's holders could read anyway.
 3. The state becomes version 3, with a new bearer, the old link's signed
-   retirement and who the room knows. `rotatedAt` is when the room left
-   epoch 0, so a newcomer is handed the month since, as a member is.
+   retirement, who the room knows and the epoch it changed at. `rotatedAt`
+   is when the room left epoch 0, so a newcomer is handed the month since,
+   as a member is.
 4. The old link is retired (its holders are told "this invite link is no
    longer valid"), the new knocking link opens, the storage list is signed
-   again at a later version, and the keeper writes the new link to
-   `<state>.link`.
+   again at a later version, the keeper writes the new link to
+   `<state>.link`, and it announces the new state and link, signed.
+5. Only then does the room rekey, removing nobody, sealed as a scheduled
+   rekey is to every device seen in the last month. Members carry on without
+   knocking; one away at the time catches up from the keeper's desk. The
+   rekey comes last so that every updated member has heard the new link, and
+   shut its own desk, before the new key exists: a member desk still open
+   then would hand it to anybody holding the old link. A failed rekey is
+   tried again every half minute, and a keeper stopped before it makes it
+   when it starts.
 
 After that, `on` and `off` only decide whether a knock is put to the admins
 or let straight in; the link never again carries the key, and the removed

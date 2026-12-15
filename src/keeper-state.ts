@@ -65,6 +65,10 @@ export interface StoredKeeperState {
   /** Version 3 only: the signed retirement of the link the room had before
    *  it asked first, published again at every start. */
   retirement?: unknown
+  /** Version 3 only, beside `retirement`: the epoch the room was at when it
+   *  changed. Whoever held the old link may hold its key, so a keeper that
+   *  finds the room still there moves it on. */
+  changedAtEpoch?: number
   secret: string
   inviterSk: string
   bearer: string
@@ -184,7 +188,7 @@ export function parseKeeperState(json: string): KeeperState {
     if (stored.askFirst !== true) throw new Error('keeper state: version 3 is a room that asks first, and says so')
     if (!isTime(stored.rotatedAt)) throw new Error('keeper state: version 3 needs when the room left its root key (rotatedAt)')
     if (stored.persistent !== undefined && stored.persistent !== false) throw new Error('keeper state: a room that asks first has no persistent invitation')
-  } else if (stored.askFirst !== undefined || stored.rotatedAt !== undefined || stored.asking !== undefined || stored.askingAt !== undefined || stored.known !== undefined || stored.retirement !== undefined) {
+  } else if (stored.askFirst !== undefined || stored.rotatedAt !== undefined || stored.asking !== undefined || stored.askingAt !== undefined || stored.known !== undefined || stored.retirement !== undefined || stored.changedAtEpoch !== undefined) {
     // Never written: a room that asks first is version 3. Refused rather
     // than reopened as a room anybody with the link walks into.
     throw new Error('keeper state: a room that asks first is written as version 3')
@@ -229,6 +233,12 @@ export function parseKeeperState(json: string): KeeperState {
         throw new Error('keeper state: retirement is not an invitation retirement')
       }
       state.retirement = stored.retirement as Event
+    }
+    if (stored.changedAtEpoch !== undefined) {
+      if (state.retirement === undefined || !Number.isSafeInteger(stored.changedAtEpoch) || stored.changedAtEpoch < 1 || stored.changedAtEpoch > epoch) {
+        throw new Error('keeper state: changedAtEpoch is the epoch a changed room was at, no later than now')
+      }
+      state.changedAtEpoch = stored.changedAtEpoch
     }
   }
   if (stored.removed !== undefined) {
@@ -292,8 +302,8 @@ export function serialiseKeeperState(state: KeeperState): string {
     if ((state.epoch ?? 0) < 1 || !state.epochSecret) throw new Error('keeper state: a room that asks first is at epoch 1 or later, with its secret')
     if (state.askingAt !== undefined && !isTime(state.askingAt)) throw new Error('keeper state: askingAt is not a time')
     if (state.asking !== undefined && state.asking !== false) throw new Error('keeper state: asking is written only when it is off')
-  } else if (state.rotatedAt !== undefined || state.asking !== undefined || state.askingAt !== undefined || state.known !== undefined || state.retirement !== undefined) {
-    throw new Error('keeper state: rotatedAt, asking, askingAt, known and retirement belong to a room that asks first')
+  } else if (state.rotatedAt !== undefined || state.asking !== undefined || state.askingAt !== undefined || state.known !== undefined || state.retirement !== undefined || state.changedAtEpoch !== undefined) {
+    throw new Error('keeper state: rotatedAt, asking, askingAt, known, retirement and changedAtEpoch belong to a room that asks first')
   }
   const stored: StoredKeeperState = {
     v: askFirst ? ASK_FIRST_KEEPER_STATE_VERSION : KEEPER_STATE_VERSION,
@@ -302,6 +312,7 @@ export function serialiseKeeperState(state: KeeperState): string {
     ...(askFirst && state.askingAt !== undefined ? { askingAt: state.askingAt } : {}),
     ...(askFirst && state.known ? { known: [...new Set(state.known.map(normaliseHex))].sort() } : {}),
     ...(askFirst && state.retirement ? { retirement: state.retirement } : {}),
+    ...(askFirst && state.retirement && state.changedAtEpoch !== undefined ? { changedAtEpoch: state.changedAtEpoch } : {}),
     secret: bytesToHex(state.secret),
     inviterSk: bytesToHex(state.inviterSk),
     bearer: bytesToHex(state.bearer),

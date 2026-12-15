@@ -143,6 +143,24 @@ describe('keeper state', () => {
       expect(() => serialiseKeeperState({ secret, inviterSk, bearer, known: [member] })).toThrow(/belong to a room that asks first/)
     })
 
+    it('keeps the epoch a changed room was at, beside its retirement and no later than its epoch', () => {
+      const retirement = { id: 'cd'.repeat(32), pubkey: 'ef'.repeat(32), sig: '01'.repeat(64), kind: 1461, created_at: rotatedAt + 5, content: '', tags: [['d', 'x']] }
+      const changed = { ...askFirst, retirement, changedAtEpoch: askFirst.epoch }
+      const stored = JSON.parse(serialiseKeeperState(changed))
+      expect(stored).toMatchObject({ v: 3, changedAtEpoch: askFirst.epoch })
+      expect(parseKeeperState(JSON.stringify(stored)).changedAtEpoch).toBe(askFirst.epoch)
+      for (const bad of [
+        { ...stored, changedAtEpoch: 0 },
+        { ...stored, changedAtEpoch: (askFirst.epoch ?? 1) + 1 },
+        { ...stored, changedAtEpoch: 1.5 },
+        { ...stored, retirement: undefined },
+      ]) {
+        expect(() => parseKeeperState(JSON.stringify(bad)), JSON.stringify(bad)).toThrow(/keeper state/)
+      }
+      const link = JSON.parse(serialiseKeeperState({ secret, inviterSk, bearer }))
+      expect(() => parseKeeperState(JSON.stringify({ ...link, changedAtEpoch: 1 }))).toThrow(/version 3/)
+    })
+
     it('never keeps epoch 0 among the past epochs: its key went only to people let in', () => {
       const stored = JSON.parse(serialiseKeeperState({ ...askFirst, epoch: 2, past: [{ epoch: 1, secret: new Uint8Array(32).fill(7), leftAt: rotatedAt + 10 }] }))
       stored.past.push({ epoch: 0, left: rotatedAt })

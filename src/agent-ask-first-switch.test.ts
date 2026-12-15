@@ -122,10 +122,12 @@ describe('an admin switches a link keeper room to asking first', () => {
     await carol.leave()
     const before = room.keeper.session.epoch
     await switchedOn(room)
-    expect(room.keeper.session.epoch).toBe(before + 1)
-    await settleUntil(() => room.ada.session.epoch === before + 1 && room.bob.session.epoch === before + 1)
-    expect(room.ada.session.epoch).toBe(before + 1)
-    expect(room.bob.session.epoch).toBe(before + 1)
+    // A room never rekeyed moves to epoch 1 first, then on past it.
+    const after = room.keeper.session.epoch
+    expect(after).toBe(before + 2)
+    await settleUntil(() => room.ada.session.epoch === after && room.bob.session.epoch === after)
+    expect(room.ada.session.epoch).toBe(after)
+    expect(room.bob.session.epoch).toBe(after)
     expect(room.knocks).toEqual([])
     // Back, from what her device kept, on the keeper's desk alone.
     const back = new RoomSession({
@@ -135,8 +137,8 @@ describe('an admin switches a link keeper room to asking first', () => {
       memberEpochDesk: false, epochCatchUp: 'authority', epochRequestTimeoutMs: 2_000,
     })
     await back.join([], {})
-    await settleUntil(() => back.epoch === before + 1)
-    expect(back.epoch).toBe(before + 1)
+    await settleUntil(() => back.epoch === after)
+    expect(back.epoch).toBe(after)
     await room.ada.chat.send('after the switch')
     await settleUntil(() => back.chat.messages().some((m) => m.text === 'after the switch'))
     expect(back.chat.messages().map((m) => m.text)).toContain('after the switch')
@@ -351,6 +353,48 @@ describe('an admin switches a link keeper room to asking first', () => {
     expect(room.ada.storageNodes).toEqual([])
     await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
   }, 15_000)
+
+  for (const past of [false, true]) {
+    it(`an updated member hears the new link, and shuts its desk, before the rekey moves the room on${past ? ' (a room past epoch 0)' : ''}`, async () => {
+      const room = await linkRoom()
+      if (past) {
+        await room.keeper.remove(localIdentity(generateSecretKey()).pubkey)
+        await settleUntil(() => room.bob.session.epoch === 1)
+      }
+      const before = room.keeper.session.epoch
+      // When Bob's session reaches the key the room ends the switch at, his
+      // app must already know the room's new link: until it does, his desk
+      // would hand that key to anybody holding the old link.
+      const reached = new Map<number, boolean>()
+      room.bob.onEpoch((notice) => { reached.set(notice.epoch, room.bob.announcedLinkBearer !== undefined) })
+      await switchedOn(room)
+      await settleUntil(() => room.bob.announcedLinkBearer !== undefined && room.bob.session.epoch === room.keeper.session.epoch)
+      // The room did move on past what the old link's holders could hold.
+      expect(room.keeper.session.epoch).toBeGreaterThan(before)
+      expect(reached.get(room.keeper.session.epoch)).toBe(true)
+      await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
+    }, 15_000)
+  }
+
+  it('a keeper stopped between writing the change and its rekey moves the room on when it starts again', async () => {
+    const room = await linkRoom()
+    await room.keeper.remove(localIdentity(generateSecretKey()).pubkey)
+    await settleUntil(() => room.bob.session.epoch === 1)
+    await switchedOn(room)
+    // The state as written just before the rekey: changed, still at the old key.
+    const written = room.states.find((s) => s.askFirst === true)!
+    expect(written.epoch).toBe(1)
+    await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
+    // A relay that never saw the rekey: as if the keeper had stopped first.
+    const relay = new SimRelay({ replay: true })
+    const reopened = await RoomAgent.create({
+      base: BASE, name: 'Keeper', relays: sim, transport: transportFor(relay), announceJitterMs: 0,
+      admins: [room.adaId.pubkey], state: parseKeeperState(serialiseKeeperState(written)),
+    })
+    await settleUntil(() => reopened.session.epoch > 1, 80)
+    expect(reopened.session.epoch).toBeGreaterThan(1)
+    await reopened.leave()
+  }, 20_000)
 
   it('cannot be switched on in a conference room, and says why', async () => {
     const room = await linkRoom({ endsAt: Math.floor(Date.now() / 1000) + 3_600 })
