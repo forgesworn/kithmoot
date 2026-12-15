@@ -427,6 +427,7 @@ export const SPRY_TEXT = {
   leaveFull: (remedy: string) => 'You left, but KithMoot could not keep a request to stop sharing your call relay there. People in that room who have it can keep using it. ' + remedy,
   unpaired: 'Spry unpaired. Existing relay access expires within five minutes.',
   unpairedNoneHeld: 'Spry no longer had this pairing, so it is removed here.',
+  unpairedUntold: 'Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. KithMoot tells them when your account next connects.',
   unpairFailed: 'Spry could not be reached, so the pairing is kept. Try again when connected. If the node is gone for good, you can forget it without telling Spry.',
   unpairDialog: 'This revokes this pairing for every device that loaded it from your Nostr account. Once Spry confirms, existing call access ends within five minutes.',
   forgetDialog: 'Spry is not told. Until the pairing is removed on the node, it may keep it, and people in rooms where you shared this relay may keep using it. ' +
@@ -450,3 +451,24 @@ export function closedRoomWithdrawal(input: { participant: string; room: string;
     offer: own?.offer ?? null, reason: 'leave', share: false, state: 'pending', keys: [], revision: 0, createdAt: input.now, attempts: 0, nextAt: input.now }
 }
 
+export interface SpryUnpairSteps {
+  /** Ask the node to remove this pairing: throws unless it confirmed. */
+  unpair: () => Promise<'removed' | 'none-held'>
+  /** The local steps, once the node confirmed: always run, whoever is
+   *  signed in by then. */
+  finish: () => void
+  /** Tell the account: false when it could not be told, undefined when this
+   *  pairing was never the account's. */
+  tell: () => Promise<boolean | undefined>
+}
+/** Unpair: S11 only when the node did not confirm. Once it has, the local
+ *  steps always finish, and the words say whether other devices were told. */
+export async function runSpryUnpair(steps: SpryUnpairSteps): Promise<string> {
+  let result: 'removed' | 'none-held'
+  try { result = await steps.unpair() } catch { return SPRY_TEXT.unpairFailed }
+  steps.finish()
+  let told: boolean | undefined
+  try { told = await steps.tell() } catch { told = false }
+  if (told === false) return SPRY_TEXT.unpairedUntold
+  return result === 'none-held' ? SPRY_TEXT.unpairedNoneHeld : SPRY_TEXT.unpaired
+}

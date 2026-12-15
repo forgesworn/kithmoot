@@ -289,6 +289,24 @@ export function clearSpryWithdrawalDamage(store: Pick<Storage, 'getItem' | 'setI
   if (kept.length !== state.damaged.length) writeWithdrawals(store, state, state.records, kept)
 }
 
+/**
+ * Pairings this device unpaired with the node's confirmation. Account sync
+ * may still offer one back (its removal not yet published): it is refused.
+ */
+export const SPRY_REVOKED_KEY = 'kithmoot.spry-revoked.v1'
+export function isSpryPairingRevoked(store: Pick<Storage, 'getItem'>, id: string): boolean {
+  try {
+    const list: unknown = JSON.parse(store.getItem(SPRY_REVOKED_KEY) ?? '[]')
+    return Array.isArray(list) && list.includes(id)
+  } catch { return false }
+}
+export function markSpryPairingRevoked(store: Pick<Storage, 'getItem' | 'setItem'>, id: string): void {
+  if (!PAIRING_ID.test(id)) throw new Error('Invalid Spry pairing')
+  let list: string[] = []
+  try { const raw: unknown = JSON.parse(store.getItem(SPRY_REVOKED_KEY) ?? '[]'); if (Array.isArray(raw)) list = raw.filter((v): v is string => typeof v === 'string' && PAIRING_ID.test(v)) } catch { list = [] }
+  store.setItem(SPRY_REVOKED_KEY, JSON.stringify([...list.filter(v => v !== id), id].slice(-32)))
+}
+
 const SHARE_KEY = 'kithmoot.spry-share.v1'
 const SHARE_LIMIT = 256
 const SHARE_ENTRY = /^[0-9a-f]{64}:[0-9a-f]{64}$/

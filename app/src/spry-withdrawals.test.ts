@@ -4,9 +4,9 @@ import type { RoomSession, ParticipantView, SpryRosterEntry } from '../../src/se
 import type { RoomDescriptor } from '../../src/types.js'
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { opaqueScope, spryUnpair, SpryRequestError, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { findSpryWithdrawal, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
+import { findSpryWithdrawal, isSpryPairingRevoked, markSpryPairingRevoked, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
   SPRY_WITHDRAWAL_LIMIT, SPRY_WITHDRAWALS_KEY, SpryWithdrawalsFull, type SpryWithdrawal } from './spry-pairing.js'
-import { closedRoomWithdrawal, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
+import { closedRoomWithdrawal, runSpryUnpair, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
 import { SpryRoom, type SpryRoomOptions } from './spry-room.js'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -806,3 +806,31 @@ it('damaged items sit under the expired cap, not the live one', () => {
   expect(readSpryWithdrawalStore(full.store).damaged.map(entry => entry.raw)).toEqual(many.slice(1))
 })
 
+it('unpair shows S11 only when the node did not confirm', async () => {
+  const finish = vi.fn()
+  expect(await runSpryUnpair({ unpair: async () => { throw new SpryRequestError(503) }, finish, tell: async () => true })).toBe(SPRY_TEXT.unpairFailed)
+  expect(finish).not.toHaveBeenCalled()
+  // Confirmed: the local steps always finish, whatever telling the account does.
+  expect(await runSpryUnpair({ unpair: async () => 'removed', finish, tell: async () => true })).toBe(SPRY_TEXT.unpaired)
+  expect(await runSpryUnpair({ unpair: async () => 'none-held', finish, tell: async () => undefined })).toBe(SPRY_TEXT.unpairedNoneHeld)
+  expect(await runSpryUnpair({ unpair: async () => 'removed', finish, tell: async () => false })).toBe(SPRY_TEXT.unpairedUntold)
+  expect(await runSpryUnpair({ unpair: async () => 'none-held', finish, tell: async () => { throw new Error('signer gone') } })).toBe(SPRY_TEXT.unpairedUntold)
+  expect(finish).toHaveBeenCalledTimes(4)
+  expect(SPRY_TEXT.unpairedUntold).toBe('Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. ' +
+    'KithMoot tells them when your account next connects.')
+})
+
+it('a revoked pairing is refused on adoption', () => {
+  const mem = memory()
+  expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(false)
+  markSpryPairingRevoked(mem.store, PAIR.id)
+  expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
+  expect(isSpryPairingRevoked(mem.store, 'z'.repeat(43))).toBe(false)
+  for (let i = 0; i < 40; i++) markSpryPairingRevoked(mem.store, i.toString().padStart(43, 'r'))
+  expect(isSpryPairingRevoked(mem.store, '39'.padStart(43, 'r'))).toBe(true)
+  expect(JSON.parse(mem.values.get('kithmoot.spry-revoked.v1')!)).toHaveLength(32)
+  mem.values.set('kithmoot.spry-revoked.v1', '{bad')
+  expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(false)
+  markSpryPairingRevoked(mem.store, PAIR.id)
+  expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
+})
