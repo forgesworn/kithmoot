@@ -138,7 +138,7 @@
     "@anthropic-ai/sdk": "^0.123.0",
     "@forgesworn/context": "0.2.0",
     "@forgesworn/context-tools": "0.2.0",
-    "@forgesworn/fold-kit": "github:forgesworn/fold-kit#01b593b63c6a5067802dad152a3b8b5d22f6675f",
+    "@forgesworn/fold-kit": "github:forgesworn/fold-kit#5861cdc1c7b0b5c302bda3abebd01f86285bf581",
     "@forgesworn/qr": "0.2.0",
     "@forgesworn/signet-contacts": "github:forgesworn/signet-contacts#fbb13cdeefb3e07421228ab3245b7e17e403ecab",
     "@js-temporal/polyfill": "0.5.1",
