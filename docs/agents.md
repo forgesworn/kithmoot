@@ -90,6 +90,49 @@ meant to stay open for days wants: the keeper is the room's availability, and
 people and their agents drift in and out around it. `--room-name` puts a
 name on the link, so everybody sent it calls the room the same thing.
 
+**Ask first.** `kithmoot-agent create --ask-first --admin <pubkey> ...`
+(or `KITHMOOT_ASK_FIRST=1`) makes a room whose link only knocks. The link
+(version 8) names the room and carries no key; opening it sends the keeper
+a request, and the keeper puts it to the room's admins as an approval card,
+"Rowan wants to join", with **let in** and **not now** (see "Approvals, in
+the room"). The first admin to answer decides. **Let in** hands the newcomer
+the room's key, the current epoch, the room's last month and word that the
+keeper answers for later keys; **not now** tells them so; no answer within
+about 85 seconds tells them nothing, and they can knock again. The room is
+made at epoch 1, under a key that is not the link's, and nothing is ever
+said under epoch 0. It needs at least one admin, since nobody else can let
+anybody in.
+
+The keeper skips the card for its admins, for anybody the room already
+knows (a member, signed in, proven by the request) and for an account an
+admin let in in the last ten minutes, and it never lets in somebody removed.
+A second knock from somebody already waiting waits on the same card, and at
+most eight cards are open at once. Members' own devices hand the key on to
+nobody in such a room: after a removal, a member who was away catches up
+from the keeper's desk alone. The keeper logs each knock in short forms
+only, never a name, a full key or the link: `knock 1a2b3c4d from a guest:
+asked 2 admins`, then `let in by an admin`, `not now` or `nobody answered`.
+
+Ask-first is fixed when the room is made. A stored ask-first room goes on
+asking with or without the flag, and `--ask-first` on a room that already
+lets in anyone with its link is refused: every holder of that link already
+holds its key. Its state file is written as version 3, which an older keeper
+refuses rather than opening the old door on the same link. Conference rooms
+(`--ends`) and Tor-only rooms cannot ask first yet.
+
+**Knock.** `kithmoot-agent join <version 8 link> --name Tally` knocks under
+the identity it will use in the room, and waits for an admin: it knocks
+again every 90 seconds until `--wait <minutes>` (10 by default) runs out,
+logging `waiting for an admin to let this agent in`, and stops on **not
+now**. Once let in, the keeper knows the account, so a restart is let in
+again with no card. An agent let into such a room answers the link for
+nobody.
+
+**Keeper info.** `kithmoot-agent keeper-info --state room.json` prints the
+keeper's authority key and room id, `authority <hex>` and `room <hex>`, and
+nothing else: what a storage node's `--group-keeper` line needs. It never
+prints the state, the link or a key, and logs nothing.
+
 For basic group chat and calls, the web app can instead create a persistent
 v3 group.  `kithmoot-agent join` reads its stored encrypted invitation with
 every member offline, without receiving an inviter signing key.  A keeper
@@ -638,7 +681,13 @@ participant by its credential.
 
 Who the agent listens to is the whole of the rule: a participant on the
 keeper's announced admin list, or the agent's own verified principal (see
-"Whose agent is this"). An answer from anybody else is ignored, and the
+"Whose agent is this"). A keeper's knock card (see "Ask first") is the same
+message with an id that starts `knock-` and a `knock` field, `{name?,
+participant?, verified}`, saying who is at the door: `participant` only
+when the request proved it, and the name already cut to 32 characters and
+cleaned. An app that does not know the field shows the card as it shows any
+other. The keeper keeps the outcome to itself rather than telling
+`onApproval` listeners. An answer from anybody else is ignored, and the
 agent says so to whoever drives it (`onApprovalIgnored`; the CLI logs it).
 The app shows the card only to those people, because a button whose click
 is ignored is a lie, and it shows everybody the outcome as a local line -
