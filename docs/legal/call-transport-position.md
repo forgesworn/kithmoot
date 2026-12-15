@@ -890,7 +890,13 @@ keep a request to end sharing until the node confirms it, and retry it:
 - An entry the app cannot read is kept byte for byte as a gate and goes at
   the same points as an expired record, within the same 256 cap
   (`app/src/spry-pairing.ts`, `DamagedSpryWithdrawal`;
-  `media/SpryWithdrawalStore.kt`).
+  `media/SpryWithdrawalStore.kt`). Such an entry may still hold the
+  pairing secret and device keys.
+- On desktop, a record about the computer's built-in relay copies that
+  relay's pairing secret into the app profile's local storage, unsealed
+  (`app/src/main.ts:4005`-`:4010`, `ownSpryPairing`). The relay's own keys
+  stay sealed by the keychain, as "Who operates what" says; this copy is
+  not, for up to 30 days, or longer in an unreadable entry.
 - The web app also keeps `kithmoot.spry-settled.v1` (the last 64
   confirmations: room, pairing id, record time, up to 8 ended tokens and the
   share flag) and `kithmoot.spry-revoked.v1` (the last 32 pairing ids
@@ -933,16 +939,22 @@ read the roster. They keep access, and can vouch others in a day at a time,
 until none of them has used the grant for 30 days. Two clocks are in play:
 KithMoot stops asking 30 days after the record was made; the node's grant
 and each device's entry last 30 days from last use. Access is not bounded
-by KithMoot's 30 days.
+by KithMoot's 30 days. While the record exists this device keeps using
+the recorded grant for its own calls in that room, which renews the grant
+itself (`lib.rs:963`-`:965`, `v0.4.1`), so the limit on an unknown device
+is its own entry: 30 days from its own last use.
 
 **Position (reading).** Nothing in the change reaches ForgeSworn: no
 record, count or result is sent to anything it runs, and the record never
 leaves the device. ForgeSworn's position as publisher with defaults is
-unchanged and remains `[U]` (note 2.2); it is not the controller of a
-record kept on a person's device about their own rooms. Whether the person's
-own handling of members' device keys is household processing is the test
-in note 3.9: the principle is `[P]`, its application to a given person
-`[U]`. The change shortens what is kept: keys go after the seal-out and
+unchanged and remains `[U]` (note 2.2). ForgeSworn does not decide why or
+how a person's device keeps the record once the software is installed, and
+receives none of it, so the reading is that it is not the controller of
+that record `[U]` (note 3.1: the role turns on who determines purposes and
+means, `[P]`). Whether the person's own handling of members' device keys is
+household processing is the test in note 3.9: the principle is `[P]`, its
+application to a given person `[U]`, and rooms used for a project's work
+are not "purely" personal `[U]`. The change shortens what is kept: keys go after the seal-out and
 live records end at 30 days. Expired records and unreadable entries have no
 end date beyond the conditions above. `[DECISION: whether expired records
 and unreadable entries need an end date, given that dropping an expired
@@ -968,7 +980,8 @@ this reading would need fresh review.
 with disclosure. The alternatives were to hold the client release until
 spry-turn#93 is released and the pins bumped, or to add an "end all access"
 lever that rotates the pairing key, which also cuts rooms the person made.
-No recorded owner decision was found.]`
+No owner decision on it is recorded in the 15 December legal check or the
+design's amendments.]`
 
 **Public pages.** `site/privacy/index.html` is updated in source on 15
 December 2026: the sharing paragraph (access continues until the relay
@@ -977,8 +990,11 @@ its encrypted account sync (a gap before this change), the records and
 markers in section 4.6, and the date. It names no app versions; `[INPUT:
 the web, desktop and Android versions that ship kithmoot#1326 and
 kithmoot-android#602, before the page is published.]` `site/report/index.html`
-says a member "can stop it, or stop sharing it in a room"; that stays true
-as a statement of what they can do, and is not changed here.
+says a member "can stop it, or stop sharing it in a room. Only they can";
+stopping sharing does not end access already given, and is not changed
+here. `[DECISION: whether the report page should say that access may
+continue after sharing stops, and that unpairing or removing the relay ends
+it.]`
 
 **Not checked.** The builds and tests of all three pull requests; any
 released app's exact behaviour on a `spry:` removal timeout beyond
