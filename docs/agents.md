@@ -113,12 +113,53 @@ from the keeper's desk alone. The keeper logs each knock in short forms
 only, never a name, a full key or the link: `knock 1a2b3c4d from a guest:
 asked 2 admins`, then `let in by an admin`, `not now` or `nobody answered`.
 
-Ask-first is fixed when the room is made. A stored ask-first room goes on
-asking with or without the flag, and `--ask-first` on a room that already
-lets in anyone with its link is refused: every holder of that link already
-holds its key. Its state file is written as version 3, which an older keeper
-refuses rather than opening the old door on the same link. Conference rooms
-(`--ends`) and Tor-only rooms cannot ask first yet.
+A stored ask-first room goes on asking with or without the flag, and
+`--ask-first` on a room that already lets in anyone with its link is
+refused: every holder of that link already holds its key. Its state file is
+written as version 3, which an older keeper refuses rather than opening the
+old door on the same link. Conference rooms (`--ends`), Tor-only rooms and a
+node room's live keeper cannot ask first yet.
+
+**Switching a link room to asking first.** An admin turns on "Ask before
+letting people in" in the room: `{op:'ask-first', on:true}` on the `control`
+channel, honoured only from the keeper's admins. In a room whose link
+carries its key, the first `on` changes the door for good, in this order:
+
+1. The keeper's desk hands the room's key only to the members it knows now
+   (its member list) and its admins, and from then on to verified people let
+   in; never again to somebody merely because they hold the room's key, which
+   everybody who ever held the old link does. The roster adds nobody. The
+   keeper's own member desk shuts.
+2. The room rekeys, removing nobody, sealed as a scheduled rekey is to every
+   device seen in the last month. Members carry on without knocking; one
+   away at the time catches up from the keeper's desk.
+3. The state becomes version 3, with a new bearer, the old link's signed
+   retirement and who the room knows. `rotatedAt` is when the room left
+   epoch 0, so a newcomer is handed the month since, as a member is.
+4. The old link is retired (its holders are told "this invite link is no
+   longer valid"), the new knocking link opens, the storage list is signed
+   again at a later version, and the keeper writes the new link to
+   `<state>.link`.
+
+After that, `on` and `off` only decide whether a knock is put to the admins
+or let straight in; the link never again carries the key, and the removed
+are still refused. The same answer twice changes nothing.
+
+The keeper says where its door stands in two signed `control` messages,
+checked against the inviter pinned in the link like `admins`, and newest
+version wins: `ask-first-state` (`on`, `can`, `version`), on every start,
+epoch, switch and `catalogue?`, from every keeper that knows the switch
+(`can: false` when this one cannot ask first); and, once the room asks
+first, `link` (the bearer of its version 8 link). A keeper that announces
+its admins but never `ask-first-state` is too old for the switch. An agent
+in the room that hears the signed change shuts its own member desk.
+
+What the keeper cannot do: shut the member desks on devices running an app
+from before the switch. Until somebody is removed, such a desk hands the
+room's key to anybody holding the old link who asks, so the change is only
+as tight as the oldest app still open in the room. Agents that joined on
+the old link cannot restart on it: give them the new link, and a verified
+agent the room knew comes straight in.
 
 **Knock.** `kithmoot-agent join <version 8 link> --name Tally` knocks under
 the identity it will use in the room, and waits for an admin: it knocks
