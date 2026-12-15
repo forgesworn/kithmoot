@@ -321,6 +321,20 @@ it('sends the camera while muted with no uplink note, and pauses it again on unm
   expect(changed).toHaveBeenLastCalledWith('uplink')
 })
 
+it('falls back to the loss note while muted when a connection was paused for loss first', () => {
+  const { priority, calls, connections, changed } = uplink(['a', 'b'])
+  const step = (n: number, lostA: number) => {
+    priority.update('a', connections.get('a')!, [...reports(n * 2000, n * 100, lostA), ...camera(n * 2000, n * 20_000, 300_000)], 'mic', 'cam')
+    priority.update('b', connections.get('b')!, [...reports(n * 2000, n * 100, 0), ...camera(n * 2000, n * 20_000, n >= 4 ? 30_000 : 300_000)], 'mic', 'cam')
+  }
+  for (let n = 1; n <= 7; n++) step(n, (n - 1) * 10)
+  expect(changed).toHaveBeenLastCalledWith('uplink')
+  // Muted: nothing is paused, but the loss note stays through mute as it always has.
+  for (const key of ['a', 'b']) priority.update(key, connections.get(key), [], undefined)
+  for (const reduce of calls.values()) expect(reduce.mock.calls.at(-1)).toEqual([false])
+  expect(changed).toHaveBeenLastCalledWith('connection')
+})
+
 it('counts connections already paused for loss as paused, and says the uplink is the reason', () => {
   const { priority, calls, connections, changed } = uplink(['a', 'b'])
   const step = (n: number, lostA: number) => {

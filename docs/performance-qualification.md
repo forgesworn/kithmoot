@@ -131,7 +131,7 @@ What it catches and what it does not, measured on the M4 on 15 December 2026:
   rule paused the camera one connection at a time: of twelve capped-sender
   traces, eight kept loss at 10% or less from 18 to 28 s on, and four were
   still losing 27% to 36% at 28 s. With #1286's uplink rule the camera is
-  paused for everyone and all twelve keep loss at 10% or less from 10 to
+  paused for everyone and all ten traces keep loss at 10% or less from 14 to
   20 s on, but the first 10 s still lose 45% to 80%, so the constrained
   scenario stays at 1000 kbit/s. Once the rest of #1286 holds the early
   seconds, tighten its shape so the gate holds the gain.
