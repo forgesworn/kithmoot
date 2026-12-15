@@ -21370,6 +21370,23 @@ function secretForKnownRoom(link: RoomLink): Uint8Array | undefined {
   )
 }
 
+/** A rekey a watch followed, in a room that asks first: written into this
+ *  device's access to it, so opening the room starts where the watch got to. */
+function followRotatedRekey(roomId: string, participant: string, moved: WatchedRekey): void {
+  void withRoomRotationLock(roomId, () => {
+    const held = loadRoomRotation(deviceStore, roomId, participant)
+    if (!held || held.admission.epoch.epoch !== moved.left.epoch || rotationParticipant() !== participant) return
+    const { rotatedAt, ...left } = held.admission.epoch
+    storeRoomRotation(deviceStore, roomId, {
+      ...held,
+      admission: { ...held.admission, epoch: { ...moved.epoch, rotatedAt } },
+      past: [...held.past, { ...left, leftAt: moved.notice.at }],
+      members: moved.notice.members ?? held.members,
+      removed: [...new Set([...(held.removed ?? []), ...moved.notice.removed])],
+    }, nowSeconds())
+  }).catch(() => {})
+}
+
 function watchKnownRoom(room: KnownRoom): void {
   if (!accountNetwork.nostr) return
   // The room on screen, or at its door, is not watched a second time.
@@ -21476,19 +21493,7 @@ function watchKnownRoom(room: KnownRoom): void {
       sealSks: () => loadOwnSealKeysFor(credentialStore, roomId).reverse(),
       onEpoch: (moved: WatchedRekey) => {
         if (!rotation) { keepWatchedRekey(roomId, secret, moved); return }
-        const { participant } = rotation
-        void withRoomRotationLock(roomId, () => {
-          const held = loadRoomRotation(deviceStore, roomId, participant)
-          if (!held || held.admission.epoch.epoch !== moved.left.epoch || rotationParticipant() !== participant) return
-          const { rotatedAt, ...left } = held.admission.epoch
-          storeRoomRotation(deviceStore, roomId, {
-            ...held,
-            admission: { ...held.admission, epoch: { ...moved.epoch, rotatedAt } },
-            past: [...held.past, { ...left, leftAt: moved.notice.at }],
-            members: moved.notice.members ?? held.members,
-            removed: [...new Set([...(held.removed ?? []), ...moved.notice.removed])],
-          }, nowSeconds())
-        }).catch(() => {})
+        followRotatedRekey(roomId, rotation.participant, moved)
       },
       onUnreachable: () => {
         // An authority rekey already observed here can require fresh access
@@ -25242,10 +25247,15 @@ async function withAssignmentPanel(selected: RoomSession | undefined, action: (p
   action(panel)
 }
 
+/** Rooms whose activity Workspace follows: those with a lasting link, which
+ *  includes the link a room changed to when it began asking first. */
 function workspaceActivityRooms(): KnownRoom[] {
   return navigationRooms().filter(room => {
     if (room.endedAt !== undefined || room.endsAt !== undefined || room.destruct) return false
-    try { const link = parseRoomLink(room.link); return !link.invitation || link.invitation.persistent === true }
+    try {
+      const link = parseRoomLink(room.link)
+      return !link.invitation || link.invitation.persistent === true || link.invitation.ownerApprovedRoom === room.roomId
+    }
     catch { return false }
   })
 }
@@ -25265,18 +25275,29 @@ function observeWorkspaceRoom(room: KnownRoom, changed: () => void): WorkspaceOb
       && workspaceAccountAdmission(credentialStore, room.roomId, account, nowSeconds())
   }
   if (!valid()) return 'Open this room to refresh your account’s admission before viewing its work.'
-  const secret = secretForKnownRoom(link)
+  // A room that asks first keeps its key, and where it has got to, with
+  // this device's access to it, as the list's watch reads it.
+  let rotation: RoomRotation | undefined
+  if (link.invitation?.ownerApprovedRoom === room.roomId) {
+    try { rotation = loadRoomRotation(deviceStore, room.roomId, account) } catch { /* Unreadable: as if not kept. */ }
+    if (!rotation || rotation.needsApproval) return 'Open this room to recover its admission on this device.'
+  }
+  const secret = rotation?.admission.secret ?? secretForKnownRoom(link)
   if (!secret) return 'Open this room to recover its admission on this device.'
   const root = deriveRoom(secret)
   if (root.roomId !== room.roomId) return 'The saved admission does not open this room.'
+  const epoch = rotation ? deriveEpoch(rotation.admission.epoch) : loadRoomEpoch(room.roomId)
+  // The epochs before it, so a change of key does not hide what was said just before.
+  const kept = rotation ? undefined : loadKeptRoomEpoch(deviceStore, room.roomId)
+  const past = rotation ? rotationHistory(rotation, nowSeconds()) : kept && epoch && kept.epoch.epoch === epoch.epoch ? kept.past : []
   const pool = relayConnections.pool(`room:${room.roomId}`, link.relays)
   const assignmentJournal = browserAssignmentStorage(`kithmoot.assignments.v1.${account}.${room.roomId}`, localStorage)
   return observeWorkspaceActivity({ ...root, participant: account, name: joiningName() ?? '', transport: pool, policy: link.policy,
-    epoch: loadRoomEpoch(room.roomId), authority: link.invitation ? invitationAuthority(link.invitation) : undefined,
+    epoch, pastEpochs: pastRootsOf({ past }), authority: link.invitation ? invitationAuthority(link.invitation) : undefined,
     deviceSk: loadDeviceKeyFor(credentialStore, room.roomId), sealSks: () => loadOwnSealKeysFor(credentialStore, room.roomId).reverse(),
     journal: { load: () => assignmentJournal.load(), loadIncremental: () => assignmentJournal.loadIncremental() },
     isBlocked: contactIsBlocked, valid, changed, now: nowSeconds,
-    onEpoch: moved => keepWatchedRekey(room.roomId, secret, moved),
+    onEpoch: moved => rotation ? followRotatedRekey(room.roomId, rotation.participant, moved) : keepWatchedRekey(room.roomId, secret, moved),
     onClosed: destruct => {
       if (destruct) { markRoomDestruct(room.roomId); destructSecrets.set(room.roomId, secret) }
       for (const store of bookmarks ? [deviceStore, bookmarks.rooms] : [deviceStore]) markEnded(store, room.roomId, nowSeconds())
