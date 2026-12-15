@@ -13384,8 +13384,9 @@ const handsUp = new Map<string, number>()
 const handsAt = new Map<string, number>()
 /** Seats already said to be on another connection, so each is said once:
  *  this device's own, by state and call join, and other people's, by stage,
- *  person and the call joins they came back with. Kept across a room switch,
- *  so going back to a call does not say it all again. */
+ *  person and the call joins they came back with. In memory only. Kept
+ *  across a room switch, so going back to a call does not say it all again,
+ *  and cleared when the stage ends. */
 const announcedSeats: { mine?: string; theirs: Set<string> } = { theirs: new Set() }
 let meetingRepostTimer: ReturnType<typeof setTimeout> | undefined
 /** How often the authority posts a meeting policy that is on again, so a
@@ -13568,6 +13569,11 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
   if (before && (before.version > next.version ||
       (before.version === next.version && (before.sig !== next.sig || before.audio || before.stage || (!next.audio && !next.stage))))) return
   meetings.set(s.roomId, next)
+  // A stage that ends takes what was said about its seats with it.
+  if (before?.stage && !next.stage) {
+    announcedSeats.mine = undefined
+    announcedSeats.theirs.clear()
+  }
   if (studioBinding?.session === s) {
     readCallStudio(studioBinding)
     scheduleOffers(studioBinding)
