@@ -96,3 +96,48 @@ describe('saved legacy room rotation', () => {
     expect(() => storeRoomRotation(store, room, old, now)).toThrow(/latest/)
   })
 })
+
+describe('a room changed to asking first', () => {
+  const sig = 'cd'.repeat(64)
+
+  it('keeps the newest signed state, whoever writes the record next', () => {
+    const store = memoryDeviceStore()
+    const asks = { on: true, can: true, version: now - 10, sig }
+    storeRoomRotation(store, room, { ...rotation(), ownerSk, askFirst: asks }, now)
+    expect(loadRoomRotation(store, room, first)?.askFirst).toEqual(asks)
+    // A later write that says nothing about it, such as a new epoch, keeps it.
+    const held = loadRoomRotation(store, room, first)!
+    storeRoomRotation(store, room, { ...held, askFirst: undefined, admission: { ...held.admission, epoch: { ...held.admission.epoch, epoch: 2, secret: new Uint8Array(32).fill(13) } } }, now)
+    expect(loadRoomRotation(store, room, first)?.askFirst).toEqual(asks)
+    // An older state never replaces a newer one.
+    storeRoomRotation(store, room, { ...loadRoomRotation(store, room, first)!, askFirst: { on: false, can: true, version: now - 20, sig } }, now)
+    expect(loadRoomRotation(store, room, first)?.askFirst).toEqual(asks)
+    const off = { on: false, can: true, version: now - 5, sig }
+    storeRoomRotation(store, room, { ...loadRoomRotation(store, room, first)!, askFirst: off }, now)
+    expect(loadRoomRotation(store, room, first)?.askFirst).toEqual(off)
+  })
+
+  it('remembers the link it retired, so the maker can say so again', () => {
+    const store = memoryDeviceStore()
+    const retired = { bearer: 'ef'.repeat(32), persistent: true as const }
+    storeRoomRotation(store, room, { ...rotation(), ownerSk, retired }, now)
+    expect(loadRoomRotation(store, room, first)?.retired).toEqual(retired)
+    storeRoomRotation(store, room, { ...loadRoomRotation(store, room, first)!, retired: undefined }, now)
+    expect(loadRoomRotation(store, room, first)?.retired).toEqual(retired)
+    // When it last told the room only moves forward.
+    storeRoomRotation(store, room, { ...loadRoomRotation(store, room, first)!, announced: now }, now)
+    storeRoomRotation(store, room, { ...loadRoomRotation(store, room, first)!, announced: now - 100 }, now)
+    expect(loadRoomRotation(store, room, first)?.announced).toBe(now)
+  })
+
+  it('holds a record whose state or retired link is malformed', () => {
+    const store = memoryDeviceStore()
+    storeRoomRotation(store, room, { ...rotation(), ownerSk }, now)
+    const key = `${ROOM_ROTATION_PREFIX}${room}.${first}`
+    const raw = JSON.parse(store.get(key)!)
+    store.set(key, JSON.stringify({ ...raw, askFirst: { on: 'yes', can: true, version: 1, sig } }))
+    expect(() => loadRoomRotation(store, room, first)).toThrow()
+    store.set(key, JSON.stringify({ ...raw, retired: { bearer: 'xyz' } }))
+    expect(() => loadRoomRotation(store, room, first)).toThrow()
+  })
+})

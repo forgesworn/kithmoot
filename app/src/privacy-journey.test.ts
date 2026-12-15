@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { devicePrivacyJourney, privacyAgentPrompt, privacyLevel, roomPrivacyJourney, type RoomDoor, type RoomPowers } from './privacy-journey.js'
 import type { CallPrivacy, PrivacyRoute, PrivacyTrust } from './privacy-score.js'
+import type { StepSwitch } from './privacy-switch.js'
 
 const route = (trust: PrivacyTrust): PrivacyRoute => ({ trust, service: 'test-service.example' })
 const pub = route('public')
@@ -12,6 +13,8 @@ const relayOnly: CallPrivacy = { hideIp: true, stun: off, turn: own }
 
 const device = { calls: direct, files: pub, relays: pub, publicProfiles: true, deliveryReceipts: true, publicAccountNetwork: true }
 const member: RoomPowers = { door: 'walk-in', maker: false, move: false, recover: false, relays: true, calls: true, keeper: false, node: false }
+const askOff: StepSwitch = { setting: 'askFirst', label: 'Ask before letting people in', on: false, status: 'ready' }
+const askLocked: StepSwitch = { ...askOff, status: 'locked', note: 'Only the person who made this room can change this.' }
 const room = { calls: direct, files: pub, relays: pub, admission: 'link' as const, quiet: false, deliveryReceipts: true, textOnly: false, powers: member }
 
 describe('the privacy dial', () => {
@@ -106,32 +109,58 @@ describe('every open room step offers a control this person can use, or says who
     expect(step.action).toBeUndefined()
     // Holding the room's key (an admin's device signed in as its maker) changes nothing here.
     expect(join('keeper', { keeper: true, maker: true, move: true }).action).toBeUndefined()
+    // A keeper room keeps its sentence until its keeper's switch is wired.
+    expect(join('keeper', { keeper: true, askFirst: askLocked }).toggle).toBeUndefined()
   })
 
-  it('counts a device that asks first as open, says so, and turns the switch on in place', () => {
-    const open = join('device-open', { maker: true })
-    expect(open.achieved).toBe(false)
-    expect(open.evidence).toBe('Anyone with the link can join. This device lets them straight in.')
-    expect(open).toMatchObject({ action: 'knock', actionLabel: 'Ask me before letting people in' })
-    const asks = join('device-asks', { maker: true })
-    expect(asks.achieved).toBe(false)
-    expect(asks.evidence).toContain('Other members’ devices answer the link too')
-    expect(asks.step).toBe('To approve everyone who joins, pair your KithMoot node, then move this room to it.')
-    expect(asks).toMatchObject({ action: 'pairNode', actionLabel: 'Pair your node' })
-    expect(join('device-asks', { maker: true, move: true })).toMatchObject({ action: 'moveRoom', actionLabel: 'Move room to your node' })
-  })
-
-  it('tells a member who can change who joins, with no button', () => {
-    for (const door of ['device-asks', 'others', 'walk-in'] as const) {
-      const step = join(door)
-      expect(step.action).toBeUndefined()
-      expect(step.step).toBe('Only the person who made this room can change who can join.')
+  it('gives the maker the switch itself on the step, with no button to another page', () => {
+    for (const door of ['device-open', 'device-asks', 'walk-in'] as const) {
+      const step = join(door, { maker: true, move: true, askFirst: askOff })
+      expect(step.achieved, door).toBe(false)
+      expect(step.toggle, door).toEqual(askOff)
+      expect(step.action, door).toBeUndefined()
+      expect(step.step, door).toBe('Turn it on to approve everyone who joins.')
     }
-    expect(join('walk-in').evidence).toBe('Anyone with the link can join without asking.')
-    expect(join('others').evidence).toBe('Anyone with the link can ask to join. Other members’ devices let them in.')
+    expect(join('device-open', { maker: true, askFirst: askOff }).evidence).toBe('Anyone with the link can join. This device lets them straight in.')
+    expect(join('device-asks', { maker: true, askFirst: askOff }).evidence).toContain('Other members’ devices answer the link too')
+    // Pending and failed are the caller's facts, passed through as they are.
+    const pending = { ...askOff, status: 'pending' as const, to: true }
+    expect(join('walk-in', { maker: true, askFirst: pending }).toggle).toEqual(pending)
+  })
+
+  it('shows everybody else the switch read-only, saying who can change it', () => {
+    for (const door of ['device-asks', 'others', 'walk-in'] as const) {
+      const step = join(door, { askFirst: askLocked })
+      expect(step.action, door).toBeUndefined()
+      expect(step.toggle, door).toEqual(askLocked)
+      expect(step.step, door).toBe('')
+    }
+    expect(join('walk-in', { askFirst: askLocked }).evidence).toBe('Anyone with the link can join without asking.')
+    expect(join('others', { askFirst: askLocked }).evidence).toBe('Anyone with the link can ask to join. Other members’ devices let them in.')
+  })
+
+  it('keeps the way that can for a maker whose room cannot change here', () => {
     expect(join('walk-in', { maker: true, move: true }).action).toBe('moveRoom')
+    expect(join('walk-in', { maker: true })).toMatchObject({ action: 'pairNode', actionLabel: 'Pair your node' })
+    expect(join('walk-in').step).toBe('Only the person who made this room can change who can join.')
     expect(join('bothy').action).toBeUndefined()
     expect(join('bothy').step).toContain('Invitations are off on this Bothy route')
+    expect(join('bothy', { askFirst: askLocked }).toggle).toBeUndefined()
+  })
+
+  it('keeps the switch on a room whose link knocks, met while it asks', () => {
+    const owner = (admission: 'approved' | 'link', over: Partial<RoomPowers>) =>
+      roomPrivacyJourney({ ...room, admission, powers: { ...member, door: 'owner', ...over } })[1]!
+    const asks = owner('approved', { maker: true, askFirst: { ...askOff, on: true } })
+    expect(asks.achieved).toBe(true)
+    expect(asks.toggle).toMatchObject({ on: true, status: 'ready' })
+    expect(asks.evidence).toBe('Joining needs your approval. Only this device can let people in.')
+    expect(owner('approved', { askFirst: { ...askLocked, on: true } }).evidence).toBe('Joining needs approval from the person who made this room.')
+    const open = owner('link', { maker: true, askFirst: askOff })
+    expect(open.achieved).toBe(false)
+    expect(open.evidence).toBe('Anyone with the link can join. This device lets them straight in.')
+    expect(open.step).toBe('Turn it on to approve everyone who joins.')
+    expect(owner('link', { askFirst: askLocked }).evidence).toBe('Anyone with the link can join. The person who made this room lets them straight in.')
   })
 
   it('offers the shared-key replacement only where it can run', () => {

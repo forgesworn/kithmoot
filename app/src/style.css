@@ -5652,6 +5652,62 @@ button.chatGroupBar:hover { background-color: var(--group-background, var(--sele
   text-decoration: underline;
   text-underline-offset: .16em;
 }
+/* A setting the step changes in place: the words, then the switch, as a
+   phone's settings show one. Its state is the room's facts (privacy-switch.ts). */
+.privacyDialSwitch { margin-block: .1rem .3rem; }
+.privacyDialSwitch label.checkboxRow {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+.privacyDialSwitch input[role='switch'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 1.6rem;
+  margin: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background-color .15s ease;
+}
+.privacyDialSwitch input[role='switch']::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: .15rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .35);
+  transform: translateY(-50%);
+  transition: inset-inline-start .15s ease;
+}
+.privacyDialSwitch input[role='switch']:checked { background: var(--accent); border-color: var(--accent); }
+.privacyDialSwitch input[role='switch']:checked::after { inset-inline-start: calc(100% - 1.4rem); }
+.privacyDialSwitch input[role='switch']:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.privacyDialSwitch input[role='switch']:disabled,
+.privacyDialSwitch input[role='switch'][aria-busy='true'] { cursor: default; opacity: .6; }
+.privacyDialSwitch input[role='switch']:disabled + span { color: var(--muted); }
+.privacyDialSwitch[data-state='pending'] input[role='switch']::after { animation: privacyDialSwitchBusy 1s ease-in-out infinite alternate; }
+@keyframes privacyDialSwitchBusy { from { opacity: 1; } to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .privacyDialSwitch input[role='switch'],
+  .privacyDialSwitch input[role='switch']::after { transition: none; }
+  .privacyDialSwitch[data-state='pending'] input[role='switch']::after { animation: none; }
+}
+.privacyDialSwitchNote { margin: .1rem 0 0; }
+.privacyDialSwitch[data-state='failed'] .privacyDialSwitchNote { color: var(--danger); }
 .privacyDialActions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .privacyDialActions button,
 .privacyDialAgent button {

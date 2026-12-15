@@ -204,8 +204,11 @@ import {
 } from './device-store.js'
 import { ASSIGNMENT_CHANNEL } from '../../src/assignments.js'
 import { forgetRoomEpoch, keepFollowedRekey, keptEpochIds, keptEpochRoots, loadKeptRoomEpoch, loadWatchedEpoch, pastRootsOf, storeKeptRoomEpoch } from './room-epoch-store.js'
-import { forgetRoomRotation, hasRoomRotation, loadRoomRotation, requireRoomRotationOwner, ROOM_ROTATION_PREFIX, rotationHistory, storeRoomRotation, type RoomRotation } from './room-rotation-store.js'
-import { generateEpochSecret } from '../../src/epoch.js'
+import { forgetRoomRotation, hasRoomRotation, loadRoomRotation, requireRoomRotationOwner, ROOM_ROTATION_PREFIX, rotationHistory, storeRoomRotation, type RoomRotation, type SignedAskFirstState } from './room-rotation-store.js'
+import { generateEpochSecret, hostRoomEpoch } from '../../src/epoch.js'
+import { signAskFirstState, signRoomLink, verifyAskFirstState, verifyRoomLink } from '../../src/ask-first.js'
+import { askFirstOn, askFirstSwitch, nextAskFirstVersion } from './ask-first-door.js'
+import type { StepSwitch } from './privacy-switch.js'
 import { CallRecorder, recordingFileName, recordingMimeType } from './call-recorder.js'
 import { INVITATION_OWNER_PREFIX, forgetRoomAccess, loadInvitationOwner as readInvitationOwner, storeInvitationOwner as writeInvitationOwner } from './invitation-store.js'
 import { storeTabAdmission } from './admission-store.js'
@@ -694,7 +697,6 @@ function setDeliveryReceipts(on: boolean): boolean {
 }
 function applyPrivacyChoice(action: QuickPrivacyAction): boolean {
   if (action === 'delivery') return setDeliveryReceipts(false)
-  if (action === 'knock') return chooseKnock(true)
   return setPublicProfiles(false)
 }
 const SEND_DELAYS = [0, 5, 10]
@@ -4167,7 +4169,9 @@ function serveCurrentInvitation(): void {
         if (currentRoomId() !== admissionRoom || (request.participant && contactIsBlocked(request.participant))) return false
         const decidingSession = session
         if (hostSession && (!liveRotatedHost(hostSession, invitation) || (request.participant && hostSession.removed.has(request.participant)))) return false
-        const yes = hostSession || knockOn(admissionRoom) ? await askToLetIn(request) : true
+        // A link that knocks asks while the room's maker says it does
+        // (`roomAsksFirst`); any other link as this device's switch says.
+        const yes = (hostSession ? roomAsksFirst(admissionRoom) : knockOn(admissionRoom)) ? await askToLetIn(request) : true
         // A decision can settle while navigation or contact policy changes.
         // It must never authorise the session opened in another room.
         if (currentRoomId() !== admissionRoom || session !== decidingSession || roomInvitationCapability !== invitation ||
@@ -4227,6 +4231,333 @@ function liveRotatedHost(s: RoomSession, invitation: RoomInvitation): RoomRotati
   if (!held?.ownerSk || held.needsApproval || getPublicKey(held.ownerSk) !== invitation.inviter) return undefined
   const active = s.currentEpoch()
   return held.admission.epoch.epoch === active.epoch && bytesToHex(held.admission.epoch.secret) === bytesToHex(active.secret) ? held : undefined
+}
+
+// ---------------------------------------------------------------------------
+// Ask before letting people in: the room's own switch, on its privacy dial.
+//
+// A room made in a browser lets in whoever its link reaches: a group link
+// carries the room's key, and any member's device answers a temporary one.
+// The first turn of the switch changes the room in place, once and for good.
+// Only this device hands out the room's keys from then on, and only to
+// people the room knows; the room moves to a new key, removing nobody, so
+// everybody here stays in and calls go on; its link becomes a version 8 link
+// that carries no key and that only the maker's device answers; and the old
+// link is retired. After that the switch says only whether the maker's
+// device asks before letting somebody in, and the maker's signed
+// `ask-first-state` says which, so every member's app shows the same. See
+// app/src/ask-first-door.ts and app/src/privacy-switch.ts.
+// ---------------------------------------------------------------------------
+
+const ASK_FIRST_RELAYS_REFUSED = 'The room’s relays did not take the change. Check your connection, then try again.'
+const ASK_FIRST_NOT_SAVED = 'This device could not save the change. Check this browser’s storage, then try again.'
+const ASK_FIRST_NOT_TOLD = 'Could not tell the room. Check your connection, then try again.'
+const ASK_FIRST_NOT_REACHED = 'Could not reach the room’s relays yet. Keep the room open here; this device keeps trying.'
+/** How often a changed room's maker says its link and state again, so a
+ *  member back after a long time still hears them. */
+const ASK_FIRST_REPOST_SECONDS = 20 * 24 * 60 * 60
+const ASK_FIRST_RETRY_MS = 30_000
+
+/** The newest signed state heard for each room this visit. A room with a
+ *  rotation record keeps it there too. */
+const askFirstHeard = new Map<string, SignedAskFirstState>()
+/** A change this device started, and how it ended. */
+let askFirstChange: { roomId: string; to: boolean; failed?: string } | undefined
+/** The maker's epoch desk for a room that asks first: answers the room's
+ *  members, and asks about anybody else. */
+const authorityDesks = new WeakMap<RoomSession, { close(): void }>()
+/** Sessions this device already moved to a new key for the change, so a
+ *  retry after a later step failed does not move it again. */
+const askFirstRekeyed = new WeakSet<RoomSession>()
+const askFirstRetries = new WeakMap<RoomSession, ReturnType<typeof setTimeout>>()
+
+function askFirstState(roomId: string): SignedAskFirstState | undefined {
+  const s = session
+  let held: SignedAskFirstState | undefined
+  if (s?.roomId === roomId && rotatedSessions.has(s)) {
+    try { held = loadRoomRotation(deviceStore, roomId, s.participant)?.askFirst } catch { /* Damaged: as if unheard. */ }
+  }
+  const heard = askFirstHeard.get(roomId)
+  if (!held) return heard
+  return !heard || held.version >= heard.version ? held : heard
+}
+
+/** The room on screen asks before letting people in: its link knocks, and
+ *  its maker has not turned asking off. */
+function roomAsksFirst(roomId: string): boolean {
+  return askFirstOn({ knocks: roomInvitationCapability?.ownerApprovedRoom === roomId, state: askFirstState(roomId) })
+}
+
+/** A room this switch is for: a browser room whose link devices answer
+ *  rather than a keeper, a node or a Bothy route, open to whoever holds the
+ *  link rather than named members, and not a conference or quiet room,
+ *  whose links and keys work differently. */
+function askFirstRoom(): boolean {
+  return !!roomInvitationCapability && !nodeRoom && !roomUsesBothy && keeperParticipant === undefined &&
+    !roomPolicy?.members?.length && !isQuietPolicy(roomPolicy) && roomEndsAt === undefined && !roomDestruct
+}
+
+function roomAskFirstSwitch(roomId: string): StepSwitch | undefined {
+  if (!askFirstRoom()) return undefined
+  return askFirstSwitch({
+    maker: isRoomAuthority(),
+    convertible: true,
+    knocks: roomInvitationCapability!.ownerApprovedRoom === roomId,
+    state: askFirstState(roomId),
+    change: askFirstChange?.roomId === roomId ? askFirstChange : undefined,
+  })
+}
+
+/** What has to happen first before this device can change the room now. */
+function askFirstBlocked(s: RoomSession | undefined): string | undefined {
+  if (!s || s.closed || session !== s) return 'Open the room on this device, then try again.'
+  if (!accountNetwork.nostr) return NOSTR_MODE_REQUIRED
+  if (s.behind || s.awaitingEpoch) return 'This device is still catching up with the room. Try again in a moment.'
+  if (s.participant !== rotationParticipant()) return 'Switch back to the account you made this room with, then try again.'
+  if (!navigator.locks) return 'This browser cannot save the change safely. Open the room in another browser to change it.'
+  if (!roomInvitationCapability?.ownerApprovedRoom && (activeRecording?.session === s || memberRecordingViews(s).length)) {
+    return 'Somebody is recording this call. Try again once the recording stops.'
+  }
+  return undefined
+}
+
+function failAskFirst(roomId: string, to: boolean, why: string): void {
+  askFirstChange = { roomId, to, failed: why }
+  renderRoomPrivacyScore()
+}
+
+/** The switch was turned. The first turn on changes the room; after that
+ *  each turn is a new signed state. */
+async function flipAskFirst(to: boolean): Promise<void> {
+  const s = session, roomId = s?.roomId
+  if (!s || !roomId || (askFirstChange?.roomId === roomId && askFirstChange.failed === undefined)) return
+  if (!isRoomAuthority() || !askFirstRoom()) return
+  const knocks = roomInvitationCapability?.ownerApprovedRoom === roomId
+  if (!knocks && !to) return
+  const blocked = askFirstBlocked(s)
+  if (blocked) { failAskFirst(roomId, to, blocked); return }
+  if (!knocks && !await confirmRoomAction({
+    title: 'Ask before letting people in?',
+    message: 'Only you can let people in, from this device, so nobody new can join while it is offline. The room’s current link stops working for new people: share the new link instead. Everyone already here stays in. You can’t go back to the old link.',
+    confirmLabel: 'Ask first',
+  })) return
+  if (session !== s) return
+  const since = askFirstBlocked(s)
+  if (since) { failAskFirst(roomId, to, since); return }
+  askFirstChange = { roomId, to }
+  renderRoomPrivacyScore()
+  ++roomOperation
+  try {
+    if (knocks) await sayAskFirst(s, to)
+    else await changeToAskFirst(s)
+    if (askFirstChange?.roomId === roomId && askFirstChange.failed === undefined) askFirstChange = undefined
+  } catch (error) {
+    failAskFirst(roomId, to, error instanceof Error ? error.message : ASK_FIRST_NOT_TOLD)
+  } finally {
+    --roomOperation
+    refreshRoomNavigation()
+    renderRoomPrivacyScore()
+  }
+}
+
+/** Change the room in place to a link that knocks. Each step is undone or
+ *  safe to repeat if a later one fails. */
+async function changeToAskFirst(s: RoomSession): Promise<void> {
+  const before = roomInvitationCapability, authoritySk = invitationAuthoritySk
+  if (!before || before.ownerApprovedRoom || !authoritySk || !isRoomAuthority()) throw new Error('Only the person who made this room can change this.')
+  const { roomId, participant } = s
+  // From here on only this device hands out the room's keys, and only to
+  // people the room knows: holding the old key proves nothing any more.
+  s.stopMemberEpochDesk()
+  startAuthorityDesk(s, authoritySk)
+  // A new key for everybody here, removing nobody, so calls go on.
+  if (!askFirstRekeyed.has(s)) {
+    try { await s.rekey({ authoritySk, scheduled: true }) } catch { throw new Error(ASK_FIRST_RELAYS_REFUSED) }
+    askFirstRekeyed.add(s)
+  }
+  if (session !== s || s.closed || roomInvitationCapability !== before) throw new Error('Open the room on this device, then try again.')
+  // The new link, kept here before anybody hears of it.
+  const invitation: RoomInvitation = { ...roomInvitation(randomBytes(32), before.inviter, false), ownerApprovedRoom: roomId }
+  const now = nowSeconds()
+  const state = { on: true, can: true, version: nextAskFirstVersion(askFirstState(roomId)?.version, now) }
+  const askFirst = { ...state, sig: signAskFirstState({ roomId, state, authoritySk }) }
+  const current = s.currentEpoch(), past = s.pastSecrets()
+  const rotatedAt = past.find(left => left.epoch === 0)?.leftAt ?? now
+  const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
+  try {
+    await withRoomRotationLock(roomId, () => storeRoomRotation(deviceStore, roomId, {
+      participant, link, ownerSk: authoritySk, past: past.filter(left => left.epoch > 0),
+      members: s.memberList(), removed: [...s.removed],
+      admission: { secret: roomSecret, epoch: { ...current, rotatedAt } },
+      askFirst, retired: { bearer: bytesToHex(before.bearer), ...(before.persistent ? { persistent: true as const } : {}) },
+    }, now))
+  } catch { throw new Error(ASK_FIRST_NOT_SAVED) }
+  // Saved: this device opens the room on the new link from now on.
+  if (session !== s) return
+  stopInvitationHost()
+  forgetInvitationOwner(before)
+  retireMeetingCode({ invitationId: deriveInvitationId(before) })
+  roomInvitationCapability = invitation
+  invitationDelegation = []
+  askFirstHeard.set(roomId, askFirst)
+  rotatedSessions.add(s)
+  readyRotationHosts.add(s)
+  serveCurrentInvitation()
+  history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls))
+  rememberCurrentRoom()
+  renderShareControls()
+  renderKnockChoice()
+  renderMeetingCode()
+  setStatus('This room asks before letting people in now. Share its new link.', 'done')
+  // Then tell the room: the old link is retired, and here is the new one.
+  await announceAskFirst(s, true)
+}
+
+/** Turn asking on or off in a room whose link already knocks. */
+async function sayAskFirst(s: RoomSession, on: boolean): Promise<void> {
+  const held = loadRoomRotation(deviceStore, s.roomId, s.participant)
+  if (!held?.ownerSk || !rotatedSessions.has(s)) throw new Error('Only the person who made this room can change this.')
+  const state = { on, can: true, version: nextAskFirstVersion(askFirstState(s.roomId)?.version, nowSeconds()) }
+  const signed = { ...state, sig: signAskFirstState({ roomId: s.roomId, state, authoritySk: held.ownerSk }) }
+  try { await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'ask-first-state', ...signed })) } catch { throw new Error(ASK_FIRST_NOT_TOLD) }
+  if (session === s) heardAskFirstState(s, signed)
+}
+
+/**
+ * The maker of a changed room says, again and again until it is heard, that
+ * the old link is retired, which link is the room's now and whether the room
+ * asks. Members' apps follow the link and stop answering the old one. Every
+ * twenty days at most, and every thirty seconds while it fails.
+ */
+async function announceAskFirst(s: RoomSession, force = false): Promise<void> {
+  clearTimeout(askFirstRetries.get(s))
+  const held = loadRoomRotation(deviceStore, s.roomId, s.participant)
+  const invitation = roomInvitationCapability
+  if (!held?.ownerSk || !held.retired || invitation?.ownerApprovedRoom !== s.roomId || session !== s || s.closed) return
+  const now = nowSeconds()
+  if (!force && held.announced !== undefined && now - held.announced < ASK_FIRST_REPOST_SECONDS) return
+  const { roomId } = s, ownerSk = held.ownerSk
+  const version = held.admission.epoch.rotatedAt
+  const bearer = bytesToHex(invitation.bearer)
+  const retired = roomInvitation(hexToBytes(held.retired.bearer), invitation.inviter, held.retired.persistent === true)
+  try {
+    const pool = configuredPool(relays)
+    try { await pool.publish(encodeInvitationRetirement({ invitation: retired, inviterSk: ownerSk, now, endsAt: roomEndsAt })) }
+    finally { closeWhenSettled(pool) }
+    const control = s.channel(CONTROL_CHANNEL)
+    await control.send(encodeControl({ op: 'link', bearer, version, sig: signRoomLink({ roomId, version, bearer, authoritySk: ownerSk }) }))
+    const state = askFirstState(roomId)
+    if (state) await control.send(encodeControl({ op: 'ask-first-state', ...state }))
+  } catch {
+    if (session === s && !s.closed) askFirstRetries.set(s, setTimeout(() => { void announceAskFirst(s, true).catch(() => {}) }, ASK_FIRST_RETRY_MS))
+    if (askFirstChange?.roomId === roomId || force) failAskFirst(roomId, true, ASK_FIRST_NOT_REACHED)
+    throw new Error(ASK_FIRST_NOT_REACHED)
+  }
+  try {
+    await withRoomRotationLock(roomId, () => {
+      const latest = loadRoomRotation(deviceStore, roomId, s.participant)
+      if (latest) storeRoomRotation(deviceStore, roomId, { ...latest, announced: now }, nowSeconds())
+    })
+  } catch { /* Said again on the next open. */ }
+  if (askFirstChange?.roomId === roomId && askFirstChange.failed === ASK_FIRST_NOT_REACHED) {
+    askFirstChange = undefined
+    renderRoomPrivacyScore()
+  }
+}
+
+function heardAskFirstState(s: RoomSession, signed: SignedAskFirstState): void {
+  const before = askFirstState(s.roomId)
+  if (before && before.version >= signed.version) return
+  askFirstHeard.set(s.roomId, signed)
+  if (rotatedSessions.has(s)) {
+    void withRoomRotationLock(s.roomId, () => {
+      const held = loadRoomRotation(deviceStore, s.roomId, s.participant)
+      if (held) storeRoomRotation(deviceStore, s.roomId, { ...held, askFirst: signed }, nowSeconds())
+    }).catch(() => { /* Heard again from the room next visit. */ })
+  }
+  if (session !== s) return
+  renderInvitationAvailability()
+  renderRoomPrivacyScore()
+}
+
+/**
+ * A member's app follows the maker's new link: it stops handing out the
+ * room's keys and stops answering the old link, keeps the room's keys on
+ * this device as a room that knocks, and shares the new link from now on.
+ * The member stays in the room. Taken only once this device holds the new
+ * key, which the change was sealed with.
+ */
+async function adoptAnnouncedLink(s: RoomSession, bearer: string): Promise<void> {
+  const before = roomInvitationCapability, authority = roomAuthority()
+  if (session !== s || s.closed || s.epoch < 1 || rotatedSessions.has(s) || !before || before.ownerApprovedRoom || !authority) return
+  if (s.participant !== rotationParticipant() || !askFirstRoom()) return
+  const { roomId, participant } = s
+  const invitation: RoomInvitation = { ...roomInvitation(hexToBytes(bearer), authority, false), ownerApprovedRoom: roomId }
+  const ownerSk = isRoomAuthority() ? invitationAuthoritySk : undefined
+  // A member's own link (version 5) is theirs to retire.
+  const ownLink = before.authority !== undefined && invitationAuthoritySk && invitationDelegation.length === 0
+    ? { invitation: before, inviterSk: invitationAuthoritySk } : undefined
+  s.stopMemberEpochDesk()
+  const now = nowSeconds()
+  const current = s.currentEpoch(), past = s.pastSecrets()
+  const rotatedAt = past.find(left => left.epoch === 0)?.leftAt ?? now
+  const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
+  const askFirst = askFirstHeard.get(roomId)
+  await withRoomRotationLock(roomId, () => storeRoomRotation(deviceStore, roomId, {
+    participant, link, past: past.filter(left => left.epoch > 0), ...(ownerSk ? { ownerSk } : {}),
+    members: s.memberList(), removed: [...s.removed],
+    admission: { secret: roomSecret, epoch: { ...current, rotatedAt } },
+    ...(askFirst ? { askFirst } : {}),
+  }, now))
+  if (session !== s || roomInvitationCapability !== before) return
+  stopInvitationHost()
+  if (ownLink) {
+    const pool = configuredPool(relays)
+    void pool.publish(encodeInvitationRetirement({ invitation: ownLink.invitation, inviterSk: ownLink.inviterSk, now, endsAt: roomEndsAt }))
+      .catch(() => { /* Its holder can no longer answer it either way: the key is dropped below. */ })
+      .finally(() => closeWhenSettled(pool))
+    forgetInvitationOwner(ownLink.invitation)
+  }
+  forgetKeptAdmission(roomDeviceStore(), deriveInvitationId(before))
+  roomInvitationCapability = invitation
+  invitationAuthoritySk = ownerSk
+  invitationDelegation = []
+  admittedRoom = undefined
+  rotatedSessions.add(s)
+  if (ownerSk) { readyRotationHosts.add(s); startAuthorityDesk(s, ownerSk); serveCurrentInvitation() }
+  history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls))
+  rememberCurrentRoom()
+  renderShareControls()
+  renderKnockChoice()
+  renderKeepChoice()
+  renderRoomPrivacyScore()
+  addSystemLine('This room asks before letting people in now, and its link has changed. The old link no longer lets anybody new in.')
+}
+
+function startAuthorityDesk(s: RoomSession, authoritySk: Uint8Array): void {
+  if (authorityDesks.has(s)) return
+  const pool = configuredPool(relays)
+  const desk = hostRoomEpoch({
+    transport: pool, roomId: s.roomId, authoritySk, roomKey: deriveRoom(roomSecret).roomKey,
+    current: () => s.currentEpoch(),
+    removed: () => s.removed,
+    known: participant => s.knows(participant),
+    requireKnown: true,
+    members: () => s.memberList(),
+    past: () => s.pastSecrets(),
+    credentialFor: device => s.credentialFor(device),
+    closed: () => s.closed,
+    onUnknown: request => askAboutUnknown(s, request),
+  })
+  authorityDesks.set(s, { close: () => { desk.close(); pool.close() } })
+}
+
+function closeAuthorityDesk(s: RoomSession | undefined): void {
+  if (!s) return
+  authorityDesks.get(s)?.close()
+  authorityDesks.delete(s)
+  clearTimeout(askFirstRetries.get(s))
+  askFirstRetries.delete(s)
 }
 
 // The creator can have the same room open in two tabs. Both restore the
@@ -7266,7 +7597,9 @@ function renderInvitationAvailability(): void {
   }
   if (roomInvitationCapability.ownerApprovedRoom) {
     $('ownLink').hidden = true
-    $('invitationAvailability').textContent = 'Share this invitation privately. The host needs to have the room open and approve each new device.'
+    $('invitationAvailability').textContent = roomAsksFirst(roomInvitationCapability.ownerApprovedRoom)
+      ? 'Share this invitation privately. The host needs to have the room open and approve each new device.'
+      : 'The host needs to have the room open for anyone to join. Right now the host lets in anyone with this invitation without asking.'
     return
   }
   const lapsed = cannotAnswerRoomLink()
@@ -8340,7 +8673,8 @@ function renderRoomInfo(): void {
 }
 
 function roomPrivacyAdmission(roomId: string): 'approved' | 'members' | 'link' {
-  if (nodeRoom || roomInvitationCapability?.ownerApprovedRoom === roomId) return 'approved'
+  if (nodeRoom) return 'approved'
+  if (roomInvitationCapability?.ownerApprovedRoom === roomId) return roomAsksFirst(roomId) ? 'approved' : 'link'
   return roomPolicy?.members?.length ? 'members' : 'link'
 }
 
@@ -8352,6 +8686,7 @@ function roomPrivacyDoor(roomId: string): RoomDoor {
   if (roomUsesBothy) return 'bothy'
   const invitation = roomInvitationCapability
   if (!invitation) return 'legacy'
+  if (invitation.ownerApprovedRoom) return 'owner'
   if (invitation.persistent) return 'walk-in'
   if (invitationAuthoritySk !== undefined && !invitation.ownerApprovedRoom && !cannotAnswerRoomLink()) return knockOn(roomId) ? 'device-asks' : 'device-open'
   return 'others'
@@ -8369,7 +8704,13 @@ function roomPrivacyPowers(roomId: string): RoomPowers {
     calls: !nodeRoom && !roomUsesBothy,
     keeper: keeperParticipant !== undefined,
     node: !!nodeRoom,
+    ...askFirstPower(roomId),
   }
+}
+
+function askFirstPower(roomId: string): { askFirst?: StepSwitch } {
+  const askFirst = roomAskFirstSwitch(roomId)
+  return askFirst ? { askFirst } : {}
 }
 
 function renderRoomPrivacyScore(): void {
@@ -8395,6 +8736,7 @@ function renderRoomPrivacyScore(): void {
   if (infoSheet().open && infoPage === 'privacy') {
     renderPrivacyDial($('roomPrivacyDial'), {
       scope: 'room', key: roomId, milestones, apply: applyPrivacyChoice,
+      toggle: (setting, to) => { if (setting === 'askFirst') void flipAskFirst(to) },
       // The journey offers only what this person can change here (`roomPrivacyPowers`).
       canOpen: () => true,
       open: (action, from) => {
@@ -8408,7 +8750,6 @@ function renderRoomPrivacyScore(): void {
           move.scrollIntoView({ block: 'center' })
         } else if (action === 'pairNode') { openDestination('settings'); showSettingsPage('callNode') }
         else if (action === 'replaceKey') $('recoverExposedLink').click()
-        else if (action === 'knock') chooseKnock(true)
         else {
           closeRoomSheet()
           openDestination('settings')
@@ -15178,6 +15519,24 @@ function ingestControl(messages: ChatMessage[]): void {
       case 'recording':
         ingestRecording(control, m.sentAt)
         break
+      case 'ask-first-state': {
+        // The maker's word, checked against the key every member pinned. A
+        // keeper's room is its keeper's to wire.
+        const s = session, authority = roomAuthority()
+        if (!s || !authority || nodeRoom || roomUsesBothy || keeperParticipant !== undefined) break
+        const state = { on: control.on, can: control.can, version: control.version }
+        if (verifyAskFirstState({ roomId: s.roomId, state, sig: control.sig, authority })) heardAskFirstState(s, { ...state, sig: control.sig })
+        break
+      }
+      case 'link': {
+        const s = session, authority = roomAuthority()
+        if (!s || !authority || nodeRoom || roomUsesBothy || keeperParticipant !== undefined) break
+        if (!verifyRoomLink({ roomId: s.roomId, version: control.version, bearer: control.bearer, sig: control.sig, authority })) break
+        void adoptAnnouncedLink(s, control.bearer).catch(() => {
+          if (session === s) setStatus('This room changed to asking first, and this device could not save its new link. Check this browser’s storage, then open the room again.')
+        })
+        break
+      }
       case 'stats': {
         // Only the room authority's signature turns it on, never a member's word.
         const authority = roomAuthority()
@@ -20036,6 +20395,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     }
 
     if (rotation?.ownerSk) { readyRotationHosts.add(s); serveCurrentInvitation() }
+    if (rotation?.ownerSk && rotation.retired) {
+      startAuthorityDesk(s, rotation.ownerSk)
+      void announceAskFirst(s).catch(() => { /* Tried again while the room is open. */ })
+    }
     // Another tab of this browser, same account, may already be on this
     // room's call under the identical device key - see call-tab-lock.ts.
     // Asked once, now, because a fresh tab's own heartbeat asserting no
@@ -20241,7 +20604,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const failed = session
     openingNodeRuntime?.close(); openingNodeRuntime = undefined
     if (failed) nodeRuntimes.get(failed)?.close()
-    if (failed) { closeSpryRoom(failed); publicRelayRoutes.get(failed)?.end() }
+    if (failed) { closeSpryRoom(failed); closeAuthorityDesk(failed); publicRelayRoutes.get(failed)?.end() }
     if (generation !== roomGeneration) return
     const failedTransport = sessionTransport
     await closeFailedRoomWithCatalogues(failed,failedTransport,()=>failed?closeRoomBoardCatalogues(failed):Promise.resolve(),()=>{
@@ -22227,7 +22590,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
   // tab lock and timers are left exactly as they are. `dockCall` has already
   // taken them out of the globals this clears.
   const keepCall = docked()
-  if (old && !keepCall) { closeSpryRoom(old); publicRelayRoutes.get(old)?.end() }
+  if (old && !keepCall) { closeSpryRoom(old); closeAuthorityDesk(old); publicRelayRoutes.get(old)?.end() }
   const boardsClosing=old&&!keepCall?closeRoomBoardCatalogues(old):Promise.resolve()
   const recordingStop = activeRecording?.session === old && old !== dockedCall?.session
     ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
@@ -22497,6 +22860,7 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   if (key && reason === 'user') callTabLock.release(key)
   if (c.iceRefreshTimer !== undefined) clearInterval(c.iceRefreshTimer)
   publicRelayRoutes.get(c.session)?.end()
+  closeAuthorityDesk(c.session)
   tearDownCallMedia()
   closeRoomLogo(c.session)
   tileLiveness.retain([])
@@ -26278,8 +26642,7 @@ $('toggleNotifyText').addEventListener('click', () => {
 $('toggleKeep').addEventListener('click', () => setKeepRoomChoice($('toggleKeep').dataset.on !== 'true'))
 $('toggleSpryShare').addEventListener('click', () => { void setSpryShareChoice($('toggleSpryShare').dataset.on !== 'true') })
 $('toggleKnock').addEventListener('click', () => { chooseKnock($('toggleKnock').dataset.on !== 'true') })
-/** The switch, from Room details or in place from the privacy dial. Says
- *  whether this device now holds the choice. */
+/** The switch in Room details. Says whether this device now holds the choice. */
 function chooseKnock(on: boolean): boolean {
   const roomId = currentRoomId()
   if (!roomId) return false
@@ -31811,7 +32174,7 @@ function renderPrivacyScore(): void {
     scope: 'device', key: 'device', milestones, apply: applyPrivacyChoice,
     canOpen: () => true,
     open: (action, from) => {
-      if (action !== 'roomRoutes' && action !== 'knock' && action !== 'moveRoom' && action !== 'pairNode' && action !== 'replaceKey') openPrivacyCheck(action, from)
+      if (action !== 'roomRoutes' && action !== 'moveRoom' && action !== 'pairNode' && action !== 'replaceKey') openPrivacyCheck(action, from)
     },
   })
   const checks = privacyChecks({ ...facts, ...calls })

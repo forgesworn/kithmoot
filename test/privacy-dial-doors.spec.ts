@@ -1,7 +1,8 @@
-import { test, expect, type Page, type TestInfo } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { RoomAgent } from '../src/agent.js'
-import { newDeviceContext, open, openRoomInfoPage, startRoom } from './browser.js'
+import { parseRoomLink } from '../src/link.js'
+import { join, newDeviceContext, open, openCall, openRoomInfoPage, requestAdmission, startRoom } from './browser.js'
 import { openRoomCreationPage } from './room-creation-startup.js'
 import { agentRelaysFor, testRelays } from './relays.js'
 
@@ -27,8 +28,47 @@ function dial(page: Page) {
     evidence: root.locator('[data-dial-evidence]'),
     how: root.locator('[data-dial-how]'),
     action: root.locator('[data-dial-action]'),
-    feedback: root.getByRole('status'),
+    feedback: root.locator('[data-dial-clipboard]'),
+    toggle: root.getByRole('switch', { name: 'Ask before letting people in' }),
+    toggleNote: root.locator('[data-dial-switch-note]'),
   }
+}
+
+/** The room on screen's privacy dial, at the step about who can join. */
+async function joinStep(page: Page): Promise<ReturnType<typeof dial>> {
+  await openRoomInfoPage(page, 'Privacy and connection')
+  const d = dial(page)
+  await d.level(2)
+  await expect(d.heading).toHaveText('Decide who can join')
+  return d
+}
+
+/** Hold this device's room rekeys on their way to the relays until released. */
+async function holdRekeys(context: BrowserContext, relays: string[]): Promise<{ hold(on: boolean): void; held(): number; release(): void }> {
+  let holding = false
+  const held: Array<() => void> = []
+  for (const relay of relays) {
+    await context.routeWebSocket(relay, ws => {
+      const upstream = ws.connectToServer()
+      ws.onMessage(raw => {
+        const frame = JSON.parse(String(raw)) as [string, { kind?: number }]
+        // 1462: a room rekey.
+        if (holding && frame[0] === 'EVENT' && frame[1]?.kind === 1462) { held.push(() => upstream.send(raw)); return }
+        upstream.send(raw)
+      })
+      upstream.onMessage(raw => ws.send(raw))
+    })
+  }
+  return {
+    hold: on => { holding = on },
+    held: () => held.length,
+    release: () => { holding = false; for (const send of held.splice(0)) send() },
+  }
+}
+
+async function sendChat(page: Page, text: string): Promise<void> {
+  await page.locator('#chatInput').fill(text)
+  await page.locator('#chatForm button[type=submit]').click()
 }
 
 test('a keeper room says who decides who joins and where files go, with no button that leads nowhere', async ({ browser, baseURL }, info) => {
@@ -61,7 +101,7 @@ test('a keeper room says who decides who joins and where files go, with no butto
   }
 })
 
-test('a browser room’s host asks first right in the dial, and is told other devices answer the link too', async ({ browser, baseURL }, info) => {
+test('a browser room’s host has the switch on the step itself, and turning it on checks first', async ({ browser, baseURL }, info) => {
   test.setTimeout(120_000)
   const relays = testRelays()
   test.skip(!relays?.length, 'needs the offline test relay')
@@ -76,34 +116,153 @@ test('a browser room’s host asks first right in the dial, and is told other de
     const d = dial(page)
     await expect(d.heading).toHaveText('Decide who can join')
     await expect(d.evidence).toHaveText('This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.')
-    await expect(d.how).toHaveText('To approve everyone who joins, pair your KithMoot node, then move this room to it.')
-    await expect(d.action).toHaveText('Pair your node')
+    await expect(d.how).toHaveText('Turn it on to approve everyone who joins.')
+    await expect(d.toggle).not.toBeChecked()
+    await expect(d.toggle).toBeEnabled()
+    // The switch is the fix: no button that leads to another page.
+    await expect(d.action).toBeHidden()
     await shot(page, info, 'browser-level2')
 
-    // With the switch off on the invite page, the dial offers it back in place.
-    await openRoomInfoPage(page, 'Invite link')
-    await page.locator('#toggleKnock').click()
-    await expect(page.locator('#toggleKnock')).toHaveAttribute('data-on', 'false')
-    await openRoomInfoPage(page, 'Privacy and connection')
-    await d.level(2)
-    await expect(d.evidence).toHaveText('Anyone with the link can join. This device lets them straight in.')
-    await expect(d.action).toHaveText('Ask me before letting people in')
-    await shot(page, info, 'browser-level2-open')
-    await d.action.click()
-    await expect(d.feedback).toHaveText('Saved on this device.')
-    await expect(d.evidence).toHaveText('This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.')
-    await expect(d.action).toHaveText('Pair your node')
-    await expect(page.locator('#toggleKnock')).toHaveAttribute('data-on', 'true')
+    // Turning it on asks first, and a no changes nothing.
+    await d.toggle.click()
+    const confirm = page.getByRole('alertdialog', { name: 'Ask before letting people in?' })
+    await expect(confirm).toContainText('nobody new can join while it is offline')
+    await expect(confirm).toContainText('The room’s current link stops working for new people: share the new link instead.')
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(d.toggle).not.toBeChecked()
 
     // Nobody in a room without a keeper can choose shared storage: it says so, with no button.
     await d.level(5)
     await expect(d.how).toHaveText('Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.')
     await expect(d.action).toBeHidden()
-
-    // The maker's way to approve everyone opens the node pairing page itself.
-    await d.level(2)
-    await d.action.click()
-    await expect(page.locator('[data-settings-page="callNode"]')).toBeVisible()
-    await expect(page.locator('#nodeAccountNote')).toBeVisible()
   } finally { await context.close() }
+})
+
+test('the maker turns on asking first in place: members stay, the old link lets nobody in, and only the maker lets people in', async ({ browser, baseURL }, info) => {
+  test.setTimeout(420_000)
+  const relays = testRelays()
+  test.skip(!relays?.length, 'needs the offline test relay')
+  const contexts = await Promise.all(Array.from({ length: 4 }, () => newDeviceContext(browser, baseURL!, { viewport: { width: 1280, height: 860 } })))
+  const [hostContext, memberContext, oldLinkContext, newcomerContext] = contexts as [BrowserContext, BrowserContext, BrowserContext, BrowserContext]
+  try {
+    const rekeys = await holdRekeys(hostContext, relays!)
+    await hostContext.addInitScript(urls => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: urls.map(url => ({ url, read: true, write: true })) })), relays!)
+    const host = await hostContext.newPage()
+    await openRoomCreationPage(host, baseURL!)
+    await startRoom(host, { name: 'Ada', ask: true })
+    await expect.poll(() => host.locator('#shareUrl').inputValue()).not.toBe('')
+    const oldLink = await host.locator('#shareUrl').inputValue()
+
+    // Rowan is let in on the old link, as any member is, and their device
+    // can answer it too.
+    const member = await memberContext.newPage()
+    await member.addInitScript(() => localStorage.setItem('kithmoot.name', 'Rowan'))
+    await member.goto(oldLink)
+    await requestAdmission(member)
+    const rowanAsks = host.locator('#approvals .approvalCard.knock')
+    await expect(rowanAsks).toContainText('Rowan wants to join', { timeout: 60_000 })
+    await rowanAsks.getByRole('button', { name: 'Let in', exact: true }).click()
+    await join(member)
+    await expect(member.locator('#roomArea')).toBeVisible()
+    await sendChat(host, 'Said before the change')
+    await expect(member.locator('#chatLog')).toContainText('Said before the change', { timeout: 30_000 })
+    // Both on a call, which the change must not end.
+    await openCall(host)
+    await openCall(member)
+
+    const d = await joinStep(host)
+    await expect(d.toggle).not.toBeChecked()
+    await shot(host, info, 'switch-off')
+    const m = await joinStep(member)
+    await expect(m.toggle).toBeDisabled()
+    await expect(m.toggleNote).toHaveText('Only the person who made this room can change this.')
+
+    // The maker turns it on. Until the room's relays take the change, the
+    // switch says it is under way and cannot be turned again.
+    rekeys.hold(true)
+    await d.toggle.click()
+    await host.getByRole('alertdialog', { name: 'Ask before letting people in?' }).getByRole('button', { name: 'Ask first', exact: true }).click()
+    await expect.poll(() => rekeys.held(), { timeout: 30_000 }).toBeGreaterThan(0)
+    await expect(d.toggle).toBeChecked()
+    await expect(d.toggle).toHaveAttribute('aria-busy', 'true')
+    await expect(d.toggleNote).toHaveText('Changing…')
+    await shot(host, info, 'switch-pending')
+    rekeys.release()
+    await expect(d.toggle).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
+    await expect(d.toggle).toBeChecked()
+    await expect(d.toggleNote).toBeHidden()
+    await expect(d.evidence).toHaveText('Joining needs your approval. Only this device can let people in.')
+    await expect(host.locator('#roomPrivacyDial [data-dial-status]')).toContainText('Configured')
+    await shot(host, info, 'switch-on')
+    const newLink = await host.locator('#shareUrl').inputValue()
+    const parsed = parseRoomLink(newLink)
+    expect(parsed.secret).toBeUndefined()
+    expect(parsed.invitation?.ownerApprovedRoom).toMatch(/^[0-9a-f]{64}$/)
+    expect(parsed.invitation?.inviter).toBe(parseRoomLink(oldLink).invitation?.inviter)
+
+    // Rowan stays in, on the call, and their app follows: it shares the new
+    // link, and shows the switch on, read-only.
+    await expect(member.locator('#chatLog')).toContainText('This room asks before letting people in now', { timeout: 60_000 })
+    await expect.poll(async () => parseRoomLink(await member.locator('#shareUrl').inputValue()).invitation?.ownerApprovedRoom, { timeout: 30_000 })
+      .toBe(parsed.invitation?.ownerApprovedRoom)
+    await expect(m.toggle).toBeChecked({ timeout: 30_000 })
+    await expect(m.toggle).toBeDisabled()
+    await expect(m.evidence).toHaveText('Joining needs approval from the person who made this room.')
+    await shot(member, info, 'member-read-only')
+    await expect(host.locator('#deviceControls')).toBeVisible()
+    await expect(member.locator('#deviceControls')).toBeVisible()
+    await sendChat(member, 'Still here after the change')
+    await expect(host.locator('#chatLog')).toContainText('Still here after the change', { timeout: 30_000 })
+    await sendChat(host, 'And the maker too')
+    await expect(member.locator('#chatLog')).toContainText('And the maker too', { timeout: 30_000 })
+
+    // The old link lets nobody in: the maker no longer answers it, and
+    // neither does Rowan's device.
+    const late = await oldLinkContext.newPage()
+    await late.addInitScript(() => localStorage.setItem('kithmoot.name', 'Sam'))
+    await late.goto(oldLink)
+    if (await late.locator('#requestAdmission').isVisible({ timeout: 15_000 }).catch(() => false)) await late.locator('#requestAdmission').click()
+    await late.waitForTimeout(10_000)
+    await expect(late.locator('#roomArea')).toBeHidden()
+    await expect(late.locator('#join')).toBeHidden()
+    await expect(host.locator('#approvals .approvalCard.knock')).toHaveCount(0)
+    await expect(member.locator('#approvals .approvalCard.knock')).toHaveCount(0)
+    await late.screenshot({ path: info.outputPath('old-link.png') })
+
+    // The new link knocks on the maker alone, and waits until the maker lets them in.
+    const newcomer = await newcomerContext.newPage()
+    await newcomer.addInitScript(() => localStorage.setItem('kithmoot.name', 'Tess'))
+    await newcomer.goto(newLink)
+    await requestAdmission(newcomer)
+    const tessAsks = host.locator('#approvals .approvalCard.knock')
+    await expect(tessAsks).toContainText('Tess wants to join', { timeout: 60_000 })
+    await expect(member.locator('#approvals .approvalCard.knock')).toHaveCount(0)
+    await expect(newcomer.locator('#roomArea')).toBeHidden()
+    await expect(newcomer.locator('#join')).toBeHidden()
+    // The card is on the room, under the sheet the maker has open.
+    await host.locator('#roomSheetClose').click()
+    await expect(host.locator('#roomSheet')).toBeHidden()
+    await tessAsks.getByRole('button', { name: 'Let in', exact: true }).click()
+    await join(newcomer)
+    await expect(newcomer.locator('#chatLog')).toContainText('And the maker too', { timeout: 30_000 })
+
+    // Off: the maker's device lets people in without asking. The link stays the one that knocks.
+    await joinStep(host)
+    await d.toggle.click()
+    await expect(host.getByRole('alertdialog', { name: 'Ask before letting people in?' })).toBeHidden()
+    await expect(d.toggle).not.toBeChecked({ timeout: 30_000 })
+    await expect(d.evidence).toHaveText('Anyone with the link can join. This device lets them straight in.')
+    await expect(m.toggle).not.toBeChecked({ timeout: 30_000 })
+    await expect(m.evidence).toHaveText('Anyone with the link can join. The person who made this room lets them straight in.')
+    expect(await host.locator('#shareUrl').inputValue()).toBe(newLink)
+    const third = await (await newDeviceContext(browser, baseURL!)).newPage()
+    try {
+      await third.addInitScript(() => localStorage.setItem('kithmoot.name', 'Uma'))
+      await third.goto(newLink)
+      await requestAdmission(third)
+      await join(third)
+      await expect(third.locator('#roomArea')).toBeVisible()
+      await expect(host.locator('#approvals .approvalCard.knock')).toHaveCount(0)
+    } finally { await third.context().close() }
+  } finally { await Promise.all(contexts.map(context => context.close())) }
 })

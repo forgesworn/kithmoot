@@ -1,7 +1,9 @@
 import type { CallPrivacy, PrivacyCheckId, PrivacyRoute } from './privacy-score.js'
+import type { StepSwitch } from './privacy-switch.js'
 
-/** `knock` is applied in place; `roomRoutes`, `moveRoom` and `replaceKey` open the exact control. */
-export type PrivacyJourneyAction = PrivacyCheckId | 'roomRoutes' | 'knock' | 'moveRoom' | 'pairNode' | 'replaceKey'
+/** `roomRoutes`, `moveRoom`, `pairNode` and `replaceKey` open the exact control.
+ *  A setting changed in place is a switch on the step (`toggle`), not an action. */
+export type PrivacyJourneyAction = PrivacyCheckId | 'roomRoutes' | 'moveRoom' | 'pairNode' | 'replaceKey'
 
 export interface PrivacyMilestone {
   title: string
@@ -15,6 +17,8 @@ export interface PrivacyMilestone {
   agent?: string
   future?: boolean
   requirements?: readonly { label: string; ready: boolean; action?: PrivacyJourneyAction }[]
+  /** A switch on the step itself, shown whether the step is met or not. */
+  toggle?: StepSwitch
 }
 
 interface JourneyRoutes {
@@ -47,6 +51,8 @@ export type RoomDoor =
   | 'others'
   /** A group link that lets anyone in by itself. */
   | 'walk-in'
+  /** A link that knocks (version 8): only the device that made the room answers it. */
+  | 'owner'
   /** An older link that carries the room's key. */
   | 'legacy'
 
@@ -69,6 +75,10 @@ export interface RoomPowers {
   keeper: boolean
   /** The room is hosted on a KithMoot node, whose host runs its routes. */
   node: boolean
+  /** Ask before letting people in, for a room made in a browser: the switch
+   *  as the caller's facts have it. Shown on the join step of a room whose
+   *  link a device answers; never on a keeper's, node's or Bothy's. */
+  askFirst?: StepSwitch
 }
 
 interface RoomJourney extends JourneyRoutes {
@@ -79,7 +89,7 @@ interface RoomJourney extends JourneyRoutes {
   powers: RoomPowers
 }
 
-type JoinStep = Pick<PrivacyMilestone, 'step' | 'evidence' | 'action' | 'actionLabel'>
+type JoinStep = Pick<PrivacyMilestone, 'step' | 'evidence' | 'action' | 'actionLabel' | 'toggle'>
 
 const ONLY_MAKER = 'Only the person who made this room can change who can join.'
 
@@ -100,23 +110,41 @@ function keeperJoinStep(): JoinStep {
   }
 }
 
+/** What the link does now, as this device sees it. */
+function doorEvidence(admission: RoomJourney['admission'], powers: RoomPowers): string | undefined {
+  switch (powers.door) {
+    case 'device-open': return 'Anyone with the link can join. This device lets them straight in.'
+    case 'device-asks': return 'This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.'
+    case 'others': return 'Anyone with the link can ask to join. Other members’ devices let them in.'
+    case 'walk-in': return 'Anyone with the link can join without asking.'
+    case 'owner': return admission === 'approved'
+      ? powers.maker ? 'Joining needs your approval. Only this device can let people in.' : 'Joining needs approval from the person who made this room.'
+      : powers.maker ? 'Anyone with the link can join. This device lets them straight in.' : 'Anyone with the link can join. The person who made this room lets them straight in.'
+    default: return undefined
+  }
+}
+
+const SWITCH_DOORS: readonly RoomDoor[] = ['device-open', 'device-asks', 'others', 'walk-in', 'owner']
+
 function joinStep(admission: RoomJourney['admission'], powers: RoomPowers): JoinStep {
+  // The switch is the fix, on the step itself, met or not.
+  if (powers.askFirst && admission !== 'members' && SWITCH_DOORS.includes(powers.door)) {
+    return {
+      evidence: doorEvidence(admission, powers),
+      step: powers.askFirst.status === 'locked' ? '' : 'Turn it on to approve everyone who joins.',
+      toggle: powers.askFirst,
+    }
+  }
   if (admission === 'members') return { step: 'Only named members can join.', evidence: 'Only named members can join.' }
   if (admission === 'approved') return { step: 'Joining needs approval.', evidence: 'Joining needs approval.' }
   switch (powers.door) {
     case 'keeper': return keeperJoinStep()
     case 'bothy': return { evidence: 'Anyone with the link can join.', step: 'Invitations are off on this Bothy route. ' + ONLY_MAKER }
-    case 'device-open': return {
-      evidence: 'Anyone with the link can join. This device lets them straight in.',
-      step: 'This device can ask you before letting anyone in. Other members’ devices answer the link too.',
-      action: 'knock', actionLabel: 'Ask me before letting people in',
-    }
-    case 'device-asks': return {
-      evidence: 'This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.',
-      ...makerJoinStep(powers),
-    }
-    case 'others': return { evidence: 'Anyone with the link can ask to join. Other members’ devices let them in.', ...makerJoinStep(powers) }
-    case 'walk-in': return { evidence: 'Anyone with the link can join without asking.', ...makerJoinStep(powers) }
+    case 'device-open':
+    case 'device-asks':
+    case 'others':
+    case 'walk-in':
+    case 'owner': return { evidence: doorEvidence(admission, powers), ...makerJoinStep(powers) }
     case 'legacy': return {
       evidence: 'Anyone with the link can join. The link carries this room’s key.',
       ...powers.recover
