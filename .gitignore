@@ -7,6 +7,8 @@ app/public/realtime/
 dist/
 dev-dist/
 test-results/
+# Call gate records and run logs (deploy/call-gate.mjs): local, never committed.
+release/call-gates/
 playwright-report/
 blob-report/
 

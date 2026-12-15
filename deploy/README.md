@@ -196,11 +196,30 @@ is not your fault.
 ## Deploying the PWA
 
 ```bash
-# from a checkout of this repo, on your own machine - never on the box
+# from a clean checkout of this repo, on your own machine - never on the box
+node deploy/call-gate.mjs
 DEPLOY_HOST=deploy@YOUR_BOX \
 DEPLOY_KEY=~/.ssh/id_ed25519 \
   deploy/deploy.sh --reload-caddy
 ```
+
+`deploy.sh` ships a commit only after the call gate has passed on it.
+`deploy/call-gate.mjs` runs seven synthetic browser clients through a direct
+call, a call with two capped, lossy uplinks and a slowed device, the same
+call fully relayed, and a moderated call with two shares and a late arrival,
+each with audio, video and screen sharing. It fails when any pair that should
+hear each other cannot. It takes about 12 minutes and room for 14 Chromium
+renderers, so run it on a quiet machine: a busy one can fail a pair on its own.
+Everything stays on loopback. It writes its record to
+`release/call-gates/<commit>.json`, which `deploy.sh` checks, then copies to
+`call-gates/<release>.json` on the box beside `revisions.log`, with a line in
+`call-gates.log`. The rules and limits are in
+[`docs/performance-qualification.md`](../docs/performance-qualification.md#the-deploy-gate).
+
+If no suitable machine can run the gate, or the gate itself is at fault, pass
+`--without-call-gate unavailable` or `--without-call-gate defect`. That
+category is recorded on the box with the release. A failing call is never a
+reason to skip it.
 
 This builds `app/dist` locally, rsyncs it to a new timestamped release
 directory under `/var/www/kithmoot/releases/` on the box, and atomically flips

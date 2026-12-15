@@ -335,8 +335,11 @@ export async function startListening({ bands, worklet }: { bands: number[][]; wo
 
 /** Only score complete slots inside the recorded interval. Report timing relative to
  * the synthetic schedule, which includes the Chromium tab-capture observation delay. */
-export function readListening({ startMs, endMs, devices, sourceCount, periodMs, offsetMs }: {
+export function readListening({ startMs, endMs, devices, sourceCount, periodMs, offsetMs, maxAnchorIntervalLimitMs = 500 }: {
   startMs: number; endMs: number; devices: number[]; sourceCount: number; periodMs: number; offsetMs: number
+  /** Anchors are posted from the page's main thread. A run that slows that thread on
+   *  purpose may space them further apart; the clock step limit still applies. */
+  maxAnchorIntervalLimitMs?: number
 }) {
   const output = window.__performanceListeningOutput
   if (!output) throw new Error('The tab-output analyser is missing')
@@ -377,7 +380,7 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
   const firstMs = Math.max(startMs, started)
   const lastMs = Math.min(endMs, through)
   const captureValid = through >= endMs - 500 && started <= startMs + 300 && anchors.length >= 2 &&
-    maxClockStepMs <= 100 && maxAnchorAgeMs <= 100 && maxAnchorIntervalMs <= 500 && inputState === 'live' &&
+    maxClockStepMs <= 100 && maxAnchorAgeMs <= 100 && maxAnchorIntervalMs <= maxAnchorIntervalLimitMs && inputState === 'live' &&
     output.context.state === 'running' && output.anchors.length < 16_000 && output.markers.length < output.markerLimit
   const sources = Array.from({ length: sourceCount }, (_, index) => {
     const source = index + 1
