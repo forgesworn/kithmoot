@@ -140,6 +140,14 @@ without binding a port or connecting to the provider. For a source
 checkout, run `npm run build:lib` and invoke
 `node bin/kithmoot-programme-receiver.mjs` with the same options.
 
+On a Mac, add `--video-encoder videotoolbox --check` to test hardware
+H.264 compression locally. The receiver encodes a generated black frame
+before connecting. If the check passes, keep `--video-encoder videotoolbox`
+when starting the receiver. If it fails, omit the option to use x264.
+Hardware encoding can leave more CPU time for the call. Check both
+picture detail and delay on your equipment before a live event.
+[Compare the two encoders](programme-listening.md#hardware-encoding-on-a-mac).
+
 When the producer is ready, enter `ticket` in the operator's private
 terminal. Copy the receiver address and the single-use ticket into
 **Go live**. The ticket expires after two minutes. Enter `quit` to close the
@@ -302,7 +310,13 @@ receiver's certificate and hostname and supplies the key over a private
 process pipe. The audio-only feed encodes stereo AAC. A video feed adds H.264
 at 1280×720 and 30 frames per second with a two-second keyframe interval.
 
-Use a trusted FFmpeg installation with `libx264`. The RTMPS publisher runs on a
+Both functions default to `videoEncoder: 'x264'` with FFmpeg's `libx264`.
+Choose `videoEncoder: 'videotoolbox'` for hardware H.264 on macOS.
+This requires `h264_videotoolbox` and disables software fallback. The
+local publisher check also needs the `lavfi` colour source. Audio-only
+feeds use the same AAC path with either choice.
+
+Use a trusted FFmpeg installation. The RTMPS publisher runs on a
 POSIX host with `mkfifo` and requires FFmpeg 8.0.1. FFmpeg 8.1.3 reads the private
 preset but drops its RTMP stream key, so the publisher checks the encoder version
 before connecting. The calling application chooses the programme inputs,

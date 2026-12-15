@@ -278,6 +278,12 @@ screen paths and 270 audio paths. Check `stage.producerCameras`,
 `stage.camerasPerListener` and `measurement.video`. With `all`, every
 stage participant receives all 15 remote cameras.
 
+To compare encoders on a Mac, run the same Sapflow rehearsal with
+`KITHMOOT_AUDIENCE_VIDEO_ENCODER=x264` (the default) and then with
+`KITHMOOT_AUDIENCE_VIDEO_ENCODER=videotoolbox`. The latter requires
+hardware H.264. The stage report records `audienceStartup.videoEncoder`.
+See the [receiver setup](../../docs/call-studio.md#encoder-and-rtmps-publisher).
+
 For a cold start with ten simultaneous players and no extra readers,
 omit the whole-segment mode and HTTP reader settings in the example.
 Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
@@ -397,9 +403,10 @@ over five seconds. This includes polling at 100 ms and control traffic,
 even for remote browsers. It measures a scene change through to decoded
 media. It cannot measure physical capture, speaker or display delay.
 
-Check the [watch targets](../../docs/experience-and-level-11.md)
-as well as the continuity result. A continuous stream can still be
-too slow to open or behind the action.
+The stage rehearsal also enforces the [watch targets](../../docs/experience-and-level-11.md).
+A gallery p95 over three seconds, either screen change p95 over five
+seconds or buffering p95 over 0.5% fails the run even when every player
+keeps playing. The report retains the measurements for diagnosis.
 
 ### Count simultaneous decoders on separate machines
 
@@ -518,9 +525,8 @@ since the first verified gallery. `frames` counts presentation callbacks.
 `quality` gives the 95th percentile of time to the gallery, the percentage
 of each viewer's measured time spent waiting and the percentage of frames
 dropped per viewer. It also gives the lowest presentation rate and longest
-frame gap among viewers. Compare these with the [call and audience targets](../../docs/experience-and-level-11.md)
-separately from the pass or fail checks below. Neither the gallery timer
-nor the distance from the seekable end measures stage-to-viewer latency.
+frame gap among viewers. Inspect frame loss and gaps separately. Use
+the two screen changes to assess delay through the broadcast path.
 
 `windows` samples all players roughly every
 second between gallery approval and the end of the sample period. Each

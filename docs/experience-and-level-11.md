@@ -270,6 +270,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Optional start pacing](programme-listening.md#pacing-new-viewers-while-chat-and-voting-continue)
   handled 2,000 HTTP readers alongside chat and voting. Only one of
   twelve 50-player bursts met both targets. Pacing stays off by default.
+  [Mac hardware encoding](programme-listening.md#hardware-encoding-on-a-mac)
+  reduced FFmpeg CPU time on a generated clip. Live trials still missed
+  playback targets. The runner now enforces timing as well as continuity.
   Repeat cold and live bursts at 50 with independent viewer capacity
   before scaling.
   Audience authorisation,

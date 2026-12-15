@@ -18,6 +18,7 @@ const usage = `Usage: kithmoot-programme-receiver --origin APP_ORIGIN --destinat
   --receiver        Browser-facing WebSocket URL, including the path
   --port            Loopback HTTP port behind the TLS proxy (default 9040)
   --ffmpeg          Trusted FFmpeg executable (default ffmpeg)
+  --video-encoder   x264 (default) or videotoolbox on a Mac with hardware H.264
   --ca-file         Trust anchor for a private RTMPS receiver
   --check           Validate local configuration and exit
   --help            Show this help
@@ -37,6 +38,7 @@ async function run() {
       receiver: { type: 'string' },
       port: { type: 'string', default: '9040' },
       ffmpeg: { type: 'string' },
+      'video-encoder': { type: 'string' },
       'ca-file': { type: 'string' },
       check: { type: 'boolean' },
       help: { type: 'boolean' },
@@ -58,7 +60,7 @@ async function run() {
   const receiverUrl = programmeReceiverUrl(receiver ?? `ws://127.0.0.1:${port}/programme`)
   const streamKey = (await readFile(values['stream-key-file'], 'utf8')).trim()
   const ca = values['ca-file'] ? await readFile(values['ca-file']) : undefined
-  const publisher = { destination: rtmps, streamKey, ffmpeg, ca }
+  const publisher = { destination: rtmps, streamKey, ffmpeg, ca, videoEncoder: values['video-encoder'] }
   await verifyProgrammePublisher(publisher)
   const ingress = createProgrammeIngress({ origin, destination, async publish(input, mimeType, signal) {
     process.stdout.write('Programme feed admitted. Check the provider for live status.\n')
