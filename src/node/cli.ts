@@ -72,9 +72,12 @@ const USAGE = `kithmoot-agent - be in a KithMoot room without a browser
       room's relays) when there are new messages and they are not in the room.
       --ask-first makes a room whose link only knocks: each newcomer is put
       to the room's admins as a card, and comes in only when one of them
-      answers "let in". It needs at least one --admin, and is set when the
-      room is made: a room that lets in anyone with its link cannot start
-      asking by a restart, and a room that asks first goes on asking.
+      answers "let in". It needs at least one --admin. A room that lets in
+      anyone with its link changes to asking first only from the room, when
+      an admin turns on "Ask before letting people in": the keeper then
+      retires the old link, rekeys and writes the new link to <file>.link.
+      From then on that switch only decides whether knocks are asked about
+      or let straight in.
 
   kithmoot-agent keeper-info --state <file>
       Print a keeper's two public values, and nothing else: its authority key
@@ -561,9 +564,24 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     if (admins.length) log(`admins: ${admins.map((a) => a.slice(0, 8)).join(', ')}`)
     else log('no admins: only this process can remove a member or close the room')
     if (agent.keeperState?.askFirst) {
-      log(`room ${agent.roomId.slice(0, 8)} asks before letting people in${askFirstFlag ? '' : ' (its state says so)'}`)
-      agent.onKnock((notice) => log(knockLine(notice)))
+      log(agent.keeperState.asking === false
+        ? `room ${agent.roomId.slice(0, 8)} lets people in on its link without asking: an admin switched asking off`
+        : `room ${agent.roomId.slice(0, 8)} asks before letting people in${askFirstFlag ? '' : ' (its state says so)'}`)
     }
+    agent.onKnock((notice) => log(knockLine(notice)))
+    agent.onAskFirst((notice) => {
+      const by = notice.by ? ` by ${notice.by.slice(0, 8)}` : ''
+      if (notice.refused) { log(`ask first ${notice.on ? 'on' : 'off'}${by}: refused, ${notice.refused}`); return }
+      if (!notice.changed) return
+      if (notice.converted) {
+        // The new link, written where the old one was: the old one is retired.
+        if (statePath) void writeFile(`${statePath}.link`, agent.url + '\n', { mode: 0o600 }).catch(() => log(`could not write ${statePath}.link`))
+        log(`room ${agent.roomId.slice(0, 8)} now asks before letting people in${by}; its old link is retired.` +
+          (statePath ? ` link written to ${statePath}.link` : ` link: ${agent.url}`))
+        return
+      }
+      log(notice.on ? `room ${agent.roomId.slice(0, 8)} asks before letting people in again${by}` : `room ${agent.roomId.slice(0, 8)} lets people in without asking${by}`)
+    })
     if (groupGrants?.withdrawn) {
       log(`group storage: the room lists no storage nodes; no grant is minted or renewed, and a removal still revokes at the nodes in ${groupGrantLedgerPath(statePath!)}`)
     } else if (groupGrants) {
@@ -1044,6 +1062,7 @@ function knockLine(notice: KnockNotice): string {
     case 'busy': return `knock ${id} from ${who}: not asked, eight knocks already waiting`
     case 'too late': return `knock ${id} from ${who}: not asked, too late to answer`
     case 'failed': return `knock ${id}: the grant could not be sent`
+    case 'without asking': return `knock ${id} from ${who}: let in, asking is off`
   }
 }
 

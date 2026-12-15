@@ -5,6 +5,7 @@ import { canonicalChannels, MAX_HISTORY_EPOCHS } from './epoch.js'
 import type { LeftEpoch } from './epoch.js'
 import type { KeeperState, KeptDevice } from './agent.js'
 import { isInvitationStorage } from '@forgesworn/fold-kit'
+import { KINDS } from './kinds.js'
 import type { Event } from 'nostr-tools/pure'
 
 /**
@@ -49,6 +50,21 @@ export interface StoredKeeperState {
   /** Version 3 only, and always there: when the room left its root key,
    *  unix seconds. Fixed when the room is made. */
   rotatedAt?: number
+  /** Version 3 only: the admins switched asking off, so a knock is let in
+   *  without a card. Written only when off; the door still knocks. */
+  asking?: false
+  /** Version 3 only: when asking was last switched, unix seconds: the
+   *  version of the keeper's signed `ask-first-state`. */
+  askingAt?: number
+  /** Version 3 only, and only for a room that changed to asking first:
+   *  who its desk hands the key to besides its admins, namely the members
+   *  it knew at the change and everybody let in since. The roster adds
+   *  nobody: the old link's key is everybody's. Its presence marks the room
+   *  as changed. */
+  known?: string[]
+  /** Version 3 only: the signed retirement of the link the room had before
+   *  it asked first, published again at every start. */
+  retirement?: unknown
   secret: string
   inviterSk: string
   bearer: string
@@ -167,7 +183,7 @@ export function parseKeeperState(json: string): KeeperState {
     if (stored.askFirst !== true) throw new Error('keeper state: version 3 is a room that asks first, and says so')
     if (!isTime(stored.rotatedAt)) throw new Error('keeper state: version 3 needs when the room left its root key (rotatedAt)')
     if (stored.persistent !== undefined && stored.persistent !== false) throw new Error('keeper state: a room that asks first has no persistent invitation')
-  } else if (stored.askFirst !== undefined || stored.rotatedAt !== undefined) {
+  } else if (stored.askFirst !== undefined || stored.rotatedAt !== undefined || stored.asking !== undefined || stored.askingAt !== undefined || stored.known !== undefined || stored.retirement !== undefined) {
     // Never written: a room that asks first is version 3. Refused rather
     // than reopened as a room anybody with the link walks into.
     throw new Error('keeper state: a room that asks first is written as version 3')
@@ -192,6 +208,27 @@ export function parseKeeperState(json: string): KeeperState {
   if (askFirst) {
     state.askFirst = true
     state.rotatedAt = stored.rotatedAt
+    // Not lenient: a damaged switch or list must not open the door wider.
+    if (stored.asking !== undefined) {
+      if (stored.asking !== false) throw new Error('keeper state: asking is written only when it is off')
+      state.asking = false
+    }
+    if (stored.askingAt !== undefined) {
+      if (!isTime(stored.askingAt)) throw new Error('keeper state: askingAt is not a time')
+      state.askingAt = stored.askingAt
+    }
+    if (stored.known !== undefined) {
+      if (!Array.isArray(stored.known) || !stored.known.every((p) => typeof p === 'string' && HEX64.test(p))) {
+        throw new Error('keeper state: known is not a list of pubkeys')
+      }
+      state.known = [...new Set(stored.known.map(normaliseHex))].sort()
+    }
+    if (stored.retirement !== undefined) {
+      if (!isEventShape(stored.retirement) || (stored.retirement as { kind: number }).kind !== KINDS.INVITATION_RETIREMENT) {
+        throw new Error('keeper state: retirement is not an invitation retirement')
+      }
+      state.retirement = stored.retirement as Event
+    }
   }
   if (stored.removed !== undefined) {
     if (!Array.isArray(stored.removed) || !stored.removed.every((p) => typeof p === 'string' && HEX64.test(p))) {
@@ -252,12 +289,18 @@ export function serialiseKeeperState(state: KeeperState): string {
     if (state.persistent) throw new Error('keeper state: a room that asks first has no persistent invitation')
     if (!isTime(state.rotatedAt)) throw new Error('keeper state: a room that asks first needs rotatedAt')
     if ((state.epoch ?? 0) < 1 || !state.epochSecret) throw new Error('keeper state: a room that asks first is at epoch 1 or later, with its secret')
-  } else if (state.rotatedAt !== undefined) {
-    throw new Error('keeper state: rotatedAt belongs to a room that asks first')
+    if (state.askingAt !== undefined && !isTime(state.askingAt)) throw new Error('keeper state: askingAt is not a time')
+    if (state.asking !== undefined && state.asking !== false) throw new Error('keeper state: asking is written only when it is off')
+  } else if (state.rotatedAt !== undefined || state.asking !== undefined || state.askingAt !== undefined || state.known !== undefined || state.retirement !== undefined) {
+    throw new Error('keeper state: rotatedAt, asking, askingAt, known and retirement belong to a room that asks first')
   }
   const stored: StoredKeeperState = {
     v: askFirst ? ASK_FIRST_KEEPER_STATE_VERSION : KEEPER_STATE_VERSION,
     ...(askFirst ? { askFirst: true as const, rotatedAt: state.rotatedAt } : {}),
+    ...(askFirst && state.asking === false ? { asking: false as const } : {}),
+    ...(askFirst && state.askingAt !== undefined ? { askingAt: state.askingAt } : {}),
+    ...(askFirst && state.known ? { known: [...new Set(state.known.map(normaliseHex))].sort() } : {}),
+    ...(askFirst && state.retirement ? { retirement: state.retirement } : {}),
     secret: bytesToHex(state.secret),
     inviterSk: bytesToHex(state.inviterSk),
     bearer: bytesToHex(state.bearer),

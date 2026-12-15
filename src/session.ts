@@ -976,6 +976,8 @@ export class RoomSession {
   /** Answering other members' catch-up requests, while this device is in
    *  step at an epoch above 0. */
   #memberDesk?: { close(): void }
+  /** Set by `stopMemberEpochDesk`: this device answers no member's catch-up again. */
+  #memberDeskOff = false
   /** Set while this live session is behind and its last catch-up went
    *  unanswered. */
   #awaitingEpoch = false
@@ -2379,7 +2381,7 @@ export class RoomSession {
    */
   #openMemberDesk(): void {
     if (this.#opts.node && !this.#opts.node.existing) return
-    if (this.#memberDesk || this.#opts.memberEpochDesk === false) return
+    if (this.#memberDesk || this.#opts.memberEpochDesk === false || this.#memberDeskOff) return
     if (!this.#unsub || this.#left || this.#closed || this.#epoch.epoch === 0) return
     const authority = this.#opts.authority
     if (!authority) return
@@ -2422,6 +2424,19 @@ export class RoomSession {
   #closeMemberDesk(): void {
     this.#memberDesk?.close()
     this.#memberDesk = undefined
+  }
+
+  /**
+   * Stop answering other members' catch-up requests, now and for the rest
+   * of this session: what `memberEpochDesk: false` does from the start. For
+   * a room that has changed to asking first, whose epoch-0 key went to
+   * everybody who ever held its old link: a member's desk hands the key to
+   * anybody holding that until somebody is removed, so only the authority's
+   * desk, which asks who is known, may answer from then on.
+   */
+  stopMemberEpochDesk(): void {
+    this.#memberDeskOff = true
+    this.#closeMemberDesk()
   }
 
   #refused(why: EpochRefusal): void {

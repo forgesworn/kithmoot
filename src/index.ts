@@ -40,7 +40,8 @@ export {
 export type { GrantReceiverSnapshot } from './group-grants.js'
 export type { GroupEvent, GrantScope, GrantStatus, ParsedGrant, ParsedReset, ParsedGroupEvent, GroupEventVerdict, GroupEventRefusal, GroupEventContext, GroupNode, GrantSpec } from './group-grants.js'
 export type { GroupGrantsConfig, GroupGrantStore } from './group-grants-keeper.js'
-export type { JoinRoomOptions, JoinLiveRoomOptions, CreateRoomOptions, KeeperState, ApprovalRequestOptions, ApprovalOutcome, IgnoredApproval, KnockNotice } from './agent.js'
+export type { JoinRoomOptions, JoinLiveRoomOptions, CreateRoomOptions, KeeperState, ApprovalRequestOptions, ApprovalOutcome, IgnoredApproval, KnockNotice, AskFirstNotice } from './agent.js'
+export { signAskFirstState, verifyAskFirstState, signRoomLink, verifyRoomLink, type AskFirstState } from './ask-first.js'
 export { parseKeeperState, serialiseKeeperState, KEEPER_STATE_VERSION } from './keeper-state.js'
 export type { StoredKeeperState } from './keeper-state.js'
 export {

@@ -115,6 +115,34 @@ describe('keeper state', () => {
       expect(() => serialiseKeeperState({ secret, inviterSk, bearer, rotatedAt })).toThrow(/rotatedAt/)
     })
 
+    it('keeps the switch, its version, who a changed room knows and the old link\u2019s retirement, and only in version 3', () => {
+      const member = 'ab'.repeat(32)
+      const retirement = { id: 'cd'.repeat(32), pubkey: 'ef'.repeat(32), sig: '01'.repeat(64), kind: 1461, created_at: rotatedAt + 5, content: '', tags: [['d', 'x']] }
+      const changed = { ...askFirst, asking: false as const, askingAt: rotatedAt + 5, known: [member.toUpperCase(), member], retirement }
+      const stored = JSON.parse(serialiseKeeperState(changed))
+      expect(stored).toMatchObject({ v: 3, asking: false, askingAt: rotatedAt + 5, known: [member], retirement })
+      const back = parseKeeperState(JSON.stringify(stored))
+      expect(back).toMatchObject({ asking: false, askingAt: rotatedAt + 5, known: [member], retirement })
+      // Asking on is the absence of the field.
+      expect(JSON.parse(serialiseKeeperState(askFirst))).not.toHaveProperty('asking')
+      for (const bad of [
+        { ...stored, asking: true },
+        { ...stored, askingAt: 0 },
+        { ...stored, known: ['nope'] },
+        { ...stored, known: member },
+        { ...stored, retirement: { ...retirement, kind: 1463 } },
+        { ...stored, retirement: 'x' },
+      ]) {
+        expect(() => parseKeeperState(JSON.stringify(bad)), JSON.stringify(bad)).toThrow(/keeper state/)
+      }
+      // Never in a link room's file.
+      const link = JSON.parse(serialiseKeeperState({ secret, inviterSk, bearer }))
+      for (const extra of [{ asking: false }, { askingAt: rotatedAt }, { known: [member] }, { retirement }]) {
+        expect(() => parseKeeperState(JSON.stringify({ ...link, ...extra }))).toThrow(/version 3/)
+      }
+      expect(() => serialiseKeeperState({ secret, inviterSk, bearer, known: [member] })).toThrow(/belong to a room that asks first/)
+    })
+
     it('never keeps epoch 0 among the past epochs: its key went only to people let in', () => {
       const stored = JSON.parse(serialiseKeeperState({ ...askFirst, epoch: 2, past: [{ epoch: 1, secret: new Uint8Array(32).fill(7), leftAt: rotatedAt + 10 }] }))
       stored.past.push({ epoch: 0, left: rotatedAt })
