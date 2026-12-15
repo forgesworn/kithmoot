@@ -1293,6 +1293,89 @@ The same timing limits apply to every row in this table. Both hardware
 runs in the final four passed continuity but failed timing. Repeat the
 comparison on independent viewer hosts before scaling the audience.
 
+## Removing delay from the incoming video decoder
+
+A publisher can queue pictures before encoding a single output frame.
+FFmpeg's default input decoder can work on several frames in parallel.
+That adds a wait for future frames, which can also delay the audio when
+the two tracks are combined. We now request `-thread_type:v slice` on
+the video input. A decoder can still parallelise work within a picture.
+The setting leaves the output encoder, keyframes, player buffer and
+audio-only input unchanged.
+
+### Measuring the receiver on its own
+
+On 15 December 2026 we fed the same eight-second generated 720p30
+picture and 440 Hz sound through `encodeProgramme` on the 16-core M4 Max.
+We used stock FFmpeg 8.0.1 with x264 output and ffprobe 8.1.2 for packet
+positions and timestamps. We grouped source packets by presentation time
+in 250 ms intervals and sent file bytes in order through each group.
+For each output packet from second one up to second six we subtracted its
+presentation time from the elapsed time when the pipe reader had the
+complete FLV tag. This includes the wait for the next input group.
+We tested the original decoder first and then repeated in reverse order.
+
+| Input | Decode | Median picture delay (ms) | Picture p95 (ms) | Sound p95 (ms) |
+| --- | --- | ---: | ---: | ---: |
+| WebM, VP8 and Opus | Default | 680 / 678 | 784 / 785 | 800 / 802 |
+| WebM, VP8 and Opus | Slice | 232.5 / 233.5 | 322 / 322 | 311 / 311 |
+| Fragmented MP4, H.264 and AAC | Default | 632 / 627 | 736 / 735 | 755 / 751 |
+| Fragmented MP4, H.264 and AAC | Slice | 200.5 / 195 | 292 / 292 | 285 / 284 |
+
+For each input the decoded pictures before re-encoding, output video
+timestamps and AAC bytes matched across all four runs. The 30 fps
+filter produced 240 frames from WebM and 241 from MP4. The first MP4
+comparison produced different compressed pictures. Structural similarity
+to the filtered source was 0.997981 and 0.997974. The repeat matched
+frame for frame. Checking the generated WebM file separately produced an
+Opus header warning at the end. It decoded all 384,000 mono samples at
+48 kHz and the publisher completed with FFmpeg's exit-on-error setting.
+
+### Repeating the full stage with 50 viewers
+
+We repeated the [simultaneous starts](#simultaneous-watch-clicks) with
+the same 2.5-second playback target. Sixteen generated participants
+published sound and cameras, the producer switched between two protected
+shares, and 50 full Chromium players joined together. Forty ran in a
+separate browser at nice 19 on the M4 alongside the stage and origin.
+Ten ran on the M1. Live starts allowed six seconds of publication before
+the clicks. Cold starts allowed none. The start queue admitted up to
+50 players per second. Broadcast grants were simulated and hardware
+sound was off.
+
+The first six rows used VideoToolbox output and requested 60 seconds
+after all players confirmed the gallery. The last two used the default
+x264 encoder for 120 seconds. Each time is a separate p95 in milliseconds.
+The limits are three seconds for the gallery and five for each screen.
+Checks count individual microphone tones across all viewers.
+
+| Decode | Start | Gallery | Share 1 | Share 2 | Missing / checks | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Default | Live | 2,097 | 4,900 | 4,900 | 0 / 488,272 | Pass |
+| Default | Cold | 3,121 | 3,578 | 3,689 | 0 / 485,056 | Gallery late |
+| Slice | Cold | 2,580 | 3,002 | 3,048 | 0 / 486,528 | Pass |
+| Slice | Live | 1,808 | 4,413 | 4,413 | 0 / 487,168 | Pass |
+| Slice | Live | 1,773 | 4,382 | 4,414 | 0 / 484,736 | Pass |
+| Slice | Cold | 2,549 | 3,079 | 3,056 | 0 / 483,088 | Pass |
+| Slice | Cold | 2,286 | 2,834 | 2,867 | 0 / 966,464 | Pass |
+| Slice | Live | 1,889 | 4,122 | 4,130 | 0 / 968,384 | Pass |
+
+All six runs with slice decoding passed. Every viewer advanced in every
+sample window, with no stalls and no misses in 3,876,368 microphone
+tone checks. The last gallery appeared within 2,619 ms and the slowest
+protected screen change took 4,437 ms. The lowest average presented
+frame rate was 28.36 fps. Some frames still dropped. One player dropped
+5.46% over its run and the longest observed frame gap was 162 ms.
+
+Other workloads varied. Clip checks also ran on the M4 during the
+original live start. The M1 had only 2.40% and 3.43% median CPU idle
+in the two longer runs. Those conditions limit comparisons. The
+[aggregate results and build identities](evidence/programme-input-decoding-20261215.json)
+cover all eight trials including the failed cold start. Keep private
+reports under `km-switch-20261215`. Repeat on independent viewer machines
+with sustained spare capacity. Phone playback, speech, screen readability
+and an hour under load still need separate tests.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both

@@ -58,6 +58,9 @@ function encoderArgs({ mimeType, videoEncoder }: ProgrammeEncoderOptions, keyfra
   const args = [
     '-hide_banner', '-nostdin', '-loglevel', 'error', '-xerror',
     '-protocol_whitelist', 'pipe', '-f', mp4 ? 'mov' : 'matroska',
+    // Frame threading queues pictures before the live mix can be muxed.
+    // Let the decoder parallelise within a picture without holding later frames.
+    ...(video ? ['-thread_type:v', 'slice'] : []),
     '-probesize', '32768', '-analyzeduration', '300000', '-i', 'pipe:0',
     '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
     '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '128k',

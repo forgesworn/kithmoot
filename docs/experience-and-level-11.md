@@ -273,9 +273,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Mac hardware encoding](programme-listening.md#hardware-encoding-on-a-mac)
   reduced FFmpeg CPU time on a generated clip. Live trials still missed
   playback targets. The runner now enforces timing as well as continuity.
-  Repeat cold and live bursts at 50 with independent viewer capacity
-  before scaling.
-  Audience authorisation,
+  [Reducing input decoder delay](programme-listening.md#removing-delay-from-the-incoming-video-decoder)
+  gave six passes with 50 viewers across cold and live starts, including
+  two 120-second runs. One viewer host had under 4% median spare CPU in
+  both longer runs. Repeat on independent viewer machines with headroom
+  before scaling. Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

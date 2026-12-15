@@ -43,8 +43,15 @@ cat >/dev/null
     await encodeProgramme(Readable.from(['fixture']), new Writable(), { mimeType, ffmpeg, videoEncoder })
     return args()
   }
-  expect(await encode('video/webm')).toContain('-c:v libx264 -preset veryfast -tune zerolatency')
+  const software = await encode('video/webm')
+  expect(software).toContain('-c:v libx264 -preset veryfast -tune zerolatency')
   const hardware = await encode('video/mp4', 'videotoolbox')
+  // Decoder settings must precede the input. Output threading is independent.
+  for (const command of [software, hardware]) {
+    const [input, output] = command.split('-i pipe:0')
+    expect(input).toContain('-thread_type:v slice')
+    expect(output).not.toContain('-thread_type')
+  }
   expect(hardware).toContain('-c:v h264_videotoolbox')
   expect(hardware).toContain('-allow_sw 0')
   expect(hardware).toContain('-bf 0')
@@ -52,5 +59,6 @@ cat >/dev/null
   expect(hardware).not.toContain('libx264')
   const audio = await encode('audio/webm', 'videotoolbox')
   expect(audio).toContain('-vn')
+  expect(audio).not.toContain('-thread_type')
   expect(audio).not.toContain('-c:v')
 })

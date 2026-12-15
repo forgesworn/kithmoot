@@ -310,6 +310,12 @@ receiver's certificate and hostname and supplies the key over a private
 process pipe. The audio-only feed encodes stereo AAC. A video feed adds H.264
 at 1280×720 and 30 frames per second with a two-second keyframe interval.
 
+For incoming video, the receiver asks FFmpeg to decode slices within a
+picture so it can publish without waiting for a queue of future frames.
+[Receiver measurements](programme-listening.md#removing-delay-from-the-incoming-video-decoder)
+cover both browser capture formats. Check that the intended host can
+keep up with live input, especially with single-slice video.
+
 Both functions default to `videoEncoder: 'x264'` with FFmpeg's `libx264`.
 Choose `videoEncoder: 'videotoolbox'` for hardware H.264 on macOS.
 This requires `h264_videotoolbox` and disables software fallback. The
