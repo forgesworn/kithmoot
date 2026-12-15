@@ -188,6 +188,37 @@ export type ControlMessage =
   /** An admin: keeper, close the room. */
   | { op: 'close' }
   /**
+   * An admin: keeper, ask before letting people in (`on`), or stop asking.
+   * The first `on` in a room whose link carries its key changes the door
+   * for good: a new link that only knocks, the old one retired, the room
+   * rekeyed, and from then on the keeper's desk hands the key only to the
+   * members it knew then and the people let in since. After that `on` and
+   * `off` change only whether a knock is put to the admins or let straight
+   * in; the door never again carries the key. Idempotent; from anybody but
+   * an admin, ignored.
+   */
+  | { op: 'ask-first'; on: boolean }
+  /**
+   * The keeper: whether the room asks before letting people in, and whether
+   * this keeper can ask at all. Signed by the authority over the room id,
+   * the version and both flags (`signAskFirstState` in `ask-first.ts`); a
+   * client checks it against the inviter pinned in its link and takes only
+   * the highest version. Sent when the keeper starts, on every epoch, on
+   * every switch and in answer to `catalogue?`. A keeper that announces its
+   * admins and never this predates the switch. Like `storage`, any member may
+   * repost it, so it has no `host`.
+   */
+  | { op: 'ask-first-state'; on: boolean; can: boolean; version: number; sig: string }
+  /**
+   * The keeper of a room that asks first: its link is now the version 8 link
+   * for this room and authority with this bearer (64 hex). Signed by the
+   * authority over the room id, the version and the bearer (`signRoomLink`
+   * in `ask-first.ts`); a client checks it against its pinned inviter, takes
+   * the highest version, and shares that link from then on. Sent with
+   * `ask-first-state`.
+   */
+  | { op: 'link'; bearer: string; version: number; sig: string }
+  /**
    * An admin: this participant, please stop sending. A request the target's
    * own client honours by stopping its outgoing tracks, and nothing more:
    * media goes device to device, so nothing in the middle could enforce it,
@@ -526,6 +557,22 @@ export function decodeControl(text: string): ControlMessage | null {
     }
     case 'close':
       return { op: 'close' }
+    case 'ask-first':
+      if (typeof m.on !== 'boolean') return null
+      return { op: 'ask-first', on: m.on }
+    case 'ask-first-state': {
+      if (typeof m.on !== 'boolean' || typeof m.can !== 'boolean') return null
+      if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
+      return { op: 'ask-first-state', on: m.on, can: m.can, version: m.version as number, sig: m.sig.toLowerCase() }
+    }
+    case 'link': {
+      const bearer = typeof m.bearer === 'string' ? m.bearer.toLowerCase() : undefined
+      if (bearer === undefined || !HEX64.test(bearer)) return null
+      if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
+      return { op: 'link', bearer, version: m.version as number, sig: m.sig.toLowerCase() }
+    }
     case 'approval-request': {
       const id = str(m.id, 64)
       const text = str(m.text, MAX_APPROVAL_TEXT)
