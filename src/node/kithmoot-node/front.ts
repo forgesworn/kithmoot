@@ -12,7 +12,7 @@ export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: numb
 type Certificate = Pick<SecureContextOptions, 'cert' | 'key'>
 const methods = new Map<string, readonly string[]>([
   ['/node/v1/info', ['GET', 'OPTIONS']], ['/node/v1/status', ['GET', 'POST', 'OPTIONS']],
-  ...['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation',
+  ...['/node/v1/claim', '/node/v1/move-proof', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close', '/node/v1/operation',
     '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', ...Object.values(HOST_ROUTES), ...Object.values(VEIL_POLL_ROUTES)].map(path => [path, ['POST', 'OPTIONS']] as const),
 ])
 const requestHeaders = ['authorization', 'content-type', 'origin', 'access-control-request-method', 'access-control-request-headers']

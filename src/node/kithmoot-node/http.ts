@@ -80,16 +80,23 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
       serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(supervisor.ledger.recapPilot ? { recapPilot: true } : {}), hosts: true,
       ...(supervisor.ledger.collectiveRequests ? { collectiveRequests: true } : {}), ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
-    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
+    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/move-proof', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
       '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', ...Object.values(HOST_ROUTES),
       ...Object.values(VEIL_POLL_ROUTES), ...recapPaths].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
-    const limit = path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
+    const limit = path === '/node/v1/move-proof' ? 128 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
     const chunks: Buffer[] = []; let bytes = 0
     for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) throw new NodeRefusal(413, 'request-too-large'); chunks.push(Buffer.from(chunk)) }
     const body = Buffer.concat(chunks)
     const payload = (): unknown => {
       try { return JSON.parse(body.toString('utf8')) } catch { throw new NodeRefusal(400, 'invalid-json') }
+    }
+    if (path === '/node/v1/move-proof') {
+      if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'invalid-request')
+      const value = payload()
+      object(value, ['nonce'])
+      if (typeof value.nonce !== 'string' || !/^[0-9a-f]{64}$/.test(value.nonce)) throw new NodeRefusal(400, 'invalid-request')
+      return reply(supervisor.moveProof(options.origin, value.nonce))
     }
     if (path === VEIL_POLL_ROUTES.view || path === VEIL_POLL_ROUTES.ballot) {
       if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'poll-identity-not-accepted')

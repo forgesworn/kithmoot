@@ -33,8 +33,20 @@ The kinds below are provisional numbers awaiting assignment.
 ## Who may send host messages
 
 The node's paired owner: the one key set by `pair` and the signed
-`POST /node/v1/claim`. Nothing is added to pairing, and nothing sent over the
-network can make anybody else an operator.
+`POST /node/v1/claim`. Only that owner can reconnect a paired node.
+
+When reconnecting at a different address, a client can check the saved service
+key before sending a pairing code. Send an anonymous JSON
+`POST /node/v1/move-proof` with just `{"nonce":"…"}`, a fresh 32 random bytes
+as 64 lower-case hex characters. The reply is `{"v":1,"sig":"…"}`.
+The service key signs the SHA-256 digest of the UTF-8 bytes of
+`JSON.stringify(["kithmoot-node-move-v1", origin, nonce])` with BIP340.
+The signature is lower-case hex. The origin comes from the node's configured
+HTTPS address. Verify with the saved key and the exact proposed origin and
+discard the nonce after this attempt. This proof neither consumes the code
+nor changes ownership. It lets the client recognise a service key at a
+new address. The ledger still binds its identity to the configured hostname,
+so copying a database to a different hostname is not a supported migration.
 
 Hosting is on from the first host message the owner has applied, and stays on
 for as long as the node holds any grant or block record. Until then a

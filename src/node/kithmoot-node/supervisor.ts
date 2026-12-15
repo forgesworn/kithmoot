@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { schnorr } from '@noble/curves/secp256k1.js'
 import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
 import { parseGroupEvent, MAX_GRANT_SECONDS, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
@@ -90,6 +91,14 @@ export class NodeSupervisor {
     this.#receiptKey = receiptKey
     this.#clock = options.clock ?? Date.now
     this.#budget = new SpryBudget(this.#clock, options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))))
+  }
+  /** Only attest to this node's configured HTTPS origin and a fresh client challenge. */
+  moveProof(origin: string, nonce: string): { v: 1; sig: string } {
+    const url = new URL(origin)
+    if (url.protocol !== 'https:' || url.hostname !== this.host || url.origin !== origin || !/^[0-9a-f]{64}$/.test(nonce)) throw new NodeRefusal(400, 'invalid-request')
+    const message = JSON.stringify(['kithmoot-node-move-v1', origin, nonce])
+    const hash = createHash('sha256').update(message).digest()
+    return { v: 1, sig: Buffer.from(schnorr.sign(hash, this.#receiptKey)).toString('hex') }
   }
   #serial<T>(work: () => Promise<T>, bounded = true): Promise<T> {
     if (bounded && this.#queued >= 64) return Promise.reject(new NodeRefusal(429, 'node-busy'))
