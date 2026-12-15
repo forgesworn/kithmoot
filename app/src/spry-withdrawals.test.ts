@@ -733,6 +733,7 @@ it('a readable damaged item gates its room\'s own endpoint until share is turned
 })
 
 it('an unreadable damaged item gates every room until unpair, Forget or a new pairing', async () => {
+  quietSockets()
   const mem = memory(), node = httpNode()
   store(mem, UNREADABLE, JSON.stringify(recordOf({ room: OTHER_ROOM, state: 'withheld' })))
   const w = worker(mem.store, { node: failing })

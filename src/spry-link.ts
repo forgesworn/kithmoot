@@ -201,7 +201,9 @@ export async function spryControlRequest(endpoint: string, path: string, body: o
           finish(result.status === 200 ? result.body : undefined, result.status, result.body)
         } catch { /* Ignore malformed or unauthenticated relay traffic. */ }
       }
-      socket.onerror = () => socket.close()
+      // Cleared first: Node's WebSocket fires error again when one that never
+      // opened is closed, which would recurse until the stack runs out.
+      socket.onerror = () => { socket.onerror = null; socket.close() }
     }
   })
 }
