@@ -3,7 +3,7 @@
   "date": "15 December 2026",
   "title": "Resume hosting, display settings and clearer meetings",
   "changes": [
-    "When your connection is too weak to send your camera to anyone, KithMoot now pauses it for everyone at once, so your voice comes through clearly again much sooner. The call says why, and Show camera anyway sends it again for the rest of the call.",
+    "When your connection is too weak to send your camera to anyone, KithMoot now pauses it for everyone, so your voice comes through clearly again much sooner. The call says why, and Show camera anyway sends it again for the rest of the call.",
     "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on.",
     "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why.",
     "On an invited stage, a seat stays with the connection that took it. If you rejoin, you and the host are now told so, your raised hand reaches the host, and the host can choose Invite again to offer you the same seat. A second device in the call says your seat is with your other device.",
