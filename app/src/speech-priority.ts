@@ -25,13 +25,16 @@ const FIRST_HOLD_MS = 30_000
 const MAX_HOLD_MS = 240_000
 // The camera encoder's floor is 30 kbit/s, and the lowest ceiling the app sets
 // is 500 kbit/s, so a target at or under 40 kbit/s comes only from the
-// bandwidth estimate. When every connection's camera sits there, the uplink
-// cannot carry the camera to anyone: measured with seven devices, it happened
-// within 2 s of a 300 or 500 kbit/s cap and never at 1000 kbit/s or unshaped.
-// The sender kept offering three times the target, and its speech was lost in
-// that queue until the camera stopped.
+// bandwidth estimate. Sitting there is not enough on its own: at a 500 or
+// 750 kbit/s cap the camera often does, then settles at the floor with speech
+// clear. At a 300 kbit/s cap it went on sending two to six times its target,
+// keyframes and resends the link could not carry, and speech was lost behind
+// them until the camera stopped. Measured with seven devices: at least twice
+// the target, on every connection at the floor, lasted 5 to 14 polls at
+// 300 kbit/s, at most 2 at 500 and none at 750 or above.
 const CAMERA_FLOOR_BPS = 40_000
-const FLOOR_POLLS = 2
+const OVERSHOOT = 2
+const OVERSHOOT_POLLS = 4
 
 /** What the person is told: the camera is paused on some connections because
  * the path is losing audio, on all of them because this device is too busy to
@@ -42,6 +45,8 @@ export type SpeechPause = 'connection' | 'device' | 'uplink'
 type Loss = { id: string; timestamp: number; sent: number; lost: number }
 type Rate = { id: string; timestamp: number; sent: number; ptime: number }
 type Camera = { id: string; timestamp: number; bytes: number }
+/** One poll of the camera: at the floor or not, what it sent and what its target allowed. */
+type Interval = { floored: boolean; bits: number; budget: number }
 type Reduce = (on: boolean) => void
 
 /** Escalating minimum pause for a rule that keeps re-triggering. */
@@ -75,10 +80,9 @@ type Path = {
   busyExpiry?: ReturnType<typeof setTimeout>
   busyHold: Hold
   camera?: Camera
-  /** Consecutive fresh polls with the camera sending at the floor. */
-  floorPolls: number
-  /** The camera sent something since the previous fresh poll. */
-  cameraSending: boolean
+  /** The latest fresh polls in a row in which the camera sent something,
+   * newest last. A poll in which it sent nothing empties it. */
+  cameraLog: Interval[]
 }
 
 // Follow the outgoing microphone all the way to its receiver report.
@@ -138,14 +142,15 @@ function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
  * - a device whose microphone sends well under its expected packet rate is
  *   too busy to keep up, and loses the camera on every connection until it
  *   keeps up again (five polls at 80 percent);
- * - a device whose camera is held at the encoder floor for two polls on
- *   every connection not already paused cannot carry the camera to anyone.
- *   Every such connection must be sending the camera: one that is not, for
- *   whatever reason, leaves the uplink unproven and the rule waits. The
- *   device then loses the camera on every connection, including ones opened
- *   later, for the rest of the call. This reads the device's own stats, so it acts within
- *   seconds; the loss rule waits for receiver reports, which arrive about
- *   every five seconds.
+ * - a device whose camera is held at the encoder floor on every connection
+ *   not already paused, and still sends at least twice what those targets
+ *   allow, for four polls, cannot carry the camera to anyone. Every such
+ *   connection must be sending the camera: one that is not, for whatever
+ *   reason, leaves the uplink unproven and the rule waits. The device then
+ *   loses the camera on every connection, including ones opened later, for
+ *   the rest of the call. This reads the device's own stats, so it acts
+ *   sooner than the loss rule, which waits for receiver reports that arrive
+ *   about every five seconds.
  *
  * Uses the existing two-second stats poll. Only fresh reports with new
  * microphone packets count. A busy-device pause cannot outlive a stalled
@@ -179,7 +184,7 @@ export class SpeechPriority {
     if (!path) {
       path = {
         reduce, mic, applied: false, pressure: new AudioPressure(), lossPaused: this.#sticky.has(key),
-        lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(), floorPolls: 0, cameraSending: false,
+        lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(), cameraLog: [],
       }
       this.#paths.set(key, path)
     }
@@ -286,26 +291,40 @@ export class SpeechPriority {
     const at = out?.timestamp, bytes = out?.bytesSent, target = out?.targetBitrate
     if (!out || typeof at !== 'number' || !Number.isFinite(at) || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) {
       path.camera = undefined
-      path.floorPolls = 0
-      path.cameraSending = false
+      path.cameraLog = []
       return
     }
     const next = { id: out.id as string, timestamp: at, bytes }
     path.camera = next
-    if (!before || before.id !== next.id || next.bytes < before.bytes) { path.floorPolls = 0; path.cameraSending = false; return }
+    if (!before || before.id !== next.id || next.bytes < before.bytes) { path.cameraLog = []; return }
     if (next.timestamp <= before.timestamp) return
     // An encoder switched off, or a camera that sends nothing, uses none of the uplink.
-    path.cameraSending = next.bytes > before.bytes
-    path.floorPolls = path.cameraSending && typeof target === 'number' && target > 0 && target <= CAMERA_FLOOR_BPS
-      ? path.floorPolls + 1 : 0
+    const bits = (next.bytes - before.bytes) * 8
+    if (bits === 0) { path.cameraLog = []; return }
+    const known = typeof target === 'number' && Number.isFinite(target) && target > 0
+    const poll = known
+      ? { floored: target <= CAMERA_FLOOR_BPS, bits, budget: target * (next.timestamp - before.timestamp) / 1000 }
+      : { floored: false, bits, budget: 0 }
+    path.cameraLog = [...path.cameraLog, poll].slice(-OVERSHOOT_POLLS)
   }
 
-  /** Every connection not already paused is sending the camera and has held
-   * it at the floor. */
+  /** For each of the latest polls, every connection not already paused sent
+   * the camera at the floor, and together they sent at least twice what their
+   * targets allowed. */
   #uplinkRule(paths: readonly Path[]): void {
     if (this.#override || this.#uplink) return
-    const sending = paths.filter(p => !p.applied && p.cameraSending)
-    if (sending.length && paths.every(p => p.applied || (p.cameraSending && p.floorPolls >= FLOOR_POLLS))) this.#uplink = true
+    const live = paths.filter(p => !p.applied)
+    if (!live.length || !live.every(p => p.cameraLog.length >= OVERSHOOT_POLLS)) return
+    for (let back = 1; back <= OVERSHOOT_POLLS; back++) {
+      let bits = 0, budget = 0
+      for (const path of live) {
+        const poll = path.cameraLog[path.cameraLog.length - back]!
+        if (!poll.floored) return
+        bits += poll.bits; budget += poll.budget
+      }
+      if (bits < OVERSHOOT * budget) return
+    }
+    this.#uplink = true
   }
 
   /** Apply what each connection should now be doing, and tell the person. */

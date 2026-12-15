@@ -238,7 +238,8 @@ test('speech priority pauses the camera for everyone when the connection cannot 
     await expect.poll(camera).toBe(true)
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
     // Report only the camera encoder's target as held at its 30 kbit/s floor, as
-    // the bandwidth estimate does on a weak uplink. Everything else stays real.
+    // the bandwidth estimate does on a weak uplink. Everything else stays real,
+    // and the real camera goes on sending well over twice that.
     await sender.evaluate(() => {
       const get = RTCPeerConnection.prototype.getStats
       RTCPeerConnection.prototype.getStats = async function (selector) {
@@ -247,13 +248,14 @@ test('speech priority pauses the camera for everyone when the connection cannot 
         return report as RTCStatsReport
       }
     })
-    await expect.poll(camera, { timeout: 15_000 }).toBe(false)
+    await expect.poll(camera, { timeout: 25_000 }).toBe(false)
     await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Your connection is struggling: your camera is paused for everyone so you can be heard\.$/)
     await sender.getByRole('button', { name: 'Show camera anyway' }).click()
     await expect.poll(camera, { timeout: 15_000 }).toBe(true)
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
-    // The stats still say the floor, and nothing pauses it again in this call.
-    await sender.waitForTimeout(6_000)
+    // The stats still say the floor, and nothing pauses it again in this call:
+    // longer than the rule needs to fire.
+    await sender.waitForTimeout(12_000)
     expect(await camera()).toBe(true)
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
   } finally { await Promise.all([a.close(), b.close()]) }
