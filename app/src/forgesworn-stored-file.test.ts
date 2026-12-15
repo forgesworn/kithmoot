@@ -11,4 +11,11 @@ describe('files stored on ForgeSworn', () => {
       expect(forgeSwornStorageNotice(other)).toBeUndefined()
     }
   })
+
+  it('says nothing for a file on one of the room’s own nodes, whatever the node is called', () => {
+    const onGrove = 'https://grove.forgesworn.dev/' + 'a'.repeat(64)
+    expect(forgeSwornStorageNotice(onGrove, true)).toBeUndefined()
+    expect(forgeSwornStorageNotice(HOSTED, true)).toBeUndefined()
+    expect(forgeSwornStorageNotice(onGrove)).toBe('This file is no longer on grove.forgesworn.dev.')
+  })
 })

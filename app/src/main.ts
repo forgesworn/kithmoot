@@ -15440,8 +15440,8 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       redraw: next => render(next),
       show: button => { void openAttachment(button) },
     })
-    // Under the file, visible without opening it. Only files that were on ForgeSworn's server.
-    const gone = forgeSwornStorageNotice(a.url)
+    // Under the file, visible without opening it. Only files that were on ForgeSworn's server, never one on the room's own node.
+    const gone = forgeSwornStorageNotice(a.url, listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256) !== undefined)
     if (gone) {
       const notice = document.createElement('p')
       notice.className = 'attWhy'
