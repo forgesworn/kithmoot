@@ -280,8 +280,8 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
 
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'arm-listener' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 type ListeningReading = ReturnType<typeof readListening>
-const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
-  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount) })
+const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number, maxAnchorIntervalLimitMs?: number) =>
+  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount), maxAnchorIntervalLimitMs })
 
 // Chromium can report zero received energy on a muted output. Require
 // advancing packet and jitter-buffer counters on the quiet tab, plus a
@@ -976,7 +976,9 @@ for (const workload of workloads) {
             : studio && device === 0 ? 'studio' as const
               : docked && device === 1 ? 'dock' as const : 'call' as const,
           ...await drawListening(page, startMs, endMs,
-            presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers),
+            presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers,
+            // The gate slows this device's main thread, which posts the analyser's anchors.
+            gate && starveDevices.includes(device + 1) ? 1000 : undefined),
         })))
         await Promise.all(result.listening.sourceClocks.map(async source => {
           source.after = await pages[source.device - 1]!.evaluate(listeningSourceState)

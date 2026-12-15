@@ -135,6 +135,9 @@ clock, a tenth of the marker period, instead of 100 ms: the offset is constant,
 and scoring takes a marker that much early, so it cannot move a marker into
 another slot. A loaded host reached 130 ms while the clients joined. An offset
 that moves by more than 100 ms during measurement still invalidates the run.
+On the slowed device the analyser's timing anchors, which its main thread
+posts, may arrive up to 1000 ms apart instead of 500 ms; their clock step and
+age limits stay as they are. One gate run saw 539 ms there with no step at all.
 
 The slowed device tests the app's own work on a slow main thread. It does not
 starve audio: `taskpolicy` starvation also stops the synthetic microphone's
