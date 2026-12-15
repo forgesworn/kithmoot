@@ -124,10 +124,14 @@ test('a late agent roster keeps the message action under the pointer on a narrow
     const navRow = page.locator('#conversationNav')
     expect(await navRow.boundingBox()).toBeNull()
     await more.hover()
-    const bounds = (await more.boundingBox())!
     const chatBounds = (await viewport.boundingBox())!
     await page.mouse.down()
     try {
+      // Measure the button from the press. Before it, the log may still be
+      // redrawn as the room settles, which replaces the row, and a box asked
+      // for while that happens comes back null. From pointer-down the app
+      // holds the row in place (MessageActions.deferRedraw).
+      const bounds = (await more.boundingBox())!
       reviewer = await RoomAgent.join({ link, relays: [TEST_RELAY_WS], name: 'Reviewer' })
       await expect(page.locator('#roomWho')).toContainText('1 agent')
       await expect(page.locator('#presenceNotice')).toBeHidden()
