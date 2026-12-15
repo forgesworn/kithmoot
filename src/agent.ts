@@ -6,6 +6,7 @@ import type { LiveKeeperJournal } from './live-keeper.js'
 import type { LiveAdmissionBudget } from './live-admission-responder.js'
 import { requestLivePersistentAdmission } from './live-admission.js'
 import { decodeLivePersistentDescriptor, decodeInvitationRetirementNotice, deriveInvitationId, retirementError } from '@forgesworn/fold-kit'
+import type { InvitationRequest, OwnerApprovedRoomEpoch } from '@forgesworn/fold-kit'
 import { RoomSession, CONFERENCE_ENDED_MESSAGE } from './session.js'
 import { requireRoomEnds } from './expiration.js'
 import type { ParticipantView, PublishOptions, SessionTiming } from './session.js'
@@ -21,6 +22,7 @@ import { isInvitationStorage, storageNodeServer } from '@forgesworn/fold-kit'
 import { signRoomStorage, verifyRoomStorage } from './room-storage.js'
 import {
   createRoomInvitation,
+  encodeInvitationDecline,
   encodeInvitationRetirement,
   hostRoomInvitation,
   invitationAuthority,
@@ -32,7 +34,7 @@ import { localIdentity } from './identity.js'
 import { DEFAULT_PUBLIC_RELAYS } from './public-relays.js'
 import type { ParticipantIdentity } from './identity.js'
 import { generateRoomSecret, deriveRoom } from './room.js'
-import { canonicalAdmins, canonicalChannels, deriveEpoch, epochsInWindow, hostRoomEpoch, signAdmins, signChannels, verifyAdmins, verifyChannels } from './epoch.js'
+import { canonicalAdmins, canonicalChannels, deriveEpoch, epochsInWindow, generateEpochSecret, hostRoomEpoch, HISTORY_WINDOW_SECONDS, MAX_EPOCH, MAX_HISTORY_EPOCHS, signAdmins, signChannels, verifyAdmins, verifyChannels } from './epoch.js'
 import { roomStreamName } from './channel-names.js'
 import type { LeftEpoch, RekeyNotice, RoomEpoch } from './epoch.js'
 import { deleteSignedEvents } from './self-destruct.js'
@@ -40,7 +42,8 @@ import type { DeletionKey, DeletionReport } from './self-destruct.js'
 import { KINDS } from './kinds.js'
 import { REKEY_CHECK_INTERVAL_MS, rekeyDue } from './rekey-schedule.js'
 import type { DeviceCredential } from './types.js'
-import { CONTROL_CHANNEL, DEFAULT_APPROVAL_OPTIONS, decodeControl, encodeControl, type ControlMessage } from './control.js'
+import { CONTROL_CHANNEL, DEFAULT_APPROVAL_OPTIONS, decodeControl, encodeControl, type ControlMessage, type KnockDetails } from './control.js'
+import { sanitiseDisplayName } from './display-name.js'
 import { normaliseHex } from './hex.js'
 import { randomBytes } from '@noble/hashes/utils'
 import type { PeerFactory } from './peer.js'
@@ -287,8 +290,49 @@ export interface ApprovalRequestOptions {
 
 /** The admin's answer that lets an unknown participant in (#207). */
 export const LET_IN = 'let in'
+/** An admin's answer to a knock that keeps the person out, and tells them. */
+export const NOT_NOW = 'not now'
 /** How long a keeper's "let them in?" question stays open. */
 const LET_IN_ASK_SECONDS = 600
+
+/** A knock's card lasts this long after the person asked: five seconds
+ *  inside the 90 a grant has to go out in, so a "let in" at the last moment
+ *  is still answered in time. */
+const KNOCK_ANSWER_SECONDS = 85
+/** Too close to its end, a knock is not asked about at all: nobody could
+ *  read the card and answer it in time. */
+const KNOCK_MIN_ASK_SECONDS = 10
+/** At most this many knocks wait on an admin at once. One more is left
+ *  unanswered, and that person's app times out. */
+const MAX_OPEN_KNOCKS = 8
+/** An account an admin let in is let in again, with no card, for this long:
+ *  a "let in" that came after the knock expired, and the person tried again. */
+const LET_IN_REMEMBERED_SECONDS = 600
+
+/**
+ * What became of a knock on an ask-first keeper's link, for whoever runs
+ * the keeper to log. Holds no name, account or key: `request` is the
+ * request event's id, and a log shows only its first few characters.
+ */
+export interface KnockNotice {
+  /** The knock's request event id. Log a short prefix, never the whole. */
+  request: string
+  /** `account`: the request proved a signed-in account. `guest`: it did not. */
+  from: 'account' | 'guest'
+  /**
+   * `asked`: a card went to the admins. `let in` and `not now`: an admin
+   * answered. `nobody answered`: the card expired. `known`: let in with no
+   * card, as an admin, somebody the room knows, or somebody an admin let in
+   * a moment ago. `removed`: refused, silently. `busy`: too many knocks
+   * open. `too late`: the request was too old to ask about. `failed`: a
+   * grant could not go out (`reason` says why).
+   */
+  outcome: 'asked' | 'let in' | 'not now' | 'nobody answered' | 'known' | 'removed' | 'busy' | 'too late' | 'failed'
+  /** On `asked`: how many admins the keeper has. */
+  admins?: number
+  /** On `failed`. */
+  reason?: string
+}
 
 /** How an approval request ended. */
 export interface ApprovalOutcome {
@@ -373,6 +417,16 @@ export interface CreateRoomOptions extends CommonAgentOptions {
    * admins is a room only its keeper's operator can act on.
    */
   admins?: string[]
+  /**
+   * Ask before letting anybody in. The link (version 8) only knocks: the
+   * keeper posts each knock to the room's admins as a card, and an admin's
+   * "let in" has it hand the person the room. Needs at least one admin.
+   * The room is made at epoch 1, never speaking under the root key, which
+   * goes only to people let in. A state that asks first keeps asking with
+   * or without this; a state that does not is refused, since anybody holding
+   * its link is in already. Not with a live keeper, Tor or an end time yet.
+   */
+  askFirst?: boolean
   /** Called with the state to persist whenever it changes: on every epoch,
    *  and on close. A keeper that ignores this reopens in the wrong epoch. */
   onState?: (state: KeeperState) => void | Promise<void>
@@ -503,8 +557,19 @@ export class RoomAgent {
    *  On a non-keeper this stays empty and `announcedChannels` is what
    *  matters. */
   readonly #channels = new Set<string>()
-  /** Approval requests this agent has open, by id. */
-  readonly #approvals = new Map<string, { options: string[]; expiresAt: number; resolve: (o: ApprovalOutcome) => void; timer: ReturnType<typeof setTimeout> }>()
+  /** Approval requests this agent has open, by id. A knock's is the
+   *  keeper's own business: its outcome goes to no approval listener. */
+  readonly #approvals = new Map<string, { options: string[]; expiresAt: number; resolve: (o: ApprovalOutcome) => void; timer: ReturnType<typeof setTimeout>; knock?: { participant?: string } }>()
+  /** Knocks waiting on an admin, by who is knocking: the account the
+   *  request proved, else the asking device. A second request from the same
+   *  person waits on the same card. */
+  readonly #knocks = new Map<string, Promise<'let in' | 'not now' | 'expired'>>()
+  /** Accounts an admin let in, and when, so a "let in" that came after the
+   *  card expired still lets them in when they try again. Memory only. */
+  readonly #lately = new Map<string, number>()
+  /** Knock cards that expired unanswered, by id: whose they were. */
+  readonly #expiredKnocks = new Map<string, { participant?: string; at: number }>()
+  readonly #knockListeners = new Set<(notice: KnockNotice) => void>()
   readonly #approvalListeners = new Set<(outcome: ApprovalOutcome) => void>()
   readonly #ignoredListeners = new Set<(ignored: IgnoredApproval) => void>()
   /** What this keeper's descriptor names. Empty means no descriptor. */
@@ -830,6 +895,19 @@ export class RoomAgent {
       throw new Error('Tor-only rooms require a temporary keeper with onion relays.')
     }
     const journal = opts.liveKeeper
+    // A room that asks first goes on asking, flag or no flag. One that lets in
+    // anybody with its link cannot start asking by a restart: every holder of
+    // that link already holds its key. Refused before anything is read,
+    // written or dialled.
+    if (opts.askFirst && opts.state && !opts.state.askFirst) throw new Error('This room lets in anyone with its link. Recreate it, or wait for the switch (P7).')
+    const askFirst = opts.askFirst === true || opts.state?.askFirst === true
+    if (askFirst) {
+      if (journal) throw new Error('A room that asks first cannot be kept by a live keeper yet.')
+      if (tor) throw new Error('A Tor-only room cannot ask first yet.')
+      if (!opts.admins?.length) throw new Error('An ask-first room needs at least one --admin to let people in.')
+      if (opts.endsAt !== undefined || opts.state?.endsAt !== undefined) throw new Error('A room that asks first cannot be a conference room yet.')
+      if (opts.state?.persistent) throw new Error('keeper state: a room that asks first has no persistent invitation')
+    }
     let groupLedger: PreparedLedger | undefined
     let groupGrants = opts.groupGrants
     // What the room lists as its group storage nodes (phase S5). Undefined says nothing about them.
@@ -884,6 +962,18 @@ export class RoomAgent {
 
     let state = journal ? journal.snapshot() : opts.state
     if (state?.closed) throw new Error('this room was closed; delete its state to make a new one')
+    if (!state && askFirst) {
+      // Made straight into epoch 1, under a secret that is not the root's:
+      // nothing is ever said under epoch 0, and the root secret travels only
+      // in grants to the people let in. No rekey is published into it, as a
+      // browser's rotation publishes none.
+      const host = createRoomInvitation(false)
+      const secret = generateRoomSecret()
+      let epochSecret = generateEpochSecret()
+      while (sameBytes(epochSecret, secret)) epochSecret = generateEpochSecret()
+      const at = now()
+      state = { secret, inviterSk: host.inviterSk, bearer: host.invitation.bearer, askFirst: true, rotatedAt: at, epoch: 1, epochSecret, epochAt: at }
+    }
     if (!state) {
       const host = createRoomInvitation(true)
       state = { secret: generateRoomSecret(), inviterSk: host.inviterSk, bearer: host.invitation.bearer, persistent: true }
@@ -910,12 +1000,20 @@ export class RoomAgent {
       removed: [...new Set((state.removed ?? []).map(normaliseHex))].sort(),
       ...(state.members ? { members: [...new Set(state.members.map(normaliseHex))].sort() } : {}),
     }
-    const invitation = roomInvitation(state.bearer, getPublicKey(state.inviterSk), state.persistent === true)
+    const plainInvitation = roomInvitation(state.bearer, getPublicKey(state.inviterSk), state.persistent === true)
+    // An ask-first room's link (version 8) names the room and admits nobody
+    // by itself: the same bearer rebuilds the same link on every restart.
+    const invitation: RoomInvitation = state.askFirst
+      ? { ...plainInvitation, ownerApprovedRoom: deriveRoom(state.secret).roomId }
+      : plainInvitation
     const link: RoomLink = { invitation, relays, iceUrls: opts.iceUrls ?? [] }
     if (opts.policy) link.policy = opts.policy
     if (opts.roomName !== undefined) link.name = opts.roomName
     const url = encodeRoomLink(opts.base, link, { profile: opts.profile })
     if (epochNumber > 0 && !state.epochSecret) throw new Error('keeper state names an epoch above 0 without its secret')
+    if (state.askFirst && (epochNumber < 1 || !Number.isSafeInteger(state.rotatedAt) || state.rotatedAt! <= 0)) {
+      throw new Error('keeper state: a room that asks first is at epoch 1 or later, and knows when it left its root key')
+    }
     // Refused here, before a relay is dialled: a keeper in a room with a
     // descriptor it cannot publish is a forwarder nobody will ever reach.
     const forwarders = (opts.forwarders ?? []).map(parseForwarderRef)
@@ -977,6 +1075,10 @@ export class RoomAgent {
       newRoom?: boolean
       /** What a member read from the room's invitation: its storage nodes and that copy's time. */
       storage?: { nodes: string[]; version: number }
+      /** The room's earlier epochs, as a grant handed them over. */
+      pastEpochs?: readonly LeftEpoch[]
+      memberEpochDesk?: boolean
+      epochCatchUp?: boolean | 'authority'
     },
   ): Promise<RoomAgent> {
     const identity = opts.identity ?? localIdentity(generateSecretKey())
@@ -1018,8 +1120,12 @@ export class RoomAgent {
       announceJitterMs: opts.announceJitterMs,
       epoch: opts.epoch,
       // The room's last month, as the keeper kept it, so its desk goes on
-      // handing it to newcomers after a restart.
-      ...(opts.keeper?.past?.length ? { pastEpochs: opts.keeper.past } : {}),
+      // handing it to newcomers after a restart; or as a grant handed it over.
+      ...(opts.keeper?.past?.length ? { pastEpochs: opts.keeper.past } : opts.pastEpochs?.length ? { pastEpochs: opts.pastEpochs } : {}),
+      // A room that asks first: no member's desk hands its key on, the
+      // keeper's own included. Its authority desk answers instead.
+      ...(opts.memberEpochDesk === false || opts.keeper?.askFirst ? { memberEpochDesk: false } : {}),
+      ...(opts.epochCatchUp !== undefined ? { epochCatchUp: opts.epochCatchUp } : {}),
       endsAt: opts.endsAt ?? opts.keeper?.endsAt,
       authority: opts.node?.authority ?? (opts.link.invitation ? invitationAuthority(opts.link.invitation) : undefined),
       // A keeper is the authority: it holds the epoch and waits for nobody.
@@ -1088,15 +1194,20 @@ export class RoomAgent {
         await agent.#persist()
       }
       await session.join(opts.tracks ?? [], opts.claims ?? {})
+      // Written before the door opens, so no grant can go out for a room
+      // whose state is not on disk.
+      if (opts.keeper?.askFirst) await agent.#persist()
     } catch (err) {
       await agent.leave()
       throw err
     }
 
+    const askFirst = opts.keeper?.askFirst === true
     if (opts.authority && opts.link.invitation) {
       const hostTransport = opts.liveKeeper ? transport : opts.makeTransport(agent.#pool)
       try {
-        if (!opts.liveKeeper) agent.#host = hostRoomInvitation({
+        if (askFirst) agent.#host = agent.#hostAskFirst(hostTransport, opts.link.invitation, opts.keeper!, opts.secret)
+        else if (!opts.liveKeeper) agent.#host = hostRoomInvitation({
           transport: hostTransport,
           invitation: opts.link.invitation,
           inviterSk: opts.authority.inviterSk,
@@ -1121,6 +1232,9 @@ export class RoomAgent {
         agent.#pools.push(hostTransport)
         if (opts.keeper) {
           const admins = new Set(agent.admins.map((a) => a.toLowerCase()))
+          const known = askFirst
+            ? (participant: string) => agent!.#knows(participant)
+            : (participant: string) => session.knows(participant) || admins.has(participant.toLowerCase())
           agent.#epochDesk = hostRoomEpoch({
             transport: hostTransport,
             // Answer at once and refuse every time, as before fold-kit 0.12.0
@@ -1137,8 +1251,10 @@ export class RoomAgent {
             // Once the room has removed somebody, its key goes only to people
             // it knows (#207): the member list, the roster, whoever this
             // keeper's link let in, and the room's admins, who may come from
-            // a release that predates the admission proof.
-            known: (participant) => session.knows(participant) || admins.has(participant.toLowerCase()),
+            // a release that predates the admission proof. In a room that
+            // asks first, also everybody it has seen, whose roster entry may
+            // have lapsed: all of them were let in.
+            known,
             members: () => session.memberList(),
             // The room's last month, so a newcomer, or a device back after
             // several rekeys, reads it as a member who stayed does.
@@ -1146,9 +1262,14 @@ export class RoomAgent {
             // Sealed by the newest credential the roster has shown for the
             // device, so a copied device heals (see seal.ts).
             credentialFor: (device) => session.credentialFor(device),
-            onUnknown: (request) => {
-              if (agent) agent.#askAdminsToLetIn(request.participant).catch(() => {})
-            },
+            // A room that asks first sends no card from here: somebody it
+            // still does not know is a removed person under a new key, or a
+            // member it lost track of, whose app knocks again on the link.
+            ...(askFirst ? {} : {
+              onUnknown: (request: { participant: string }) => {
+                if (agent) agent.#askAdminsToLetIn(request.participant).catch(() => {})
+              },
+            }),
             closed: () => session.closed,
             policy: opts.link.policy,
             legacyParticipants: new Set(agent.admins),
@@ -1158,6 +1279,9 @@ export class RoomAgent {
         }
       } catch (error) {
         if (opts.liveKeeper) { await agent.leave(); throw error }
+        // A keeper that asks first and cannot open its door would run with
+        // nobody to let in and no desk: it stops instead.
+        if (askFirst) { hostTransport.close(); await agent.leave(); throw error }
         // An expired or malformed delegation removes only this agent's
         // ability to answer newcomers. It is still a member of the room it
         // was admitted to, exactly as the app treats the same case.
@@ -1249,20 +1373,30 @@ export class RoomAgent {
       sig: signRoomStorage({ roomId: this.roomId, version: state.version, nodes: state.nodes, authoritySk: keeper.inviterSk }),
     }
     this.#storageOp = op
-    const post = (): void => {
-      if (this.#left || this.session.closed) return
-      this.#storagePostedAt = this.#now()
-      this.session.channel(CONTROL_CHANNEL).send(encodeControl(op)).catch(() => {
-        // A relay that refused it gets it again at the next check.
-        this.#storagePostedAt = 0
-      })
-    }
-    post()
+    this.#postStorage()
     const timer = setInterval(() => {
-      if (this.#now() - this.#storagePostedAt >= STORAGE_REPOST_SECONDS) post()
+      if (this.#now() - this.#storagePostedAt >= STORAGE_REPOST_SECONDS) this.#postStorage()
     }, STORAGE_CHECK_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
     this.#storageTimer = timer
+  }
+
+  /**
+   * Post the signed `storage` op on the control channel, under the room's
+   * current key: at start, every 20 days, after every epoch change (a member
+   * who joins after a rekey reads only the new epoch's channel) and on a
+   * `catalogue?`, which every app sends as it opens the room, at most once a
+   * minute. A joiner whose grant carries no list (a link with no stored
+   * invitation) learns it here.
+   */
+  #postStorage(): void {
+    const op = this.#storageOp
+    if (!op || this.#left || this.session.closed) return
+    this.#storagePostedAt = this.#now()
+    this.session.channel(CONTROL_CHANNEL).send(encodeControl(op)).catch(() => {
+      // A relay that refused it gets it again at the next check.
+      this.#storagePostedAt = 0
+    })
   }
 
   /**
@@ -1426,7 +1560,8 @@ export class RoomAgent {
     }
     this.#emit(this.#epochListeners, notice)
     if (this.#keeper) {
-      this.#persist().catch(() => {})
+      // The list again under the new key, once the move is written down.
+      this.#persist().catch(() => {}).then(() => this.#postStorage())
       this.#announceAdmins().catch(() => {})
       // The descriptor rode the old epoch's key; whoever moved needs it
       // again under the new one.
@@ -1579,6 +1714,7 @@ export class RoomAgent {
           await this.#announceAdmins()
           await this.#announceChannels()
           await this.#grants?.announceProblems()
+          if (this.#now() - this.#storagePostedAt >= STORAGE_CATALOGUE_REPOST_SECONDS) this.#postStorage()
         }
         this.#emitPresence({ op: 'catalogue?', by: m.participant })
         return
@@ -1648,6 +1784,12 @@ export class RoomAgent {
    * `onApprovalIgnored`, so a driver can see who tried.
    */
   async requestApproval(opts: ApprovalRequestOptions): Promise<ApprovalOutcome> {
+    return this.#ask(opts)
+  }
+
+  /** `requestApproval`, and a keeper's knock card: that one carries who is
+   *  knocking, and its outcome is the keeper's own, told to no listener. */
+  async #ask(opts: ApprovalRequestOptions, knock?: KnockDetails): Promise<ApprovalOutcome> {
     const id = opts.id ?? hex(randomBytes(8))
     const options = [...new Set(opts.options?.length ? opts.options : DEFAULT_APPROVAL_OPTIONS)]
     const ttl = opts.ttlSeconds ?? 600
@@ -1659,15 +1801,15 @@ export class RoomAgent {
         if (!this.#approvals.delete(id)) return
         const expired: ApprovalOutcome = { id, verdict: 'expired', at: this.#now(), expired: true }
         resolve(expired)
-        this.#emit(this.#approvalListeners, expired)
+        if (!knock) this.#emit(this.#approvalListeners, expired)
       }, ttl * 1000)
       ;(timer as unknown as { unref?: () => void }).unref?.()
-      this.#approvals.set(id, { options, expiresAt, resolve, timer })
+      this.#approvals.set(id, { options, expiresAt, resolve, timer, ...(knock ? { knock: knock.participant ? { participant: knock.participant } : {} } : {}) })
     })
     try {
       await this.session
         .channel(CONTROL_CHANNEL)
-        .send(encodeControl({ op: 'approval-request', id, text: opts.text, options, expiresAt }))
+        .send(encodeControl({ op: 'approval-request', id, text: opts.text, options, expiresAt, ...(knock ? { knock } : {}) }))
     } catch (err) {
       const open = this.#approvals.get(id)
       if (open) {
@@ -1682,15 +1824,33 @@ export class RoomAgent {
   #onVerdict(m: ChatMessage, id: string, verdict: string, note?: string): void {
     const open = this.#approvals.get(id)
     const ignore = (reason: IgnoredApproval['reason']): void => this.#emit(this.#ignoredListeners, { id, by: m.participant, verdict, reason })
-    if (!open) return ignore('unknown request')
+    if (!open) {
+      this.#lateLetIn(id, m.participant, verdict)
+      return ignore('unknown request')
+    }
     if (!this.#isApprover(m.participant)) return ignore('not an approver')
-    if (m.sentAt > open.expiresAt) return ignore('expired')
+    if (m.sentAt > open.expiresAt) {
+      if (open.knock) this.#lateLetIn(id, m.participant, verdict, open.knock.participant)
+      return ignore('expired')
+    }
     if (!open.options.includes(verdict)) return ignore('not an option')
     clearTimeout(open.timer)
     this.#approvals.delete(id)
     const outcome: ApprovalOutcome = { id, verdict, by: m.participant, ...(note ? { note } : {}), at: m.sentAt, expired: false }
     open.resolve(outcome)
-    this.#emit(this.#approvalListeners, outcome)
+    if (!open.knock) this.#emit(this.#approvalListeners, outcome)
+  }
+
+  /** An admin's "let in" on a knock whose card had already expired: the
+   *  grant can no longer go out, but the account it proved is let in, with
+   *  no card, when it knocks again in the next few minutes. */
+  #lateLetIn(id: string, by: string, verdict: string, participant?: string): void {
+    if (verdict !== LET_IN || !this.#isApprover(by)) return
+    const who = participant ?? this.#expiredKnocks.get(id)?.participant
+    if (!who) return
+    this.#expiredKnocks.delete(id)
+    this.#lately.set(who, this.#now())
+    bound(this.#lately, 256)
   }
 
   /** Every outcome of a request this agent made: a verdict, or expiry. */
@@ -1852,6 +2012,172 @@ export class RoomAgent {
     await this.#persist()
   }
 
+  // -------------------------------------------------------------------------
+  // A room that asks first: the link knocks, an admin lets them in
+  // -------------------------------------------------------------------------
+
+  /** What became of every knock on this keeper's link. See `KnockNotice`. */
+  onKnock(cb: (notice: KnockNotice) => void): () => void {
+    this.#knockListeners.add(cb)
+    return () => this.#knockListeners.delete(cb)
+  }
+
+  /**
+   * Whether a room that asks first knows this participant: the member list,
+   * everybody it has seen (whose roster entry may have lapsed), whoever was
+   * let in, and its admins. Every one of them was let in, so its desk hands
+   * them the key after a removal, and a knock from one of them is let in
+   * with no card. Never somebody removed.
+   */
+  #knows(participant: string): boolean {
+    const p = normaliseHex(participant)
+    if (this.session.removed.has(p)) return false
+    return this.session.knows(p) || this.session.memberList().includes(p) || this.admins.includes(p)
+  }
+
+  /**
+   * Open the door of a room that asks first: the owner-approved host for its
+   * version 8 link. Each grant hands over the room's root secret with the
+   * current epoch, the room's last month (`passed`) and word that this
+   * keeper's desk answers (`desk`). The grant's epoch must never fail to
+   * build, since a throw there shuts the host for good: anything wrong is
+   * dropped, and failing all else the last good one is handed over, whose
+   * holder catches up at the desk. Throws only when not even a first one can
+   * be built, which stops the start.
+   */
+  #hostAskFirst(transport: RelayTransport, invitation: RoomInvitation, keeper: KeeperState, secret: Uint8Array): { close(): void } {
+    const rotatedAt = keeper.rotatedAt!
+    let last: OwnerApprovedRoomEpoch | undefined
+    const build = (): OwnerApprovedRoomEpoch => {
+      const now = this.#now()
+      const current = this.session.currentEpoch()
+      const epoch: OwnerApprovedRoomEpoch = { epoch: current.epoch, secret: current.secret, rotatedAt, desk: 'authority' }
+      if (!usableApprovedEpoch(epoch, secret, now)) throw new Error('the room has no epoch a grant can carry')
+      let passed: LeftEpoch[] = []
+      try { passed = passedForGrant(this.session.pastSecrets(), epoch, now) } catch { /* The current epoch alone still admits. */ }
+      return passed.length ? { ...epoch, passed } : epoch
+    }
+    const approvedEpoch = (): OwnerApprovedRoomEpoch => {
+      try { last = build() } catch { /* Keep the last good one. */ }
+      if (!last) throw new Error('the room has no epoch a grant can carry')
+      return last
+    }
+    approvedEpoch()
+    const decline = (request: InvitationRequest): void => {
+      try {
+        const event = encodeInvitationDecline({ invitation, inviterSk: keeper.inviterSk, requester: request.device, request: request.request, now: this.#now() })
+        transport.publish(event).catch(() => {})
+      } catch {
+        // No decline is no worse than the timeout the person would see.
+      }
+    }
+    return hostRoomInvitation({
+      transport,
+      invitation,
+      inviterSk: keeper.inviterSk,
+      roomSecret: secret,
+      now: this.#now,
+      approvedEpoch,
+      admit: async (request) => {
+        const verdict = await this.#admitKnock(request)
+        if (verdict === 'not now') decline(request)
+        return verdict === 'let in'
+      },
+      onGrantFailed: (request, error) => {
+        this.#knocked(request, 'failed', { reason: error instanceof Error ? error.message : String(error) })
+      },
+      onRetired: () => this.#stopHosting(),
+    })
+  }
+
+  #knocked(request: InvitationRequest, outcome: KnockNotice['outcome'], extra: Pick<KnockNotice, 'admins' | 'reason'> = {}): void {
+    this.#emit(this.#knockListeners, { request: request.request, from: request.verifiedParticipant ? 'account' : 'guest', outcome, ...extra })
+  }
+
+  /**
+   * Whether to let a knock in. In order: a closed room lets nobody in; a
+   * removed person is refused without a word; an admin, or somebody the
+   * room knows, proven by the request, comes straight in; so does an
+   * account an admin let in a moment ago; a second request from somebody
+   * already waiting waits on the same card; more than eight waiting, or a
+   * request too old to ask about, is left unanswered; anybody else is asked
+   * about, as a card to the admins, and the first admin's answer decides.
+   * "Not now" tells the person; no answer tells them nothing.
+   */
+  async #admitKnock(request: InvitationRequest): Promise<'let in' | 'not now' | 'no'> {
+    if (this.#left || this.session.closed) return 'no'
+    const verified = request.verifiedParticipant ? normaliseHex(request.verifiedParticipant) : undefined
+    const claimed = request.participant ? normaliseHex(request.participant) : undefined
+    // A false claim refuses only the person making it.
+    if ((verified && this.session.removed.has(verified)) || (claimed && this.session.removed.has(claimed))) {
+      this.#knocked(request, 'removed')
+      return 'no'
+    }
+    const now = this.#now()
+    if (verified && (this.#knows(verified) || now - (this.#lately.get(verified) ?? -Infinity) <= LET_IN_REMEMBERED_SECONDS)) {
+      this.session.letIn(verified)
+      this.#knocked(request, 'known')
+      return 'let in'
+    }
+    const key = verified ?? normaliseHex(request.device)
+    const waiting = this.#knocks.get(key)
+    if (waiting) {
+      const verdict = await waiting
+      return verdict === 'expired' ? 'no' : verdict
+    }
+    if (this.#knocks.size >= MAX_OPEN_KNOCKS) {
+      this.#knocked(request, 'busy')
+      return 'no'
+    }
+    const expiresAt = (request.createdAt ?? now) + KNOCK_ANSWER_SECONDS
+    if (expiresAt - now < KNOCK_MIN_ASK_SECONDS) {
+      this.#knocked(request, 'too late')
+      return 'no'
+    }
+    const asking = this.#askAboutKnock(request, verified, expiresAt - now)
+    this.#knocks.set(key, asking)
+    try {
+      const verdict = await asking
+      return verdict === 'expired' ? 'no' : verdict
+    } finally {
+      if (this.#knocks.get(key) === asking) this.#knocks.delete(key)
+    }
+  }
+
+  /** The card: "<name> wants to join", to the room's admins. */
+  async #askAboutKnock(request: InvitationRequest, verified: string | undefined, ttlSeconds: number): Promise<'let in' | 'not now' | 'expired'> {
+    const name = sanitiseDisplayName(request.name)
+    const id = `knock-${request.request.slice(0, 16)}`
+    const knock: KnockDetails = { ...(name ? { name } : {}), ...(verified ? { participant: verified } : {}), verified: verified !== undefined }
+    let outcome: ApprovalOutcome
+    try {
+      const asked = this.#ask({ id, text: `${name ?? 'Somebody'} wants to join`, options: [LET_IN, NOT_NOW], ttlSeconds }, knock)
+      this.#knocked(request, 'asked', { admins: this.admins.length })
+      outcome = await asked
+    } catch (error) {
+      this.#knocked(request, 'failed', { reason: error instanceof Error ? error.message : String(error) })
+      return 'expired'
+    }
+    if (outcome.verdict === LET_IN && !outcome.expired) {
+      if (verified) {
+        this.session.letIn(verified)
+        this.#lately.set(verified, this.#now())
+        bound(this.#lately, 256)
+        await this.#persist().catch(() => {})
+      }
+      this.#knocked(request, 'let in')
+      return 'let in'
+    }
+    if (outcome.verdict === NOT_NOW && !outcome.expired) {
+      this.#knocked(request, 'not now')
+      return 'not now'
+    }
+    this.#expiredKnocks.set(id, { ...(verified ? { participant: verified } : {}), at: this.#now() })
+    bound(this.#expiredKnocks, 256)
+    this.#knocked(request, 'nobody answered')
+    return 'expired'
+  }
+
   /** Persist again whenever somebody new joins the room's member list, so
    *  a restart does not forget them (#207). */
   #keepMembers(): void {
@@ -1887,6 +2213,7 @@ export class RoomAgent {
       inviterSk: keeper.inviterSk,
       bearer: keeper.bearer,
       ...(keeper.persistent ? { persistent: true as const } : {}),
+      ...(keeper.askFirst ? { askFirst: true as const, rotatedAt: keeper.rotatedAt } : {}),
       epoch: current.epoch,
       removed: [...this.session.removed].sort(),
       members: this.session.memberList(),
@@ -2224,6 +2551,8 @@ export class RoomAgent {
 
 /** The keeper reposts its `storage` op after this long, as the app reposts `relays`. */
 const STORAGE_REPOST_SECONDS = 20 * 86_400
+/** And in answer to a `catalogue?`, at most this often. */
+const STORAGE_CATALOGUE_REPOST_SECONDS = 60
 /** How often it looks. */
 const STORAGE_CHECK_MS = 86_400_000
 
@@ -2248,4 +2577,44 @@ function sameInvitationBody(
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
+}
+
+/** Drop the oldest entries past `max`. */
+function bound<K, V>(map: Map<K, V>, max: number): void {
+  while (map.size > max) map.delete(map.keys().next().value!)
+}
+
+/** What an owner-approved grant's reader accepts as its epoch (fold-kit's
+ *  own check, which it keeps private): above 0, a 32-byte secret that is not
+ *  the root's, left the root key no later than now. */
+function usableApprovedEpoch(epoch: OwnerApprovedRoomEpoch, root: Uint8Array, now: number): boolean {
+  return Number.isSafeInteger(epoch.epoch) && epoch.epoch > 0 && epoch.epoch <= MAX_EPOCH &&
+    Number.isSafeInteger(epoch.rotatedAt) && epoch.rotatedAt > 0 && epoch.rotatedAt <= now &&
+    epoch.secret instanceof Uint8Array && epoch.secret.length === 32 && !sameBytes(epoch.secret, root)
+}
+
+/**
+ * The left epochs a grant beside `epoch` may carry, newest kept when there
+ * are too many: each after epoch 0 and before the one granted, once, with a
+ * 32-byte secret, left between `rotatedAt` and now and within the history
+ * window. The rules the grant's writer and reader enforce, applied first,
+ * so the writer never throws on what a keeper's clock or state did.
+ */
+function passedForGrant(past: readonly LeftEpoch[], epoch: OwnerApprovedRoomEpoch, now: number): LeftEpoch[] {
+  const seen = new Set<number>()
+  return past
+    .filter((e) => Number.isSafeInteger(e.epoch) && e.epoch >= 1 && e.epoch < epoch.epoch &&
+      e.secret instanceof Uint8Array && e.secret.length === 32 &&
+      Number.isSafeInteger(e.leftAt) && e.leftAt >= epoch.rotatedAt && e.leftAt <= now && e.leftAt >= now - HISTORY_WINDOW_SECONDS)
+    .sort((a, b) => b.epoch - a.epoch)
+    .filter((e) => !seen.has(e.epoch) && seen.add(e.epoch) !== undefined)
+    .slice(0, MAX_HISTORY_EPOCHS)
+    .map((e) => ({ epoch: e.epoch, secret: e.secret, leftAt: e.leftAt }))
 }
