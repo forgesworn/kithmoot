@@ -417,8 +417,8 @@ import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope }
 import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
-import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, isSpryPairingRevoked, markSpryPairingRevoked } from './spry-pairing.js'
-import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, runSpryUnpair } from './spry-withdrawals.js'
+import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, adoptAccountSpryPairing } from './spry-pairing.js'
+import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, runSpryUnpair, finishSpryUnpair } from './spry-withdrawals.js'
 import { confirmSpryPairingTarget } from './spry-pairing-prompt.js'
 import { SpryAccountSync } from './spry-account-sync.js'
 import { SpryRoom } from './spry-room.js'
@@ -2946,19 +2946,10 @@ function startRoomBookmarks(account: SignetSession): void {
     chatGroupsChanged: chatLayoutChanged,
     spry: pair => {
       // A pairing this device unpaired with the node's confirmation is not
-      // taken back from an account copy that predates the removal: the
-      // account is told again instead.
-      let revoked = false
-      try { revoked = !!pair && isSpryPairingRevoked(localStorage, pair.id) } catch { revoked = false }
-      if (revoked) {
-        // Told again only while this device holds no other pairing for it.
-        setTimeout(() => {
-          let local: SpryPairing | undefined
-          try { local = loadSpryPairing(localStorage, account.pubkey) } catch { return }
-          if (!local && nostrSession === account) void spryAccountSync?.save(null)
-        }, 0)
-        return
-      }
+      // taken back from an account copy that predates the removal.
+      if (!adoptAccountSpryPairing(localStorage, account.pubkey, pair, () => setTimeout(() => {
+        if (nostrSession === account) void spryAccountSync?.save(null)
+      }, 0))) return false
       let previous: string | undefined
       try { previous = ownSpryPairing(account.pubkey)?.id } catch { previous = undefined }
       let cleared: SpryPairing | undefined
@@ -25981,19 +25972,8 @@ $('spryPairingRemove').addEventListener('click', async () => {
     setStatus(await runSpryUnpair({
       unpair: () => pair ? spryUnpair(pair) : Promise.resolve('removed'),
       finish: () => {
-        // Whoever is signed in by now: the node removed it, so it goes here.
-        // The stored pairing goes only if it is still this one.
-        let stored: SpryPairing | undefined
-        try { stored = loadSpryPairing(localStorage, participant) } catch { stored = undefined }
-        if (pair ? stored?.id === pair.id : currentIdentity().pubkey === participant) { try { removeSpryPairing(localStorage) } catch { /* Refused on load: revoked. */ } }
-        if (pair) { try { markSpryPairingRevoked(localStorage, pair.id) } catch { /* The removal below still holds. */ } }
-        // The rooms close first, then the pairing's requests go: every grant
-        // of the pairing went with it.
-        dropSpryRooms(participant)
-        if (pair) {
-          try { spryWithdrawals.removePairing(pair.id) } catch { /* Gated until it settles or expires. */ }
-          try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ }
-        }
+        finishSpryUnpair({ store: localStorage, participant, pair, signedIn: () => currentIdentity().pubkey,
+          dropRooms: () => dropSpryRooms(participant), withdrawals: spryWithdrawals })
         spryFailedAt = undefined
       },
       tell: async () => sync ? await sync.save(null) : undefined,

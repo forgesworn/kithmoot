@@ -20,7 +20,8 @@ export function accountSyncServices(options: {
   chatGroupsChanged?(): void
   changed(): void; status(message: string): void
   admissions?: BookmarkAdmissions
-  spry(pair: SpryPairing | null): void; spryStatus(message: string): void
+  /** Returns false when the pairing was refused here. */
+  spry(pair: SpryPairing | null): unknown; spryStatus(message: string): void
   read(room: string, positions: ReadPositions): void
 }) {
   const { network, account, store } = options
@@ -35,7 +36,7 @@ export function accountSyncServices(options: {
     () => { if (!permitted || current()) options.changed() },
     message => { if (current()) options.status(message) }, options.admissions, current)
   const spry = permitted && account.signer.nip44 ? new SpryAccountSync(store, account.signer, borrow(),
-    pair => { if (current()) options.spry(pair) }, message => { if (current()) options.spryStatus(message) }, current) : undefined
+    pair => current() ? options.spry(pair) : undefined, message => { if (current()) options.spryStatus(message) }, current) : undefined
   const read = permitted && account.signer.nip44 ? new ReadPositionSync(account.signer,
     signerSelfCrypt({ pubkey: account.signer.pubkey, nip44: account.signer.nip44 }), borrow(),
     (room, positions) => { if (current()) options.read(room, positions) }) : undefined

@@ -5,6 +5,8 @@ import type { SignetSigner } from 'signet-login'
 import type { RelayTransport } from '../../src/relay-pool.js'
 import { memoryDeviceStore } from './device-store.js'
 import { SpryAccountSync } from './spry-account-sync.js'
+import { adoptAccountSpryPairing, loadSpryPairing, markSpryPairingRevoked, removeSpryPairing, saveSpryPairing } from './spry-pairing.js'
+import type { SpryPairing } from '../../src/spry.js'
 
 function actor(secret = generateSecretKey()) {
   const pubkey = getPublicKey(secret)
@@ -154,4 +156,48 @@ it('produces a real self-encrypted browser record for independent client interop
     reader.close()
   }
   sync.close()
+})
+
+it('a pairing unpaired here is not adopted again from an account copy that predates the removal', async () => {
+  const signer = actor(), device = memoryDeviceStore()
+  const local = new Map<string, string>()
+  const storage = { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) }, removeItem: (k: string) => { local.delete(k) } }
+  const events: Event[] = [], statuses: string[] = []
+  let live = true
+  const relay: RelayTransport = { publish: vi.fn(async event => { events.push(event) }), subscribe: () => () => {}, close: () => {} }
+  // As the app adopts: refused when revoked, and the account told again.
+  const adopt = (sync: () => SpryAccountSync) => (value: SpryPairing | null) => {
+    if (!adoptAccountSpryPairing(storage, signer.pubkey, value, () => { void sync().save(null) })) return false
+    if (value) saveSpryPairing(storage, value, signer.pubkey)
+    else removeSpryPairing(storage)
+  }
+  const first: SpryAccountSync = new SpryAccountSync(device, signer, relay, adopt(() => first), message => statuses.push(message), () => live)
+  first.start()
+  expect(await first.save(pair())).toBe(true)
+  expect(loadSpryPairing(storage, signer.pubkey)?.id).toBe(pair().id)
+  // The node confirmed the unpair, but the account changed before it could
+  // be told: the removal time was never stored.
+  removeSpryPairing(storage)
+  markSpryPairingRevoked(storage, pair().id)
+  live = false
+  expect(await first.save(null)).toBe(false)
+  expect(events).toHaveLength(1)
+  expect(JSON.parse(device.get(`kithmoot.spry-sync.${signer.pubkey}`)!).removalAt).toBeUndefined()
+  first.close()
+  // The account next connects, holding the older copy.
+  live = true
+  statuses.length = 0
+  const second: SpryAccountSync = new SpryAccountSync(device, signer, relay, adopt(() => second), message => statuses.push(message), () => live)
+  second.start()
+  await vi.waitFor(() => expect(events).toHaveLength(2))
+  expect(loadSpryPairing(storage, signer.pubkey), 'not adopted').toBeUndefined()
+  const told = JSON.parse(await signer.nip44!.decrypt(signer.pubkey, events[1]!.content))
+  expect(told.pairing, 'the account is told').toBeNull()
+  expect(statuses.some(message => message.startsWith('Spry loaded'))).toBe(false)
+  // Without the marker, that copy would have been adopted.
+  local.clear()
+  const third = harness(signer, memoryDeviceStore())
+  await third.sync.receive(events[0]!)
+  expect(third.adopted).toEqual([pair()])
+  second.close(); third.sync.close()
 })

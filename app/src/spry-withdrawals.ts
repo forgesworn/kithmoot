@@ -1,5 +1,5 @@
 import { spryGrant, spryHoldsNoGrant, spryRegisterDevices, spryRemovalRefusal, spryRemoveGrant, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { clearSpryWithdrawalDamage, dropSpryWithdrawalDamage, readSpryWithdrawalStore, spryWithdrawalDamage, findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
+import { loadSpryPairing, markSpryPairingRevoked, removeSpryPairing, clearSpryWithdrawalDamage, dropSpryWithdrawalDamage, readSpryWithdrawalStore, spryWithdrawalDamage, findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
   SPRY_WITHDRAWAL_LIFETIME_MS, SPRY_WITHDRAWALS_KEY, type SpryWithdrawal, type SpryWithdrawalId } from './spry-pairing.js'
 
 /**
@@ -451,6 +451,37 @@ export function closedRoomWithdrawal(input: { participant: string; room: string;
     offer: own?.offer ?? null, reason: 'leave', share: false, state: 'pending', keys: [], revision: 0, createdAt: input.now, attempts: 0, nextAt: input.now }
 }
 
+/**
+ * The local steps of an unpair the node confirmed, whoever is signed in by
+ * now: the stored pairing goes if it is still this one, the pairing is
+ * remembered as revoked (account sync never takes it back), the rooms leave
+ * it, and its requests and every damaged entry go.
+ */
+export function finishSpryUnpair(io: {
+  store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+  participant: string
+  pair?: SpryPairing
+  /** The identity signed in now, if it can be read. */
+  signedIn: () => string | undefined
+  dropRooms: () => void
+  withdrawals: Pick<SpryWithdrawals, 'removePairing' | 'clearDamaged'>
+}): void {
+  const { store, participant, pair } = io
+  let stored: SpryPairing | undefined
+  let unreadable = false
+  try { stored = loadSpryPairing(store, participant) } catch { unreadable = true }
+  let now: string | undefined
+  try { now = io.signedIn() } catch { now = undefined }
+  if (pair ? stored?.id === pair.id : unreadable && now === participant) { try { removeSpryPairing(store) } catch { /* Refused on adoption: revoked. */ } }
+  if (pair) { try { markSpryPairingRevoked(store, pair.id) } catch { /* The removal above still holds. */ } }
+  // The rooms close first, then the pairing's requests go: every grant of
+  // the pairing went with it.
+  try { io.dropRooms() } catch { /* Each room closes on its own. */ }
+  if (!pair) return
+  try { io.withdrawals.removePairing(pair.id) } catch { /* Gated until it settles or expires. */ }
+  try { io.withdrawals.clearDamaged() } catch { /* Still gated. */ }
+}
+
 export interface SpryUnpairSteps {
   /** Ask the node to remove this pairing: throws unless it confirmed. */
   unpair: () => Promise<'removed' | 'none-held'>
@@ -466,7 +497,8 @@ export interface SpryUnpairSteps {
 export async function runSpryUnpair(steps: SpryUnpairSteps): Promise<string> {
   let result: 'removed' | 'none-held'
   try { result = await steps.unpair() } catch { return SPRY_TEXT.unpairFailed }
-  steps.finish()
+  // Each local step guards itself; a throw here still tells the account.
+  try { steps.finish() } catch { /* Shown as unpaired: the node removed it. */ }
   let told: boolean | undefined
   try { told = await steps.tell() } catch { told = false }
   if (told === false) return SPRY_TEXT.unpairedUntold

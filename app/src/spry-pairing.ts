@@ -199,7 +199,8 @@ export function readSpryWithdrawalStore(store: Pick<Storage, 'getItem'>): SpryWi
     let item: unknown
     try { item = JSON.parse(raw) } catch { item = undefined }
     const record = parseWithdrawal(item)
-    if (record && !records.some(other => sameWithdrawal(other, record))) { records.push(record); continue }
+    // A readable duplicate is dropped, as before: only the first is kept.
+    if (record) { if (!records.some(other => sameWithdrawal(other, record))) records.push(record); continue }
     const fields = item && typeof item === 'object' ? item as Partial<SpryWithdrawal> : {}
     const readable = typeof fields.participant === 'string' && HEX.test(fields.participant) && typeof fields.room === 'string' && HEX.test(fields.room) &&
       typeof fields.pairing === 'string' && PAIRING_ID.test(fields.pairing)
@@ -299,6 +300,20 @@ export function isSpryPairingRevoked(store: Pick<Storage, 'getItem'>, id: string
     const list: unknown = JSON.parse(store.getItem(SPRY_REVOKED_KEY) ?? '[]')
     return Array.isArray(list) && list.includes(id)
   } catch { return false }
+}
+/**
+ * Account sync's adoption check: false refuses a pairing this device
+ * unpaired with the node's confirmation. The account is then told again,
+ * unless this device holds another pairing (telling it would clear that).
+ */
+export function adoptAccountSpryPairing(store: Pick<Storage, 'getItem'>, participant: string, pair: SpryPairing | null, tellAgain: () => void): boolean {
+  let revoked: boolean
+  try { revoked = !!pair && isSpryPairingRevoked(store, pair.id) } catch { revoked = false }
+  if (!revoked) return true
+  let local: SpryPairing | undefined
+  try { local = loadSpryPairing(store, participant) } catch { return false }
+  if (!local) tellAgain()
+  return false
 }
 export function markSpryPairingRevoked(store: Pick<Storage, 'getItem' | 'setItem'>, id: string): void {
   if (!PAIRING_ID.test(id)) throw new Error('Invalid Spry pairing')

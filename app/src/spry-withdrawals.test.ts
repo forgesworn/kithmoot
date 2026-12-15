@@ -4,9 +4,9 @@ import type { RoomSession, ParticipantView, SpryRosterEntry } from '../../src/se
 import type { RoomDescriptor } from '../../src/types.js'
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { opaqueScope, spryUnpair, SpryRequestError, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { findSpryWithdrawal, isSpryPairingRevoked, markSpryPairingRevoked, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
+import { findSpryWithdrawal, isSpryPairingRevoked, loadSpryPairing, markSpryPairingRevoked, saveSpryPairing, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
   SPRY_WITHDRAWAL_LIMIT, SPRY_WITHDRAWALS_KEY, SpryWithdrawalsFull, type SpryWithdrawal } from './spry-pairing.js'
-import { closedRoomWithdrawal, runSpryUnpair, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
+import { closedRoomWithdrawal, finishSpryUnpair, runSpryUnpair, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
 import { SpryRoom, type SpryRoomOptions } from './spry-room.js'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -696,7 +696,7 @@ async function shares(r: ReturnType<typeof room>, node: ReturnType<typeof httpNo
 
 it('damaged items kept byte for byte', () => {
   const mem = memory()
-  store(mem, JSON.stringify(recordOf()), READABLE, UNREADABLE, '42', '"text"', 'null')
+  store(mem, JSON.stringify(recordOf()), READABLE, JSON.stringify(recordOf({ createdAt: 5 })), UNREADABLE, '42', '"text"', 'null')
   const w = worker(mem.store, { node: failing })
   expect(w.all().map(record => record.room)).toEqual([ROOM])
   // Every write keeps them, as they were.
@@ -707,7 +707,7 @@ it('damaged items kept byte for byte', () => {
   for (const raw of [READABLE, UNREADABLE, '42', '"text"', 'null']) expect(value).toContain(raw)
   expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw)).toEqual([READABLE, UNREADABLE, '42', '"text"', 'null'])
   expect(readSpryWithdrawalStore(mem.store).damaged[0]).toMatchObject({ participant: ME, room: ROOM, pairing: PAIR.id })
-  expect(w.all().map(record => record.room)).toEqual([OTHER_ROOM])
+  expect(w.all().map(record => record.room), 'a readable duplicate is not kept').toEqual([OTHER_ROOM])
 })
 
 it('a readable damaged item gates its room\'s own endpoint until share is turned on there', async () => {
@@ -820,7 +820,7 @@ it('unpair shows S11 only when the node did not confirm', async () => {
     'KithMoot tells them when your account next connects.')
 })
 
-it('a revoked pairing is refused on adoption', () => {
+it('the revoked marker is kept and capped', () => {
   const mem = memory()
   expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(false)
   markSpryPairingRevoked(mem.store, PAIR.id)
@@ -832,5 +832,29 @@ it('a revoked pairing is refused on adoption', () => {
   mem.values.set('kithmoot.spry-revoked.v1', '{bad')
   expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(false)
   markSpryPairingRevoked(mem.store, PAIR.id)
+  expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
+})
+
+it('a confirmed unpair finishes here even if the identity changed meanwhile', () => {
+  const NEXT = getPublicKey(new Uint8Array(32).fill(9))
+  for (const signedIn of [ME, NEXT]) {
+    const mem = memory()
+    saveSpryPairing(mem.store, PAIR, ME)
+    store(mem, JSON.stringify(recordOf()), JSON.stringify(recordOf({ pairing: 'q'.repeat(43) })), UNREADABLE)
+    const w = worker(mem.store, { node: failing })
+    const dropRooms = vi.fn()
+    finishSpryUnpair({ store: mem.store, participant: ME, pair: PAIR, signedIn: () => signedIn, dropRooms, withdrawals: w })
+    expect(loadSpryPairing(mem.store, ME)).toBeUndefined()
+    expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
+    expect(dropRooms).toHaveBeenCalledOnce()
+    expect(w.all().map(record => record.pairing), 'its requests go').toEqual(['q'.repeat(43)])
+    expect(readSpryWithdrawalStore(mem.store).damaged).toEqual([])
+  }
+  // Another identity's pairing, saved meanwhile, stays.
+  const mem = memory()
+  const theirs = { ...PAIR, id: 'y'.repeat(43) }
+  saveSpryPairing(mem.store, theirs, NEXT)
+  finishSpryUnpair({ store: mem.store, participant: ME, pair: PAIR, signedIn: () => NEXT, dropRooms: () => { throw new Error('render') }, withdrawals: worker(mem.store) })
+  expect(loadSpryPairing(mem.store, NEXT)).toEqual(theirs)
   expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
 })
