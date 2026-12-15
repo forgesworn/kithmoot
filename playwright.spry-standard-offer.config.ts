@@ -29,7 +29,7 @@ process.env.E2E_SPRY_PAIRING_SECRET ??= randomBytes(32).toString('hex')
 
 export default defineConfig({
   ...publisher,
-  testMatch: ['spry-standard-offer.spec.ts'], timeout: 240_000,
+  testMatch: ['spry-standard-offer.spec.ts', 'spry-withdrawal-real-node.spec.ts'], timeout: 240_000,
   outputDir: 'test-results/spry-standard-offer',
   use: { ...publisher.use, baseURL: `https://localhost:${port}/j/` },
   projects: publisher.projects!.map(project => ({ ...project, use: {

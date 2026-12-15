@@ -25,7 +25,7 @@ process.env.E2E_SPRY_HOST = host
 
 export default defineConfig({
   ...publisher,
-  testMatch: ['spry-room-relay.spec.ts'], timeout: 240_000,
+  testMatch: ['spry-room-relay.spec.ts', 'spry-withdrawal-real-node.spec.ts'], timeout: 240_000,
   outputDir: 'test-results/spry-room-relay',
   use: { ...publisher.use, baseURL: `https://localhost:${port}/j/` },
   projects: publisher.projects!.map(project => ({ ...project, use: {
