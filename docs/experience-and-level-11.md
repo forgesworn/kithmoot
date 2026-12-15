@@ -267,6 +267,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   producer. A closer playback target brought both changes under five
   seconds on two live 40 / 10 runs, but both missed microphone checks.
   One simultaneous cold start met timing and continuity targets.
+  [Optional start pacing](programme-listening.md#pacing-new-viewers-while-chat-and-voting-continue)
+  handled 2,000 HTTP readers alongside chat and voting. Only one of
+  twelve 50-player bursts met both targets. Pacing stays off by default.
   Repeat cold and live bursts at 50 with independent viewer capacity
   before scaling.
   Audience authorisation,

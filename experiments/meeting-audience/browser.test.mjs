@@ -229,3 +229,61 @@ test('a burst shares the precompressed player scripts and preserves identity res
     await rm(state, { recursive: true, force: true })
   }
 })
+
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' cancels a paced start and keeps chat open when the queue fills', async t => {
+    const state = await mkdtemp(join(tmpdir(), 'meeting-queue-'))
+    t.after(() => rm(state, { recursive: true, force: true }))
+    const now = Date.now()
+    const config = await prepareMeeting({ question: 'Topic?', labels: ['A', 'B'],
+      opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
+    const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port: 1, event: 'event-join', startsPerSecond: 40 } })
+    t.after(() => meeting.close())
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 720 } })
+    const media = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/programme/') || path === '/hls.js') media.push(path)
+    })
+    await page.goto(meeting.origin + '/#host=' + config.host + '&chat=' + config.writerPasses[0].pass)
+    const watch = page.getByRole('button', { name: 'Watch with sound' })
+    await page.locator('#watch:enabled').waitFor()
+    assert.equal(meeting.startStats().accepted, 0)
+    let attempts = 0
+    await page.route('**/watch-start', async route => {
+      attempts++
+      if (attempts === 2) return route.fulfill({ status: 429 })
+      if (attempts === 3) return route.continue()
+      return route.fulfill({ json: { waitMs: 1250 } })
+    })
+    const first = page.waitForResponse('**/watch-start')
+    await watch.click()
+    await first
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByText('Cancelled', { exact: true }).waitFor()
+    await watch.click()
+    await page.getByText('Lots of people are joining. Try again in two seconds.').waitFor()
+    assert(await watch.evaluate(button => button === document.activeElement))
+    await page.getByLabel('Message', { exact: true }).fill('Still here')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Message sent.', { exact: true }).waitFor()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.deepEqual(media, [])
+    const requested = page.waitForRequest('**/programme/index.m3u8', { timeout: 5000 })
+    await watch.click()
+    await requested
+    assert.equal(meeting.startStats().accepted, 1)
+    await page.getByRole('button', { name: 'Stop watching' }).click()
+    const last = page.waitForResponse('**/watch-start')
+    await watch.click()
+    await last
+    await page.getByRole('button', { name: 'Cancel' }).waitFor()
+    meeting.endProgramme()
+    await page.getByRole('heading', { name: 'Programme ended' }).waitFor()
+    assert(await page.locator('#watch').isDisabled())
+    assert(await page.locator('video').isHidden())
+  })
+}

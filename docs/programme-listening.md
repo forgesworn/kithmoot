@@ -1134,6 +1134,86 @@ to repeat these checks. Keep simultaneous cold and live joins at 50
 open until tested with sustained capacity on independent viewer hosts.
 No run here qualifies physical speech, audience admission or a public event.
 
+## Pacing new viewers while chat and voting continue
+
+On 15 December we tested an optional way to spread out the work of
+starting players. Viewers can all click at once. Each gets a start time
+no more than 1.25 seconds ahead or a suggestion to try again. The
+[setup guide](../experiments/meeting-audience/README.md#spread-out-playback-starts)
+covers the trade-off, cancellation and limits. Pacing is off by default.
+
+### Two thousand HTTP readers
+
+The M4 Max ran local Sapflow in whole-segment mode with a generated
+720p24 picture, AAC sound and two-second segments. Stock FFmpeg 8.0.1
+encoded the programme. Each HTTP reader had its own warmed connection
+and a chat stream. The start requests ran alongside voting and chat.
+
+At 1,600 starts per second all 2,000 slot requests succeeded. The
+longest assigned wait was 1,216 ms. The initial playlist arrived within
+1,237 ms at p95 and 1,298 ms at worst, including the wait. The readers
+then checked a playlist for each of 30 consecutive segments, one
+initialisation object and all 30 media objects. All 60,000 segment
+hashes matched. The slowest segment wave took 350 ms at p95.
+The media test took 59.034 seconds including startup.
+
+All 40,000 deliveries from 20 writers arrived with 200 readers
+reconnecting. Chat p95 was 54.1 ms. All 2,000 ballots were acknowledged
+within 4,702 ms. Replaying them after restart preserved every receipt
+and the signed result with no duplicates. The readers checked bytes.
+They did not decode pictures or sound.
+
+### Fifty simultaneous browser players
+
+The M4 ran the 16-person stage with a four-camera page, all 15 remote
+cameras at the producer, two protected presentations, low-latency Sapflow
+with one-second segments and 40 full headless Chromium players at nice
+19. The M1 ran ten more. Devices shared other workloads. We used
+generated media and simulated broadcast permission with sound output
+disabled. The stage and player checks continued during startup.
+
+Cold runs started publication just before the Watch clicks. Live runs
+gave it six seconds. Every row issued all 50 clicks together. Duration
+is the requested time after all players verified the gallery. Rate is the
+configured starts per second. Gallery and share times are milliseconds
+at p95, using the slower of the two changes for the share column. Idle
+is median CPU idle on the M4. The final column shows which checks failed.
+Timing covers a three-second gallery, five-second changes and at most
+0.5% buffering at p95. Continuity includes the stage and all players.
+
+| Duration | Join | Rate | Gallery | Share | Missing tones / checks | Idle | Result |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 30 s | Live | Off | 2,247 | 4,950 | 855 / 246,320 | 18.2% | Continuity |
+| 30 s | Live | 40 | 2,824 | 5,005 | 0 / 254,880 | 23.9% | Timing |
+| 30 s | Cold | 40 | 3,111 | 4,153 | 9,758 / 244,992 | 4.3% | Both |
+| 30 s | Cold | Off | 3,595 | 4,597 | 6,673 / 246,208 | 4.1% | Both |
+| 60 s | Live | 50 | 2,017 | 5,055 | 18 / 486,352 | 13.2% | Both |
+| 60 s | Cold | 50 | 2,928 | 3,418 | 0 / 485,136 | 10.8% | Pass |
+| 60 s | Live | 40 | 3,303 | 6,091 | 181 / 492,976 | 8.1% | Both |
+| 60 s | Cold | 40 | 3,200 | 3,795 | 144 / 485,040 | 5.9% | Both |
+| 60 s | Live | 50 | 3,037 | 5,626 | 3,979 / 505,232 | 8.4% | Both |
+| 60 s | Cold | 50 | 3,220 | 3,819 | 0 / 491,312 | 9.8% | Timing |
+| 60 s | Live | 50 | 3,210 | 5,966 | 920 / 488,656 | 4.6% | Both |
+| 60 s | Cold | 50 | 3,304 | 3,948 | 3,204 / 485,392 | 6.7% | Both |
+
+Only one burst met both targets. Even then the M4 had 10.8% median
+CPU idle against a target of 25%. In the last four runs the server
+accepted all 50 starts each time, yet none repeated that result. The
+changing load means we cannot isolate the effect of pacing.
+
+We also ran two checks with all ten viewers on the M1 and the stage
+on the M4. At one start per second, the server admitted two and asked
+eight to retry. The rehearsal correctly failed. At 50 starts per second,
+all ten joined. The gallery appeared in 1,551 ms at p95. The two
+changes took 4,709 and 4,735 ms at p95. There were no stalls or missed
+tones in 97,344 checks.
+
+[Aggregate results and build identities](evidence/programme-starts-20261215.json)
+include the failed runs. Repeat the 50-player bursts with dedicated
+viewer machines separate from the stage and encoder before increasing
+the audience. Real permissions, physical devices and listening tests
+remain open.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

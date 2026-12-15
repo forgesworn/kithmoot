@@ -12,6 +12,8 @@ function stop(message) {
   if (!session) return
   current = undefined
   session.events.abort()
+  clearTimeout(session.timer)
+  watch.textContent = 'Watch with sound'
   session.player?.destroy()
   video.pause()
   video.removeAttribute('src')
@@ -27,6 +29,40 @@ async function start() {
   if (current || watch.disabled) return
   const session = { events: new AbortController() }
   current = session
+  if (panel.hasAttribute('data-paced')) {
+    watch.textContent = 'Cancel'
+    status.textContent = 'Joining the broadcast…'
+    session.timer = setTimeout(() => {
+      if (session === current) stop('Could not connect. Try again.')
+    }, 5000)
+    try {
+      const reply = await fetch('/watch-start', {
+        method: 'POST', credentials: 'omit', signal: session.events.signal,
+      })
+      if (session !== current) return
+      if (reply.status === 429) {
+        stop('Lots of people are joining. Try again in two seconds.')
+        return
+      }
+      if (!reply.ok) throw new Error()
+      const { waitMs } = await reply.json()
+      if (session !== current) return
+      if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 1250) throw new Error()
+      clearTimeout(session.timer)
+      if (waitMs) {
+        session.timer = setTimeout(() => connect(session), waitMs)
+        return
+      }
+    } catch {
+      if (session === current) stop('Could not connect. Try again.')
+      return
+    }
+  }
+  return connect(session)
+}
+
+async function connect(session) {
+  if (session !== current) return
   const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
   const fail = () => {
     if (current === session) stop('Programme unavailable. Try again in a moment.')
@@ -119,7 +155,10 @@ function play(session) {
   })
 }
 
-watch.addEventListener('click', start)
+watch.addEventListener('click', () => {
+  if (current) stop('Cancelled')
+  else void start()
+})
 edge.addEventListener('click', () => {
   const ranges = video.seekable
   if (!current || !ranges.length) return

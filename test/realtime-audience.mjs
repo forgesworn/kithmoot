@@ -55,6 +55,11 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       }
       await observe(-1)
       mark('everyoneReady')
+      const starts = audience.startStats?.()
+      if (starts) {
+        assert.equal(starts.accepted, players)
+        assert.equal(starts.refused, 0)
+      }
       const joins = await audience.joins()
       const sampleSeconds = Number(process.env.KITHMOOT_AUDIENCE_SAMPLE_SECONDS ?? 0)
       assert(Number.isInteger(sampleSeconds) && sampleSeconds >= 0 && sampleSeconds <= 120)
@@ -75,6 +80,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       assert.equal(publications, 1)
       report = { publications, players, cohorts, windows, quality: audienceQuality(joins, playback), joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
         additionalHttpReaders: Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS ?? 0),
+        starts,
         screenChanges: scenes.slice(1).map(samples => screenChangeTiming(samples, players)),
         scenes, joins, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
     } finally {

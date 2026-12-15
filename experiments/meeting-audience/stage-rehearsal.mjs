@@ -51,6 +51,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       const [phone, paused] = pages
       const audience = {
         end: meeting.endProgramme,
+        startStats: meeting.startStats,
         async watch(points) {
           if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
           // A burst is the default. During a ramp keep the stage checks live
@@ -78,7 +79,9 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           const samples = await Promise.all(pages.map(async page => {
             const result = await page.waitForFunction(({ points, screen }) => {
               const status = document.getElementById('playback').textContent
-              if (status.includes('unavailable') || status.includes('ended')) throw new Error(status)
+              if (status.includes('unavailable') || status.includes('ended') || status.includes('Try again')) {
+                throw new Error(status)
+              }
               return window.readForwarded(points, screen)
             }, { points, screen }, { timeout: 30_000, polling: 100 })
             const sample = await result.jsonValue()
@@ -86,6 +89,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
             return sample
           })).catch(async error => {
             const failure = await sceneFailure(pages, screen)
+            if (meeting.startStats) failure.starts = meeting.startStats()
             options.onSceneFailure?.(failure)
             console.log(JSON.stringify({ screen, observations: failure.players.map(p => p?.observation) }))
             throw error

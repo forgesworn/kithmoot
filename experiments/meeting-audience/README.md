@@ -65,6 +65,33 @@ A full or failed read returns 503. Missing objects return 404. The player uses l
 ([Apache 2.0](https://github.com/video-dev/hls.js/blob/v1.7.4/LICENSE))
 with a native HLS fallback. No peer assistance is enabled.
 
+### Spread out playback starts
+
+Set `KITHMOOT_AUDIENCE_STARTS_PER_SECOND` on the demo or rehearsal
+to try a rate from 1 to 2,500 new players per second. Omit it for
+immediate starts. For example, use 50 to give 50 simultaneous requests
+slots 20 ms apart. This adds up to 980 ms to the last request when
+all 50 arrive together. Include that time in the three-second budget
+from pressing Watch to getting picture and sound. Measure the stage
+and players on your equipment before choosing a rate.
+
+With pacing enabled, Watch makes an empty same-origin POST to
+`/watch-start` before loading the decoder or playlist. The meeting
+returns a relative delay. The player offers Cancel while it waits.
+A delay above 1,250 ms gets HTTP 429 with a two-second retry suggestion.
+The user can try again or stay in chat. Cancellation leaves the short
+slot unused. Losing the event stream or ending the programme cancels
+the wait. Existing viewers keep their usual media requests.
+
+This is cooperative pacing. A client can skip the request. It grants
+no access and sets no hard limit on the number of viewers. The server
+remembers one next-start time and aggregate counts per meeting. It
+needs no viewer identifier. A delay can reveal that other viewers are
+joining. The forwarded rehearsal records the rate, accepted, deferred
+and refused requests and longest assigned delay in `audience.starts`.
+If a scene fails, check `audienceSceneFailure.starts`. The original
+Watch clicks can still happen simultaneously.
+
 ## Data and trust boundaries
 
 - Watching the chat establishes one receive-only event stream. Writing is an
@@ -125,6 +152,14 @@ connections. From this directory run
 ulimit -n 16384
 SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal KITHMOOT_AUDIENCE_SEGMENTS=30 npm run rehearse
 ```
+
+To include playback start requests, add
+`KITHMOOT_AUDIENCE_STARTS_PER_SECOND=1600` to that command. Each reader
+requests a slot on its own warmed connection, waits and fetches the
+master playlist. A refusal fails the wave. The reported startup time
+includes waiting and receiving the initial playlist. The subsequent
+segment requests are still synchronised to exercise peak demand.
+[See the combined measurements](../../docs/programme-listening.md#pacing-new-viewers-while-chat-and-voting-continue).
 
 Omit both Sapflow variables for the original chat and voting rehearsal.
 The optional media test requests 2 to 30 consecutive whole segments

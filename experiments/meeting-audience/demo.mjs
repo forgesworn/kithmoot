@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+import { configuredStartRate } from './starts.mjs'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
 
 const assets = fileURLToPath(new URL('.', import.meta.url))
@@ -12,7 +13,8 @@ const config = await prepareMeeting({
   opens: now - 1000, closes: now + 120_000, voters: 3, writers: ['Demo attendee'],
 })
 const programme = process.env.SAPFLOW_EVENT || process.env.SAPFLOW_PORT
-  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT } : undefined
+  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT,
+      startsPerSecond: configuredStartRate(process.env) } : undefined
 const meeting = await openMeeting(config, { state, assets, programme })
 const url = meeting.origin + '/#host=' + config.host
 console.log('Audience   ' + url)
