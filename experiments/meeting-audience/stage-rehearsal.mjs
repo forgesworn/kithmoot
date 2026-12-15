@@ -32,11 +32,15 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         for (let i = 0; i < players; i++) {
           const page = await host.newPage({ viewport: { width: pages.length ? 960 : 320, height: 740 } })
           pages.push(page)
-          page.on('response', response => {
-            if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
-          })
         }
       }
+      const [phone, paused] = pages
+      // One known fragment is enough to check withdrawal at the origin.
+      // Avoid sending every playlist and fragment event from every browser
+      // to the controller. All players still verify media and teardown.
+      paused.on('response', response => {
+        if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
+      })
       // Bound simultaneous navigation and instrumentation on a live
       // stage. Watch clicks below still use the requested join pattern.
       for (let start = 0; start < pages.length; start += 4) {
@@ -48,7 +52,6 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           if (options.measureDecoder) decoders[i] = await observeDecoder(page)
         }))
       }
-      const [phone, paused] = pages
       const audience = {
         end: meeting.endProgramme,
         startStats: meeting.startStats,

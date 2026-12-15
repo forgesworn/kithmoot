@@ -1555,6 +1555,99 @@ single-machine failure and full-stage capacity open.
 include the original failures and the wait before publication.
 Private logs are under `km-startup-20261215`.
 
+## Locating a shared audio interruption
+
+On 15 December 2026 we put the 16 stage pages, two protected shares,
+operator, producer and viewers on the same M4 Max. This removes the
+M1 and its tunnel from the test. The shared machine ran other workloads.
+Each viewer used a separate full Chromium context at nice 19. The stage
+kept its four-camera pages, with all 15 remote cameras at the producer.
+We kept one-second keyframes, VideoToolbox, low-latency Sapflow, cold
+simultaneous Watch clicks and a limit of 50 starts per second. All media
+was generated, broadcast approvals were simulated and speakers were off.
+
+### Checking the measurements
+
+The [stage report](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+now records which audio paths resumed after a gap longer than 150 ms.
+It keeps the longest interval between camera callbacks in each stage
+page for that sample and the one before it. A separate operator reading
+counts datagrams dropped in the interval containing its worst timer slip.
+
+For a control, a temporary test driver held stage page 6's main thread
+for 450 ms seven seconds after everyone verified the gallery. That
+page had a 496 ms camera interval in the preceding sample. All 32
+affected paths involved page 6. Its microphone was interrupted at
+15 listeners and its own 17 incoming feeds were interrupted. The
+operator dropped no datagrams. The run correctly failed. The driver
+used for the other trials contains no injected delay.
+
+### Five minutes on one machine
+
+Each five-minute run checked both presentations every minute. Gallery
+and slowest screen timings are p95 milliseconds. Missing tones count
+individual microphone checks. One pause can affect many stage paths.
+
+| Run | Viewers | Median CPU idle | Gallery | Screen | Missing tones | Gaps over 150 ms | Failed windows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 50 | 17.45% | 2,988 | 3,531 | 35 | 0 | 3 / 291 |
+| With path measurements | 50 | 12.92% | 3,008 | 10,642 | 64,616 | 1,450 | 15 / 290 |
+| One response listener | 50 | 5.17% | 3,101 | 11,777 | 299,188 | 0 | 76 / 289 |
+| One response listener | 10 | 38.90% | 2,120 | 2,495 | 0 | 0 | 0 / 299 |
+
+**All three 50-viewer trials failed.** In the second trial, the
+first severe interval included all 270 audio paths. Across the seven
+affected intervals and their preceding samples, no observed camera
+interval exceeded 126 ms. The operator timer slipped 1,631 ms. It
+dropped 426 datagrams in that snapshot interval and 180 in the next.
+These observations locate a shared interruption. They cannot establish
+why the operator was delayed.
+
+The last two trials collected the fragment for the withdrawal check
+from the paused viewer alone. Every viewer still had to play and
+then clear media. In the third trial all 50 viewers stalled despite
+zero severe stage gaps. Background load varied. The runs cannot
+establish a performance benefit from reducing response listeners.
+Ten viewers passed with 480,992 tone checks and no missing tones.
+
+### An hour with ten viewers
+
+**The hour failed.** The ten players shared 3,600.333 seconds of
+observation. The initial gallery took 2,104 ms at p95. The first
+incomplete check came about 467 seconds in. Overall, 202 of 3,573
+shared checks failed and 87 of 120 screen changes missed five seconds
+at p95. The slowest change took 15,263 ms at p95. The stage reported
+24,583 resumed gaps over 150 ms across 97 intervals. These are counts
+across audio paths. The first affected interval included all 270 paths.
+The first twelve examples showed no camera interval longer than 62 ms
+in the affected or preceding samples.
+
+Median host idle CPU over the trial was 34.95%. It fell below 25% in
+387 of 1,109 readings. All eleven readings between 610 and 647 seconds
+from the start of host sampling had between 0.24% and 1.90% idle CPU.
+The first severe stage interruption was around 612 seconds on the
+stage clock. The host sampler started during setup.
+
+| Worst operator timer slip in a snapshot | Snapshots | Severe stage windows | Gaps over 150 ms | Median time inside synchronous sends |
+| --- | ---: | ---: | ---: | ---: |
+| Over 150 ms | 57 | 94 | 24,140 | 70.85% |
+| Up to 150 ms | 664 | 3 | 443 | 23.26% |
+
+We matched the end offset of each stage window to the operator interval
+covering the same offset since its measurement start. The clocks start
+on opposite sides of an IPC exchange and each worklet reports a gap on
+resumption. This is an approximate comparison. Send time includes any
+time the process was descheduled. The operator's longest timer slip was
+1,596 ms, yet its snapshot interval recorded no drops. A low drop count
+alone cannot verify timely delivery. Isolate forwarding from competing
+work and measure how much time each native send takes under load before
+repeating the hour. Keep both the stage and independent player checks.
+
+[Measurements, failures and build hashes](evidence/programme-stage-pauses-20261215.json)
+include the earlier trials with the operator interval calculated from
+their saved snapshots. The hour used the final report directly.
+Private logs are under `km-sampling-20261215`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both
