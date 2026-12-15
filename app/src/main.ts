@@ -234,6 +234,7 @@ import { cadenceReservedCounters } from './cadence-store.js'
 import { SpeakingMonitor } from './speaking-monitor.js'
 import { AudioActivity, type AudioSignal, type ParticipantSignal } from './audio-activity.js'
 import { withheldMark, withheldNote, type Withheld } from './withheld-media.js'
+import { mySeat, seatElsewhereLocked, seatElsewhereNews, seatElsewhereNotice, seatPlace, seatRowNote, type MySeat, type SeatFix, type SeatPlace } from './stage-seat.js'
 import { MetadataPanel } from './metadata-panel.js'
 import { metadataConnection } from './metadata-connection.js'
 import { cleanAttachment } from './attachment-metadata.js'
@@ -10343,16 +10344,18 @@ function updateUi(): void {
   // back when the lock lifts.
   const locked = !meetingLetsMeSend()
   if (!locked && roomMeeting()?.stage && session === mediaSession()) $('meetingNoticeText').textContent = stageMediaLabel()
+  const reason = locked ? meetingLockedReason() : ''
   for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) {
     const button = $(id)
     button.classList.toggle('meetingLocked', locked)
     if (locked) {
-      if (button.title !== MEETING_LOCKED) button.dataset.unlockedTitle = button.title
+      if (button.title !== button.dataset.lockedTitle) button.dataset.unlockedTitle = button.title
       button.setAttribute('aria-disabled', 'true')
-      button.title = MEETING_LOCKED
+      button.title = button.dataset.lockedTitle = reason
     } else {
       button.removeAttribute('aria-disabled')
-      if (button.title === MEETING_LOCKED) button.title = button.dataset.unlockedTitle ?? ''
+      if (button.title === button.dataset.lockedTitle) button.title = button.dataset.unlockedTitle ?? ''
+      delete button.dataset.lockedTitle
     }
   }
   updateScreenAudioNote()
@@ -13379,6 +13382,12 @@ const handsUp = new Map<string, number>()
 /** The newest hand message per participant, up or down, so an old "up"
  *  read after a newer "down" changes nothing. */
 const handsAt = new Map<string, number>()
+/** Seats already said to be on another connection, so each is said once:
+ *  this device's own, by state and call join, and other people's, by stage,
+ *  person and the call joins they came back with. In memory only. Kept
+ *  across a room switch, so going back to a call does not say it all again,
+ *  and cleared when the stage ends. */
+const announcedSeats: { mine?: string; theirs: Set<string> } = { theirs: new Set() }
 let meetingRepostTimer: ReturnType<typeof setTimeout> | undefined
 /** How often the authority posts a meeting policy that is on again, so a
  *  member who arrives hours in still reads it from the control log. */
@@ -13501,10 +13510,40 @@ function meetingLetsMeSend(): boolean {
   return allowsMedia(mediaSession(), callMeeting(), mediaMe(), mediaSession()?.device)
 }
 
+/** This device's own seat on the call's invited stage, judged from its own
+ *  call join and the roster's joins for its other devices in the call, and
+ *  how a seat left with an earlier connection comes back. */
+function ownSeat(s: RoomSession | undefined, me: string): { seat: MySeat; fix: SeatFix } {
+  const stage = currentStage(s)
+  if (!s || !stage) return { seat: 'none', fix: 'hand' }
+  const view = s.participants().find(v => v.participant === me)
+  const others = view?.call?.id === stage.call ? view.call.devices.filter(d => d !== s.device).map(d => [d, view.callJoins?.[d]] as const) : []
+  const fix: SeatFix = stage.seats[0]?.participant !== me ? 'hand' : canResumeStage(s, stage) ? 'resume' : 'host-device'
+  return { seat: mySeat(stage, me, [s.device, s.callJoin], others), fix }
+}
+
+/** The words for this device's seat when another connection holds it,
+ *  once for each state and call join; nothing when there is nothing new. */
+function ownSeatNews(s: RoomSession | undefined, me: string): string | undefined {
+  const { seat, fix } = ownSeat(s, me)
+  if ((seat !== 'other-device' && seat !== 'elsewhere') || !s?.callJoin) return
+  const key = `${seat}:${fix}:${s.callJoin}`
+  if (announcedSeats.mine === key) return
+  announcedSeats.mine = key
+  return seatElsewhereLocked(seat, fix)
+}
+
+/** Why the controls are locked: a seat held on another connection is not
+ *  the same as no seat, and raising a hand alone does not fix it. */
+function meetingLockedReason(): string {
+  const { seat, fix } = ownSeat(mediaSession(), mediaMe())
+  return seat === 'other-device' || seat === 'elsewhere' ? seatElsewhereLocked(seat, fix) : MEETING_LOCKED
+}
+
 /** Refuses, with the reason, turning something on that the policy locks. */
 function meetingRefuses(): boolean {
   if (meetingLetsMeSend()) return false
-  setStatus(MEETING_LOCKED)
+  setStatus(meetingLockedReason())
   return true
 }
 
@@ -13530,6 +13569,11 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
   if (before && (before.version > next.version ||
       (before.version === next.version && (before.sig !== next.sig || before.audio || before.stage || (!next.audio && !next.stage))))) return
   meetings.set(s.roomId, next)
+  // A stage that ends takes what was said about its seats with it.
+  if (before?.stage && !next.stage) {
+    announcedSeats.mine = undefined
+    announcedSeats.theirs.clear()
+  }
   if (studioBinding?.session === s) {
     readCallStudio(studioBinding)
     scheduleOffers(studioBinding)
@@ -13538,10 +13582,16 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
     const me = mediaMe()
     const could = allowsMedia(s, before, me, s.device)
     const can = allowsMedia(s, next, me, s.device)
+    // Leaving a seat, being moved off one or seeing it move to another
+    // connection is said as well as done: otherwise the controls lock with
+    // nothing to say why. Worked out only when said, so a seat's news is
+    // not spent on a line nobody sees.
+    const off = (): string => (next.stage && ownSeatNews(s, me)) || (next.stage ? 'You are in the audience now.' : 'Meeting mode: only speakers can talk or show video.')
     if (!can && (micTrack || cameraTrack || screenTrack)) {
-      setStatus(`Meeting mode: only speakers can talk or show video. ${describeStopped(stopSending())}`)
+      setStatus(`${off()} ${describeStopped(stopSending())}`)
     } else if (!can && could) {
       cancelCallCapture()
+      if (fresh && next.stage) setStatus(off(), 'progress')
     } else if (can && !could && fresh) {
       setStatus('You are a speaker now. Your microphone and camera are yours to turn on.')
     }
@@ -14474,16 +14524,31 @@ function renderMeeting(): void {
   const owner = session !== undefined && isRoomAuthority()
   const moderator = owner || (on && studioBinding?.session === session && studioStageRole(studioBinding && studioRole(studioBinding)))
 
+  // A seat on another connection: this one is watching, and says why. A
+  // guest raises a hand to be invited again; the host resumes hosting; a
+  // seat on their other device in the call needs nothing.
+  const own = ownSeat(session, me)
+  const away = own.seat === 'other-device' || own.seat === 'elsewhere' ? own.seat : undefined
+  const news = ownSeatNews(session, me)
+  if (news) setStatus(news, 'progress')
+
   const notice = $('meetingNotice')
   notice.hidden = !on
   const up = handsUp.has(me)
   for (const id of ['raiseHand', 'callRaiseHand']) {
     const raise = $(id)
-    raise.hidden = !on || speaker || offered !== undefined || (id === 'callRaiseHand' && docked())
+    raise.hidden = !on || speaker || offered !== undefined || (away !== undefined && (away === 'other-device' || own.fix !== 'hand')) || (id === 'callRaiseHand' && docked())
     raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
     raise.setAttribute('aria-pressed', String(up))
   }
-  const hands = [...handsUp.keys()].filter(p => !allowsMedia(session, policy, p))
+  // A hand counts until its owner is seated on a connection in the call: a
+  // seat left on an earlier connection is no answer to it.
+  // Read only on a stage: everywhere else the policy alone decides.
+  const roster = stage ? session?.participants() ?? [] : []
+  const seatedHere = (p: string): boolean => stage
+    ? rosterSeatPlace(stage, roster.find(v => v.participant === p)) === 'here'
+    : allowsMedia(session, policy, p)
+  const hands = [...handsUp.keys()].filter(p => !seatedHere(p))
   const moderation = $('openCallModeration')
   moderation.hidden = !moderator || docked()
   $('callRaisedHands').hidden = hands.length === 0
@@ -14496,6 +14561,7 @@ function renderMeeting(): void {
       ? !stage ? 'Invited stage · Join the current call to watch.'
         : offered !== undefined ? 'Invited · Check your devices privately before joining the stage.'
         : speaker ? stageMediaLabel()
+        : away ? seatElsewhereNotice(away, own.fix)
         : stage.waiting.includes(me) ? 'Watching · In the queue for a seat'
         : up ? 'Hand raised · Waiting for an invitation' : 'Watching · Raise your hand to speak.'
       : moderator
@@ -14554,7 +14620,7 @@ function renderMeeting(): void {
     $('stageCount').textContent = 'This stage belongs to an earlier call or device. End it to start a new stage.'
     return
   }
-  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call'>[] = [...(session?.participants() ?? [])]
+  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call' | 'callJoins'>[] = stage ? [...roster] : [...(session?.participants() ?? [])]
   if (stage) {
     for (const participant of [...stage.seats.map(s => s.participant), ...stage.waiting]) {
       if (!views.some(v => v.participant === participant)) views.push({ participant, agent: false })
@@ -14576,10 +14642,21 @@ function renderMeeting(): void {
     row.append(who)
     const isSpeaker = stage ? !!seat && 'endpoint' in seat : !!policy?.speakers.includes(view.participant)
     const reserved = !!seat || !!queued
-    if (stage && isSpeaker && !view.call?.devices.some(device => allowsMedia(session, policy, view.participant, device))) {
-      who.append(' (left the stage)')
+    // Seated, but not on any connection they have in the call: they left
+    // it, or came back on a new connection the seat does not follow. The
+    // host is told once, so a rejoin is not mistaken for leaving.
+    const place = stage && isSpeaker ? rosterSeatPlace(stage, view) : undefined
+    const note = stage && place && place !== 'here' ? seatRowNote(view.call?.id === stage.call, place) : undefined
+    if (note) who.append(note)
+    if (stage && place === 'elsewhere' && view.call?.id === stage.call) {
+      const key = `${stage.started}:${view.participant}:${view.call.devices.map(d => view.callJoins?.[d]).join()}`
+      if (!announcedSeats.theirs.has(key)) {
+        announcedSeats.theirs.add(key)
+        if (announcedSeats.theirs.size > 200) announcedSeats.theirs.delete(announcedSeats.theirs.values().next().value!)
+        setStatus(seatElsewhereNews(personLabel(view.participant)), 'progress')
+      }
     }
-    if (handsUp.has(view.participant) && !isSpeaker) {
+    if (handsUp.has(view.participant) && !(stage ? place === 'here' : isSpeaker)) {
       const hand = document.createElement('span')
       hand.className = 'note handRaised'
       hand.textContent = 'hand raised'
@@ -14619,6 +14696,14 @@ $('recordToggle').addEventListener('click', () => {
 })
 $('raiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
 $('callRaiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
+
+/** Where `view`'s seat is, judged from the devices they have in the
+ *  stage's own call. Nobody in it has no device to judge, so `unknown`. */
+function rosterSeatPlace(stage: InvitedStage, view: Pick<ParticipantView, 'participant' | 'call' | 'callJoins'> | undefined): SeatPlace {
+  if (!view) return 'unknown'
+  const devices = view.call?.id === stage.call ? view.call.devices : []
+  return seatPlace(stage, view.participant, devices.map(device => [device, view.callJoins?.[device]] as const))
+}
 
 /** A room left, or switched away from: its hands are its own, and a
  *  recording of its call stops with it. The policies stay, keyed by room,

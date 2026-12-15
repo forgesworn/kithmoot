@@ -1,10 +1,11 @@
 {
-  "id": "2026-12-14-withheld-notices",
+  "id": "2026-12-14-stage-seats",
   "date": "14 December 2026",
-  "title": "Resume hosting, display settings and no silent gaps in meetings",
+  "title": "Resume hosting, display settings and clearer meetings",
   "changes": [
     "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on.",
     "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why.",
+    "On an invited stage, a seat stays with the connection that took it. If you rejoin, you and the host are now told so, and your raised hand reaches the host so they can invite you again. A second device in the call says your seat is with your other device.",
     "Choose a light, dark or high contrast appearance and a colour vision palette in Settings under Display. Call controls fit better at large text sizes, and shapes and words help you spot who is speaking.",
     "Prioritise speech is now on by default. If your voice starts breaking up, KithMoot can pause your camera while you keep talking. Screen sharing continues. Choose Show camera anyway to override this for the call."
   ]

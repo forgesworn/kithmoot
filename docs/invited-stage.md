@@ -18,6 +18,13 @@ the call. A raised hand is a request, never permission to publish.
 - **Leave stage** stops local capture immediately and asks the host to free
   the seat. **Move to audience** withdraws permission. After a call disconnect
   and fresh join, the host can free a previous seat and invite the guest again.
+  Neither side is left to guess: the guest's app says their seat is with an
+  earlier connection and asks them to raise a hand, and the host's list marks
+  the seat as with an earlier connection, shows the hand and says so once. A
+  guest who left the call is marked as having left it. A second device in the
+  call says the seat is with their other device, which nothing needs to fix.
+  The words come from the signed stage and the roster's call joins; nothing
+  new is sent.
 - While the owner is away, new invitations and changes to seats must wait.
   When the same owner rejoins the same call, choose **Resume hosting** in
   **Run as a meeting**. This moves the host seat to the new connection.
