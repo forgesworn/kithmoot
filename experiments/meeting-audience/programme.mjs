@@ -97,17 +97,25 @@ export function programmeRoute({ port, event, audioEvent, lowLatency = false }, 
     return { status: 200, body }
   }
 
-  // Share one short startup wait across the event. Sapflow returns 404
-  // while it gathers the first keyframe and sound. With parts, players
-  // can continue immediately. Whole segments need their usual reserve.
-  const starting = new Set(lowLatency ? [event, audioEvent].filter(Boolean) : [])
+  // Whole segments need their initial retry to build a playback reserve.
+  // After a miss, keep each wave together while the publisher starts.
+  // The browser still owns the retry limit. Never wait for a missing
+  // manifest after a successful read or share state across renditions.
+  const starting = new Map([event, audioEvent].filter(Boolean).map(id => [id, 'first']))
   async function readProgramme(group, playlist) {
-    if (group.file !== 'index.m3u8' || !starting.delete(group.event)) return read(group, playlist)
-    const deadline = performance.now() + 3000
+    const phase = starting.get(group.event)
+    if (!phase || group.file !== 'index.m3u8') return read(group, playlist)
+    const first = phase === 'first'
+    const waitMs = first ? (lowLatency ? 3000 : 0) : 4000
+    const deadline = performance.now() + waitMs
     let result = await read(group, playlist)
     while (result.status === 404 && performance.now() < deadline) {
-      await yieldToIO(100, undefined, { signal: group.stop.signal })
+      await yieldToIO(first ? 100 : 250, undefined, { signal: group.stop.signal })
       result = await read(group, playlist)
+    }
+    if (!group.stop.signal.aborted) {
+      if (result.status === 200) starting.delete(group.event)
+      else if (result.status === 404) starting.set(group.event, 'waiting')
     }
     return result
   }

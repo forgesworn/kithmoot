@@ -7,6 +7,7 @@ import { createAnonymousAdmissionGate, type AdmissionChallenge, type AnonymousAd
 import { parseGroupEvent, isHostName, MAX_GRANT_SECONDS, type GroupEvent, type ParsedGrant } from '../../group-grants.js'
 import { NodeRoomRecaps } from './recaps.js'
 import { NodeRoomPolls } from './polls.js'
+import { HOST_RENEW_SECONDS, NodeHosts } from './hosts.js'
 import { NodeRefusal } from './refusal.js'
 
 export { NodeRefusal } from './refusal.js'
@@ -25,6 +26,18 @@ const KEY = /^[0-9a-f]{64}$/
 export const NONCES = { limit: 8192, authorities: 7680, others: 7168 }
 const SCOPES = new Set(['turn', 'relay-read', 'relay-write'])
 const VEIL_CHALLENGE_LIMIT = 256
+/** Node-wide limits, whoever opened the rooms. */
+const NODE_ROOMS = 32, NODE_DEVICES = 512, NODE_GRANT_RECORDS = 4096, NODE_OPERATIONS = 4096
+/** The share of each node-wide limit that rooms opened by hosts may use
+ * between them. The rest is always the owner's. */
+export const HOST_SHARE = 3 / 4
+/** Grant records a hosted room may hold at once, live or revoked and not yet
+ * expired, for each device place it has. Bounds admit-and-revoke churn. */
+export const HOST_RECORDS_PER_PLACE = 4
+/** A small room is still allowed this many, so that replacing a device now
+ * and then over a month is never refused. */
+export const HOST_RECORDS_FLOOR = 16
+const hostShare = (limit: number): number => Math.floor(limit * HOST_SHARE)
 function refusal(status: number, code: string): never { throw new NodeRefusal(status, code) }
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex')
 function canonical(value: unknown): string {
@@ -56,6 +69,7 @@ function veilPolicy(room: NodeRoom, value: unknown): string | undefined {
  * this store. Network work always happens after a committed transaction. */
 export class NodeLedger {
   readonly polls: NodeRoomPolls
+  readonly hosts: NodeHosts
   readonly recapPilot: boolean
   readonly collectiveRequests: boolean
   readonly #recaps?: NodeRoomRecaps
@@ -76,7 +90,7 @@ export class NodeLedger {
   constructor(path: string, options: { host: string; serviceKey: string; salt: string; maxRooms?: number; recapPilot?: boolean; collectiveRequests?: boolean; now?: () => number }) {
     if (!isHostName(options.host) || !KEY.test(options.serviceKey) || !options.salt) throw new Error('Invalid node identity')
     this.#host = options.host; this.#serviceKey = options.serviceKey; this.#salt = options.salt
-    this.#maxRooms = options.maxRooms ?? 32
+    this.#maxRooms = options.maxRooms ?? NODE_ROOMS
     if (!Number.isSafeInteger(this.#maxRooms) || this.#maxRooms < 1 || this.#maxRooms > 64) throw new Error('Invalid room limit')
     const clock = options.now ?? (() => Math.floor(Date.now() / 1000))
     this.#clock = () => {
@@ -103,7 +117,7 @@ export class NodeLedger {
     this.#db = db
     try {
       const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-      if (![0, 1, 2, 3].includes(version)) throw new Error('Unsupported node state version')
+      if (![0, 1, 2, 3, 4].includes(version)) throw new Error('Unsupported node state version')
       db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY,authority TEXT NOT NULL,inviter TEXT NOT NULL,ends INTEGER,state TEXT NOT NULL);
@@ -126,6 +140,12 @@ export class NodeLedger {
         db.exec("ALTER TABLE rooms ADD COLUMN existing INTEGER NOT NULL DEFAULT 0 CHECK(existing IN (0,1)); PRAGMA user_version=2")
       })
       this.polls = new NodeRoomPolls(db, room => this.room(room), this.#clock, run => this.#transaction(run))
+      // The first applied host message raises the schema version, so a daemon
+      // that predates host grants refuses the database instead of serving a
+      // hosted room it could never close for the operator.
+      this.hosts = new NodeHosts(db, this.#clock, run => this.#transaction(run), { serviceKey: this.#serviceKey, owner: () => this.meta('owner'),
+        label: room => hash(`${this.#salt}:host-room:${room}`).slice(0, 32), devices: room => this.active().filter(g => g.roomId === room).length,
+        applied: () => this.#raise(4) })
       const identity = hash(canonical({ host: this.#host, service: this.#serviceKey, salt: this.#salt }))
       const storedIdentity = this.meta('identity')
       if (storedIdentity && storedIdentity !== identity) throw new Error('Node state identity changed')
@@ -145,6 +165,9 @@ export class NodeLedger {
     this.#db.exec('BEGIN IMMEDIATE')
     try { const value = run(); this.#db.exec('COMMIT'); return value }
     catch (error) { this.#db.exec('ROLLBACK'); throw error }
+  }
+  #raise(version: number): void {
+    if (Number(this.#db.prepare('PRAGMA user_version').get()?.user_version) < version) this.#db.exec(`PRAGMA user_version=${version}`)
   }
   meta(key: string): string | undefined { return this.#db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value as string | undefined }
   setMeta(key: string, value: string): void { this.#db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value) }
@@ -166,29 +189,46 @@ export class NodeLedger {
       ...(row.ends === null ? {} : { ends: Number(row.ends) }), ...(row.existing === 1 ? { existing: true as const } : {}), state: row.state as RoomRow['state'] } : undefined
   }
   rooms(): RoomRow[] { return (this.#db.prepare('SELECT room FROM rooms ORDER BY room').all() as { room: string }[]).map(r => this.room(r.room)!) }
-  enrol(room: NodeRoom, admission?: unknown): void {
+  /** `host` is a signer other than the owner: the room is enrolled under
+   * that person's host grant, within its limits, or refused. */
+  enrol(room: NodeRoom, admission?: unknown, host?: string): void {
     const now = this.#clock()
     if (!KEY.test(room.room) || !KEY.test(room.authority) || room.inviter !== room.authority || room.authority === this.#serviceKey
-      || room.existing !== undefined && room.existing !== true
+      || room.existing !== undefined && (room.existing !== true || host !== undefined)
       || room.ends !== undefined && (!Number.isSafeInteger(room.ends) || room.ends <= now || room.ends > now + 30 * 86400)) refusal(400, 'invalid-room')
     const policy = veilPolicy(room, admission)
     this.#transaction(() => {
       if (this.meta('deleting') === '1') refusal(409, 'node-deleting')
-      if (this.#db.prepare('SELECT 1 FROM closed WHERE room_hash=?').get(this.#roomHash(room.room))) refusal(409, 'room-closed')
+      if (this.#db.prepare('SELECT 1 FROM closed WHERE room_hash=?').get(this.#roomHash(room.room))) {
+        // A hosted room's closure says nothing about the room the owner means:
+        // whoever enrolled it chose its authority. It never bars the owner.
+        if (host !== undefined || !this.hosts.retired(room.room)) refusal(409, 'room-closed')
+        this.#db.prepare('DELETE FROM closed WHERE room_hash=?').run(this.#roomHash(room.room))
+      }
       const old = this.room(room.room)
       if (old) {
+        // The owner is never told a host's room is theirs.
+        if (host === undefined && this.hosts.hostOf(room.room) !== undefined) refusal(409, 'room-hosted')
         if (old.authority !== room.authority || old.inviter !== room.inviter || old.ends !== room.ends || old.existing !== room.existing || old.state !== 'active') refusal(409, 'room-already-enrolled')
         if (this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(room.room)?.policy !== policy) refusal(409, 'room-already-enrolled')
+        if (host !== undefined && this.hosts.hostOf(room.room) !== host) refusal(409, 'room-already-enrolled')
         return
       }
+      // The host's record of a closed room outlives the node's general marker.
+      if (host !== undefined && this.hosts.retired(room.room)) refusal(409, 'room-closed')
+      const grant = host === undefined ? undefined : this.hosts.authorise(host, now, true)
+      // The id is the owner's from here: a host's old record of it must not outlive this room's own closure.
+      if (host === undefined) this.hosts.release(room.room)
+      if (host !== undefined && this.hosts.hosted().length >= hostShare(this.#maxRooms)) refusal(429, 'host-node-full')
       if (this.rooms().length >= this.#maxRooms) refusal(429, 'too-many-rooms')
       if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND expiration>?').get(room.authority, now)) refusal(403, 'authority-is-device')
       this.#db.prepare('INSERT INTO rooms(room,authority,inviter,ends,state,existing) VALUES(?,?,?,?,?,?)')
         .run(room.room, room.authority, room.inviter, room.ends ?? null, 'active', room.existing ? 1 : 0)
+      if (grant !== undefined) this.hosts.addRoom(grant, room.room, now)
       if (policy !== undefined) {
         this.#db.prepare('INSERT INTO veil_rooms(room,policy) VALUES(?,?)').run(room.room, policy)
         // A daemon that predates the gate must refuse this database on rollback.
-        this.#db.exec('PRAGMA user_version=3')
+        this.#raise(3)
       }
     })
   }
@@ -283,6 +323,12 @@ export class NodeLedger {
         if ([this.meta('owner'), this.#serviceKey, ...this.rooms().map(r => r.authority)].includes(event.device)) refusal(403, 'protected-key')
         if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND room<>? AND expiration>?').get(event.device, event.roomId, now)) refusal(403, 'device-belongs-to-another-room')
         if (event.status === 'active') {
+          if (this.hosts.blocked(event.device)) refusal(403, 'key-blocked')
+          if (!this.active().some(g => g.roomId === event.roomId && g.device === event.device)) {
+            this.hosts.admitDevice(event.roomId, now)
+            const hosted = new Set(this.hosts.hosted())
+            if (hosted.has(event.roomId) && this.active().filter(g => hosted.has(g.roomId)).length >= hostShare(NODE_DEVICES)) refusal(429, 'host-node-full')
+          }
           const admission = this.#db.prepare(`SELECT a.expires FROM veil_rooms v
             LEFT JOIN veil_admissions a ON a.room=v.room AND a.device=? AND a.revoked=0 WHERE v.room=?`).get(event.device, event.roomId)
           if (admission && (typeof admission.expires !== 'number' || admission.expires <= now || event.expiration > admission.expires)) {
@@ -296,6 +342,7 @@ export class NodeLedger {
           if (old.room !== event.roomId || old.device !== event.device) refusal(409, 'grant-id-rebound')
           if (event.createdAt <= Number(old.created)) refusal(409, 'stale-grant')
           if (old.status === 'revoked' && event.status === 'active') refusal(409, 'grant-revoked')
+          if (event.status === 'active' && this.hosts.places(event.roomId, now) !== undefined && now < (this.hosts.renewedAt(event.grantId) ?? -Infinity) + HOST_RENEW_SECONDS) refusal(429, 'host-renewal-limit')
           const parsed = parseGroupEvent(prior)
           if (!parsed.ok || parsed.parsed.type !== 'grant') refusal(503, 'stored-grant-invalid')
           if (event.status === 'revoked' && (event.expiration < Number(old.expiration)
@@ -308,12 +355,22 @@ export class NodeLedger {
           if (event.status === 'active' && event.expiration <= Number(old.expiration) && !cappedConfirmation) refusal(409, 'renewal-must-extend')
         }
         if (event.status === 'active' && this.active().some(g => g.roomId === event.roomId && g.device === event.device && g.grantId !== event.grantId)) refusal(409, 'device-already-granted')
-        if (!old && Number(this.#db.prepare('SELECT count(*) AS n FROM grants').get()?.n) >= 4096) refusal(429, 'grant-record-limit')
+        if (!old && Number(this.#db.prepare('SELECT count(*) AS n FROM grants').get()?.n) >= NODE_GRANT_RECORDS) refusal(429, 'grant-record-limit')
+        const places = old ? undefined : this.hosts.places(event.roomId, now)
+        // A room whose grant is revoked or ended only waits to be closed: it takes no new record.
+        if (places === 0) refusal(403, 'host-grant-revoked')
+        if (places !== undefined) {
+          // Only a record with a new id counts: renewing or revoking one already held adds none.
+          if (Number(this.#db.prepare('SELECT count(*) AS n FROM grants WHERE room=?').get(event.roomId)?.n) >= Math.max(HOST_RECORDS_FLOOR, HOST_RECORDS_PER_PLACE * places)) refusal(429, 'host-guest-limit')
+          const hosted = new Set(this.hosts.hosted())
+          if ((this.#db.prepare('SELECT room FROM grants').all() as { room: string }[]).filter(row => hosted.has(row.room)).length >= hostShare(NODE_GRANT_RECORDS)) refusal(429, 'host-node-full')
+        }
         this.#db.prepare('INSERT INTO grants(id,room,device,created,expiration,status,event) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET created=excluded.created,expiration=excluded.expiration,status=excluded.status,event=excluded.event')
           .run(event.grantId, event.roomId, event.device, event.createdAt, event.expiration, event.status, JSON.stringify(event.event))
+        if (event.status === 'active' && this.hosts.places(event.roomId, now) !== undefined) this.hosts.renewed(event.grantId, now)
         if (event.status === 'revoked') this.#db.prepare('UPDATE veil_admissions SET revoked=1 WHERE room=? AND device=?').run(event.roomId, event.device)
         const active = this.active()
-        if (active.length > 512 || active.filter(g => g.roomId === event.roomId).length > 256) refusal(429, 'device-limit')
+        if (active.length > NODE_DEVICES || active.filter(g => g.roomId === event.roomId).length > 256) refusal(429, 'device-limit')
       }
       if (event.type === 'reset' || event.status === 'revoked') this.#recaps?.cancel(event.roomId)
       return { changed: true, room: event.roomId }
@@ -326,7 +383,8 @@ export class NodeLedger {
     const rows = this.#db.prepare(`SELECT g.event FROM grants g JOIN rooms r ON r.room=g.room LEFT JOIN floors f ON f.room=g.room
       LEFT JOIN veil_rooms v ON v.room=g.room LEFT JOIN veil_admissions a ON a.room=v.room AND a.device=g.device
       WHERE g.status='active' AND g.expiration>? AND (r.ends IS NULL OR r.ends>?) AND (f.created IS NULL OR g.created>f.created)
-      AND (v.room IS NULL OR (a.revoked=0 AND a.expires>?)) ORDER BY g.room,g.device`).all(now, now, now)
+      AND (v.room IS NULL OR (a.revoked=0 AND a.expires>?))
+      AND NOT EXISTS (SELECT 1 FROM host_blocks b WHERE b.key=g.device AND b.state='blocked') ORDER BY g.room,g.device`).all(now, now, now)
     return rows.map(row => {
       const raw = JSON.parse(String(row.event)) as GroupEvent
       const cached = this.#parsed.get(raw.id)
@@ -369,8 +427,10 @@ export class NodeLedger {
       this.#db.prepare('DELETE FROM grants WHERE expiration<=?').run(now)
       this.#db.prepare('DELETE FROM veil_challenges WHERE expires<=?').run(now)
       this.polls.collect(now)
+      this.hosts.collect(now)
       this.#db.prepare('DELETE FROM floors WHERE created+?<?').run(MAX_GRANT_SECONDS + 30, now)
-      this.#db.prepare('UPDATE closed SET proof=NULL WHERE closed_at+?<?').run(30 * 86400, now)
+      // A room the node closed itself has no proof to drop: the mark that says so stays as long as the record.
+      this.#db.prepare("UPDATE closed SET proof=NULL WHERE closed_at+?<? AND proof IS NOT '{\"keep\":true}'").run(30 * 86400, now)
       // Keep the opaque anti-replay marker for the longest possible signed grant.
       this.#db.prepare('DELETE FROM closed WHERE closed_at+?<?').run(MAX_GRANT_SECONDS + 30, now)
       this.#db.prepare("DELETE FROM operations WHERE phase='done' AND json_extract(result,'$.completedAt')+?<?").run(30 * 86400, now)
@@ -384,23 +444,34 @@ export class NodeLedger {
   setChild(room: string, name: 'spry' | 'shelter', value: Record<string, unknown>): void {
     this.#db.prepare('INSERT INTO children(room,name,value) VALUES(?,?,?) ON CONFLICT(room,name) DO UPDATE SET value=excluded.value').run(room, name, JSON.stringify(value))
   }
-  beginOperation(id: string, room: string, payload: Record<string, unknown>): NodeOperation {
+  /** `own` marks a close the node began itself (a room's end, or a hosted
+   * room the node must close). It is never refused for want of room in the
+   * table: a node that cannot close a room cannot withdraw a host. */
+  beginOperation(id: string, room: string, payload: Record<string, unknown>, own = false): NodeOperation {
     if (!/^[0-9a-f]{32}$/.test(id)) refusal(400, 'invalid-operation')
     const result = this.#transaction(() => {
       const binding = hash(canonical({ room, payload }))
       const old = this.operation(id)
       if (old) { if (old.binding !== binding) refusal(409, 'operation-rebound'); return old }
       if (!this.room(room)) refusal(404, 'room-not-found')
-      if (Number(this.#db.prepare('SELECT count(*) AS n FROM operations').get()?.n) >= 4096) refusal(429, 'operation-limit')
+      const hosted = this.hosts.places(room, this.#clock()) !== undefined
+      if (!own) {
+        if (Number(this.#db.prepare('SELECT count(*) AS n FROM operations').get()?.n) >= NODE_OPERATIONS) refusal(429, 'operation-limit')
+        if (hosted && this.hosts.operations() >= hostShare(NODE_OPERATIONS)) refusal(429, 'host-node-full')
+      }
       if (this.operations().some(op => op.room === room)) refusal(409, 'room-already-closing')
       this.#recaps?.cancel(room)
       this.#db.prepare("UPDATE rooms SET state='closing' WHERE room=?").run(room)
       this.#db.prepare("INSERT INTO operations(id,room,binding,phase,payload,result) VALUES(?,?,?,'publishing',?,'{}')").run(id, room, binding, JSON.stringify(payload))
+      if (hosted) this.hosts.operation(id, own)
       return this.operation(id)!
     })
     this.#recaps?.checkpoint()
     return result
   }
+  /** The node is closing a hosted room its keeper had begun to close. The
+   * keeper's wait is cut short: access ends now, and nothing more is published. */
+  hasten(id: string): void { this.#db.prepare("UPDATE operations SET phase='teardown' WHERE id=? AND phase IN ('publishing','draining')").run(id) }
   operation(id: string): NodeOperation | undefined {
     const row = this.#db.prepare('SELECT * FROM operations WHERE id=?').get(id)
     return row ? { id: String(row.id), room: String(row.room), binding: String(row.binding), phase: String(row.phase), payload: JSON.parse(String(row.payload)), result: JSON.parse(String(row.result)) } : undefined
@@ -416,6 +487,7 @@ export class NodeLedger {
     this.#transaction(() => {
       this.#db.prepare('INSERT OR IGNORE INTO closed(room_hash,closed_at,proof) VALUES(?,?,?)').run(this.#roomHash(operation.room), this.#clock(), proof ? JSON.stringify(proof) : null)
       this.#db.prepare('DELETE FROM rooms WHERE room=?').run(operation.room)
+      this.hosts.closed(operation.room, this.#clock())
       this.#db.prepare("UPDATE operations SET room='',phase='erasing',payload='{}' WHERE id=?").run(id)
     })
   }
@@ -424,6 +496,8 @@ export class NodeLedger {
     const checkpoint = this.#db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()
     if (Number(checkpoint?.busy) !== 0) refusal(503, 'erasure-pending')
     this.advance(id, 'done', receipt)
+    // Nobody was ever given the id of a close the node began on a hosted room.
+    if (this.hosts.forgettable(id)) this.#db.prepare('DELETE FROM operations WHERE id=?').run(id)
   }
   closedProof(room: string): Record<string, unknown> | undefined {
     const row = this.#db.prepare('SELECT closed_at,proof FROM closed WHERE room_hash=?').get(this.#roomHash(room))

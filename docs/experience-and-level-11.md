@@ -281,7 +281,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   from the smaller viewer group. Stage audio gaps clustered around
   minute 53. [Gentle catch-up](programme-listening.md#keeping-a-viewer-close-to-live)
   recovered a delayed single player in three runs with 16 tones.
-  The full stage timed out under load. Separate the stage and
+  The full stage timed out under load.
+  [Waiting for a late publisher](programme-listening.md#joining-before-publication)
+  recovered ten early viewers after a 16-second delay on separate Macs.
+  Startup still exceeded three seconds. Separate the stage and
   audience machines, isolate audio gaps and repeat with headroom
   before scaling.
   Audience authorisation,

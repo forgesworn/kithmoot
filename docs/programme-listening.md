@@ -1512,6 +1512,49 @@ timeout remain unchanged. Investigate cold publication separately.
 include the early failure and the individual playback checks.
 Private measurements are under `km-drift-20261215`.
 
+## Joining before publication
+
+On 15 December 2026 we held publication for 16 seconds after a narrow
+viewer displayed the waiting message. With the previous proxy, each
+of ten players received seven missing playlist responses and gave up.
+This happened in both the low-latency and whole-segment trials.
+
+The proxy now shares another short wait when players retry a missing
+master playlist. The wait ends on success, withdrawal or the last
+viewer leaving. Each later request group gets up to four seconds.
+The original browser retry count, playback timeout and checks remain
+in place. Audio and video start independently.
+
+We ran one synthetic capture on the M1 with FFmpeg 8.0.1, VideoToolbox
+and Sapflow. Ten Chromium contexts ran together on the M4 with hardware
+sound disabled. We allowed 40 starts per second. Each passing run also
+checked advancing pictures, alternating stereo tones, chat, pause,
+return to live and rejoining. Both capture profiles ran with no extra
+delay. The delayed two-second tests used the default Chromium profile
+for parts and the MP4 profile for whole segments. Both profiles ran
+with delayed publication and one-second keyframes.
+
+| Delivery | Keyframe interval | Extra delay | Last player after publication request |
+| --- | ---: | ---: | ---: |
+| Low-latency parts | 2 s | 0 s | 4.23 and 4.67 s |
+| Whole segments | 2 s | 0 s | 6.57 and 7.20 s |
+| Low-latency parts | 2 s | 16 s | 4.33 and 4.38 s |
+| Whole segments | 2 s | 16 s | 7.10 and 9.40 s |
+| Low-latency parts | 1 s | 0 s | 3.38 and 3.97 s |
+| Low-latency parts | 1 s | 16 s | 3.49 and 3.98 s |
+
+The clock starts when the runner asks the producer to start. It
+excludes time spent waiting before publication. The full stage test
+starts at Watch and checks every gallery marker. Even this narrower
+measurement exceeded three seconds. Keep two-second keyframes as
+the default pending further timing and picture quality measurements.
+This test isolates late publication. It leaves the original overloaded
+single-machine failure and full-stage capacity open.
+
+[Run data and source hashes](evidence/programme-startup-20261215.json)
+include the original failures and the wait before publication.
+Private logs are under `km-startup-20261215`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both
