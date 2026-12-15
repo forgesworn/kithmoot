@@ -71,7 +71,7 @@ export interface SpryRoomOptions {
 }
 
 /** What the room needs of the withdrawal worker. */
-export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'wake' | 'settleNow' | 'subscribe'>
+export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'subscribe'>
 
 /** How stopping sharing went: `confirmed` (S1), `pending` (S2, or S4 from an
  *  old node that does not enforce the seal), `named` (S3: an old `spry:` node
@@ -147,6 +147,9 @@ export class SpryRoom {
   #withdrawals: SpryRoomWithdrawals
   #ownWorker?: SpryWithdrawals
   #stopping = false
+  /** Left (Leave or Forget room): the room shares nothing again, whatever
+   *  the stored choice says, until the switch turns it back on. */
+  #left = false
   #shareChoice: () => boolean | undefined
   #saveShare: (on: boolean) => void
   #changed: () => void
@@ -302,8 +305,7 @@ export class SpryRoom {
       if (this.#own) this.#blocked.add(this.#own.token)
       this.#recorded = mine.offer ?? this.#own ?? this.#recorded
       this.#moveOwn()
-      const choice = this.#shareChoice()
-      if (choice !== undefined) this.#share = choice
+      this.#reread()
       changed = true
     } else if (mine?.offer && mine.offer.token !== this.#recorded?.token) this.#recorded = mine.offer
     if (ended.length) this.#ended(ended)
@@ -311,14 +313,19 @@ export class SpryRoom {
       // Settled, or ended some other way: a fresh grant, shared only if the
       // stored choice says so.
       this.#pairRevision++
-      const choice = this.#shareChoice()
-      if (choice !== undefined) this.#share = choice
+      this.#reread()
       changed = true
     }
     if (!changed && !ended.length) { if (mine?.state !== had?.state || mine?.share !== had?.share) this.#changed(); return }
     if (this.#work) this.#peerUpdatePending = true
     else void this.refresh().catch(() => {})
     this.#changed()
+  }
+  /** The share choice as stored, unless this room was left. */
+  #reread(): void {
+    if (this.#left) { this.#share = false; return }
+    const choice = this.#shareChoice()
+    if (choice !== undefined) this.#share = choice
   }
   /** These tokens' requests went: never used or republished again. */
   #ended(tokens: readonly string[]): void {
@@ -625,8 +632,7 @@ export class SpryRoom {
         this.#offer = this.#own = own
         this.#offerPairing = pairing.id
         // Another tab may have changed the choice: read it again before publishing.
-        const choice = this.#shareChoice()
-        if (choice !== undefined) this.#share = choice
+        this.#reread()
         this.retain(own, pairing.id, this.#shares())
         await this.publish().catch(() => {})
       } catch (error) { failure = ownFailure = error; this.#onOwnFailure(Date.now()) }
@@ -655,6 +661,9 @@ export class SpryRoom {
         if (recorded) {
           this.#recorded = renewed
           this.retain(renewed, this.pairing?.id, false)
+          // Kept renewed in the record too, so a reopen still redeems it.
+          const id = this.#idOf()
+          if (id) { try { this.#withdrawals.renew(id, renewed) } catch { /* Renewed in memory either way. */ } }
           continue
         }
         if (mine) {
@@ -754,6 +763,7 @@ export class SpryRoom {
     if (this.#closed) return 'confirmed'
     if (on) {
       if (this.#share) return 'confirmed'
+      this.#left = false
       this.#share = true
       this.#saveShare(true)
       const mine = this.#record()
@@ -779,6 +789,7 @@ export class SpryRoom {
   leave(): 'queued' | 'full' | 'none' {
     if (this.#closed || !this.#share) return 'none'
     const stopped = this.#stop('leave')
+    if (stopped !== 'full') this.#left = true
     const id = this.#idOf()
     if (stopped === 'queued' && id) void this.#withdrawals.settleNow(id, () => this.#nextRevision()).catch(() => {})
     return stopped

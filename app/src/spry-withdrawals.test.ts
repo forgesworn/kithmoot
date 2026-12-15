@@ -140,6 +140,7 @@ it('pending keeps redeeming', async () => {
     expect(node.state.posts.filter(post => post.by === 'room' && post.path === '/v1/credentials').map(post => post.body.grant)).toContain(TOKEN)
     expect(node.paths('room')).not.toContain('/v1/grants')
     expect(apply).toHaveBeenCalled()
+    expect(findSpryWithdrawal(mem.store, id)!.offer!.expiresAt, 'the renewal is kept in the record, for a reopen').toBeGreaterThan(offerOf(TOKEN).expiresAt)
   } finally { b.close() }
 })
 
@@ -186,6 +187,15 @@ it('null offer gates own endpoint', async () => {
     expect(asked.body.scope, 'the room\'s own scope').toBe(opaqueScope(PAIR, ROOM))
     expect(findSpryWithdrawal(mem.store, id)?.offer?.token, 'the answer is written before the removal').toBe(TOKEN)
   } finally { b.close() }
+
+  // An own-endpoint offer saved without this pairing's id, in a room that shares.
+  const s = room([me])
+  const c = broker(s, node.fetcherFor('room'), w, { share: true }, offerOf(OTHER))
+  try {
+    await c.prepare()
+    await c.publish()
+    expect(s.published.some(d => d.spry?.endpoint === ENDPOINT)).toBe(false)
+  } finally { c.close() }
 })
 
 it('foreign token never recorded', async () => {
@@ -389,9 +399,9 @@ it('expiry deletes', async () => {
 
 it('expiry does not renew old token', async () => {
   const mem = memory(), node = httpNode()
-  const created = Date.now() - 1000
-  putSpryWithdrawal(mem.store, recordOf({ createdAt: created, keys: [key(1)] }))
-  const w = worker(mem.store, { node: failing, current: () => true, now: () => created + SPRY_WITHDRAWAL_LIFETIME_MS + 1000 })
+  // Made 30 days and a second ago; its grant kept renewed by redemption since.
+  putSpryWithdrawal(mem.store, recordOf({ createdAt: Date.now() - SPRY_WITHDRAWAL_LIFETIME_MS - 1000, keys: [key(1)] }))
+  const w = worker(mem.store, { node: failing, current: () => true })
   await w.run()
   const stored = findSpryWithdrawal(mem.store, id)!
   expect(stored.state).toBe('expired')
@@ -410,7 +420,17 @@ it('expiry does not renew old token', async () => {
     expect(apply).toHaveBeenCalled()
     await b.publish()
     expect(r.published).toEqual([])
+    expect(await w.settleNow(id), 'and never asked to end it again').toEqual({ state: 'expired' })
   } finally { b.close() }
+  // Share turned on deletes it, and shares the grant it held.
+  const s = room([me])
+  const c = new SpryRoom(s.session, PAIR, vi.fn(), node.fetcherFor('room'), deviceSk, undefined, () => {}, { withdrawals: w, share: false })
+  try {
+    await c.setShare(true)
+    expect(findSpryWithdrawal(mem.store, id)).toBeUndefined()
+    await c.refresh(); await c.publish()
+    expect(s.published.at(-1)?.spry?.token).toBe(TOKEN)
+  } finally { c.close() }
 })
 
 it('reopen made room re-shares', async () => {
@@ -454,6 +474,22 @@ it('leave queues', async () => {
     expect(choices).toEqual([false])
     expect(b.leave(), 'once').toBe('none')
     expect(loadSpryWithdrawals(mem.store)).toHaveLength(1)
+  } finally { b.close() }
+})
+
+it('leave latches share off, even in a room made here', async () => {
+  const mem = memory(), node = httpNode()
+  const w = worker(mem.store, { fetch: node.fetcherFor('worker') })
+  const r = room([me])
+  const b = broker(r, node.fetcherFor('room'), w, { share: true, shareChoice: () => true })
+  try {
+    await b.prepare()
+    expect(b.leave()).toBe('queued')
+    expect(await w.settleNow(id), 'the removal leave() started').toEqual({ state: 'settled' })
+    await vi.waitFor(() => expect(findSpryWithdrawal(mem.store, id)).toBeUndefined())
+    await b.refresh(); await b.publish()
+    expect(b.sharing).toBe(false)
+    expect(r.published.some(d => d.spry?.token === FRESH), 'the fresh grant stays to itself').toBe(false)
   } finally { b.close() }
 })
 

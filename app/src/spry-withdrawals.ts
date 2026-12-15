@@ -137,6 +137,14 @@ export class SpryWithdrawals {
     putSpryWithdrawal(this.#store, record)
     this.#emit()
   }
+  /** The recorded grant was redeemed and renewed: keep its later expiry, so
+   *  the room can still redeem it after a reopen. Only for the same token. */
+  renew(id: SpryWithdrawalId, offer: SpryOffer): void {
+    const record = this.find(id)
+    if (!record?.offer || record.offer.token !== offer.token || record.offer.endpoint !== offer.endpoint || offer.expiresAt <= record.offer.expiresAt) return
+    putSpryWithdrawal(this.#store, { ...record, offer: { ...record.offer, expiresAt: offer.expiresAt } })
+    this.#emit()
+  }
   remove(id: SpryWithdrawalId): void {
     removeSpryWithdrawal(this.#store, id)
     this.#emit()
