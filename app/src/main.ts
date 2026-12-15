@@ -25967,11 +25967,12 @@ $('spryPairingForget').addEventListener('click', async () => {
     let pair: ReturnType<typeof loadSpryPairing>
     try { pair = loadSpryPairing(localStorage, participant) } catch { pair = undefined }
     const label = everywhere ? SPRY_TEXT.forgetEverywhere : SPRY_TEXT.forgetHere
-    if (!await confirmAction({ title: 'Forget your Spry pairing?', message: SPRY_TEXT.forgetDialog + (everywhere ? '\n\n' + SPRY_TEXT.forgetAllDevices : ''),
-      confirmLabel: label, danger: true, isCurrent: () => nostrSession === account && currentIdentity().pubkey === participant })) return
     // All devices: the Nostr gate first, then the account copy.
     if (everywhere && !requireNostrFeature()) return
-    if (everywhere) await spryAccountSync?.save(null)
+    if (!await confirmAction({ title: 'Forget your Spry pairing?', message: SPRY_TEXT.forgetDialog + (everywhere ? '\n\n' + SPRY_TEXT.forgetAllDevices : ''),
+      confirmLabel: label, danger: true, isCurrent: () => nostrSession === account && currentIdentity().pubkey === participant })) return
+    // Not cleared from the account: it would come back here. Kept; account sync says why.
+    if (everywhere && !await spryAccountSync?.save(null)) return
     if (nostrSession !== account || currentIdentity().pubkey !== participant) return
     removeSpryPairing(localStorage)
     if (pair) spryWithdrawals.removePairing(pair.id)
