@@ -10,6 +10,7 @@
     "start": "npm run build && node demo.mjs",
     "test": "node --test meeting.test.mjs programme.test.mjs",
     "test:browser": "npm run build && node --test browser.test.mjs",
+    "test:listen": "npm run build && node --test listen.test.mjs",
     "rehearse": "node rehearsal.mjs"
   },
   "dependencies": {

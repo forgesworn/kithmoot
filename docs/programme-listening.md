@@ -1293,12 +1293,40 @@ The same timing limits apply to every row in this table. Both hardware
 runs in the final four passed continuity but failed timing. Repeat the
 comparison on independent viewer hosts before scaling the audience.
 
+## Listening without downloading video
+
+On 15 December 2026 we published one generated 440 Hz AAC track both
+on its own and alongside a 1280 × 720 test picture. One headless Chromium
+viewer on the M4 selected **Listen only** at 320 CSS pixels wide. Speaker
+output was disabled. We used FFmpeg 8.0.1, srt-live-transmit 1.5.7 and
+Sapflow 8546dd3. [Repeat the test](../experiments/meeting-audience/README.md#check-audio-only-playback).
+
+| Sapflow mode | Audio MP4 bytes before switching | Video requests before switching | Peak bin |
+| --- | ---: | ---: | ---: |
+| Low latency | 69,711 | 0 | 445.3 Hz |
+| Whole segments | 122,218 | 0 | 445.3 Hz |
+
+The player advanced at least three seconds with the tone detected at
+both ends. The byte counts include prefetch and initialisation and
+exclude playlists. They measure startup and brief playback. In both
+runs we switched to video and back, checked the old player had emptied
+and mute and volume carried across, then unmuted and detected the tone
+again. Withdrawal stopped playback, both playlists returned 410 and
+the viewer could still post in chat.
+
+The operator supplies the matching audio event. Changing feeds restarts
+near live and can interrupt sound. There is no automatic quality change.
+The rehearsal does not measure switching delay, prove matching consent
+or establish phone playback, bandwidth savings over a full event or
+audience capacity.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
-selects a single event. Anyone with access to the local page can watch it.
-Room eligibility, caption consent, multiple quality levels, audio-only
-fallback, caching, withdrawal on unreliable networks, actual audience devices
+selects a video event and optionally a separate audio event. Anyone
+with access to the local page can play the selected feeds.
+Room eligibility, caption consent, multiple video qualities, automatic
+audio fallback, caching, withdrawal on unreliable networks, actual audience devices
 and a production distribution path remain open. Repeat the full stage with
 2,000 advancing players across independent hosts for two hour-long runs
 before publishing a room capacity.
