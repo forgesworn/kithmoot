@@ -226,6 +226,7 @@ KITHMOOT_MEMORY, KITHMOOT_BRAIN, KITHMOOT_MODEL, KITHMOOT_WHISPERX,
 KITHMOOT_LANGUAGE, KITHMOOT_CALL_ENDS_AFTER, KITHMOOT_OWNER_PROOF,
 KITHMOOT_FORWARDER (JSON, or a file path), KITHMOOT_LINK, KITHMOOT_ROOM_NAME,
 KITHMOOT_NUDGE (1 to turn it on), KITHMOOT_DESTRUCT (1 to turn it on), KITHMOOT_REKEY_EVERY (days),
+KITHMOOT_ASK_FIRST (1 to turn it on), KITHMOOT_WAIT (minutes),
 KITHMOOT_GROUP_NODES (comma separated), KITHMOOT_GROUP_BYTES, KITHMOOT_GROUP_RESET (1 to turn it on), KITHMOOT_GROUP_WITHDRAW (1 to turn it on),
 KITHMOOT_TURN_CREDENTIAL (user:pass). A flag wins over the environment. With --state, the room link is also written
 beside the state file as <state>.link, readable by the keeper's user only.
@@ -421,7 +422,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   if (askFirstFlag && values.ends !== undefined) fail('A room that asks first cannot be a conference room yet: drop --ends or --ask-first.')
   const adminArgs = [...(values.admin ?? []), ...envList('ADMINS')]
   if (askFirstFlag && !adminArgs.length) fail('An ask-first room needs at least one --admin to let people in.')
-  const waitMinutes = command === 'join' ? knockWait(values.wait ?? env('WAIT')) : 10
+  const waitMinutes = command === 'create' ? 10 : knockWait(values.wait ?? env('WAIT'))
   const rekeyEveryDays = rekeyEvery(values['rekey-every'] ?? env('REKEY_EVERY'))
   const log = common.quiet ? () => {} : (line: string) => process.stderr.write(`[kithmoot-agent] ${line}\n`)
   // Group storage nodes, refused here when the flags cannot work, before a lock is taken or a relay dialled.
