@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -168,6 +169,32 @@ describe('node supervisor recovery', () => {
     expect(f.ledger.closedProof(f.room)?.proof).not.toHaveProperty('pubkey')
     expect((await f.supervisor.close(getPublicKey(f.authority), request)).phase).toBe('done')
     await expect(f.supervisor.close(getPublicKey(f.authority), { ...request, room: '02'.repeat(32) })).rejects.toThrow('operation-rebound')
+  })
+  it('refuses a close whose reset could never be applied', async () => {
+    const f = fixture(), request = f.close()
+    const reset = buildReset({ authoritySk: f.authority, roomId: f.room, server: 'node.example', createdAt: request.reset.created_at, expiration: request.reset.created_at + 1000 })
+    await expect(f.supervisor.close(getPublicKey(f.authority), { ...request, reset })).rejects.toThrow('invalid-close-reset')
+    expect(f.ledger.operations()).toEqual([])
+  })
+  it('finishes a close whose reset no longer applies when the wait is over', async () => {
+    const f = fixture(true), authority = getPublicKey(f.authority)
+    f.ledger.enrol({ room: f.room, authority, inviter: authority, ends: 1_900_000_008 })
+    const request = f.close()
+    expect((await f.supervisor.close(authority, request)).phase).toBe('draining')
+    // The room reaches its own end during the wait, so the reset is refused as too late.
+    f.advance(9); await f.supervisor.tick()
+    expect(f.supervisor.operation(request.operation).phase).toBe('done'); expect(f.ledger.rooms()).toEqual([])
+  })
+  it('closes a room at its end even when the table of operations is full', async () => {
+    const f = fixture(true), authority = getPublicKey(f.authority)
+    f.ledger.enrol({ room: f.room, authority, inviter: authority, ends: 1_900_000_008 })
+    const db = new DatabaseSync(join(f.path, 'ledger.sqlite'))
+    try {
+      const add = db.prepare("INSERT INTO operations(id,room,binding,phase,payload,result) VALUES(?,'','x','done','{}',?)")
+      db.exec('BEGIN'); for (let n = 0; n < 4096; n++) add.run('a' + n.toString(16).padStart(31, '0'), JSON.stringify({ completedAt: 1_900_000_000 })); db.exec('COMMIT')
+    } finally { db.close() }
+    f.advance(9); await f.supervisor.tick()
+    expect(f.ledger.rooms()).toEqual([])
   })
   it('withholds lease renewal when a closing room cannot revoke calls', async () => {
     const f = fixture(); await f.supervisor.apply(f.grant); const request = f.close()
