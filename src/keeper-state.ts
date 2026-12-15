@@ -25,12 +25,30 @@ import type { Event } from 'nostr-tools/pure'
  * keeper is safe. They are read leniently: a malformed one is dropped, the
  * rest of the file is kept, and the keeper rebuilds what it lost as the
  * room goes on.
+ *
+ * Version 3 is a room that asks first (`askFirst`): its link only knocks,
+ * and an admin lets each person in. It is at epoch 1 or later from the
+ * moment it is made, and records when it left its root key (`rotatedAt`).
+ * A new version rather than two more fields, because a keeper from before
+ * it would read the file as version 2 and host the open link for the same
+ * bearer, letting in everybody who knocks; it refuses an unknown version
+ * instead. Read strictly for the same reason. A room that does not ask
+ * first goes on being written as version 2, so a rollback still reads it.
  */
 export const KEEPER_STATE_VERSION = 2
 
+/** The version an ask-first room's state is written as. */
+export const ASK_FIRST_KEEPER_STATE_VERSION = 3
+
 export interface StoredKeeperState {
-  persistent?: true
-  v: 1 | 2
+  /** Never true in version 3: an ask-first room has no stored invitation. */
+  persistent?: boolean
+  v: 1 | 2 | 3
+  /** Version 3 only, and always there: the room asks before letting people in. */
+  askFirst?: true
+  /** Version 3 only, and always there: when the room left its root key,
+   *  unix seconds. Fixed when the room is made. */
+  rotatedAt?: number
   secret: string
   inviterSk: string
   bearer: string
@@ -83,13 +101,16 @@ function isTime(n: unknown): n is number {
 
 /** The left epochs, or undefined when there is nothing usable. Entries at or
  *  above the current epoch, repeated, or malformed are dropped one by one. */
-function parsePast(raw: unknown, epoch: number, roomSecret: Uint8Array): LeftEpoch[] | undefined {
+function parsePast(raw: unknown, epoch: number, roomSecret: Uint8Array, askFirst: boolean): LeftEpoch[] | undefined {
   if (!Array.isArray(raw) || epoch === 0) return undefined
   const byEpoch = new Map<number, LeftEpoch>()
   for (const e of raw as unknown[]) {
     if (typeof e !== 'object' || e === null) continue
     const { epoch: n, secret, left } = e as { epoch?: unknown; secret?: unknown; left?: unknown }
     if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0 || n >= epoch || byEpoch.has(n) || !isTime(left)) continue
+    // An ask-first room never spoke under epoch 0, and its key went only to
+    // the people let in: there is nothing there to read or hand on.
+    if (askFirst && n === 0) continue
     if (n === 0) {
       byEpoch.set(0, { epoch: 0, secret: roomSecret.slice(), leftAt: left })
       continue
@@ -140,7 +161,17 @@ function bytes32(hex: unknown, what: string): Uint8Array {
 /** Read a state file's JSON. Throws on anything that is not one. */
 export function parseKeeperState(json: string): KeeperState {
   const stored = JSON.parse(json) as Partial<StoredKeeperState>
-  if (stored.v !== 1 && stored.v !== 2) throw new Error('keeper state: unknown version')
+  if (stored.v !== 1 && stored.v !== 2 && stored.v !== 3) throw new Error('keeper state: unknown version')
+  const askFirst = stored.v === 3
+  if (askFirst) {
+    if (stored.askFirst !== true) throw new Error('keeper state: version 3 is a room that asks first, and says so')
+    if (!isTime(stored.rotatedAt)) throw new Error('keeper state: version 3 needs when the room left its root key (rotatedAt)')
+    if (stored.persistent !== undefined && stored.persistent !== false) throw new Error('keeper state: a room that asks first has no persistent invitation')
+  } else if (stored.askFirst !== undefined || stored.rotatedAt !== undefined) {
+    // Never written: a room that asks first is version 3. Refused rather
+    // than reopened as a room anybody with the link walks into.
+    throw new Error('keeper state: a room that asks first is written as version 3')
+  }
   const state: KeeperState = {
     secret: bytes32(stored.secret, 'secret'),
     inviterSk: bytes32(stored.inviterSk, 'inviterSk'),
@@ -155,8 +186,13 @@ export function parseKeeperState(json: string): KeeperState {
     if (!Number.isSafeInteger(stored.epoch) || stored.epoch < 0) throw new Error('keeper state: epoch is not a number')
     epoch = stored.epoch
   }
+  if (askFirst && epoch < 1) throw new Error('keeper state: a room that asks first is at epoch 1 or later')
   state.epoch = epoch
   if (epoch > 0) state.epochSecret = bytes32(stored.epochSecret, 'epochSecret')
+  if (askFirst) {
+    state.askFirst = true
+    state.rotatedAt = stored.rotatedAt
+  }
   if (stored.removed !== undefined) {
     if (!Array.isArray(stored.removed) || !stored.removed.every((p) => typeof p === 'string' && HEX64.test(p))) {
       throw new Error('keeper state: removed is not a list of pubkeys')
@@ -191,7 +227,7 @@ export function parseKeeperState(json: string): KeeperState {
   }
   // Phase 2a's fields: lenient, so a bad one costs only itself.
   if (isTime(stored.epochAt)) state.epochAt = stored.epochAt
-  const past = parsePast(stored.past, epoch, state.secret)
+  const past = parsePast(stored.past, epoch, state.secret, askFirst)
   if (past) state.past = past
   const devices = parseDevices(stored.devices)
   if (devices) state.devices = devices
@@ -207,10 +243,21 @@ export function parseKeeperState(json: string): KeeperState {
   return state
 }
 
-/** Write the current version. */
+/** Write the current version: 3 for a room that asks first, else 2. Throws
+ *  on a state that could not be read back, rather than write one a restart
+ *  would refuse, or read as a room that lets anybody in. */
 export function serialiseKeeperState(state: KeeperState): string {
+  const askFirst = state.askFirst === true
+  if (askFirst) {
+    if (state.persistent) throw new Error('keeper state: a room that asks first has no persistent invitation')
+    if (!isTime(state.rotatedAt)) throw new Error('keeper state: a room that asks first needs rotatedAt')
+    if ((state.epoch ?? 0) < 1 || !state.epochSecret) throw new Error('keeper state: a room that asks first is at epoch 1 or later, with its secret')
+  } else if (state.rotatedAt !== undefined) {
+    throw new Error('keeper state: rotatedAt belongs to a room that asks first')
+  }
   const stored: StoredKeeperState = {
-    v: 2,
+    v: askFirst ? ASK_FIRST_KEEPER_STATE_VERSION : KEEPER_STATE_VERSION,
+    ...(askFirst ? { askFirst: true as const, rotatedAt: state.rotatedAt } : {}),
     secret: bytesToHex(state.secret),
     inviterSk: bytesToHex(state.inviterSk),
     bearer: bytesToHex(state.bearer),
@@ -229,7 +276,7 @@ export function serialiseKeeperState(state: KeeperState): string {
   if (state.members?.length) stored.members = [...new Set(state.members.map(normaliseHex))].sort()
   if (state.channels?.length) stored.channels = canonicalChannels(state.channels)
   if (state.epochAt !== undefined) stored.epochAt = state.epochAt
-  const past = (state.past ?? []).filter((e) => e.epoch < (state.epoch ?? 0))
+  const past = (state.past ?? []).filter((e) => e.epoch < (state.epoch ?? 0) && !(askFirst && e.epoch === 0))
   if (past.length) {
     stored.past = [...past]
       .sort((a, b) => b.epoch - a.epoch)

@@ -121,6 +121,14 @@ export const MINUTES_CHANNEL = 'minutes'
 export interface KeeperState {
   /** New rooms use v3; absent on existing keeper files means retain v2. */
   persistent?: true
+  /** The room asks before letting anybody in: its link (version 8) only
+   *  knocks, the keeper asks the room's admins, and an admin's yes lets the
+   *  person in. Never beside `persistent`. Written as state version 3. */
+  askFirst?: true
+  /** When an ask-first room left its root key, unix seconds: when it was
+   *  made, since it never spoke under epoch 0. Fixed for the room's life,
+   *  unlike `epochAt`, and present exactly when `askFirst` is. */
+  rotatedAt?: number
   secret: Uint8Array
   inviterSk: Uint8Array
   bearer: Uint8Array
