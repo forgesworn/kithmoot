@@ -238,6 +238,21 @@ chat delivery, pause and return to live, release of media requests and
 rejoining. The narrowest viewport is 320 CSS pixels. The synthetic source
 does not exercise room consent or a live panel.
 
+To reproduce a late publisher, add `KITHMOOT_AUDIENCE_PUBLISH_DELAY_MS=16000`
+to the command. This waits after the narrow player displays the waiting
+message. The default is zero and the maximum is 20,000 ms. To isolate
+the publisher, follow [the separate browser setup](#count-simultaneous-decoders-on-separate-machines)
+with one loopback browser assigned all ten players. Omit the stage
+settings. Compare one and two seconds with
+`KITHMOOT_AUDIENCE_KEYFRAME_SECONDS` and the same capture profile.
+
+The `startup` result counts missing playlist responses at the viewers.
+`beforePublishMs` includes the initial Watch clicks, waiting for the
+message and the requested delay. The other times start when the runner
+asks for publication. They record the capture connection, each player's
+first successful master playlist and each player's first observed
+playback. Use the stage rehearsal for Watch-to-gallery timing.
+
 To put HTTP demand on the same programme while measuring the ten players,
 run the Playwright command above with `KITHMOOT_AUDIENCE_HTTP_READERS=1990`
 and `ulimit -n 8192`. The extra readers fetch seven consecutive whole
@@ -529,11 +544,13 @@ producer run for nine seconds before anyone presses Watch. The limit is
 15,000 ms. This is a fixed delay, so check the actual startup timings
 before attributing a result to a live stream.
 
-With Sapflow's low-latency parts the proxy shares the first
-`index.m3u8` request while the encoder starts. It retries a missing
-manifest every 100 ms for about three seconds, once per event. Withdrawal
-or the last viewer leaving cancels the wait. Completed replies are never
-replayed. Whole segments retain their existing loading behaviour.
+With Sapflow's low-latency parts the proxy checks a missing first
+`index.m3u8` every 100 ms for about three seconds. Whole segments return
+the first miss immediately. After a miss, overlapping viewers share a
+check every 250 ms for up to four seconds per request group. This stops
+on the first success, independently for video and audio. Withdrawal or
+the last viewer leaving cancels the wait. Completed replies are never
+replayed.
 
 Use `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` to test a shorter video
 interval with parts. The default is two seconds. More frequent keyframes
