@@ -431,6 +431,8 @@
     "KeeperState",
     "KindredProof",
     "KithmootNodeError",
+    "KnockDetails",
+    "KnockNotice",
     "KnownParticipant",
     "LANES",
     "LANE_GLYPH",
