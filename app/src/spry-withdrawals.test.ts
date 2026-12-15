@@ -817,7 +817,7 @@ it('unpair shows S11 only when the node did not confirm', async () => {
   expect(await runSpryUnpair({ unpair: async () => 'none-held', finish, tell: async () => { throw new Error('signer gone') } })).toBe(SPRY_TEXT.unpairedUntold)
   expect(finish).toHaveBeenCalledTimes(4)
   expect(SPRY_TEXT.unpairedUntold).toBe('Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. ' +
-    'KithMoot tells them when your account next connects.')
+    'KithMoot tells them when your account next connects, unless you pair another Spry here first.')
 })
 
 it('the revoked marker is kept and capped', () => {

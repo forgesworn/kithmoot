@@ -442,7 +442,7 @@ export const SPRY_TEXT = {
     'If the update goes through later, your other devices and this browser may forget the pairing then. Check your signer and relays, then try again.',
   forgetTitleHere: 'Forget Spry in this browser?',
   forgetTitleEverywhere: 'Forget Spry on all your devices?',
-  unpairedUntold: 'Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. KithMoot tells them when your account next connects.',
+  unpairedUntold: 'Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. KithMoot tells them when your account next connects, unless you pair another Spry here first.',
   unpairFailed: 'Spry could not be reached, so the pairing is kept. Try again when connected. If the node is gone for good, you can forget it without telling Spry.',
   unpairDialog: 'This revokes this pairing for every device that loaded it from your Nostr account. Once Spry confirms, existing call access ends within five minutes.',
   forgetDialog: 'Spry is not told. Until the pairing is removed on the node, it may keep it, and people in rooms where you shared this relay may keep using it. ' +
