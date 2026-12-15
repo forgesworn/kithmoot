@@ -1648,6 +1648,89 @@ include the earlier trials with the operator interval calculated from
 their saved snapshots. The hour used the final report directly.
 Private logs are under `km-sampling-20261215`.
 
+## Recovering the live target after buffering
+
+In the hour above, all ten players stopped catching up after about
+eleven seconds of accelerated playback each. In the final minute they
+still trailed elapsed time by 3.28 to 4.10 seconds. The final switch to the first
+share took 6.51 seconds at p95. The hour did not record the decoder's
+target or the reason for each seek, so it cannot identify the cause of
+each late change.
+
+### Holding back media requests
+
+In a [single-player Chromium test](../experiments/meeting-audience/README.md#check-audio-only-playback)
+we let a live feed play, then held its MP4 requests until 1.3 seconds
+after the player began waiting. Playlists kept arriving. The decoder
+reported a buffer stall and hls.js 1.7.4 increased the target delay from
+2.5 seconds to 3.5 seconds. The player stopped catching up near this
+later target.
+
+For short live segments the player now keeps the 2.5-second target.
+It still needs 1.2 seconds of buffered media before speeding up. If
+hls.js moves the playhead to recover from a stall or a hole in the
+buffer, the matching seek can resume catch-up. A viewer's pause, seek
+or speed choice still takes precedence. The browser test exercises
+both repair events with a simulated clock. The live test below
+exercises a real stall with no seek.
+
+The final column measures the median extra delay relative to the
+original target over the last five seconds of 75 seconds of recovery.
+These times exclude capture and encoding.
+
+| M4 trial | Target after stall | Initial extra delay | Final extra delay |
+| --- | ---: | ---: | ---: |
+| Before | 3.5 s | 1,399 ms | 1,197 ms |
+| Fixed target | 2.5 s | 956 ms | 225 ms |
+| Fixed target and seek handling | 2.5 s | 955 ms | 229 ms |
+
+All three recovered without another wait, seek or missing tone.
+The last trial made 716 checks of all 16 tones at up to 1.02×.
+The generated programme used x264 in stock Homebrew FFmpeg 8.0.1,
+one-second keyframes and low-latency Sapflow 8546dd3. The fixed
+player also recovered from starting a second late without a stall,
+finishing 276 ms behind target. These checks do not measure the
+quality of real speech.
+
+### Separating the forwarder
+
+Before changing the player, we ran two one-minute trials with the
+same synthetic stage as the hour. Ten Chromium players, the 16 stage
+pages, two protected shares, VideoToolbox encoder and Sapflow ran on
+the M4. Only the first trial moved the native forwarder to the M1.
+A disposable controller used a private tunnel for signalling and
+direct ICE for media. No phone or speaker was used.
+
+| Forwarder | M1 median idle | M4 median idle | Worst timer slip | Stage gaps over 150 ms | Missing tones | Slowest screen change at p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 | 12.46% | 58.79% | 99 ms | 0 | 71 | 2,401 ms |
+| M4 | — | 55.71% | 14 ms | 0 | 0 | 2,463 ms |
+
+Only the M4 run passed. Neither forwarder reported drops. The M1
+trial had 218 audio gaps over 20 ms across the stage and four
+incomplete viewer checks. The M1 reached zero idle CPU. Moving the
+forwarder changed both the network and available CPU. This pair
+cannot isolate their effects.
+
+### Fifty viewers with the revised player
+
+**The five-minute run failed.** All 50 players on the M4 waited once.
+Median waiting time was 1,929 ms and ten of 291 shared checks failed.
+The gallery opened in 3,377 ms at p95. The stage recorded 505 resumed
+audio gaps over 150 ms across two sampling windows. The longest
+forwarder timer slip was 927 ms. Idle CPU fell below 25% in 92 of
+96 readings.
+
+Every player accelerated at some point. All ten screen changes met
+the five-second target at p95, with the slowest taking 4,963 ms. The
+last incomplete check was at 32.38 seconds. Recovery cannot replace
+the 22,514 missed tones out of 2,407,280 checks. These trials ran under
+different loads and do not establish a capacity improvement.
+
+[Measurements and build identities](evidence/programme-live-recovery-20261215.json)
+cover the two placements, live recovery and the full-stage trial.
+Private results are under `km-isolation-20261215`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both

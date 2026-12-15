@@ -1,0 +1,506 @@
+{
+  "base": "768d3792586dc6eaa2deba977495bab0fb73b45a",
+  "synthetic": true,
+  "physicalDevices": false,
+  "hardwareAudio": false,
+  "simulatedLeases": true,
+  "audience": {
+    "watch.mjs": "4f1b52a000672ef350f8ddbb3d61832f7ea9a6205cf102e90b0106ebf67811c2",
+    "listen.test.mjs": "ed15f50a6f4a2a1895aff32aa5555f18f1b18948375658fcb28e653f232f3912",
+    "browser.test.mjs": "86fad4aa2b8d98f99652d4563be482aae3982b900d7d4757c99979bb3f8a148c"
+  },
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "sapflow": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "ffmpeg": "Homebrew 8.0.1",
+  "builds": [
+    "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+    "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  ],
+  "splitDriver": {
+    "controller.sh": "be3432407a53f0fcc60ed837b8856486913f59d590520e526b23ffc1aacb0f07",
+    "isolated.mjs": "561e67941812aaede2ae91c79ca617d563fd451a070a067b459a146ff936112d",
+    "launch.mjs": "7f747e364a4b30f29e663cb99fa14817f19b093c38d0795091693d6c04fddbe5",
+    "separate-stage.mjs": "12af48d4e261f86c3aa86b3235d74aad0673c05c4c8c8399c6a1c2354078ffea"
+  },
+  "stages": [
+    {
+      "name": "split10",
+      "sha256": "e611fa9af60a0beb2faa8b6299acbd94fd4111ecc9658c15651ac69aebe41a15",
+      "watch": "bff378736eafbd3cafe0f69c683777b6819e0dfa57d040ea5f48d1ab37a8fced",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "viewerCount": 10,
+      "stageHost": "M4",
+      "forwarder": "M1",
+      "idleM4": {
+        "count": 22,
+        "median": 58.79,
+        "min": 14.56,
+        "under25": 2
+      },
+      "operatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "idleM1": {
+        "count": 22,
+        "median": 12.46,
+        "min": 0.0,
+        "under25": 14
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 741915442,
+          "missedSamples": 0,
+          "gapSamples": 895526,
+          "gaps": 669,
+          "gapsOver20ms": 199,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 92699266,
+          "missedSamples": 0,
+          "gapSamples": 144000,
+          "gaps": 120,
+          "gapsOver20ms": 19,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.026021971306829,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operator": {
+        "ticks": 5878,
+        "over20ms": 25,
+        "over80ms": 2,
+        "over150ms": 0,
+        "maxSlipMs": 98.89154199999757,
+        "peakAtMs": 36517,
+        "peakInterval": {
+          "fromMs": 35809,
+          "toMs": 40814,
+          "droppedDatagrams": 0
+        },
+        "sends": {
+          "calls": 255549,
+          "totalMs": 8354.769024998484,
+          "maxMs": 45.96666600000026,
+          "over1ms": 395,
+          "over20ms": 5
+        }
+      },
+      "forwarderDrops": 0,
+      "commonMs": 59307,
+      "windows": 59,
+      "incomplete": 4,
+      "quality": {
+        "galleryP95Ms": 2099,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.992002132764597,
+        "maximumFrameGapMs": 43,
+        "droppedFramesP95Percent": 0
+      },
+      "toneChecks": 96000,
+      "missingTones": 71,
+      "waits": 0,
+      "stalls": 0,
+      "screenChangesP95Ms": [
+        2382,
+        2401
+      ],
+      "clearedMs": 17
+    },
+    {
+      "name": "local10",
+      "sha256": "7b2238f4720c79c3d5b0c4f13da6447d7f5efc25ceb7b7809b1f826abf1d7988",
+      "watch": "bff378736eafbd3cafe0f69c683777b6819e0dfa57d040ea5f48d1ab37a8fced",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "viewerCount": 10,
+      "stageHost": "M4",
+      "forwarder": "M4",
+      "idleM4": {
+        "count": 23,
+        "median": 55.71,
+        "min": 36.49,
+        "under25": 0
+      },
+      "operatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 743273344,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 92912896,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.034518359584949,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operator": {
+        "ticks": 6224,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 14.134874999999738,
+        "peakAtMs": 6695,
+        "peakInterval": {
+          "fromMs": 2422,
+          "toMs": 7422,
+          "droppedDatagrams": 0
+        },
+        "sends": {
+          "calls": 308365,
+          "totalMs": 13733.487869000734,
+          "maxMs": 3.0981250000004366,
+          "over1ms": 39,
+          "over20ms": 0
+        }
+      },
+      "forwarderDrops": 0,
+      "commonMs": 59293,
+      "windows": 59,
+      "incomplete": 0,
+      "quality": {
+        "galleryP95Ms": 2037,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.992015436822143,
+        "maximumFrameGapMs": 51,
+        "droppedFramesP95Percent": 0
+      },
+      "toneChecks": 96016,
+      "missingTones": 0,
+      "waits": 0,
+      "stalls": 0,
+      "screenChangesP95Ms": [
+        2384,
+        2463
+      ],
+      "clearedMs": 25
+    },
+    {
+      "name": "fixed50",
+      "sha256": "5e03b364a5ca0088849e438fe4786c50eafbaaf38817a2ec70cb9f561355036a",
+      "watch": "4f1b52a000672ef350f8ddbb3d61832f7ea9a6205cf102e90b0106ebf67811c2",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "viewerCount": 50,
+      "stageHost": "M4",
+      "forwarder": "M4",
+      "idleM4": {
+        "count": 96,
+        "median": 12.3,
+        "min": 0.14,
+        "under25": 92
+      },
+      "operatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 3593179478,
+          "missedSamples": 0,
+          "gapSamples": 13229098,
+          "gaps": 1332,
+          "gapsOver20ms": 1057,
+          "gapsOver150ms": 445
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 449178242,
+          "missedSamples": 0,
+          "gapSamples": 1620734,
+          "gaps": 167,
+          "gapsOver20ms": 145,
+          "gapsOver150ms": 60
+        }
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.014419316773811,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operator": {
+        "ticks": 27873,
+        "over20ms": 106,
+        "over80ms": 6,
+        "over150ms": 3,
+        "maxSlipMs": 926.8219580000004,
+        "peakAtMs": 37762,
+        "peakInterval": {
+          "fromMs": 32400,
+          "toMs": 37762,
+          "droppedDatagrams": 23
+        },
+        "sends": {
+          "calls": 1296260,
+          "totalMs": 123768.67220801077,
+          "maxMs": 52.84654200000659,
+          "over1ms": 4616,
+          "over20ms": 5
+        }
+      },
+      "forwarderDrops": 23,
+      "commonMs": 300512,
+      "windows": 291,
+      "incomplete": 10,
+      "quality": {
+        "galleryP95Ms": 3377,
+        "bufferingP95Percent": 0.6808047563435609,
+        "minimumPresentedFps": 26.982362408535067,
+        "maximumFrameGapMs": 2299,
+        "droppedFramesP95Percent": 9.68348826914564
+      },
+      "toneChecks": 2407280,
+      "missingTones": 22514,
+      "waits": 50,
+      "stalls": 71,
+      "screenChangesP95Ms": [
+        3938,
+        3869,
+        4963,
+        4859,
+        3888,
+        3824,
+        3801,
+        3798,
+        3836,
+        3782
+      ],
+      "clearedMs": 136
+    }
+  ],
+  "recovery": {
+    "before": [
+      {
+        "initial": {
+          "time": 16.04917,
+          "behind": 1.3988300000000002,
+          "rate": 1,
+          "weakest": -42.683631896972656,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1.02,
+        "samples": 715,
+        "final": {
+          "time": 91.373423,
+          "behind": 1.1825769999999949,
+          "rate": 1,
+          "weakest": -38.06840515136719,
+          "tone": true
+        },
+        "elapsedMs": 75003.5,
+        "medianBehind": 1.1967360000000014,
+        "events": [
+          [
+            "waiting",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "bufferStalledError",
+            16003,
+            3.5,
+            1,
+            false
+          ],
+          [
+            "playing",
+            16003,
+            3.5,
+            1,
+            false
+          ],
+          [
+            "ratechange",
+            17331,
+            3.5,
+            1.02,
+            false
+          ],
+          [
+            "ratechange",
+            34656,
+            3.5,
+            1,
+            false
+          ]
+        ]
+      }
+    ],
+    "after": [
+      {
+        "initial": {
+          "time": 16.043684,
+          "behind": 0.956316000000001,
+          "rate": 1,
+          "weakest": -45.55554962158203,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1.02,
+        "samples": 717,
+        "final": {
+          "time": 92.347919,
+          "behind": 0.39908099999999536,
+          "rate": 1,
+          "weakest": -38.49369812011719,
+          "tone": true
+        },
+        "elapsedMs": 75089.79999999702,
+        "medianBehind": 0.22542800000000796,
+        "events": [
+          [
+            "waiting",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "bufferStalledError",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "playing",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "ratechange",
+            17320,
+            2.5,
+            1.02,
+            false
+          ],
+          [
+            "ratechange",
+            80160,
+            2.5,
+            1,
+            false
+          ]
+        ]
+      }
+    ],
+    "repeat": [
+      {
+        "initial": {
+          "time": 10.348742,
+          "behind": 1.0152579999999993,
+          "rate": 1,
+          "weakest": -43.80704879760742,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1.02,
+        "samples": 720,
+        "final": {
+          "time": 86.277229,
+          "behind": 0.2747710000000012,
+          "rate": 1,
+          "weakest": -38.11893081665039,
+          "tone": true
+        },
+        "elapsedMs": 75097.5,
+        "medianBehind": 0.275786999999994
+      },
+      {
+        "initial": {
+          "time": 16.045333,
+          "behind": 0.9546670000000006,
+          "rate": 1,
+          "weakest": -45.55554962158203,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1.02,
+        "samples": 716,
+        "final": {
+          "time": 92.314422,
+          "behind": 0.22557800000001293,
+          "rate": 1,
+          "weakest": -38.26472473144531,
+          "tone": true
+        },
+        "elapsedMs": 75039.80000001192,
+        "medianBehind": 0.2289209999999997
+      }
+    ]
+  }
+}

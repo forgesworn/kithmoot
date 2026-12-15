@@ -173,7 +173,10 @@ async function rehearse(t, mode) {
   await page.getByText('Message sent.', { exact: true }).waitFor()
 }
 
-test('a viewer behind live catches up without seeking or losing any of 16 audio tones', async t => {
+test('a viewer behind live catches up without seeking or losing any of 16 audio tones', t => follow(t, false))
+test('a viewer recovers the original live target after a network stall', t => follow(t, true))
+
+async function follow(t, interrupt) {
   const state = await mkdtemp(join(tmpdir(), 'meeting-drift-'))
   t.after(() => rm(state, { recursive: true, force: true }))
   const programme = await publish(t, 'low-latency', { duration: 110, tones: 16 })
@@ -187,14 +190,14 @@ test('a viewer behind live catches up without seeking or losing any of 16 audio 
   const page = await browser.newPage()
   await page.goto(meeting.origin + '/#host=' + config.host)
   await page.locator('#watch:enabled').waitFor()
-  await page.evaluate(async () => {
-    // Start one second behind the usual position in a real, warm feed.
+  await page.evaluate(async interrupt => {
+    // Either start behind the usual position or delay real segments later.
     // Leave playlist refresh, decoder, media clock and audio unmodified.
     const { default: Hls } = await import('/hls.js')
     const start = Hls.prototype.startLoad
     Hls.prototype.startLoad = function (position, ...args) {
       window.decoder = this
-      return start.call(this, position > 1 ? position - 1 : position, ...args)
+      return start.call(this, !interrupt && position > 1 ? position - 1 : position, ...args)
     }
     const video = document.querySelector('video')
     const audio = new AudioContext()
@@ -212,10 +215,36 @@ test('a viewer behind live catches up without seeking or losing any of 16 audio 
       return { time: video.currentTime, behind: window.decoder.liveSyncPosition - video.currentTime,
         rate: video.playbackRate, weakest, tone: weakest >= -48 }
     }
-  })
+  }, interrupt)
+  let hold
+  if (interrupt) {
+    await page.route('**/programme/*.mp4', async route => {
+      if (hold) await hold.promise
+      await route.continue()
+    })
+  }
   await delay(6500)
   await page.locator('#watch').click()
   await page.waitForFunction(() => window.decoder && window.read().tone, null, { timeout: 12_000 })
+  if (interrupt) {
+    await delay(3000)
+    await page.evaluate(() => {
+      document.querySelector('video').addEventListener('waiting', () => { window.stalled = true }, { once: true })
+    })
+    hold = Promise.withResolvers()
+    try {
+      await page.waitForFunction(() => window.stalled, null, { timeout: 8000 })
+      await delay(1300)
+    } finally {
+      hold.resolve()
+      hold = undefined
+    }
+    await page.waitForFunction(() => {
+      const video = document.querySelector('video')
+      return video.readyState >= video.HAVE_FUTURE_DATA && window.read().tone
+    }, null, { timeout: 8000 })
+    assert.equal(await page.evaluate(() => window.decoder.targetLatency), 2.5)
+  }
   const report = await page.evaluate(async () => {
     const video = document.querySelector('video')
     const initial = window.read()
@@ -244,4 +273,4 @@ test('a viewer behind live catches up without seeking or losing any of 16 audio 
   assert(report.medianBehind <= .5)
   assert(report.final.time - report.initial.time >= report.elapsedMs / 1000 + .4)
   assert.equal(report.misses + report.waits + report.seeks, 0)
-})
+}

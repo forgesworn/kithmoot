@@ -195,16 +195,26 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
         sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
       })
+      // A reported decoder stall must leave the short programme target in
+      // place. Longer segments still use the library's extra reserve.
+      const afterStall = await viewer.evaluate(async () => {
+        const { default: Hls } = await import('/hls.js')
+        window.decoder.trigger(Hls.Events.ERROR, { fatal: false, type: Hls.ErrorTypes.MEDIA_ERROR,
+          details: Hls.ErrorDetails.BUFFER_STALLED_ERROR, error: new Error('Test stall') })
+        return window.decoder.targetLatency
+      })
+      assert.equal(afterStall, duration === 1 ? latency : latency + 1)
       // Hold the playlist target still and simulate the player clock
       // falling behind. Keep the actual HLS startup and media controls.
-      const speeds = await viewer.evaluate(() => {
+      const speeds = await viewer.evaluate(async () => {
+        const { default: Hls } = await import('/hls.js')
         const media = document.querySelector('video')
-        let now = 10, ahead = 2
+        let now = 10, ahead = 2, seeking = false
         const ranges = { length: 1, start: () => 0, end: () => now + ahead }
         Object.defineProperty(window.decoder, 'liveSyncPosition', { get: () => 11 })
         Object.defineProperties(media, {
           currentTime: { get: () => now, set: t => { now = t } },
-          paused: { value: false }, played: { value: ranges }, buffered: { value: ranges },
+          seeking: { get: () => seeking }, paused: { value: false }, played: { value: ranges }, buffered: { value: ranges },
           seekable: { value: ranges }, readyState: { value: 4 },
         })
         function sample(t, buffer = 2) {
@@ -216,25 +226,43 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
         function drift() { return [sample(9), sample(10)] }
         function seek(live) {
           if (live) document.getElementById('edge').click()
+          seeking = true
           media.dispatchEvent(new Event('seeking'))
+          seeking = false
           media.dispatchEvent(new Event('seeked'))
           return drift()
         }
         const initial = [...drift(), sample(10.7), sample(10.95), sample(11.05)]
         const lowBuffer = [...drift(), sample(10, .5)]
+        function recover(details, override = false) {
+          // hls.js reports a repair synchronously after moving the
+          // playhead. Chromium then dispatches the queued seek events.
+          seeking = true
+          now += .1
+          window.decoder.trigger(Hls.Events.ERROR, { fatal: false, type: Hls.ErrorTypes.MEDIA_ERROR,
+            details, error: new Error('Test recovery') })
+          if (override) now -= 2
+          return seek(false)
+        }
+        const nudged = recover(Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL)
+        const gap = recover(Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE)
         const rewind = seek(false)
+        const stillRewound = recover(Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL)
         const returnToLive = seek(true)
+        const interrupted = recover(Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE, true)
+        seek(true)
         media.dispatchEvent(new Event('pause'))
         const paused = drift()
         seek(true)
         media.playbackRate = 1.25
         const manual = drift()
-        return { initial, lowBuffer, rewind, returnToLive, paused, manual }
+        return { initial, lowBuffer, nudged, gap, rewind, stillRewound, returnToLive, interrupted, paused, manual }
       })
       const catchUp = duration === 1 ? 1.02 : 1
       assert.deepEqual(speeds, {
         initial: [1, catchUp, catchUp, catchUp, 1], lowBuffer: [1, catchUp, 1],
-        rewind: [1, 1], returnToLive: [1, catchUp], paused: [1, 1], manual: [1.25, 1.25],
+        nudged: [1, catchUp], gap: [1, catchUp], rewind: [1, 1], stillRewound: [1, 1],
+        returnToLive: [1, catchUp], interrupted: [1, 1], paused: [1, 1], manual: [1.25, 1.25],
       })
       await viewer.close()
     }
