@@ -563,11 +563,14 @@ const spryWithdrawals = new SpryWithdrawals({
   store: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value), removeItem: key => localStorage.removeItem(key) },
   fetch: (input, init) => accountNetwork.fetch(input, init),
   nostr: () => accountNetwork.nostr,
-  // Unknown counts as still in use: an expired request then keeps its gate.
+  // A missing pairing is out of use, so its expired requests go; unknown
+  // (unreadable, or this computer's relay not reported yet) keeps them.
   current: (participant, pairing) => {
-    let pair: SpryPairing | undefined
-    try { pair = ownSpryPairing(participant) } catch { return true }
-    return !pair || pair.id === pairing
+    try {
+      const pair = ownSpryPairing(participant)
+      if (pair) return pair.id === pairing
+      return window.kithmootDesktop?.relayState && !desktopRelayKnown ? undefined : false
+    } catch { return undefined }
   },
   locks: typeof navigator !== 'undefined' ? navigator.locks : undefined,
   events: window,
@@ -2942,19 +2945,19 @@ function startRoomBookmarks(account: SignetSession): void {
     admissions: groupAdmissions(account.pubkey),
     chatGroupsChanged: chatLayoutChanged,
     spry: pair => {
+      let cleared: SpryPairing | undefined
       if (pair) saveSpryPairing(localStorage, pair, account.pubkey)
       else {
-        let old: SpryPairing | undefined
-        try { old = loadSpryPairing(localStorage, account.pubkey) } catch { old = undefined; removeSpryPairing(localStorage) }
-        if (old) {
-          removeSpryPairing(localStorage)
-          // Another device cleared the synced pairing: its requests go with it.
-          spryWithdrawals.removePairing(old.id)
-        }
+        try { cleared = loadSpryPairing(localStorage, account.pubkey) } catch { cleared = undefined; removeSpryPairing(localStorage) }
+        if (cleared) removeSpryPairing(localStorage)
       }
+      // Rooms leave the pairing before its requests go, so none reads their
+      // going as the node's confirmation.
+      for (const active of [session, dockedCall?.session]) if (active?.participant === account.pubkey) spryRooms.get(active)?.setPairing(pair ?? undefined)
+      // Another device cleared the synced pairing: its requests go with it.
+      if (cleared) spryWithdrawals.removePairing(cleared.id)
       // An expired request of a pairing no longer in use goes.
       spryWithdrawals.wake()
-      for (const active of [session, dockedCall?.session]) if (active?.participant === account.pubkey) spryRooms.get(active)?.setPairing(pair ?? undefined)
       renderSpryShareChoice()
       renderSpryPage()
       renderCalls()
@@ -3994,8 +3997,11 @@ function ownSpryPairing(participant: string): SpryPairing | undefined {
   const own = builtInSpryPairing(participant)
   return own ? { v: 1, endpoint: own.endpoint, id: own.id, secretKey: own.secretKey } : undefined
 }
+/** Whether this computer's relay has reported its pairing, or lack of one. */
+let desktopRelayKnown = false
 function applyDesktopRelay(value: unknown): void {
   relayPage?.apply(value)
+  desktopRelayKnown = true
   const next = parseDesktopRelayPairing((value as { pairing?: unknown } | null)?.pairing)
   if (JSON.stringify(next ?? null) === JSON.stringify(desktopRelayPairing ?? null)) return
   desktopRelayPairing = next
@@ -25945,11 +25951,12 @@ $('spryPairingRemove').addEventListener('click', async () => {
     const result = pair ? await spryUnpair(pair) : 'removed'
     if (nostrSession !== account || currentIdentity().pubkey !== participant) return
     removeSpryPairing(localStorage)
-    // Confirmed: every grant of the pairing went with it.
+    // The rooms close first, then the pairing's requests go: every grant
+    // of the pairing went with it.
+    dropSpryRooms()
     if (pair) spryWithdrawals.removePairing(pair.id)
     spryFailedAt = undefined
     if (account) await spryAccountSync?.save(null)
-    dropSpryRooms()
     setStatus(result === 'none-held' ? SPRY_TEXT.unpairedNoneHeld : SPRY_TEXT.unpaired)
   } catch { setStatus(SPRY_TEXT.unpairFailed) }
   finally { button.disabled = false }
@@ -25975,9 +25982,9 @@ $('spryPairingForget').addEventListener('click', async () => {
     if (everywhere && !await spryAccountSync?.save(null)) return
     if (nostrSession !== account || currentIdentity().pubkey !== participant) return
     removeSpryPairing(localStorage)
+    dropSpryRooms()
     if (pair) spryWithdrawals.removePairing(pair.id)
     spryFailedAt = undefined
-    dropSpryRooms()
   } finally { button.disabled = false }
 })
 
@@ -27958,6 +27965,8 @@ async function runRoomTidyUp(): Promise<void> {
   if (!context || tidyUpRunning) return
   if (await browserRoomRoutes.selected(context.roomId)) { setStatus('Withdraw this room’s Bothy permissions before public cleanup.'); return }
   tidyUpRunning = true
+  // Confirmed: end sharing the call relay there before anything closes.
+  queueSpryWithdrawal(context.roomId)
   const deleteTombstone = ($('tidyUpTombstone') as HTMLInputElement).checked
   const end = context.canEnd && ($('tidyUpEnd') as HTMLInputElement).checked
   ;($('tidyUpEnd') as HTMLInputElement).disabled = true
@@ -28675,10 +28684,11 @@ $('leave').addEventListener('click', async () => {
     danger: true,
     content: tidy,
   })) return
+  // Tidy-up can still be cancelled: it queues once it runs.
+  if (box.checked) { await openTidyUp(); return }
   // Written before anything closes, and never waiting for the network.
   const leaving = currentRoomId()
   if (leaving) queueSpryWithdrawal(leaving)
-  if (box.checked) { await openTidyUp(); return }
   void leaveRoom()
 })
 
