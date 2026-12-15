@@ -265,10 +265,15 @@ at eight outstanding blocks per source and 150 ms to the next scheduled
 start. At render time, a block that is still live can move up to 256
 samples (5.33 ms) later to preserve its first samples. This also lets
 the next block follow a recovered tail without overwriting it. The limit
-is relative to each original start. A gap absorbs the shift. With seven
-or eight blocks in that input's worklet queue the next block keeps its
-original deadline, even if this costs part of its start. Fully expired
-blocks stay expired. See the [late onset measurements](stage-listening.md#recovering-the-start-of-a-late-audio-block).
+is relative to each original start. A gap absorbs the shift. Fully expired
+blocks stay expired.
+
+With seven or eight blocks waiting at the onset, the worklet returns
+the queue credit on the original schedule. The following block can
+carry up to 256 unplayed samples from its predecessor. Each input has
+one 1 KiB buffer for this. Carried samples count as rendered only when
+copied to the output. A reset clears the buffer. The last block keeps
+its credit until it finishes. See the [burst measurements](stage-listening.md#keeping-both-sides-of-a-speech-boundary).
 
 More reserve leaves less room for incoming bursts. Use interactive timing
 for normal conversation. See the [two-machine measurements](programme-listening.md#a-reserve-for-a-dedicated-producer).
@@ -295,20 +300,22 @@ protocol or change the existing KithMoot room wire format.
 
 ## Speech priority in ordinary web calls
 
-Settings → Calls → Prioritise speech is a separate, per-device opt-in.
-It uses the same two bad samples and five recovery samples as the listener
-above. The input is different. Every two seconds, the app checks existing
-WebRTC reports for the outgoing microphone. It compares newly reported
-packet losses with packets sent in the interval. The two counters can cover
-slightly different times. This is a congestion hint, not a listening test.
+Settings → Calls → Prioritise speech is on by default. This per-device
+setting uses ordinary WebRTC reports for the outgoing microphone. It opens
+no extra connection and does not enable the experimental transport.
 
-On an affected peer connection the app requests a camera ceiling of
-180 kbit/s, 10 frames per second and 180 lines on the short side. Screen
-shares keep their own budget. As the path recovers, the current group
-ceiling returns. Switching off the setting lifts the limit immediately.
-If fresh reports stop, a limit expires after 12 seconds. Browsers without
-matching reports or sender controls retain their existing behaviour.
-This choice opens no extra connection and does not enable the SDK transport.
+- If two consecutive loss samples each show at least three packets missing
+  and at least 5% loss, the sender pauses its camera on that connection for
+  the rest of the call. Sender and receiver reports cover slightly different
+  intervals, so this is an estimate.
+- If a majority of measured connections send microphone packets at less
+  than 60% of their expected rate for two polls, the camera pauses on all
+  connections. Five polls at 80% or more can clear this device pause. Repeated
+  pauses have a minimum hold time. The device pause expires if fresh reports
+  stop. The app skips this rate check when discontinuous transmission is on.
+
+Screen sharing continues. **Show camera anyway** overrides both rules for
+the rest of this call.
 
 ## Independent operator
 
@@ -424,7 +431,10 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=4 REA
 
 Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
-sees the next cameras in a circular order. The first and last participants
+sees the next cameras in a circular order. With an audience, the
+programme producer always receives the full approved gallery so that
+paging on other devices does not remove a speaker from the programme.
+The first and last participants
 each add a protected share with audio. After setup, every requested video
 and every audio decoder must advance in each sampling window. In PCM
 mode every worklet output must also advance. The generated sources are
@@ -491,6 +501,24 @@ receipt, decoder submission and output. The fixture matches one Opus
 output per accepted input in decode order. It keeps at most 8,192 packets
 per traced publication in memory and writes only aggregate timing data.
 
+Use `sequence` to distinguish omissions from changes in arrival order.
+The comparison uses only the sequence range common to all seven points
+and returns `null` when there is no overlap. At each point, `absent` counts
+frames seen at the previous point but missing here. A `reordered` frame
+arrived after a higher sequence. Of those frames, `notSubmitted` counts
+ones missing at decoder submission. `maxBehind` measures the largest
+sequence difference and `maxWaitMs` the longest interval from the first
+overtaking frame to the delayed arrival at the same point. Check
+`truncated` before interpreting the totals.
+
+For the measurement window alone, `measurement.audioPaths` groups all
+sources by sending and receiving browser. For example, `first-second`
+covers sources on the first browser playing on the second. Check
+`decoderQueue` for compressed audio dropped before decoding and
+`playoutQueue` for refused output blocks. In PCM mode each route also
+has `render` counters. A gap on several paths can count several times
+even when it happens to one listener at the same moment.
+
 For decoder pauses over 80 or 150 ms, `firstObserved` counts where that
 pair of frames first exceeded the threshold and stayed above it through
 decode. Only consecutive sequences adjacent at all seven points count
@@ -537,16 +565,24 @@ The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
 the transfer, within the existing per-source queue limit. When the lead
 falls to 640 samples (the batch interval plus two 128-sample quanta), the
-mixer sends the waiting batch immediately. After missing a boundary by up
-to 8 ms, the source resumes one 20 ms period after that boundary. This
-leaves at least 12 ms for transfer. For a slip over 8 ms and under 80 ms,
-use the ordinary startup lead. After at least 80 ms without scheduled
-audio, send the next block immediately and aim to play it 12 ms later.
-This saves 16 ms in the foreground and 8 ms in the background, at the
-cost of less time to handle a second delay. New sources and resets keep
-their startup reserve. Hidden pages transfer immediately because browsers
-may throttle their timers. Playback
-still applies each source's own gain and measures its level independently.
+mixer sends the waiting batch immediately. After missing a boundary the
+source uses the following restart times.
+
+| Time since scheduled audio ended | Next scheduled start |
+| --- | --- |
+| Up to 12 ms | 20 ms after the missed boundary, leaving at least 8 ms for transfer |
+| Over 12 ms and under 80 ms | 20 ms from now |
+| 80 ms to under 120 ms | 12 ms from now |
+| 120 ms or more | 8 ms from now |
+
+With the shortest lead, the last of eight 20 ms blocks arriving together
+can start 148 ms ahead. The 150 ms scheduling ceiling and eight outstanding
+block limit still apply. Earlier starts leave less time to absorb another
+delay. See the [burst tests](stage-listening.md#recovering-a-full-burst).
+New sources and resets keep their startup reserve. Hidden pages transfer
+immediately because browsers may throttle their timers. Playback still
+applies each source's own gain and measures its level independently.
+
 With 31 generated inputs in one Chromium mixer, about 6,400 Opus-sized
 blocks crossed to the worklet in 413 to 414 transfers over 4.1 seconds.
 The previous immediate path needed about 6,400 transfers. All 31 sources
@@ -559,18 +595,23 @@ from every source.
 When using this mixer, the adapter selects `attachPcm(id, 1, 'speech')`
 for microphone audio and `'unchanged'` for presentations. Direct callers
 default to `'unchanged'`. Only 20 ms mono speech blocks at 48 kHz qualify.
-When a block starts at least 125 ms ahead of playback, the mixer can
-shorten it by overlapping similar stretches of its waveform. At 40 ms or
-less it starts earning credit to extend speech, but only uses it at 16 ms
-or less. Extension crossfades back within the same block and requires a
-closer match to avoid repeating sharp sounds. Presentation audio is unchanged.
+The mixer can adjust the duration of a repeating sound within a block.
+It leaves presentation audio untouched.
+
+- At 40 ms of queued sound or less, the mixer starts earning an allowance
+  to extend speech. It remembers this low point through up to 30 intervening
+  blocks (600 ms of input) so a brief refill does not erase it. Only a block
+  starting at most 16 ms ahead can be extended. A close waveform match is
+  required to avoid repeating sharp sounds.
+- At 120 ms or more, the mixer starts earning an allowance to shorten speech.
+  It needs at least 125 ms of queued sound to shorten a block.
 
 Both directions earn 1 ms per qualifying block and need 10 ms of credit
-before spending 2.5–10 ms on an edit. Credit is capped at 10 ms. A change
-of direction, lead between the two bands, reset, different block size or
-failed match clears the credit. No waveform is retained between blocks.
-The eight-block cap and 150 ms start limit still apply. Measure output gaps
-alongside refused blocks when assessing listening quality.
+before spending 2.5–10 ms on a crossfade. Credit is capped at 10 ms.
+Changing direction, resetting the input, receiving a different block size
+or failing to find a match clears the credit. No waveform is retained
+between blocks. The eight-block cap and 150 ms start limit still apply.
+Measure output gaps alongside refused blocks when assessing listening quality.
 
 The single-listener profile runs one complete browser playback pipeline.
 The other peers publish pre-encoded fixture Opus through separate real

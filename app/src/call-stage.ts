@@ -477,7 +477,8 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
   function renderPager(gallery: boolean, talking: readonly Person[]): void {
     pager.root.hidden = !gallery || pages.pages <= 1
     if (pager.root.hidden) return
-    setText(pager.label, `Page ${pages.page + 1} of ${pages.pages} · ${pages.count} tiles`)
+    setText(pager.label, `${pages.page + 1} of ${pages.pages}`)
+    setAttr(pager.label, 'aria-label', `Gallery page ${pages.page + 1} of ${pages.pages}, ${pages.count} tiles`)
     setAttr(pager.root, 'data-page', String(pages.page + 1))
     const atStart = pages.page === 0
     const atEnd = pages.page === pages.pages - 1

@@ -147,6 +147,7 @@ import { editableBy, latestEditable } from './composer-edit.js'
 import { installCallStage } from './call-stage.js'
 import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
+import './call-dock-more.js'
 import { observedCallConnection } from './call-connection.js'
 import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
@@ -232,6 +233,8 @@ import { RoomBookmarks, accountRoomStore, type BookmarkAdmissions } from './room
 import { cadenceReservedCounters } from './cadence-store.js'
 import { SpeakingMonitor } from './speaking-monitor.js'
 import { AudioActivity, type AudioSignal, type ParticipantSignal } from './audio-activity.js'
+import { withheldMark, withheldNote, type Withheld } from './withheld-media.js'
+import { mySeat, seatElsewhereLocked, seatElsewhereNews, seatElsewhereNotice, seatPlace, seatRowNote, type MySeat, type SeatFix, type SeatPlace } from './stage-seat.js'
 import { MetadataPanel } from './metadata-panel.js'
 import { metadataConnection } from './metadata-connection.js'
 import { cleanAttachment } from './attachment-metadata.js'
@@ -1481,6 +1484,8 @@ const recentProblems: Array<{ at: string; message: string }> = []
 function setStatus(message: string, tone: 'problem' | 'progress' | 'done' = 'problem', diagnostic?: { symptom: Symptom; failed?: Finding }): void {
   const el = $('status')
   el.textContent = message
+  // A problem carries a shape as well as its words, so it is not red text alone.
+  if (message && tone === 'problem') el.prepend(icon('warn'))
   el.title = ''
   el.classList.toggle('progress', tone === 'progress')
   el.classList.toggle('done', tone === 'done')
@@ -2680,7 +2685,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- your visitor identity\n'
         + '- every room kept here, its keys and the history this browser kept of it\n'
         + '- contacts and verified people\n'
-        + '- text size and volume choices\n'
+        + '- text size, appearance and volume choices\n'
         + '- saved connections to Nostr signers\n\n'
         + "It does not remove anything from relays or from other people's devices. "
         + 'Signed-in room bookmarks on your Nostr account stay unless you Forget each room first.',
@@ -4919,7 +4924,8 @@ function pictureOf(shown: Shown, withFallback = false, nameless = ''): HTMLEleme
   // Says the figure, says what it is computed against, and says who is
   // vouching for it, which is nobody. The arithmetic happened in this
   // browser out of receipts anybody can read.
-  ring.title = `${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
+  // The ring's colour is the only visual cue for the level, so the level is also in words.
+  ring.title = `Supporter level ${tier.ring.replace('ring-', '')} of 5. ${SATS.format(shown.sats ?? 0)} sats zapped to ${donations.address} (${shortKey(donations.recipient)}). Worked out in this browser from public zap receipts, and asserted by nobody.`
   ring.append(avatar)
   return ring
 }
@@ -8104,6 +8110,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
       if (selfMutedMic(view)) chip.append(selfMuteBadge())
       else if (!view.tracks.some((track) => track.role === 'mic')) chip.append(noMicBadge())
     }
+    syncSpeakingIcon(chip)
     row.append(chip)
   }
 }
@@ -9294,6 +9301,7 @@ function renderEffectState(state: VideoEffectState): void {
     const fallback = camera?.blurPath === 'solid' ? 'your backdrop or a plain cover' : 'your backdrop or a full blur'
     line.textContent = `Background effects have stopped working: ${state.error ?? 'the model would not load'}. Your camera is not being shown - only ${fallback} is, while it keeps retrying.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
   } else if (state.status === 'loading' || state.status === 'idle') {
     line.textContent =
       state.mode === 'replace'
@@ -9353,6 +9361,7 @@ function renderEffectFailureNotice(): void {
       : camera!.blurPath === 'solid'
         ? 'Others see a plain cover, not you. This browser cannot blur the camera picture.'
         : 'Others see a full blur, not you. Background cut-outs are unavailable.'
+  outer.prepend(icon('warn'))
 }
 
 let savedNoiseGate = loadNoiseGate(deviceStore)
@@ -9390,14 +9399,15 @@ function renderVoiceState(state: MicState): void {
   markSegmented('voicePresets', 'preset', state.preset)
   const notice = $('voiceFailureNotice')
   notice.hidden = !state.blocked
-  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Microphone to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
+  notice.textContent = state.blocked ? 'Microphone muted: voice masking failed. Press Unmute to retry. You can choose Off in Effects, under More, to use your own voice.' : ''
   const line = $('voiceStatus')
   line.classList.remove('broken', 'working')
   if (state.status === 'degraded') {
     line.textContent = state.blocked
-      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Microphone to try again, or choose Off and unmute to use your own voice.`
+      ? `Microphone muted because voice masking failed: ${state.error ?? 'the voice processor stopped'}. Press Unmute to try again, or choose Off and unmute to use your own voice.`
       : `Masking is set to Off. The browser's audio graph is unavailable; your own voice is available when unmuted.`
     line.classList.add('broken')
+    line.prepend(icon('warn'))
     return
   }
   line.classList.add('working')
@@ -9645,7 +9655,7 @@ async function toggleScreen(area = false, protectedShare = false, windows = fals
     const owner = mediaSession()
     if (!owner || owner.closed || meetingRefuses()) return
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error('Screen sharing is unavailable in this browser. Try a desktop browser or the KithMoot Android app.')
+      throw new Error("Screen sharing isn't available in this browser. To share your screen, use a desktop browser or the KithMoot Android app.")
     }
     // Processing left off: shared sound is usually a video or music playing
     // in a tab, not somebody's voice, and echo cancellation tuned for speech
@@ -10164,9 +10174,15 @@ function publishActiveTracks(): void {
   }
 }
 
+/** The mic buttons say the action ("Mute" or "Unmute") and show the state in
+ *  the icon and the status line, so they are not toggle buttons: their name
+ *  changes with the state, which `aria-pressed` forbids. */
+const ACTION_LABEL_TOGGLES = new Set(['toggleMic', 'callDockMic', 'callChatBarMic'])
 function setToggle(id: string, on: boolean): void {
   $(id).dataset.on = String(on)
-  $(id).setAttribute('aria-pressed', String(on))
+  if (!ACTION_LABEL_TOGGLES.has(id)) $(id).setAttribute('aria-pressed', String(on))
+  // The docks' status lines end with the mic state.
+  else try { renderDockElapsed() } catch { /* the docks are not built yet */ }
 }
 
 function stopScreenAudio(): void {
@@ -10328,16 +10344,18 @@ function updateUi(): void {
   // back when the lock lifts.
   const locked = !meetingLetsMeSend()
   if (!locked && roomMeeting()?.stage && session === mediaSession()) $('meetingNoticeText').textContent = stageMediaLabel()
+  const reason = locked ? meetingLockedReason() : ''
   for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen']) {
     const button = $(id)
     button.classList.toggle('meetingLocked', locked)
     if (locked) {
-      if (button.title !== MEETING_LOCKED) button.dataset.unlockedTitle = button.title
+      if (button.title !== button.dataset.lockedTitle) button.dataset.unlockedTitle = button.title
       button.setAttribute('aria-disabled', 'true')
-      button.title = MEETING_LOCKED
+      button.title = button.dataset.lockedTitle = reason
     } else {
       button.removeAttribute('aria-disabled')
-      if (button.title === MEETING_LOCKED) button.title = button.dataset.unlockedTitle ?? ''
+      if (button.title === button.dataset.lockedTitle) button.title = button.dataset.unlockedTitle ?? ''
+      delete button.dataset.lockedTitle
     }
   }
   updateScreenAudioNote()
@@ -10572,15 +10590,25 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     ;($('micOnlyHere') as HTMLButtonElement).hidden = !line.micOnly
     $('deviceControls').toggleAttribute('data-other-device', line.bothElsewhere)
   }
+  // The mic's state in words and a shape, never in colour alone.
   const micEl = $('micIndicator')
+  let micWords: string
+  let micLive = false
   if (mine?.mic) {
-    micEl.textContent = mine.mic === myDeviceId
-      ? (micTrack?.enabled ? 'Mic: this device' : 'Mic: this device (muted)')
+    micLive = mine.mic === myDeviceId && !!micTrack?.enabled
+    micWords = mine.mic === myDeviceId
+      ? (micTrack?.enabled ? 'Mic on · this device' : 'Muted · this device')
       : 'Your microphone is on your other device.'
-    micEl.classList.toggle('mine', mine.mic === myDeviceId)
   } else {
-    micEl.textContent = micTrack ? 'Mic: on, not yet claimed' : 'Microphone off — turn it on to speak.'
-    micEl.classList.remove('mine')
+    micLive = !!micTrack
+    micWords = micTrack ? 'Mic on, not yet claimed' : 'Mic off. Unmute to speak.'
+  }
+  const micKey = `${micLive ? 'mic' : 'micOff'}|${micWords}`
+  if (micEl.dataset.written !== micKey) {
+    micEl.dataset.written = micKey
+    const words = document.createElement('span')
+    words.textContent = micWords
+    micEl.replaceChildren(icon(micLive ? 'mic' : 'micOff'), words)
   }
   ;($('claimMic') as HTMLButtonElement).hidden = !line.useBoth
 
@@ -10594,6 +10622,13 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // Nor of anybody meeting mode keeps off the stage. Parked, not removed,
   // so a person made a speaker is back on screen at the next poll.
   for (const [key, entry] of remoteVideos) if (onScreen(entry) && meetingGated(tileDevice(key))) parkRemoteVideo(entry)
+  // Kept off, but never silently: their tile and the call's notice say so.
+  const withheld = withheldSenders(views, me)
+  cachedWithheld = withheld
+  const withheldText = withheldNote([...withheld.values()])
+  const withheldEl = $('withheldMediaNote')
+  if (withheldEl.textContent !== withheldText) withheldEl.textContent = withheldText
+  withheldEl.hidden = !withheldText
 
   const root = $('room')
   const kept = new Set<string>()
@@ -10694,14 +10729,10 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
     // style.css for why that matters more than it sounds like it does.
     const devices = document.createElement('span')
     devices.className = 'devices'
+    // Said only for a person on more than one device: one device is not news.
+    if (view.devices.length === 1) devices.dataset.single = ''
     devices.textContent = ` · ${view.devices.length} device${view.devices.length === 1 ? '' : 's'}`
     identity.append(devices)
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     if (view.agent) {
       // Self-declared, like a name: it says what this participant claims to
       // be, and it is what the "agents can hear me" switch acts on.
@@ -10719,12 +10750,22 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
       heading.append(identity)
     } else {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      if (!existingCheck) heading.append(check)
-      heading.insertBefore(identity, check)
+      // On a tile the chip is only for what needs attention: a changed code
+      // or a request to compare. The rest is in the person's sheet and the roster.
+      if (!check.classList.contains('key-changed') && check.textContent !== 'check requested') {
+        check.remove()
+        heading.append(identity)
+      } else {
+        if (!existingCheck) heading.append(check)
+        heading.insertBefore(identity, check)
+      }
       if (volumeLevel(view.participant) === 0) heading.append(volumeMuteBadge())
       if (selfMutedMic(view)) heading.append(selfMuteBadge())
+      const held = withheld.get(view.participant)
+      if (held) heading.append(withheldBadge(held))
     }
     if (heading.parentElement !== box) box.prepend(heading)
+    syncSpeakingIcon(box)
     const place = (mediaEl: HTMLDivElement | undefined, label = ''): void => {
       if (!mediaEl || mediaEl.childElementCount === 0) { if (mediaEl?.parentElement === box) mediaEl.remove(); return }
       mediaEl.dataset.cameraLabel = label
@@ -11037,18 +11078,9 @@ function renderSheetRoster(views: ParticipantView[], me: string): void {
       if (view.owner) identity.append(ownerRun(view.owner))
       else if (view.ownerClaim) identity.append(ownerClaimRun(view.ownerClaim))
     }
-    if (view.devices.length > 1) {
-      const badge = document.createElement('span')
-      badge.className = 'badge'
-      badge.textContent = 'one person'
-      identity.append(badge)
-    }
     const existingCheck = row.querySelector<HTMLButtonElement>('.verifyChip')
     if (view.participant !== me) {
       const check = verifyChip(view, shown.name ?? '', existingCheck ?? undefined)
-      // Said as the question it answers, not as a state: "not checked" was the
-      // most common label in the room and told nobody anything.
-      if (check.classList.contains('unknown') && check.textContent === 'not checked') check.textContent = 'Is this really them?'
       if (check.classList.contains('verified')) {
         const badge = document.createElement('span')
         badge.className = 'badge checked'
@@ -13350,6 +13382,12 @@ const handsUp = new Map<string, number>()
 /** The newest hand message per participant, up or down, so an old "up"
  *  read after a newer "down" changes nothing. */
 const handsAt = new Map<string, number>()
+/** Seats already said to be on another connection, so each is said once:
+ *  this device's own, by state and call join, and other people's, by stage,
+ *  person and the call joins they came back with. In memory only. Kept
+ *  across a room switch, so going back to a call does not say it all again,
+ *  and cleared when the stage ends. */
+const announcedSeats: { mine?: string; theirs: Set<string> } = { theirs: new Set() }
 let meetingRepostTimer: ReturnType<typeof setTimeout> | undefined
 /** How often the authority posts a meeting policy that is on again, so a
  *  member who arrives hours in still reads it from the control log. */
@@ -13412,15 +13450,100 @@ function meetingGated(device: string): boolean {
   return owner === undefined || !allowsMedia(mediaSession(), policy, owner, device)
 }
 
+/**
+ * Who `meetingGated` keeps off this device while they are sending, and what
+ * they send: advertised in the roster, or actually arriving. Withholding is
+ * the policy; withholding silently is not (#1281). The tile marks, the
+ * call's notice and the level graph all read this. On screen only: none of
+ * it reaches a recording, a broadcast, the diagnostics or storage.
+ */
+function withheldSenders(views: ParticipantView[], me: string): Map<string, Withheld> {
+  const found = new Map<string, Withheld>()
+  const policy = callMeeting()
+  if (!policy?.on || leftCall || !session || session !== mediaSession()) return found
+  // A receiver track is unmuted while media flows; a picture must also have
+  // decoded a frame, so a connection that merely stayed open is not news.
+  const arriving = (device: string, roles: TrackAdvert['role'][]): boolean => {
+    for (const [key, entry] of remoteVideos) {
+      const role = tileRole(key)
+      if (tileDevice(key) === device && role && roles.includes(role) && entry.track.readyState === 'live' && !entry.track.muted && entry.el.videoWidth > 0) return true
+    }
+    for (const [key, entry] of remoteAudios) {
+      const role = tileRole(key)
+      if (tileDevice(key) === device && role && roles.includes(role) && entry.track.readyState === 'live' && !entry.track.muted) return true
+    }
+    return false
+  }
+  for (const view of views) {
+    if (view.participant === me) continue
+    let share = false, video = false, audio = false
+    for (const device of view.devices) {
+      if (!meetingGated(device)) continue
+      const advertised = (role: TrackAdvert['role']) => view.tracks.some(track => track.device === device && track.role === role && !track.muted)
+      share ||= advertised('screen') || arriving(device, ['screen'])
+      video ||= advertised('camera') || arriving(device, ['camera'])
+      audio ||= advertised('mic') || advertised('screen-audio') || arriving(device, ['mic', 'screen-audio'])
+    }
+    if (!share && !video && !audio) continue
+    // On an invited stage a seat belongs to one connection. A seated speaker
+    // whose rejoin or second device is sending is still on the stage.
+    const reason: Withheld['reason'] = !policy.stage ? 'speaker' : allowsMedia(mediaSession(), policy, view.participant) ? 'seat-elsewhere' : 'stage'
+    found.set(view.participant, { name: shownAs(view.participant, view.name).name ?? 'Somebody', reason, share, video, audio })
+  }
+  return found
+}
+
+/** The last `withheldSenders`, as `render()` worked it out, for the level
+ *  graph between renders. */
+let cachedWithheld = new Map<string, Withheld>()
+
+function withheldBadge(held: Withheld): HTMLElement {
+  const badge = document.createElement('span')
+  badge.className = 'badge withheldMark'
+  badge.append(icon('eyeOff'), document.createTextNode(withheldMark(held.reason)))
+  badge.title = withheldNote([held])
+  return badge
+}
+
 /** Whether this device may send to the call under its meeting policy. */
 function meetingLetsMeSend(): boolean {
   return allowsMedia(mediaSession(), callMeeting(), mediaMe(), mediaSession()?.device)
 }
 
+/** This device's own seat on the call's invited stage, judged from its own
+ *  call join and the roster's joins for its other devices in the call, and
+ *  how a seat left with an earlier connection comes back. */
+function ownSeat(s: RoomSession | undefined, me: string): { seat: MySeat; fix: SeatFix } {
+  const stage = currentStage(s)
+  if (!s || !stage) return { seat: 'none', fix: 'hand' }
+  const view = s.participants().find(v => v.participant === me)
+  const others = view?.call?.id === stage.call ? view.call.devices.filter(d => d !== s.device).map(d => [d, view.callJoins?.[d]] as const) : []
+  const fix: SeatFix = stage.seats[0]?.participant !== me ? 'hand' : canResumeStage(s, stage) ? 'resume' : 'host-device'
+  return { seat: mySeat(stage, me, [s.device, s.callJoin], others), fix }
+}
+
+/** The words for this device's seat when another connection holds it,
+ *  once for each state and call join; nothing when there is nothing new. */
+function ownSeatNews(s: RoomSession | undefined, me: string): string | undefined {
+  const { seat, fix } = ownSeat(s, me)
+  if ((seat !== 'other-device' && seat !== 'elsewhere') || !s?.callJoin) return
+  const key = `${seat}:${fix}:${s.callJoin}`
+  if (announcedSeats.mine === key) return
+  announcedSeats.mine = key
+  return seatElsewhereLocked(seat, fix)
+}
+
+/** Why the controls are locked: a seat held on another connection is not
+ *  the same as no seat, and raising a hand alone does not fix it. */
+function meetingLockedReason(): string {
+  const { seat, fix } = ownSeat(mediaSession(), mediaMe())
+  return seat === 'other-device' || seat === 'elsewhere' ? seatElsewhereLocked(seat, fix) : MEETING_LOCKED
+}
+
 /** Refuses, with the reason, turning something on that the policy locks. */
 function meetingRefuses(): boolean {
   if (meetingLetsMeSend()) return false
-  setStatus(MEETING_LOCKED)
+  setStatus(meetingLockedReason())
   return true
 }
 
@@ -13446,6 +13569,11 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
   if (before && (before.version > next.version ||
       (before.version === next.version && (before.sig !== next.sig || before.audio || before.stage || (!next.audio && !next.stage))))) return
   meetings.set(s.roomId, next)
+  // A stage that ends takes what was said about its seats with it.
+  if (before?.stage && !next.stage) {
+    announcedSeats.mine = undefined
+    announcedSeats.theirs.clear()
+  }
   if (studioBinding?.session === s) {
     readCallStudio(studioBinding)
     scheduleOffers(studioBinding)
@@ -13454,10 +13582,16 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
     const me = mediaMe()
     const could = allowsMedia(s, before, me, s.device)
     const can = allowsMedia(s, next, me, s.device)
+    // Leaving a seat, being moved off one or seeing it move to another
+    // connection is said as well as done: otherwise the controls lock with
+    // nothing to say why. Worked out only when said, so a seat's news is
+    // not spent on a line nobody sees.
+    const off = (): string => (next.stage && ownSeatNews(s, me)) || (next.stage ? 'You are in the audience now.' : 'Meeting mode: only speakers can talk or show video.')
     if (!can && (micTrack || cameraTrack || screenTrack)) {
-      setStatus(`Meeting mode: only speakers can talk or show video. ${describeStopped(stopSending())}`)
+      setStatus(`${off()} ${describeStopped(stopSending())}`)
     } else if (!can && could) {
       cancelCallCapture()
+      if (fresh && next.stage) setStatus(off(), 'progress')
     } else if (can && !could && fresh) {
       setStatus('You are a speaker now. Your microphone and camera are yours to turn on.')
     }
@@ -13576,6 +13710,29 @@ async function startStage(): Promise<void> {
   })
 }
 
+function canResumeStage(s = session, stage = currentStage(s)): boolean {
+  return !!s && s === session && s === mediaSession() && !!mixState(s) && isRoomAuthority() &&
+    !!s.callJoin && stage?.seats[0]?.participant === s.participant &&
+    !hasSeat(stage, s.participant, stageEndpoint(s.device, s.callJoin))
+}
+
+async function resumeStage(): Promise<void> {
+  const held = studioForWrite(), s = held.session
+  const stage = currentStage(s), join = s.callJoin
+  await queueStage(held, async () => {
+    if (!stage || !join || stage !== currentStage(s) || join !== s.callJoin || !canResumeStage(s, stage)) {
+      throw new Error('The stage changed. Check the call before resuming.')
+    }
+    const next = withMeetingMode(stagePolicy(), true, Date.now())
+    const updated = advanceStage(stage, { action: 'resume', participant: s.participant, endpoint: stageEndpoint(s.device, join) }, next.version)
+    if (updated === stage) throw new Error('This device cannot resume hosting.')
+    stopSending()
+    held.additions = undefined
+    await publishMeeting(next, false, updated)
+    if (currentStage() === updated && document.activeElement === document.body) $('stageCount').focus()
+  })
+}
+
 async function moderateSeat(held: StudioBinding, participant: string, invite: boolean, version: number): Promise<void> {
   const stage = currentStage(held.session), current = stagePolicy().version
   if (!stage || participant === stage.seats[0].participant) return
@@ -13584,15 +13741,32 @@ async function moderateSeat(held: StudioBinding, participant: string, invite: bo
   await changeSeats(held, { action: invite ? 'invite' : 'remove', participant })
 }
 
-async function changeSeats(held: StudioBinding, action: Parameters<typeof advanceStage>[1]): Promise<void> {
+/** One step for a seat left with an earlier connection, such as a call the
+ *  guest rejoined: the same seat, offered again to the same person, who
+ *  answers from where they are now. Checked again in the queue, so a seat
+ *  that came back meanwhile, or a guest who left, is left alone. */
+async function reofferSeat(participant: string): Promise<boolean> {
+  const held = studioForWrite()
+  let offered = false
+  await queueStage(held, async () => {
+    const stage = currentStage(held.session)
+    const view = held.session.participants().find(p => p.participant === participant)
+    if (!stage || view?.call?.id !== stage.call || rosterSeatPlace(stage, view) !== 'elsewhere') return
+    offered = await changeSeats(held, { action: 'reoffer', participant })
+  })
+  return offered
+}
+
+async function changeSeats(held: StudioBinding, action: Parameters<typeof advanceStage>[1]): Promise<boolean> {
   const stage = currentStage(held.session)
-  if (!stage || !allowsMedia(held.session, roomMeeting(held.session), held.session.participant, held.session.device) || stage.seats[0].participant !== held.session.participant) return
+  if (!stage || !allowsMedia(held.session, roomMeeting(held.session), held.session.participant, held.session.device) || stage.seats[0].participant !== held.session.participant) return false
   const before = stagePolicy(), next = withMeetingMode(before, true, Date.now())
   const updated = advanceStage(stage, action, next.version)
-  if (updated === stage) return
+  if (updated === stage) return false
   await publishMeeting(next, false, updated)
   held.additions = action.action === 'invite' && !stage.seats.some(s => 'offered' in s && next.version - s.offered >= OFFER_MS)
     ? { from: held.additions?.to === before.version ? held.additions.from : before.version, to: next.version } : undefined
+  return true
 }
 
 function scheduleOffers(held: StudioBinding): void {
@@ -13605,7 +13779,7 @@ function scheduleOffers(held: StudioBinding): void {
   offerTimer = setTimeout(() => {
     if (studioBinding !== held || held.session !== session || stage !== currentStage()) return
     renderMeeting()
-    if (isRoomAuthority()) queueStage(held, () => changeSeats(held, { action: 'expire' })).catch(err => setStatus(describeError(err)))
+    if (isRoomAuthority()) queueStage(held, async () => { await changeSeats(held, { action: 'expire' }) }).catch(err => setStatus(describeError(err)))
   }, Math.max(1, due - Date.now() + 1))
 }
 
@@ -14345,6 +14519,11 @@ $('reviewSeat').addEventListener('click', () => {
 })
 $('declineSeat').addEventListener('click', () => { void answerSeat('decline', myOffer()) })
 $('leaveSeat').addEventListener('click', () => { void answerSeat('leave', stagePolicy().version) })
+$('resumeStage').addEventListener('click', () => {
+  const button = $('resumeStage') as HTMLButtonElement
+  button.disabled = true
+  resumeStage().catch(err => setStatus(describeError(err))).finally(() => { button.disabled = false })
+})
 $('startStage').addEventListener('click', () => { startStage().catch(err => setStatus(describeError(err))) })
 
 /** Meeting mode, as each person needs it: the notice and the hand for an
@@ -14360,18 +14539,36 @@ function renderMeeting(): void {
   $('reviewSeat').hidden = $('declineSeat').hidden = offered === undefined
   $('leaveSeat').hidden = !stage || !speaker || stage.seats[0].participant === me
   const owner = session !== undefined && isRoomAuthority()
+  // The device that holds the first seat signs seat changes, so it alone
+  // can offer a seat again in one step.
+  const seatsHere = owner && !!stage && stage.seats[0].participant === me && speaker
   const moderator = owner || (on && studioBinding?.session === session && studioStageRole(studioBinding && studioRole(studioBinding)))
+
+  // A seat on another connection: this one is watching, and says why. A
+  // guest raises a hand to be invited again; the host resumes hosting; a
+  // seat on their other device in the call needs nothing.
+  const own = ownSeat(session, me)
+  const away = own.seat === 'other-device' || own.seat === 'elsewhere' ? own.seat : undefined
+  const news = ownSeatNews(session, me)
+  if (news) setStatus(news, 'progress')
 
   const notice = $('meetingNotice')
   notice.hidden = !on
   const up = handsUp.has(me)
   for (const id of ['raiseHand', 'callRaiseHand']) {
     const raise = $(id)
-    raise.hidden = !on || speaker || offered !== undefined || (id === 'callRaiseHand' && docked())
+    raise.hidden = !on || speaker || offered !== undefined || (away !== undefined && (away === 'other-device' || own.fix !== 'hand')) || (id === 'callRaiseHand' && docked())
     raise.textContent = up ? 'Lower your hand' : 'Raise your hand'
     raise.setAttribute('aria-pressed', String(up))
   }
-  const hands = [...handsUp.keys()].filter(p => !allowsMedia(session, policy, p))
+  // A hand counts until its owner is seated on a connection in the call: a
+  // seat left on an earlier connection is no answer to it.
+  // Read only on a stage: everywhere else the policy alone decides.
+  const roster = stage ? session?.participants() ?? [] : []
+  const seatedHere = (p: string): boolean => stage
+    ? rosterSeatPlace(stage, roster.find(v => v.participant === p)) === 'here'
+    : allowsMedia(session, policy, p)
+  const hands = [...handsUp.keys()].filter(p => !seatedHere(p))
   const moderation = $('openCallModeration')
   moderation.hidden = !moderator || docked()
   $('callRaisedHands').hidden = hands.length === 0
@@ -14384,6 +14581,7 @@ function renderMeeting(): void {
       ? !stage ? 'Invited stage · Join the current call to watch.'
         : offered !== undefined ? 'Invited · Check your devices privately before joining the stage.'
         : speaker ? stageMediaLabel()
+        : away ? seatElsewhereNotice(away, own.fix)
         : stage.waiting.includes(me) ? 'Watching · In the queue for a seat'
         : up ? 'Hand raised · Waiting for an invitation' : 'Watching · Raise your hand to speak.'
       : moderator
@@ -14414,6 +14612,9 @@ function renderMeeting(): void {
   else record.removeAttribute('aria-describedby')
   record.title = recordingHere ? 'Stop recording' : !permitted ? authorityHint.textContent! : record.disabled ? (canRecord ? 'Join the call to record it.' : 'This browser cannot record calls.') : 'Record audio or video'
 
+  const resume = canResumeStage(session, stage)
+  $('meetingModeNote').hidden = resume
+  $('stageReturn').hidden = !resume
   const panel = $('meetingPanel') as HTMLDetailsElement
   panel.hidden = !moderator
   if (!moderator) return
@@ -14433,12 +14634,13 @@ function renderMeeting(): void {
 
   const list = $('meetingPeople')
   list.replaceChildren()
+  if (resume) return
   if (policy?.stage && (!stage || (owner && !speaker))) {
     $('stageCount').hidden = false
     $('stageCount').textContent = 'This stage belongs to an earlier call or device. End it to start a new stage.'
     return
   }
-  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call'>[] = [...(session?.participants() ?? [])]
+  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call' | 'callJoins'>[] = stage ? [...roster] : [...(session?.participants() ?? [])]
   if (stage) {
     for (const participant of [...stage.seats.map(s => s.participant), ...stage.waiting]) {
       if (!views.some(v => v.participant === participant)) views.push({ participant, agent: false })
@@ -14460,14 +14662,40 @@ function renderMeeting(): void {
     row.append(who)
     const isSpeaker = stage ? !!seat && 'endpoint' in seat : !!policy?.speakers.includes(view.participant)
     const reserved = !!seat || !!queued
-    if (stage && isSpeaker && !view.call?.devices.some(device => allowsMedia(session, policy, view.participant, device))) {
-      who.append(' (left the stage)')
+    // Seated, but not on any connection they have in the call: they left
+    // it, or came back on a new connection the seat does not follow. The
+    // host is told once, so a rejoin is not mistaken for leaving.
+    const place = stage && isSpeaker ? rosterSeatPlace(stage, view) : undefined
+    const note = stage && place && place !== 'here' ? seatRowNote(view.call?.id === stage.call, place) : undefined
+    if (note) who.append(note)
+    if (stage && place === 'elsewhere' && view.call?.id === stage.call) {
+      const key = `${stage.started}:${view.participant}:${view.call.devices.map(d => view.callJoins?.[d]).join()}`
+      if (!announcedSeats.theirs.has(key)) {
+        announcedSeats.theirs.add(key)
+        if (announcedSeats.theirs.size > 200) announcedSeats.theirs.delete(announcedSeats.theirs.values().next().value!)
+        setStatus(seatElsewhereNews(personLabel(view.participant), seatsHere), 'progress')
+      }
     }
-    if (handsUp.has(view.participant) && !isSpeaker) {
+    if (handsUp.has(view.participant) && !(stage ? place === 'here' : isSpeaker)) {
       const hand = document.createElement('span')
       hand.className = 'note handRaised'
       hand.textContent = 'hand raised'
       row.append(hand)
+    }
+    const label = personLabel(view.participant)
+    if (stage && seatsHere && place === 'elsewhere' && view.call?.id === stage.call) {
+      const again = document.createElement('button')
+      again.type = 'button'
+      again.textContent = 'Invite again'
+      again.addEventListener('click', () => {
+        if (session === undefined || roomMeeting() !== policy) return
+        again.disabled = true
+        reofferSeat(view.participant)
+          .then(offered => { if (offered) setStatus(`Offered ${label} their seat again. The offer lasts a minute.`, 'done') })
+          .catch((err) => setStatus(describeError(err)))
+          .finally(() => { again.disabled = false })
+      })
+      row.append(again)
     }
     const toggle = document.createElement('button')
     toggle.type = 'button'
@@ -14476,7 +14704,6 @@ function renderMeeting(): void {
       : stage.seats.length === STAGE_LIMIT ? 'Queue invitation' : 'Invite to stage'
     toggle.disabled = !!stage && !reserved && stage.waiting.length >= QUEUE_LIMIT
     toggle.setAttribute('aria-pressed', String(isSpeaker))
-    const label = personLabel(view.participant)
     toggle.addEventListener('click', () => {
       if (session === undefined || roomMeeting() !== policy) return
       setSpeaker(view.participant, !isSpeaker && !reserved)
@@ -14503,6 +14730,14 @@ $('recordToggle').addEventListener('click', () => {
 })
 $('raiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
 $('callRaiseHand').addEventListener('click', () => raiseHand(!handsUp.has(meParticipant)))
+
+/** Where `view`'s seat is, judged from the devices they have in the
+ *  stage's own call. Nobody in it has no device to judge, so `unknown`. */
+function rosterSeatPlace(stage: InvitedStage, view: Pick<ParticipantView, 'participant' | 'call' | 'callJoins'> | undefined): SeatPlace {
+  if (!view) return 'unknown'
+  const devices = view.call?.id === stage.call ? view.call.devices : []
+  return seatPlace(stage, view.participant, devices.map(device => [device, view.callJoins?.[device]] as const))
+}
 
 /** A room left, or switched away from: its hands are its own, and a
  *  recording of its call stops with it. The policies stay, keyed by room,
@@ -15205,8 +15440,8 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       redraw: next => render(next),
       show: button => { void openAttachment(button) },
     })
-    // Under the file, visible without opening it. Only files that were on ForgeSworn's server.
-    const gone = forgeSwornStorageNotice(a.url)
+    // Under the file, visible without opening it. Only files that were on ForgeSworn's server, never one on the room's own node.
+    const gone = forgeSwornStorageNotice(a.url, listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256) !== undefined)
     if (gone) {
       const notice = document.createElement('p')
       notice.className = 'attWhy'
@@ -15988,6 +16223,8 @@ function unreadBadge(className: string, count: number, label: string, opts: { st
   // accessible name; standing alone, outside a labelled control, it needs
   // one that does, or the fuller label is never heard.
   if (opts.standalone) badge.setAttribute('role', 'img')
+  // Agent counts differ from people's by more than their fill: a robot mark.
+  if (className.split(' ').includes('agent')) badge.prepend(icon('agent'))
   return badge
 }
 
@@ -17501,8 +17738,17 @@ function verifyChip(view: ParticipantView, name: string, existing?: HTMLButtonEl
       chip.title = 'They asked to compare words. Open to accept or decline.'
     }
   } catch { /* Saved protocol failure is explained when the dialog opens. */ }
-  chip.toggleAttribute('data-call-neutral', label === 'not checked' || (shown.status === 'verified' && label === shown.label))
-  if (chip.textContent !== label) chip.textContent = label
+  chip.toggleAttribute('data-call-neutral', label === 'Not checked' || (shown.status === 'verified' && label === shown.label))
+  // A shape beside the words: a warning for a changed code, an information
+  // mark for what has not been checked. Neither rests on colour.
+  const mark = label === 'code changed' ? 'warn' : label === 'Not checked' ? 'info' : undefined
+  const key = `${mark ?? ''}|${label}`
+  if (chip.dataset.written !== key) {
+    chip.dataset.written = key
+    const words = document.createElement('span')
+    words.textContent = label
+    chip.replaceChildren(...(mark ? [icon(mark)] : []), words)
+  }
   chip.onclick = () => showVerification(view, name, seen.status)
   return chip
 }
@@ -17583,7 +17829,8 @@ function paintAudioActivity(force = false): void {
       const ownMic = micFor(myView)
       const ownOnThisDevice = !ownMic || ownMic === owner.device
       const statusFor = (participant: string, view: ParticipantView | undefined, device: string | undefined) =>
-        !allowsMedia(owner, meeting, participant, device) ? 'Listen only'
+        participant !== me && cachedWithheld.has(participant) ? 'Not played'
+          : !allowsMedia(owner, meeting, participant, device) ? 'Listen only'
           : !device ? 'Off' : view && selfMutedMic(view) ? 'Muted' : undefined
       callerMics.push({
         id: me, label: 'You', self: true, localMic: ownOnThisDevice,
@@ -17646,8 +17893,24 @@ function paintSpeaking(): void {
   for (const box of document.querySelectorAll<HTMLElement>('[data-devices]')) {
     const devices = (box.dataset.devices ?? '').split(' ').filter(Boolean)
     box.classList.toggle('speaking', devices.some((d) => speaking.has(d)))
+    syncSpeakingIcon(box)
   }
   paintSpeakingLine()
+}
+
+/** A speaking tile or chip carries the speaker icon before its name, so it
+ *  is not told apart by a ring or a plate colour alone. Decorative: the
+ *  Speaking line says who, and speakers are never announced. */
+function syncSpeakingIcon(box: HTMLElement): void {
+  const label = box.classList.contains('callChip') ? box : box.querySelector<HTMLElement>(':scope > h3')
+  if (!label) return
+  const present = label.querySelector(':scope > svg.speakingIcon')
+  const speaking = box.classList.contains('speaking')
+  if (speaking && !present) {
+    const mark = icon('speaking')
+    mark.classList.add('speakingIcon')
+    label.prepend(mark)
+  } else if (!speaking && present) present.remove()
 }
 
 /** How long a name stays on the "Speaking:" line after that person stops -
@@ -20841,7 +21104,7 @@ function renderRooms(): void {
   $('appHome').setAttribute('aria-disabled', String(hasUnsentWork()))
   $('workspaceNote').textContent = !session || roomBusyHolds > 0 ? ''
     : busy ? 'Finish sending or stop adding files before switching. You can also open the other room in a new tab.'
-    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose its room again, or Back to the call, to return.'
+    : callIsLive() || onCall() ? 'Your call carries on while you visit other rooms. Choose Return to go back to it.'
     : hasUnsentWork() ? 'Your drafts stay here while you switch.' : ''
   const focused = document.activeElement as HTMLElement | null
   const focusedRoom = focused && list.contains(focused) ? focused.closest<HTMLElement>('[data-room]')?.dataset.room : undefined
@@ -22297,12 +22560,14 @@ function renderDock(): void {
 /** The dock's clock: how long the call has been going, written once a second
  *  and never announced (the element says `aria-live="off"`). */
 function renderDockElapsed(): void {
+  // The bar ends with the mic's state in words, so it is not only an icon.
+  const mic = micTrack?.enabled ? 'Mic on' : 'Muted'
   const since = dockedCall?.session.call?.since
-  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())}`
+  const text = since === undefined ? '' : `· ${callElapsed(since, nowSeconds())} · ${mic}`
   if ($('callDockElapsed').textContent !== text) $('callDockElapsed').textContent = text
   // The same clock over the conversation of the call this device is on.
   const here = mediaSession()?.call?.since
-  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())}`
+  const line = here === undefined ? '' : `· ${callElapsed(here, nowSeconds())} · ${mic}`
   if ($('callChatBarElapsed').textContent !== line) $('callChatBarElapsed').textContent = line
 }
 setInterval(() => { if (dockedCall || !$('callChatBar').hidden) renderDockElapsed() }, 1000)
@@ -22908,7 +23173,7 @@ function announceCallShortcut(message: string): void {
 
 function micToggleFromShortcut(): void {
   toggleMic()
-    .then(() => announceCallShortcut(micTrack?.enabled ? 'Microphone on' : 'Microphone off'))
+    .then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted'))
     .catch((err) => setStatus(describeError(err)))
 }
 
@@ -23021,10 +23286,10 @@ const NARROW_ROOM_BAR = '(max-width: 599px)'
 const ROOM_INFO_KEYS = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘I' : 'Ctrl+I'
 
 /** Whether the header has put its call and share actions in the menu:
- *  320 px wide with Huge text, where the title would have no room. */
+ *  under 18 rem across (text-size.ts), where the title would have no room. */
 function callActionsInMenu(): boolean {
   const root = document.documentElement
-  return window.matchMedia('(max-width: 359px)').matches && root.dataset.textSize === 'huge' && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
+  return root.hasAttribute('data-tight-width') && !root.hasAttribute('data-call-bar') && !root.hasAttribute('data-call-docked')
 }
 
 function currentKnownRoom(): KnownRoom | undefined {
@@ -24874,7 +25139,7 @@ $('toggleMirror').addEventListener('click', () => {
   deviceStore.set('kithmoot.mirror-self', String(!mirrorSelf()))
   applyMirrorSelf()
 })
-$('callDockMic').addEventListener('click', () => { void toggleMic().catch(err => noteMediaBlocked('Microphone', err)) })
+$('callDockMic').addEventListener('click', () => { void toggleMic().then(() => announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted')).catch(err => noteMediaBlocked('Microphone', err)) })
 for (const id of ['callGalleryCollapse', 'callAudioGallery']) {
   $(id).addEventListener('click', () => {
     galleryCollapsed = !$('callSurface').hasAttribute('data-gallery-collapsed')
@@ -26350,12 +26615,31 @@ function currentTextSize(): 'standard' | 'large' | 'huge' {
   const size = document.documentElement.dataset.textSize
   return size === 'large' || size === 'huge' ? size : 'standard'
 }
+/** The appearance and palette chosen on this device, as appearance.ts wrote them on the root. */
+function currentAppearance(): { appearance: string; palette: string } {
+  const { theme, palette } = document.documentElement.dataset
+  return { appearance: theme ?? 'system', palette: palette ?? 'standard' }
+}
+/** Choose an appearance through the radios appearance.ts already listens to
+ *  (main.ts must not import it, for the same reason as the text size). */
+function chooseAppearance(value: string): void {
+  const radio = document.querySelector<HTMLInputElement>(`[data-appearance] input[type=radio][value="${value}"]`)
+  if (!radio) return
+  radio.checked = true
+  radio.dispatchEvent(new Event('change', { bubbles: true }))
+}
+function choosePalette(on: boolean): void {
+  const box = document.querySelector<HTMLInputElement>('[data-appearance] input[type=checkbox][value="blue-yellow"]')
+  if (!box) return
+  box.checked = on
+  box.dispatchEvent(new Event('change', { bubbles: true }))
+}
 /** Choose a text size through the radios text-size.ts already listens to.
  *  main.ts must not import text-size.ts: the startup gate loads that module
  *  on its own, first (ordinary-startup-entry.ts), and a static import here
  *  would fetch it again once the gate has closed. */
 function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
-  const radio = document.querySelector<HTMLInputElement>(`[data-text-size] input[type=radio][value="${size}"]`)
+  const radio = document.querySelector<HTMLInputElement>(`fieldset[data-text-size] input[type=radio][value="${size}"]`)
   if (!radio) return
   radio.checked = true
   // The change bubbles to text-size.ts, which saves and applies it, and to
@@ -26378,7 +26662,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
         call: $('callToggle').getAttribute('aria-label') ?? 'Start call',
         search: model.open, invite: model.open && model.invite, agent: model.open && model.agent,
         polls: model.open && model.polls,
-        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(),
+        pinned: model.pinned, notify: model.notify, muted: model.muted, textSize: currentTextSize(), ...currentAppearance(),
         leaveLabel: model.peer ? 'Leave private chat…' : 'Leave room…',
       }
       const key = JSON.stringify(state)
@@ -26405,6 +26689,13 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       'text-size-standard': () => chooseTextSize('standard'),
       'text-size-large': () => chooseTextSize('large'),
       'text-size-huge': () => chooseTextSize('huge'),
+      'appearance-system': () => chooseAppearance('system'),
+      'appearance-light': () => chooseAppearance('light'),
+      'appearance-dark': () => chooseAppearance('dark'),
+      'appearance-contrast-light': () => chooseAppearance('contrast-light'),
+      'appearance-contrast-dark': () => chooseAppearance('contrast-dark'),
+      'palette-standard': () => choosePalette(false),
+      'palette-blue-yellow': () => choosePalette(true),
       call: inRoom(() => $('callToggle').click()),
       search: inRoom(() => conversationSearch.open($('chatSearch'))),
       invite: inRoom(() => { if (roomMenuModel().invite) openInviteDialog(false) }),
@@ -26422,7 +26713,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
     // The room opens and closes behind a `hidden` attribute, and the text size
     // is chosen on radios the page already listens to.
     new MutationObserver(() => publishDesktopMenu()).observe($('roomArea'), { attributes: true, attributeFilter: ['hidden'] })
-    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('[data-text-size]')) publishDesktopMenu() })
+    document.addEventListener('change', event => { if ((event.target as Element | null)?.closest('fieldset[data-text-size], [data-appearance]')) publishDesktopMenu() })
     document.addEventListener('shell:destination', () => publishDesktopMenu())
     publishDesktopMenu()
   }
@@ -27022,7 +27313,7 @@ $('shareQrDetails').addEventListener('toggle', () => {
 })
 
 $('toggleMic').addEventListener('click', () => {
-  toggleMic().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Microphone', err))
+  toggleMic().then(() => { noteMediaBlocked(undefined); announceCallShortcut(micTrack?.enabled ? 'Mic on' : 'Muted') }).catch((err) => noteMediaBlocked('Microphone', err))
 })
 $('toggleCamera').addEventListener('click', () => {
   toggleCamera().then(() => noteMediaBlocked(undefined)).catch((err) => noteMediaBlocked('Camera', err))

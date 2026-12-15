@@ -891,6 +891,20 @@ test('granted contacts pair with explicit fields and a confirmed code, persist a
     await peerPage.locator('#join').click()
     await expect(peerPage.locator('#roomArea')).toBeVisible()
     const peerTile = page.locator('#room .participant', { hasText: 'Granted Ada' })
+    // A tile shows a check chip only when something needs attention, so the
+    // check's words are read in the room's list of people.
+    const expectCheck = async (words: string) => {
+      // The contacts panel is modal, so it is closed while the room's people are read, and put back after.
+      const contactsOpen = await page.locator('#contactsClose').isVisible()
+      if (contactsOpen) await page.locator('#contactsClose').click()
+      await expect((await openMember(page, 'Granted Ada')).locator('.verifyChip')).toHaveText(words)
+      await page.locator('#roomSheetClose').click()
+      await expect(page.locator('#roomSheet')).toHaveJSProperty('open', false)
+      if (contactsOpen) {
+        await page.locator('#roomContacts').evaluate(button => (button as HTMLButtonElement).click())
+        await page.locator('#signetContactsAccess').evaluate(el => { (el as HTMLDetailsElement).open = true })
+      }
+    }
     await expect(peerTile).toHaveCount(1, { timeout: 30000 })
     await page.locator('#roomContacts').evaluate(button => (button as HTMLButtonElement).click())
     await page.locator('#signetContactsAccess').evaluate(el => { (el as HTMLDetailsElement).open = true })
@@ -932,18 +946,18 @@ test('granted contacts pair with explicit fields and a confirmed code, persist a
     await page.locator('#signetContactsRefresh').click()
     await expect(page.locator('#signetGrantedContacts')).toContainText('Granted Ada')
     await expect(page.locator('#signetGrantedContacts')).toContainText('kith')
-    await expect(peerTile.locator('.verifyChip')).toHaveText('Signet check')
+    await expectCheck('Signet check')
     await page.reload()
     await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
     await page.locator('#roomContacts').evaluate(button => (button as HTMLButtonElement).click())
     await page.locator('#signetContactsAccess').evaluate(el => { (el as HTMLDetailsElement).open = true })
     await expect(page.locator('#signetGrantedContacts')).toContainText('Granted Ada', { timeout: 30000 })
-    await expect(peerTile.locator('.verifyChip')).toHaveText('Signet check')
+    await expectCheck('Signet check')
     const noChecks = { ...projection, scopes: projection.scopes.filter(scope => !scope.includes('read:check')),
       frontier: { ...projection.frontier, maxClock: 2 }, contacts: projection.contacts.map(({ checks, ...contact }) => contact) }
     await publish(noChecks, now + 1)
     await page.locator('#signetContactsRefresh').click()
-    await expect(peerTile.locator('.verifyChip')).toHaveText('not checked')
+    await expectCheck('Not checked')
     const blocked = { ...projection, frontier: { ...projection.frontier, maxClock: 3 },
       contacts: [{ ...projection.contacts[0], blocked: true }] }
     await publish(blocked, now + 2)

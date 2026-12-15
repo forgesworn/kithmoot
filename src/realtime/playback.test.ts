@@ -318,7 +318,7 @@ describe('conference audio mixer', () => {
     const first = await push()
     const now = first + 960 + 48 * 50
     b.contexts[0].currentTime = (now - .1) / 48_000
-    expect(await push()).toBe(now + 28 * 48)
+    expect(await push()).toBe(now + 20 * 48)
     input.reset()
     expect(await push()).toBe(now + 88 * 48)
     mixer.close()
@@ -348,7 +348,7 @@ describe('conference audio mixer', () => {
     mixer.close()
   })
 
-  it.each([[0, 20], [4, 20], [8, 20], [9, 37], [79, 107], [80, 92], [130, 142], [180, 192]])(
+  it.each([[0, 20], [4, 20], [8, 20], [9, 20], [12, 20], [13, 33], [79, 99], [80, 92], [119, 131], [120, 128], [130, 138], [180, 188]])(
     'resumes after a %i ms underrun without replaying or clipping the next block', async (late, expected) => {
       vi.useFakeTimers()
       const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
@@ -359,7 +359,7 @@ describe('conference audio mixer', () => {
       const end = port.postMessage.mock.calls[0][0][0].start + 960
       b.contexts[0].currentTime = (end + late * 48 - .1) / 48_000
       expect(input.push(960, samples => samples.fill(.5))).toBe(true)
-      if (late >= 80) expect(port.postMessage).toHaveBeenCalledTimes(2)
+      if ((late >= 8 && late <= 12) || late >= 80) expect(port.postMessage).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(8)
       const [block] = port.postMessage.mock.calls[1][0]
       expect(block.start - end).toBe(expected * 48)
@@ -368,10 +368,10 @@ describe('conference audio mixer', () => {
     },
   )
 
-  it('accepts a returning speech burst after a long interruption without extending the queue', async () => {
+  it.each(['speech', 'unchanged'] as const)('fits a full returning %s burst without extending the queue', async mode => {
     vi.useFakeTimers()
     const b = setup(), mixer = await createRealtimeAudioMixer({ playout: 'programme' })
-    const input = await mixer.attachPcm('voice', 1, 'speech')
+    const input = await mixer.attachPcm('voice', 1, mode)
     const { port } = b.worklets[0]
     const push = (value: number) => input.push(960, samples => samples.fill(value))
     expect(push(0)).toBe(true)
@@ -382,20 +382,23 @@ describe('conference audio mixer', () => {
 
     const now = end + 130 * 48
     b.contexts[0].currentTime = (now - .1) / 48_000
-    for (let i = 0; i < 7; i++) expect(push(i / 8)).toBe(true)
-    // The eighth block would start 152 ms ahead. Three milliseconds
-    // later it fits, but the next one must still wait for a credit.
-    expect(push(7 / 8)).toBe(false)
-    b.contexts[0].currentTime += .003
-    expect(push(7 / 8)).toBe(true)
+    for (let i = 0; i < 8; i++) expect(push(i / 8)).toBe(true)
+    // Transfer the first block immediately. Even when the ninth
+    // would fit in time, it still needs the first block's credit.
+    expect(port.postMessage).toHaveBeenCalledTimes(1)
+    expect(port.postMessage.mock.calls[0][0]).toHaveLength(1)
+    b.contexts[0].currentTime += .020
     expect(push(1)).toBe(false)
     await vi.advanceTimersByTimeAsync(8)
     const blocks = port.postMessage.mock.calls.flatMap(([batch]) => batch)
     expect(blocks).toHaveLength(8)
     blocks.forEach((block, i) => {
-      expect(block.start).toBe(end + 142 * 48 + i * 960)
+      expect(block.start).toBe(now + 8 * 48 + i * 960)
       expect(block.samples[0]).toBe(i / 8)
     })
+    b.contexts[0].currentTime += .008
+    port.onmessage({ data: [0, 1, 0, 960, 0, 0, 0, 0, 0] })
+    expect(push(1)).toBe(true)
     mixer.close()
   })
 
@@ -414,7 +417,7 @@ describe('conference audio mixer', () => {
 
 /** A decoder supplies 20 ms per tick. Release worklet credits only when
  * the simulated playback clock reaches the last sample of each block. */
-async function replay(clockRate: number, speech: boolean, burst = false) {
+async function replay(clockRate: number, speech: boolean, burst: 'none' | 'initial' | 'periodic' = 'none') {
   vi.stubGlobal('document', { hidden: true })
   const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
   const input = await mixer.attachPcm('speaker', 1, speech ? 'speech' : 'unchanged')
@@ -426,7 +429,10 @@ async function replay(clockRate: number, speech: boolean, burst = false) {
   for (let n = 0; n < 1500; n++) {
     // A five-block initial burst establishes a stable 100 ms lead.
     // Catch up after one second, when the burst has drained.
-    const tick = burst && n < 50 ? Math.max(0, n - 4) : n
+    // Periodic stalls hold four blocks every 520 ms and then release
+    // them together. The decoder supplies the same number of samples.
+    const tick = burst === 'periodic' ? n + Math.max(0, 4 - n % 26)
+      : burst === 'initial' && n < 50 ? Math.max(0, n - 4) : n
     const now = Math.round(tick * 960 * clockRate)
     b.contexts[0].currentTime = now / 48_000
     while (ends.length && ends[0] <= now) {
@@ -483,7 +489,7 @@ it('does not shorten healthy speech or apply speech pacing to shared audio', asy
 })
 
 it('preserves the buffer during a burst followed by a catch-up gap', async () => {
-  const playback = await replay(1, true, true)
+  const playback = await replay(1, true, 'initial')
   expect(playback.maxLead).toBe(48 * 100)
   expect(playback.shortened).toBe(0)
   expect(playback.refused).toBe(0)
@@ -503,4 +509,20 @@ it('keeps each voiced marker continuous when the render clock runs 3% fast', asy
   const screen = await replay(1.03, false)
   expect(screen.shortened).toBe(0)
   expect(screen.gap).toBeGreaterThan(0)
+})
+
+it('keeps voiced markers continuous through recurring stalls and a 1% fast render clock', async () => {
+  const playback = await replay(1.01, true, 'periodic')
+  expect(playback.gap).toBe(0)
+  expect(playback.refused).toBe(0)
+  expect(playback.markers).toHaveLength(30)
+  expect(playback.positive * 48_000 / playback.voicedFrames).toBeCloseTo(160, 0)
+  expect(playback.maxStep).toBeLessThan(.03)
+  playback.markers.forEach((frame, i) => expect(Math.abs(frame - i * 48_000 * 1.01)).toBeLessThan(48 * 20))
+  expect(playback.maxLead).toBeLessThan(48 * 110)
+  expect(-playback.shortened).toBeLessThanOrEqual(1500 * 960 * .05)
+  const steady = await replay(1, true, 'periodic')
+  expect(steady.shortened).toBe(0)
+  expect(steady.gap).toBe(0)
+  expect(steady.refused).toBe(0)
 })

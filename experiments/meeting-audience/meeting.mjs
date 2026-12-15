@@ -4,13 +4,17 @@ import { once } from 'node:events'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { b64, fromB64, importPollKey, keyBytes, pollEventTag, pollOptions, suite, tokenSerial } from './protocol.mjs'
 
+import { programmeStarts } from './starts.mjs'
 import { programmeRoute } from './programme.mjs'
 import { createBlindSigner } from './issuer.mjs'
 
+const compress = promisify(gzip)
 const digest = value => createHash('sha256').update(value).digest('hex')
 const randomPass = () => b64(randomBytes(32))
 const cursorLimit = 256
@@ -54,6 +58,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
   assert(Number.isInteger(port) && (port === 0 || port >= 1024 && port <= 65535), 'Invalid meeting port')
   const lifetime = new AbortController()
   const media = programme && programmeRoute(programme, lifetime.signal)
+  const starts = programme?.startsPerSecond === undefined ? undefined : programmeStarts(programme.startsPerSecond)
   const { poll, hostKey, issuerKey } = config
   const publicKey = await importPollKey(poll)
   const blindSign = createBlindSigner(issuerKey)
@@ -257,11 +262,19 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     }
     if (media) {
       const index = pages.get('/')
-      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', await readFile(join(assets, 'programme.html'), 'utf8')))
+      const template = await readFile(join(assets, 'programme.html'), 'utf8')
+      const flags = (programme.audioEvent ? ' data-audio' : '') + (starts ? ' data-paced' : '')
+      const panel = template.replace('<section ', '<section' + flags + ' ')
+      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', panel))
       pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })
       pages.set('/hls.js', { body: await readFile(join(assets, 'node_modules/hls.js/dist/hls.min.mjs')), mime: 'text/javascript' })
       pages.set('/hls-licence.txt', { body: await readFile(join(assets, 'node_modules/hls.js/LICENSE')), mime: 'text/plain' })
     }
+    // Compress only fixed scripts, once before the meeting opens. Keep
+    // votes, meeting state, chat and personalised replies out of this path.
+    await Promise.all([...pages.values()].map(async asset => {
+      if (asset.mime === 'text/javascript') asset.gzip = await compress(asset.body)
+    }))
   }
   let origin
   const server = createServer(async (request, response) => {
@@ -277,13 +290,35 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
       if (request.method === 'GET') {
         if (media && path.startsWith('/programme/')) return await media(path, response)
         const asset = pages.get(path)
-        if (asset) return response.writeHead(200, { 'content-type': asset.mime + '; charset=utf-8' }).end(asset.body)
+        if (asset) {
+          let body = asset.body
+          if (asset.gzip) {
+            response.setHeader('vary', 'Accept-Encoding')
+            const encodings = request.headers['accept-encoding'] ?? ''
+            if (encodings.split(',').some(value => /^\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?$/i.test(value))) {
+              response.setHeader('content-encoding', 'gzip')
+              body = asset.gzip
+            }
+          }
+          return response.writeHead(200, { 'content-type': asset.mime + '; charset=utf-8', 'content-length': body.length }).end(body)
+        }
         if (path === '/events') return stream(request, response)
         if (path === '/poll') {
           const now = clock()
           return json(response, 200, { manifest, now, closed: !!tally || now >= poll.closes })
         }
         if (path === '/tally') return json(response, 200, readTally())
+      }
+      if (starts && request.method === 'POST' && path === '/watch-start') {
+        if (request.headers.origin !== origin || request.headers['transfer-encoding']
+            || Number(request.headers['content-length'] ?? 0) !== 0) throw new Refusal(400, 'Invalid start request')
+        if (lifetime.signal.aborted) throw new Refusal(410, 'Programme ended')
+        const waitMs = starts.reserve()
+        if (waitMs === undefined) {
+          response.setHeader('retry-after', '2')
+          throw new Refusal(429, 'Too many viewers joining at once')
+        }
+        return json(response, 200, { waitMs })
       }
       if (request.method === 'POST' && ['/issue', '/vote', '/chat', '/moderate'].includes(path)) {
         if (request.headers.cookie !== undefined || request.headers.authorization !== undefined) throw new Refusal(400, 'Send only the requested pass')
@@ -322,6 +357,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     endProgramme,
     readers: () => readers.size,
     peakReaders: () => peakReaders,
+    startStats: starts?.stats,
     async close() {
       shuttingDown = true
       endProgramme()

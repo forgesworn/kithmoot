@@ -129,4 +129,17 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
   for (let i = 0; i < limits.strangers; i++) expect((await from('198.51.100.2', '/node/v1/status', statusBody, foreign)).status).toBe(403)
   expect((await from('198.51.100.2', '/node/v1/status', statusBody, owner)).status).toBe(429)
   expect((await from('198.51.100.1', '/node/v1/status', statusBody, owner)).status).toBe(200)
-})
+  // Strangers can fill the nonce table only up to the reserve: the owner and a
+  // room's authority still get through, so revoking and closing stay possible.
+  // The fill yields as it goes: held for longer than the server's keep-alive
+  // timeout, the event loop would hand the next fetch a socket the server is
+  // closing, and the request would fail with ECONNRESET on a slow machine.
+  for (let filled = 0; ; filled++) {
+    if (filled % 256 === 0) await new Promise(resolve => setImmediate(resolve))
+    try { ledger.consumeNonce(randomBytes(32).toString('hex'), now + 120, getPublicKey(foreign)) }
+    catch (error) { expect((error as Error).message).toBe('request-limit'); break }
+  }
+  expect((await from('198.51.100.3', '/node/v1/status', statusBody, foreign)).status).toBe(429)
+  expect((await from('198.51.100.3', '/node/v1/status', statusBody, owner)).status).toBe(200)
+  expect((await from('198.51.100.3', '/groups/v1/events', revokedBody, authority)).status).toBe(200)
+}, 120_000)

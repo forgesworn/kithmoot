@@ -17,10 +17,26 @@ the call. A raised hand is a request, never permission to publish.
   Joining leaves the microphone and camera off.
 - **Leave stage** stops local capture immediately and asks the host to free
   the seat. **Move to audience** withdraws permission. After a call disconnect
-  and fresh join, the host can free a previous seat and invite the guest again.
-- Keep the owner in the call and the room open to process changes. An absent
-  owner cannot sign new grants. After the owner rejoins, end the old stage
-  before starting another. Ending a stage returns to an ordinary open call.
+  and fresh join, the host chooses **Invite again**. The same seat becomes an
+  offer to the same guest, who reviews and joins from the new connection. The
+  seat is not freed meanwhile, so nobody queued takes it, and only the
+  guest's own answer binds it. Unanswered, it lapses after a minute like any
+  offer. A moderator frees the seat and invites the guest again instead.
+  Neither side is left to guess: the guest's app says their seat is with an
+  earlier connection and asks them to raise a hand, and the host's list marks
+  the seat as with an earlier connection, shows the hand and says so once. A
+  guest who left the call is marked as having left it. A second device in the
+  call says the seat is with their other device, which nothing needs to fix.
+  The words come from the signed stage and the roster's call joins; nothing
+  new is sent.
+- While the owner is away, new invitations and changes to seats must wait.
+  When the same owner rejoins the same call, choose **Resume hosting** in
+  **Run as a meeting**. This moves the host seat to the new connection.
+  The microphone and camera stay off. Speakers keep their seats, the audience
+  stays muted and the queue keeps its order. Invitations keep their original
+  deadlines. Expired offers free seats for the next people in the queue.
+- A different call or membership epoch cannot take over the old stage.
+  **End invited stage** returns everyone to an ordinary open call.
 
 ## Authority and compatibility
 

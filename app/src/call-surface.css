@@ -454,3 +454,57 @@ html[data-call-board][data-call-pane="live"] #callSurface:not([data-audio-first]
 :is(#broadcastPreparation, #broadcastOutput) button { min-height: 44px; }
 
 .callDeclineNotice { margin: .25rem .5rem; font-size: .875rem; }
+
+/* The call carried on off screen, narrow or at large text: one bar. What it
+   is, how long, whether the mic is live; Mute, Return and More. The pictures
+   stay mounted behind it (they own the remote audio) and are not drawn;
+   Return is the way to them. More holds Leave, Mic setup and the rest
+   (app/src/call-dock-more.ts). Under 40% of the height, a third on its side. */
+.callDockMore { display: none; }
+@media (max-width: 700px), (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  html[data-call-docked] #callSurface { max-height: 40dvh; overflow: hidden; }
+  html[data-call-docked] #callSurface > :is(#callSurfaceHeader, #callAudio, #callStage, .callShareStatus, [data-broadcast-notice], .callDeclineNotice) { display: none !important; }
+  html[data-call-docked] #callDock { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--s2); padding: var(--s2) 0; height: auto; }
+  html[data-call-docked] #callDock .callDockLine { display: block; min-width: 0; }
+  html[data-call-docked] #callDock .callDockText { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  html[data-call-docked] #callDock .callDockElapsed { display: inline; overflow-wrap: anywhere; }
+  html[data-call-docked] #callDock .callDockActions { display: flex; flex-wrap: nowrap; gap: var(--s2); width: 100%; }
+  html[data-call-docked] #callDock .callDockActions > button { flex: 1 1 0; min-width: 0; min-height: 44px; margin: 0; padding-inline: var(--s2); font-size: min(var(--fs-2), 24px); line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+  html[data-call-docked] :is(#callDockLeave, #dockMicSetup) { display: none; }
+  html[data-call-docked] #callDock .callDockMore { display: inline-flex; align-items: center; justify-content: center; }
+  html[data-call-docked] #callDock #callDockMoreMenu:not(:popover-open) { display: none; }
+}
+/* The one-line bar over the call's own conversation: the same three buttons. On a phone on its side it stays in the room's header row. */
+@media (max-width: 700px) and (orientation: portrait) {
+  #callChatBar:not([hidden]) { height: auto; }
+  #roomArea > .callChatBar:not([hidden]) { position: static; width: auto; margin: 0; padding: var(--s2) 0; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--s2); max-height: 40dvh; background: transparent; }
+  .callChatBar .callDockLine { display: block; white-space: normal; }
+  .callChatBar .callDockText { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .callChatBar .callDockActions { display: flex; flex-wrap: nowrap; gap: var(--s2); width: 100%; }
+  .callChatBar .callDockActions > button { flex: 1 1 0; min-width: 0; min-height: 44px; font-size: min(var(--fs-2), 24px); white-space: normal; overflow-wrap: anywhere; }
+  .callChatBar :is(#callChatBarLeave, #chatMicSetup) { display: none; }
+  .callChatBar .callDockMore { display: inline-flex; align-items: center; justify-content: center; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  html[data-call-docked] #callSurface { max-height: 33dvh; }
+  html[data-call-docked] #callDock { flex-direction: row; align-items: center; }
+  html[data-call-docked] #callDock .callDockLine { font-size: min(var(--fs-2), 24px); line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  html[data-call-docked] #callDock .callDockText { display: inline; -webkit-line-clamp: unset; }
+  html[data-call-docked] #callSurface { max-height: 33dvh; }
+  html[data-call-docked] #callDock { padding: var(--s1) 0; gap: var(--s2); }
+  html[data-call-docked] #callDock .callDockActions > button { flex: 0 0 auto; padding-inline: var(--s3); }
+  html[data-call-docked] #callDock .callDockLine { flex: 1 1 0; }
+  html[data-call-docked] #callDock .callDockActions { width: auto; flex: 0 1 auto; }
+}
+/* Large text on a screen over 700 px wide that is still tight: the same bar. */
+html[data-call-docked][data-tight-width] #callSurface, html[data-call-docked][data-tight-height] #callSurface { max-height: 40dvh; overflow: hidden; }
+html[data-call-docked]:is([data-tight-width], [data-tight-height]) #callSurface > :is(#callSurfaceHeader, #callAudio, #callStage) { display: none !important; }
+
+/* The mixer's titles read as titles, and every control in it is a 44 px
+   target on a touch screen (sliders, selects, the mute box). */
+.microphoneSettings h2, .studioHeader h2, #callStudio h2 { color: var(--text); }
+@media (any-pointer: coarse) {
+  :is(#callStudio, .microphoneSettings) :is(select, input[type='range'], input[type='number'], .studioChannelSelect) { min-height: 44px; box-sizing: border-box; }
+  :is(#callStudio, .microphoneSettings) input[type='checkbox'] { width: 44px; height: 44px; }
+  .studioEqBand input[type='range'], .studioControl input[type='range'] { width: 100%; }
+}

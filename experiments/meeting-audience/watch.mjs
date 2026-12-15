@@ -4,7 +4,12 @@ const status = document.getElementById('playback')
 const watch = document.getElementById('watch')
 const edge = document.getElementById('edge')
 const leave = document.getElementById('leave')
-const source = '/programme/index.m3u8'
+const audio = document.querySelector('#programme audio')
+const listening = document.getElementById('listening')
+const radio = document.getElementById('listen')
+const change = document.getElementById('switch')
+const panel = document.getElementById('programme')
+const hasAudio = panel.hasAttribute('data-audio')
 let current
 
 function stop(message) {
@@ -12,36 +17,89 @@ function stop(message) {
   if (!session) return
   current = undefined
   session.events.abort()
+  clearTimeout(session.timer)
+  const { media, button } = session
+  watch.textContent = 'Watch with sound'
+  radio.textContent = 'Listen only'
+  watch.disabled = radio.disabled = panel.dataset.state !== 'available'
+  // Carry volume and mute across both a switch and a later restart.
+  const other = session.audioOnly ? video : audio
+  other.muted = media.muted
+  other.volume = media.volume
   session.player?.destroy()
-  video.pause()
-  video.removeAttribute('src')
-  video.load()
-  video.hidden = edge.hidden = leave.hidden = true
-  video.controls = false
+  media.pause()
+  media.removeAttribute('src')
+  media.load()
+  media.hidden = listening.hidden = change.hidden = edge.hidden = leave.hidden = true
+  media.controls = false
   welcome.hidden = false
   status.textContent = message
-  watch.focus({ preventScroll: true })
+  button.focus({ preventScroll: true })
 }
 
-async function start() {
-  if (current || watch.disabled) return
-  const session = { events: new AbortController() }
+async function start(audioOnly) {
+  const button = audioOnly ? radio : watch
+  if (current || button.disabled || (audioOnly && !hasAudio)) return
+  const session = { events: new AbortController(), audioOnly, button, media: audioOnly ? audio : video }
   current = session
-  const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
+  if (panel.hasAttribute('data-paced')) {
+    button.textContent = 'Cancel'
+    const other = audioOnly ? watch : radio
+    other.disabled = true
+    status.textContent = 'Joining the broadcast…'
+    session.timer = setTimeout(() => {
+      if (session === current) stop('Could not connect. Try again.')
+    }, 5000)
+    try {
+      const reply = await fetch('/watch-start', {
+        method: 'POST', credentials: 'omit', signal: session.events.signal,
+      })
+      if (session !== current) return
+      if (reply.status === 429) {
+        stop('Lots of people are joining. Try again in two seconds.')
+        return
+      }
+      if (!reply.ok) throw new Error()
+      const { waitMs } = await reply.json()
+      if (session !== current) return
+      if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 1250) throw new Error()
+      clearTimeout(session.timer)
+      if (waitMs) {
+        session.timer = setTimeout(() => connect(session), waitMs)
+        return
+      }
+    } catch {
+      if (session === current) stop('Could not connect. Try again.')
+      return
+    }
+  }
+  return connect(session)
+}
+
+async function connect(session) {
+  if (session !== current) return
+  const { media, audioOnly } = session
+  const source = audioOnly ? '/programme/audio/index.m3u8' : '/programme/index.m3u8'
+  const listen = (event, callback) => media.addEventListener(event, callback, { signal: session.events.signal })
   const fail = () => {
-    if (current === session) stop('Programme unavailable. Try again in a moment.')
+    if (current === session) stop(audioOnly ? 'Audio unavailable. Try again or choose video.'
+      : 'Programme unavailable. Try again in a moment.')
   }
   status.textContent = 'Connecting…'
   welcome.hidden = true
-  video.hidden = leave.hidden = false
-  video.controls = true
-  video.focus({ preventScroll: true })
+  listening.hidden = !audioOnly
+  change.hidden = !hasAudio
+  change.textContent = audioOnly ? 'Watch video' : 'Listen only'
+  leave.textContent = audioOnly ? 'Stop listening' : 'Stop watching'
+  media.hidden = leave.hidden = false
+  media.controls = true
+  media.focus({ preventScroll: true })
   listen('playing', () => { status.textContent = 'Playing' })
   listen('waiting', () => { status.textContent = 'Buffering…' })
   listen('pause', () => { status.textContent = 'Paused' })
   listen('ended', () => stop('Programme ended'))
   listen('error', fail)
-  listen('progress', () => { edge.hidden = !video.seekable.length })
+  listen('progress', () => { edge.hidden = !media.seekable.length })
   // Load the local decoder only when someone opts into playback.
   let Hls
   try { Hls = (await import('/hls.js')).default } catch { /* Try native HLS below. */ }
@@ -58,66 +116,154 @@ async function start() {
     }
     const player = new Hls({
       enableWorker: false, lowLatencyMode: true, backBufferLength: 15,
-      // Keep part delivery while allowing two segment durations for a
-      // busy origin. Catch up to the live position after extended stalls.
+      // A single programme has no interstitials. Their scheduler can
+      // override the starting fragment when media attaches late.
+      interstitialsController: undefined,
       liveSyncDuration: 4, liveMaxLatencyDuration: 7,
       manifestLoadPolicy: { default: { ...Hls.DefaultConfig.manifestLoadPolicy.default, errorRetry } },
     })
     session.player = player
     player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail() })
-    // Sapflow can initially advertise more gaps than playable media.
-    // If the target fell in a gap, restart once the target is playable.
+    // A cold playlist can start with gap markers. Whole-segment
+    // origins need the usual live target to pass the last leading gap.
     let waitingForMedia = false
     const onPlaylist = (_, { details }) => {
+      const first = details.fragments.find(f => !f.gap)
+      // Leave room in the five-second scene-change budget for capture,
+      // encoding and delivery. Longer segments need the full four seconds.
+      const reserve = 1.55
+      const short = details.partTarget && first && first.duration < reserve
+      const closer = short && details.live
+      if (closer) player.targetLatency = 2.5
       const target = player.liveSyncPosition
       if (target == null) return
-      const playable = details.fragments.find(f => !f.gap)
-      if (!playable || playable.start > target) {
+      if (!first || (!details.partTarget && target < first.start)) {
         waitingForMedia = true
         return
       }
-      player.off(Hls.Events.LEVEL_LOADED, onPlaylist)
-      if (waitingForMedia && !video.currentTime && !video.buffered.length) {
-        player.startLoad(target)
+      // One second plus three 200 ms parts, allowing 50 ms for timestamp
+      // rounding. Keep refreshing the playlist while holding segment
+      // requests. Starting on complete segments avoids a stale final part.
+      if (closer && target < first.start && details.edge - first.start < reserve) {
+        waitingForMedia = true
+        player.pauseBuffering()
+        return
+      }
+      player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
+      if (closer) followLive(session, listen)
+      if (media.currentTime || media.buffered.length) return
+      // Longer segments still need parts until the live target is playable.
+      if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
+      // hls.js chose its initial position before the playlist callback.
+      if (closer || waitingForMedia || target < first.start) {
+        player.startLoad(Math.max(target, first.start))
       }
     }
-    player.on(Hls.Events.LEVEL_LOADED, onPlaylist)
+    player.on(Hls.Events.LEVEL_UPDATED, onPlaylist)
     player.loadSource(source)
-    player.attachMedia(video)
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = source
+    player.attachMedia(media)
+  } else if (media.canPlayType('application/vnd.apple.mpegurl')) {
+    media.src = source
   } else {
     stop('This browser cannot play the programme.')
-    watch.disabled = true
+    session.button.disabled = true
     return
   }
   play(session)
 }
 
+// Complete segments avoid stale parts at startup, but hls.js only
+// corrects drift while loading parts. Keep speech continuous by gently
+// catching up within buffered media instead of seeking over it.
+function followLive(session, listen) {
+  const { media, player } = session
+  const rate = 1.02
+  let adjusting = false, since, total = 0, samples = 0
+  function restore() {
+    since = undefined
+    total = samples = 0
+    if (adjusting && media.playbackRate === rate) media.playbackRate = 1
+    adjusting = false
+  }
+  function detach() {
+    if (media.played.length && !session.returningLive) session.delayed = true
+    restore()
+  }
+  listen('pause', detach)
+  listen('seeking', detach)
+  listen('seeked', () => { session.returningLive = false })
+  listen('waiting', restore)
+  session.events.signal.addEventListener('abort', restore, { once: true })
+  listen('timeupdate', () => {
+    if (media.playbackRate !== (adjusting ? rate : 1)) {
+      adjusting = false
+      session.delayed = true
+    }
+    if (session.delayed || media.paused || media.seeking || media.readyState < media.HAVE_FUTURE_DATA) return restore()
+    const target = player.liveSyncPosition
+    const now = media.currentTime
+    if (!Number.isFinite(target) || target < now - .25) return restore()
+    const buffer = media.buffered
+    let i = 0
+    while (i < buffer.length && buffer.end(i) <= now) i++
+    if (i === buffer.length || buffer.start(i) > now || buffer.end(i) - now < 1.2) return restore()
+
+    // The live position moves in steps on playlist refresh. Average a
+    // second of drift before starting or ending a correction.
+    since ??= now
+    total += target - now
+    samples++
+    if (now - since < 1) return
+    const drift = total / samples
+    since = now
+    total = samples = 0
+    if (adjusting && drift <= .15) restore()
+    else if (!adjusting && drift > .35) {
+      media.playbackRate = rate
+      adjusting = true
+    }
+  })
+}
+
 function play(session) {
-  video.play().catch(error => {
+  session.media.play().catch(error => {
     if (current === session && error.name === 'NotAllowedError') status.textContent = 'Press play to hear the meeting.'
   })
 }
 
-watch.addEventListener('click', start)
+for (const button of [watch, radio]) {
+  button.addEventListener('click', () => {
+    if (current) stop('Cancelled')
+    else void start(button === radio)
+  })
+}
+change.addEventListener('click', () => {
+  if (!current || !hasAudio) return
+  const { audioOnly } = current
+  stop('')
+  void start(!audioOnly)
+})
 edge.addEventListener('click', () => {
-  const ranges = video.seekable
-  if (!current || !ranges.length) return
+  if (!current) return
+  const { media } = current
+  const ranges = media.seekable
+  if (!ranges.length) return
   const last = ranges.length - 1
   const target = current.player?.liveSyncPosition ?? ranges.end(last) - 2
-  video.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
+  current.delayed = false
+  current.returningLive = true
+  media.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
   play(current)
 })
-leave.addEventListener('click', () => stop('Stopped watching'))
+leave.addEventListener('click', () => stop(current?.audioOnly ? 'Stopped listening' : 'Stopped watching'))
 window.addEventListener('pagehide', () => stop('Stopped watching'))
 
 // Wait for the meeting to confirm availability on every connection.
 // A viewer who missed withdrawal must not keep playing buffered media.
-const panel = document.getElementById('programme')
 function updateProgramme() {
   const state = panel.dataset.state
-  watch.disabled = state !== 'available'
+  watch.disabled = radio.disabled = state !== 'available'
+  radio.hidden = !hasAudio || state === 'ended'
   if (state === 'available') {
     if (!current) status.textContent = ''
     return

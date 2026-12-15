@@ -17,6 +17,8 @@ export const MENU_COMMANDS = Object.freeze([
   'new-room', 'open-link', 'join-code', 'settings',
   'show-chats', 'show-people', 'show-boards', 'find', 'room-info',
   'text-size-standard', 'text-size-large', 'text-size-huge',
+  'appearance-system', 'appearance-light', 'appearance-dark', 'appearance-contrast-light', 'appearance-contrast-dark',
+  'palette-standard', 'palette-blue-yellow',
   'call', 'search', 'invite', 'agent', 'polls',
   'notify-all', 'notify-mentions', 'notify-off', 'notify-inherit',
   'mute-1h', 'mute-8h', 'mute-1d', 'mute-1w', 'unmute',
@@ -25,6 +27,8 @@ export const MENU_COMMANDS = Object.freeze([
 ])
 
 const TEXT_SIZES = ['standard', 'large', 'huge']
+const APPEARANCES = ['system', 'light', 'dark', 'contrast-light', 'contrast-dark']
+const PALETTES = ['standard', 'blue-yellow']
 const NOTIFY_MODES = ['all', 'mentions', 'off', 'inherit']
 const CALL_LABELS = ['Start call', 'Join call', 'Leave call']
 
@@ -32,6 +36,8 @@ const CALL_LABELS = ['Start call', 'Join call', 'Leave call']
 export const EMPTY_STATE = Object.freeze({
   room: false, people: false, call: 'Start call', search: false, invite: false, agent: false, polls: false,
   pinned: false, notify: undefined, muted: false, textSize: 'standard', leaveLabel: 'Leave room…',
+  // undefined until the page says: an older page sends none and gets no Appearance menu.
+  appearance: undefined, palette: 'standard',
 })
 
 const bool = value => value === true
@@ -62,6 +68,8 @@ export function sanitiseRoomMenuState(value) {
     muted: room && bool(state.muted),
     textSize: TEXT_SIZES.includes(/** @type {string} */ (state.textSize)) ? /** @type {string} */ (state.textSize) : 'standard',
     leaveLabel: state.leaveLabel === 'Leave private chat…' ? 'Leave private chat…' : 'Leave room…',
+    appearance: APPEARANCES.includes(/** @type {string} */ (state.appearance)) ? /** @type {string} */ (state.appearance) : undefined,
+    palette: PALETTES.includes(/** @type {string} */ (state.palette)) ? /** @type {string} */ (state.palette) : 'standard',
   }
 }
 
@@ -139,6 +147,15 @@ export function buildAppMenuTemplate({ platform, appName, state, run, about, rep
         item('Room info', 'room-info', { accelerator: 'CmdOrCtrl+I', ...inRoom() }),
         { type: 'separator' },
         { label: 'Text size', submenu: radios([['standard', 'Standard'], ['large', 'Large'], ['huge', 'Huge']], state.textSize, 'text-size') },
+        ...(state.appearance === undefined ? [] : [{
+          label: 'Appearance',
+          submenu: [
+            ...radios([['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['contrast-light', 'High contrast light'], ['contrast-dark', 'High contrast dark']], state.appearance, 'appearance'),
+            { type: 'separator' },
+            // Ticking sends the opposite: the checkbox flips, the page decides.
+            { label: 'Colour vision palette', type: 'checkbox', checked: state.palette === 'blue-yellow', click: send(state.palette === 'blue-yellow' ? 'palette-standard' : 'palette-blue-yellow') },
+          ],
+        }]),
         { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },

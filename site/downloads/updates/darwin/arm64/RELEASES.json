@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.268",
+  "currentRelease": "0.1.270",
   "releases": [
     {
-      "version": "0.1.268",
+      "version": "0.1.270",
       "updateTo": {
-        "version": "0.1.268",
-        "name": "0.1.268",
-        "pub_date": "2026-12-14T03:15:19Z",
-        "notes": "Fixed a pause that could leave you looking at the first frame of a shared screen for several seconds when you joined a call.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.268/KithMoot-0.1.268-mac-arm64.zip",
-        "sha256": "3cc48fa1e21d54578998df98414e51630d10eac136fb1e1dcd056478fe8466d3",
-        "size": 213344834
+        "version": "0.1.270",
+        "name": "0.1.270",
+        "pub_date": "2026-12-14T14:47:35Z",
+        "notes": "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why. At Large and Huge text, the room's privacy dial and the call bar's words stay inside their own buttons instead of covering the button beside them.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.270/KithMoot-0.1.270-mac-arm64.zip",
+        "sha256": "aa67b635c996574fd0d1fe29bcf908a7dd1939b0b0f78af32802c42743c2bf80",
+        "size": 213357495
       }
     }
   ]

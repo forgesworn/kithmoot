@@ -64,6 +64,30 @@ describe('generated audio continuity on independent clocks', () => {
     return [build(9e9, 0, 2), build(1e6, 2, 4), build(2e8, 4, 7)]
   }
 
+  it('separates interior omissions from overtaking, including arrivals on the same clock tick', () => {
+    const source = sample(...[0, 1, 2, 3, 4, 5, 6, 7].map(n => [n, { capture: n, sent: n }]))
+    const relay = sample(...[1, 2, 3, 4, 5, 6, 7].map(n => [n, { entered: n + 100, left: n + 101 }]))
+    const heard = (n: number, t: number) => [n, { received: t, submitted: t, decoded: t }]
+    const listener = sample(heard(1, 0), heard(3, 1), [2, { received: 1 }], heard(6, 2), [4, { received: 5 }])
+    const result = continuitySummary(source, relay, listener).sequence
+    expect(result.sent.observed).toBe(6)
+    expect(result.entered.absent).toBe(0)
+    expect(result.received).toEqual({ observed: 5, absent: 1, reordered: 2, notSubmitted: 2, maxBehind: 2, maxWaitMs: 3 })
+    expect(result.submitted).toMatchObject({ absent: 2, reordered: 0 })
+    expect(result.decoded.absent).toBe(0)
+  })
+
+  it('measures from the first overtaking frame, even if several more pass before recovery', () => {
+    const ids = [0, 1, 2, 3, 4]
+    const source = sample(...ids.map(n => [n, { capture: n, sent: n }]))
+    const relay = sample(...ids.map(n => [n, { entered: n, left: n }]))
+    const listener = sample(...[0, 2, 3, 4, 1].map((n, t) => [n, { received: t, submitted: 4, decoded: 5 }]))
+    const result = continuitySummary(source, relay, listener).sequence
+    expect(result.received).toMatchObject({ reordered: 1, notSubmitted: 0, maxBehind: 3, maxWaitMs: 3 })
+    expect(result.submitted).toMatchObject({ absent: 0, reordered: 0 })
+    expect(continuitySummary(source, sample(), listener).sequence).toBeNull()
+  })
+
   it('measures the median interval between the ends of recurring pauses on one clock', () => {
     const listener = sample(...[0, 110, 130, 590, 610, 1110].map((decoded, i) => [i, { decoded }]))
     const result = continuitySummary(sample(), sample(), listener)

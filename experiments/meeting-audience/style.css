@@ -46,7 +46,13 @@ summary { cursor: pointer; padding-block: .45rem; }
 #watch:hover { background: #b8ffd4; }
 .transport:has(#playback:empty) { display: none; }
 .transport button:hover { background: #254334; cursor: pointer; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; }
+#listen { background: transparent; color: #bcf5d3; min-height: 2.75rem; cursor: pointer; }
+#listen:hover { background: #254334; }
+#listening { padding: 1.5rem 1rem; }
+#listening audio { margin-top: 1rem; width: min(100%, 32rem); }
 @media (max-width: 27rem) {
-  #playback { flex-basis: 100%; }
+  .choices button { width: 100%; }
   .transport button { flex: 1; padding-inline: .35rem; font-size: .9rem; }
+  #playback, #switch { flex-basis: 100%; }
 }

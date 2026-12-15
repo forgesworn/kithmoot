@@ -284,10 +284,10 @@ test('searching while the microphone is on keeps the call live', async ({ browse
   const { page, writer, context } = await setup(browser, baseURL!)
   try {
     await openCall(page)
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await page.locator('#toggleMic').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await writer.chat.send('Still in the call')
     await expect(page.locator('#chatLog')).toContainText('Still in the call')
     await showCallConversation(page)
@@ -295,6 +295,6 @@ test('searching while the microphone is on keeps the call live', async ({ browse
     await expect(page.locator('#messageSearchResults li')).toHaveCount(1)
     await page.locator('#messageSearchClose').click()
     await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
-    await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
   } finally { await writer.leave(); await context.close() }
 })

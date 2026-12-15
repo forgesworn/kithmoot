@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-const { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
+const { stageProfile, producerPort, stageSources, stageVideo, stageAudioPaths, stageRender, stageMonitor, operatorTimerSummary } = await import(new URL('./realtime-stage.mjs', import.meta.url).href)
 
 describe('forwarded stage measurements', () => {
   it('keeps stage controls off the default and mesh runs and bounds the second browser', () => {
@@ -53,15 +53,48 @@ describe('forwarded stage measurements', () => {
     expect(subscribers).toEqual(Array(16).fill(4))
   })
 
+  it('keeps the full broadcast gallery while other listeners take only their page', () => {
+    const descriptions = Array.from({ length: 16 }, (_, sender) =>
+      (sender === 0 || sender === 15 ? ['camera', 'screen'] : ['camera'])
+        .map(role => ({ role, sender, video: true, audio: true })))
+    for (const cameras of [1, 4, 15]) {
+      const plan = descriptions.map((_, i) => stageSources(descriptions, i, cameras, 1))
+      for (const [listener, sources] of plan.entries()) {
+        const pictures = sources.filter((s: { role: string; video?: boolean }) => s.role === 'camera' && s.video)
+        expect(pictures).toHaveLength(listener === 1 ? 15 : cameras)
+        expect(sources).toEqual(listener === 1
+          ? descriptions.filter((_, sender) => sender !== 1).flat()
+          : stageSources(descriptions, listener, cameras))
+      }
+      expect(plan.flat()).toHaveLength(270)
+    }
+  })
+
   it('separates directional audio stalls and subtracts setup drops without persisting identities', () => {
     const sample = (counts: number[], late = 3) => counts.map(audioFrames => ({
-      adapter: { decoders: [{ audioFrames, audioDecodeDrops: { late, playoutQueue: 1 } }] },
+      adapter: { decoders: [{ audioFrames, audioDecodeDrops: { late, decoderQueue: 2 * late, playoutQueue: 1 } }] },
     }))
     expect(stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
       sample([1, 2]), [sample([1, 5]), sample([9, 10], 6)])).toEqual({
-      'second-first': { directions: 1, stalledWindows: 1, late: 3, playoutQueue: 0 },
-      'first-second': { directions: 1, stalledWindows: 0, late: 3, playoutQueue: 0 },
+      'second-first': { directions: 1, stalledWindows: 1, late: 3, decoderQueue: 6, playoutQueue: 0 },
+      'first-second': { directions: 1, stalledWindows: 0, late: 3, decoderQueue: 6, playoutQueue: 0 },
     })
+  })
+
+  it('locates real output gaps even when both decoders keep advancing', () => {
+    const row = (n: number) => [0, 1].map(i => ({ adapter: { decoders: [{
+      audioFrames: 10 + n, audioDecodeDrops: { late: 0, decoderQueue: 0, playoutQueue: 0 },
+      pcmRender: { renderedSamples: 960 * n, missedSamples: 0, gapSamples: 2000 * (1 + i * n),
+        gaps: 1 + i * n, gapsOver20ms: 1 + i * n, gapsOver150ms: 0 },
+    }] } }))
+    const paths = stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
+      row(0), [row(1), row(2)])
+    expect(paths['first-second']).toMatchObject({ stalledWindows: 0, render: { gapsOver20ms: 2, gapSamples: 4000 } })
+    expect(paths['second-first'].render.gapsOver20ms).toBe(0)
+    const invalid = row(2)
+    invalid[0].adapter.decoders[0].audioDecodeDrops.decoderQueue = -1
+    expect(() => stageAudioPaths([[{ sender: 'B' }], [{ sender: 'A' }]], ['A', 'B'], (i: number) => i === 1,
+      row(0), [invalid])).toThrow('Invalid audio drop counter')
   })
 
   it('distinguishes stalled worklet output from healthy decoding and ignores pre-measurement gaps', () => {
@@ -83,15 +116,48 @@ describe('forwarded stage measurements', () => {
   })
 
   it('attributes each resumed gap to one sampling interval and tracks producer inputs separately', () => {
-    const plan = [[{ role: 'camera' }], [{ role: 'camera' }, { role: 'screen' }]]
-    const decoder = (n: number) => ({ pcmRender: { renderedSamples: n * 960, missedSamples: 0,
-      gapSamples: n * 8000, gaps: n, gapsOver20ms: n, gapsOver150ms: n } })
-    const row = (n: number) => [{ adapter: { decoders: [decoder(n)] } },
-      { adapter: { decoders: [decoder(2), decoder(n + 1)] } }]
-    expect(stageAudioWindows(plan, row(1), [row(1), row(3), row(4)], [510, 1060, 1590], 1)).toEqual([
+    const plan = [[{ sender: 'B', role: 'camera' }], [{ sender: 'A', role: 'camera' }, { sender: 'A', role: 'screen' }]]
+    const decoder = (n: number) => ({ audioFrames: n, audioDecodeDrops: { late: 0, decoderQueue: 0, playoutQueue: 0 },
+      pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000, gaps: n, gapsOver20ms: n, gapsOver150ms: n } })
+    const row = (n: number) => [[decoder(n)], [decoder(2), decoder(n + 1)]].map(decoders => ({
+      adapter: { decoders }, media: decoders.map(() => ({ width: 0 })), sourceTracksLive: true, transport: { ready: true }, errors: [],
+    }))
+    const monitor = stageMonitor(plan, ['A', 'B'], () => false, row(1), 1, true)
+    monitor.observe(row(1), 510)
+    monitor.observe(row(3), 1060)
+    monitor.observe(row(4), 1590)
+    expect(monitor.finish([[0], [0, 0]], 1590).gapWindows).toEqual([
       { fromMs: 510, toMs: 1060, over20ms: 4, over150ms: 4, producerOver20ms: 2, producerOver150ms: 2 },
       { fromMs: 1060, toMs: 1590, over20ms: 2, over150ms: 2, producerOver20ms: 1, producerOver150ms: 1 },
     ])
+  })
+
+  it('keeps early faults and exact counter deltas across a sustained stage run', () => {
+    const plan = [[{ sender: 'B', role: 'camera', video: true }, { sender: 'B', role: 'screen', video: true }]]
+    const rows = (n: number) => [{
+      sourceTracksLive: true, transport: { ready: true }, errors: n === 1 ? ['error'] : [],
+      media: [{ role: 'camera', videoTime: n, markerValid: true, latencyMs: 15 }, {
+        role: 'screen', videoTime: n, pixels: [n === 1 ? 255 : 0, 0, 0, 255, 0, 200],
+      }],
+      adapter: { decoders: [0, 1].map(i => ({
+        videoFrames: n < 3 ? 0 : n,
+        audioFrames: n === 1 ? 0 : n,
+        audioDecodeDrops: { late: n, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: 960 * n, missedSamples: 0, gapSamples: 0, gaps: i * Math.min(1, n),
+          gapsOver20ms: i * Math.min(1, n), gapsOver150ms: 0 },
+      })) },
+    }]
+    const monitor = stageMonitor(plan, ['A', 'B'], () => false, rows(0), 0, true)
+    for (let n = 1; n <= 7200; n++) monitor.observe(rows(n), 500 * n)
+    const report = monitor.finish([[7200, 7200]], 3600000)
+    expect(report).toMatchObject({
+      healthy: false, video: { redCentre: 1, frozen: 2, minFramesPerSecond: 2 },
+      audioPaths: { 'first-first': { directions: 2, late: 14400, stalledWindows: 2, render: { directions: 2 } } },
+      render: { shares: { directions: 1, gapsOver20ms: 1 }, microphones: { directions: 1, renderedSamples: 6912000 } },
+      gapWindows: [{ fromMs: 0, toMs: 500, over20ms: 1, producerOver20ms: 1 }],
+    })
+    expect(report.stalledDirectionsPerWindow).toHaveLength(7200)
+    expect(report.stalledDirectionsPerWindow.slice(0, 2)).toEqual([2, 0])
   })
 
   it('catches temporary freezes, off-page video, a red centre and a missing visible edge independently', () => {
@@ -102,11 +168,15 @@ describe('forwarded stage measurements', () => {
     }]
     const baseline = sample(0, 0, 200)
     const ok = sample(6, 0, 200)
-    expect(stageMeasurement(plan, [[6, 0]], baseline, [ok], 500)).toMatchObject({
+    const video = stageVideo(plan)
+    video.observe(baseline, ok)
+    expect(video.finish([[6, 0]], 500)).toMatchObject({
       frozen: 0, unexpected: 0, redCentre: 0, missingEdge: 0, minFramesPerSecond: 12,
     })
     const fault = [sample(0, 255, 200), sample(3, 0, 0), ok]
-    expect(stageMeasurement(plan, [[6, 1]], baseline, fault, 1500)).toMatchObject({
+    const bad = stageVideo(plan)
+    fault.forEach((rows, i) => bad.observe(i ? fault[i - 1] : baseline, rows))
+    expect(bad.finish([[6, 1]], 1500)).toMatchObject({
       frozen: 1, unexpected: 1, redCentre: 1, missingEdge: 1,
     })
   })
@@ -117,16 +187,62 @@ describe('audience decoder qualification', () => {
   const split = { KITHMOOT_AUDIENCE_PLAYERS: '50', KITHMOOT_AUDIENCE_PORT: '63200',
     KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([remote]) }
 
+  it('checks both shares again throughout a bounded playback hour', async () => {
+    const { audienceProfile, screenRounds, assertAudienceTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const hour = { KITHMOOT_AUDIENCE_SAMPLE_SECONDS: '3600' }
+    expect(audienceProfile(hour).sampleSeconds).toBe(3600)
+    for (const value of ['-1', '1.5', '3601', 'NaN']) {
+      expect(() => audienceProfile({ KITHMOOT_AUDIENCE_SAMPLE_SECONDS: value })).toThrow(/seconds/)
+    }
+    expect(() => audienceProfile({ ...hour, REALTIME_TRACE_AUDIO: 'presenters' })).toThrow(/trace/)
+    expect(() => audienceProfile({ ...hour, KITHMOOT_AUDIENCE_HTTP_READERS: '100' })).toThrow(/readers/)
+    expect(screenRounds(120)).toEqual([0])
+    expect(screenRounds(300)).toEqual([0, 60, 120, 180, 240])
+    expect(screenRounds(3600)).toHaveLength(60)
+    const screenChanges = Array.from({ length: 10 }, () => ({ p95Ms: 4800 }))
+    const report = { sampleSeconds: 300, windows: [{ elapsedMs: 300000 }], quality: { galleryP95Ms: 2000, bufferingP95Percent: 0 }, screenChanges }
+    assertAudienceTiming(report)
+    expect(() => assertAudienceTiming({ ...report, windows: [{ elapsedMs: 299999 }] })).toThrow(/duration/)
+    expect(() => assertAudienceTiming({ ...report, screenChanges: screenChanges.slice(0, 2) })).toThrow(/screen/)
+    screenChanges[9].p95Ms = 5001
+    expect(() => assertAudienceTiming(report)).toThrow(/screen/)
+  })
+
+  it('takes a final whole playback window when the timer ends between samples', async () => {
+    const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    let n = 0
+    const windows = await measureViewers(async () => {
+      ++n
+      return [{ time: n, frames: n, ticks: n, audio: n, missing: 0, paused: false }]
+    }, async () => {}, 1)
+    expect(windows).toHaveLength(1)
+    expect(windows[0].advancing).toBe(1)
+    expect(windows[0].elapsedMs).toBeGreaterThanOrEqual(950)
+  })
+
+  it('requires a timely gallery, both protected changes and low buffering even when every viewer kept playing', async () => {
+    const { assertAudienceTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const quality = { galleryP95Ms: 3000, bufferingP95Percent: .5 }
+    const screenChanges = [{ p95Ms: 5000 }, { p95Ms: 5000 }]
+    assertAudienceTiming({ quality, screenChanges })
+    expect(() => assertAudienceTiming({ quality: { ...quality, galleryP95Ms: 3001 }, screenChanges })).toThrow(/gallery/)
+    expect(() => assertAudienceTiming({ quality: { ...quality, bufferingP95Percent: .501 }, screenChanges })).toThrow(/buffering/)
+    for (const times of [[5001, 5000], [5000, 5001], [5000], [5000, NaN], [0, 5000]]) {
+      expect(() => assertAudienceTiming({ quality, screenChanges: times.map(p95Ms => ({ p95Ms })) })).toThrow(/screen/)
+    }
+  })
+
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
-    expect(audienceProfile(split)).toEqual({ local: 10, total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
-      warmupMs: 0, keyframeSeconds: 2 })
+    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+      warmupMs: 0, keyframeSeconds: 2, sampleSeconds: 0 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_PLAYERS: '40' }).local).toBe(0)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' }).joinMs).toBe(1500)
     for (const change of [
+      { KITHMOOT_AUDIENCE_LOCAL_BROWSER: 'chrome' }, { KITHMOOT_AUDIENCE_LOCAL_BROWSER: '' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '15001' }, { KITHMOOT_AUDIENCE_WARMUP_MS: '-1' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '1.5' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1.5' },
       { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '0' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '3' },
@@ -142,6 +258,24 @@ describe('audience decoder qualification', () => {
         KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([{ ...remote, ...fields }]),
       })),
     ]) expect(() => audienceProfile({ ...split, ...change })).toThrow()
+  })
+
+  it.each(['shell', 'chromium'])('launches the selected %s audience separately with sound disabled', async localBrowser => {
+    const { withViewers, audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const profile = audienceProfile({ KITHMOOT_AUDIENCE_LOCAL_BROWSER: localBrowser })
+    const viewer = { close: async () => { stopped = true } }
+    let stopped = false
+    const chromium = {
+      launch: async (options: { headless: boolean; args: string[]; channel?: string }) => {
+        expect(options.headless).toBe(true)
+        expect(options.args).toContain('--disable-audio-output')
+        expect(options.channel).toBe(localBrowser === 'shell' ? undefined : 'chromium')
+        return viewer
+      },
+    }
+    const result = await withViewers(chromium, {}, profile, async (settings: unknown) => settings)
+    expect(result).toMatchObject({ cohorts: [{ browser: viewer, players: 10 }], measureDecoder: true })
+    expect(stopped).toBe(true)
   })
 
   it('checks browser audio isolation and disconnects every cohort after a failure', async () => {
@@ -165,6 +299,35 @@ describe('audience decoder qualification', () => {
     flags.push('--disable-audio-output')
     await expect(withViewers(chromium, browser, profile, run)).rejects.toThrow(/Interrupted/)
     expect(stopped).toEqual(['control', 'local', 'remote'])
+  })
+
+  it('counts each decoded share confirmation and reports the slow tail without reordering viewers', async () => {
+    const { screenChangeTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const readings = Array.from({ length: 20 }, (_, i) => ({ masked: true, confirmedMs: 5100 - i * 100 }))
+    expect(screenChangeTiming(readings, 20)).toEqual({ p95Ms: 5000, maxMs: 5100, overFiveSeconds: 1 })
+    expect(readings[0].confirmedMs).toBe(5100)
+    expect(() => screenChangeTiming(readings, 21)).toThrow()
+    expect(() => screenChangeTiming([], 0)).toThrow()
+    for (const patch of [{ confirmedMs: undefined }, { confirmedMs: 0 }, { confirmedMs: Infinity }, { masked: false }]) {
+      expect(() => screenChangeTiming([{ ...readings[0], ...patch }], 1)).toThrow()
+    }
+  })
+
+  it('measures buffering and presentation per viewer before comparing the wave', async () => {
+    const { audienceQuality } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const joins = Array.from({ length: 20 }, (_, i) => ({ firstGalleryMs: 1000 - 10 * i }))
+    const good = { wallMs: 10_000, waitingMs: 0, frames: 300, maxFrameGapMs: 40, totalVideoFrames: 300, droppedVideoFrames: 0 }
+    const short = { wallMs: 1000, waitingMs: 5, frames: 24, maxFrameGapMs: 120, totalVideoFrames: 30, droppedVideoFrames: 6 }
+    const viewers = [...Array(18).fill(good), short, { ...short, frames: 12, waitingMs: 500, droppedVideoFrames: 18 }]
+    expect(audienceQuality(joins, viewers)).toEqual({
+      galleryP95Ms: 990, bufferingP95Percent: .5, minimumPresentedFps: 12,
+      maximumFrameGapMs: 120, droppedFramesP95Percent: 20,
+    })
+    expect(() => audienceQuality([], [])).toThrow()
+    expect(() => audienceQuality(joins, viewers.slice(1))).toThrow()
+    for (const patch of [{ totalVideoFrames: 0 }, { droppedVideoFrames: 301 }, { wallMs: 0 }, { waitingMs: 10_001 }]) {
+      expect(() => audienceQuality(joins, [{ ...good, ...patch }, ...viewers.slice(1)])).toThrow()
+    }
   })
 
   it('counts concurrent pictures and sound and never substitutes a different player for a stalled one', async () => {

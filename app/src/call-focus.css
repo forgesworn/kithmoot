@@ -401,6 +401,14 @@ html[data-call-bar] #deviceControls > #callExtras {
   cursor: pointer;
   list-style: none;
 }
+/* At Large and Huge text a word such as Mic setup no longer fits its
+   button: it takes a second line inside it, never the button beside it.
+   Standard keeps one line, so the bar keeps its height. */
+html:is([data-text-size='large'], [data-text-size='huge'])[data-call-bar] #deviceControls :is(.toggles > button, #leaveCall, .callBarEnd > button, #callExtras) {
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+}
 html[data-call-bar] #deviceControls .toggles > button:hover,
 html[data-call-bar] #deviceControls .callBarEnd > button:hover,
 html[data-call-bar] #deviceControls > #callExtras:hover { background: var(--control-hover); }
@@ -411,18 +419,6 @@ html[data-call-bar] #deviceControls > #callExtras:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
-/* A muted microphone is the next action on joining: make it explicit. */
-html[data-call-bar] #deviceControls .toggles > #toggleMic[data-on='false'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-size: .75rem;
-  font-weight: 650;
-}
-html[data-call-bar] #deviceControls .toggles > #toggleMic[data-on='false']:hover { filter: brightness(1.1); }
-@media (max-width: 1399px) {
-  html[data-call-bar] #deviceControls #toggleMic .callMicWord { display: none; }
-}
 html[data-call-bar] #deviceControls #callChatToggle[aria-expanded='false'] {
   background: var(--accent);
   border-color: var(--accent);
@@ -431,7 +427,7 @@ html[data-call-bar] #deviceControls #callChatToggle[aria-expanded='false'] {
   font-weight: 650;
 }
 /* On, open or pressed: the same accent treatment as every toggle. */
-html[data-call-bar] #deviceControls .toggles > .toggle[data-on='true'],
+html[data-call-bar] #deviceControls .toggles > .toggle[data-on='true']:not(#toggleMic),
 html[data-call-bar] #deviceControls > #callExtras[aria-expanded='true'],
 html[data-call-bar] #callChatToggle[aria-expanded='true'],
 html[data-call-bar] #callChatToggle[aria-pressed='true'],
@@ -805,3 +801,54 @@ html[data-call-chat-dragging] * { user-select: none; }
 .callNetworkNotice { margin: 0; }
 #roomArea > .callNetworkNotice:not([hidden]) { padding: .3rem .5rem; }
 #callChatBar[hidden] ~ .callNetworkNotice { display: none; }
+
+/* Large text, or a screen with little room left: the call's controls wrap
+   rather than overrun, each at least 44 px, labels capped so a Huge word
+   never outgrows its button, and whatever is only decoration is not drawn.
+   `data-tight-width` and `data-tight-height` are set by app/src/text-size.ts
+   from what the page measures. */
+html[data-tight-width][data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
+html[data-tight-width][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+  flex: 1 1 calc(33% - var(--s2));
+  min-width: 44px;
+  max-width: none;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: min(var(--fs-1), 24px);
+}
+html[data-tight-width][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+@media (orientation: portrait) {
+  html[data-tight-height][data-call-bar] #deviceControls:not([hidden]) { flex-wrap: wrap; row-gap: var(--s2); }
+  html[data-tight-height][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) {
+    flex: 1 1 calc(33% - var(--s2));
+    min-width: 44px;
+    max-width: none;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: min(var(--fs-1), 24px);
+  }
+  html[data-tight-height][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
+}
+html:is([data-tight-width], [data-tight-height]) :is(#callAudioActivity, #callView, #openCallStudio) { display: none; }
+html:is([data-tight-width], [data-tight-height]) #speakingLine,
+html:is([data-tight-width], [data-tight-height]) #deviceControls .callBarStatus > :is(#speakingNow, #micIndicator) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+html[data-tight-width] #callWho { overflow-wrap: anywhere; }
+html:is([data-tight-width], [data-tight-height]) :is(.callView, #whoIsHere > .callView) { display: none !important; }
+/* The speaking line fills the bar's width and wraps there, from the start of the line. */
+html:is([data-tight-width], [data-tight-height])[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  html[data-call-bar] #deviceControls :is(#speakingLine, .callBarStatus > #speakingNow) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
+}
+/* A name wraps before it is cut, at a word boundary first, and stays inside
+   its own tile: three lines at most, so a long name never covers the tile
+   above it. */
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 :is(.name, span) { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+html:is([data-tight-width], [data-tight-height]) #room .participant h3 { white-space: normal; overflow: hidden; max-height: calc(100% - 16px); }
+/* Short landscape tiles have room for two lines. */
+html[data-tight-height]:not([data-tight-width]) #room .participant h3 .name { -webkit-line-clamp: 2; }

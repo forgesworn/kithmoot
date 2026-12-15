@@ -24,5 +24,5 @@ export function contactCheckView(granted: GrantedContactsView | undefined, peer:
     title: `You compared words for this key on this device on ${new Date((local.verifiedAt ?? 0) * 1000).toLocaleDateString()}. This local observation has not been sent to Signet.` }
   if (local.status === 'key-changed') return { status: 'key-changed', label: 'code changed',
     title: 'You previously checked a different key using this name on this device. Compare words and recognise the person before trusting this key.' }
-  return { status: 'unknown', label: 'not checked', title: 'No check is available for this key. Open to compare words.' }
+  return { status: 'unknown', label: 'Not checked', title: 'No check is available for this key. Open to compare words.' }
 }

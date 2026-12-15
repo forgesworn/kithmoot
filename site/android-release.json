@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.250",
-  "versionCode": 273,
+  "versionName": "0.6.251",
+  "versionCode": 274,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85844823,
-  "apkSha256": "8d696c0e151bb0ffaa93d6a3c1d680971c71b57e4fb1db83b7cae277e9e5fe80",
+  "apkBytes": 85881687,
+  "apkSha256": "5f32ba180b55c967bbdf235733a0fe25ab325c5fa271079f41ae6c5b60a063e0",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.250-production.apk",
+  "downloadFilename": "kithmoot-0.6.251-production.apk",
   "releaseNotes": [
-    "If your connection drops while you’re sending a message, KithMoot can retry when the relay reconnects.",
-    "The message stays pending until a relay confirms it. You can leave it in the chat without typing it again."
+    "When a call reconnects, KithMoot silences the old audio before playing the replacement at your chosen volume.",
+    "Choose a high contrast theme or colour vision palette in Settings → Display. A speaking icon and longer names help you follow calls."
   ]
 }

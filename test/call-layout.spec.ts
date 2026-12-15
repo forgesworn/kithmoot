@@ -815,7 +815,8 @@ test('32 people keep their gallery page and sustained voices get priority on pag
     const offPageSpeakers = pager.locator('.gallerySpeaking')
     const last = stage.locator('[data-name="Guest 31"]')
     const first = stage.locator('[data-name="Guest 1"]')
-    await expect(viewer.locator('#galleryPageStatus')).toContainText('32 tiles')
+    // The page count is spoken in full; the pager shows only "1 of 3", to keep it to one row.
+    await expect(viewer.locator('#galleryPageStatus')).toHaveAttribute('aria-label', /, 32 tiles$/)
     await expect(last).toHaveAttribute('data-layout-hidden')
     await expect(first).not.toHaveAttribute('data-layout-hidden')
     await expect(offPageSpeakers).toBeEmpty()

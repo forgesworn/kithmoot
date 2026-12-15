@@ -4,19 +4,29 @@ import { mkdirSync, readFileSync, writeFileSync, copyFileSync, chmodSync, exists
 import { resolve, dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { writeReleaseArchive } from './release-archive.mjs'
 
-// Inputs are supplied locally. This command never uploads binaries or turns
-// a release candidate into a public release.
+// Inputs are supplied locally. This command makes no network request and never
+// uploads binaries; publishing is the separate, signed release step.
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const usage = 'Use --inputs DIRECTORY --output NEW_DIRECTORY --platform linux-arm64|linux-x64 [--archive NEW_FILE.tar.gz]'
 const options = new Map()
 for (let i = 2; i < process.argv.length; i += 2) {
   const key = process.argv[i], value = process.argv[i + 1]
-  if (!['--inputs', '--output', '--platform'].includes(key) || !value || options.has(key)) throw Error('Use --inputs DIRECTORY --output NEW_DIRECTORY --platform linux-arm64|linux-x64')
+  if (!['--inputs', '--output', '--platform', '--archive'].includes(key) || !value || options.has(key)) throw Error(usage)
   options.set(key, value)
 }
-if (options.size !== 3 || !['linux-arm64', 'linux-x64'].includes(options.get('--platform'))) throw Error('Explicit input directory, new output directory and Linux architecture are required')
+if (!['--inputs', '--output', '--platform'].every(key => options.has(key)) || !['linux-arm64', 'linux-x64'].includes(options.get('--platform'))) throw Error('Explicit input directory, new output directory and Linux architecture are required')
 const inputs = resolve(options.get('--inputs')), output = resolve(options.get('--output'))
+const archive = options.has('--archive') ? resolve(options.get('--archive')) : undefined
 if (existsSync(output)) throw Error('Release output must be a new directory')
+if (archive && existsSync(archive)) throw Error('Release archive must be a new file')
+// One timestamp for every archive entry, so a rebuild gives the same bytes:
+// SOURCE_DATE_EPOCH when set, else the source commit's time.
+const mtime = !archive ? undefined : process.env.SOURCE_DATE_EPOCH !== undefined ? Number(process.env.SOURCE_DATE_EPOCH)
+  : Number(execFileSync('git', ['-C', repository, 'log', '-1', '--format=%ct'], { encoding: 'utf8' }).trim())
+if (archive && (!Number.isSafeInteger(mtime) || mtime < 0)) throw Error('SOURCE_DATE_EPOCH must be whole seconds since 1970')
 mkdirSync(output, { mode: 0o700 })
 try {
 const files = [], digest = value => createHash('sha256').update(value).digest('hex')
@@ -32,6 +42,14 @@ for (const name of ['Node-LICENSE.txt', 'Spry-LICENSE.txt', 'Spry-NOTICE.txt', '
   const source = join(inputs, name)
   if (!existsSync(source) || !statSync(source).isFile() || statSync(source).size === 0) throw Error(`Bundled program needs its licence notice: ${name}`)
   add(`licenses/${name}`, source)
+}
+// Each bundled program's own publication record, so an operator can check
+// where its binary came from: Node.js's signed checksums, Spry's release
+// manifest, and Wok's release manifest with its publisher attestation.
+for (const name of ['node-SHASUMS256.txt.asc', 'spry-release-manifest.json', 'wok-roomd-release.json', 'wok-roomd-release-attestation.json']) {
+  const source = join(inputs, 'provenance', name)
+  if (!existsSync(source) || !statSync(source).isFile() || statSync(source).size === 0) throw Error(`Bundled program needs its provenance record: provenance/${name}`)
+  add(`provenance/${name}`, source)
 }
 for (const name of ['kithmoot-node.service', 'kithmoot-node-front.service']) add(`deploy/${name}`, join(repository, 'deploy/node', name))
 mkdirSync(join(output, 'lib'), { mode: 0o755 })
@@ -77,10 +95,14 @@ function walk(directory, prefix = '') {
 }
 walk(output); files.sort((a, b) => a.path.localeCompare(b.path))
 const { NODE_VERSION } = await import(join(repository, 'src/node/kithmoot-node/version.ts'))
-writeFileSync(join(output, 'release.json'), JSON.stringify({ v: 1, name: 'kithmoot-node', version: NODE_VERSION, platform: options.get('--platform'), distribution: 'private-candidate', dependencies: provenance, files }, null, 2) + '\n', { mode: 0o644 })
+// A bundle whose three programs are all public is a public release; one with
+// a private dependency can only be a private candidate (release.ts).
+const distribution = provenance.every(value => value?.visibility === 'public') ? 'public-release' : 'private-candidate'
+writeFileSync(join(output, 'release.json'), JSON.stringify({ v: 1, name: 'kithmoot-node', version: NODE_VERSION, platform: options.get('--platform'), distribution, dependencies: provenance, files }, null, 2) + '\n', { mode: 0o644 })
 const verifier = await build({ entryPoints: [join(repository, 'src/node/kithmoot-node/release.ts')], bundle: true, platform: 'node', target: 'node24', format: 'esm', write: false })
 const { verifyRelease } = await import('data:text/javascript;base64,' + Buffer.from(verifier.outputFiles[0].text).toString('base64'))
 const verified = verifyRelease(output)
-console.log(JSON.stringify({ distribution: verified.release.distribution, version: verified.release.version, platform: verified.release.platform, files: files.length, manifestSha256: verified.digest }))
+const packed = archive ? writeReleaseArchive(output, `kithmoot-node-${NODE_VERSION}-${options.get('--platform')}`, mtime, archive) : undefined
+console.log(JSON.stringify({ distribution: verified.release.distribution, version: verified.release.version, platform: verified.release.platform, files: files.length, manifestSha256: verified.digest, ...(packed && { archive: { path: archive, ...packed } }) }))
 
 } catch (error) { rmSync(output, { recursive: true, force: true }); throw error }

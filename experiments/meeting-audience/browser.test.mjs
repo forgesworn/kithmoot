@@ -1,5 +1,5 @@
 import { channel } from 'node:diagnostics_channel'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -99,6 +99,7 @@ for (const engine of [chromium, webkit]) {
       try {
         await viewer.goto(link + '&chat=' + config.writerPasses[0].pass)
         await viewer.locator('#watch:enabled').waitFor()
+        assert(await viewer.locator('#listen').isHidden())
       } finally {
         requests.unsubscribe(capture)
       }
@@ -128,5 +129,207 @@ for (const engine of [chromium, webkit]) {
       await meeting.close()
       await rm(state, { recursive: true, force: true })
     }
+  })
+}
+
+test('a new viewer skips leading gaps and only corrects drift on short live segments', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-start-'))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Which topic?', labels: ['Alpha', 'Beta'],
+    opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
+  const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+    programme: { port: 1, event: 'event-start' } })
+  let browser
+  try {
+    browser = await chromium.launch({ args: ['--disable-audio-output'] })
+    for (const [gaps, duration, parts, sequence, latency] of [
+      [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
+      [8, 2, true, 8, 4], [0, 2, false, 7, 4],
+    ]) {
+      const viewer = await browser.newPage()
+      // With seven gaps and one-second segments the first response has
+      // just one second of real media. Wait for a refresh before starting.
+      let reads = 0
+      function playlist() {
+        reads++
+        const count = gaps === 7 && reads === 1 ? 8 : 9
+        const lines = ['#EXTM3U', '#EXT-X-VERSION:9', '#EXT-X-TARGETDURATION:' + duration,
+          '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PART-INF:PART-TARGET=0.500']
+        for (let i = 0; i < count; i++) {
+          if (i < gaps) lines.push('#EXT-X-GAP')
+          else for (let part = 0; part < 2 * duration; part++) {
+            lines.push('#EXT-X-PART:DURATION=0.500,' + (part ? '' : 'INDEPENDENT=YES,')
+              + 'URI="part' + i + '_' + part + '.mp4"')
+          }
+          lines.push('#EXTINF:' + duration + '.000,', 'chunk_seg' + i + '.mp4')
+        }
+        lines.push('#EXT-X-PART:DURATION=0.500,INDEPENDENT=YES,URI="part' + count + '_0.mp4"')
+        return lines.join('\n') + '\n'
+      }
+      await viewer.route('**/programme/index.m3u8', route => route.fulfill({
+        contentType: 'application/vnd.apple.mpegurl',
+        body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\nstream.m3u8\n',
+      }))
+      await viewer.route('**/programme/stream.m3u8*', route => route.fulfill({
+        contentType: 'application/vnd.apple.mpegurl', body: playlist(),
+      }))
+      await viewer.route('**/programme/*.mp4', route => route.abort())
+      await viewer.goto(meeting.origin + '/#host=' + config.host)
+      // hls.js can reject a gap before making an HTTP request. Observe
+      // the actual fragment decision, including those rejected locally.
+      await viewer.evaluate(async () => {
+        const { default: Hls } = await import('/hls.js')
+        const trigger = Hls.prototype.trigger
+        let updates = 0
+        Hls.prototype.trigger = function (event, data) {
+          if (event === Hls.Events.LEVEL_UPDATED) updates++
+          if (event === Hls.Events.FRAG_LOADING && typeof data.frag.sn === 'number') {
+            window.decoder = this
+            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode, latency: this.targetLatency, updates }
+          }
+          return trigger.apply(this, arguments)
+        }
+      })
+      await viewer.getByRole('button', { name: 'Watch with sound' }).click()
+      await viewer.waitForFunction(() => window.firstFragment !== undefined, undefined, { timeout: 5000 })
+      assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
+        sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
+      })
+      // Hold the playlist target still and simulate the player clock
+      // falling behind. Keep the actual HLS startup and media controls.
+      const speeds = await viewer.evaluate(() => {
+        const media = document.querySelector('video')
+        let now = 10, ahead = 2
+        const ranges = { length: 1, start: () => 0, end: () => now + ahead }
+        Object.defineProperty(window.decoder, 'liveSyncPosition', { get: () => 11 })
+        Object.defineProperties(media, {
+          currentTime: { get: () => now, set: t => { now = t } },
+          paused: { value: false }, played: { value: ranges }, buffered: { value: ranges },
+          seekable: { value: ranges }, readyState: { value: 4 },
+        })
+        function sample(t, buffer = 2) {
+          now = t
+          ahead = buffer
+          media.dispatchEvent(new Event('timeupdate'))
+          return media.playbackRate
+        }
+        function drift() { return [sample(9), sample(10)] }
+        function seek(live) {
+          if (live) document.getElementById('edge').click()
+          media.dispatchEvent(new Event('seeking'))
+          media.dispatchEvent(new Event('seeked'))
+          return drift()
+        }
+        const initial = [...drift(), sample(10.7), sample(10.95), sample(11.05)]
+        const lowBuffer = [...drift(), sample(10, .5)]
+        const rewind = seek(false)
+        const returnToLive = seek(true)
+        media.dispatchEvent(new Event('pause'))
+        const paused = drift()
+        seek(true)
+        media.playbackRate = 1.25
+        const manual = drift()
+        return { initial, lowBuffer, rewind, returnToLive, paused, manual }
+      })
+      const catchUp = duration === 1 ? 1.02 : 1
+      assert.deepEqual(speeds, {
+        initial: [1, catchUp, catchUp, catchUp, 1], lowBuffer: [1, catchUp, 1],
+        rewind: [1, 1], returnToLive: [1, catchUp], paused: [1, 1], manual: [1.25, 1.25],
+      })
+      await viewer.close()
+    }
+  } finally {
+    await browser?.close()
+    await meeting.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
+
+test('a burst shares the precompressed player scripts and preserves identity responses', async () => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-assets-'))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Topic?', labels: ['One', 'Two'],
+    opens: now - 1000, closes: now + 60_000, voters: 1, writers: [] })
+  const assets = fileURLToPath(new URL('.', import.meta.url))
+  const meeting = await openMeeting(config, { state, assets, programme: { port: 1, event: 'event-assets' } })
+  try {
+    for (const [url, file] of [['/audience.js', 'dist/audience.js'], ['/watch.js', 'watch.mjs'],
+      ['/hls.js', 'node_modules/hls.js/dist/hls.min.mjs']]) {
+      const script = await readFile(join(assets, file))
+      const variants = ['gzip, deflate', 'br, GZip; q=1.0', 'gzip;q=0', 'identity']
+      await Promise.all(variants.map(async (encoding, i) => {
+        const reply = await fetch(meeting.origin + url, { headers: { 'accept-encoding': encoding } })
+        assert.equal(reply.headers.get('vary'), 'Accept-Encoding')
+        assert.equal(reply.headers.get('content-encoding'), i < 2 ? 'gzip' : null)
+        const bytes = Number(reply.headers.get('content-length'))
+        if (i < 2) assert(bytes > 0 && bytes < script.length)
+        else assert.equal(bytes, script.length)
+        assert.deepEqual(Buffer.from(await reply.arrayBuffer()), script)
+      }))
+    }
+  } finally {
+    await meeting.close()
+    await rm(state, { recursive: true, force: true })
+  }
+})
+
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' cancels a paced start and keeps chat open when the queue fills', async t => {
+    const state = await mkdtemp(join(tmpdir(), 'meeting-queue-'))
+    t.after(() => rm(state, { recursive: true, force: true }))
+    const now = Date.now()
+    const config = await prepareMeeting({ question: 'Topic?', labels: ['A', 'B'],
+      opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
+    const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port: 1, event: 'event-join', audioEvent: 'event-radio', startsPerSecond: 40 } })
+    t.after(() => meeting.close())
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 720 } })
+    const media = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/programme/') || path === '/hls.js') media.push(path)
+    })
+    await page.goto(meeting.origin + '/#host=' + config.host + '&chat=' + config.writerPasses[0].pass)
+    const watch = page.getByRole('button', { name: 'Watch with sound' })
+    await page.locator('#watch:enabled').waitFor()
+    assert.equal(meeting.startStats().accepted, 0)
+    let attempts = 0
+    await page.route('**/watch-start', async route => {
+      attempts++
+      if (attempts === 2) return route.fulfill({ status: 429 })
+      if (attempts === 3) return route.continue()
+      return route.fulfill({ json: { waitMs: 1250 } })
+    })
+    const first = page.waitForResponse('**/watch-start')
+    await page.getByRole('button', { name: 'Listen only' }).click()
+    await first
+    assert(await watch.isDisabled())
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByText('Cancelled', { exact: true }).waitFor()
+    await watch.click()
+    await page.getByText('Lots of people are joining. Try again in two seconds.').waitFor()
+    assert(await watch.evaluate(button => button === document.activeElement))
+    await page.getByLabel('Message', { exact: true }).fill('Still here')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Message sent.', { exact: true }).waitFor()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.deepEqual(media, [])
+    const requested = page.waitForRequest('**/programme/index.m3u8', { timeout: 5000 })
+    await watch.click()
+    await requested
+    assert.equal(meeting.startStats().accepted, 1)
+    await page.getByRole('button', { name: 'Stop watching' }).click()
+    const last = page.waitForResponse('**/watch-start')
+    await watch.click()
+    await last
+    await page.getByRole('button', { name: 'Cancel' }).waitFor()
+    meeting.endProgramme()
+    await page.getByRole('heading', { name: 'Programme ended' }).waitFor()
+    assert(await page.locator('#watch').isDisabled())
+    assert(await page.locator('video').isHidden())
+    assert(await page.locator('audio').isHidden())
+    assert(await page.locator('#listen').isHidden())
   })
 }

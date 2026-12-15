@@ -33,16 +33,31 @@ SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
 
 Choose **Watch with sound** to load the player and request live video. Use
 the video controls for volume and fullscreen. **Back to live** resumes near
-the live edge after a pause. The HLS.js player accepts whole segments or low-latency
-parts and targets four seconds behind the stream. Native HLS can use
-different buffering. **Stop watching** releases the media and leaves
+the live edge after a pause. With one-second segments and low-latency
+parts, the HLS.js player targets 2.5 seconds behind the stream. For longer
+segments and whole-segment origins it targets four seconds. Native HLS
+can use different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
+
+For **Listen only**, publish the same permitted mix as a separate AAC-LC
+event on that Sapflow server. Supply both IDs when starting the demo.
+
+```sh
+SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_AUDIO_EVENT=event-sound npm start
+```
+
+The operator must check that the two feeds cover the same meeting and
+consent. The player checks Sapflow's single AAC variant before playing
+audio. It never chooses video automatically if audio fails. Switching
+stops the current feed and rejoins near live with the same volume and
+mute setting. Expect a short gap. Ending the programme stops both feeds
+for this audience. The upstream publishers remain under operator control.
 
 The watch panel and media route are absent by default. This loopback
 prototype gives anyone who can reach the page access to the selected
 programme. It has no viewer authorisation. Keep private meetings off it.
 Use an event ID starting with `event-` followed by 1–122 lowercase letters,
-digits or hyphens. The server reads only that event's playlists and MP4
+digits or hyphens. The server reads only the selected events’ playlists and MP4
 fragments from 127.0.0.1. It sends no browser credentials to Sapflow,
 follows no redirects and stores no media cache. Overlapping requests for
 the same object share one read, including the exact playlist query string.
@@ -50,14 +65,46 @@ The route removes the entry before sending the complete object. Each new
 request after that starts a fresh read. The last departing viewer cancels
 an unfinished read.
 
-Each event allows 96 distinct reads and 8,192 open media responses. It
+The feeds share 96 distinct reads and 8,192 open media responses. The server
 counts up to 64 MiB of shared payloads, including objects still being
 sent. The per-object limits are 512 KiB for playlists and 8 MiB for MP4.
 These limits exclude HTTP, socket and runtime overhead. The source gets
 20 seconds to complete. Each viewer socket has a 25-second idle timeout.
+The meeting prepares gzip copies of its fixed scripts before admitting
+viewers. It serves those copies on an explicit full-preference gzip
+request. Other clients can still use the uncompressed scripts. This
+optimisation covers no chat, voting, event or media responses.
+
 A full or failed read returns 503. Missing objects return 404. The player uses local hls.js 1.7.4
 ([Apache 2.0](https://github.com/video-dev/hls.js/blob/v1.7.4/LICENSE))
 with a native HLS fallback. No peer assistance is enabled.
+
+### Spread out playback starts
+
+Set `KITHMOOT_AUDIENCE_STARTS_PER_SECOND` on the demo or rehearsal
+to try a rate from 1 to 2,500 new players per second. Omit it for
+immediate starts. For example, use 50 to give 50 simultaneous requests
+slots 20 ms apart. This adds up to 980 ms to the last request when
+all 50 arrive together. Include that time in the three-second budget
+from pressing Watch to getting picture and sound. Measure the stage
+and players on your equipment before choosing a rate.
+
+With pacing enabled, Watch makes an empty same-origin POST to
+`/watch-start` before loading the decoder or playlist. The meeting
+returns a relative delay. The player offers Cancel while it waits.
+A delay above 1,250 ms gets HTTP 429 with a two-second retry suggestion.
+The user can try again or stay in chat. Cancellation leaves the short
+slot unused. Losing the event stream or ending the programme cancels
+the wait. Existing viewers keep their usual media requests.
+
+This is cooperative pacing. A client can skip the request. It grants
+no access and sets no hard limit on the number of viewers. The server
+remembers one next-start time and aggregate counts per meeting. It
+needs no viewer identifier. A delay can reveal that other viewers are
+joining. The forwarded rehearsal records the rate, accepted, deferred
+and refused requests and longest assigned delay in `audience.starts`.
+If a scene fails, check `audienceSceneFailure.starts`. The original
+Watch clicks can still happen simultaneously.
 
 ## Data and trust boundaries
 
@@ -108,6 +155,29 @@ This serves a standalone audience page for local qualification. Integration
 with the KithMoot room experience, actual eligibility, TLS, a public origin
 and physical mobile devices each need their own qualification.
 
+## Check audio-only playback
+
+From this directory, install the pinned dependencies and Playwright
+Chromium. Put FFmpeg with libx264 and AAC, and `srt-live-transmit`, on
+your PATH. Use the [Sapflow build below](https://github.com/forgesworn/sapflow/tree/8546dd3abdd682e282ee73a53794096adcf52f08).
+
+```sh
+KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow npm run test:listen
+```
+
+This launches disposable loopback publishers and a silent Chromium
+viewer. It checks a generated tone, the absence of video requests while
+listening, switching to a 720p picture and back, withdrawal and chat in
+both low-latency and whole-segment modes.
+
+A further 75-second check starts a video viewer one second behind the
+normal live target. The player must gain at least 400 ms of media time,
+keep the final five-second median delay within 500 ms of that target
+and never exceed 1.02×. Every sample must contain all 16 generated tones.
+A seek or wait during the interval fails the check. Run it separately
+with `node --test --test-name-pattern='behind live' listen.test.mjs`
+and the same Sapflow environment variable.
+
 ## Rehearse programme delivery with chat and voting
 
 Start a continuously publishing, disposable Sapflow event with two-second
@@ -119,6 +189,14 @@ connections. From this directory run
 ulimit -n 16384
 SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal KITHMOOT_AUDIENCE_SEGMENTS=30 npm run rehearse
 ```
+
+To include playback start requests, add
+`KITHMOOT_AUDIENCE_STARTS_PER_SECOND=1600` to that command. Each reader
+requests a slot on its own warmed connection, waits and fetches the
+master playlist. A refusal fails the wave. The reported startup time
+includes waiting and receiving the initial playlist. The subsequent
+segment requests are still synchronised to exercise peak demand.
+[See the combined measurements](../../docs/programme-listening.md#pacing-new-viewers-while-chat-and-voting-continue).
 
 Omit both Sapflow variables for the original chat and voting rehearsal.
 The optional media test requests 2 to 30 consecutive whole segments
@@ -228,6 +306,37 @@ REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   npm run test:realtime
 ```
 
+To run a four-camera page on each ordinary stage device while keeping
+the entire gallery in the broadcast, set `REALTIME_STAGE_CAMERAS=4` at
+16 participants. The producer receives all 15 remote cameras and adds
+its own. The other participants keep all approved audio and both remote
+presentations where applicable. This makes 75 remote camera paths, 30
+screen paths and 270 audio paths. Check `stage.producerCameras`,
+`stage.camerasPerListener` and `measurement.video`. With `all`, every
+stage participant receives all 15 remote cameras.
+
+To compare encoders on a Mac, run the same Sapflow rehearsal with
+`KITHMOOT_AUDIENCE_VIDEO_ENCODER=x264` (the default) and then with
+`KITHMOOT_AUDIENCE_VIDEO_ENCODER=videotoolbox`. The latter requires
+hardware H.264. The stage report records `audienceStartup.videoEncoder`.
+See the [receiver setup](../../docs/call-studio.md#encoder-and-rtmps-publisher).
+
+For a cold start with ten simultaneous players and no extra readers,
+omit the whole-segment mode and HTTP reader settings in the example.
+Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
+`KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. For a gradual start also set
+`KITHMOOT_AUDIENCE_JOIN_BATCH=1` and
+`KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=400`. Watch for stalls during
+joins as well as once everyone sees the gallery. The hls.js player
+waits for at least 1.55 seconds of media when a cold low-latency
+playlist starts with one-second segments and the 2.5-second live target
+falls in a gap. It then requests complete segments. With longer segments
+it still uses parts until the target becomes playable. Whole-segment
+origins and the native HLS fallback keep their previous behaviour.
+For the 50-viewer comparison, set `KITHMOOT_AUDIENCE_PLAYERS=50`,
+select full Chromium on both Macs and put ten on the second machine
+using the distributed setup below.
+
 To isolate the operator from every stage decoder, follow the
 [second browser setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
 and set `REALTIME_SECOND_BROWSER_DEVICES` to the full participant count.
@@ -299,6 +408,22 @@ the requested number of half-second windows and through audience shutdown.
 Inspect `groups[].audience` and `groups[].measurement` in the result file
 and retain the individual HTTP wave summaries from stdout.
 
+For a sustained run, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
+`REALTIME_TRACE_AUDIO`. The fixed reader workload and packet trace
+cover short trials only. Set `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=300` for
+five minutes or `3600` for an hour. The interval starts after every
+player has confirmed the gallery. Leave `REALTIME_STAGE_SECONDS` at its
+usual setting. The stage continues to run through withdrawal, keeping
+the previous snapshot for comparison and summarising each interval.
+
+Up to 120 seconds the producer shows each protected screen once. For
+longer trials it shows both in turn at the start of each full minute.
+`roundStartsMs` records when each pair began. Each change must separately
+reach 95% of players within five seconds. For an hour, check for 60 rounds,
+120 changes and a final `windows[].elapsedMs` of at least 3,600,000.
+A final sample completes the last interval when the duration timer expires
+between observations.
+
 The proxy shares a 4 MiB write budget across all pending groups before
 allowing two milliseconds for I/O. It finishes a response that crosses the threshold. A
 single fragment can be up to 8 MiB. This limits the work between yields.
@@ -322,12 +447,37 @@ microphone fails the run. Record complete silence separately.
 An additional HTTP reader verifies object bytes and playlist membership.
 It cannot establish that another viewer heard or saw the event.
 
+Read `groups[].audience.screenChanges` alongside `quality.galleryP95Ms`
+and `quality.bufferingP95Percent`. For each share, the runner starts
+a monotonic timer before telling the producer to switch. It records
+`confirmedMs` for each player when it gets the matching picture and
+sound measurement back. Each change has its own p95, maximum and count
+over five seconds. This includes polling at 100 ms and control traffic,
+even for remote browsers. It measures a scene change through to decoded
+media. It cannot measure physical capture, speaker or display delay.
+
+The stage rehearsal also enforces the [watch targets](../../docs/experience-and-level-11.md).
+A gallery p95 over three seconds, either screen change p95 over five
+seconds or buffering p95 over 0.5% fails the run even when every player
+keeps playing. The report retains the measurements for diagnosis.
+
 ### Count simultaneous decoders on separate machines
 
 The forwarded stage can use several disposable Chromium servers. Each player
 has its own browser context, chat connection, HLS player, audio analyser and
 video element. The runner starts audience Chromium separately from the stage.
-The default is ten local players. HTTP readers remain a separate count.
+The default is ten local players in Chromium Headless Shell. HTTP readers
+remain a separate count.
+
+To exercise the full browser, install the matching Playwright Chromium
+build and set `KITHMOOT_AUDIENCE_LOCAL_BROWSER=chromium` on the runner.
+Use `channel: 'chromium'` in the remote launch below for the same choice
+on another host. Run headless and disable audio output. To compare
+with the shell, omit the channel and use `KITHMOOT_AUDIENCE_LOCAL_BROWSER=shell`.
+Leave the stage browser unchanged. The runner prepares up to four viewer
+pages at once to limit CPU bursts during navigation. This still measures
+stage audio throughout preparation. The join settings independently control
+when viewers press Watch.
 
 On each authorised viewer host use the same Playwright and Chromium builds
 as the runner. Start a disposable browser from the repository root and
@@ -343,6 +493,13 @@ const server = await chromium.launchServer({
 console.log(server.wsEndpoint())
 JS
 ```
+
+If a Mac also runs the stage, you can start a dedicated viewer server
+on it using `nice -n 19 node --input-type=module` in the command above.
+Select `channel: 'chromium'` for the full browser. Include its loopback
+endpoint in the browser list below. Give the stage, operator and encoder
+their usual priority. Compare frame drops and sound at both ends. A
+lower scheduling priority can starve viewers on a busy host.
 
 Choose a free meeting port such as 48481. Privately forward it from
 127.0.0.1 on every viewer host to the same loopback port on the runner.
@@ -393,7 +550,7 @@ groups of ten. Set `KITHMOOT_AUDIENCE_JOIN_BATCH=1` for individual
 joins. Use at most 5,000 ms per interval and 60 seconds of total delay.
 For the 38 / 12 trial, set the total to 50, assign 12 to the remote browser,
 set the batch to one and the interval to 400 ms.
-The stage checks run through setup, both scene changes and shutdown.
+The stage checks run through setup, every scene change and shutdown.
 Each player starts measuring when its gallery first has the expected
 camera markers and microphone tones. The shared sampling period starts
 when everyone has decoded the gallery. The second stage participant
@@ -402,14 +559,32 @@ Other stage participants use interactive timing.
 Report a join burst and a gradual start separately.
 
 The report's `clientNetwork` covers the stage. `audienceBrowsers` lists the
-local and remote player counts even if setup fails.
+local browser choice and player counts even if setup fails.
 In `groups[].audience`, `cohorts` gives player counts in order, starting
 with the local browser if used. `joins` is a snapshot of each player's
 counters just before the common sampling period. `firstGalleryMs` measures
 from clicking Watch to the first verified gallery. `firstMediaMs` is its
 position on the player's timeline. Stalls or missing tones after that
 first gallery during the join period also fail the run. `playback` includes
-the join counters, so do not add them together.
+the join counters, so do not add them together. `acceleratedTicks`
+counts tone samples taken above normal speed. `maxRate` records the
+highest sampled speed and `rateChanges` counts rate change events.
+Check these alongside the buffer and tone readings. A player that
+runs out of data cannot catch up by playing faster.
+
+Each viewer records the Chromium video decoder flag as `platform`,
+`software`, `mixed` if it changes, or `unknown` if absent. A platform
+decoder alone cannot establish hardware use or energy savings.
+`totalVideoFrames` and `droppedVideoFrames` are browser counter changes
+since the first verified gallery. `frames` counts presentation callbacks.
+`waitingMs` includes the final unfinished wait until measurement stops.
+
+`quality` gives the 95th percentile of time to the gallery, the percentage
+of each viewer's measured time spent waiting and the percentage of frames
+dropped per viewer. It also gives the lowest presentation rate and longest
+frame gap among viewers. Inspect frame loss and gaps separately. Use
+each screen change to assess delay through the broadcast path.
+
 `windows` samples all players roughly every
 second between gallery approval and the end of the sample period. Each
 player must present fresh frames, advance both the media clock and audio

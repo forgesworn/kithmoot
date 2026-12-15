@@ -46,14 +46,14 @@ async function joinCall(browser: Browser, baseURL: string, url: string, name: st
   await expect(page.locator('#callToggle')).toHaveText('Join call', { timeout: 60_000 })
   await page.locator('#callToggle').click()
   await expect(page.locator('#deviceControls')).toBeVisible()
-  await expect(page.locator('#micIndicator')).toHaveText('Microphone off — turn it on to speak.')
+  await expect(page.locator('#micIndicator')).toHaveText('Mic off. Unmute to speak.')
   await expect(page.locator('#toggleMic .callLabelOff')).toBeVisible()
   await expect(page.locator('#toggleMic .callLabelOn')).toBeHidden()
-  await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
   await page.locator('#toggleMic').click()
   await expect(page.locator('#toggleMic .callLabelOn')).toBeVisible()
   await expect(page.locator('#toggleMic .callLabelOff')).toBeHidden()
-  await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
   await page.locator('#toggleMic').click()
   await expect(page.locator('#toggleMic .callLabelOff')).toBeVisible()
   await page.locator('#toggleCamera').click()
@@ -216,9 +216,9 @@ async function expectCallFirst(page: Page, label: string): Promise<void> {
   // The bar is along the bottom of the stage, one row, every target 44px.
   const barBox = (await page.locator('#callBay').boundingBox())!
   expect(barBox.y + barBox.height, `${label}: the bar is not at the bottom of the stage`).toBeGreaterThanOrEqual(stage.y + stage.height - 2)
-  // Two lines at most: the status line may sit over the buttons on a
+  // Two lines at most (the mic's state is now a line of words too): the status line may sit over the buttons on a
   // narrower stage, but the buttons themselves are one row.
-  expect(barBox.height, `${label}: the bar is ${barBox.height.toFixed(0)}px tall`).toBeLessThanOrEqual(100)
+  expect(barBox.height, `${label}: the bar is ${barBox.height.toFixed(0)}px tall`).toBeLessThanOrEqual(110)
   const rows = new Set<number>()
   for (const id of ['toggleMic', 'toggleCamera', 'toggleScreen', 'leaveCall', 'callChatToggle', 'callFullscreen']) {
     const box = (await page.locator(`#${id}`).boundingBox())!

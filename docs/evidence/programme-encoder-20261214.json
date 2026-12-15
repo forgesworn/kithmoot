@@ -1,0 +1,5344 @@
+{
+  "base": "6ecc26641412d5ffac3e1a751b1a7ed4f577aa08",
+  "sources": {
+    "test/realtime-call.mjs": "dd801b1b007f1bf10dd69b46e0533a823308aa30c22df3617c8dbb8b2373b66a",
+    "test/realtime-stage.mjs": "dac7b9daaf6fe54a8282f5f3f8b1ccd055c697ca37649cdf6c1e417703d0cab6",
+    "test/realtime.browser.ts": "2866dac7532b8d9921c721dbe20975975377d0d629b4ace13ea1db7190557da7",
+    "test/realtime-audience.mjs": "ceea5808ee70a571eef47f2a4fb993d55900a75eb1599596eceef3bc5d9e32db",
+    "experiments/meeting-audience/stage-rehearsal.mjs": "d0a04617872ffd00b9e9a5068e73dab044ac3bcdd1137e4068b14412b35e2016",
+    "test/realtime-viewers.mjs": "1dc2f2c6829aadbd3acf5e5d08b5fc87e68ed8146472fba875f6cf0a89ab6c70",
+    "experiments/meeting-audience/meeting.mjs": "10ffd5bfdfb7987b3798c1eca8d7299ed97f50def592e49c70be60e08b87fdc6"
+  },
+  "sapflowOrigin": {
+    "rev": "8546dd3abdd682e282ee73a53794096adcf52f08",
+    "sha256": "6b79c39c2d9b9ecbb6f7e95c712fdbc79d96519bed87c09fcce9df260f20555a"
+  },
+  "ffmpeg": {
+    "version": "stock Homebrew 8.0.1",
+    "sha256": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  },
+  "synthetic": true,
+  "physicalDevices": false,
+  "hardwareAudio": false,
+  "simulatedLeases": true,
+  "stagePublishers": 16,
+  "presentations": 2,
+  "runs": [
+    {
+      "run": "probe10",
+      "sha256": "344de705af98df1843902d5038af0e14db752b93c84b754fe2206203b3227a68",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 13,
+        "median": 61.48,
+        "minimum": 56.15,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 15,
+      "browserOnBothHosts": "shell",
+      "variant": "original",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M1",
+      "encoder": {
+        "ms": 19570,
+        "aborted": true
+      },
+      "idlePercentM1": {
+        "samples": 13,
+        "median": 60.33,
+        "minimum": 33.34,
+        "under25": 0
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 330
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 169
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 326
+        }
+      },
+      "durationMs": 32699,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.018558887254553,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 89,
+        "p95": 147
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 376245120,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 47031808,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 3196,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 6.629957999999533,
+        "peakAtMs": 10466,
+        "sends": {
+          "calls": 139704,
+          "totalMs": 5829.117047000156,
+          "maxMs": 2.070333000003302,
+          "over1ms": 13,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.272,
+      "producerDownloadMbps": 2.288,
+      "stageUploadMbps": 2.41,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "unmeasured": 6
+        },
+        "fpsMinimum": 24.85,
+        "fpsMedian": 27.82,
+        "worstGapMs": 83
+      },
+      "videoM1": {
+        "decoders": {
+          "unmeasured": 4
+        },
+        "fpsMinimum": 29.96,
+        "fpsMedian": 30.0,
+        "worstGapMs": 52
+      },
+      "phasesMs": {
+        "producerStart": 1511,
+        "joining": 1825,
+        "everyoneReady": 6359,
+        "withdrawal": 21404,
+        "cleanup": 21485
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1403,
+      "galleryMaxMs": 1403,
+      "sampleWindows": 14,
+      "fewestAdvancing": 10,
+      "underTargetWindows": 0,
+      "minimumSeconds": 15.06,
+      "minimumFrames": 449,
+      "maximumFrameGapMs": 83,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 27136,
+      "missedTones": 0,
+      "withdrawalMs": 26
+    },
+    {
+      "run": "split50",
+      "sha256": "7898049143ac6c329bb9dd32de1b4d10688228af295949b820a57b13c2c5fa55",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 30,
+        "median": 29.59,
+        "minimum": 20.39,
+        "under25": 4
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "original",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M1",
+      "encoder": {
+        "ms": 82895,
+        "aborted": true
+      },
+      "idlePercentM1": {
+        "samples": 30,
+        "median": 53.31,
+        "minimum": 41.14,
+        "under25": 0
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 171
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 325
+        }
+      },
+      "durationMs": 87181,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.043899549306811,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 153
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1003454938,
+          "missedSamples": 0,
+          "gapSamples": 336166,
+          "gaps": 289,
+          "gapsOver20ms": 70,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 125414595,
+          "missedSamples": 0,
+          "gapSamples": 61885,
+          "gaps": 41,
+          "gapsOver20ms": 24,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8252,
+        "over20ms": 6,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 70.50812500000029,
+        "peakAtMs": 23074,
+        "sends": {
+          "calls": 362383,
+          "totalMs": 22656.800112005076,
+          "maxMs": 34.042874999999185,
+          "over1ms": 847,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.478,
+      "producerDownloadMbps": 2.328,
+      "stageUploadMbps": 2.453,
+      "producerGapsOver20ms": 1,
+      "videoM4": {
+        "decoders": {
+          "unmeasured": 40
+        },
+        "fpsMinimum": 24.88,
+        "fpsMedian": 25.89,
+        "worstGapMs": 168
+      },
+      "videoM1": {
+        "decoders": {
+          "unmeasured": 10
+        },
+        "fpsMinimum": 28.64,
+        "fpsMedian": 29.98,
+        "worstGapMs": 85
+      },
+      "phasesMs": {
+        "producerStart": 3160,
+        "joining": 3476,
+        "everyoneReady": 26210,
+        "withdrawal": 86334,
+        "cleanup": 86464
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 680,
+      "galleryMaxMs": 1406,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.16,
+      "minimumFrames": 1634,
+      "maximumFrameGapMs": 168,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 573760,
+      "missedTones": 0,
+      "withdrawalMs": 46
+    },
+    {
+      "run": "same50",
+      "sha256": "8b228cf146e385822e6951cd06b545eb56e9fe09d401456593bb330ae8eefc71",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 30,
+        "median": 32.02,
+        "minimum": 16.44,
+        "under25": 8
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "original",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 30,
+        "median": 17.9,
+        "minimum": 5.12,
+        "under25": 20
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 176
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 327
+        }
+      },
+      "durationMs": 86969,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.038751631868132,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 155
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1001117840,
+          "missedSamples": 0,
+          "gapSamples": 214000,
+          "gaps": 158,
+          "gapsOver20ms": 52,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 125120639,
+          "missedSamples": 0,
+          "gapSamples": 50817,
+          "gaps": 28,
+          "gapsOver20ms": 14,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8211,
+        "over20ms": 7,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 45.75483399999939,
+        "peakAtMs": 16115,
+        "sends": {
+          "calls": 356737,
+          "totalMs": 22612.385252002063,
+          "maxMs": 14.571332999999868,
+          "over1ms": 862,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.461,
+      "producerDownloadMbps": 2.324,
+      "stageUploadMbps": 2.448,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "unmeasured": 40
+        },
+        "fpsMinimum": 24.45,
+        "fpsMedian": 25.73,
+        "worstGapMs": 134
+      },
+      "videoM1": {
+        "decoders": {
+          "unmeasured": 10
+        },
+        "fpsMinimum": 29.86,
+        "fpsMedian": 29.89,
+        "worstGapMs": 85
+      },
+      "phasesMs": {
+        "producerStart": 3097,
+        "joining": 3413,
+        "everyoneReady": 26211,
+        "withdrawal": 86481,
+        "cleanup": 86714
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 803,
+      "galleryMaxMs": 1709,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.21,
+      "minimumFrames": 1605,
+      "maximumFrameGapMs": 134,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 574624,
+      "missedTones": 0,
+      "withdrawalMs": 156
+    },
+    {
+      "run": "split50again",
+      "sha256": "5195d7dd9c0de837510815c5f6e58fb142a9cd3e9f0091f16f13b74b5eae3cfc",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 29,
+        "median": 26.8,
+        "minimum": 19.68,
+        "under25": 6
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "original",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M1",
+      "encoder": {
+        "ms": 83642,
+        "aborted": true
+      },
+      "idlePercentM1": {
+        "samples": 27,
+        "median": 3.92,
+        "minimum": 0.62,
+        "under25": 27
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 88652,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.03586802591722,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1020700520,
+          "missedSamples": 0,
+          "gapSamples": 122904,
+          "gaps": 117,
+          "gapsOver20ms": 18,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 127587520,
+          "missedSamples": 0,
+          "gapSamples": 25920,
+          "gaps": 27,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8407,
+        "over20ms": 5,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 42.195416999999,
+        "peakAtMs": 24746,
+        "sends": {
+          "calls": 354787,
+          "totalMs": 22206.447582999434,
+          "maxMs": 13.21191700000054,
+          "over1ms": 759,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.457,
+      "producerDownloadMbps": 2.325,
+      "stageUploadMbps": 2.45,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "unmeasured": 40
+        },
+        "fpsMinimum": 24.98,
+        "fpsMedian": 26.1,
+        "worstGapMs": 200
+      },
+      "videoM1": {
+        "decoders": {
+          "unmeasured": 10
+        },
+        "fpsMinimum": 28.84,
+        "fpsMedian": 29.39,
+        "worstGapMs": 402
+      },
+      "phasesMs": {
+        "producerStart": 3909,
+        "joining": 4224,
+        "everyoneReady": 27601,
+        "withdrawal": 87701,
+        "cleanup": 87935
+      },
+      "longGapWindows": [],
+      "missedM4": 48,
+      "missedM1": 563,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 603,
+      "galleryMaxMs": 1406,
+      "sampleWindows": 57,
+      "fewestAdvancing": 40,
+      "underTargetWindows": 2,
+      "minimumSeconds": 59.29,
+      "minimumFrames": 1676,
+      "maximumFrameGapMs": 402,
+      "waitingEvents": 13,
+      "stalls": 0,
+      "toneChecks": 577200,
+      "missedTones": 611,
+      "withdrawalMs": 171
+    },
+    {
+      "run": "probeFull",
+      "sha256": "a679ca176f85149e4008a34e0eb4126c978788175cc2479cee04d68ebf17961c",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 13,
+        "median": 50.37,
+        "minimum": 27.18,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 15,
+      "browserOnBothHosts": "chromium",
+      "variant": "unpaced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 13,
+        "median": 30.98,
+        "minimum": 6.41,
+        "under25": 4
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 168
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 175
+        }
+      },
+      "durationMs": 32921,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.028913772455464,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 90,
+        "p95": 158
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 378182409,
+          "missedSamples": 0,
+          "gapSamples": 467959,
+          "gaps": 234,
+          "gapsOver20ms": 201,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 47255875,
+          "missedSamples": 0,
+          "gapSamples": 76605,
+          "gaps": 29,
+          "gapsOver20ms": 27,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 3192,
+        "over20ms": 3,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 50.753082999999606,
+        "peakAtMs": 3809,
+        "sends": {
+          "calls": 148332,
+          "totalMs": 6600.210902000463,
+          "maxMs": 27.02404099999967,
+          "over1ms": 52,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.266,
+      "producerDownloadMbps": 2.287,
+      "stageUploadMbps": 2.41,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 6
+        },
+        "fpsMinimum": 24.79,
+        "fpsMedian": 29.34,
+        "worstGapMs": 201,
+        "totalFrames": 3220,
+        "dropped": 148,
+        "dropPercent": 4.596,
+        "worstDropPercent": 17.614
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 4
+        },
+        "fpsMinimum": 29.32,
+        "fpsMedian": 29.67,
+        "worstGapMs": 101,
+        "totalFrames": 1901,
+        "dropped": 25,
+        "dropPercent": 1.315,
+        "worstDropPercent": 2.263
+      },
+      "phasesMs": {
+        "producerStart": 3289,
+        "joining": 3604,
+        "everyoneReady": 8510,
+        "withdrawal": 23574,
+        "cleanup": 23785
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 2006,
+      "galleryMaxMs": 2006,
+      "sampleWindows": 14,
+      "fewestAdvancing": 10,
+      "underTargetWindows": 0,
+      "minimumSeconds": 15.23,
+      "minimumFrames": 436,
+      "maximumFrameGapMs": 201,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 27216,
+      "missedTones": 0,
+      "withdrawalMs": 140
+    },
+    {
+      "run": "full50",
+      "sha256": "037bdc0d9cc6eb87284e40e245b8e879ee2007eff6c5c9fed57a35853885c3b6",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 30,
+        "median": 24.56,
+        "minimum": 13.99,
+        "under25": 17
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "unpaced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 29,
+        "median": 16.4,
+        "minimum": 1.58,
+        "under25": 23
+      },
+      "failure": "Stage audio gap exceeded 150 ms",
+      "durationMs": 92116,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.039111931861335,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 159
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1057352819,
+          "missedSamples": 0,
+          "gapSamples": 3350285,
+          "gaps": 673,
+          "gapsOver20ms": 647,
+          "gapsOver150ms": 135
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 132182271,
+          "missedSamples": 0,
+          "gapSamples": 405249,
+          "gaps": 87,
+          "gapsOver20ms": 61,
+          "gapsOver150ms": 15
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8528,
+        "over20ms": 7,
+        "over80ms": 3,
+        "over150ms": 1,
+        "maxSlipMs": 218.3453750000008,
+        "peakAtMs": 6501,
+        "sends": {
+          "calls": 392984,
+          "totalMs": 29697.14397899915,
+          "maxMs": 74.99983400000019,
+          "over1ms": 827,
+          "over20ms": 4
+        }
+      },
+      "stageDownloadMbps": 22.499,
+      "producerDownloadMbps": 2.332,
+      "stageUploadMbps": 2.456,
+      "producerGapsOver20ms": 36,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 28.9,
+        "fpsMedian": 29.99,
+        "worstGapMs": 99,
+        "totalFrames": 89242,
+        "dropped": 164,
+        "dropPercent": 0.184,
+        "worstDropPercent": 3.671
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.72,
+        "fpsMedian": 29.76,
+        "worstGapMs": 335,
+        "totalFrames": 18755,
+        "dropped": 4,
+        "dropPercent": 0.021,
+        "worstDropPercent": 0.106
+      },
+      "phasesMs": {
+        "producerStart": 7266,
+        "joining": 7581,
+        "everyoneReady": 30652,
+        "withdrawal": 90788,
+        "cleanup": 90995
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 6192,
+          "toMs": 6810,
+          "over20ms": 328,
+          "over150ms": 150,
+          "producerOver20ms": 21,
+          "producerOver150ms": 9
+        }
+      ],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 819,
+      "galleryMaxMs": 1713,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.88,
+      "minimumFrames": 1789,
+      "maximumFrameGapMs": 335,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 575968,
+      "missedTones": 0,
+      "withdrawalMs": 122
+    },
+    {
+      "run": "shell50",
+      "sha256": "bc95353cbf20ce25235ca5fc9f7ab9a09faf52aa963c048fa0ae00c9fefe10f4",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 30,
+        "median": 23.3,
+        "minimum": 9.95,
+        "under25": 22
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "unpaced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 30,
+        "median": 19.19,
+        "minimum": 7.9,
+        "under25": 18
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 169
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 324
+        }
+      },
+      "durationMs": 87744,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.034972478905935,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 89,
+        "p95": 158
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1010312512,
+          "missedSamples": 0,
+          "gapSamples": 22080,
+          "gaps": 23,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 126277056,
+          "missedSamples": 0,
+          "gapSamples": 15936,
+          "gaps": 15,
+          "gapsOver20ms": 2,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8320,
+        "over20ms": 4,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 30.715542000001733,
+        "peakAtMs": 26254,
+        "sends": {
+          "calls": 379138,
+          "totalMs": 23627.541952998497,
+          "maxMs": 22.93487499999992,
+          "over1ms": 847,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.506,
+      "producerDownloadMbps": 2.334,
+      "stageUploadMbps": 2.458,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "software": 40
+        },
+        "fpsMinimum": 24.48,
+        "fpsMedian": 25.96,
+        "worstGapMs": 125,
+        "totalFrames": 89336,
+        "dropped": 12501,
+        "dropPercent": 13.993,
+        "worstDropPercent": 19.942
+      },
+      "videoM1": {
+        "decoders": {
+          "software": 10
+        },
+        "fpsMinimum": 28.9,
+        "fpsMedian": 29.8,
+        "worstGapMs": 100,
+        "totalFrames": 18758,
+        "dropped": 132,
+        "dropPercent": 0.704,
+        "worstDropPercent": 3.105
+      },
+      "phasesMs": {
+        "producerStart": 3224,
+        "joining": 3538,
+        "everyoneReady": 26750,
+        "withdrawal": 86913,
+        "cleanup": 87067
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 808,
+      "galleryMaxMs": 1712,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.82,
+      "minimumFrames": 1678,
+      "maximumFrameGapMs": 125,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 576560,
+      "missedTones": 0,
+      "withdrawalMs": 86
+    },
+    {
+      "run": "full50again",
+      "sha256": "031e663d8121f2186dfbd7bef30ad70a934b5ef627559b5a0dc23e0d1969d198",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 29,
+        "median": 20.23,
+        "minimum": 12.78,
+        "under25": 20
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "unpaced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 29,
+        "median": 17.34,
+        "minimum": 1.8,
+        "under25": 21
+      },
+      "failure": "Stage audio gap exceeded 150 ms",
+      "durationMs": 91770,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.0409104205848,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 156
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1053599489,
+          "missedSamples": 0,
+          "gapSamples": 3137023,
+          "gaps": 511,
+          "gapsOver20ms": 357,
+          "gapsOver150ms": 210
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 131748478,
+          "missedSamples": 0,
+          "gapSamples": 348546,
+          "gaps": 84,
+          "gapsOver20ms": 55,
+          "gapsOver150ms": 15
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8388,
+        "over20ms": 15,
+        "over80ms": 2,
+        "over150ms": 1,
+        "maxSlipMs": 283.19458400000076,
+        "peakAtMs": 7234,
+        "sends": {
+          "calls": 365081,
+          "totalMs": 30262.978833998972,
+          "maxMs": 39.88020800000049,
+          "over1ms": 1357,
+          "over20ms": 2
+        }
+      },
+      "stageDownloadMbps": 22.484,
+      "producerDownloadMbps": 2.329,
+      "stageUploadMbps": 2.455,
+      "producerGapsOver20ms": 20,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.72,
+        "fpsMedian": 29.99,
+        "worstGapMs": 101,
+        "totalFrames": 88605,
+        "dropped": 35,
+        "dropPercent": 0.04,
+        "worstDropPercent": 0.956
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.99,
+        "fpsMedian": 29.83,
+        "worstGapMs": 99,
+        "totalFrames": 18693,
+        "dropped": 58,
+        "dropPercent": 0.31,
+        "worstDropPercent": 2.999
+      },
+      "phasesMs": {
+        "producerStart": 7862,
+        "joining": 8179,
+        "everyoneReady": 30574,
+        "withdrawal": 90687,
+        "cleanup": 90912
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 6607,
+          "toMs": 7324,
+          "over20ms": 198,
+          "over150ms": 71,
+          "producerOver20ms": 6,
+          "producerOver150ms": 3
+        },
+        {
+          "fromMs": 7324,
+          "toMs": 7871,
+          "over20ms": 214,
+          "over150ms": 154,
+          "producerOver20ms": 14,
+          "producerOver150ms": 11
+        }
+      ],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 814,
+      "galleryMaxMs": 1714,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.82,
+      "minimumFrames": 1794,
+      "maximumFrameGapMs": 101,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 572288,
+      "missedTones": 0,
+      "withdrawalMs": 133
+    },
+    {
+      "run": "paced50",
+      "sha256": "5dca6ccfce62616e842908b829b2df1224aab0dc002e0339661c8bbffeb2e560",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 22.6,
+        "minimum": 12.8,
+        "under25": 22
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "paced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 18.9,
+        "minimum": 3.47,
+        "under25": 22
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 331
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 329
+        }
+      },
+      "durationMs": 93020,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.040384190261804,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 158
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1070898591,
+          "missedSamples": 0,
+          "gapSamples": 226785,
+          "gaps": 199,
+          "gapsOver20ms": 44,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 133864320,
+          "missedSamples": 0,
+          "gapSamples": 26880,
+          "gaps": 28,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8515,
+        "over20ms": 14,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 37.133874999999534,
+        "peakAtMs": 70648,
+        "sends": {
+          "calls": 372077,
+          "totalMs": 30490.335926000596,
+          "maxMs": 11.39520800000173,
+          "over1ms": 1217,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.482,
+      "producerDownloadMbps": 2.329,
+      "stageUploadMbps": 2.454,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.33,
+        "fpsMedian": 29.95,
+        "worstGapMs": 108,
+        "totalFrames": 88782,
+        "dropped": 183,
+        "dropPercent": 0.206,
+        "worstDropPercent": 2.211
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.5,
+        "fpsMedian": 29.73,
+        "worstGapMs": 85,
+        "totalFrames": 18679,
+        "dropped": 14,
+        "dropPercent": 0.075,
+        "worstDropPercent": 0.753
+      },
+      "phasesMs": {
+        "producerStart": 8697,
+        "joining": 9011,
+        "everyoneReady": 31549,
+        "withdrawal": 91790,
+        "cleanup": 92023
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1011,
+      "galleryMaxMs": 1812,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.9,
+      "minimumFrames": 1795,
+      "maximumFrameGapMs": 108,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 573536,
+      "missedTones": 0,
+      "withdrawalMs": 126
+    },
+    {
+      "run": "paced50again",
+      "sha256": "41748a88d3255afe9f52fb48134b787292feb8f15a9da684d32ae48289e30a4d",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 17.53,
+        "minimum": 11.25,
+        "under25": 23
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "paced",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 15.65,
+        "minimum": 5.8,
+        "under25": 28
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 168
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 329
+        }
+      },
+      "durationMs": 93004,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.04246521062671,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 153
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1070403748,
+          "missedSamples": 0,
+          "gapSamples": 627676,
+          "gaps": 279,
+          "gapsOver20ms": 224,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 133792385,
+          "missedSamples": 0,
+          "gapSamples": 89471,
+          "gaps": 33,
+          "gapsOver20ms": 28,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8569,
+        "over20ms": 9,
+        "over80ms": 1,
+        "over150ms": 0,
+        "maxSlipMs": 84.84116700000232,
+        "peakAtMs": 21722,
+        "sends": {
+          "calls": 377556,
+          "totalMs": 29585.440655996714,
+          "maxMs": 12.455499999996391,
+          "over1ms": 1014,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.442,
+      "producerDownloadMbps": 2.321,
+      "stageUploadMbps": 2.446,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 26.4,
+        "fpsMedian": 29.98,
+        "worstGapMs": 124,
+        "totalFrames": 88896,
+        "dropped": 406,
+        "dropPercent": 0.457,
+        "worstDropPercent": 11.991
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.83,
+        "fpsMedian": 29.75,
+        "worstGapMs": 85,
+        "totalFrames": 18656,
+        "dropped": 81,
+        "dropPercent": 0.434,
+        "worstDropPercent": 3.093
+      },
+      "phasesMs": {
+        "producerStart": 8701,
+        "joining": 9016,
+        "everyoneReady": 31649,
+        "withdrawal": 91830,
+        "cleanup": 92085
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 912,
+      "galleryMaxMs": 1713,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.85,
+      "minimumFrames": 1794,
+      "maximumFrameGapMs": 124,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 573952,
+      "missedTones": 0,
+      "withdrawalMs": 171
+    },
+    {
+      "run": "wave50",
+      "sha256": "6bb17de12fcbabf2118150bb6f9ee4ad83d6202ce908ace01d1ecbbe9ee7372d",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 31.37,
+        "minimum": 17.81,
+        "under25": 5
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 17.72,
+        "minimum": 5.11,
+        "under25": 24
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 330
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 169
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 323
+        }
+      },
+      "durationMs": 92490,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.044490412334124,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 161
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1065078336,
+          "missedSamples": 0,
+          "gapSamples": 24000,
+          "gaps": 25,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 133123648,
+          "missedSamples": 0,
+          "gapSamples": 12480,
+          "gaps": 13,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8561,
+        "over20ms": 5,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 51.62583399999858,
+        "peakAtMs": 26324,
+        "sends": {
+          "calls": 367687,
+          "totalMs": 29187.04155299904,
+          "maxMs": 10.640041999999085,
+          "over1ms": 997,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.46,
+      "producerDownloadMbps": 2.324,
+      "stageUploadMbps": 2.449,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 26.72,
+        "fpsMedian": 29.99,
+        "worstGapMs": 93,
+        "totalFrames": 88715,
+        "dropped": 262,
+        "dropPercent": 0.295,
+        "worstDropPercent": 10.92
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.3,
+        "fpsMedian": 29.79,
+        "worstGapMs": 85,
+        "totalFrames": 18668,
+        "dropped": 31,
+        "dropPercent": 0.166,
+        "worstDropPercent": 1.626
+      },
+      "quality": {
+        "galleryP95Ms": 914,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 26.72090382486956,
+        "maximumFrameGapMs": 93,
+        "droppedFramesP95Percent": 1.0507880910683012
+      },
+      "phasesMs": {
+        "producerStart": 8251,
+        "joining": 8566,
+        "everyoneReady": 31040,
+        "withdrawal": 91204,
+        "cleanup": 91531
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 914,
+      "galleryMaxMs": 1717,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.81,
+      "minimumFrames": 1793,
+      "maximumFrameGapMs": 93,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 572944,
+      "missedTones": 0,
+      "withdrawalMs": 245
+    },
+    {
+      "run": "burst50",
+      "sha256": "711b681360a93a57ac644e1911ff6b56411ee06dff930124e9317c93fa35a97d",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 23,
+        "median": 28.1,
+        "minimum": 8.13,
+        "under25": 7
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 21.8,
+        "minimum": 6.76,
+        "under25": 19
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 72693,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.036874924953256,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 163
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 834999516,
+          "missedSamples": 0,
+          "gapSamples": 1479204,
+          "gaps": 484,
+          "gapsOver20ms": 342,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 104347649,
+          "missedSamples": 0,
+          "gapSamples": 212223,
+          "gaps": 58,
+          "gapsOver20ms": 46,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6360,
+        "over20ms": 43,
+        "over80ms": 4,
+        "over150ms": 0,
+        "maxSlipMs": 124.33945800000038,
+        "peakAtMs": 8983,
+        "sends": {
+          "calls": 308843,
+          "totalMs": 26752.09534699937,
+          "maxMs": 42.4224579999991,
+          "over1ms": 1228,
+          "over20ms": 5
+        }
+      },
+      "stageDownloadMbps": 22.46,
+      "producerDownloadMbps": 2.326,
+      "stageUploadMbps": 2.45,
+      "producerGapsOver20ms": 22,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 27.06,
+        "fpsMedian": 29.54,
+        "worstGapMs": 4975,
+        "totalFrames": 72286,
+        "dropped": 979,
+        "dropPercent": 1.354,
+        "worstDropPercent": 1.929
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 27.47,
+        "fpsMedian": 29.72,
+        "worstGapMs": 4735,
+        "totalFrames": 17634,
+        "dropped": 94,
+        "dropPercent": 0.533,
+        "worstDropPercent": 3.589
+      },
+      "quality": {
+        "galleryP95Ms": 2428,
+        "bufferingP95Percent": 7.9050140658613275,
+        "minimumPresentedFps": 27.063666572982623,
+        "maximumFrameGapMs": 4975,
+        "droppedFramesP95Percent": 1.8181818181818181
+      },
+      "phasesMs": {
+        "producerStart": 8314,
+        "joining": 8635,
+        "everyoneReady": 11237,
+        "withdrawal": 71419,
+        "cleanup": 71635
+      },
+      "longGapWindows": [],
+      "missedM4": 1783,
+      "missedM1": 2344,
+      "stallsM4": 9,
+      "stallsM1": 14,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2428,
+      "galleryMaxMs": 2434,
+      "sampleWindows": 57,
+      "fewestAdvancing": 0,
+      "underTargetWindows": 15,
+      "minimumSeconds": 55.52,
+      "minimumFrames": 1637,
+      "maximumFrameGapMs": 4975,
+      "waitingEvents": 5,
+      "stalls": 23,
+      "toneChecks": 483024,
+      "missedTones": 4127,
+      "withdrawalMs": 135
+    },
+    {
+      "run": "wave50b",
+      "sha256": "d15b47b3fe02550dbb610331dbccaa6ebdbeb6d75caa743b3068b47618ded286",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 29.72,
+        "minimum": 19.63,
+        "under25": 5
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 18.44,
+        "minimum": 1.87,
+        "under25": 22
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 328
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 173
+        }
+      },
+      "durationMs": 92128,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.037659007456497,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 94,
+        "p95": 158
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1060763713,
+          "missedSamples": 0,
+          "gapSamples": 1087,
+          "gaps": 2,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 132594241,
+          "missedSamples": 0,
+          "gapSamples": 1087,
+          "gaps": 2,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8632,
+        "over20ms": 1,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 23.73529199999757,
+        "peakAtMs": 91138,
+        "sends": {
+          "calls": 400023,
+          "totalMs": 28396.06123899777,
+          "maxMs": 16.824582999994163,
+          "over1ms": 692,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.468,
+      "producerDownloadMbps": 2.326,
+      "stageUploadMbps": 2.45,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 28.78,
+        "fpsMedian": 29.99,
+        "worstGapMs": 99,
+        "totalFrames": 88383,
+        "dropped": 203,
+        "dropPercent": 0.23,
+        "worstDropPercent": 4.007
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.01,
+        "fpsMedian": 29.79,
+        "worstGapMs": 101,
+        "totalFrames": 18670,
+        "dropped": 130,
+        "dropPercent": 0.696,
+        "worstDropPercent": 6.05
+      },
+      "quality": {
+        "galleryP95Ms": 915,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.006412034896268,
+        "maximumFrameGapMs": 101,
+        "droppedFramesP95Percent": 1.78201409034397
+      },
+      "phasesMs": {
+        "producerStart": 8448,
+        "joining": 8763,
+        "everyoneReady": 30916,
+        "withdrawal": 91098,
+        "cleanup": 91309
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 915,
+      "galleryMaxMs": 1717,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.78,
+      "minimumFrames": 1792,
+      "maximumFrameGapMs": 101,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 571168,
+      "missedTones": 0,
+      "withdrawalMs": 129
+    },
+    {
+      "run": "live50",
+      "sha256": "bf787d7f59341a7ef8967445503594ab38563db11f71c1c94d24260242454b7b",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 2,
+        "median": 86.86,
+        "minimum": 85.1,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 6000,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 2,
+        "median": 52.77,
+        "minimum": 50.55,
+        "under25": 0
+      },
+      "failure": "page.evaluate: Error: Real-time peer closed."
+    },
+    {
+      "run": "live50b",
+      "sha256": "6ca46307dae782ccf6b55b58939434735aa6cc3b1e07924d20988fc69de5aa2b",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 25,
+        "median": 23.39,
+        "minimum": 0.82,
+        "under25": 14
+      },
+      "audienceStartup": {
+        "warmupMs": 6000,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 26,
+        "median": 32.46,
+        "minimum": 0.0,
+        "under25": 11
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 78002,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.038128837299494,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 95,
+        "p95": 159
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 895059511,
+          "missedSamples": 1619,
+          "gapSamples": 2860617,
+          "gaps": 1186,
+          "gapsOver20ms": 928,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 111929472,
+          "missedSamples": 0,
+          "gapSamples": 313984,
+          "gaps": 133,
+          "gapsOver20ms": 98,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 7077,
+        "over20ms": 23,
+        "over80ms": 6,
+        "over150ms": 2,
+        "maxSlipMs": 210.1477500000001,
+        "peakAtMs": 15010,
+        "sends": {
+          "calls": 328468,
+          "totalMs": 27022.297977998805,
+          "maxMs": 54.96045799999774,
+          "over1ms": 867,
+          "over20ms": 5
+        }
+      },
+      "stageDownloadMbps": 22.478,
+      "producerDownloadMbps": 2.33,
+      "stageUploadMbps": 2.455,
+      "producerGapsOver20ms": 49,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.6,
+        "fpsMedian": 29.78,
+        "worstGapMs": 207,
+        "totalFrames": 73731,
+        "dropped": 479,
+        "dropPercent": 0.65,
+        "worstDropPercent": 1.187
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.37,
+        "fpsMedian": 29.91,
+        "worstGapMs": 149,
+        "totalFrames": 18158,
+        "dropped": 70,
+        "dropPercent": 0.386,
+        "worstDropPercent": 2.036
+      },
+      "quality": {
+        "galleryP95Ms": 2120,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.367581755451738,
+        "maximumFrameGapMs": 207,
+        "droppedFramesP95Percent": 1.0231556273559506
+      },
+      "phasesMs": {
+        "producerStart": 7833,
+        "joining": 14147,
+        "everyoneReady": 16542,
+        "withdrawal": 76769,
+        "cleanup": 76964
+      },
+      "longGapWindows": [],
+      "missedM4": 609,
+      "missedM1": 157,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2120,
+      "galleryMaxMs": 2222,
+      "sampleWindows": 57,
+      "fewestAdvancing": 11,
+      "underTargetWindows": 7,
+      "minimumSeconds": 60.29,
+      "minimumFrames": 1779,
+      "maximumFrameGapMs": 207,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 489328,
+      "missedTones": 766,
+      "withdrawalMs": 112
+    },
+    {
+      "run": "reserve50",
+      "sha256": "1b344c3df4218ee6f2b0c0f02b92138d806d35b9c75fc51b7235c6574e0184e8",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 23,
+        "median": 25.22,
+        "minimum": 16.32,
+        "under25": 9
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "reserveTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 43.63,
+        "minimum": 5.11,
+        "under25": 9
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 73235,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.029746217115035,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 93,
+        "p95": 155
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 841817494,
+          "missedSamples": 0,
+          "gapSamples": 970730,
+          "gaps": 414,
+          "gapsOver20ms": 325,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 105265857,
+          "missedSamples": 0,
+          "gapSamples": 84031,
+          "gaps": 31,
+          "gapsOver20ms": 28,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6792,
+        "over20ms": 14,
+        "over80ms": 1,
+        "over150ms": 0,
+        "maxSlipMs": 96.45579100000032,
+        "peakAtMs": 11282,
+        "sends": {
+          "calls": 304157,
+          "totalMs": 24101.665837002165,
+          "maxMs": 24.246666000000914,
+          "over1ms": 623,
+          "over20ms": 2
+        }
+      },
+      "stageDownloadMbps": 22.447,
+      "producerDownloadMbps": 2.323,
+      "stageUploadMbps": 2.447,
+      "producerGapsOver20ms": 7,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.71,
+        "fpsMedian": 29.84,
+        "worstGapMs": 143,
+        "totalFrames": 73115,
+        "dropped": 339,
+        "dropPercent": 0.464,
+        "worstDropPercent": 0.984
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.51,
+        "fpsMedian": 29.86,
+        "worstGapMs": 85,
+        "totalFrames": 18069,
+        "dropped": 155,
+        "dropPercent": 0.858,
+        "worstDropPercent": 4.722
+      },
+      "quality": {
+        "galleryP95Ms": 3826,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.510157263024904,
+        "maximumFrameGapMs": 143,
+        "droppedFramesP95Percent": 0.9841443411700382
+      },
+      "phasesMs": {
+        "producerStart": 7759,
+        "joining": 8073,
+        "everyoneReady": 12177,
+        "withdrawal": 72277,
+        "cleanup": 72526
+      },
+      "longGapWindows": [],
+      "missedM4": 62,
+      "missedM1": 18,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 3826,
+      "galleryMaxMs": 3931,
+      "sampleWindows": 57,
+      "fewestAdvancing": 23,
+      "underTargetWindows": 2,
+      "minimumSeconds": 60.03,
+      "minimumFrames": 1715,
+      "maximumFrameGapMs": 143,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 485936,
+      "missedTones": 80,
+      "withdrawalMs": 175
+    },
+    {
+      "run": "ramp50",
+      "sha256": "8a65c6b40cc6acdbffa4edf498e79d64046344a6ae33efefb23712c3c6a400e2",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 25.95,
+        "minimum": 2.18,
+        "under25": 15
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "reserveTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 2.7,
+        "minimum": 0.22,
+        "under25": 30
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 325
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 169
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 324
+        }
+      },
+      "durationMs": 93037,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.038205831238162,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 155
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1071362176,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 133918080,
+          "missedSamples": 0,
+          "gapSamples": 1920,
+          "gaps": 2,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8711,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 19.158250000007683,
+        "peakAtMs": 84555,
+        "sends": {
+          "calls": 394023,
+          "totalMs": 29088.116957002767,
+          "maxMs": 6.354042000006302,
+          "over1ms": 461,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.472,
+      "producerDownloadMbps": 2.326,
+      "stageUploadMbps": 2.45,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.91,
+        "fpsMedian": 29.99,
+        "worstGapMs": 93,
+        "totalFrames": 88847,
+        "dropped": 9,
+        "dropPercent": 0.01,
+        "worstDropPercent": 0.335
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.82,
+        "fpsMedian": 29.84,
+        "worstGapMs": 99,
+        "totalFrames": 18706,
+        "dropped": 1,
+        "dropPercent": 0.005,
+        "worstDropPercent": 0.055
+      },
+      "quality": {
+        "galleryP95Ms": 1716,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.821434465458626,
+        "maximumFrameGapMs": 99,
+        "droppedFramesP95Percent": 0.04260758414997869
+      },
+      "phasesMs": {
+        "producerStart": 8595,
+        "joining": 8911,
+        "everyoneReady": 31455,
+        "withdrawal": 91693,
+        "cleanup": 91928
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1716,
+      "galleryMaxMs": 2620,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.03,
+      "minimumFrames": 1800,
+      "maximumFrameGapMs": 99,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 573744,
+      "missedTones": 0,
+      "withdrawalMs": 161
+    },
+    {
+      "run": "reserve50b",
+      "sha256": "7ecf47872565137d10020322e68ac25977a399ad459779b3456cd1870ec95f36",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 30.74,
+        "minimum": 2.54,
+        "under25": 9
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "timed",
+      "gzipScripts": false,
+      "player": "reserveTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 23,
+        "median": 4.38,
+        "minimum": 0.14,
+        "under25": 22
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationMs": 74256,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.039461935725289,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 854042806,
+          "missedSamples": 0,
+          "gapSamples": 687946,
+          "gaps": 276,
+          "gapsOver20ms": 227,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 106742531,
+          "missedSamples": 384,
+          "gapSamples": 98045,
+          "gaps": 33,
+          "gapsOver20ms": 28,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6923,
+        "over20ms": 9,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 57.58525000000009,
+        "peakAtMs": 9337,
+        "sends": {
+          "calls": 300972,
+          "totalMs": 22943.60244999834,
+          "maxMs": 17.476957999999286,
+          "over1ms": 527,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.412,
+      "producerDownloadMbps": 2.316,
+      "stageUploadMbps": 2.439,
+      "producerGapsOver20ms": 2,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.79,
+        "fpsMedian": 29.88,
+        "worstGapMs": 171,
+        "totalFrames": 73416,
+        "dropped": 205,
+        "dropPercent": 0.279,
+        "worstDropPercent": 0.763
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.74,
+        "fpsMedian": 29.83,
+        "worstGapMs": 99,
+        "totalFrames": 18059,
+        "dropped": 7,
+        "dropPercent": 0.039,
+        "worstDropPercent": 0.276
+      },
+      "quality": {
+        "galleryP95Ms": 3726,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.743572851990315,
+        "maximumFrameGapMs": 171,
+        "droppedFramesP95Percent": 0.7096069868995634
+      },
+      "phasesMs": {
+        "producerStart": 8710,
+        "joining": 9025,
+        "everyoneReady": 13107,
+        "withdrawal": 73212,
+        "cleanup": 73502
+      },
+      "longGapWindows": [],
+      "missedM4": 2,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 3726,
+      "galleryMaxMs": 3738,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.97,
+      "minimumFrames": 1798,
+      "maximumFrameGapMs": 171,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 487856,
+      "missedTones": 2,
+      "withdrawalMs": 212
+    },
+    {
+      "run": "burstZip50",
+      "sha256": "50cf32111b4325d193f6ae8b1bbee9b5db11f1bbb9297083d0f31792617b66d8",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 32.08,
+        "minimum": 20.93,
+        "under25": 3
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 23,
+        "median": 6.51,
+        "minimum": 1.21,
+        "under25": 23
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationMs": 74138,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.031586799879667,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 852326559,
+          "missedSamples": 0,
+          "gapSamples": 840033,
+          "gaps": 352,
+          "gapsOver20ms": 258,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 106518528,
+          "missedSamples": 0,
+          "gapSamples": 128256,
+          "gaps": 30,
+          "gapsOver20ms": 29,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6620,
+        "over20ms": 25,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 75.4824580000004,
+        "peakAtMs": 11145,
+        "sends": {
+          "calls": 310989,
+          "totalMs": 25312.61665700171,
+          "maxMs": 23.428165999999692,
+          "over1ms": 984,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.432,
+      "producerDownloadMbps": 2.321,
+      "stageUploadMbps": 2.445,
+      "producerGapsOver20ms": 6,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.63,
+        "fpsMedian": 29.73,
+        "worstGapMs": 199,
+        "totalFrames": 73634,
+        "dropped": 517,
+        "dropPercent": 0.702,
+        "worstDropPercent": 1.086
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 27.61,
+        "fpsMedian": 27.72,
+        "worstGapMs": 4634,
+        "totalFrames": 17332,
+        "dropped": 9,
+        "dropPercent": 0.052,
+        "worstDropPercent": 0.118
+      },
+      "quality": {
+        "galleryP95Ms": 2463,
+        "bufferingP95Percent": 7.535131774829454,
+        "minimumPresentedFps": 27.614638375840464,
+        "maximumFrameGapMs": 4634,
+        "droppedFramesP95Percent": 0.9234111895708854
+      },
+      "phasesMs": {
+        "producerStart": 8797,
+        "joining": 9111,
+        "everyoneReady": 12481,
+        "withdrawal": 72821,
+        "cleanup": 73027
+      },
+      "longGapWindows": [],
+      "missedM4": 14,
+      "missedM1": 5024,
+      "stallsM4": 0,
+      "stallsM1": 28,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2463,
+      "galleryMaxMs": 2476,
+      "sampleWindows": 56,
+      "fewestAdvancing": 43,
+      "underTargetWindows": 10,
+      "minimumSeconds": 56.4,
+      "minimumFrames": 1688,
+      "maximumFrameGapMs": 4634,
+      "waitingEvents": 7,
+      "stalls": 28,
+      "toneChecks": 489824,
+      "missedTones": 5038,
+      "withdrawalMs": 122
+    },
+    {
+      "run": "waveZip50",
+      "sha256": "361acf5c43bdda2936b4ac8075dde4d4a7850e316a75fed5d5cc2106d5245925",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 24.85,
+        "minimum": 0.7,
+        "under25": 16
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 18.37,
+        "minimum": 6.39,
+        "under25": 26
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 176
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 168
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 327
+        }
+      },
+      "durationMs": 92306,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.036009655398399,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1062808232,
+          "missedSamples": 0,
+          "gapSamples": 121944,
+          "gaps": 128,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 132808707,
+          "missedSamples": 0,
+          "gapSamples": 65661,
+          "gaps": 56,
+          "gapsOver20ms": 14,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8434,
+        "over20ms": 17,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 70.13329099999828,
+        "peakAtMs": 57051,
+        "sends": {
+          "calls": 401402,
+          "totalMs": 32556.988761003227,
+          "maxMs": 14.236749999996391,
+          "over1ms": 1103,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.489,
+      "producerDownloadMbps": 2.329,
+      "stageUploadMbps": 2.455,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.97,
+        "fpsMedian": 29.99,
+        "worstGapMs": 101,
+        "totalFrames": 88803,
+        "dropped": 5,
+        "dropPercent": 0.006,
+        "worstDropPercent": 0.083
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.82,
+        "fpsMedian": 29.85,
+        "worstGapMs": 85,
+        "totalFrames": 18744,
+        "dropped": 97,
+        "dropPercent": 0.517,
+        "worstDropPercent": 3.613
+      },
+      "quality": {
+        "galleryP95Ms": 912,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.822333735628533,
+        "maximumFrameGapMs": 101,
+        "droppedFramesP95Percent": 0.10526315789473684
+      },
+      "phasesMs": {
+        "producerStart": 8059,
+        "joining": 8374,
+        "everyoneReady": 30880,
+        "withdrawal": 91029,
+        "cleanup": 91328
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 912,
+      "galleryMaxMs": 1717,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.97,
+      "minimumFrames": 1797,
+      "maximumFrameGapMs": 101,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 573648,
+      "missedTones": 0,
+      "withdrawalMs": 225
+    },
+    {
+      "run": "waveZip50b",
+      "sha256": "c33efad649e5a5c79c48198869caebcbc073f9300fbce11e90361b8c7b43dddf",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 20.89,
+        "minimum": 8.41,
+        "under25": 20
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 31,
+        "median": 11.82,
+        "minimum": 1.46,
+        "under25": 26
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 327
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 171
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 323
+        }
+      },
+      "durationMs": 91971,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.036418510984944,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 93,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1058985088,
+          "missedSamples": 0,
+          "gapSamples": 5760,
+          "gaps": 6,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 132362560,
+          "missedSamples": 0,
+          "gapSamples": 8640,
+          "gaps": 9,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8542,
+        "over20ms": 4,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 36.862207999998645,
+        "peakAtMs": 24830,
+        "sends": {
+          "calls": 381670,
+          "totalMs": 29558.65416199956,
+          "maxMs": 14.127499999995052,
+          "over1ms": 847,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.47,
+      "producerDownloadMbps": 2.327,
+      "stageUploadMbps": 2.452,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.54,
+        "fpsMedian": 29.99,
+        "worstGapMs": 107,
+        "totalFrames": 88576,
+        "dropped": 68,
+        "dropPercent": 0.077,
+        "worstDropPercent": 1.554
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.4,
+        "fpsMedian": 29.85,
+        "worstGapMs": 85,
+        "totalFrames": 18700,
+        "dropped": 144,
+        "dropPercent": 0.77,
+        "worstDropPercent": 4.843
+      },
+      "quality": {
+        "galleryP95Ms": 911,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.403405329679636,
+        "maximumFrameGapMs": 107,
+        "droppedFramesP95Percent": 1.5541525012141817
+      },
+      "phasesMs": {
+        "producerStart": 8251,
+        "joining": 8566,
+        "everyoneReady": 30920,
+        "withdrawal": 91024,
+        "cleanup": 91248
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 911,
+      "galleryMaxMs": 1713,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.94,
+      "minimumFrames": 1797,
+      "maximumFrameGapMs": 107,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 572256,
+      "missedTones": 0,
+      "withdrawalMs": 146
+    },
+    {
+      "run": "burstZip50b",
+      "sha256": "409fa5e60b3df85b7a94bce2533d35136a2517fde17b6476d52d96e268e7eead",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 23,
+        "median": 18.8,
+        "minimum": 2.39,
+        "under25": 15
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 23,
+        "median": 8.99,
+        "minimum": 2.99,
+        "under25": 23
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationMs": 73007,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.040010722595214,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 155
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 838879515,
+          "missedSamples": 0,
+          "gapSamples": 1579237,
+          "gaps": 561,
+          "gapsOver20ms": 473,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 104883522,
+          "missedSamples": 0,
+          "gapSamples": 174526,
+          "gaps": 60,
+          "gapsOver20ms": 44,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6267,
+        "over20ms": 69,
+        "over80ms": 2,
+        "over150ms": 0,
+        "maxSlipMs": 140.920709,
+        "peakAtMs": 10915,
+        "sends": {
+          "calls": 305094,
+          "totalMs": 28075.624779999933,
+          "maxMs": 22.578042000001005,
+          "over1ms": 1429,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.45,
+      "producerDownloadMbps": 2.324,
+      "stageUploadMbps": 2.447,
+      "producerGapsOver20ms": 18,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 27.34,
+        "fpsMedian": 29.62,
+        "worstGapMs": 4724,
+        "totalFrames": 72566,
+        "dropped": 805,
+        "dropPercent": 1.109,
+        "worstDropPercent": 1.425
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 27.69,
+        "fpsMedian": 29.65,
+        "worstGapMs": 4417,
+        "totalFrames": 17552,
+        "dropped": 29,
+        "dropPercent": 0.165,
+        "worstDropPercent": 1.33
+      },
+      "quality": {
+        "galleryP95Ms": 2545,
+        "bufferingP95Percent": 7.7055949462878575,
+        "minimumPresentedFps": 27.341372332900125,
+        "maximumFrameGapMs": 4724,
+        "droppedFramesP95Percent": 1.36986301369863
+      },
+      "phasesMs": {
+        "producerStart": 8455,
+        "joining": 8769,
+        "everyoneReady": 11791,
+        "withdrawal": 71909,
+        "cleanup": 72180
+      },
+      "longGapWindows": [],
+      "missedM4": 2491,
+      "missedM1": 2853,
+      "stallsM4": 12,
+      "stallsM1": 15,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2545,
+      "galleryMaxMs": 2554,
+      "sampleWindows": 56,
+      "fewestAdvancing": 0,
+      "underTargetWindows": 19,
+      "minimumSeconds": 55.95,
+      "minimumFrames": 1662,
+      "maximumFrameGapMs": 4724,
+      "waitingEvents": 7,
+      "stalls": 27,
+      "toneChecks": 485280,
+      "missedTones": 5344,
+      "withdrawalMs": 187
+    },
+    {
+      "run": "defaultZip10",
+      "sha256": "cf5639a45b0293b18050abca30051cb62860b6d33846619c079faa364b8eb611",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 22,
+        "median": 60.73,
+        "minimum": 12.72,
+        "under25": 1
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 22,
+        "median": 37.79,
+        "minimum": 19.38,
+        "under25": 3
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 67021,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.040958266886227,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 153
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 771628928,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96454656,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6543,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 6.890500000001339,
+        "peakAtMs": 41311,
+        "sends": {
+          "calls": 287512,
+          "totalMs": 12434.664165998438,
+          "maxMs": 4.406416999998328,
+          "over1ms": 26,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.446,
+      "producerDownloadMbps": 2.32,
+      "stageUploadMbps": 2.443,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "software": 6
+        },
+        "fpsMinimum": 27.73,
+        "fpsMedian": 28.89,
+        "worstGapMs": 83,
+        "totalFrames": 11329,
+        "dropped": 388,
+        "dropPercent": 3.425,
+        "worstDropPercent": 7.599
+      },
+      "videoM1": {
+        "decoders": {
+          "software": 4
+        },
+        "fpsMinimum": 28.0,
+        "fpsMedian": 28.87,
+        "worstGapMs": 3868,
+        "totalFrames": 7072,
+        "dropped": 25,
+        "dropPercent": 0.354,
+        "worstDropPercent": 1.167
+      },
+      "quality": {
+        "galleryP95Ms": 1602,
+        "bufferingP95Percent": 6.234926595555268,
+        "minimumPresentedFps": 27.73158486561822,
+        "maximumFrameGapMs": 3868,
+        "droppedFramesP95Percent": 7.598944591029023
+      },
+      "phasesMs": {
+        "producerStart": 1709,
+        "joining": 2023,
+        "everyoneReady": 6803,
+        "withdrawal": 66856,
+        "cleanup": 66942
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 1152,
+      "stallsM4": 0,
+      "stallsM1": 6,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1602,
+      "galleryMaxMs": 1602,
+      "sampleWindows": 57,
+      "fewestAdvancing": 9,
+      "underTargetWindows": 9,
+      "minimumSeconds": 57.53,
+      "minimumFrames": 1725,
+      "maximumFrameGapMs": 3868,
+      "waitingEvents": 2,
+      "stalls": 6,
+      "toneChecks": 99344,
+      "missedTones": 1152,
+      "withdrawalMs": 32
+    },
+    {
+      "run": "longZip50",
+      "sha256": "008848abd0b363e60ec52750a190070d099b962d4fa29f2a39b20638503a9eac",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 50,
+        "median": 21.11,
+        "minimum": 0.7,
+        "under25": 32
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 120,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "before",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 49,
+        "median": 14.37,
+        "minimum": 1.32,
+        "under25": 46
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 325
+        }
+      },
+      "durationMs": 153192,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.043717886511864,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1764328064,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 220544128,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 14259,
+        "over20ms": 1,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 20.276541999992332,
+        "peakAtMs": 70541,
+        "sends": {
+          "calls": 698347,
+          "totalMs": 53143.29947300958,
+          "maxMs": 9.8715830000001,
+          "over1ms": 1295,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.488,
+      "producerDownloadMbps": 2.33,
+      "stageUploadMbps": 2.454,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.67,
+        "fpsMedian": 29.99,
+        "worstGapMs": 101,
+        "totalFrames": 160771,
+        "dropped": 59,
+        "dropPercent": 0.037,
+        "worstDropPercent": 1.12
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.19,
+        "fpsMedian": 29.75,
+        "worstGapMs": 100,
+        "totalFrames": 36521,
+        "dropped": 237,
+        "dropPercent": 0.649,
+        "worstDropPercent": 1.961
+      },
+      "quality": {
+        "galleryP95Ms": 913,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.18997810751642,
+        "maximumFrameGapMs": 101,
+        "droppedFramesP95Percent": 1.5033557046979866
+      },
+      "phasesMs": {
+        "producerStart": 8933,
+        "joining": 9252,
+        "everyoneReady": 31707,
+        "withdrawal": 151918,
+        "cleanup": 152116
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 913,
+      "galleryMaxMs": 1714,
+      "sampleWindows": 114,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 119.46,
+      "minimumFrames": 3583,
+      "maximumFrameGapMs": 101,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 1053360,
+      "missedTones": 0,
+      "withdrawalMs": 100
+    },
+    {
+      "run": "shortZip10",
+      "sha256": "93467ea1397ca0e85695111bef59deb0971e398fa7adf62d9268782b952997a8",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 46.95,
+        "minimum": 26.74,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 32.91,
+        "minimum": 24.94,
+        "under25": 1
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 177
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 174
+        }
+      },
+      "durationMs": 67641,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.034085527108067,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 89,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 778754560,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 97344000,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6574,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 3.8694580000001224,
+        "peakAtMs": 3475,
+        "sends": {
+          "calls": 292582,
+          "totalMs": 13041.562306000656,
+          "maxMs": 2.6118750000005093,
+          "over1ms": 24,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.448,
+      "producerDownloadMbps": 2.321,
+      "stageUploadMbps": 2.445,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "software": 6
+        },
+        "fpsMinimum": 29.99,
+        "fpsMedian": 29.99,
+        "worstGapMs": 51,
+        "totalFrames": 11191,
+        "dropped": 5,
+        "dropPercent": 0.045,
+        "worstDropPercent": 0.054
+      },
+      "videoM1": {
+        "decoders": {
+          "software": 4
+        },
+        "fpsMinimum": 29.1,
+        "fpsMedian": 29.9,
+        "worstGapMs": 85,
+        "totalFrames": 7272,
+        "dropped": 50,
+        "dropPercent": 0.688,
+        "worstDropPercent": 2.719
+      },
+      "quality": {
+        "galleryP95Ms": 2311,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.10332493293228,
+        "maximumFrameGapMs": 85,
+        "droppedFramesP95Percent": 2.718868950516585
+      },
+      "phasesMs": {
+        "producerStart": 2124,
+        "joining": 2437,
+        "everyoneReady": 6905,
+        "withdrawal": 66941,
+        "cleanup": 67072
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 2311,
+      "galleryMaxMs": 2311,
+      "sampleWindows": 57,
+      "fewestAdvancing": 10,
+      "underTargetWindows": 0,
+      "minimumSeconds": 59.86,
+      "minimumFrames": 1790,
+      "maximumFrameGapMs": 85,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 98528,
+      "missedTones": 0,
+      "withdrawalMs": 75
+    },
+    {
+      "run": "shortZip10b",
+      "sha256": "e64ddb11850f27c4ae32c5d15542665bcf037c037e179bc1cdb55a7c92fe70c2",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 53.31,
+        "minimum": 28.49,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 49.98,
+        "minimum": 25.12,
+        "under25": 0
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 178
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 167
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 326
+        }
+      },
+      "durationMs": 66938,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.026070803491855,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 90,
+        "p95": 153
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 770702208,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96337792,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6479,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 7.133750000000873,
+        "peakAtMs": 41467,
+        "sends": {
+          "calls": 280918,
+          "totalMs": 12709.735586002125,
+          "maxMs": 3.3319159999955446,
+          "over1ms": 32,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.425,
+      "producerDownloadMbps": 2.318,
+      "stageUploadMbps": 2.443,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "software": 6
+        },
+        "fpsMinimum": 29.92,
+        "fpsMedian": 29.99,
+        "worstGapMs": 67,
+        "totalFrames": 11207,
+        "dropped": 11,
+        "dropPercent": 0.098,
+        "worstDropPercent": 0.321
+      },
+      "videoM1": {
+        "decoders": {
+          "software": 4
+        },
+        "fpsMinimum": 27.95,
+        "fpsMedian": 29.98,
+        "worstGapMs": 85,
+        "totalFrames": 7291,
+        "dropped": 124,
+        "dropPercent": 1.701,
+        "worstDropPercent": 6.843
+      },
+      "quality": {
+        "galleryP95Ms": 2203,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 27.951184779188953,
+        "maximumFrameGapMs": 85,
+        "droppedFramesP95Percent": 6.843267108167771
+      },
+      "phasesMs": {
+        "producerStart": 1666,
+        "joining": 1982,
+        "everyoneReady": 6546,
+        "withdrawal": 66584,
+        "cleanup": 66676
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 2203,
+      "galleryMaxMs": 2203,
+      "sampleWindows": 57,
+      "fewestAdvancing": 10,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.0,
+      "minimumFrames": 1688,
+      "maximumFrameGapMs": 85,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 98576,
+      "missedTones": 0,
+      "withdrawalMs": 28
+    },
+    {
+      "run": "shortZipBurst",
+      "sha256": "1c8917067c702bf3e1321850ebbc53f449a87a9f15b4d299f2ef9df37f3ce17d",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 2,
+        "median": 80.88,
+        "minimum": 71.2,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 2,
+        "median": 30.12,
+        "minimum": 27.69,
+        "under25": 0
+      },
+      "failure": "page.evaluate: Error: Real-time peer closed."
+    },
+    {
+      "run": "shortZipBurstB",
+      "sha256": "67443ceaf7c4d1e512748665f2e5632ecb46278f7d141b7d9003fbff06673106",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 16.73,
+        "minimum": 0.5,
+        "under25": 21
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 17.04,
+        "minimum": 5.37,
+        "under25": 20
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationMs": 74631,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.032468645198113,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 93,
+        "p95": 156
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 857276297,
+          "missedSamples": 0,
+          "gapSamples": 1868279,
+          "gaps": 690,
+          "gapsOver20ms": 387,
+          "gapsOver150ms": 3
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 107151106,
+          "missedSamples": 0,
+          "gapSamples": 246910,
+          "gaps": 86,
+          "gapsOver20ms": 58,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6834,
+        "over20ms": 22,
+        "over80ms": 3,
+        "over150ms": 1,
+        "maxSlipMs": 215.26104099999975,
+        "peakAtMs": 11719,
+        "sends": {
+          "calls": 315966,
+          "totalMs": 26183.55282900139,
+          "maxMs": 20.9554590000007,
+          "over1ms": 775,
+          "over20ms": 1
+        }
+      },
+      "stageDownloadMbps": 22.436,
+      "producerDownloadMbps": 2.319,
+      "stageUploadMbps": 2.444,
+      "producerGapsOver20ms": 20,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 28.18,
+        "fpsMedian": 29.79,
+        "worstGapMs": 185,
+        "totalFrames": 73711,
+        "dropped": 558,
+        "dropPercent": 0.757,
+        "worstDropPercent": 6.023
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 27.51,
+        "fpsMedian": 29.78,
+        "worstGapMs": 100,
+        "totalFrames": 18092,
+        "dropped": 200,
+        "dropPercent": 1.105,
+        "worstDropPercent": 7.815
+      },
+      "quality": {
+        "galleryP95Ms": 3626,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 27.511175387851697,
+        "maximumFrameGapMs": 185,
+        "droppedFramesP95Percent": 1.2459371614301191
+      },
+      "phasesMs": {
+        "producerStart": 8854,
+        "joining": 9168,
+        "everyoneReady": 13181,
+        "withdrawal": 73307,
+        "cleanup": 73484
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 12152,
+          "toMs": 12736,
+          "over20ms": 299,
+          "over150ms": 3,
+          "producerOver20ms": 19,
+          "producerOver150ms": 0
+        }
+      ],
+      "missedM4": 553,
+      "missedM1": 134,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 3626,
+      "galleryMaxMs": 3632,
+      "sampleWindows": 57,
+      "fewestAdvancing": 5,
+      "underTargetWindows": 3,
+      "minimumSeconds": 60.09,
+      "minimumFrames": 1674,
+      "maximumFrameGapMs": 185,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 489488,
+      "missedTones": 687,
+      "withdrawalMs": 92
+    },
+    {
+      "run": "shortZipRamp",
+      "sha256": "e5df4bf6338d484af276c26e58fb42f08b16b08430182a8359c5ffc182a75cb3",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 31,
+        "median": 25.34,
+        "minimum": 11.65,
+        "under25": 15
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 32,
+        "median": 55.22,
+        "minimum": 16.5,
+        "under25": 1
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 168
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 174
+        }
+      },
+      "durationMs": 91116,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.03956750081677,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 155
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1049031144,
+          "missedSamples": 0,
+          "gapSamples": 66200,
+          "gaps": 69,
+          "gapsOver20ms": 2,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 131109632,
+          "missedSamples": 0,
+          "gapSamples": 24064,
+          "gaps": 14,
+          "gapsOver20ms": 14,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8531,
+        "over20ms": 2,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 32.26270800000202,
+        "peakAtMs": 37034,
+        "sends": {
+          "calls": 384538,
+          "totalMs": 28591.04654099978,
+          "maxMs": 6.3200830000132555,
+          "over1ms": 539,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.476,
+      "producerDownloadMbps": 2.328,
+      "stageUploadMbps": 2.452,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 28.45,
+        "fpsMedian": 29.99,
+        "worstGapMs": 101,
+        "totalFrames": 87326,
+        "dropped": 145,
+        "dropPercent": 0.166,
+        "worstDropPercent": 5.213
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.29,
+        "fpsMedian": 29.98,
+        "worstGapMs": 85,
+        "totalFrames": 18604,
+        "dropped": 103,
+        "dropPercent": 0.554,
+        "worstDropPercent": 5.681
+      },
+      "quality": {
+        "galleryP95Ms": 1512,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.28503374354903,
+        "maximumFrameGapMs": 101,
+        "droppedFramesP95Percent": 0.6692160611854685
+      },
+      "phasesMs": {
+        "producerStart": 8044,
+        "joining": 8363,
+        "everyoneReady": 29800,
+        "withdrawal": 89883,
+        "cleanup": 90061
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1512,
+      "galleryMaxMs": 2314,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.09,
+      "minimumFrames": 1710,
+      "maximumFrameGapMs": 101,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 564592,
+      "missedTones": 0,
+      "withdrawalMs": 91
+    },
+    {
+      "run": "shortZipBurstC",
+      "sha256": "d33b4a0674143ecde4064f521b784b6cbb2bbd12833651508f9ce1e716901f83",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 23,
+        "median": 25.68,
+        "minimum": 7.64,
+        "under25": 7
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "shortTrial",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 55.75,
+        "minimum": 47.41,
+        "under25": 0
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 72883,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.033027401558204,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 835826494,
+          "missedSamples": 0,
+          "gapSamples": 3150786,
+          "gaps": 865,
+          "gapsOver20ms": 633,
+          "gapsOver150ms": 148
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 104475779,
+          "missedSamples": 0,
+          "gapSamples": 405757,
+          "gaps": 107,
+          "gapsOver20ms": 94,
+          "gapsOver150ms": 15
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6639,
+        "over20ms": 15,
+        "over80ms": 2,
+        "over150ms": 2,
+        "maxSlipMs": 284.8249169999999,
+        "peakAtMs": 10801,
+        "sends": {
+          "calls": 307378,
+          "totalMs": 24624.698415000275,
+          "maxMs": 44.6502500000006,
+          "over1ms": 601,
+          "over20ms": 4
+        }
+      },
+      "stageDownloadMbps": 22.394,
+      "producerDownloadMbps": 2.314,
+      "stageUploadMbps": 2.437,
+      "producerGapsOver20ms": 32,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 28.78,
+        "fpsMedian": 29.81,
+        "worstGapMs": 159,
+        "totalFrames": 72729,
+        "dropped": 433,
+        "dropPercent": 0.595,
+        "worstDropPercent": 3.974
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.86,
+        "fpsMedian": 29.99,
+        "worstGapMs": 85,
+        "totalFrames": 18101,
+        "dropped": 98,
+        "dropPercent": 0.541,
+        "worstDropPercent": 3.816
+      },
+      "quality": {
+        "galleryP95Ms": 2875,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 28.781860311155246,
+        "maximumFrameGapMs": 159,
+        "droppedFramesP95Percent": 2.413603949533736
+      },
+      "phasesMs": {
+        "producerStart": 7925,
+        "joining": 8241,
+        "everyoneReady": 11438,
+        "withdrawal": 71537,
+        "cleanup": 71704
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 11092,
+          "toMs": 11671,
+          "over20ms": 515,
+          "over150ms": 163,
+          "producerOver20ms": 32,
+          "producerOver150ms": 9
+        }
+      ],
+      "missedM4": 1138,
+      "missedM1": 272,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2875,
+      "galleryMaxMs": 2916,
+      "sampleWindows": 57,
+      "fewestAdvancing": 0,
+      "underTargetWindows": 2,
+      "minimumSeconds": 60.22,
+      "minimumFrames": 1739,
+      "maximumFrameGapMs": 159,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 483824,
+      "missedTones": 1410,
+      "withdrawalMs": 81
+    },
+    {
+      "run": "final10",
+      "sha256": "f58c096c913476b3afa6fee20a537df7b9634e4aca4c14a7cdedcc4b0e961b84",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 6,
+      "playersM1": 4,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 43.22,
+        "minimum": 28.37,
+        "under25": 0
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "shell",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "after",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 60.98,
+        "minimum": 46.34,
+        "under25": 0
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 175
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 169
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 327
+        }
+      },
+      "durationMs": 67214,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.036141132302252,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 89,
+        "p95": 154
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 773816448,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 96717568,
+          "missedSamples": 0,
+          "gapSamples": 0,
+          "gaps": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6562,
+        "over20ms": 0,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 8.930500000002212,
+        "peakAtMs": 16211,
+        "sends": {
+          "calls": 291106,
+          "totalMs": 13130.679223999467,
+          "maxMs": 8.839209000001574,
+          "over1ms": 32,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.434,
+      "producerDownloadMbps": 2.32,
+      "stageUploadMbps": 2.444,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "software": 6
+        },
+        "fpsMinimum": 29.23,
+        "fpsMedian": 29.99,
+        "worstGapMs": 76,
+        "totalFrames": 11209,
+        "dropped": 91,
+        "dropPercent": 0.812,
+        "worstDropPercent": 2.622
+      },
+      "videoM1": {
+        "decoders": {
+          "software": 4
+        },
+        "fpsMinimum": 29.98,
+        "fpsMedian": 29.99,
+        "worstGapMs": 52,
+        "totalFrames": 7295,
+        "dropped": 0,
+        "dropPercent": 0.0,
+        "worstDropPercent": 0.0
+      },
+      "quality": {
+        "galleryP95Ms": 2204,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.226149374528287,
+        "maximumFrameGapMs": 76,
+        "droppedFramesP95Percent": 2.6217228464419478
+      },
+      "phasesMs": {
+        "producerStart": 1777,
+        "joining": 2091,
+        "everyoneReady": 6660,
+        "withdrawal": 66713,
+        "cleanup": 66798
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 2204,
+      "galleryMaxMs": 2204,
+      "sampleWindows": 57,
+      "fewestAdvancing": 10,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.06,
+      "minimumFrames": 1801,
+      "maximumFrameGapMs": 76,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 98608,
+      "missedTones": 0,
+      "withdrawalMs": 27
+    },
+    {
+      "run": "final50",
+      "sha256": "de0ec4a14ff0a13948f3661b8d1f715bb895417e9c1ebf8530bc15e9233c89f7",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 32,
+        "median": 19.89,
+        "minimum": 9.77,
+        "under25": 23
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "after",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 32,
+        "median": 11.46,
+        "minimum": 1.82,
+        "under25": 23
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 328
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 170
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 172
+        }
+      },
+      "durationMs": 93477,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.035041328002642,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 92,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1076247272,
+          "missedSamples": 0,
+          "gapSamples": 30744,
+          "gaps": 33,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 134509056,
+          "missedSamples": 0,
+          "gapSamples": 26880,
+          "gaps": 28,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8658,
+        "over20ms": 2,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 49.06670800000211,
+        "peakAtMs": 23925,
+        "sends": {
+          "calls": 397046,
+          "totalMs": 32185.148490998865,
+          "maxMs": 14.45145799999591,
+          "over1ms": 773,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.477,
+      "producerDownloadMbps": 2.329,
+      "stageUploadMbps": 2.454,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 25.71,
+        "fpsMedian": 29.99,
+        "worstGapMs": 125,
+        "totalFrames": 88955,
+        "dropped": 352,
+        "dropPercent": 0.396,
+        "worstDropPercent": 14.336
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.06,
+        "fpsMedian": 29.85,
+        "worstGapMs": 100,
+        "totalFrames": 18760,
+        "dropped": 50,
+        "dropPercent": 0.267,
+        "worstDropPercent": 2.654
+      },
+      "quality": {
+        "galleryP95Ms": 1410,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 25.712258239850225,
+        "maximumFrameGapMs": 125,
+        "droppedFramesP95Percent": 2.0622895622895623
+      },
+      "phasesMs": {
+        "producerStart": 8782,
+        "joining": 9096,
+        "everyoneReady": 31736,
+        "withdrawal": 92028,
+        "cleanup": 92263
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1410,
+      "galleryMaxMs": 2211,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.23,
+      "minimumFrames": 1703,
+      "maximumFrameGapMs": 125,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 574512,
+      "missedTones": 0,
+      "withdrawalMs": 155
+    },
+    {
+      "run": "final50b",
+      "sha256": "c733e6d9d6072871841e296201c161d032db6b08dbbcbc26dbf275e912d67990",
+      "passed": true,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 32,
+        "median": 18.14,
+        "minimum": 1.94,
+        "under25": 22
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "after",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 32,
+        "median": 12.24,
+        "minimum": 3.73,
+        "under25": 31
+      },
+      "pages": {
+        "next": {
+          "visible": 4,
+          "freshMs": 329
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "freshMs": 168
+        },
+        "restored": {
+          "visible": 4,
+          "freshMs": 174
+        }
+      },
+      "durationMs": 95939,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.038895168701467,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 1104766529,
+          "missedSamples": 0,
+          "gapSamples": 30911,
+          "gaps": 28,
+          "gapsOver20ms": 7,
+          "gapsOver150ms": 0
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 138074752,
+          "missedSamples": 0,
+          "gapSamples": 28800,
+          "gaps": 28,
+          "gapsOver20ms": 3,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 8775,
+        "over20ms": 15,
+        "over80ms": 0,
+        "over150ms": 0,
+        "maxSlipMs": 56.02141599999959,
+        "peakAtMs": 29538,
+        "sends": {
+          "calls": 401606,
+          "totalMs": 33471.17618099816,
+          "maxMs": 9.278166999996756,
+          "over1ms": 837,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.465,
+      "producerDownloadMbps": 2.327,
+      "stageUploadMbps": 2.453,
+      "producerGapsOver20ms": 0,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 27.06,
+        "fpsMedian": 29.99,
+        "worstGapMs": 107,
+        "totalFrames": 88992,
+        "dropped": 302,
+        "dropPercent": 0.339,
+        "worstDropPercent": 9.796
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.59,
+        "fpsMedian": 29.81,
+        "worstGapMs": 102,
+        "totalFrames": 18759,
+        "dropped": 15,
+        "dropPercent": 0.08,
+        "worstDropPercent": 0.742
+      },
+      "quality": {
+        "galleryP95Ms": 1413,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 27.05813804766439,
+        "maximumFrameGapMs": 107,
+        "droppedFramesP95Percent": 0.7423117709437964
+      },
+      "phasesMs": {
+        "producerStart": 11454,
+        "joining": 11768,
+        "everyoneReady": 34509,
+        "withdrawal": 94746,
+        "cleanup": 94950
+      },
+      "longGapWindows": [],
+      "missedM4": 0,
+      "missedM1": 0,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 400,
+      "galleryP95Ms": 1413,
+      "galleryMaxMs": 2212,
+      "sampleWindows": 57,
+      "fewestAdvancing": 50,
+      "underTargetWindows": 0,
+      "minimumSeconds": 60.16,
+      "minimumFrames": 1803,
+      "maximumFrameGapMs": 107,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 574848,
+      "missedTones": 0,
+      "withdrawalMs": 126
+    },
+    {
+      "run": "finalBurst",
+      "sha256": "b122b94f6ce582d31366d051f07ac3911e950597759dbbea24515b849eef59e4",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 24,
+        "median": 17.81,
+        "minimum": 0.1,
+        "under25": 14
+      },
+      "audienceStartup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "after",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 24,
+        "median": 17.81,
+        "minimum": 2.25,
+        "under25": 19
+      },
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationMs": 75746,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.040313530802555,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 93,
+        "p95": 159
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 869841597,
+          "missedSamples": 0,
+          "gapSamples": 2181955,
+          "gaps": 801,
+          "gapsOver20ms": 592,
+          "gapsOver150ms": 20
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 108717441,
+          "missedSamples": 0,
+          "gapSamples": 286975,
+          "gaps": 101,
+          "gapsOver20ms": 85,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 6878,
+        "over20ms": 23,
+        "over80ms": 6,
+        "over150ms": 2,
+        "maxSlipMs": 183.49212500000067,
+        "peakAtMs": 12527,
+        "sends": {
+          "calls": 318423,
+          "totalMs": 27136.593677003173,
+          "maxMs": 18.76116699999875,
+          "over1ms": 778,
+          "over20ms": 0
+        }
+      },
+      "stageDownloadMbps": 22.477,
+      "producerDownloadMbps": 2.328,
+      "stageUploadMbps": 2.453,
+      "producerGapsOver20ms": 32,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 29.73,
+        "fpsMedian": 29.86,
+        "worstGapMs": 179,
+        "totalFrames": 74715,
+        "dropped": 267,
+        "dropPercent": 0.357,
+        "worstDropPercent": 0.641
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 29.08,
+        "fpsMedian": 29.9,
+        "worstGapMs": 99,
+        "totalFrames": 18420,
+        "dropped": 101,
+        "dropPercent": 0.548,
+        "worstDropPercent": 2.785
+      },
+      "quality": {
+        "galleryP95Ms": 3430,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 29.084967320261438,
+        "maximumFrameGapMs": 179,
+        "droppedFramesP95Percent": 0.6406833956219968
+      },
+      "phasesMs": {
+        "producerStart": 9438,
+        "joining": 9752,
+        "everyoneReady": 13973,
+        "withdrawal": 74661,
+        "cleanup": 74963
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 12563,
+          "toMs": 13149,
+          "over20ms": 382,
+          "over150ms": 20,
+          "producerOver20ms": 24,
+          "producerOver150ms": 1
+        }
+      ],
+      "missedM4": 464,
+      "missedM1": 132,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 3430,
+      "galleryMaxMs": 3619,
+      "sampleWindows": 57,
+      "fewestAdvancing": 8,
+      "underTargetWindows": 2,
+      "minimumSeconds": 61.06,
+      "minimumFrames": 1780,
+      "maximumFrameGapMs": 179,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 496288,
+      "missedTones": 596,
+      "withdrawalMs": 216
+    },
+    {
+      "run": "finalLive",
+      "sha256": "5bd889e45ba3f83ee9a3010c102a5b8a2d9f2037588298be630986a1ecb26853",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "playersM4": 40,
+      "playersM1": 10,
+      "idlePercentM4": {
+        "samples": 25,
+        "median": 26.44,
+        "minimum": 12.45,
+        "under25": 11
+      },
+      "audienceStartup": {
+        "warmupMs": 6000,
+        "keyframeSeconds": 1,
+        "hlsMode": "low-latency"
+      },
+      "requestedViewerSeconds": 60,
+      "browserOnBothHosts": "chromium",
+      "variant": "final",
+      "gzipScripts": true,
+      "player": "after",
+      "encoderHost": "M4",
+      "idlePercentM1": {
+        "samples": 25,
+        "median": 11.43,
+        "minimum": 4.2,
+        "under25": 20
+      },
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationMs": 78786,
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.032523695725672,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "cameraFrameAgeMs": {
+        "median": 91,
+        "p95": 157
+      },
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 0,
+          "renderedSamples": 903015772,
+          "missedSamples": 0,
+          "gapSamples": 3850404,
+          "gaps": 1017,
+          "gapsOver20ms": 961,
+          "gapsOver150ms": 73
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 0,
+          "renderedSamples": 112923836,
+          "missedSamples": 0,
+          "gapSamples": 423620,
+          "gaps": 117,
+          "gapsOver20ms": 117,
+          "gapsOver150ms": 0
+        }
+      },
+      "operatorTimer": {
+        "ticks": 7181,
+        "over20ms": 21,
+        "over80ms": 7,
+        "over150ms": 3,
+        "maxSlipMs": 236.10745800000223,
+        "peakAtMs": 16098,
+        "sends": {
+          "calls": 326760,
+          "totalMs": 25527.09594300241,
+          "maxMs": 55.789708000000246,
+          "over1ms": 767,
+          "over20ms": 6
+        }
+      },
+      "stageDownloadMbps": 22.456,
+      "producerDownloadMbps": 2.324,
+      "stageUploadMbps": 2.45,
+      "producerGapsOver20ms": 56,
+      "videoM4": {
+        "decoders": {
+          "platform": 40
+        },
+        "fpsMinimum": 27.12,
+        "fpsMedian": 29.78,
+        "worstGapMs": 175,
+        "totalFrames": 73739,
+        "dropped": 659,
+        "dropPercent": 0.894,
+        "worstDropPercent": 9.623
+      },
+      "videoM1": {
+        "decoders": {
+          "platform": 10
+        },
+        "fpsMinimum": 28.92,
+        "fpsMedian": 29.84,
+        "worstGapMs": 100,
+        "totalFrames": 18117,
+        "dropped": 101,
+        "dropPercent": 0.557,
+        "worstDropPercent": 3.247
+      },
+      "quality": {
+        "galleryP95Ms": 2009,
+        "bufferingP95Percent": 0,
+        "minimumPresentedFps": 27.123202308915893,
+        "maximumFrameGapMs": 175,
+        "droppedFramesP95Percent": 1.6528925619834711
+      },
+      "phasesMs": {
+        "producerStart": 8579,
+        "joining": 14894,
+        "everyoneReady": 17370,
+        "withdrawal": 77721,
+        "cleanup": 77912
+      },
+      "longGapWindows": [
+        {
+          "fromMs": 16865,
+          "toMs": 17540,
+          "over20ms": 820,
+          "over150ms": 73,
+          "producerOver20ms": 52,
+          "producerOver150ms": 5
+        }
+      ],
+      "missedM4": 1295,
+      "missedM1": 340,
+      "stallsM4": 0,
+      "stallsM1": 0,
+      "joinIntervalMs": 0,
+      "galleryP95Ms": 2009,
+      "galleryMaxMs": 2130,
+      "sampleWindows": 56,
+      "fewestAdvancing": 0,
+      "underTargetWindows": 3,
+      "minimumSeconds": 60.24,
+      "minimumFrames": 1654,
+      "maximumFrameGapMs": 175,
+      "waitingEvents": 0,
+      "stalls": 0,
+      "toneChecks": 489648,
+      "missedTones": 1635,
+      "withdrawalMs": 111
+    }
+  ],
+  "setupProbeSources": {
+    "viewers": "235fb87d07fe82fef533dc7e110bbd05c9bd30240430dec5ec9af0f11540126a",
+    "call": "dd801b1b007f1bf10dd69b46e0533a823308aa30c22df3617c8dbb8b2373b66a"
+  },
+  "variants": {
+    "original": "base",
+    "unpaced": "a1dc5f279fc503e41067ce8cfdc759a41d10b615a6949752313c1ff72d18f2d8",
+    "paced": "7c04266056d298d83ac638b8e76fbf47266181ae87de3132dfed18411c761fa6",
+    "final": "d0a04617872ffd00b9e9a5068e73dab044ac3bcdd1137e4068b14412b35e2016",
+    "timed": "d0a04617872ffd00b9e9a5068e73dab044ac3bcdd1137e4068b14412b35e2016"
+  },
+  "trialAdapter": {
+    "split.mjs": "a46525bb570b57c68a4b8f91bf7152bc61ea540ea6c89398a9f88def582218e8",
+    "overlay/test/realtime-audience.mjs": "dcb1fee49473feb8025753444f77688fc90943e6796c01a1554d646f19f34ae5",
+    "overlay/experiments/meeting-audience/sapflow-rehearsal.mjs": "48079238cd1c7bf335d14c6c0b39b287866244b2f7724b4c6a1ee17b1fee65c3"
+  },
+  "players": {
+    "before": "705db8f5f7e3893d794207bc6902ab41a608dc653e6e634ec3f27090df3e9fd1",
+    "after": "0ab4b216750fcd96b04fc45e0179b338e7111722df6b997101276f1635aa27bf",
+    "shortTrial": "f842355d74232111a491b867bf2223da5e8b05d22561b872572f4abad8f12ca6",
+    "reserveTrial": "445f4c3d5991e27aac3a87026f380c833be36681336c66970b3cb270b3f9bd29"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "realtime": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "artifacts": {
+    "fixtureSha256": "4003bc6cd5e98365b40ac48d3c0f6063848bd79969ede0a37a6bf38ff9cb7a0d",
+    "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+    "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26",
+    "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e"
+  }
+}

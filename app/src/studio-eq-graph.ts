@@ -5,6 +5,8 @@ const frequencyScale = Math.log(1000)
 const frequencies = Float32Array.from({ length: 240 }, (_, i) => 20 * Math.exp(frequencyScale * i / 239))
 const tickFrequencies = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
 const colours = { low: '--warn', mid: '--link', high: '--agent' } as const
+/** The hue is a second cue only: each handle also wears its letter. */
+const letters = { low: 'L', mid: 'M', high: 'H' } as const
 
 export function installStudioEqGraph(
   canvas: HTMLCanvasElement,
@@ -100,6 +102,17 @@ export function installStudioEqGraph(
       ink.strokeStyle = colour(colours[band])
       ink.stroke()
     })
+
+    // The letters, in the ink and the size of the page's own text so they
+    // follow the theme and the text size, centred above each handle.
+    const size = Math.max(12, Number.parseFloat(theme.fontSize) || 14)
+    ink.font = `600 ${size}px ${theme.fontFamily || 'system-ui, sans-serif'}`
+    ink.fillStyle = colour('--text')
+    ink.textAlign = 'center'
+    ink.textBaseline = 'alphabetic'
+    STUDIO_EQ_BANDS.forEach(band => {
+      ink.fillText(letters[band], x(STUDIO_EQ[band].frequency, area), Math.max(size, y(values[band], area) - 11))
+    })
   }
 
   function hit(event: PointerEvent): StudioEqBand | undefined {
@@ -147,6 +160,8 @@ export function installStudioEqGraph(
   })
   new ResizeObserver(draw).observe(canvas)
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', draw)
+  matchMedia('(prefers-contrast: more)').addEventListener('change', draw)
+  document.addEventListener('kithmoot:appearance', draw)
 
   return (next: Record<StudioEqBand, number>, canEdit: boolean): void => {
     if (selected && !canEdit) selected = undefined

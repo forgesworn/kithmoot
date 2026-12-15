@@ -49,8 +49,8 @@ interface Rig {
 }
 
 /** A keeper, its node, and the room they make: the room lists the node. */
-async function rig(baseURL: string, over: { roomName?: string; slow?: boolean } = {}): Promise<Rig> {
-  const node = await GroupNodeServer.start(NODE_HOST)
+async function rig(baseURL: string, over: { roomName?: string; slow?: boolean; host?: string } = {}): Promise<Rig> {
+  const node = await GroupNodeServer.start(over.host ?? NODE_HOST)
   let state: KeeperState | undefined
   const keeper = await RoomAgent.create({
     base: baseURL, name: 'Keeper', roomName: over.roomName ?? 'Our group', agent: false, ...agentRelaysFor(baseURL),
@@ -184,6 +184,36 @@ test.describe('a room that keeps its files on its group’s own computers', () =
       expect(await stored1063()).toBe(announced)
       expect(ada.offsite).toEqual([])
     } finally { await ada.context.close(); await r.stop() }
+  })
+
+  test('a room’s own node under a ForgeSworn name is not taken for the store ForgeSworn closed', async ({ browser, baseURL }) => {
+    test.setTimeout(180_000)
+    // Files on ForgeSworn's old public store say it no longer has them. A group can run its own node under the same domain,
+    // and what it keeps is there.
+    const r = await rig(baseURL!, { host: 'grove.forgesworn.dev' })
+    const ada = await device(browser, baseURL!, r)
+    const bob = await device(browser, baseURL!, r)
+    try {
+      await enter(ada.page, r.link, 'Ada')
+      await holdsList(ada.page, [r.node.origin])
+      await holdsGrants(ada.page, r.node)
+      await pick(ada.page, PHOTO())
+      await expect(chip(ada.page)).toHaveText(/^\d+ B$|^[\d.]+ KB$/, { timeout: 30_000 })
+      await send(ada.page)
+      await expect(card(ada.page, 'hilltop.png')).toHaveCount(1, { timeout: 30_000 })
+
+      await enter(bob.page, r.link, 'Bob')
+      await holdsGrants(bob.page, r.node)
+      const opened = await openCard(bob.page, 'hilltop.png')
+      const picture = opened.frameLocator('iframe.attachmentPreviewFrame').locator('img')
+      await expect(picture).toHaveCount(1, { timeout: 30_000 })
+      for (const p of [ada.page, bob.page]) {
+        await expect(card(p, 'hilltop.png').locator('[data-storage-gone]')).toHaveCount(0)
+        await expect(card(p, 'hilltop.png')).not.toContainText('no longer on')
+      }
+      expect(ada.offsite).toEqual([])
+      expect(bob.offsite).toEqual([])
+    } finally { await ada.context.close(); await bob.context.close(); await r.stop() }
   })
 
   test('a member reads a group file with a signed request; a node that gives it to anyone is refused', async ({ browser, baseURL }) => {

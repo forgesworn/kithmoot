@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTlsServer } from 'node:tls'
 import { fileURLToPath } from 'node:url'
+import { configuredStartRate } from './starts.mjs'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 
@@ -58,9 +59,11 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port, event, lowLatency: mode === 'low-latency' } })
+      programme: { port, event, lowLatency: mode === 'low-latency',
+        startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
-    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
+    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
+      videoEncoder: process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264' }
     return await run({ meeting, config, question, port, event, url, publisher })
   } finally {
     for (const socket of sockets) socket.destroy()

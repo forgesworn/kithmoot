@@ -3,12 +3,21 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function audienceProfile(env) {
+  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? 'shell'
+  assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
   const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
   const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
   assert(Number.isInteger(warmupMs) && warmupMs >= 0 && warmupMs <= 15000, 'Choose 0 to 15,000 ms before the first join')
   assert(keyframeSeconds === 1 || keyframeSeconds === 2, 'Choose a one or two second keyframe interval')
+  const sampleSeconds = Number(env.KITHMOOT_AUDIENCE_SAMPLE_SECONDS ?? 0)
+  assert(Number.isInteger(sampleSeconds) && sampleSeconds >= 0 && sampleSeconds <= 3600,
+    'Choose 0 to 3600 audience sample seconds')
+  if (sampleSeconds > 120) {
+    assert(!['1', 'presenters'].includes(env.REALTIME_TRACE_AUDIO), 'The short packet trace cannot cover a sustained run')
+    assert(!env.KITHMOOT_AUDIENCE_HTTP_READERS, 'Run the fixed-segment HTTP readers separately from sustained playback')
+  }
   const joinMs = Number(env.KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS ?? 0)
   const batch = Number(env.KITHMOOT_AUDIENCE_JOIN_BATCH ?? 10)
   let remote
@@ -33,7 +42,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { local, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds }
+  return { local, localBrowser, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -43,6 +52,7 @@ export async function withViewers(chromium, browser, profile, run) {
     // Keep audience contexts out of the Chromium process running the stage.
     if (profile.local) {
       const local = await chromium.launch({ headless: true,
+        ...(profile.localBrowser === 'chromium' && { channel: 'chromium' }),
         args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] })
       connected.push(local)
       cohorts.push({ browser: local, players: profile.local })
@@ -63,10 +73,65 @@ export async function withViewers(chromium, browser, profile, run) {
       cohorts.push({ browser: peer, players })
     }
     return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
-      warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds })
+      sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))
   }
+}
+
+const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+
+// Keep cuts separate. A slow second share can disappear in a pooled
+// percentile. Each confirmation includes the decoded mask and sound.
+export function screenChangeTiming(samples, players) {
+  assert(players > 0 && samples.length === players)
+  const delays = samples.map(s => {
+    assert(s.masked === true && Number.isSafeInteger(s.confirmedMs) && s.confirmedMs > 0,
+      'Missing protected share confirmation')
+    return s.confirmedMs
+  })
+  return { p95Ms: p95(delays), maxMs: Math.max(...delays), overFiveSeconds: delays.filter(ms => ms > 5000).length }
+}
+
+// Duration fractions are per viewer. A long-running early arrival
+// must not dilute buffering experienced by later arrivals.
+export function audienceQuality(joins, playback) {
+  assert(joins.length && joins.length === playback.length)
+  for (const p of playback) {
+    assert(Number.isFinite(p.wallMs) && p.wallMs > 0 && p.waitingMs >= 0 && p.waitingMs <= p.wallMs,
+      'Invalid viewer buffering interval')
+    assert(Number.isInteger(p.totalVideoFrames) && p.totalVideoFrames > 0 &&
+      Number.isInteger(p.droppedVideoFrames) && p.droppedVideoFrames >= 0 && p.droppedVideoFrames <= p.totalVideoFrames,
+      'Invalid viewer frame counters')
+  }
+  return {
+    galleryP95Ms: p95(joins.map(p => p.firstGalleryMs)),
+    bufferingP95Percent: p95(playback.map(p => 100 * p.waitingMs / p.wallMs)),
+    minimumPresentedFps: Math.min(...playback.map(p => 1000 * p.frames / p.wallMs)),
+    maximumFrameGapMs: Math.max(...playback.map(p => p.maxFrameGapMs)),
+    droppedFramesP95Percent: p95(playback.map(p => 100 * p.droppedVideoFrames / p.totalVideoFrames)),
+  }
+}
+
+// Preserve the original two cuts for short comparisons. Longer runs
+// exercise both shares at the start of each complete minute.
+export function screenRounds(sampleSeconds) {
+  const count = sampleSeconds > 120 ? Math.floor(sampleSeconds / 60) : 1
+  return Array.from({ length: count }, (_, i) => i * 60)
+}
+
+// Continuous playback alone can still be too far behind the stage.
+// Evaluate these after the other checks so a slow cut never skips teardown.
+export function assertAudienceTiming({ quality, screenChanges, windows, sampleSeconds = 0 }) {
+  const within = (n, limit) => Number.isFinite(n) && n >= 0 && n <= limit
+  assert(within(quality.galleryP95Ms, 3000), 'Audience gallery p95 must be within three seconds')
+  assert(within(quality.bufferingP95Percent, .5), 'Audience buffering p95 must be at most 0.5%')
+  if (sampleSeconds > 120) {
+    assert(windows.at(-1)?.elapsedMs >= sampleSeconds * 1000, 'Playback must cover the requested duration')
+  }
+  assert(screenChanges.length === 2 * screenRounds(sampleSeconds).length && screenChanges.every(change =>
+    Number.isSafeInteger(change.p95Ms) && change.p95Ms > 0 && change.p95Ms <= 5000),
+  'Each protected screen change p95 must be within five seconds')
 }
 
 // All entries use the same player order through the run. Compare deltas
@@ -82,25 +147,35 @@ export function progressWindow(before, after) {
   return { advancing: after.length - failed.length, failed }
 }
 
-export async function measureViewers(sample, run) {
+export async function measureViewers(sample, run, minimumMs = 0) {
   let before = await sample()
   const start = performance.now()
   const windows = []
   const done = new AbortController()
   const task = run().finally(() => done.abort())
+  async function observe() {
+    const requested = performance.now()
+    const after = await sample()
+    windows.push({ elapsedMs: Math.round(performance.now() - start), sampleMs: Math.ceil(performance.now() - requested),
+      ...progressWindow(before, after) })
+    before = after
+  }
   async function monitor() {
     while (!done.signal.aborted) {
       try { await delay(1000, undefined, { signal: done.signal }) }
       catch (error) { if (error.name === 'AbortError') return; throw error }
-      const requested = performance.now()
-      const after = await sample()
-      windows.push({ elapsedMs: Math.round(performance.now() - start), sampleMs: Math.ceil(performance.now() - requested),
-        ...progressWindow(before, after) })
-      before = after
+      await observe()
     }
   }
   // Finish all in-flight observations before tearing down the pages.
   const results = await Promise.allSettled([task, monitor()])
   for (const result of results) if (result.status === 'rejected') throw result.reason
+  // The duration timer usually ends between samples. Finish the last
+  // interval before pausing, leaving enough time for the playback checks.
+  const lastMs = windows.at(-1)?.elapsedMs ?? 0
+  if (lastMs < minimumMs) {
+    await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
+    await observe()
+  }
   return windows
 }

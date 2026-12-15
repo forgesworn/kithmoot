@@ -507,10 +507,10 @@ sampling window near gallery startup. The counts alone cannot tell us
 what caused the original interruption.
 
 When a decoded block arrives at least four 20 ms periods after the last
-scheduled sample, the PCM mixer now sends it immediately with 12 ms of
-lead. This is the minimum already used for a short aligned restart. A
-130 ms interruption now schedules a 142 ms gap in the foreground instead
-of 158 ms. The eight-block limit, 150 ms ceiling and startup reserve
+scheduled sample, the mixer in this trial sent it immediately with 12 ms
+of lead. This was the minimum for a short aligned restart. A 130 ms
+interruption scheduled a 142 ms gap in the foreground instead of 158 ms.
+The [later burst tests](#recovering-a-full-burst) refine this timing. The eight-block limit, 150 ms ceiling and startup reserve
 are unchanged. This cannot replace sound that was never received.
 
 We repeated the [same arrival traces](#replay-with-identical-arrival-times)
@@ -622,9 +622,227 @@ Each trace also had one unmatched decoder pause above 150 ms. We cannot
 assign those four pauses to a particular step or pair them with individual
 output gaps. An earlier exploratory two-Mac run had 247 pauses over 80 ms
 per trace and no output gap over 20 ms. The regular pauses alone do not
-explain the failure. The next comparison should isolate the M1 uplink and
-record missing or reordered frames at each hop before changing playout.
+explain the failure. Isolating the M1 uplink and recording missing or reordered frames at each
+hop remain open. The mixer tests below address a separate, reproducible
+loss after decoding.
 
 [Aggregate counters and build identities](evidence/stage-continuity-20261214.json)
 cover the final fixture, including both four-person checks. Private reports
 and launch scripts are in `kithmoot-stage-continuity-20261214`.
+
+## Recovering a full burst
+
+After a long interruption, eight 20 ms blocks could arrive at the mixer
+together with all eight slots free. The last one needed a start 152 ms
+ahead, beyond the 150 ms ceiling. Once a source has gone 120 ms without
+scheduled audio, we now send its first returning block immediately with
+8 ms of lead. The eighth starts 148 ms ahead. The ninth still needs a
+credit from the worklet.
+
+The scheduler tests reproduce the refusal on the original mixer for
+speech and presentation audio. With the new timing both fit. In a separate
+worklet test, after 128 ms without scheduled audio, all 7,680 returning
+samples played in order exactly once. The worklet reported the full 136 ms
+gap including the restart lead.
+
+Shorter slips matter too. A block arriving 9 ms late used to get a fresh
+28 ms lead in a foreground tab. It can still make the next boundary with
+11 ms to spare, reducing the scheduled gap from 37 ms to 20 ms. We keep
+this boundary through 12 ms of lateness. For slips over 12 ms and below
+80 ms the mixer now allows one 20 ms period from arrival. New calls and
+explicit resets retain their startup timing.
+
+### Comparing the same arrival times
+
+We tested the long-gap change alone first. In two long Chromium replays
+it reduced gaps over 150 ms from 35 to 28 in total but refused 12 more
+blocks and added 0.34 s of combined gap time. We also tried earning
+speech pacing credit earlier. That cost extra gaps when a delayed group
+of packets caught up. The final comparison keeps speech pacing unchanged.
+
+Both mixers received the [same recorded arrival schedules](#replay-with-identical-arrival-times)
+with generated audio on the same 48 kHz Chromium processing clock. We
+reversed mixer creation order for the second run of each trace and
+alternated which mixer received each block first. Scheduler dispatch
+could lag by up to 30.65 ms. Each pair covers 270 paths with hardware
+output disabled. Counts and times sum across paths.
+
+| Replay | Mixer | Refused blocks | Gap seconds | Gaps >20 ms | Gaps >150 ms | Clipped ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Short 1 | Before | 1,402 | 58.325 | 698 | 0 | 509.6 |
+| Short 1 | After | 1,287 | 55.142 | 507 | 0 | 267.1 |
+| Short 2 | Before | 1,238 | 55.944 | 639 | 0 | 88.8 |
+| Short 2 | After | 1,147 | 53.585 | 494 | 0 | 114.9 |
+| Long 1 | Before | 5,011 | 205.882 | 2,705 | 18 | 300.3 |
+| Long 1 | After | 4,757 | 199.187 | 2,267 | 17 | 296.7 |
+| Long 2 | Before | 4,955 | 204.532 | 2,652 | 17 | 219.6 |
+| Long 2 | After | 4,701 | 198.141 | 2,286 | 17 | 254.0 |
+
+All 16 listeners had less combined gap time in each comparison. Across
+5,778,636 blocks per mixer, the new timing refused 714 fewer blocks and
+reduced combined gap time by 18.63 seconds. There were more individual
+interruptions (15,799 to 17,949). Some restarts now fall exactly on the
+20 ms boundary. Gaps strictly over 20 ms fell from 6,694 to 5,554.
+Clipping increased in two runs. A listener still experienced three gaps
+over 150 ms in each long run. Shorter aggregate gaps cannot establish
+audible improvement or resolve the earlier two-Mac failure.
+
+### Live stage checks
+
+We used the [same two-browser layout](#tracing-both-presenters) with
+16 generated stage publishers, four remote cameras per listener and
+two protected shares. No audience was present.
+
+| Mixer | Second browser | Seconds | Refused blocks | Gaps >20 ms | Gaps >150 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Long restart change only | M1 | 129.2 | 566 | 489 | 0 |
+| Combined | M4 | 128.4 | 0 | 4 | 0 |
+| Combined | M1 | 127.8 | 55 | 440 | 0 |
+
+All three passed the stage checks. All refusals occurred on the two M1
+listeners. The four traced paths in the final split run had no decoder
+interval over 150 ms. This time the upstream pauses were shorter than in
+the failed run. The machines were shared and load varied. Use the paired
+replays for the timing comparison. Real speakers and microphones, repeated
+long outages and audience sound still need verification.
+
+[Aggregate measurements and checksums](evidence/stage-burst-20261214.json)
+cover all six paired replays and the three live stages. Private generated
+reports and replay drivers are in `kithmoot-stage-burst-20261214`.
+
+## Speech through recurring stalls
+
+The two-Mac traces showed bursts about half a second apart. A separate
+30-second test now holds four 20 ms blocks every 520 ms, then releases
+them with the next block. When the render clock ran 1% fast, each refill
+cleared the speech mixer's allowance to extend sound. At `549f6fb9` the
+longest output gap was 20 ms. With the new timing there was no gap or
+refusal. All 30 voiced markers survived. At normal speed the same pattern
+needed no edits. This isolates a playback failure without establishing
+the cause of the original network pauses.
+
+The experimental PCM mixer now remembers a low queue for up to 600 ms
+of intervening audio. At the other extreme, it starts observing a full
+queue 5 ms earlier. It can still adjust only a close waveform match in
+a 20 ms microphone block, by at most 5% of the input over time. Shared
+sound keeps its duration. The normal WebRTC call path is unchanged.
+
+### Paired Chromium replays
+
+Each mixer received the [same arrival schedules](#replay-with-identical-arrival-times)
+for 16 listeners and 270 paths, including 240 microphone paths. The
+two mixers shared a 48 kHz audio clock. We alternated dispatch order
+and reversed creation order on the second run of each trace. We ran
+both traces twice with tones on the M1 and twice with two synthesised
+voices on the M4. The replay loop could lag by up to 86.69 ms. Compare
+each input against its own control. Hardware output was disabled.
+
+The table sums microphone results across four runs for each input.
+A refusal discards a whole 20 ms block. Clipped time measures samples
+missed within accepted blocks. Output gaps can overlap clipping.
+
+| Microphone measure | Tone before | Tone after | Speech before | Speech after |
+| --- | ---: | ---: | ---: | ---: |
+| Refused blocks | 15,662 | 14,278 | 11,565 | 9,353 |
+| Gaps over 20 ms | 5,910 | 4,765 | 4,448 | 4,230 |
+| Gaps over 150 ms | 20 | 16 | 16 | 16 |
+| Combined gap seconds | 513.55 | 380.64 | 420.92 | 356.00 |
+| Clipped seconds | 5.254 | 5.469 | 0.872 | 1.255 |
+
+We also counted blocks with a source RMS of at least −40 dBFS before
+applying gain. Of those, 9,549 were refused before and 7,664 after.
+On channels attenuated by 20 dB the corresponding counts were 4,859
+and 3,863. Speech gap time fell in 61 of 64 listener comparisons. The
+worst listener still had three gaps over 150 ms in each long speech run.
+The extra clipping and remaining interruptions need listening tests with
+real speakers, including overlap. This replay cannot establish intelligibility,
+mouth-to-ear delay or echo cancellation.
+
+### Two-Mac stage check
+
+A four-person smoke test passed, followed by a 129.01 s generated call
+with 14 publishers and the forwarder on the M4 and two publishers on the M1.
+Each participant sent audio and video, received four remote cameras and
+processed all other microphone sources. Two participants
+shared protected windows with sound. No audience or hardware playback was
+involved.
+
+All 240 microphone paths and 30 shared-audio paths advanced in every
+measurement window. No video path froze. There were 38 microphone and
+15 shared-audio gaps over 20 ms, none over 150 ms. All 140 refused PCM
+blocks were on the M1. No compressed audio was discarded as late or due
+to decoder queue pressure. The minimum video rate was 12.04 frames/s.
+This single live rehearsal checks operation under load. Use the paired
+replays above to compare timing changes.
+
+[Aggregate results and build checksums](evidence/stage-speech-drift-20261214.json)
+cover all eight comparisons and both stage checks. Private generated reports
+and replay scripts are in `km-speech-drift-20261214`.
+
+## Keeping both sides of a speech boundary
+
+On 14 December 2026 the higher recovery rate in the [preceding trials](#two-mac-stage-check)
+prompted a closer look at clipped samples. With seven blocks waiting, the
+worklet could play the end of a delayed block over the scheduled start
+of the next one. The following block then lost its opening samples.
+Keeping every block longer risks refusing entire incoming blocks.
+
+The mixer now reserves 256 floats per input. At the original release
+boundary it can copy a shifted block's unplayed tail into that buffer,
+return the credit and play the tail before the next queued block. The
+shift stays within 256 samples of each original start, including after
+repeated transfers. A gap absorbs it. The final block keeps its credit
+until it finishes. Clearing an input also clears the buffer.
+
+In a regression test the first render starts 280 samples late. Ten
+consecutive 960-sample blocks fill and replenish all eight queue slots.
+Only the first 24 samples expire. The other 9,576 play in order, exactly
+once. Separate tests skip part of a carried tail and reassign a slot
+before its tail plays.
+
+### Paired speech results
+
+We rebuilt the two synthetic voices. One waveform differed from the
+earlier run, so we used a fresh control at `cbce5380`. Each comparison
+used identical audio and arrival times for both mixers in one headless
+Chromium instance on the M4. We used two traces, each in both mixer
+creation orders, with 16 listeners, 240 microphone paths and 30 shared
+sound paths per mixer. Audio output was disabled. These totals sum
+across all paths and four runs.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Microphone samples missed inside accepted blocks | 53,228 | 1,352 |
+| Microphone blocks refused | 9,257 | 9,223 |
+| Refused blocks with source RMS at least −40 dBFS | 7,540 | 7,522 |
+| Microphone gap time in seconds | 354.01 | 352.98 |
+| Microphone gaps over 20 ms | 4,257 | 4,252 |
+| Microphone gaps over 150 ms | 16 | 16 |
+| Shared sound samples missed inside accepted blocks | 4,730 | 1,088 |
+| Shared sound blocks refused | 1,569 | 1,568 |
+
+Clipping fell in all four comparisons. Whole-block refusals varied
+between runs, including five extra in an earlier short prototype trial.
+The longer gaps remain. Missed samples and gap time can overlap and
+must be kept separate. Real voices, intelligibility, echo and end-to-end
+latency still need a listening check.
+
+### Two Macs with two protected shares
+
+A four-person smoke test passed. The next rehearsal ran for 129.15 s
+with 14 generated participants on the M4 and two on the M1, four remote
+cameras per listener and two presenters sharing sound. All 270 audio
+paths advanced in every measurement window. No video froze. No accepted
+audio samples expired and no gap exceeded 150 ms.
+
+We observed 137 microphone and 89 shared sound gaps over 20 ms, up
+from 38 and 15 in the previous independent rehearsal. Of these 226 gaps,
+222 were on paths from the M1 to the M4. All 381 refused playback blocks
+were on the M1. The two rehearsals used different arrival times, so use
+the paired runs above for the effect of the mixer change. Investigate
+source timing on the M1 separately. Neither rehearsal included viewers
+or hardware playback.
+
+[Aggregate results and checksums](evidence/stage-playout-clips-20261214.json)
+cover all four paired comparisons and both stage checks. Private reports
+and replay scripts are in `km-stage-clips-20261214`.

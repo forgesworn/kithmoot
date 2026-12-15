@@ -814,3 +814,47 @@ test('the chat drawer control says what it will do, not "Chat" beside the Chat c
     await context.close()
   }
 })
+
+test('at Large and Huge text a desktop window draws every call control and header icon inside its own button', async ({ browser, baseURL }) => {
+  test.skip(!baseURL, 'no baseURL resolved - run the chromium-desktop project against a VITE_DESKTOP=true build')
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    // A desktop window a person actually uses on a wide screen.
+    await page.setViewportSize({ width: 1729, height: 972 })
+    const url = await createRoom(page, baseURL!)
+    await joinWithMedia(page, url, 'Ada')
+    await expect(page.locator('#deviceControls')).toBeVisible()
+    await expect(page.locator('#roomPrivacyScore')).toBeVisible()
+    for (const size of ['standard', 'large', 'huge']) {
+      await page.evaluate(value => {
+        const input = document.querySelector<HTMLInputElement>(`fieldset[data-text-size] input[value="${value}"]`)!
+        input.checked = true
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }, size)
+      await expect(page.locator('html')).toHaveAttribute('data-text-size', size)
+      // A label or a dial drawn past its button's edge lands on the next
+      // control: the room's privacy dial on Diagnostics, "Mic setup" on Camera.
+      const spills = await page.evaluate(() => {
+        const out: string[] = []
+        for (const button of document.querySelectorAll<HTMLElement>('#deviceControls button, .roomBar > button')) {
+          const box = button.getBoundingClientRect()
+          if (box.width === 0 || getComputedStyle(button).visibility === 'hidden') continue
+          for (const part of button.querySelectorAll<Element>('span, svg')) {
+            const r = part.getBoundingClientRect()
+            if (r.width === 0 || r.height === 0) continue
+            if (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) {
+              out.push(`#${button.id} ${part.tagName.toLowerCase()}.${part.getAttribute('class') ?? ''} "${(part.textContent ?? '').trim()}"`)
+            }
+          }
+        }
+        return out
+      })
+      await mkdir(SHOTS, { recursive: true })
+      await page.screenshot({ path: `${SHOTS}/text-${size}-1729x972.png` })
+      expect(spills, `${size}: drawn outside its own button`).toEqual([])
+    }
+  } finally {
+    await context.close()
+  }
+})

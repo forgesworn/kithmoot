@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
+import { configuredStartRate, programmeStarts } from './starts.mjs'
 import { prepareCredential, readPoll, readTally } from './protocol.mjs'
 
 export function request(origin, path, payload, headers) {
@@ -196,5 +197,56 @@ test('a fixed rehearsal port stays on loopback and rejects conflicts', async () 
     if (occupied.listening) occupied.close()
     await meeting?.close()
     await rm(state, { recursive: true, force: true })
+  }
+})
+
+test('a burst has a finite wait and refusals cannot extend it', () => {
+  assert.equal(configuredStartRate({}), undefined)
+  assert.equal(configuredStartRate({ KITHMOOT_AUDIENCE_STARTS_PER_SECOND: '40' }), 40)
+  for (const n of [NaN, Infinity, 0, -1, 3.5, 2501, '50']) assert.throws(() => programmeStarts(n))
+  let now = 123
+  const starts = programmeStarts(40, () => now)
+  for (let i = 0; i <= 50; i++) assert.equal(starts.reserve(), i * 25)
+  for (let i = 0; i < 2000; i++) assert.equal(starts.reserve(), undefined)
+  now += 25
+  assert.equal(starts.reserve(), 1250)
+  now += 2000
+  assert.equal(starts.reserve(), 0)
+  assert.deepEqual(starts.stats(), { rate: 40, accepted: 53, deferred: 51, refused: 2000, longestMs: 1250 })
+  const large = programmeStarts(1600, () => now)
+  for (let i = 0; i < 2000; i++) assert.equal(large.reserve(), Math.ceil(i * .625))
+  assert.equal(large.stats().refused, 0)
+})
+
+test('start pacing is local to a programme, optional, uncached and ends on withdrawal', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-starts-'))
+  t.after(() => rm(state, { recursive: true, force: true }))
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Topic?', labels: ['A', 'B'], voters: 1,
+    opens: now - 1000, closes: now + 60_000 })
+  for (const startsPerSecond of [undefined, 1]) {
+    const meeting = await openMeeting(config, { state, programme: { port: 1, event: 'event-pace', startsPerSecond } })
+    const { origin } = meeting
+    const start = (options = {}) => fetch(origin + '/watch-start', { method: 'POST', headers: { origin }, ...options })
+    try {
+      if (!startsPerSecond) {
+        assert.equal((await start()).status, 404)
+        continue
+      }
+      assert.equal((await start({ headers: {} })).status, 400)
+      assert.equal((await start({ headers: { origin: 'https://example.org' } })).status, 403)
+      assert.equal((await start({ body: 'unexpected' })).status, 400)
+      const first = await start()
+      assert.equal(first.headers.get('cache-control'), 'no-store')
+      assert.deepEqual(await first.json(), { waitMs: 0 })
+      assert.ok((await (await start()).json()).waitMs > 0)
+      const full = await start()
+      assert.equal(full.status, 429)
+      assert.equal(full.headers.get('retry-after'), '2')
+      assert.equal((await request(origin, '/poll')).status, 200)
+      meeting.endProgramme()
+      assert.equal((await start()).status, 410)
+      assert.equal(meeting.startStats().accepted, 2)
+    } finally { await meeting.close() }
   }
 })

@@ -192,8 +192,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   actions, demotion, rejoin and refusal. Consent resets on membership changes
   as required. Audience devices have zero capture tracks before opting in.
   The [invited web stage](invited-stage.md) covers device-bound offers,
-  local checks and moderation in an existing call. Handover and switching
-  from a delayed programme remain open.
+  local checks and moderation in an existing call. The original owner can
+  rejoin that call and explicitly resume hosting without opening the floor.
+  Handover to another person and switching from a delayed programme remain open.
 - **G21c — Qualify the stage.** Prove 16 active cameras and mics plus both
   share cases, source-specific audio and protected programme input. Test all
   240 directed speech paths, overlapping talk and a late speaker. Keep private
@@ -256,14 +257,41 @@ Follow the [call data rules](research/call-independence-requirements.md).
   located delays between native receipt and the router. A
   [separate operator host](programme-listening.md#forwarder-on-a-separate-mac)
   still ran out of headroom. Ten-viewer repeats also missed speech under
-  changing load. Give the operator, encoder and players independent CPU
-  headroom and prove repeatability
-  at 50 before scaling. Audience authorisation,
+  changing load. [Paging the stage while keeping the producer's full gallery](programme-listening.md#keeping-the-broadcast-complete-while-the-stage-pages)
+  reduced stage download by 39%. After the player startup changes,
+  two runs with 25 gradually joining viewers across two Macs passed
+  the picture and sound checks. [Fifty viewers](programme-listening.md#fifty-viewers-with-browser-decoder-measurements)
+  also passed repeated gradual starts with the full Chromium browser
+  and paced setup. [Timing both screen changes](programme-listening.md#how-long-a-screen-change-takes-with-fifty-viewers)
+  showed that a continuous feed could still be six seconds behind the
+  producer. A closer playback target brought both changes under five
+  seconds on two live 40 / 10 runs, but both missed microphone checks.
+  One simultaneous cold start met timing and continuity targets.
+  [Optional start pacing](programme-listening.md#pacing-new-viewers-while-chat-and-voting-continue)
+  handled 2,000 HTTP readers alongside chat and voting. Only one of
+  twelve 50-player bursts met both targets. Pacing stays off by default.
+  [Mac hardware encoding](programme-listening.md#hardware-encoding-on-a-mac)
+  reduced FFmpeg CPU time on a generated clip. Live trials still missed
+  playback targets. The runner now enforces timing as well as continuity.
+  [Reducing input decoder delay](programme-listening.md#removing-delay-from-the-incoming-video-decoder)
+  gave six passes with 50 viewers across cold and live starts, including
+  two 120-second runs. One viewer host had under 4% median spare CPU in
+  both longer runs. The [first hour with 50 viewers](programme-listening.md#sustained-playback-with-50-viewers)
+  failed 22 shared playback checks. All late screen confirmations came
+  from the smaller viewer group. Stage audio gaps clustered around
+  minute 53. [Gentle catch-up](programme-listening.md#keeping-a-viewer-close-to-live)
+  recovered a delayed single player in three runs with 16 tones.
+  The full stage timed out under load. Separate the stage and
+  audience machines, isolate audio gaps and repeat with headroom
+  before scaling.
+  Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound
   activation, captions, quality, fullscreen and “Back to live”. A viewer
-  needs no camera permission. Keep hands, moderated questions, reactions and
+  needs no camera permission. The [local listening trial](programme-listening.md#listening-without-downloading-video)
+  checks manual switching when a separate audio feed is available.
+  Keep hands, moderated questions, reactions and
   polls on a bounded channel, with a separate grant to write. Integrate the
   prototype with real eligibility, reconnect, mute, removal, deduplication
   and slow-reader limits. Align prompts with what viewers have seen. Exercise

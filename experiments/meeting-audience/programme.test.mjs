@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { observeDecoder } from './stage-rehearsal.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse, lowLatency = false) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -258,4 +259,100 @@ test('a failed scene retains each available meter in order and bounds disconnect
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: null, frames: null, ticks: null,
       missingTones: null, waits: null, stalls: null, observation: null },
   ])
+})
+
+test('each viewer reports only the observed decoder class, including changes', async () => {
+  const open = async () => {
+    const session = new EventEmitter()
+    session.send = async name => assert.equal(name, 'Media.enable')
+    const read = await observeDecoder({ context: () => ({ newCDPSession: async () => session }) })
+    const update = value => session.emit('Media.playerPropertiesChanged', {
+      playerId: 'private', properties: [
+        { name: 'kFrameUrl', value: 'private' }, { name: 'kIsPlatformVideoDecoder', value },
+      ],
+    })
+    return { read, update }
+  }
+  const a = await open(), b = await open()
+  assert.equal(a.read(), 'unknown')
+  a.update('unexpected')
+  assert.equal(a.read(), 'unknown')
+  a.update('true')
+  a.update('true')
+  b.update('false')
+  assert.equal(a.read(), 'platform')
+  assert.equal(b.read(), 'software')
+  a.update('false')
+  assert.equal(a.read(), 'mixed')
+  assert.equal(b.read(), 'software')
+})
+
+test('a refused start fails the reader wave before any segment checks', async t => {
+  let posts = 0, initial = 0, other = 0
+  const server = createServer((req, res) => {
+    if (req.url === '/poll') return res.end()
+    if (req.url === '/watch-start' && req.method === 'POST' && req.headers.origin === origin) {
+      if (++posts === 1) return res.writeHead(429).end()
+      return res.end(JSON.stringify({ waitMs: 1 }))
+    }
+    if (req.url === '/programme/index.m3u8') {
+      initial++
+      return res.end('#EXTM3U\nstream.m3u8\n')
+    }
+    other++
+    res.writeHead(404).end()
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const port = server.address().port
+  const origin = 'http://127.0.0.1:' + port
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const readers = await prepareProgrammeLoad(origin, { port, event: 'event-wave', startsPerSecond: 40 }, 20, 2)
+  try {
+    await assert.rejects(readers.run(), /Start HTTP 429/)
+    assert.deepEqual({ posts, initial, other }, { posts: 20, initial: 19, other: 0 })
+  } finally { await readers.close() }
+})
+
+test('audio selection is opt-in and confined to a second distinct Sapflow event', async t => {
+  const { viewer } = await fixture(t)
+  assert.deepEqual(await viewer('audio/index.m3u8').done, [404, ''])
+  for (const audioEvent of ['event-test', '', 'event-x/other', 'event-x?name=y', 'http://example.org', null]) {
+    assert.throws(() => programmeRoute({ port: 9000, event: 'event-test', audioEvent }))
+  }
+})
+
+test('audio and video never share bytes, but share withdrawal and the same meeting limits', { timeout: 5000 }, async t => {
+  const lifetime = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, lifetime.signal, undefined, false, 'event-audio')
+  const paths = ['clip_seg5.mp4', 'audio/clip_seg5.mp4', 'audio/clip_seg5.mp4']
+  const wave = paths.map(path => viewer(path).done)
+  await ready(3, 2)
+  assert.deepEqual(reads.map(r => r.path).sort(), ['/live/event-audio/clip_seg5.mp4', '/live/event-test/clip_seg5.mp4'])
+  for (const { path, response } of reads) response.end(path.includes('event-audio') ? 'sound' : 'picture')
+  assert.deepEqual(await Promise.all(wave), [[200, 'picture'], [200, 'sound'], [200, 'sound']])
+  for (const path of ['audio/../clip_seg5.mp4', 'audio/audio/index.m3u8', 'audio/stream.m3u8?event=x']) {
+    assert.deepEqual(await viewer(path).done, [404, ''])
+  }
+  const waiting = [viewer('stream.m3u8').done, viewer('audio/stream.m3u8?_HLS_msn=10').done]
+  await ready(8, 4)
+  lifetime.abort()
+  assert.deepEqual(await Promise.all(waiting), [[410, ''], [410, '']])
+  assert.deepEqual(await viewer('audio/index.m3u8').done, [410, ''])
+})
+
+test('refuse a misconfigured picture feed before a listener downloads any video', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, false, 'event-radio')
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=160000,AVERAGE-BANDWIDTH=128000,CODECS="mp4a.40.2"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('mp4a', 'avc1.4d400d,mp4a'),
+    master.replace('stream.m3u8', '../stream.m3u8'), master + master].entries()) {
+    const pending = viewer('audio/index.m3u8').done
+    await ready(i + 1, i + 1)
+    assert.equal(reads[i].path, '/live/event-radio/index.m3u8')
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i ? [503, ''] : [200, master])
+  }
 })

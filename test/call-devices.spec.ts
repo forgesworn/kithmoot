@@ -70,15 +70,15 @@ async function allVoices(page: Page, state: 'playing' | 'muted'): Promise<void> 
 }
 
 async function holdsBoth(page: Page): Promise<void> {
-  await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
-  await expect(page.locator('#micIndicator')).toHaveText('Mic: this device', { timeout: 30_000 })
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+  await expect(page.locator('#micIndicator')).toHaveText('Mic on · this device', { timeout: 30_000 })
   await expect(page.locator('#monitorIndicator')).toHaveText('Sound plays on this device.', { timeout: 30_000 })
   await expect.poll(async () => { const mic = await page.evaluate(micState); return mic.capturing > 0 && mic.sending > 0 }, { timeout: 30_000 }).toBe(true)
   await allVoices(page, 'playing')
 }
 
 async function holdsNeither(page: Page): Promise<void> {
-  await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false', { timeout: 30_000 })
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'false', { timeout: 30_000 })
   await expect(page.locator('#monitorIndicator')).toHaveText('Mic and sound are on your other device.', { timeout: 30_000 })
   await expect(page.locator('#claimMic')).toBeVisible()
   await expect(page.locator('#claimMic')).toHaveText('Use mic and sound here')
@@ -89,8 +89,8 @@ async function holdsNeither(page: Page): Promise<void> {
 /** Joining switches the microphone on unless the device saved that off,
  *  as the suite's devices do (playwright.config.ts); turned on by hand here. */
 async function micOn(page: Page): Promise<void> {
-  if (await page.locator('#toggleMic').getAttribute('aria-pressed') !== 'true') await page.locator('#toggleMic').click()
-  await expect(page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+  if (await page.locator('#toggleMic').getAttribute('data-on') !== 'true') await page.locator('#toggleMic').click()
+  await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
 }
 
 /** One of Ada's devices, signed in to her account, in the room. */
@@ -158,7 +158,7 @@ test('the microphone and the sound move together between two of a person\'s devi
     contexts.push(bob.context)
     await openCall(bob.page)
     await bob.page.locator('#toggleMic').click()
-    await expect(bob.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+    await expect(bob.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
 
     const laptop = await adaDevice(browser, baseURL!, url, secret)
     contexts.push(laptop.context)
@@ -192,21 +192,21 @@ test('the microphone and the sound move together between two of a person\'s devi
     // The split is a deliberate second choice, behind More.
     await phone.page.locator('#callExtras').click()
     await phone.page.locator('#callMoreMenu [data-action="micOnlyHere"]').click()
-    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
-    await expect(phone.page.locator('#micIndicator')).toHaveText('Mic: this device', { timeout: 30_000 })
+    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true', { timeout: 30_000 })
+    await expect(phone.page.locator('#micIndicator')).toHaveText('Mic on · this device', { timeout: 30_000 })
     await expect(phone.page.locator('#monitorIndicator')).toHaveText('Sound plays on your other device.', { timeout: 30_000 })
     await expect.poll(async () => (await phone.page.evaluate(micState)).capturing, { timeout: 30_000 }).toBeGreaterThan(0)
     await allVoices(phone.page, 'muted')
-    await expect(laptop.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false', { timeout: 30_000 })
+    await expect(laptop.page.locator('#toggleMic')).toHaveAttribute('data-on', 'false', { timeout: 30_000 })
     await expect(laptop.page.locator('#monitorIndicator')).toHaveText('Sound plays on this device.', { timeout: 30_000 })
     await expect.poll(() => laptop.page.evaluate(micState), { timeout: 30_000 }).toEqual({ capturing: 0, sending: 0 })
     await allVoices(laptop.page, 'playing')
 
     // A chosen split survives a mute and an unmute.
     await phone.page.locator('#toggleMic').click()
-    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     await phone.page.locator('#toggleMic').click()
-    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'true')
+    await expect(phone.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     await phone.page.waitForTimeout(3_000)
     await expect(phone.page.locator('#monitorIndicator')).toHaveText('Sound plays on your other device.')
     await expect(laptop.page.locator('#monitorIndicator')).toHaveText('Sound plays on this device.')

@@ -20,10 +20,23 @@ function isPlaylist(file) {
   return params.length <= 3 && params.every(param => /^_HLS_(?:(?:msn|part)=\d{1,20}|skip=(?:YES|v2))$/.test(param))
 }
 
-// The operator selects one local Sapflow event. Viewers can request only
-// its playlists and fragments, never a different path or upstream host.
-export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof event !== 'string' || !/^event-[a-z0-9-]{1,122}$/.test(event)) {
+// Only accept the single AAC-LC variant emitted by Sapflow. Refuse a
+// swapped video feed or any alternate playlist location before playback.
+function audioMaster(body) {
+  const lines = body.toString('utf8').trim().split(/\r?\n/).filter(Boolean)
+  return lines.length === 5 && lines[0] === '#EXTM3U' && lines[1] === '#EXT-X-VERSION:9'
+    && lines[2] === '#EXT-X-INDEPENDENT-SEGMENTS' && lines[4] === 'stream.m3u8'
+    && /^#EXT-X-STREAM-INF:BANDWIDTH=\d+,AVERAGE-BANDWIDTH=\d+,CODECS="mp4a\.40\.2"$/.test(lines[3])
+}
+
+// The operator selects the local Sapflow events. Both renditions share
+// the response, memory and origin budgets and one withdrawal signal.
+export function programmeRoute({ port, event, audioEvent, lowLatency = false }, lifetime) {
+  const valid = id => typeof id === 'string' && /^event-[a-z0-9-]{1,122}$/.test(id)
+  if (audioEvent !== undefined && (!valid(audioEvent) || audioEvent === event)) {
+    throw new Error('Choose a distinct Sapflow audio event ID')
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !valid(event)) {
     throw new Error('Choose a local Sapflow HTTP port and event ID')
   }
   const pending = new Map()
@@ -55,13 +68,13 @@ export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
   }
 
   function forget(group) {
-    if (pending.get(group.file) === group) pending.delete(group.file)
+    if (pending.get(group.path) === group) pending.delete(group.path)
   }
 
   async function read(group, playlist) {
     const limit = playlist ? maxPlaylist : maxFragment
     const upstream = await new Promise((resolve, reject) => {
-      get({ hostname: '127.0.0.1', port, path: '/live/' + event + '/' + group.file,
+      get({ hostname: '127.0.0.1', port, path: '/live/' + group.event + '/' + group.file,
         signal: group.stop.signal }, resolve).once('error', reject)
     })
     if (upstream.statusCode !== 200 || Number(upstream.headers['content-length']) > limit) {
@@ -77,16 +90,19 @@ export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
       heldBytes += chunk.length
       chunks.push(chunk)
     }
-    return { status: 200, body: Buffer.concat(chunks, group.bytes) }
+    const body = Buffer.concat(chunks, group.bytes)
+    if (group.event === audioEvent && group.file.split('?')[0] === 'index.m3u8' && !audioMaster(body)) {
+      return { status: 503 }
+    }
+    return { status: 200, body }
   }
 
   // Share one short startup wait across the event. Sapflow returns 404
   // while it gathers the first keyframe and sound. With parts, players
   // can continue immediately. Whole segments need their usual reserve.
-  let starting = lowLatency
+  const starting = new Set(lowLatency ? [event, audioEvent].filter(Boolean) : [])
   async function readProgramme(group, playlist) {
-    if (!starting || group.file !== 'index.m3u8') return read(group, playlist)
-    starting = false
+    if (group.file !== 'index.m3u8' || !starting.delete(group.event)) return read(group, playlist)
     const deadline = performance.now() + 3000
     let result = await read(group, playlist)
     while (result.status === 404 && performance.now() < deadline) {
@@ -105,7 +121,8 @@ export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
       if (response.destroyed || response.writableEnded || lifetime?.aborted) continue
       response.setHeader('cache-control', 'no-store')
       if (body) {
-        response.setHeader('content-type', playlist ? 'application/vnd.apple.mpegurl' : 'video/mp4')
+        const type = group.event === audioEvent ? 'audio/mp4' : 'video/mp4'
+        response.setHeader('content-type', playlist ? 'application/vnd.apple.mpegurl' : type)
         response.setHeader('content-length', body.length)
       }
       response.writeHead(status).end(body)
@@ -116,18 +133,19 @@ export function programmeRoute({ port, event, lowLatency = false }, lifetime) {
 
   return (path, response) => {
     if (lifetime?.aborted) return gone(response)
-    const file = path.slice('/programme/'.length)
+    const audio = path.startsWith('/programme/audio/')
+    if (audio && !audioEvent) return response.writeHead(404).end()
+    const file = path.slice(audio ? '/programme/audio/'.length : '/programme/'.length)
     const playlist = isPlaylist(file)
     const fragment = /^[a-zA-Z0-9_-]{1,96}_(?:init\d{0,20}|(?:seg|part)\d{1,20})\.mp4$/.test(file)
     if (!playlist && !fragment) return response.writeHead(404).end()
-    // Keep blocking reload cursors distinct. One audience route belongs to
-    // one event, so this key never crosses a meeting or a viewer policy.
-    let group = pending.get(file)
+    // Include the rendition as well as the blocking reload cursor.
+    let group = pending.get(path)
     if (responses >= maxResponses || (!group && pending.size >= maxReads)) return response.writeHead(503).end()
     if (!group) {
       const stop = new AbortController()
-      group = { file, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
-      pending.set(file, group)
+      group = { path, file, event: audio ? audioEvent : event, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
+      pending.set(path, group)
       open.add(group)
     }
     responses++

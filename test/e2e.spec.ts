@@ -232,7 +232,7 @@ async function expectOnePairedGroupPlusSelf(page: Page): Promise<void> {
   const linked = room.locator('.participant.linked')
   await expect(linked).toHaveCount(1)
   await expect(linked.locator('h3')).toContainText('2 devices')
-  await expect(linked.locator('.badge')).toHaveText('one person')
+  await expect(linked.locator('.badge')).toHaveCount(0)
 
   // The observer's own tile is separate, not folded into the paired one -
   // proves the grouping is per-participant, not "everyone in the room".

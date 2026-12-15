@@ -13,8 +13,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { continuitySummary, flightSummary } from './realtime-flight.mjs';
-import { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
-import { audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
+import { assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -40,10 +40,12 @@ const audioOnly = media !== 'audio-video';
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
+const videoEncoder = process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264';
 const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
-  assert(stage && !stage.cameras && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
-    'The audience needs the full forwarded gallery, PCM and a loopback Sapflow binary');
+  assert(videoEncoder === 'x264' || videoEncoder === 'videotoolbox', 'Choose x264 or videotoolbox as the video encoder');
+  assert(stage && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
+    'The audience needs a forwarded stage, PCM and a loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
 const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
@@ -75,8 +77,9 @@ const contexts = [];
 const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', generatedMediaOnly: true,
   media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false,
   clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host',
-  ...(audience && { audienceBrowsers: { localPlayers: audience.local, remotePlayers: audience.remote.map(c => c.players) },
+  ...(audience && { audienceBrowsers: { localPlayers: audience.local, localBrowser: audience.local ? audience.localBrowser : null, remotePlayers: audience.remote.map(c => c.players) },
     audienceStartup: { warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
+      videoEncoder,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
@@ -207,8 +210,8 @@ async function operator(secretKey, clients, namespace, relay, name) {
   const child = diagnoseOperator
     ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
     : start('dist/realtime-forwarder.mjs', [config]);
-  // Five-second snapshots must cover startup as well as the full 120-second stage.
-  const sampleLimit = stage ? 36 : 24;
+  // Reserve five-second snapshots for setup and the full playback interval.
+  const sampleLimit = stage ? 36 + Math.ceil((audience.sampleSeconds || 0) / 5) : 24;
   child.periodicSamples = [];
   if (diagnoseOperator) child.on('message', message => {
     if (message?.id === undefined && message?.forwarding && child.periodicSamples.length < sampleLimit) child.periodicSamples.push(message);
@@ -252,14 +255,14 @@ const receivedCount = row => row.adapter?.receivedFrames ?? row.wireAudioFrames?
 const publishedCount = row => row.adapter?.sentFrames ?? row.transport.sent;
 const audioCounts = row => row.adapter?.decoders.map(decoder => decoder.audioFrames) ?? [];
 const wireCounts = row => row.wireAudioFrames ?? [];
-function audioCadence(baseline, samples, durationMs, counts) {
+function audioCadence(baseline, samples, durationMs, counts, stalled) {
   const deltas = (rows, previous) => rows.flatMap((row, i) => {
     const before = counts(previous[i]);
     return counts(row).map((value, j) => value - before[j]);
   });
   const frames = deltas(samples.at(-1), baseline);
   return { directions: frames.length, minFramesPerSecond: Math.min(...frames) * 1000 / durationMs,
-    stalledDirectionsPerWindow: samples.map((rows, i) =>
+    stalledDirectionsPerWindow: stalled ?? samples.map((rows, i) =>
       deltas(rows, i === 0 ? baseline : samples[i - 1]).filter(delta => delta === 0).length) };
 }
 function assertCadence(cadence, directions, stage) {
@@ -393,10 +396,13 @@ try {
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
     const shareCount = presenters.length;
     const cameras = stage?.cameras ?? count - 1;
-    const target = stage?.second >= 2 ? count - 2 : 1;
+    const producer = audience ? 1 : undefined;
+    // Keep paging and deliberate link faults off the producer and both presenters.
+    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(1) } }),
+      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
+        ...(audience && { producerCameras: count - 1 }) } }),
       protectedShare: !!shareCount, forwarderReplacement: false };
     try {
       let host;
@@ -440,7 +446,7 @@ try {
       if (traceAudio) await operatorSnapshot(first, routes.map(r => ({
         publication: publication(r), publisher: clients[r.from], producer: clients[r.to],
       })));
-      const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras)
+      const expected = pages.map((_, i) => stage ? stageSources(descriptions, i, cameras, producer)
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
@@ -493,7 +499,11 @@ try {
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
       // Retain stage health checks throughout audience setup, media load,
       // picture changes and withdrawal, even if they exceed the minimum.
-      const sampleTimes = [], phases = {}, producer = 1;
+      const phases = {};
+      const monitor = stage && stageMonitor(expected, clients, secondary, baseline, producer, audioPlayout === 'pcm');
+      const side = new Map(clients.map((id, i) => [id, secondary(i)]));
+      const latency = [];
+      let invalidMarkerSamples = 0, sampleCount = 0;
       const elapsed = () => Math.round(performance.now() - startedMeasurement);
       const mark = phase => { phases[phase] = elapsed(); };
       let complete = !audience, failure;
@@ -507,19 +517,24 @@ try {
       try {
         do {
           await new Promise(resolve => setTimeout(resolve, 500));
-          samples.push(await Promise.all(pages.map(page => call(page, 'metrics'))));
-          if (audience) sampleTimes.push(elapsed());
-        } while (!complete || (!failure && samples.length < windows));
+          const rows = await Promise.all(pages.map(page => call(page, 'metrics')));
+          sampleCount++;
+          if (monitor) {
+            monitor.observe(rows, elapsed());
+            samples[0] = rows;
+          } else samples.push(rows);
+          // Compare only visible cameras on the same host clock.
+          rows.forEach((row, i) => row.media.forEach((m, j) => {
+            if (m.role !== 'camera' || !expected[i][j].video || side.get(expected[i][j].sender) !== secondary(i)) return;
+            if (m.markerValid && Number.isFinite(m.latencyMs)) latency.push(m.latencyMs);
+            else invalidMarkerSamples++;
+          }));
+        } while (!complete || (!failure && sampleCount < windows));
       } finally { await programme; }
       const durationMs = performance.now() - startedMeasurement;
       const endSample = group.operatorSamples && captureOperatorSample(first, group.operatorSamples, 'measurementEnd');
       const final = samples.at(-1);
-      // Never compare timestamps across hosts. Keep only visible camera
-      // pictures whose sender and receiver use the same browser process.
-      const side = new Map(clients.map((id, i) => [id, secondary(i)]));
-      const markers = samples.flatMap(rows => rows.flatMap((r, i) => r.media.filter((m, j) =>
-        m.role === 'camera' && expected[i][j].video && side.get(expected[i][j].sender) === secondary(i))));
-      const latency = markers.filter(m => m.markerValid && Number.isFinite(m.latencyMs)).map(m => m.latencyMs).sort((a,b) => a-b);
+      latency.sort((a,b) => a-b);
       group.measurement = { durationMs, requestedDurationMs: windows * 500,
         uploadBytes: final.map((r,i) => r.transport.sentBytes - baseline[i].transport.sentBytes),
         publishedFrames: final.map((r,i) => publishedCount(r) - publishedCount(baseline[i])),
@@ -529,19 +544,19 @@ try {
           const before = audioCounts(baseline[i]);
           return audioCounts(row).map((n, j) => n - before[j]);
         }),
-        connectionCopies: meshBaseline ? count-1 : 1, latencySamples: latency.length, invalidMarkerSamples: markers.length - latency.length,
+        connectionCopies: meshBaseline ? count-1 : 1, latencySamples: latency.length, invalidMarkerSamples,
         syntheticFrameAgeMs: { median: latency[Math.floor(latency.length*.5)] ?? null, p95: latency[Math.floor(latency.length*.95)] ?? null },
         sameHostClocks: true, timestampQuantisationMs: 10 };
-      if (stage) {
-        if (audioPlayout === 'pcm') group.measurement.render = stageRender(expected, baseline, samples);
-        if (audience) group.measurement.audienceTiming = { phases,
-          gapWindows: stageAudioWindows(expected, baseline, samples, sampleTimes, producer) };
-        group.measurement.audioPaths = stageAudioPaths(expected, clients, secondary, baseline, samples);
+      const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
+      if (monitored) {
+        if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
+        if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows };
+        group.measurement.audioPaths = monitored.audioPaths;
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
-        group.measurement.video = stageMeasurement(expected, group.measurement.decodedVideoFrames, baseline, samples, durationMs);
+        group.measurement.video = monitored.video;
       }
       if (audioOnly || stage) {
-        group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts);
+        group.measurement.audio = audioCadence(baseline, samples, durationMs, audioCounts, monitored?.stalledDirectionsPerWindow);
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
@@ -571,8 +586,7 @@ try {
         && (!expected[i][j].video || m.videoTime > baseline[i].media[j].videoTime + 1))), 'Every remote playback clock must keep advancing');
       if (stage) {
         const v = group.measurement.video;
-        assert(samples.every(rows => rows.every(row => row.sourceTracksLive && !row.errors.length
-          && !row.adapter.closed && row.transport.ready && !row.transport.closed)), 'A stage endpoint stopped during measurement');
+        assert(monitored.healthy, 'A stage endpoint stopped during measurement');
         assert(final.every(row => row.unrequestedDatagrams === 0), 'Received media outside the selected subscriptions');
         if (audioPlayout === 'pcm') {
           const { microphones, shares } = group.measurement.render;
@@ -581,8 +595,9 @@ try {
           assert.equal(microphones.stalledWindows + shares.stalledWindows, 0, 'A stage worklet output stopped');
           assert.equal(microphones.gapsOver150ms + shares.gapsOver150ms, 0, 'Stage audio gap exceeded 150 ms');
         }
-        assert.equal(v.cameras, cameras * count);
-        assert.equal(v.hidden, count * (count - 1 - cameras));
+        const hidden = (count - (audience ? 1 : 0)) * (count - 1 - cameras);
+        assert.equal(v.cameras, count * (count - 1) - hidden);
+        assert.equal(v.hidden, hidden);
         assert.equal(v.screens, shareCount * (count - 1));
         assert.equal(v.unexpected + v.redCentre + v.missingEdge + v.frozen, 0, 'Unexpected, uncovered, missing or frozen stage video');
       }
@@ -659,6 +674,7 @@ try {
       assert(group.operatorShutdown.every(r => r.absent || r.stdoutBytes === Buffer.byteLength('Realtime operator ready\n')),
         'The operator must emit its readiness line only, without call logs');
       assert(!group.browserError);
+      if (audience) assertAudienceTiming(group.audience);
       group.passed = true;
       process.stdout.write(`Realtime ${count}-participant group passed\n`);
     } catch (error) {

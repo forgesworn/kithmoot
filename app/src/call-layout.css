@@ -10,37 +10,24 @@
    Not colour alone (WCAG 1.4.1): the ring gets thicker AND the name label
    under the picture turns from a translucent plate to a solid one. To turn
    the cue round - a dark label going light, say, or the ring going inside
-   the tile - change these and nothing else. The label pair measures 7.6:1,
-   and the same pair is used in both themes because it sits on a picture,
-   not on the page. The ring is `--ok`, which is at least 3:1 against both
-   the page and a black picture in either theme. */
+   the tile - change these and nothing else. The colours are tokens
+   (theme/tokens.json). The label pair is the same in every theme because it
+   sits on a picture, not on the page; the ring, `--speak-ring`, is at least
+   3:1 against both the page and a black picture. */
 :root {
   --speak-ring-width: 4px;
-  --speak-ring: var(--ok);
-  --speak-label-bg: #17602f;
-  --speak-label-fg: #ffffff;
   --speak-label-weight: 700;
-
   --tile-radius: 10px;
-  --tile-bg: #24262c;
-  --tile-initials-bg: #3a3d45;
-  --tile-initials-fg: #f2efe8;
-  --tile-label-bg: rgb(0 0 0 / 62%);
-  --tile-label-fg: #ffffff;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --tile-bg: #e4dfd4;
-    --tile-initials-bg: #c9c2b4;
-    --tile-initials-fg: #1b1915;
-  }
 }
 /* A wider ring under `prefers-contrast: more`, the same modest bump as the
-   focus ring in style.css. */
+   focus ring in style.css, and always in the high contrast themes. */
 @media (prefers-contrast: more) {
   :root {
     --speak-ring-width: 6px;
   }
+}
+:root[data-theme^="contrast"] {
+  --speak-ring-width: 6px;
 }
 
 /* Everywhere a tile is drawn, phones included. */
@@ -289,7 +276,7 @@
 #room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 :is(img, .avatar, .picture) { display: none; }
 /* Full identity checks remain in the room roster; give the name the tile's space. */
 #room[data-layout] > .participant > h3 .verifyChip[data-call-neutral] { display: none; }
-#room[data-layout] > .participant > h3 :is(.devices, .pubkey, .nip05, .idkind) { display: none; }
+#room[data-layout] > .participant > h3 :is(.pubkey, .nip05, .idkind, .devices[data-single]) { display: none; }
 #room[data-layout] > .participant > h3 :is(.badge, .verifyChip, button) { font-size: .7rem; padding: 0 .3rem; flex: 0 0 auto; background: transparent; border-color: currentColor; }
 #room[data-layout] > .participant > h3 :is(img, .avatar, .picture) { width: 1.1rem; height: 1.1rem; }
 
@@ -496,3 +483,14 @@
 }
 #room .participant > h3 .micSettingsAvatar:is(:hover, :focus-visible) { border-color: currentColor; }
 #room[data-layout] > .participant[data-narrow]:not([data-floating]) > h3 .micSettingsAvatar { display: none; }
+
+/* The speaker mark before a speaking name: a shape for who is talking, in
+   the label's own ink, so it does not rest on the ring or the plate colour. */
+.participant > h3 > svg.speakingIcon,
+.callChip > svg.speakingIcon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  margin-inline-end: .25em;
+  vertical-align: -.2em;
+}

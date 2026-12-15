@@ -328,7 +328,7 @@ test('screen sharing during a call reports unavailable browser capture', async (
 
     const share = page.locator('#toggleScreen')
     await share.click({ timeout: 10_000 })
-    await expect(page.locator('#status')).toContainText('Screen sharing is unavailable in this browser.')
+    await expect(page.locator('#status')).toContainText("Screen sharing isn't available in this browser.")
     await expect(share).toHaveAttribute('aria-label', 'Screen share')
   } finally { await context.close() }
 })

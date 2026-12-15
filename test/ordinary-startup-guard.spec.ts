@@ -14,7 +14,7 @@ test.beforeAll(async () => {
     format: 'esm', platform: 'browser', target: 'es2022',
     define: { 'import.meta.env.DEV': 'false', 'import.meta.env.VITE_MIXED_INVITATION_LAB': '"false"' },
     plugins: [{ name: 'observe-deferred-legacy-modules', setup(builder) {
-      builder.onResolve({ filter: /^\.\/(text-size|call-folds|main)\.js$/ }, input => {
+      builder.onResolve({ filter: /^\.\/(text-size|appearance|call-folds|main)\.js$/ }, input => {
         if (!input.importer.endsWith('/app/src/ordinary-startup-entry.ts')) return undefined
         return { path: '/normal/' + input.path.slice(2), external: true }
       })
@@ -76,7 +76,7 @@ test('HTML has one ordered application entry before private modules', async () =
 test('empty first load imports in order without creating custody or requiring a worker', async ({ page }) => {
   await enter(page)
   expect(await page.evaluate('[normalImports, storageReads, storageWrites, providerReads]')).toEqual([
-    ['text-size.js', 'call-folds.js', 'main.js'], 0, 0, 0,
+    ['text-size.js', 'appearance.js', 'call-folds.js', 'main.js'], 0, 0, 0,
   ])
   expect(await page.evaluate('rootEntropyStacks')).toEqual([])
   expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true)
@@ -159,7 +159,7 @@ test('an actual ordinary owner writer cannot allocate while a legacy document li
   await writer.evaluate('owner.close()')
 })
 
-for (const name of ['text-size.js', 'call-folds.js', 'main.js']) {
+for (const name of ['text-size.js', 'appearance.js', 'call-folds.js', 'main.js']) {
   for (const cut of ['pagehide', 'persisted-pagehide', 'throw']) {
     test(`${cut} during ${name} cannot release either lease or start a later import`, async ({ page }) => {
       const other = await page.context().newPage(); await other.goto(ORIGIN)
@@ -178,7 +178,7 @@ for (const name of ['text-size.js', 'call-folds.js', 'main.js']) {
         expect(await other.evaluate(name => navigator.locks.request(name, { mode: 'exclusive', ifAvailable: true }, held => !!held), lock)).toBe(false)
       }
       release(); await entering
-      const names = ['text-size.js', 'call-folds.js', 'main.js']
+      const names = ['text-size.js', 'appearance.js', 'call-folds.js', 'main.js']
       expect(await page.evaluate('[document.documentElement.dataset.ordinaryStartup, normalImports]')).toEqual(['held', names.slice(0, names.indexOf(name) + 1)])
       expect(await exclusive(other)).toBe(false)
       await page.close()

@@ -328,7 +328,6 @@ export function installCallFocus(refreshStage: () => void, storage: Storage = lo
   const syncChatBarMic = (): void => {
     const on = micButton.dataset.on ?? 'false'
     chatBarMic.dataset.on = on
-    chatBarMic.setAttribute('aria-pressed', on)
   }
   new MutationObserver(syncChatBarMic).observe(micButton, { attributes: true, attributeFilter: ['data-on'] })
   syncChatBarMic()

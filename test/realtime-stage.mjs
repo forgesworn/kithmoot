@@ -41,44 +41,57 @@ export function producerPort(env, counts, stage, audience) {
   return port;
 }
 
-export function stageSources(descriptions, listener, cameras) {
-  // Each camera has the same number of subscribers, including across the
-  // end of the gallery. Neither publisher receives its own presentation.
+export function stageSources(descriptions, listener, cameras, producer) {
+  // Only the programme producer needs every camera for the broadcast grid.
+  // Other listeners wrap around the gallery. No one receives their own feed.
   const n = descriptions.length;
   return descriptions.flatMap((sources, sender) => sender === listener ? [] : sources.map(source =>
-    source.role === 'screen' || (sender - listener + n) % n <= cameras
+    listener === producer || source.role === 'screen' || (sender - listener + n) % n <= cameras
       ? source : { ...source, video: undefined }));
 }
 
-export function stageMeasurement(plan, frames, baseline, samples, durationMs) {
-  let cameras = 0, hidden = 0, screens = 0, slowest = Infinity;
-  let frozen = 0, unexpected = 0, redCentre = 0, missingEdge = 0;
-  for (const [i, sources] of plan.entries()) {
-    for (const [j, source] of sources.entries()) {
-      const delta = frames[i][j];
-      if (!source.video) {
-        hidden++;
-        if (delta !== 0 || samples.some(rows => rows[i].media[j].width !== 0)) unexpected++;
-        continue;
-      }
-      if (source.role === 'screen') {
-        screens++;
-        // Private red centre must be covered while the green edge stays visible.
-        for (const rows of samples) {
-          const { pixels } = rows[i].media[j];
-          if (pixels[0] >= 80) redCentre++;
-          if (!(pixels[5] > 130)) missingEdge++;
+// Count affected sources once, even if the same source freezes repeatedly.
+export function stageVideo(plan) {
+  const frozen = new Set(), unexpected = new Set();
+  let redCentre = 0, missingEdge = 0;
+  return {
+    observe(previous, rows) {
+      for (const [i, sources] of plan.entries()) {
+        for (const [j, source] of sources.entries()) {
+          const media = rows[i].media[j];
+          const path = i + '/' + j;
+          if (!source.video) {
+            if (media.width !== 0) unexpected.add(path);
+            continue;
+          }
+          if (source.role === 'screen') {
+            // Private red centre must be covered while the green edge stays visible.
+            if (media.pixels[0] >= 80) redCentre++;
+            if (!(media.pixels[5] > 130)) missingEdge++;
+          }
+          if (rows[i].adapter.decoders[j].videoFrames <= previous[i].adapter.decoders[j].videoFrames
+            || media.videoTime <= previous[i].media[j].videoTime) frozen.add(path);
         }
-      } else cameras++;
-      slowest = Math.min(slowest, delta * 1000 / durationMs);
-      if (samples.some((rows, k) => {
-        const previous = (k === 0 ? baseline : samples[k - 1])[i];
-        return rows[i].adapter.decoders[j].videoFrames <= previous.adapter.decoders[j].videoFrames
-          || rows[i].media[j].videoTime <= previous.media[j].videoTime;
-      })) frozen++;
-    }
-  }
-  return { cameras, hidden, screens, minFramesPerSecond: slowest, frozen, unexpected, redCentre, missingEdge };
+      }
+    },
+    finish(frames, durationMs) {
+      let cameras = 0, hidden = 0, screens = 0, slowest = Infinity;
+      for (const [i, sources] of plan.entries()) {
+        for (const [j, source] of sources.entries()) {
+          if (!source.video) {
+            hidden++;
+            if (frames[i][j] !== 0) unexpected.add(i + '/' + j);
+            continue;
+          }
+          if (source.role === 'screen') screens++;
+          else cameras++;
+          slowest = Math.min(slowest, frames[i][j] * 1000 / durationMs);
+        }
+      }
+      return { cameras, hidden, screens, minFramesPerSecond: slowest, frozen: frozen.size,
+        unexpected: unexpected.size, redCentre, missingEdge };
+    },
+  };
 }
 
 // Only return aggregate counters. Never include transport or room identities.
@@ -92,18 +105,44 @@ export function stageAudioPaths(plan, clients, secondary, baseline, samples) {
       const sender = clients.indexOf(source.sender);
       assert(sender >= 0 && sender !== i, 'Missing or local stage sender');
       const route = side(secondary(sender)) + '-' + side(secondary(i));
-      const path = paths[route] ??= { directions: 0, stalledWindows: 0, late: 0, playoutQueue: 0 };
+      const path = paths[route] ??= { directions: 0, stalledWindows: 0, late: 0, decoderQueue: 0, playoutQueue: 0 };
       path.directions++;
       const decode = rows => rows[i].adapter.decoders[j];
       for (const [k, rows] of samples.entries()) {
         if (decode(rows).audioFrames === decode(k ? samples[k - 1] : baseline).audioFrames) path.stalledWindows++;
       }
-      for (const reason of ['late', 'playoutQueue']) {
-        path[reason] += decode(final).audioDecodeDrops[reason] - decode(baseline).audioDecodeDrops[reason];
+      if (decode(baseline).pcmRender) {
+        accumulateRender(path.render ??= renderCounters(), rows => decode(rows).pcmRender, baseline, samples);
+      }
+      for (const reason of ['late', 'decoderQueue', 'playoutQueue']) {
+        const delta = decode(final).audioDecodeDrops[reason] - decode(baseline).audioDecodeDrops[reason];
+        assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid audio drop counter');
+        path[reason] += delta;
       }
     }
   }
   return paths;
+}
+
+function renderCounters() {
+  return { directions: 0, stalledWindows: 0, renderedSamples: 0,
+    missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
+}
+
+function accumulateRender(path, stats, baseline, samples) {
+  path.directions++;
+  let previous = stats(baseline);
+  for (const rows of samples) {
+    const current = stats(rows);
+    assert(previous && current, 'Missing worklet output counters');
+    for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
+      const delta = current[key] - previous[key];
+      assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
+      path[key] += delta;
+    }
+    if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
+    previous = current;
+  }
 }
 
 // Count output independently of decoder submissions. An advancing audio
@@ -113,46 +152,58 @@ export function stageRender(plan, baseline, samples) {
   for (const [i, sources] of plan.entries()) {
     for (const [j, source] of sources.entries()) {
       const role = source.role === 'screen' ? 'shares' : 'microphones';
-      const path = totals[role] ??= { directions: 0, stalledWindows: 0, renderedSamples: 0,
-        missedSamples: 0, gapSamples: 0, gaps: 0, gapsOver20ms: 0, gapsOver150ms: 0 };
-      path.directions++;
-      const stats = rows => rows[i].adapter.decoders[j].pcmRender;
-      let previous = stats(baseline);
-      for (const rows of samples) {
-        const current = stats(rows);
-        assert(previous && current, 'Missing worklet output counters');
-        for (const key of ['renderedSamples', 'missedSamples', 'gapSamples', 'gaps', 'gapsOver20ms', 'gapsOver150ms']) {
-          const delta = current[key] - previous[key];
-          assert(Number.isSafeInteger(delta) && delta >= 0, 'Invalid worklet output counter');
-          path[key] += delta;
-        }
-        if (current.renderedSamples === previous.renderedSamples) path.stalledWindows++;
-        previous = current;
-      }
+      const path = totals[role] ??= renderCounters();
+      accumulateRender(path, rows => rows[i].adapter.decoders[j].pcmRender, baseline, samples);
     }
   }
   return totals;
 }
 
-// Use the same counter differences as the overall gate. Reports arrive on
-// the next worklet credit, so these are observation times, not onset times.
-export function stageAudioWindows(plan, baseline, samples, times, producer) {
-  const windows = [];
-  let previous = baseline, fromMs = 0;
-  for (const [i, rows] of samples.entries()) {
-    const toMs = times[i];
-    const all = stageRender(plan, previous, [rows]);
-    const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
-    if (over20ms) {
-      const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
-      windows.push({ fromMs, toMs, over20ms, over150ms: all.microphones.gapsOver150ms + all.shares.gapsOver150ms,
-        producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
-        producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
-    }
-    previous = rows;
-    fromMs = toMs;
+// Each path has a fixed set of directions. Sum only the interval counters.
+function addCounters(total, interval) {
+  for (const [name, value] of Object.entries(interval)) {
+    if (name === 'directions') total.directions = value;
+    else if (name === 'render') addCounters(total.render ??= {}, value);
+    else total[name] = (total[name] ?? 0) + value;
   }
-  return windows;
+}
+
+// Keep the previous snapshot for deltas, never the full history of every
+// decoder and media element. The timeline contains only counts and offsets.
+export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) {
+  const pictures = stageVideo(plan);
+  const audioPaths = {}, render = {}, gapWindows = [], stalledDirectionsPerWindow = [];
+  let previous = baseline, fromMs = 0, healthy = true;
+  return {
+    observe(rows, toMs) {
+      healthy &&= rows.every(row => row.sourceTracksLive && !row.errors.length
+        && !row.adapter.closed && row.transport.ready && !row.transport.closed);
+      pictures.observe(previous, rows);
+      const paths = stageAudioPaths(plan, clients, secondary, previous, [rows]);
+      let stalled = 0;
+      for (const [route, counts] of Object.entries(paths)) {
+        stalled += counts.stalledWindows;
+        addCounters(audioPaths[route] ??= {}, counts);
+      }
+      stalledDirectionsPerWindow.push(stalled);
+      if (pcm) {
+        const all = stageRender(plan, previous, [rows]);
+        for (const [role, counts] of Object.entries(all)) addCounters(render[role] ??= {}, counts);
+        const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
+        if (producer !== undefined && over20ms) {
+          const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
+          gapWindows.push({ fromMs, toMs, over20ms, over150ms: all.microphones.gapsOver150ms + all.shares.gapsOver150ms,
+            producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
+            producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
+        }
+      }
+      previous = rows;
+      fromMs = toMs;
+    },
+    finish(frames, durationMs) {
+      return { healthy, audioPaths, render, gapWindows, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
+    },
+  };
 }
 
 // The fixture's interval counts reset at every snapshot. Exclude setup

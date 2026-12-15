@@ -125,7 +125,7 @@ for (const [layout, simultaneous] of [['audio', false], ['gallery', false], ['ga
     else {await turnOnMedia(a); await expect(b.locator('#callToggle')).toHaveText('Join call'); await turnOnMedia(b)}
     await openCall(a)
     await a.locator('#toggleMic').click()
-    await expect(a.locator('#toggleMic')).toHaveAttribute('aria-pressed', 'false')
+    await expect(a.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
     // Prove remote audio reached this device before testing the export.
     await expect.poll(() => a.evaluate(async () => {
       const element = Array.from(document.querySelectorAll<HTMLAudioElement>('audio')).find(el => el.srcObject instanceof MediaStream && (el.srcObject as MediaStream).getAudioTracks().length)

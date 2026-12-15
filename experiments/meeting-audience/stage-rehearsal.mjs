@@ -5,10 +5,27 @@ import { prepareProgrammeLoad } from './programme-load.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { withSapflow } from './sapflow-rehearsal.mjs'
 
+// Inspect the active decoder rather than inferring it from the browser
+// binary. Discard all other CDP properties, including URLs and player IDs.
+export async function observeDecoder(page) {
+  const session = await page.context().newCDPSession(page)
+  const seen = new Set()
+  session.on('Media.playerPropertiesChanged', ({ properties }) => {
+    for (const { name, value } of properties) {
+      if (name !== 'kIsPlatformVideoDecoder') continue
+      if (value === 'true') seen.add('platform')
+      if (value === 'false') seen.add('software')
+    }
+  })
+  await session.send('Media.enable')
+  // The page owns the session and closes with the other viewers.
+  return () => seen.size > 1 ? 'mixed' : seen.values().next().value ?? 'unknown'
+}
+
 export function rehearseStage(browser, credentials, run, options = {}) {
   const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0 } = options
   return withSapflow(credentials, async ({ meeting, publisher, url, config, port, event }) => {
-    const pages = []
+    const pages = [], decoders = []
     let load, lastFragment
     try {
       for (const { browser: host, players } of cohorts) {
@@ -20,14 +37,21 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           })
         }
       }
-      await Promise.all(pages.map(async (page, i) => {
-        await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
-        await page.getByText('Connected', { exact: true }).waitFor()
-        await page.evaluate(installMeter)
-      }))
+      // Bound simultaneous navigation and instrumentation on a live
+      // stage. Watch clicks below still use the requested join pattern.
+      for (let start = 0; start < pages.length; start += 4) {
+        await Promise.all(pages.slice(start, start + 4).map(async (page, offset) => {
+          const i = start + offset
+          await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
+          await page.getByText('Connected', { exact: true }).waitFor()
+          await page.evaluate(installMeter)
+          if (options.measureDecoder) decoders[i] = await observeDecoder(page)
+        }))
+      }
       const [phone, paused] = pages
       const audience = {
         end: meeting.endProgramme,
+        startStats: meeting.startStats,
         async watch(points) {
           if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
           // A burst is the default. During a ramp keep the stage checks live
@@ -51,16 +75,23 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           console.log(JSON.stringify({ scene: colour, samples }))
           return samples
         },
-        async forwarded(points, screen) {
+        async forwarded(points, screen, requested) {
           const samples = await Promise.all(pages.map(async page => {
             const result = await page.waitForFunction(({ points, screen }) => {
               const status = document.getElementById('playback').textContent
-              if (status.includes('unavailable') || status.includes('ended')) throw new Error(status)
+              if (status.includes('unavailable') || status.includes('ended') || status.includes('Try again')) {
+                throw new Error(status)
+              }
               return window.readForwarded(points, screen)
             }, { points, screen }, { timeout: 30_000, polling: 100 })
-            return result.jsonValue()
+            try {
+              const sample = await result.jsonValue()
+              if (screen !== -1) sample.confirmedMs = Math.ceil(performance.now() - requested)
+              return sample
+            } finally { await result.dispose() }
           })).catch(async error => {
             const failure = await sceneFailure(pages, screen)
+            if (meeting.startStats) failure.starts = meeting.startStats()
             options.onSceneFailure?.(failure)
             console.log(JSON.stringify({ screen, observations: failure.players.map(p => p?.observation) }))
             throw error
@@ -72,6 +103,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         sample: () => Promise.all(pages.map(p => p.evaluate(() => window.progress()))),
         async stopSampling() {
           const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
+          decoders.forEach((read, i) => { results[i].videoDecoder = read() })
           console.log(JSON.stringify({ playback: results }))
           return results
         },
@@ -155,14 +187,27 @@ function installMeter() {
   }
   function startSampling(count) {
     clearInterval(galleryTimer)
+    const quality = video.getVideoPlaybackQuality()
     const start = performance.now(), first = video.currentTime
-    let previous = first, tick = start, lastFrame, frames = 0, frame
+    let previous = first, tick = start, lastFrame = start, frames = 0, frame
     const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
+    stats.acceleratedTicks = 0
+    stats.rateChanges = 0
+    stats.maxRate = 1
+    const rateChanged = () => { stats.rateChanges++ }
+    video.addEventListener('ratechange', rateChanged)
     stats.maxBehind = 0
     stats.minBehind = Infinity
     stats.interruptions = []
     stats.toneMisses = []
+    let waitingSince, waitingMs = 0
+    const resume = () => {
+      if (waitingSince === undefined) return
+      waitingMs += performance.now() - waitingSince
+      waitingSince = undefined
+    }
     const waiting = () => {
+      waitingSince ??= performance.now()
       stats.waits++
       if (stats.interruptions.length < 8) stats.interruptions.push({
         elapsedMs: Math.round(performance.now() - start),
@@ -172,8 +217,9 @@ function installMeter() {
       })
     }
     video.addEventListener('waiting', waiting)
+    video.addEventListener('playing', resume)
     function shown(now) {
-      if (lastFrame) stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(now - lastFrame))
+      stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(now - lastFrame))
       lastFrame = now
       frames++
       frame = video.requestVideoFrameCallback(shown)
@@ -191,6 +237,8 @@ function installMeter() {
         })
       }
       stats.ticks++
+      if (video.playbackRate > 1) stats.acceleratedTicks++
+      stats.maxRate = Math.max(stats.maxRate, video.playbackRate)
       stats.missingTones += count - present
       if (!present) stats.quiet++
       const now = performance.now()
@@ -216,9 +264,17 @@ function installMeter() {
     })
     window.stopSampling = () => {
       video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('ratechange', rateChanged)
       video.removeEventListener('waiting', waiting)
+      video.removeEventListener('playing', resume)
+      resume()
+      const end = performance.now()
+      stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(end - lastFrame))
       clearInterval(timer)
-      return { ...stats, frames, seconds: video.currentTime - first, wallMs: Math.round(performance.now() - start) }
+      const final = video.getVideoPlaybackQuality()
+      return { ...stats, frames, seconds: video.currentTime - first, wallMs: Math.round(end - start), waitingMs: Math.round(waitingMs),
+        totalVideoFrames: final.totalVideoFrames - quality.totalVideoFrames,
+        droppedVideoFrames: final.droppedVideoFrames - quality.droppedVideoFrames }
     }
   }
   // Sample actual decoded pixels and audio in the same player. Each
