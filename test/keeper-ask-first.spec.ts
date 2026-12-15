@@ -9,6 +9,7 @@ import { parseRoomLink } from '../src/link.js'
 import { join, leaveRoom, leaveToChats, newDeviceContext, open, openBoardsDestination, openRoomInfoPage, requestAdmission, switchToRoom } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { agentRelaysFor } from './relays.js'
+import type { SessionTiming } from '../src/session.js'
 
 /**
  * A keeper room that asks before letting people in, in the web app. A real
@@ -32,21 +33,23 @@ async function shot(page: Page, info: TestInfo, name: string, area = '#roomSheet
   else await page.locator(area).screenshot({ path })
 }
 
-interface Person { context: BrowserContext; page: Page; holdChat(on: boolean): void; releaseChat(): void }
+interface Person { context: BrowserContext; page: Page; holdChat(on: boolean): void; releaseChat(): void; dropEvents(on: boolean): void }
 
 /** A browser for one person: their name typed in, their identity chosen
- *  beforehand when given, and their chat held on its way out on request. */
+ *  beforehand when given, their chat held on its way out on request, and
+ *  everything they publish lost on the way, also on request. */
 async function person(browser: Browser, baseURL: string, name: string, relays: string[], sk?: Uint8Array): Promise<Person> {
   const context = await newDeviceContext(browser, baseURL, { viewport: { width: 1280, height: 860 } })
   if (sk) await context.addInitScript((hex) => localStorage.setItem('kithmoot.participant', hex as string), bytesToHex(sk))
   await context.addInitScript((typed) => localStorage.setItem('kithmoot.name', typed as string), name)
-  let holding = false
+  let holding = false, dropping = false
   const held: Array<() => void> = []
   for (const relay of relays) {
     await context.routeWebSocket(relay, (ws) => {
       const upstream = ws.connectToServer()
       ws.onMessage((raw) => {
         const frame = JSON.parse(String(raw)) as [string, { kind?: number }]
+        if (dropping && frame[0] === 'EVENT') return
         if (holding && frame[0] === 'EVENT' && frame[1]?.kind === KINDS.CHAT) { held.push(() => upstream.send(raw)); return }
         upstream.send(raw)
       })
@@ -58,6 +61,7 @@ async function person(browser: Browser, baseURL: string, name: string, relays: s
     context, page,
     holdChat: (on) => { holding = on },
     releaseChat: () => { holding = false; for (const send of held.splice(0)) send() },
+    dropEvents: (on) => { dropping = on },
   }
 }
 
@@ -120,8 +124,8 @@ async function say(page: Page, text: string): Promise<void> {
 const relaysOf = (link: string): string[] => parseRoomLink(link).relays
 
 /** The keeper again, from what it saved: a restart. */
-function restarted(baseURL: string, state: NonNullable<RoomAgent['keeperState']>, admins: string[]): Promise<RoomAgent> {
-  return RoomAgent.create({ base: baseURL, name: 'Keeper', agent: false, ...agentRelaysFor(baseURL), admins, state })
+function restarted(baseURL: string, state: NonNullable<RoomAgent['keeperState']>, admins: string[], timing?: SessionTiming): Promise<RoomAgent> {
+  return RoomAgent.create({ base: baseURL, name: 'Keeper', agent: false, ...agentRelaysFor(baseURL), admins, state, ...(timing ? { timing } : {}) })
 }
 
 /** Until the app follows the keeper to the link that knocks. */
@@ -131,18 +135,31 @@ async function followsTheSwitch(page: Page, roomId: string): Promise<void> {
 }
 
 /** Records, for the test, any moment the page says the room has closed on
- *  this device and needs its host again. */
-async function watchForClosing(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
+ *  this device and needs its host again, and with `roomArea` any moment the
+ *  room, once shown, goes. Install it before the page first loads;
+ *  `watchingForClosing` says it is running in the page. */
+async function watchForClosing(context: BrowserContext, roomArea = false): Promise<void> {
+  await context.addInitScript((watchArea) => {
+    (window as unknown as { watchingForClosing?: boolean }).watchingForClosing = true
+    let shown = false
     const look = (): void => {
       const said = ['arrivalTitle', 'arrivalLead', 'status', 'epochNotice'].map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
-      if (/approve this device again|has a new key|declined/.test(said)) localStorage.setItem('test.roomClosed', said)
+      if (/approve this device again|has a new key|has been replaced|declined/.test(said)) localStorage.setItem('test.roomClosed', said)
+      const area = document.getElementById('roomArea')
+      if (!watchArea || !area) return
+      if (!area.hidden) shown = true
+      else if (shown) localStorage.setItem('test.roomClosed', 'The room closed.')
     }
     document.addEventListener('DOMContentLoaded', () => {
-      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true })
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
       look()
     })
-  })
+  }, roomArea)
+}
+
+async function stayedOpen(page: Page): Promise<void> {
+  expect(await page.evaluate(() => (window as unknown as { watchingForClosing?: boolean }).watchingForClosing)).toBe(true)
+  expect(await page.evaluate(() => localStorage.getItem('test.roomClosed'))).toBeNull()
 }
 
 /** A signed-in account's browser, desktop-sized, its signer in Node. */
@@ -435,6 +452,7 @@ test.describe('a keeper room that asks before letting people in', () => {
     const relays = relaysOf(k.url)
     const ada = await person(browser, baseURL!, 'Ada', relays, adminSk)
     const rowan = await person(browser, baseURL!, 'Rowan', relays, rowanSk)
+    await watchForClosing(rowan.context)
     try {
       await walkIn(ada.page, k.url, 'Ada')
       // The room changes to asking first, and Rowan is let in after.
@@ -466,7 +484,7 @@ test.describe('a keeper room that asks before letting people in', () => {
       await say(ada.page, 'After the removal')
 
       // Back, Rowan's app asks the admins again, quietly, and says so.
-      await watchForClosing(rowan.context)
+      await rowan.page.evaluate(() => localStorage.removeItem('test.roomClosed'))
       await rowan.page.goto(k.url)
       await join(rowan.page)
       await expect(rowan.page.locator('#status')).toContainText('needs to let this device in again', { timeout: 60_000 })
@@ -476,9 +494,76 @@ test.describe('a keeper room that asks before letting people in', () => {
       await expect(rowan.page.locator('#chatLog')).toContainText('After the removal', { timeout: 60_000 })
       await say(rowan.page, 'Back in')
       await expect(ada.page.locator('#chatLog')).toContainText('Back in', { timeout: 60_000 })
-      expect(await rowan.page.evaluate(() => localStorage.getItem('test.roomClosed'))).toBeNull()
+      await stayedOpen(rowan.page)
     } finally {
       await Promise.all([ada, rowan].map((p) => p.context.close()))
+      await k.leave().catch(() => {})
+    }
+  })
+
+  test('guests in the room the keeper no longer knows miss a rekey: the room stays open and asks its admins, who let one in and turn one away', async ({ browser, baseURL }) => {
+    test.setTimeout(420_000)
+    const adminSk = generateSecretKey(), rowanSk = generateSecretKey(), samSk = generateSecretKey()
+    const admins = [getPublicKey(adminSk)], guests = [getPublicKey(rowanSk), getPublicKey(samSk)]
+    let k = await keeper(baseURL!, { admins })
+    const relays = relaysOf(k.url)
+    const ada = await person(browser, baseURL!, 'Ada', relays, adminSk)
+    const rowan = await person(browser, baseURL!, 'Rowan', relays, rowanSk)
+    const sam = await person(browser, baseURL!, 'Sam', relays, samSk)
+    await watchForClosing(rowan.context, true)
+    const cardFor = (name: string) => ada.page.locator('#approvals .approvalCard.knock', { hasText: `${name} wants to join.` })
+    try {
+      // The room changes to asking first, and both guests are let in after.
+      await walkIn(ada.page, k.url, 'Ada')
+      await k.setAskFirst(true)
+      await followsTheSwitch(ada.page, k.roomId)
+      for (const [guest, name] of [[rowan, 'Rowan'], [sam, 'Sam']] as const) {
+        await knock(guest.page, k.url)
+        await cardFor(name).getByRole('button', { name: 'Let in', exact: true }).click({ timeout: 60_000 })
+        await join(guest.page)
+        await expect(guest.page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      }
+      await say(ada.page, 'Before the removal')
+      for (const guest of [rowan, sam]) await expect(guest.page.locator('#chatLog')).toContainText('Before the removal', { timeout: 30_000 })
+
+      // Both guests stay in the room, but nothing they send arrives. The
+      // keeper is restored from an older copy of its state, from before it
+      // let them in, and is quick to see who has gone quiet.
+      rowan.dropEvents(true)
+      sam.dropEvents(true)
+      const state = k.keeperState!
+      expect(state.known).toEqual(expect.arrayContaining(guests))
+      await k.leave()
+      k = await restarted(baseURL!, { ...state, known: state.known!.filter((p) => !guests.includes(p)) }, admins, { presenceTtlSeconds: 45 })
+      await expect.poll(() => {
+        const here = k.session.participants().map((v) => v.participant)
+        return here.includes(admins[0]) && !guests.some((p) => here.includes(p))
+      }, { timeout: 150_000 }).toBe(true)
+      // Somebody is removed: the new key has no copy for either guest.
+      const before = k.session.epoch
+      await k.session.rekey({ authoritySk: k.keeperState!.inviterSk, removed: [getPublicKey(generateSecretKey())] })
+      expect(k.session.epoch).toBe(before + 1)
+      rowan.dropEvents(false)
+      sam.dropEvents(false)
+      await say(ada.page, 'After the removal')
+
+      // Each guest's room stays on screen and asks the admins, and says so.
+      for (const guest of [rowan, sam]) {
+        await expect(guest.page.locator('#epochNotice')).toContainText('needs to let this device in again', { timeout: 90_000 })
+        await expect(guest.page.locator('#roomArea')).toBeVisible()
+      }
+      // Not now: Sam is told so.
+      await cardFor('Sam').getByRole('button', { name: 'Not now', exact: true }).click({ timeout: 60_000 })
+      await expect(sam.page.locator('#status')).toContainText('declined your request to come back in', { timeout: 60_000 })
+      // Let in: Rowan catches up in place, and the room never closed.
+      await cardFor('Rowan').getByRole('button', { name: 'Let in', exact: true }).click({ timeout: 60_000 })
+      await expect(rowan.page.locator('#epochNotice')).toBeHidden({ timeout: 60_000 })
+      await expect(rowan.page.locator('#chatLog')).toContainText('After the removal', { timeout: 60_000 })
+      await say(rowan.page, 'Still here')
+      await expect(ada.page.locator('#chatLog')).toContainText('Still here', { timeout: 60_000 })
+      await stayedOpen(rowan.page)
+    } finally {
+      await Promise.all([ada, rowan, sam].map((p) => p.context.close()))
       await k.leave().catch(() => {})
     }
   })
