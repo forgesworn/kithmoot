@@ -92,7 +92,7 @@ const withdrawals = (page: Page) => page.evaluate(key => JSON.parse(localStorage
 /** The node, as a device that is not a browser reaches it: through the facade. */
 const viaFacade = (request: APIRequestContext): typeof fetch => async (input, init) => {
   const answer = await request.post(String(input).replace(ENDPOINT, FACADE), { headers: init!.headers as Record<string, string>, data: init!.body as string })
-  return new Response(await answer.body(), { status: answer.status(), headers: answer.headers() })
+  return new Response(new Uint8Array(await answer.body()), { status: answer.status(), headers: answer.headers() })
 }
 
 /** A member the grant's owner registered, redeeming the shared token. */
