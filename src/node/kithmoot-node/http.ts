@@ -46,7 +46,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const tags = new Map(event.tags.map(t => [t[0], t[1]]))
     if (tags.size !== 4 || tags.get('u') !== options.origin + path || tags.get('method') !== 'POST'
       || tags.get('payload') !== digest(body) || !/^[A-Za-z0-9_-]{43}$/.test(tags.get('nonce') ?? '')) throw new NodeRefusal(401, 'invalid-authentication')
-    supervisor.ledger.consumeNonce(digest(event.pubkey + ':' + tags.get('nonce')), now + 120)
+    supervisor.ledger.consumeNonce(digest(event.pubkey + ':' + tags.get('nonce')), now + 120, event.pubkey)
     return event.pubkey
   }
   // A device holding a live call grant learns only whether new calls fit,
