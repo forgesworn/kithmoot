@@ -66,7 +66,10 @@ export function workloadResult(kind, report) {
     })),
     moreFailures: Math.max(0, failures.length - MAX_FAILURES),
     measuredMs: count(report?.measurementElapsedMs),
-    blockedRequests: count(report?.blockedRequests),
+    offLoopback: report?.offLoopback ? {
+      requests: count(report.offLoopback.requests), sockets: count(report.offLoopback.sockets),
+      iceServers: count(report.offLoopback.iceServers), probes: count(report.offLoopback.probes), clients: count(report.offLoopback.clients),
+    } : null,
     loadAverageAtStart: loads(report?.host?.loadAverageAtStart),
     loadAverageAtEnd: loads(report?.loadAverageAtEnd),
   }

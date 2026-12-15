@@ -47,6 +47,15 @@ const deviceList = (name: string) => (process.env[name] ?? '').split(',').map(v 
 // starved devices count as impaired too.
 const gate = process.env.PERF_GATE === '1'
 const impairedDevices = deviceList('PERF_IMPAIRED_DEVICES')
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+/** Asked for once per client: the gate's proof that its refusal works. */
+const GATE_PROBE_HOST = 'call-gate-probe.invalid'
+/** ICE server URLs whose host is not loopback, counted inside the page. */
+function offLoopbackIceServers(hosts: string[]) {
+  const pcs = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+  return pcs.flatMap(pc => (pc.getConfiguration().iceServers ?? []).flatMap(server => [server.urls].flat()))
+    .filter(url => !hosts.includes(/^(?:stuns?|turns?):(\[[^\]]+\]|[^:?]+)/i.exec(url)?.[1]?.toLowerCase() ?? '')).length
+}
 const starveDevices = deviceList('PERF_STARVE_DEVICES')
 const starveMode = process.env.PERF_STARVE_MODE ?? 'taskpolicy' // taskpolicy | cdp | both
 const starveRate = Number(process.env.PERF_STARVE_RATE ?? 6)
@@ -519,8 +528,8 @@ for (const workload of workloads) {
       } : undefined,
       presentations: shares === 2 ? [] as { elapsedMs: number; receivers: PresentationFrame[][] }[] : undefined,
       gate: gate ? null as ReturnType<typeof callGateVerdict> | null : undefined,
-      // Requests to anything but loopback that the gate refused. A count only: no addresses.
-      blockedRequests: gate ? 0 : undefined,
+      // Attempts to reach beyond loopback, as counts only: no addresses.
+      offLoopback: gate ? { requests: 0, sockets: 0, iceServers: 0, probes: 0, clients: 0 } : undefined,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -567,16 +576,20 @@ for (const workload of workloads) {
       }
       for (let device = 0; device < devices; device++) {
         const processIndex = dedicated.get(device) ?? (secondary ? Number(device < secondary.count) : device % localBrowserProcesses)
-        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
+        // A gate run blocks service workers so every request the app makes passes the refusal below.
+        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true, ...(gate ? { serviceWorkers: 'block' as const } : {}) })
         contexts.push(context)
         if (listening) await context.clearPermissions()
-        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
+        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => {
+          if (gate && !LOOPBACK_HOSTS.includes(new URL(socket.url()).hostname)) result.offLoopback!.sockets++
+          socket.close()
+        })
         if (gate) {
           // A gate run stays on this machine: listening points STUN at loopback and
-          // relayed devices use the loopback relay; refuse any other request.
-          await context.route(url => ['http:', 'https:'].includes(url.protocol) &&
-            !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), route => {
-            result.blockedRequests!++
+          // relayed devices use the loopback relay; refuse any other request, and fail on it.
+          await context.route(url => ['http:', 'https:'].includes(url.protocol) && !LOOPBACK_HOSTS.includes(url.hostname), route => {
+            if (new URL(route.request().url()).hostname === GATE_PROBE_HOST) result.offLoopback!.probes++
+            else result.offLoopback!.requests++
             return route.abort('blockedbyclient')
           })
         }
@@ -890,6 +903,13 @@ for (const workload of workloads) {
         })))
       }
       if (studio) await studioFrame(pages[0]!)
+      if (gate) {
+        // Prove the refusal on every client: a request it must not complete.
+        result.offLoopback!.clients = pages.length
+        const outcomes = await Promise.all(pages.map(page => page.evaluate(url =>
+          fetch(url, { mode: 'no-cors', cache: 'no-store' }).then(() => 'reached', () => 'refused'), `https://${GATE_PROBE_HOST}/`)))
+        expect(outcomes, 'Every client refuses a request beyond loopback').toEqual(pages.map(() => 'refused'))
+      }
       const pairStart = pairs && hasCall ? await mediaFailureSnapshot(pages) : undefined
       if (shapeGate) writeFileSync(shapeGate, '1')
       measurementStarted = Date.now()
@@ -989,9 +1009,12 @@ for (const workload of workloads) {
         if (!gate) expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
       }
       if (gate) {
+        result.offLoopback!.iceServers = (await Promise.all(pages.map(page => page.evaluate(offLoopbackIceServers, LOOPBACK_HOSTS))))
+          .reduce((sum, count) => sum + count, 0)
         result.gate = callGateVerdict({
           devices, speakers, impaired: [...new Set([...impairedDevices, ...starveDevices])],
           pairs: result.pairs ?? undefined, listening: result.listening?.receivers, markerDurationMs,
+          offLoopback: result.offLoopback,
         })
         for (const failure of result.gate.failures) {
           console.log(`[gate] ${workload}: ${failure.sender ?? '-'} -> ${failure.receiver ?? '-'} ${failure.kind}: ${failure.detail}`)

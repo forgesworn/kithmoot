@@ -3,7 +3,7 @@ import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, scenarioResult, ski
 
 const commit = 'a'.repeat(40)
 const report = (kind, gate = { pass: true, expectedPairs: 42, failures: [] }, extra = {}) => ({
-  workload: { kind }, failure: null, gate, blockedRequests: 0, measurementElapsedMs: 30_000,
+  workload: { kind }, failure: null, gate, offLoopback: { requests: 0, sockets: 0, iceServers: 0, probes: 7, clients: 7, url: 'https://example.invalid/' }, measurementElapsedMs: 30_000,
   host: { loadAverageAtStart: [3.21, 2, 1], hostname: 'example-host' }, loadAverageAtEnd: [4, 3, 2],
   source: commit, samples: [{ secret: 'raw' }], joins: [{ stage: 'call' }], ...extra,
 })
@@ -43,7 +43,7 @@ describe('call gate record', () => {
   it('keeps only the fixed fields: no samples, host names, paths or extra text', () => {
     const scenarios = passing()
     const text = JSON.stringify(record(scenarios))
-    for (const leak of ['example-host', '/Users/someone', '"raw"', '"joins"', '"samples"', '"source"']) expect(text).not.toContain(leak)
+    for (const leak of ['example-host', '/Users/someone', '"raw"', '"joins"', '"samples"', '"source"', 'example.invalid']) expect(text).not.toContain(leak)
     expect(Object.keys(record())).toEqual(['format', 'commit', 'tree', 'startedAt', 'endedAt', 'host', 'browser', 'evidence', 'pass', 'scenarios'])
     const long = workloadResult('audio', report('audio', {
       pass: false, expectedPairs: 42,

@@ -9,9 +9,13 @@
  *
  * An impaired device is one the run deliberately constrains: its uplink is
  * capped and made lossy through the loopback relay, or its main thread is
- * slowed. Its pairs are held to looser limits, because some loss and
- * concealment is the point of the scenario. They must still be heard: no pair
- * may go silent, lose a marker or play one twice.
+ * slowed. What it sends is held to looser limits, because some loss and
+ * concealment is the point of the scenario; what it receives is not, because
+ * nothing shapes its downlink. It must still be heard: no pair may go silent,
+ * lose a marker or play one twice.
+ *
+ * The run must also stay on the machine. Any request, socket or ICE server
+ * beyond loopback fails it, and so does a refusal that cannot be shown to work.
  */
 import type { PairReport } from './performance-pairs.js'
 
@@ -31,8 +35,11 @@ export interface GateInput {
   pairs: PairReport | undefined
   listening: readonly ListeningReceiver[] | undefined
   markerDurationMs: number
+  /** Counts only. `probes` is how many clients had a deliberate request to an
+   *  unreachable host refused, out of `clients`. */
+  offLoopback: { requests: number; sockets: number; iceServers: number; probes: number; clients: number } | undefined
 }
-export type GateFailureKind = 'unmeasured' | 'invalid' | 'silent' | 'concealed' | 'loss' | 'missing' | 'duplicated' | 'unexpected'
+export type GateFailureKind = 'unmeasured' | 'invalid' | 'silent' | 'concealed' | 'loss' | 'missing' | 'duplicated' | 'unexpected' | 'off-loopback'
 export interface GateFailure { sender: number | null; receiver: number | null; kind: GateFailureKind; detail: string }
 export interface GateVerdict {
   pass: boolean
@@ -42,7 +49,8 @@ export interface GateVerdict {
   failures: GateFailure[]
 }
 
-/** Percentages. Clean links measured 0% concealed and 0% lost on the M4. */
+/** Percentages. On the M4, clean senders measured at most 0.44% concealed and
+ *  0% lost; impaired senders 4.9% lost at host load 8 to 18 and 6.6% at 28. */
 export const GATE_LIMITS = {
   clean: { concealedPct: 5, lossPct: 3 },
   impaired: { concealedPct: 10, lossPct: 8 },
@@ -64,7 +72,7 @@ export function callGateVerdict(input: GateInput): GateVerdict {
       const pair = input.pairs.audio.find(candidate => candidate.sender === sender && candidate.receiver === receiver)
       if (!pair) { fail(sender, receiver, 'unmeasured', 'no matched audio stream'); continue }
       if (pair.received <= 0) { fail(sender, receiver, 'silent', 'no audio packets'); continue }
-      const limit = impaired.has(sender) || impaired.has(receiver) ? GATE_LIMITS.impaired : GATE_LIMITS.clean
+      const limit = impaired.has(sender) ? GATE_LIMITS.impaired : GATE_LIMITS.clean
       if (pair.concealedPct === null) fail(sender, receiver, 'unmeasured', 'no concealment counter')
       else if (pair.concealedPct > limit.concealedPct) fail(sender, receiver, 'concealed', `${pair.concealedPct}% concealed`)
       if (pair.lossPct !== null && pair.lossPct > limit.lossPct) fail(sender, receiver, 'loss', `${pair.lossPct}% lost`)
@@ -96,12 +104,21 @@ export function callGateVerdict(input: GateInput): GateVerdict {
           // Loss on a deliberately impaired link can split one marker in two. A
           // split piece starts within the marker it came from; a second copy
           // of the sound starts at least one marker length later.
-          const split = (impaired.has(sender) || impaired.has(receiver)) && source.maxRepeatDelayMs !== null &&
+          const split = impaired.has(sender) && source.maxRepeatDelayMs !== null &&
             source.maxRepeatDelayMs < input.markerDurationMs
           if (!split) fail(sender, receiver, 'duplicated', `${source.duplicated} markers played twice, up to ${source.maxRepeatDelayMs} ms apart`)
         }
       }
     }
+  }
+
+  const away = input.offLoopback
+  if (!away) fail(null, null, 'unmeasured', 'no loopback report')
+  else {
+    if (away.requests) fail(null, null, 'off-loopback', `${away.requests} requests beyond loopback`)
+    if (away.sockets) fail(null, null, 'off-loopback', `${away.sockets} sockets beyond loopback`)
+    if (away.iceServers) fail(null, null, 'off-loopback', `${away.iceServers} ICE servers beyond loopback`)
+    if (away.probes < away.clients) fail(null, null, 'unmeasured', `the loopback refusal worked for ${away.probes} of ${away.clients} clients`)
   }
 
   return { pass: failures.length === 0, limits: GATE_LIMITS, impaired: [...impaired].sort((a, b) => a - b), expectedPairs: expected.length, failures }

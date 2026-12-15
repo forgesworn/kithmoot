@@ -19,7 +19,8 @@ const listening = (devices: number, speakers = devices): ListeningReceiver[] =>
       : { source, expected: true, scored: 19, missing: 0, duplicated: 0, unexpected: null, shortestMarkerMs: 290, maxRepeatDelayMs: null }),
   }))
 const input = (over: Partial<GateInput> = {}): GateInput => ({
-  devices: 4, speakers: 4, impaired: [], pairs: report(4), listening: listening(4), markerDurationMs: 300, ...over,
+  devices: 4, speakers: 4, impaired: [], pairs: report(4), listening: listening(4), markerDurationMs: 300,
+  offLoopback: { requests: 0, sockets: 0, iceServers: 0, probes: 4, clients: 4 }, ...over,
 })
 const kinds = (over: Partial<GateInput>) => callGateVerdict(input(over)).failures.map(f => [f.sender, f.receiver, f.kind])
 const withSource = (rows: ListeningReceiver[], receiver: number, sender: number, change: object) => rows.map(row => row.device !== receiver ? row
@@ -40,7 +41,7 @@ describe('call gate verdict', () => {
     expect(kinds({ pairs: undefined })).toEqual([[null, null, 'unmeasured']])
   })
 
-  it('holds clean pairs to the clean limits and impaired pairs to looser ones', () => {
+  it('holds clean senders to the clean limits and impaired senders to looser ones', () => {
     const lossy = report(4, 4, pair => pair.sender === 2 ? { ...pair, concealedPct: 6, lossPct: 4 } : pair)
     expect(kinds({ pairs: lossy })).toEqual([
       [2, 1, 'concealed'], [2, 1, 'loss'], [2, 3, 'concealed'], [2, 3, 'loss'], [2, 4, 'concealed'], [2, 4, 'loss'],
@@ -49,7 +50,12 @@ describe('call gate verdict', () => {
     const worse = report(4, 4, pair => pair.receiver === 3 ? {
       ...pair, concealedPct: GATE_LIMITS.impaired.concealedPct + 1, lossPct: GATE_LIMITS.impaired.lossPct + 1,
     } : pair)
-    expect(kinds({ pairs: worse, impaired: [3] })).toEqual([
+    expect(kinds({ pairs: worse, impaired: [1, 2, 3, 4] })).toEqual([
+      [1, 3, 'concealed'], [1, 3, 'loss'], [2, 3, 'concealed'], [2, 3, 'loss'], [4, 3, 'concealed'], [4, 3, 'loss'],
+    ])
+    // Nothing shapes what an impaired device receives, so its incoming pairs keep the clean limits.
+    const toImpaired = report(4, 4, pair => pair.receiver === 3 ? { ...pair, concealedPct: 6, lossPct: 4 } : pair)
+    expect(kinds({ pairs: toImpaired, impaired: [3] })).toEqual([
       [1, 3, 'concealed'], [1, 3, 'loss'], [2, 3, 'concealed'], [2, 3, 'loss'], [4, 3, 'concealed'], [4, 3, 'loss'],
     ])
   })
@@ -67,10 +73,19 @@ describe('call gate verdict', () => {
     const split = withSource(listening(4), 4, 2, { duplicated: 1, maxRepeatDelayMs: 160, shortestMarkerMs: 100 })
     expect(kinds({ listening: split })).toEqual([[2, 4, 'duplicated']])
     expect(kinds({ listening: split, impaired: [2] })).toEqual([])
-    expect(kinds({ listening: split, impaired: [4] })).toEqual([])
+    expect(kinds({ listening: split, impaired: [4] })).toEqual([[2, 4, 'duplicated']])
     expect(kinds({ listening: withSource(listening(4), 4, 2, { duplicated: 1, maxRepeatDelayMs: 620 }), impaired: [2] })).toEqual([[2, 4, 'duplicated']])
     expect(kinds({ listening: withSource(listening(4), 4, 2, { duplicated: 1, maxRepeatDelayMs: 300 }), impaired: [2] })).toEqual([[2, 4, 'duplicated']])
     expect(kinds({ listening: withSource(listening(4), 4, 2, { duplicated: 1, maxRepeatDelayMs: null }), impaired: [2] })).toEqual([[2, 4, 'duplicated']])
+  })
+
+  it('fails a run that reaches beyond loopback, or whose refusal is unproven', () => {
+    const away = (change: object) => kinds({ offLoopback: { requests: 0, sockets: 0, iceServers: 0, probes: 4, clients: 4, ...change } })
+    expect(away({ requests: 1 })).toEqual([[null, null, 'off-loopback']])
+    expect(away({ sockets: 2 })).toEqual([[null, null, 'off-loopback']])
+    expect(away({ iceServers: 1 })).toEqual([[null, null, 'off-loopback']])
+    expect(away({ probes: 3 })).toEqual([[null, null, 'unmeasured']])
+    expect(kinds({ offLoopback: undefined })).toEqual([[null, null, 'unmeasured']])
   })
 
   it('expects audio only from speakers in a moderated call', () => {

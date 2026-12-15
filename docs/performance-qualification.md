@@ -102,14 +102,22 @@ each other cannot:
 
 - an expected pair, from each speaker to every other device, has no matched
   audio stream, no packets, or a connection that changed during measurement;
-- a pair with neither end impaired conceals more than 5% of its samples or
-  loses more than 3% of its packets. Clean pairs measure 0% on the M4;
-- a pair with an impaired end conceals more than 10% or loses more than 8%.
-  Over five repeats at host load 8 to 18, impaired pairs measured at most
-  4.2% concealed and 4.9% lost against 1% injected;
+- a pair whose sender is not impaired conceals more than 5% of its samples
+  or loses more than 3% of its packets. Across 45 reports on the M4, those
+  pairs measured at most 0.44% concealed and 0% lost, including the pairs
+  into an impaired device: nothing shapes what it receives;
+- a pair whose sender is impaired conceals more than 10% or loses more than
+  8%. Over five repeats those pairs measured at most 4.2% concealed and 4.9%
+  lost against 1% injected while host load stayed between 8 and 18, and 5.8%
+  and 6.6% in the one repeat where it rose to 28. That leaves about 1.4
+  points of loss above the worst seen;
 - a listener misses a marker, hears one it should not, or hears one twice.
-  On an impaired link a repeat that starts within one marker length (300 ms)
-  of the first is a marker split by loss, not a second copy, and passes.
+  From an impaired sender, a repeat that starts within one marker length
+  (300 ms) of the first is a marker split by loss, not a second copy, and passes;
+- any client reaches beyond loopback: a request, a socket or an ICE server
+  elsewhere. Service workers are blocked so every request meets the refusal,
+  and each client first asks for an unreachable host to prove the refusal
+  works. The run fails if that proof is missing.
 
 What it catches and what it does not, measured on the M4 on 15 December 2026:
 
@@ -131,9 +139,8 @@ that moves by more than 100 ms during measurement still invalidates the run.
 The slowed device tests the app's own work on a slow main thread. It does not
 starve audio: `taskpolicy` starvation also stops the synthetic microphone's
 clock, which is the harness failing, not the call. A busy device that keeps
-its speech alive is #1286. A gate run blocks every request beyond loopback
-and counts the attempts. The verdict, failures and counts go into the record;
-the per-sample reports stay in `release/call-gates/runs/`.
+its speech alive is #1286. The verdict, failures and counts go into the
+record; the per-sample reports stay in `release/call-gates/runs/`.
 
 ## Measurements and acceptance
 
