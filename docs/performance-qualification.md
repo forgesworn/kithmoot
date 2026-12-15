@@ -122,6 +122,12 @@ What it catches and what it does not, measured on the M4 on 15 December 2026:
   markers; with it off, 45% to 80%. That is #1286. Once it is fixed, tighten
   the constrained scenario's shape so the gate holds the gain.
 
+A gate run accepts a synthetic microphone clock up to 150 ms off the wall
+clock, a tenth of the marker period, instead of 100 ms: the offset is constant,
+and scoring takes a marker that much early, so it cannot move a marker into
+another slot. A loaded host reached 130 ms while the clients joined. An offset
+that moves by more than 100 ms during measurement still invalidates the run.
+
 The slowed device tests the app's own work on a slow main thread. It does not
 starve audio: `taskpolicy` starvation also stops the synthetic microphone's
 clock, which is the harness failing, not the call. A busy device that keeps

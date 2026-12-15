@@ -961,8 +961,14 @@ for (const workload of workloads) {
         await Promise.all(result.listening.sourceClocks.map(async source => {
           source.after = await pages[source.device - 1]!.evaluate(listeningSourceState)
         }))
+        // A source clock offset shifts every one of its markers by the same amount. Scoring
+        // takes a marker up to a tenth of a period early, so an offset within that cannot
+        // move one into another slot. The gate allows that much, because a loaded host
+        // reaches 130 ms while joining, and refuses one that moves 100 ms during measurement.
+        const driftLimitMs = gate ? markerPeriodMs / 10 : 100
         expect(result.listening.sourceClocks.filter(({ before, after }) => [before, after].some(source =>
-          source?.state !== 'running' || Math.abs(source.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
+          source?.state !== 'running' || Math.abs(source.driftMs) > driftLimitMs) ||
+          (gate && before && after && Math.abs(after.driftMs - before.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
         expect(result.listening.receivers.filter(receiver => !receiver.captureValid), 'Tab-output analyser clock and capture coverage').toEqual([])
         if (devices === 2 && speakers === 2 && workload === 'audio' && !docked) {
           const controls = result.listening.controls = await runListeningControls(pages[0]!, pages[1]!)
