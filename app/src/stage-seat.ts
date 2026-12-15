@@ -73,9 +73,11 @@ export function seatElsewhereLocked(seat: 'other-device' | 'elsewhere', fix: Sea
 }
 
 /** What the host is told, once, when a seated speaker comes back without
- *  their seat. */
-export function seatElsewhereNews(name: string): string {
-  return `${name} is in the call again, but their seat is still with an earlier connection. Move them to the audience, then invite them again.`
+ *  their seat. The device that runs the room can offer it again in one step;
+ *  a moderator asks for the two changes that do the same. */
+export function seatElsewhereNews(name: string, oneStep: boolean): string {
+  return `${name} is in the call again, but their seat is still with an earlier connection. ${oneStep
+    ? 'Choose Invite again to offer it to them here.' : 'Move them to the audience, then invite them again.'}`
 }
 
 /** The few words after their name in the host's list. */

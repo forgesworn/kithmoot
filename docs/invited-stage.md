@@ -17,7 +17,11 @@ the call. A raised hand is a request, never permission to publish.
   Joining leaves the microphone and camera off.
 - **Leave stage** stops local capture immediately and asks the host to free
   the seat. **Move to audience** withdraws permission. After a call disconnect
-  and fresh join, the host can free a previous seat and invite the guest again.
+  and fresh join, the host chooses **Invite again**. The same seat becomes an
+  offer to the same guest, who reviews and joins from the new connection. The
+  seat is not freed meanwhile, so nobody queued takes it, and only the
+  guest's own answer binds it. Unanswered, it lapses after a minute like any
+  offer. A moderator frees the seat and invites the guest again instead.
   Neither side is left to guess: the guest's app says their seat is with an
   earlier connection and asks them to raise a hand, and the host's list marks
   the seat as with an earlier connection, shows the hand and says so once. A

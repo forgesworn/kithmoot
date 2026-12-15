@@ -72,7 +72,8 @@ describe('the words', () => {
   })
 
   test('tell the host how to seat them again', () => {
-    expect(seatElsewhereNews('Bob')).toBe('Bob is in the call again, but their seat is still with an earlier connection. Move them to the audience, then invite them again.')
+    expect(seatElsewhereNews('Bob', true)).toBe('Bob is in the call again, but their seat is still with an earlier connection. Choose Invite again to offer it to them here.')
+    expect(seatElsewhereNews('Bob', false)).toBe('Bob is in the call again, but their seat is still with an earlier connection. Move them to the audience, then invite them again.')
   })
 
   test('keep leaving the call apart from coming back on a new connection', () => {

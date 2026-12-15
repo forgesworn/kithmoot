@@ -13741,15 +13741,32 @@ async function moderateSeat(held: StudioBinding, participant: string, invite: bo
   await changeSeats(held, { action: invite ? 'invite' : 'remove', participant })
 }
 
-async function changeSeats(held: StudioBinding, action: Parameters<typeof advanceStage>[1]): Promise<void> {
+/** One step for a seat left with an earlier connection, such as a call the
+ *  guest rejoined: the same seat, offered again to the same person, who
+ *  answers from where they are now. Checked again in the queue, so a seat
+ *  that came back meanwhile, or a guest who left, is left alone. */
+async function reofferSeat(participant: string): Promise<boolean> {
+  const held = studioForWrite()
+  let offered = false
+  await queueStage(held, async () => {
+    const stage = currentStage(held.session)
+    const view = held.session.participants().find(p => p.participant === participant)
+    if (!stage || view?.call?.id !== stage.call || rosterSeatPlace(stage, view) !== 'elsewhere') return
+    offered = await changeSeats(held, { action: 'reoffer', participant })
+  })
+  return offered
+}
+
+async function changeSeats(held: StudioBinding, action: Parameters<typeof advanceStage>[1]): Promise<boolean> {
   const stage = currentStage(held.session)
-  if (!stage || !allowsMedia(held.session, roomMeeting(held.session), held.session.participant, held.session.device) || stage.seats[0].participant !== held.session.participant) return
+  if (!stage || !allowsMedia(held.session, roomMeeting(held.session), held.session.participant, held.session.device) || stage.seats[0].participant !== held.session.participant) return false
   const before = stagePolicy(), next = withMeetingMode(before, true, Date.now())
   const updated = advanceStage(stage, action, next.version)
-  if (updated === stage) return
+  if (updated === stage) return false
   await publishMeeting(next, false, updated)
   held.additions = action.action === 'invite' && !stage.seats.some(s => 'offered' in s && next.version - s.offered >= OFFER_MS)
     ? { from: held.additions?.to === before.version ? held.additions.from : before.version, to: next.version } : undefined
+  return true
 }
 
 function scheduleOffers(held: StudioBinding): void {
@@ -13762,7 +13779,7 @@ function scheduleOffers(held: StudioBinding): void {
   offerTimer = setTimeout(() => {
     if (studioBinding !== held || held.session !== session || stage !== currentStage()) return
     renderMeeting()
-    if (isRoomAuthority()) queueStage(held, () => changeSeats(held, { action: 'expire' })).catch(err => setStatus(describeError(err)))
+    if (isRoomAuthority()) queueStage(held, async () => { await changeSeats(held, { action: 'expire' }) }).catch(err => setStatus(describeError(err)))
   }, Math.max(1, due - Date.now() + 1))
 }
 
@@ -14522,6 +14539,9 @@ function renderMeeting(): void {
   $('reviewSeat').hidden = $('declineSeat').hidden = offered === undefined
   $('leaveSeat').hidden = !stage || !speaker || stage.seats[0].participant === me
   const owner = session !== undefined && isRoomAuthority()
+  // The device that holds the first seat signs seat changes, so it alone
+  // can offer a seat again in one step.
+  const seatsHere = owner && !!stage && stage.seats[0].participant === me && speaker
   const moderator = owner || (on && studioBinding?.session === session && studioStageRole(studioBinding && studioRole(studioBinding)))
 
   // A seat on another connection: this one is watching, and says why. A
@@ -14653,7 +14673,7 @@ function renderMeeting(): void {
       if (!announcedSeats.theirs.has(key)) {
         announcedSeats.theirs.add(key)
         if (announcedSeats.theirs.size > 200) announcedSeats.theirs.delete(announcedSeats.theirs.values().next().value!)
-        setStatus(seatElsewhereNews(personLabel(view.participant)), 'progress')
+        setStatus(seatElsewhereNews(personLabel(view.participant), seatsHere), 'progress')
       }
     }
     if (handsUp.has(view.participant) && !(stage ? place === 'here' : isSpeaker)) {
@@ -14662,6 +14682,21 @@ function renderMeeting(): void {
       hand.textContent = 'hand raised'
       row.append(hand)
     }
+    const label = personLabel(view.participant)
+    if (stage && seatsHere && place === 'elsewhere' && view.call?.id === stage.call) {
+      const again = document.createElement('button')
+      again.type = 'button'
+      again.textContent = 'Invite again'
+      again.addEventListener('click', () => {
+        if (session === undefined || roomMeeting() !== policy) return
+        again.disabled = true
+        reofferSeat(view.participant)
+          .then(offered => { if (offered) setStatus(`Offered ${label} their seat again. The offer lasts a minute.`, 'done') })
+          .catch((err) => setStatus(describeError(err)))
+          .finally(() => { again.disabled = false })
+      })
+      row.append(again)
+    }
     const toggle = document.createElement('button')
     toggle.type = 'button'
     toggle.textContent = isSpeaker ? 'Move to audience' : !stage ? 'Make speaker'
@@ -14669,7 +14704,6 @@ function renderMeeting(): void {
       : stage.seats.length === STAGE_LIMIT ? 'Queue invitation' : 'Invite to stage'
     toggle.disabled = !!stage && !reserved && stage.waiting.length >= QUEUE_LIMIT
     toggle.setAttribute('aria-pressed', String(isSpeaker))
-    const label = personLabel(view.participant)
     toggle.addEventListener('click', () => {
       if (session === undefined || roomMeeting() !== policy) return
       setSpeaker(view.participant, !isSpeaker && !reserved)

@@ -1368,12 +1368,16 @@ test('invited stage keeps the preview private, asks again after refusal and rele
     await expect(b.locator('#meetingNoticeText')).toHaveText('Watching · Your seat is with an earlier connection. Raise your hand to be invited again.')
     await expect(mic).toHaveAttribute('title', /^Your stage seat is with an earlier connection/)
     await expect(bobRow).toContainText('(seat is with an earlier connection)')
-    await expect(a.locator('#status')).toHaveText('Bob is in the call again, but their seat is still with an earlier connection. Move them to the audience, then invite them again.')
+    await expect(a.locator('#status')).toHaveText('Bob is in the call again, but their seat is still with an earlier connection. Choose Invite again to offer it to them here.')
     // Their hand reaches the host, which it did not while the seat was held.
     await b.locator('#raiseHand').click()
     await expect(bobRow.locator('.handRaised')).toBeVisible()
-    await bobRow.getByRole('button', { name: 'Move to audience' }).click()
-    await invite.click()
+    // One step offers the same seat to their new connection. It is never
+    // given up meanwhile, so nobody queued could take it.
+    await bobRow.getByRole('button', { name: 'Invite again' }).click()
+    await expect(a.locator('#status')).toHaveText('Offered Bob their seat again. The offer lasts a minute.')
+    await expect(a.locator('#stageCount')).toContainText('2 of 16 seats taken · 1 awaiting a reply')
+    await expect(bobRow.getByRole('button', { name: 'Invite again' })).toHaveCount(0)
     await b.locator('#reviewSeat').click()
     await b.locator('#seatJoin').click()
     await expect(mic).not.toHaveClass(/meetingLocked/)
