@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { disposableCertificate } from '../dist/test/programme-certificate.js'
 import { createProgrammeIngress } from '../dist/src/programme-ingress.js'
 import { publishProgramme } from '../dist/src/programme-publisher.js'
-import { audienceQuality, measureViewers } from './realtime-viewers.mjs'
+import { audienceQuality, measureViewers, screenChangeTiming } from './realtime-viewers.mjs'
 import { rehearseStage } from '../experiments/meeting-audience/stage-rehearsal.mjs'
 
 export async function watchStage(browser, page, clients, viewers, mark, ingressPort = 0) {
@@ -44,8 +44,11 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       await audience.watch(points)
       const scenes = []
       const observe = async screen => {
+        // One monotonic clock covers the producer command and all player
+        // replies, even when their browsers run on different machines.
+        const requested = performance.now()
         if (screen !== -1) await page.evaluate(value => window.feed.select(value), screen)
-        const samples = await audience.forwarded(points, screen)
+        const samples = await audience.forwarded(points, screen, requested)
         assert.equal(samples.length, players)
         if (scenes.length) samples.forEach((sample, i) => assert(sample.time > scenes.at(-1)[i].time))
         scenes.push(samples)
@@ -72,6 +75,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       assert.equal(publications, 1)
       report = { publications, players, cohorts, windows, quality: audienceQuality(joins, playback), joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
         additionalHttpReaders: Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS ?? 0),
+        screenChanges: scenes.slice(1).map(samples => screenChangeTiming(samples, players)),
         scenes, joins, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
     } finally {
       await page.evaluate(() => window.feed?.close()).catch(() => {})

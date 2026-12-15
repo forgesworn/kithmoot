@@ -141,7 +141,10 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const [gaps, duration, parts] of [[7, 1, false], [0, 1, false], [8, 2, true]]) {
+    for (const [gaps, duration, parts, sequence, latency] of [
+      [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
+      [8, 2, true, 8, 4], [0, 2, false, 7, 4],
+    ]) {
       const viewer = await browser.newPage()
       // With seven gaps and one-second segments the first response has
       // just one second of real media. Wait for a refresh before starting.
@@ -180,7 +183,7 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
         Hls.prototype.trigger = function (event, data) {
           if (event === Hls.Events.LEVEL_UPDATED) updates++
           if (event === Hls.Events.FRAG_LOADING && typeof data.frag.sn === 'number') {
-            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode, updates }
+            window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode, latency: this.targetLatency, updates }
           }
           return trigger.apply(this, arguments)
         }
@@ -188,7 +191,7 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
       await viewer.getByRole('button', { name: 'Watch with sound' }).click()
       await viewer.waitForFunction(() => window.firstFragment !== undefined, undefined, { timeout: 5000 })
       assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
-        sequence: Math.max(gaps, 9 - 4 / duration), parts, updates: gaps === 7 ? 2 : 1,
+        sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
       })
       await viewer.close()
     }

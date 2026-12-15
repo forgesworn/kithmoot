@@ -33,9 +33,10 @@ SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
 
 Choose **Watch with sound** to load the player and request live video. Use
 the video controls for volume and fullscreen. **Back to live** resumes near
-the live edge after a pause. The HLS.js player accepts whole segments or low-latency
-parts and targets four seconds behind the stream. Native HLS can use
-different buffering. **Stop watching** releases the media and leaves
+the live edge after a pause. With one-second segments and low-latency
+parts, the HLS.js player targets 2.5 seconds behind the stream. For longer
+segments and whole-segment origins it targets four seconds. Native HLS
+can use different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
 
 The watch panel and media route are absent by default. This loopback
@@ -250,7 +251,7 @@ Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
 `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=400`. Watch for stalls during
 joins as well as once everyone sees the gallery. The hls.js player
 waits for at least 1.55 seconds of media when a cold low-latency
-playlist starts with one-second segments and the four-second live target
+playlist starts with one-second segments and the 2.5-second live target
 falls in a gap. It then requests complete segments. With longer segments
 it still uses parts until the target becomes playable. Whole-segment
 origins and the native HLS fallback keep their previous behaviour.
@@ -352,6 +353,19 @@ microphone fails the run. Record complete silence separately.
 An additional HTTP reader verifies object bytes and playlist membership.
 It cannot establish that another viewer heard or saw the event.
 
+Read `groups[].audience.screenChanges` alongside `quality.galleryP95Ms`
+and `quality.bufferingP95Percent`. For each share, the runner starts
+a monotonic timer before telling the producer to switch. It records
+`confirmedMs` for each player when it gets the matching picture and
+sound measurement back. Each change has its own p95, maximum and count
+over five seconds. This includes polling at 100 ms and control traffic,
+even for remote browsers. It measures a scene change through to decoded
+media. It cannot measure physical capture, speaker or display delay.
+
+Check the [watch targets](../../docs/experience-and-level-11.md)
+as well as the continuity result. A continuous stream can still be
+too slow to open or behind the action.
+
 ### Count simultaneous decoders on separate machines
 
 The forwarded stage can use several disposable Chromium servers. Each player
@@ -384,6 +398,13 @@ const server = await chromium.launchServer({
 console.log(server.wsEndpoint())
 JS
 ```
+
+If a Mac also runs the stage, you can start a dedicated viewer server
+on it using `nice -n 19 node --input-type=module` in the command above.
+Select `channel: 'chromium'` for the full browser. Include its loopback
+endpoint in the browser list below. Give the stage, operator and encoder
+their usual priority. Compare frame drops and sound at both ends. A
+lower scheduling priority can starve viewers on a busy host.
 
 Choose a free meeting port such as 48481. Privately forward it from
 127.0.0.1 on every viewer host to the same loopback port on the runner.

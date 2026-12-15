@@ -219,6 +219,18 @@ describe('audience decoder qualification', () => {
     expect(stopped).toEqual(['control', 'local', 'remote'])
   })
 
+  it('counts each decoded share confirmation and reports the slow tail without reordering viewers', async () => {
+    const { screenChangeTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const readings = Array.from({ length: 20 }, (_, i) => ({ masked: true, confirmedMs: 5100 - i * 100 }))
+    expect(screenChangeTiming(readings, 20)).toEqual({ p95Ms: 5000, maxMs: 5100, overFiveSeconds: 1 })
+    expect(readings[0].confirmedMs).toBe(5100)
+    expect(() => screenChangeTiming(readings, 21)).toThrow()
+    expect(() => screenChangeTiming([], 0)).toThrow()
+    for (const patch of [{ confirmedMs: undefined }, { confirmedMs: 0 }, { confirmedMs: Infinity }, { masked: false }]) {
+      expect(() => screenChangeTiming([{ ...readings[0], ...patch }], 1)).toThrow()
+    }
+  })
+
   it('measures buffering and presentation per viewer before comparing the wave', async () => {
     const { audienceQuality } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     const joins = Array.from({ length: 20 }, (_, i) => ({ firstGalleryMs: 1000 - 10 * i }))
