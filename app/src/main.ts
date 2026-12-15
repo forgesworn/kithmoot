@@ -4440,7 +4440,10 @@ async function announceAskFirst(s: RoomSession, force = false): Promise<void> {
   const now = nowSeconds()
   if (!force && held.announced !== undefined && now - held.announced < ASK_FIRST_REPOST_SECONDS) return
   const { roomId } = s, ownerSk = held.ownerSk
-  const version = held.admission.epoch.rotatedAt
+  // Every grant on the new link carries the room's rotatedAt, so the link
+  // says it too, and a member stores exactly that. It names the change, so
+  // it is the link's version as well.
+  const rotatedAt = held.admission.epoch.rotatedAt, version = rotatedAt
   const bearer = bytesToHex(invitation.bearer)
   const retired = roomInvitation(hexToBytes(held.retired.bearer), invitation.inviter, held.retired.persistent === true)
   try {
@@ -4448,7 +4451,7 @@ async function announceAskFirst(s: RoomSession, force = false): Promise<void> {
     try { await pool.publish(encodeInvitationRetirement({ invitation: retired, inviterSk: ownerSk, now, endsAt: roomEndsAt })) }
     finally { closeWhenSettled(pool) }
     const control = s.channel(CONTROL_CHANNEL)
-    await control.send(encodeControl({ op: 'link', bearer, version, sig: signRoomLink({ roomId, version, bearer, authoritySk: ownerSk }) }))
+    await control.send(encodeControl({ op: 'link', bearer, version, rotatedAt, sig: signRoomLink({ roomId, version, rotatedAt, bearer, authoritySk: ownerSk }) }))
     const state = askFirstState(roomId)
     if (state) await control.send(encodeControl({ op: 'ask-first-state', ...state }))
   } catch {
@@ -4490,10 +4493,17 @@ function heardAskFirstState(s: RoomSession, signed: SignedAskFirstState): void {
  * The member stays in the room. Taken only once this device holds the new
  * key, which the change was sealed with.
  */
-async function adoptAnnouncedLink(s: RoomSession, bearer: string): Promise<void> {
+async function adoptAnnouncedLink(s: RoomSession, bearer: string, rotatedAt: number): Promise<void> {
   const before = roomInvitationCapability, authority = roomAuthority()
   if (session !== s || s.closed || s.epoch < 1 || rotatedSessions.has(s) || !before || before.ownerApprovedRoom || !authority) return
   if (s.participant !== rotationParticipant() || !askFirstRoom()) return
+  // The room's rotatedAt is the maker's clock. One ahead of this device's
+  // cannot be kept yet, so the link is taken once this clock has caught up.
+  const early = rotatedAt - nowSeconds()
+  if (early > 0) {
+    setTimeout(() => { void adoptAnnouncedLink(s, bearer, rotatedAt).catch(() => {}) }, Math.min(early + 1, 15 * 60) * 1000)
+    return
+  }
   const { roomId, participant } = s
   const invitation: RoomInvitation = { ...roomInvitation(hexToBytes(bearer), authority, false), ownerApprovedRoom: roomId }
   const ownerSk = isRoomAuthority() ? invitationAuthoritySk : undefined
@@ -4503,8 +4513,6 @@ async function adoptAnnouncedLink(s: RoomSession, bearer: string): Promise<void>
   s.stopMemberEpochDesk()
   const now = nowSeconds()
   const current = s.currentEpoch(), past = s.pastSecrets()
-  // When the room left epoch 0 is the maker's clock, which may be ahead of this one.
-  const rotatedAt = Math.min(past.find(left => left.epoch === 0)?.leftAt ?? now, now)
   const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
   const askFirst = askFirstHeard.get(roomId)
   await withRoomRotationLock(roomId, () => storeRoomRotation(deviceStore, roomId, {
@@ -15537,8 +15545,8 @@ function ingestControl(messages: ChatMessage[]): void {
       case 'link': {
         const s = session, authority = roomAuthority()
         if (!s || !authority || nodeRoom || roomUsesBothy || keeperParticipant !== undefined) break
-        if (!verifyRoomLink({ roomId: s.roomId, version: control.version, bearer: control.bearer, sig: control.sig, authority })) break
-        void adoptAnnouncedLink(s, control.bearer).catch(() => {
+        if (!verifyRoomLink({ roomId: s.roomId, version: control.version, rotatedAt: control.rotatedAt, bearer: control.bearer, sig: control.sig, authority })) break
+        void adoptAnnouncedLink(s, control.bearer, control.rotatedAt).catch(() => {
           controlSeen.delete(m.id)
           if (session === s) setStatus('This room changed to asking first, and this device could not save its new link. Check this browser’s storage, then open the room again.')
         })

@@ -55,8 +55,13 @@ function stateMessage(roomId: string, state: AskFirstState): Uint8Array {
   return digest(`kithmoot/v1/ask-first-state:${requireRoomId(roomId)}:${requireVersion(state.version)}:${state.on ? 1 : 0}:${state.can ? 1 : 0}`)
 }
 
-function linkMessage(roomId: string, version: number, bearer: string): Uint8Array {
-  return digest(`kithmoot/v1/room-link:${requireRoomId(roomId)}:${requireVersion(version)}:${requireBearer(bearer)}`)
+function requireRotatedAt(rotatedAt: number): number {
+  if (!Number.isSafeInteger(rotatedAt) || rotatedAt <= 0) throw new Error('rotatedAt must be a positive integer')
+  return rotatedAt
+}
+
+function linkMessage(roomId: string, version: number, rotatedAt: number, bearer: string): Uint8Array {
+  return digest(`kithmoot/v1/room-link:${requireRoomId(roomId)}:${requireVersion(version)}:${requireRotatedAt(rotatedAt)}:${requireBearer(bearer)}`)
 }
 
 function sign(message: Uint8Array, authoritySk: Uint8Array): string {
@@ -86,13 +91,15 @@ export function verifyAskFirstState(opts: { roomId: string; state: AskFirstState
  * key) for this room and its authority, with this bearer. Sent by a keeper
  * whose room asks first, so members' apps replace the link they share, and
  * the old one, which the keeper has retired, stops being passed on.
+ * `rotatedAt` is the room's own, the one every grant on that link carries,
+ * so a member's stored rotation matches a later grant exactly.
  */
-export function signRoomLink(opts: { roomId: string; version: number; bearer: string; authoritySk: Uint8Array }): string {
-  return sign(linkMessage(opts.roomId, opts.version, opts.bearer), opts.authoritySk)
+export function signRoomLink(opts: { roomId: string; version: number; rotatedAt: number; bearer: string; authoritySk: Uint8Array }): string {
+  return sign(linkMessage(opts.roomId, opts.version, opts.rotatedAt, opts.bearer), opts.authoritySk)
 }
 
-export function verifyRoomLink(opts: { roomId: string; version: number; bearer: string; sig: string; authority: string }): boolean {
-  return verify(() => linkMessage(opts.roomId, opts.version, opts.bearer), opts.sig, opts.authority)
+export function verifyRoomLink(opts: { roomId: string; version: number; rotatedAt: number; bearer: string; sig: string; authority: string }): boolean {
+  return verify(() => linkMessage(opts.roomId, opts.version, opts.rotatedAt, opts.bearer), opts.sig, opts.authority)
 }
 
 /** Every wire-format literal this module owns, for `src/labels.test.ts`. */
