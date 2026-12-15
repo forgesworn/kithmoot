@@ -29,15 +29,27 @@ Wok 0.7.0 or later, which has `wok-roomd`; arbitrary older builds lack
 required access and purge controls. Wok 0.8.4 and later ship
 `THIRD_PARTY_LICENSES.txt`, the source of `Shelter-THIRD_PARTY_LICENSES.txt`;
 for an earlier Wok, assemble that file from its dependencies' licences.
+A `provenance/` subdirectory holds each program's publication record, which
+the builder copies into the bundle and requires: `node-SHASUMS256.txt.asc`
+(Node.js's signed checksums), `spry-release-manifest.json`, and Wok's
+`wok-roomd-release.json` with `wok-roomd-release-attestation.json`. A bundle
+whose three dependencies are all `public` is labelled `public-release`;
+otherwise it is a `private-candidate`.
 
 ```
-node deploy/node/build-release.mjs --inputs INPUTS --output NEW_OUTPUT --platform linux-arm64
+node deploy/node/build-release.mjs --inputs INPUTS --output NEW_OUTPUT --platform linux-arm64 \
+  --archive kithmoot-node-VERSION-linux-arm64.tar.gz
 ```
 
 `linux-x64` is also a packaging target; only ARM64 has the recorded Linux
 execution proof. The builder reads current source, creates no network request
 and never uploads binaries. It records the exact files, modes and SHA-256
-hashes in `release.json`. Installation verifies the source bundle and its
+hashes in `release.json`. With `--archive` it also packs the bundle as a
+`.tar.gz` whose entries are owned by 0:0 with normalised modes and one
+timestamp: `SOURCE_DATE_EPOCH` when set, otherwise the source commit's time.
+The same source, inputs and timestamp give the same `release.json` and the
+same tar; the compressed bytes can differ between zlib builds, so compare a
+rebuild with a published archive after decompressing it. Installation verifies the source bundle and its
 copied staging directory. This detects damaged or substituted files; an
 integrity manifest is not a publisher signature. Verify external archive
 provenance before running any downloaded executable with root authority.

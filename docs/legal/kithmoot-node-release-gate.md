@@ -83,15 +83,19 @@ operation, and no deadline reset or exemption is claimed for that period
   sanctions `[U]` still apply.
 - **The builder's label.** Since #1219 the builder's notice opens
   "KithMoot Node release candidate, published for testing."
-  (`deploy/node/build-release.mjs:45`), but it still stamps
-  `distribution: 'private-candidate'` into `release.json` (`:80`). The
-  published `rc.3` archives carry `public-release` and were not produced by
-  that builder unmodified. `rc.4` keeps `rc.3`'s `public-release` and carries
-  the builder's notice text. The installer accepts either value and compares
-  none across updates (`release.ts:53,57`; `operator.ts:195-197`). A machine
-  label restricts nobody, so it does not alter the public-domain reading in
-  note 6 `[U]`. Whether the builder should stamp `public-release` is for the
-  owner `[DECISION]`. The privacy and terms pages
+  (`deploy/node/build-release.mjs:63`). The published `rc.3` and `rc.4`
+  archives carry `public-release` and were assembled outside the builder,
+  which then stamped `private-candidate`. On 15 December the owner chose to
+  bring the builder into line: it now stamps `public-release` when all three
+  bundled programs are public, as the installer requires of that label, and
+  `private-candidate` otherwise (`build-release.mjs:100`; `release.ts:57`).
+  It also copies each program's provenance record (`build-release.mjs:49-53`)
+  and can pack the archive. Run on `rc.4`'s source and inputs, it reproduces
+  `rc.4`'s `release.json` and decompressed archives byte for byte on both
+  architectures. The installer accepts either label and compares none across
+  updates (`release.ts:53,57`; `operator.ts:195-197`). A machine label
+  restricts nobody, so it does not alter the public-domain reading in note 6
+  `[U]`. The privacy and terms pages
   said signed candidates "are available to operators for controlled
   trials". On 11 December the owner chose to reword both
   (`site/privacy/index.html:49`, `site/terms/index.html:53`): the
@@ -262,7 +266,7 @@ profile, update or account lookups; those existing disclosures still apply.
 
 | Gap | Evidence and action | Status, 15 December 2026 | Who decides |
 | --- | --- | --- | --- |
-| Public dependencies and notices | The node candidates are public prereleases; `rc.3` and `rc.4` carry signed manifests (`rc.4`'s verified after download, 15 December). Bundles carry file hashes (`src/node/kithmoot-node/release.ts:34-36`). Since #1219 the builder fails unless the Node.js licence, Spry's licence, notice and third-party licences, and the Shelter (`wok-roomd`) licence and third-party licences are present (`deploy/node/build-release.mjs:28-35`). The `rc.3` archives carry Spry's notice and third-party file, Wok's third-party archive and provenance for all three dependencies, each marked public; `rc.4` carries the same notices under the builder's names, with Wok's as a readable `Shelter-THIRD_PARTY_LICENSES.txt`. A release must carry `bin/spry-node` and `bin/wok-roomd` (`release.ts:13`). Wok `v0.8.4` (bundled in `rc.4`) publishes its source archive and ships `THIRD_PARTY_LICENSES.txt` in its relay archive; Wok and Spry are public MIT repositories. Whether the notices are sufficient is licence compliance, which the note does not cover (section 13). The builder still stamps `private-candidate` (`:80`) while the published archives say `public-release`. | Open: builder label `[DECISION]`; notices present in `rc.3` and `rc.4` and required by the builder | Owner `[INPUT: publication of source and notices for each bundled dependency]` |
+| Public dependencies and notices | The node candidates are public prereleases; `rc.3` and `rc.4` carry signed manifests (`rc.4`'s verified after download, 15 December). Bundles carry file hashes (`src/node/kithmoot-node/release.ts:34-36`). Since #1219 the builder fails unless the Node.js licence, Spry's licence, notice and third-party licences, and the Shelter (`wok-roomd`) licence and third-party licences are present (`deploy/node/build-release.mjs:38-45`); since 15 December it also fails without each program's provenance record (`:46-53`). The `rc.3` archives carry Spry's notice and third-party file, Wok's third-party archive and provenance for all three dependencies, each marked public; `rc.4` carries the same notices under the builder's names, with Wok's as a readable `Shelter-THIRD_PARTY_LICENSES.txt`. A release must carry `bin/spry-node` and `bin/wok-roomd` (`release.ts:13`). Wok `v0.8.4` (bundled in `rc.4`) publishes its source archive and ships `THIRD_PARTY_LICENSES.txt` in its relay archive; Wok and Spry are public MIT repositories. Whether the notices are sufficient is licence compliance, which the note does not cover (section 13). Since 15 December the builder stamps `public-release` when every dependency is public (`:100`), as the published archives say. | Builder label settled 15 December; notices present in `rc.3` and `rc.4` and required by the builder | Owner `[INPUT: publication of source and notices for each bundled dependency]` |
 | Actual operator and hosting | Provider logs and snapshots, controller and contact details, purpose, retention and service role depend on each deployment. Note 3.2 requires the relevant privacy information `[P]`; the software publisher cannot supply another operator's facts. | Open. The Archy node recorded on 8 November is ForgeSworn's own closed test node (above, note 2.10); it was running on 11 December | Each deploying operator; for the test node, the owner |
 | Classification | A room relay with application-admission records differs from a generic blind packet relay. Assess the combined service under 2.2 and 2.11; there is no public TURN position left to inherit, as that service closed on 8 November. Applicability remains `[U]`. Veil polls add a link-holder surface to weigh under 2.10 `[U]`. | Open; restated | Each operator; `[LEGAL REVIEW: only if the unresolved role changes the chosen deployment]` |
 | Network and devices | Later evidence: sustained TURN over TLS 443 with recovery in an isolated container (`docs/evidence/kithmoot-node-sustained-media-20261105.json`), a capacity run (`docs/evidence/node-room-capacity-20261114.json`) and the private Archy backend upgrade (`docs/evidence/node-backend-archy-20261108.json`). None is a test between independent networks with real people, public trust, or a physical GrapheneOS acceptance. | Open; evidence added, limits unchanged | Engineering and owner, using named test evidence |
