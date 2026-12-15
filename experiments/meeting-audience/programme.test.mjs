@@ -10,11 +10,11 @@ import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse, lowLatency = false) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -314,4 +314,45 @@ test('a refused start fails the reader wave before any segment checks', async t 
     await assert.rejects(readers.run(), /Start HTTP 429/)
     assert.deepEqual({ posts, initial, other }, { posts: 20, initial: 19, other: 0 })
   } finally { await readers.close() }
+})
+
+test('audio selection is opt-in and confined to a second distinct Sapflow event', async t => {
+  const { viewer } = await fixture(t)
+  assert.deepEqual(await viewer('audio/index.m3u8').done, [404, ''])
+  for (const audioEvent of ['event-test', '', 'event-x/other', 'event-x?name=y', 'http://example.org', null]) {
+    assert.throws(() => programmeRoute({ port: 9000, event: 'event-test', audioEvent }))
+  }
+})
+
+test('audio and video never share bytes, but share withdrawal and the same meeting limits', { timeout: 5000 }, async t => {
+  const lifetime = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, lifetime.signal, undefined, false, 'event-audio')
+  const paths = ['clip_seg5.mp4', 'audio/clip_seg5.mp4', 'audio/clip_seg5.mp4']
+  const wave = paths.map(path => viewer(path).done)
+  await ready(3, 2)
+  assert.deepEqual(reads.map(r => r.path).sort(), ['/live/event-audio/clip_seg5.mp4', '/live/event-test/clip_seg5.mp4'])
+  for (const { path, response } of reads) response.end(path.includes('event-audio') ? 'sound' : 'picture')
+  assert.deepEqual(await Promise.all(wave), [[200, 'picture'], [200, 'sound'], [200, 'sound']])
+  for (const path of ['audio/../clip_seg5.mp4', 'audio/audio/index.m3u8', 'audio/stream.m3u8?event=x']) {
+    assert.deepEqual(await viewer(path).done, [404, ''])
+  }
+  const waiting = [viewer('stream.m3u8').done, viewer('audio/stream.m3u8?_HLS_msn=10').done]
+  await ready(8, 4)
+  lifetime.abort()
+  assert.deepEqual(await Promise.all(waiting), [[410, ''], [410, '']])
+  assert.deepEqual(await viewer('audio/index.m3u8').done, [410, ''])
+})
+
+test('refuse a misconfigured picture feed before a listener downloads any video', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, false, 'event-radio')
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=160000,AVERAGE-BANDWIDTH=128000,CODECS="mp4a.40.2"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('mp4a', 'avc1.4d400d,mp4a'),
+    master.replace('stream.m3u8', '../stream.m3u8'), master + master].entries()) {
+    const pending = viewer('audio/index.m3u8').done
+    await ready(i + 1, i + 1)
+    assert.equal(reads[i].path, '/live/event-radio/index.m3u8')
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i ? [503, ''] : [200, master])
+  }
 })

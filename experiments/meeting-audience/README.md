@@ -39,11 +39,25 @@ segments and whole-segment origins it targets four seconds. Native HLS
 can use different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
 
+For **Listen only**, publish the same permitted mix as a separate AAC-LC
+event on that Sapflow server. Supply both IDs when starting the demo.
+
+```sh
+SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_AUDIO_EVENT=event-sound npm start
+```
+
+The operator must check that the two feeds cover the same meeting and
+consent. The player checks Sapflow's single AAC variant before playing
+audio. It never chooses video automatically if audio fails. Switching
+stops the current feed and rejoins near live with the same volume and
+mute setting. Expect a short gap. Ending the programme stops both feeds
+for this audience. The upstream publishers remain under operator control.
+
 The watch panel and media route are absent by default. This loopback
 prototype gives anyone who can reach the page access to the selected
 programme. It has no viewer authorisation. Keep private meetings off it.
 Use an event ID starting with `event-` followed by 1–122 lowercase letters,
-digits or hyphens. The server reads only that event's playlists and MP4
+digits or hyphens. The server reads only the selected events’ playlists and MP4
 fragments from 127.0.0.1. It sends no browser credentials to Sapflow,
 follows no redirects and stores no media cache. Overlapping requests for
 the same object share one read, including the exact playlist query string.
@@ -51,7 +65,7 @@ The route removes the entry before sending the complete object. Each new
 request after that starts a fresh read. The last departing viewer cancels
 an unfinished read.
 
-Each event allows 96 distinct reads and 8,192 open media responses. It
+The feeds share 96 distinct reads and 8,192 open media responses. The server
 counts up to 64 MiB of shared payloads, including objects still being
 sent. The per-object limits are 512 KiB for playlists and 8 MiB for MP4.
 These limits exclude HTTP, socket and runtime overhead. The source gets
@@ -140,6 +154,21 @@ that the signed tally and receipts remain identical.
 This serves a standalone audience page for local qualification. Integration
 with the KithMoot room experience, actual eligibility, TLS, a public origin
 and physical mobile devices each need their own qualification.
+
+## Check audio-only playback
+
+From this directory, install the pinned dependencies and Playwright
+Chromium. Put FFmpeg with libx264 and AAC, and `srt-live-transmit`, on
+your PATH. Use the [Sapflow build below](https://github.com/forgesworn/sapflow/tree/8546dd3abdd682e282ee73a53794096adcf52f08).
+
+```sh
+KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow npm run test:listen
+```
+
+This launches disposable loopback publishers and a silent Chromium
+viewer. It checks a generated tone, the absence of video requests while
+listening, switching to a 720p picture and back, withdrawal and chat in
+both low-latency and whole-segment modes.
 
 ## Rehearse programme delivery with chat and voting
 

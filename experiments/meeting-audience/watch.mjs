@@ -4,7 +4,12 @@ const status = document.getElementById('playback')
 const watch = document.getElementById('watch')
 const edge = document.getElementById('edge')
 const leave = document.getElementById('leave')
-const source = '/programme/index.m3u8'
+const audio = document.querySelector('#programme audio')
+const listening = document.getElementById('listening')
+const radio = document.getElementById('listen')
+const change = document.getElementById('switch')
+const panel = document.getElementById('programme')
+const hasAudio = panel.hasAttribute('data-audio')
 let current
 
 function stop(message) {
@@ -13,24 +18,34 @@ function stop(message) {
   current = undefined
   session.events.abort()
   clearTimeout(session.timer)
+  const { media, button } = session
   watch.textContent = 'Watch with sound'
+  radio.textContent = 'Listen only'
+  watch.disabled = radio.disabled = panel.dataset.state !== 'available'
+  // Carry volume and mute across both a switch and a later restart.
+  const other = session.audioOnly ? video : audio
+  other.muted = media.muted
+  other.volume = media.volume
   session.player?.destroy()
-  video.pause()
-  video.removeAttribute('src')
-  video.load()
-  video.hidden = edge.hidden = leave.hidden = true
-  video.controls = false
+  media.pause()
+  media.removeAttribute('src')
+  media.load()
+  media.hidden = listening.hidden = change.hidden = edge.hidden = leave.hidden = true
+  media.controls = false
   welcome.hidden = false
   status.textContent = message
-  watch.focus({ preventScroll: true })
+  button.focus({ preventScroll: true })
 }
 
-async function start() {
-  if (current || watch.disabled) return
-  const session = { events: new AbortController() }
+async function start(audioOnly) {
+  const button = audioOnly ? radio : watch
+  if (current || button.disabled || (audioOnly && !hasAudio)) return
+  const session = { events: new AbortController(), audioOnly, button, media: audioOnly ? audio : video }
   current = session
   if (panel.hasAttribute('data-paced')) {
-    watch.textContent = 'Cancel'
+    button.textContent = 'Cancel'
+    const other = audioOnly ? watch : radio
+    other.disabled = true
     status.textContent = 'Joining the broadcast…'
     session.timer = setTimeout(() => {
       if (session === current) stop('Could not connect. Try again.')
@@ -63,21 +78,28 @@ async function start() {
 
 async function connect(session) {
   if (session !== current) return
-  const listen = (event, callback) => video.addEventListener(event, callback, { signal: session.events.signal })
+  const { media, audioOnly } = session
+  const source = audioOnly ? '/programme/audio/index.m3u8' : '/programme/index.m3u8'
+  const listen = (event, callback) => media.addEventListener(event, callback, { signal: session.events.signal })
   const fail = () => {
-    if (current === session) stop('Programme unavailable. Try again in a moment.')
+    if (current === session) stop(audioOnly ? 'Audio unavailable. Try again or choose video.'
+      : 'Programme unavailable. Try again in a moment.')
   }
   status.textContent = 'Connecting…'
   welcome.hidden = true
-  video.hidden = leave.hidden = false
-  video.controls = true
-  video.focus({ preventScroll: true })
+  listening.hidden = !audioOnly
+  change.hidden = !hasAudio
+  change.textContent = audioOnly ? 'Watch video' : 'Listen only'
+  leave.textContent = audioOnly ? 'Stop listening' : 'Stop watching'
+  media.hidden = leave.hidden = false
+  media.controls = true
+  media.focus({ preventScroll: true })
   listen('playing', () => { status.textContent = 'Playing' })
   listen('waiting', () => { status.textContent = 'Buffering…' })
   listen('pause', () => { status.textContent = 'Paused' })
   listen('ended', () => stop('Programme ended'))
   listen('error', fail)
-  listen('progress', () => { edge.hidden = !video.seekable.length })
+  listen('progress', () => { edge.hidden = !media.seekable.length })
   // Load the local decoder only when someone opts into playback.
   let Hls
   try { Hls = (await import('/hls.js')).default } catch { /* Try native HLS below. */ }
@@ -128,7 +150,7 @@ async function connect(session) {
         return
       }
       player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
-      if (video.currentTime || video.buffered.length) return
+      if (media.currentTime || media.buffered.length) return
       // Longer segments still need parts until the live target is playable.
       if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
       // hls.js chose its initial position before the playlist callback.
@@ -138,44 +160,54 @@ async function connect(session) {
     }
     player.on(Hls.Events.LEVEL_UPDATED, onPlaylist)
     player.loadSource(source)
-    player.attachMedia(video)
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = source
+    player.attachMedia(media)
+  } else if (media.canPlayType('application/vnd.apple.mpegurl')) {
+    media.src = source
   } else {
     stop('This browser cannot play the programme.')
-    watch.disabled = true
+    session.button.disabled = true
     return
   }
   play(session)
 }
 
 function play(session) {
-  video.play().catch(error => {
+  session.media.play().catch(error => {
     if (current === session && error.name === 'NotAllowedError') status.textContent = 'Press play to hear the meeting.'
   })
 }
 
-watch.addEventListener('click', () => {
-  if (current) stop('Cancelled')
-  else void start()
+for (const button of [watch, radio]) {
+  button.addEventListener('click', () => {
+    if (current) stop('Cancelled')
+    else void start(button === radio)
+  })
+}
+change.addEventListener('click', () => {
+  if (!current || !hasAudio) return
+  const { audioOnly } = current
+  stop('')
+  void start(!audioOnly)
 })
 edge.addEventListener('click', () => {
-  const ranges = video.seekable
-  if (!current || !ranges.length) return
+  if (!current) return
+  const { media } = current
+  const ranges = media.seekable
+  if (!ranges.length) return
   const last = ranges.length - 1
   const target = current.player?.liveSyncPosition ?? ranges.end(last) - 2
-  video.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
+  media.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
   play(current)
 })
-leave.addEventListener('click', () => stop('Stopped watching'))
+leave.addEventListener('click', () => stop(current?.audioOnly ? 'Stopped listening' : 'Stopped watching'))
 window.addEventListener('pagehide', () => stop('Stopped watching'))
 
 // Wait for the meeting to confirm availability on every connection.
 // A viewer who missed withdrawal must not keep playing buffered media.
-const panel = document.getElementById('programme')
 function updateProgramme() {
   const state = panel.dataset.state
-  watch.disabled = state !== 'available'
+  watch.disabled = radio.disabled = state !== 'available'
+  radio.hidden = !hasAudio || state === 'ended'
   if (state === 'available') {
     if (!current) status.textContent = ''
     return

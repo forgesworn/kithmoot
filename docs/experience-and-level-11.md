@@ -280,7 +280,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound
   activation, captions, quality, fullscreen and “Back to live”. A viewer
-  needs no camera permission. Keep hands, moderated questions, reactions and
+  needs no camera permission. The [local listening trial](programme-listening.md#listening-without-downloading-video)
+  checks manual switching when a separate audio feed is available.
+  Keep hands, moderated questions, reactions and
   polls on a bounded channel, with a separate grant to write. Integrate the
   prototype with real eligibility, reconnect, mute, removal, deduplication
   and slow-reader limits. Align prompts with what viewers have seen. Exercise

@@ -262,9 +262,10 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     }
     if (media) {
       const index = pages.get('/')
-      const panel = await readFile(join(assets, 'programme.html'), 'utf8')
-      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->',
-        starts ? panel.replace('<section ', '<section data-paced ') : panel))
+      const template = await readFile(join(assets, 'programme.html'), 'utf8')
+      const flags = (programme.audioEvent ? ' data-audio' : '') + (starts ? ' data-paced' : '')
+      const panel = template.replace('<section ', '<section' + flags + ' ')
+      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', panel))
       pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })
       pages.set('/hls.js', { body: await readFile(join(assets, 'node_modules/hls.js/dist/hls.min.mjs')), mime: 'text/javascript' })
       pages.set('/hls-licence.txt', { body: await readFile(join(assets, 'node_modules/hls.js/LICENSE')), mime: 'text/plain' })

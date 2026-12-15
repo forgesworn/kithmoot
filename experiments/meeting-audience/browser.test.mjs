@@ -99,6 +99,7 @@ for (const engine of [chromium, webkit]) {
       try {
         await viewer.goto(link + '&chat=' + config.writerPasses[0].pass)
         await viewer.locator('#watch:enabled').waitFor()
+        assert(await viewer.locator('#listen').isHidden())
       } finally {
         requests.unsubscribe(capture)
       }
@@ -238,7 +239,7 @@ for (const engine of [chromium, webkit]) {
     const config = await prepareMeeting({ question: 'Topic?', labels: ['A', 'B'],
       opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
     const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port: 1, event: 'event-join', startsPerSecond: 40 } })
+      programme: { port: 1, event: 'event-join', audioEvent: 'event-radio', startsPerSecond: 40 } })
     t.after(() => meeting.close())
     const browser = await engine.launch()
     t.after(() => browser.close())
@@ -260,8 +261,9 @@ for (const engine of [chromium, webkit]) {
       return route.fulfill({ json: { waitMs: 1250 } })
     })
     const first = page.waitForResponse('**/watch-start')
-    await watch.click()
+    await page.getByRole('button', { name: 'Listen only' }).click()
     await first
+    assert(await watch.isDisabled())
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.getByText('Cancelled', { exact: true }).waitFor()
     await watch.click()
@@ -285,5 +287,7 @@ for (const engine of [chromium, webkit]) {
     await page.getByRole('heading', { name: 'Programme ended' }).waitFor()
     assert(await page.locator('#watch').isDisabled())
     assert(await page.locator('video').isHidden())
+    assert(await page.locator('audio').isHidden())
+    assert(await page.locator('#listen').isHidden())
   })
 }
