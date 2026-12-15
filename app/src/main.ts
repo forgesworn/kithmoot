@@ -14537,7 +14537,8 @@ function renderMeeting(): void {
   }
   // A hand counts until its owner is seated on a connection in the call: a
   // seat left on an earlier connection is no answer to it.
-  const roster = session?.participants() ?? []
+  // Read only on a stage: everywhere else the policy alone decides.
+  const roster = stage ? session?.participants() ?? [] : []
   const seatedHere = (p: string): boolean => stage
     ? rosterSeatPlace(stage, roster.find(v => v.participant === p)) === 'here'
     : allowsMedia(session, policy, p)
@@ -14613,7 +14614,7 @@ function renderMeeting(): void {
     $('stageCount').textContent = 'This stage belongs to an earlier call or device. End it to start a new stage.'
     return
   }
-  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call' | 'callJoins'>[] = [...roster]
+  const views: Pick<ParticipantView, 'participant' | 'name' | 'agent' | 'call' | 'callJoins'>[] = stage ? [...roster] : [...(session?.participants() ?? [])]
   if (stage) {
     for (const participant of [...stage.seats.map(s => s.participant), ...stage.waiting]) {
       if (!views.some(v => v.participant === participant)) views.push({ participant, agent: false })
