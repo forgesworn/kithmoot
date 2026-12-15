@@ -6948,6 +6948,22 @@ function flagRoomKeyApproval(roomId: string, participant: string, epoch: number)
   })
 }
 
+/** Keep what a room that knocks handed over at its door: its key at the
+ *  room's current epoch, the room's last month as the grant carries it, and
+ *  whether its authority answers catch-up (a keeper's room does). */
+function keepOwnerApprovedGrant(roomId: string, participant: string, link: string,
+  admission: Awaited<ReturnType<typeof requestOwnerApprovedRoomAdmission>>, current: () => boolean): Promise<RoomRotation> {
+  return withRoomRotationLock(roomId, () => {
+    if (!current()) throw new Error('Room admission cancelled.')
+    const prior = loadRoomRotation(deviceStore, roomId, participant)
+    const { desk, passed, ...epoch } = admission.epoch
+    return storeRoomRotation(deviceStore, roomId, {
+      participant, link, admission: { ...admission, epoch }, past: passed ?? prior?.past ?? [],
+      ...(desk === 'authority' ? { desk } : {}),
+    }, nowSeconds())
+  })
+}
+
 async function closeRoomForKeyChange(s: RoomSession, message: string): Promise<void> {
   if (dockedCall?.session === s) { await endDockedCall('user', message); return }
   if (session !== s) return
@@ -7255,17 +7271,8 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
             if (!askedFrom) throw new Error('Choose a persona before asking to join this room.')
             const admission = await requestOwnerApprovedRoomAdmission(request)
             const link = encodeRoomLink(joinLinkBase(), parsedLink)
-            const rotation = await withRoomRotationLock(rotatedRoomId, () => {
-              if (!current() || currentParticipant() !== askedFrom) throw new Error('Room admission cancelled.')
-              const prior = loadRoomRotation(deviceStore, rotatedRoomId, askedFrom)
-              // The room's last month as the grant hands it over, and whether
-              // its authority answers catch-up (a keeper's room does).
-              const { desk, passed, ...epoch } = admission.epoch
-              return storeRoomRotation(deviceStore, rotatedRoomId, {
-                participant: askedFrom, link, admission: { ...admission, epoch }, past: passed ?? prior?.past ?? [],
-                ...(desk === 'authority' ? { desk } : {}),
-              }, nowSeconds())
-            })
+            const rotation = await keepOwnerApprovedGrant(rotatedRoomId, askedFrom, link, admission,
+              () => current() && currentParticipant() === askedFrom)
             if (!current()) throw new Error('Room admission cancelled.')
             adoptRoomRotation(parsedLink, rotation)
             setStatus('')
@@ -13144,11 +13151,96 @@ const EPOCH_JOIN_RETRY_MS = 5_000
  *  must not look current. */
 function renderEpochWaiting(waiting: boolean, why: EpochWaitReason = 'unanswered'): void {
   const notice = $('epochNotice')
-  notice.textContent = waiting ? (why === 'unknown' ? EPOCH_LET_IN_NOTICE : session && keeperDeskRoom(session) ? KEEPER_DESK_WAITING : EPOCH_WAITING_NOTICE) : ''
+  const desk = !!session && keeperDeskRoom(session)
+  const back = session ? knockingBack.get(session)?.state : undefined
+  notice.textContent = !waiting ? ''
+    : desk && back === 'let in' ? KEEPER_DESK_WAITING
+    : desk && why === 'unknown' ? back === 'unanswered' ? KNOCK_BACK_UNANSWERED : KNOCKING_BACK_IN_ROOM
+    : why === 'unknown' ? EPOCH_LET_IN_NOTICE : desk ? KEEPER_DESK_WAITING : EPOCH_WAITING_NOTICE
   notice.hidden = !waiting
 }
 
 const KEEPER_DESK_WAITING = 'Waiting for the room’s keeper to bring this device up to date. Messages may be missing until it does.'
+/** The same, at the door: nothing of the room is on screen yet. */
+const KEEPER_DESK_JOIN_WAITING = 'This room has moved to a new key. Waiting for the room’s keeper to bring this device up to date.'
+
+/** A keeper's room whose desk no longer knows this device asks the room's
+ *  admins to let it in again: the words while it does, at the door and in
+ *  the room, and when nobody answers or somebody says no. */
+const KNOCKING_BACK_IN = 'The room’s keeper needs to let this device in again. Asking the room’s admins…'
+const KNOCKING_BACK_IN_ROOM = 'The room’s keeper needs to let this device in again. Asking the room’s admins now. Messages may be missing until one of them answers.'
+const KNOCK_BACK_UNANSWERED = 'Nobody who can let this device back in has answered yet. It asks again in a few minutes. Messages may be missing until then.'
+const KNOCK_BACK_DECLINED = 'Someone in the room declined your request to come back in. Ask them before trying again.'
+/** How long a room on screen leaves its admins before asking again: each
+ *  knock is a new card for every one of them. */
+const KNOCK_BACK_AGAIN_MS = 5 * 60_000
+
+/**
+ * Knock again on a keeper room's link for this device: the request its door
+ * sends, with the same name and proof, which the room's admins answer, and
+ * which a keeper that knows the account answers at once. What it hands over
+ * is kept as this device's access to the room. Throws what the knock throws:
+ * declined, nobody answered, or cancelled.
+ */
+async function knockBackIn(roomId: string, participant: string, current: () => boolean, signal: AbortSignal): Promise<RoomRotation> {
+  const held = loadRoomRotation(deviceStore, roomId, participant)
+  const invitation = held ? parseRoomLink(held.link).invitation : undefined
+  if (!held || !invitation || invitation.ownerApprovedRoom !== roomId) throw new Error(OLD_ROOM_KEY_REPLACED)
+  const live = () => current() && !signal.aborted
+  const pool = configuredPool(parseRoomLink(held.link).relays)
+  try {
+    const askedFrom = currentParticipant() ?? currentIdentity().pubkey
+    // Proof only as the persona the room knows this device by, and only
+    // with what can sign for it here and now (see the door's request).
+    const identity = askedFrom !== participant ? undefined
+      : askedFrom === nostrSession?.pubkey ? nostrSession?.signer
+      : !expectedAccount && !isPairedSecondary(deviceStore) ? localIdentity(participantKey()) : undefined
+    const name = joiningName()
+    const admission = await requestOwnerApprovedRoomAdmission({
+      transport: admissionRequestTransport(pool, { current: live, phase: () => {} }),
+      invitation, timeoutMs: KNOCK_WAIT_MS, signal, participant,
+      ...(name !== undefined ? { name } : {}), ...(identity !== undefined ? { identity } : {}),
+    })
+    return await keepOwnerApprovedGrant(roomId, participant, held.link, admission, live)
+  } finally { pool.close() }
+}
+
+/** Rooms on screen, or docked, asking to be let back in, and how it is going. */
+const knockingBack = new WeakMap<RoomSession, { state: 'asking' | 'unanswered' | 'let in'; stop: AbortController }>()
+
+/** Ask the room's admins to let this device back in, for a room that stays
+ *  open meanwhile. Let in: the keeper's desk now knows this device and its
+ *  next answer brings it up to date. Declined: the room closes and says so.
+ *  Nobody answered: it says so, and asks again later. */
+function knockBackFromRoom(s: RoomSession): void {
+  const asked = knockingBack.get(s)
+  if (asked && asked.state !== 'let in') return
+  const stop = new AbortController()
+  const entry: { state: 'asking' | 'unanswered' | 'let in'; stop: AbortController } = { state: 'asking', stop }
+  knockingBack.set(s, entry)
+  const live = () => !s.closed && knockingBack.get(s) === entry && (session === s || dockedCall?.session === s)
+  const shown = () => { if (session === s) renderEpochWaiting(s.awaitingEpoch, 'unknown') }
+  shown()
+  knockBackIn(s.roomId, s.participant, live, stop.signal).then(() => {
+    if (!live()) return
+    entry.state = 'let in'
+    shown()
+  }, error => {
+    if (!live()) return
+    if (error instanceof InvitationDeclinedError) {
+      knockingBack.delete(s)
+      void closeRoomForKeyChange(s, KNOCK_BACK_DECLINED).catch(failure => setStatus(describeError(failure)))
+      return
+    }
+    entry.state = 'unanswered'
+    shown()
+    setTimeout(() => {
+      if (!live() || entry.state !== 'unanswered') return
+      knockingBack.delete(s)
+      if (s.awaitingEpoch) knockBackFromRoom(s)
+    }, KNOCK_BACK_AGAIN_MS)
+  })
+}
 
 /** This rotated session's room has a keeper whose desk answers catch-up. */
 function keeperDeskRoom(s: RoomSession): boolean {
@@ -13156,10 +13248,17 @@ function keeperDeskRoom(s: RoomSession): boolean {
 }
 
 function sessionEpochWaiting(s: RoomSession, waiting: boolean, why: EpochWaitReason): void {
+  const desk = rotatedSessions.has(s) && keeperDeskRoom(s)
   // A room whose keeper answers catch-up waits for the keeper, as any room
-  // waits for a member: it does not need its host to approve it again,
-  // unless the keeper no longer knows this person, who then knocks again.
-  if (waiting && rotatedSessions.has(s) && !(keeperDeskRoom(s) && why !== 'unknown')) {
+  // waits for a member: it does not need its host to approve it again. One
+  // whose keeper no longer knows this device stays open, and asks the
+  // room's admins to let it back in. A door opening sees to its own.
+  if (waiting && desk && why === 'unknown' && (!joining || dockedCall?.session === s)) knockBackFromRoom(s)
+  if (!waiting || why !== 'unknown') {
+    const asked = knockingBack.get(s)
+    if (asked) { asked.stop.abort(); knockingBack.delete(s) }
+  }
+  if (waiting && rotatedSessions.has(s) && !desk) {
     if (!joining || dockedCall?.session === s) {
       void flagRoomKeyApproval(s.roomId, s.participant, s.epoch)
         .then(() => closeRoomForKeyChange(s, ROOM_KEY_APPROVAL_NEEDED))
@@ -21060,7 +21159,29 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // trying, for as long as the person stays on this screen, until a
     // member comes online and brings this device up to date.
     if (err instanceof EpochUnreachableError) {
-      if (failed && rotatedSessions.has(failed) && !(keeperDeskRoom(failed) && !err.unknown)) {
+      const desk = !!failed && rotatedSessions.has(failed) && keeperDeskRoom(failed)
+      // The keeper's desk no longer knows this device: ask the room's
+      // admins to let it back in, as the door does, and come in on what
+      // they hand over. Declined, or nobody answered, the door says which.
+      if (failed && desk && err.unknown) {
+        setStatus(KNOCKING_BACK_IN, 'progress')
+        const asking = new AbortController()
+        admissionController?.abort()
+        admissionController = asking
+        try {
+          await knockBackIn(failed.roomId, failed.participant, () => generation === roomGeneration, asking.signal)
+        } catch (error) {
+          if (generation === roomGeneration && !asking.signal.aborted) showArrivalFailure(error)
+          return
+        } finally {
+          if (admissionController === asking) admissionController = undefined
+        }
+        if (generation !== roomGeneration) return
+        retrying = true
+        await startSession(asVisitor, { deadline: Date.now() + 20_000, signerRetried: retry?.signerRetried })
+        return
+      }
+      if (failed && rotatedSessions.has(failed) && !desk) {
         try {
           await flagRoomKeyApproval(failed.roomId, failed.participant, failed.epoch)
           if (generation === roomGeneration) showArrivalFailure(new Error(ROOM_KEY_APPROVAL_NEEDED))
@@ -21069,7 +21190,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       retrying = true
       console.error('join waiting for the room key:', describeError(err))
-      setStatus(err.unknown ? EPOCH_LET_IN_NOTICE : EPOCH_WAITING_NOTICE, 'progress', { symptom: 'room', failed: waitingFinding() })
+      setStatus(err.unknown ? EPOCH_LET_IN_NOTICE : desk ? KEEPER_DESK_JOIN_WAITING : EPOCH_WAITING_NOTICE, 'progress', { symptom: 'room', failed: waitingFinding() })
       await new Promise(resolve => setTimeout(resolve, EPOCH_JOIN_RETRY_MS))
       if (generation === roomGeneration) { await startSession(asVisitor, { deadline: Date.now() + 20_000, signerRetried: retry?.signerRetried }); return }
       return
