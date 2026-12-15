@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { devicePrivacyJourney, privacyAgentPrompt, privacyLevel, roomPrivacyJourney, type RoomDoor, type RoomPowers } from './privacy-journey.js'
+import { devicePrivacyJourney, KEEPER_CANNOT_ASK, KEEPER_NEEDS_UPDATE, ONLY_ROOM_ADMINS, privacyAgentPrompt, privacyLevel, roomPrivacyJourney, WAITING_FOR_KEEPER, type KeeperAskFirst, type RoomDoor, type RoomPowers } from './privacy-journey.js'
 import type { CallPrivacy, PrivacyRoute, PrivacyTrust } from './privacy-score.js'
 import type { StepSwitch } from './privacy-switch.js'
 
@@ -113,6 +113,54 @@ describe('every open room step offers a control this person can use, or says who
     expect(join('keeper', { keeper: true, askFirst: askLocked }).toggle).toBeUndefined()
   })
 
+  describe('a keeper room’s switch, from the keeper’s signed word', () => {
+    const keeper = (askFirst: KeeperAskFirst, admission: 'approved' | 'link' = 'link') =>
+      roomPrivacyJourney({ ...room, admission, powers: { ...member, door: 'keeper', keeper: true, keeperAskFirst: askFirst } })[1]!
+    const heard = (on: boolean, can = true) => ({ state: { on, can }, silent: false, admin: true, otherAdmins: 0 })
+
+    it('says nothing until the keeper is heard, and that it needs an update only on evidence', () => {
+      const unheard = keeper({ silent: false, admin: true, otherAdmins: 0 })
+      expect(unheard.toggle).toBeUndefined()
+      expect(unheard.step).toBe('')
+      expect(unheard.evidence).toBeUndefined()
+      const old = keeper({ silent: true, admin: true, otherAdmins: 0 })
+      expect(old.toggle).toBeUndefined()
+      expect(old.step).toBe(KEEPER_NEEDS_UPDATE)
+      expect(old.evidence).toBe('Anyone with the link can join. This room’s keeper lets them in.')
+    })
+
+    it('gives an admin the switch, off then on, met only by the signed state', () => {
+      const off = keeper(heard(false))
+      expect(off.achieved).toBe(false)
+      expect(off.toggle).toMatchObject({ setting: 'askFirst', label: 'Ask before letting people in', on: false, status: 'ready' })
+      expect(off.step).toBe('Turn it on to approve everyone who joins.')
+      expect(off.evidence).toBe('Anyone with the link can join. This room’s keeper lets them in.')
+      expect(off.action).toBeUndefined()
+      const on = keeper(heard(true), 'approved')
+      expect(on.achieved).toBe(true)
+      expect(on.toggle).toMatchObject({ on: true, status: 'ready' })
+      expect(on.evidence).toBe('Joining needs approval. This room’s keeper asks you about everyone new.')
+      expect(keeper({ ...heard(true), otherAdmins: 2 }, 'approved').evidence).toBe('Joining needs approval. This room’s keeper asks you and 2 other admins about everyone new.')
+      expect(keeper({ ...heard(true), otherAdmins: 1 }, 'approved').evidence).toBe('Joining needs approval. This room’s keeper asks you and 1 other admin about everyone new.')
+    })
+
+    it('shows the change under way, then what to do when it failed', () => {
+      const pending = keeper({ ...heard(false), pendingTo: true })
+      expect(pending.toggle).toMatchObject({ on: false, status: 'pending', to: true, note: WAITING_FOR_KEEPER })
+      const failed = keeper({ ...heard(false), failed: 'This room’s keeper didn’t answer. It may be offline. Try again in a few minutes.' })
+      expect(failed.toggle).toMatchObject({ on: false, status: 'failed', note: 'This room’s keeper didn’t answer. It may be offline. Try again in a few minutes.' })
+    })
+
+    it('locks it for a member, and for an admin whose keeper cannot ask first, each saying who can', () => {
+      const member = keeper({ ...heard(true), admin: false }, 'approved')
+      expect(member.toggle).toMatchObject({ on: true, status: 'locked', note: ONLY_ROOM_ADMINS })
+      expect(member.step).toBe('')
+      expect(member.evidence).toBe('Joining needs approval. This room’s keeper asks its admins about everyone new.')
+      expect(keeper({ ...heard(false), admin: false }).toggle).toMatchObject({ on: false, status: 'locked', note: 'Only this room’s admins can change this.' })
+      expect(keeper(heard(false, false)).toggle).toMatchObject({ status: 'locked', note: KEEPER_CANNOT_ASK })
+    })
+  })
+
   it('gives the maker the switch itself on the step, with no button to another page', () => {
     for (const door of ['device-open', 'device-asks', 'walk-in'] as const) {
       const step = join(door, { maker: true, move: true, askFirst: askOff })
@@ -154,7 +202,8 @@ describe('every open room step offers a control this person can use, or says who
     const asks = owner('approved', { maker: true, askFirst: { ...askOff, on: true } })
     expect(asks.achieved).toBe(true)
     expect(asks.toggle).toMatchObject({ on: true, status: 'ready' })
-    expect(asks.evidence).toBe('Joining needs your approval. Only this device can let people in.')
+    // Said only where it is true: a device holding the room's key as its maker.
+    expect(asks.evidence).toBe('Joining needs your approval. This device lets people in while the room is open on it.')
     expect(owner('approved', { askFirst: { ...askLocked, on: true } }).evidence).toBe('Joining needs approval from the person who made this room.')
     const open = owner('link', { maker: true, askFirst: askOff })
     expect(open.achieved).toBe(false)

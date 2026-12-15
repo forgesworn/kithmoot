@@ -79,7 +79,41 @@ export interface RoomPowers {
    *  as the caller's facts have it. Shown on the join step of a room whose
    *  link a device answers; never on a keeper's, node's or Bothy's. */
   askFirst?: StepSwitch
+  /** Ask before letting people in, for a keeper room: the keeper's word on
+   *  its door and what this person may do about it. */
+  keeperAskFirst?: KeeperAskFirst
 }
+
+/**
+ * A keeper room's "Ask before letting people in", as this person's app knows
+ * it. Only the keeper's signed `ask-first-state` says where the door stands:
+ * never this switch, and never a timer.
+ */
+export interface KeeperAskFirst {
+  /** The keeper's newest signed state, once heard. */
+  state?: { on: boolean; can: boolean }
+  /** The keeper is plainly running at the room's current key (its signed
+   *  admin list was heard there) and has never said a word about its door:
+   *  it predates the switch. */
+  silent: boolean
+  /** This person is one of the room's admins, as the keeper announced them. */
+  admin: boolean
+  /** How many admins the room has besides this person. */
+  otherAdmins: number
+  /** A switch this person turned that the keeper has not yet confirmed. */
+  pendingTo?: boolean
+  /** The last switch did not happen, and what to do. */
+  failed?: string
+}
+
+export const ONLY_ROOM_ADMINS = 'Only this room’s admins can change this.'
+export const KEEPER_NEEDS_UPDATE = 'This room’s keeper needs an update to ask first.'
+export const KEEPER_CANNOT_ASK = 'This room’s keeper can’t ask first. Whoever runs it can change that.'
+export const WAITING_FOR_KEEPER = 'Waiting for this room’s keeper…'
+export const KEEPER_DID_NOT_ANSWER = 'This room’s keeper didn’t answer. It may be offline. Try again in a few minutes.'
+export const KEEPER_DID_NOT_CHANGE = 'This room’s keeper didn’t make the change. Try again, or ask whoever runs it to check its log.'
+const KEEPER_LETS_IN = 'Anyone with the link can join. This room’s keeper lets them in.'
+const ASK_FIRST_SWITCH_LABEL = 'Ask before letting people in'
 
 interface RoomJourney extends JourneyRoutes {
   admission: 'approved' | 'members' | 'link'
@@ -102,12 +136,42 @@ function makerJoinStep(powers: RoomPowers): Pick<PrivacyMilestone, 'step' | 'act
     : { step: 'To approve everyone who joins, pair your KithMoot node, then move this room to it.', action: 'pairNode', actionLabel: 'Pair your node' }
 }
 
-/** A keeper room. Kept apart: an ask-first keeper mode will replace it. */
+/** A keeper room whose keeper's door is not known here. */
 function keeperJoinStep(): JoinStep {
   return {
-    evidence: 'Anyone with the link can join. This room’s keeper lets them in.',
+    evidence: KEEPER_LETS_IN,
     step: 'Only whoever runs this room’s keeper can change who can join.',
   }
+}
+
+/** A keeper room's join step: the switch, met or not, for whoever can turn
+ *  it, and for everybody else locked with who can. */
+function keeperAskFirstStep(askFirst: KeeperAskFirst): JoinStep {
+  const state = askFirst.state
+  // Running at this key and never a word on its door: it predates asking
+  // first. Not heard yet: nothing to say, since every keeper that asks
+  // first says where its door stands straight away.
+  if (!state) return askFirst.silent ? { step: KEEPER_NEEDS_UPDATE, evidence: KEEPER_LETS_IN } : { step: '' }
+  const others = askFirst.otherAdmins
+  const evidence = !state.on ? KEEPER_LETS_IN
+    : !askFirst.admin ? 'Joining needs approval. This room’s keeper asks its admins about everyone new.'
+    : others > 0 ? `Joining needs approval. This room’s keeper asks you and ${others} other admin${others === 1 ? '' : 's'} about everyone new.`
+    : 'Joining needs approval. This room’s keeper asks you about everyone new.'
+  const toggle = keeperAskFirstSwitch(askFirst)!
+  return { evidence, step: toggle.status === 'locked' ? '' : 'Turn it on to approve everyone who joins.', toggle }
+}
+
+/** A keeper room's switch, once its keeper has said where its door stands:
+ *  on the dial's step and in Room details alike. */
+export function keeperAskFirstSwitch(askFirst: KeeperAskFirst): StepSwitch | undefined {
+  const state = askFirst.state
+  if (!state) return undefined
+  const base = { setting: 'askFirst' as const, label: ASK_FIRST_SWITCH_LABEL, on: state.on }
+  return !state.can ? { ...base, status: 'locked', note: KEEPER_CANNOT_ASK }
+    : !askFirst.admin ? { ...base, status: 'locked', note: ONLY_ROOM_ADMINS }
+    : askFirst.pendingTo !== undefined ? { ...base, status: 'pending', to: askFirst.pendingTo, note: WAITING_FOR_KEEPER }
+    : askFirst.failed !== undefined ? { ...base, status: 'failed', note: askFirst.failed }
+    : { ...base, status: 'ready' }
 }
 
 /** What the link does now, as this device sees it. */
@@ -118,7 +182,9 @@ function doorEvidence(admission: RoomJourney['admission'], powers: RoomPowers): 
     case 'others': return 'Anyone with the link can ask to join. Other members’ devices let them in.'
     case 'walk-in': return 'Anyone with the link can join without asking.'
     case 'owner': return admission === 'approved'
-      ? powers.maker ? 'Joining needs your approval. Only this device can let people in.' : 'Joining needs approval from the person who made this room.'
+      // True of whichever device shows it: only one that holds the room's
+      // key as its maker does, and it answers while the room is open on it.
+      ? powers.maker ? 'Joining needs your approval. This device lets people in while the room is open on it.' : 'Joining needs approval from the person who made this room.'
       : powers.maker ? 'Anyone with the link can join. This device lets them straight in.' : 'Anyone with the link can join. The person who made this room lets them straight in.'
     default: return undefined
   }
@@ -127,6 +193,7 @@ function doorEvidence(admission: RoomJourney['admission'], powers: RoomPowers): 
 const SWITCH_DOORS: readonly RoomDoor[] = ['device-open', 'device-asks', 'others', 'walk-in', 'owner']
 
 function joinStep(admission: RoomJourney['admission'], powers: RoomPowers): JoinStep {
+  if (powers.door === 'keeper' && powers.keeperAskFirst) return keeperAskFirstStep(powers.keeperAskFirst)
   // The switch is the fix, on the step itself, met or not.
   if (powers.askFirst && admission !== 'members' && SWITCH_DOORS.includes(powers.door)) {
     return {
