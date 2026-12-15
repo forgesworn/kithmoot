@@ -174,6 +174,24 @@ as tight as the oldest app still open in the room. Agents that joined on
 the old link cannot restart on it: give them the new link, and a verified
 agent the room knew comes straight in.
 
+**In the web and desktop app.** The room's admins see the switch on the
+privacy dial's "Decide who can join" step, and in Room details. Turning it
+sends `ask-first` and shows the switch waiting until the keeper's signed
+`ask-first-state` with a newer version says so; after 45 seconds without
+it, the switch says whether the keeper answered at all. Everybody else sees
+it locked, saying only the room's admins can change it. "Needs an update"
+shows only for a keeper heard announcing its admins at the room's current
+key that never said where its door stands. On a signed `link`, a member's
+app shuts its member desk, keeps the room as one that knocks, asks only the
+keeper's desk to catch up from then on, and shares the new link. A knock
+(`approval-request` carrying `knock`) is a card for the room's admins only,
+"Let in" or "Not now", saying "Signed in as" the account the person proved
+or "Name not checked"; an admin in another room gets it over that page, and
+Let in there opens the room and answers. A room made in a browser follows
+the same order when its maker turns the switch on: a room at its first key
+moves to a second, the change is saved, the new link and state are said,
+and the room rekeys last, the rekey owed until it happens.
+
 **Knock.** `kithmoot-agent join <version 8 link> --name Tally` knocks under
 the identity it will use in the room, and waits for an admin: it knocks
 again every 90 seconds until `--wait <minutes>` (10 by default) runs out,

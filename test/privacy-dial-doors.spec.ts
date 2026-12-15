@@ -44,7 +44,7 @@ async function joinStep(page: Page): Promise<ReturnType<typeof dial>> {
 }
 
 /** Hold this device's room rekeys on their way to the relays until released. */
-async function holdRekeys(context: BrowserContext, relays: string[]): Promise<{ hold(on: boolean): void; held(): number; release(): void }> {
+async function holdRekeys(context: BrowserContext, relays: string[]): Promise<{ hold(on: boolean): void; held(): number; sendHeld(): void; release(): void }> {
   let holding = false
   const held: Array<() => void> = []
   for (const relay of relays) {
@@ -62,6 +62,7 @@ async function holdRekeys(context: BrowserContext, relays: string[]): Promise<{ 
   return {
     hold: on => { holding = on },
     held: () => held.length,
+    sendHeld: () => { for (const send of held.splice(0)) send() },
     release: () => { holding = false; for (const send of held.splice(0)) send() },
   }
 }
@@ -107,7 +108,11 @@ test('a keeper room says who decides who joins and where files go, with no butto
     await expect(d.heading).toHaveText('Decide who can join')
     // The keeper's signed announcement says it is a keeper room; it can arrive after the room opens.
     await expect(d.evidence).toHaveText('Anyone with the link can join. This room’s keeper lets them in.', { timeout: 30_000 })
-    await expect(d.how).toHaveText('Only whoever runs this room’s keeper can change who can join.')
+    // A keeper with no admins says it cannot ask first: the switch is shown
+    // locked, saying who can change that, and nothing else to do here.
+    await expect(d.toggle).toBeDisabled({ timeout: 30_000 })
+    await expect(d.toggle).not.toBeChecked()
+    await expect(d.toggleNote).toHaveText('This room’s keeper can’t ask first. Whoever runs it can change that.')
     await expect(d.action).toBeHidden()
     await expect(d.root.getByRole('button', { name: 'Review invitations' })).toHaveCount(0)
     await shot(page, info, 'keeper-level2')
@@ -147,8 +152,8 @@ test('a browser room’s host has the switch on the step itself, and turning it 
     // Turning it on asks first, and a no changes nothing.
     await d.toggle.click()
     const confirm = page.getByRole('alertdialog', { name: 'Ask before letting people in?' })
-    await expect(confirm).toContainText('nobody new can join while it is offline')
-    await expect(confirm).toContainText('The room’s current link stops working for new people: share the new link instead.')
+    await expect(confirm).toContainText('Only you can let people in, from this device and any of yours that had the room open when it changed. Nobody new can join while none of them has it open.')
+    await expect(confirm).toContainText('This room gets a new link, and the old one stops letting people in.')
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(d.toggle).not.toBeChecked()
 
@@ -209,11 +214,19 @@ test('the maker turns on asking first in place: members stay, the old link lets 
     await expect(d.toggle).toHaveAttribute('aria-busy', 'true')
     await expect(d.toggleNote).toHaveText('Changing…')
     await shot(host, info, 'switch-pending')
+    // The room leaves its first key; then Rowan's app hears the new link,
+    // and shuts its desk, before the rekey that ends the change exists,
+    // which is held here until then.
+    rekeys.sendHeld()
+    await expect.poll(async () => parseRoomLink(await member.locator('#shareUrl').inputValue()).invitation?.ownerApprovedRoom, { timeout: 60_000 })
+      .toMatch(/^[0-9a-f]{64}$/)
+    await expect.poll(() => rekeys.held(), { timeout: 30_000 }).toBeGreaterThan(0)
+    await expect(d.toggle).toHaveAttribute('aria-busy', 'true')
     rekeys.release()
     await expect(d.toggle).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
     await expect(d.toggle).toBeChecked()
     await expect(d.toggleNote).toBeHidden()
-    await expect(d.evidence).toHaveText('Joining needs your approval. Only this device can let people in.')
+    await expect(d.evidence).toHaveText('Joining needs your approval. This device lets people in while the room is open on it.')
     await expect(host.locator('#roomPrivacyDial [data-dial-status]')).toContainText('Configured')
     await shot(host, info, 'switch-on')
     const newLink = await host.locator('#shareUrl').inputValue()
@@ -332,7 +345,7 @@ test('a room anyone with the link walked into changes in place: a member away co
     await host.getByRole('alertdialog', { name: 'Ask before letting people in?' }).getByRole('button', { name: 'Ask first', exact: true }).click()
     await expect(d.toggle).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
     await expect(d.toggle).toBeChecked()
-    await expect(d.evidence).toHaveText('Joining needs your approval. Only this device can let people in.')
+    await expect(d.evidence).toHaveText('Joining needs your approval. This device lets people in while the room is open on it.')
     const newLink = await host.locator('#shareUrl').inputValue()
     const roomId = parseRoomLink(newLink).invitation?.ownerApprovedRoom
     expect(roomId).toMatch(/^[0-9a-f]{64}$/)
