@@ -852,7 +852,9 @@ export class RoomAgent {
       // may never have been let in.
       ...(approved ? {
         epoch: { epoch: approved.epoch, secret: approved.secret },
-        pastEpochs: approved.passed ?? [],
+        // And epoch 0 up to when the room left it: nothing in a room made
+        // asking, the room's earlier talk in one that changed to asking.
+        pastEpochs: [...(approved.passed ?? []), { epoch: 0, secret: secret.slice(), leftAt: approved.rotatedAt }],
         memberEpochDesk: false,
         epochCatchUp: approved.desk === 'authority' ? 'authority' as const : false,
       } : {}),
@@ -1357,13 +1359,13 @@ export class RoomAgent {
             // device, so a copied device heals (see seal.ts).
             credentialFor: (device) => session.credentialFor(device),
             // A room that asks first sends no card from here: somebody it
-            // still does not know is a removed person under a new key, or a
-            // member it lost track of, whose app knocks again on the link.
-            ...(askFirst ? {} : {
-              onUnknown: (request: { participant: string }) => {
-                if (agent) agent.#askAdminsToLetIn(request.participant).catch(() => {})
-              },
-            }),
+            // still does not know is a removed person under a new key, a
+            // stranger holding a changed room's old link, or a member it lost
+            // track of, whose app knocks again on the link. Decided on each
+            // call, since a room can change while its keeper runs.
+            onUnknown: (request: { participant: string }) => {
+              if (agent && !agent.#keeper?.askFirst) agent.#askAdminsToLetIn(request.participant).catch(() => {})
+            },
             closed: () => session.closed,
             policy: opts.link.policy,
             legacyParticipants: new Set(agent.admins),
@@ -2340,7 +2342,15 @@ export class RoomAgent {
       ...rest, bearer, askFirst: true, rotatedAt, askingAt: Math.max(now, rotatedAt), retirement,
       ...(storageAt !== undefined ? { storageAt } : {}),
     }
-    await this.#persist()
+    try {
+      await this.#persist()
+    } catch (error) {
+      // Not written: still the room it was, under its new epoch, with its
+      // old door open. A restart reads the same.
+      this.#keeper = current
+      this.#deskKnown = undefined
+      throw error
+    }
     // 4.
     this.#link = { ...this.#link, invitation }
     if (this.#base !== undefined) this.#url = encodeRoomLink(this.#base, this.#link, { profile: this.#profile })
@@ -2488,8 +2498,10 @@ export class RoomAgent {
       return 'let in'
     }
     // Asking switched off: the door still knocks and still refuses the
-    // removed, but nobody is asked.
-    if (this.#keeper?.asking === false) {
+    // removed, but nobody is asked, as long as nobody has been removed.
+    // After a removal an unknown knock may be the removed person under a
+    // new key, which only an admin can tell, so it is asked about (#207).
+    if (this.#keeper?.asking === false && this.session.removed.size === 0) {
       await this.#recordLetIn(verified)
       this.#knocked(request, 'without asking')
       return 'let in'

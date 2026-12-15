@@ -143,7 +143,11 @@ carries its key, the first `on` changes the door for good, in this order:
 
 After that, `on` and `off` only decide whether a knock is put to the admins
 or let straight in; the link never again carries the key, and the removed
-are still refused. The same answer twice changes nothing.
+are still refused. Once anybody has been removed, a knock is asked about
+even with asking off, since it may be the removed person under a new key.
+The same answer twice changes nothing. What was said before the switch
+stays readable: a newcomer is handed epoch 0 up to when the room left it,
+and the month since.
 
 The keeper says where its door stands in two signed `control` messages,
 checked against the inviter pinned in the link like `admins`, and newest

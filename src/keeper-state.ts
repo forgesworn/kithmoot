@@ -124,8 +124,9 @@ function parsePast(raw: unknown, epoch: number, roomSecret: Uint8Array, askFirst
     if (typeof e !== 'object' || e === null) continue
     const { epoch: n, secret, left } = e as { epoch?: unknown; secret?: unknown; left?: unknown }
     if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0 || n >= epoch || byEpoch.has(n) || !isTime(left)) continue
-    // An ask-first room never spoke under epoch 0, and its key went only to
-    // the people let in: there is nothing there to read or hand on.
+    // A room made asking never spoke under epoch 0, and its key went only to
+    // the people let in: there is nothing there to read or hand on. (One
+    // that changed to asking did speak there; `askFirst` is false for it.)
     if (askFirst && n === 0) continue
     if (n === 0) {
       byEpoch.set(0, { epoch: 0, secret: roomSecret.slice(), leftAt: left })
@@ -264,7 +265,7 @@ export function parseKeeperState(json: string): KeeperState {
   }
   // Phase 2a's fields: lenient, so a bad one costs only itself.
   if (isTime(stored.epochAt)) state.epochAt = stored.epochAt
-  const past = parsePast(stored.past, epoch, state.secret, askFirst)
+  const past = parsePast(stored.past, epoch, state.secret, askFirst && state.known === undefined)
   if (past) state.past = past
   const devices = parseDevices(stored.devices)
   if (devices) state.devices = devices
@@ -319,7 +320,7 @@ export function serialiseKeeperState(state: KeeperState): string {
   if (state.members?.length) stored.members = [...new Set(state.members.map(normaliseHex))].sort()
   if (state.channels?.length) stored.channels = canonicalChannels(state.channels)
   if (state.epochAt !== undefined) stored.epochAt = state.epochAt
-  const past = (state.past ?? []).filter((e) => e.epoch < (state.epoch ?? 0) && !(askFirst && e.epoch === 0))
+  const past = (state.past ?? []).filter((e) => e.epoch < (state.epoch ?? 0) && !(askFirst && !state.known && e.epoch === 0))
   if (past.length) {
     stored.past = [...past]
       .sort((a, b) => b.epoch - a.epoch)

@@ -91,6 +91,10 @@ describe('an admin switches a link keeper room to asking first', () => {
     const { session } = stranger(room.relay, room.keeper, root, 'authority')
     await expect(session.join([], {})).rejects.toThrow()
     expect(session.epoch).toBeLessThan(room.keeper.session.epoch)
+    // Refused without a word to the admins: the old key proves nothing, and
+    // anybody holding it could otherwise raise cards at will.
+    await settle(); await settle()
+    expect(ops(room.ada, 'approval-request')).toEqual([])
     await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
   }, 15_000)
 
@@ -263,14 +267,60 @@ describe('an admin switches a link keeper room to asking first', () => {
     expect(room.keeper.session.epoch).toBe(2)
     const rotatedAt = room.keeper.keeperState!.rotatedAt!
     expect(rotatedAt).toBeLessThanOrEqual(start + 100)
-    // Off, so the newcomer comes straight in: what the grant carries is the point.
-    await ask(room.ada, false)
-    await settleUntil(() => room.keeper.askFirstState?.on === false)
-    const admitted = await requestOwnerApprovedRoomAdmission({
+    const knocking = requestOwnerApprovedRoomAdmission({
       transport: new SimTransport(room.relay), invitation: parseRoomLink(room.keeper.url).invitation!, name: 'Dee', timeoutMs: 5_000, retryMs: 100, now: clock,
     })
+    let card: Card | undefined
+    for (let i = 0; i < 200 && !card; i++) {
+      card = ops(room.ada, 'approval-request').find((c) => c.knock?.name === 'Dee')
+      if (!card) await new Promise((r) => setTimeout(r, 25))
+    }
+    await room.ada.session.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'approval', id: card!.id, verdict: 'let in' }))
+    const admitted = await knocking
     expect(admitted.epoch).toMatchObject({ epoch: 2, rotatedAt, desk: 'authority' })
     expect(admitted.epoch.passed?.map((e) => e.epoch)).toEqual([1])
+    await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
+  }, 15_000)
+
+  it('keeps what was said before the switch: a newcomer let in reads it, and so does the keeper after a restart', async () => {
+    const room = await linkRoom()
+    await room.ada.chat.send('before the switch')
+    await settleUntil(() => room.keeper.chat.messages().some((m) => m.text === 'before the switch'))
+    await switchedOn(room)
+    await ask(room.ada, false)
+    await settleUntil(() => room.keeper.askFirstState?.on === false)
+    const dee = await RoomAgent.join({ link: room.keeper.url, name: 'Dee', transport: transportFor(room.relay), announceJitterMs: 0 })
+    await settleUntil(() => dee.chat.messages().some((m) => m.text === 'before the switch'))
+    expect(dee.chat.messages().map((m) => m.text)).toContain('before the switch')
+    await room.keeper.leave()
+    const reopened = await RoomAgent.create({
+      base: BASE, name: 'Keeper', relays: sim, transport: transportFor(room.relay), announceJitterMs: 0,
+      admins: [room.adaId.pubkey], state: parseKeeperState(serialiseKeeperState(room.states.at(-1)!)),
+    })
+    expect(reopened.session.pastSecrets().map((e) => e.epoch)).toContain(0)
+    await settleUntil(() => reopened.chat.messages().some((m) => m.text === 'before the switch'))
+    expect(reopened.chat.messages().map((m) => m.text)).toContain('before the switch')
+    await Promise.all([dee.leave(), room.ada.leave(), room.bob.leave(), reopened.leave()])
+  }, 20_000)
+
+  it('switched off, a knock is still asked about once somebody has been removed: it may be them under a new key', async () => {
+    const room = await linkRoom()
+    await switchedOn(room)
+    await ask(room.ada, false)
+    await settleUntil(() => room.keeper.askFirstState?.on === false)
+    await room.keeper.remove(localIdentity(generateSecretKey()).pubkey)
+    const knocking = requestOwnerApprovedRoomAdmission({
+      transport: new SimTransport(room.relay), invitation: parseRoomLink(room.keeper.url).invitation!, name: 'Eve', timeoutMs: 5_000, retryMs: 100,
+    })
+    let card: Card | undefined
+    for (let i = 0; i < 200 && !card; i++) {
+      card = ops(room.ada, 'approval-request').find((c) => c.knock?.name === 'Eve')
+      if (!card) await new Promise((r) => setTimeout(r, 25))
+    }
+    expect(card).toBeDefined()
+    await room.ada.session.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'approval', id: card!.id, verdict: 'let in' }))
+    expect((await knocking).epoch.epoch).toBe(room.keeper.session.epoch)
+    expect(room.knocks.map((k) => k.outcome)).toEqual(['asked', 'let in'])
     await Promise.all([room.ada.leave(), room.bob.leave(), room.keeper.leave()])
   }, 15_000)
 
