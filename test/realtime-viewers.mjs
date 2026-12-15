@@ -106,6 +106,17 @@ export function audienceQuality(joins, playback) {
   }
 }
 
+// Continuous playback alone can still be too far behind the stage.
+// Evaluate these after the other checks so a slow cut never skips teardown.
+export function assertAudienceTiming({ quality, screenChanges }) {
+  const within = (n, limit) => Number.isFinite(n) && n >= 0 && n <= limit
+  assert(within(quality.galleryP95Ms, 3000), 'Audience gallery p95 must be within three seconds')
+  assert(within(quality.bufferingP95Percent, .5), 'Audience buffering p95 must be at most 0.5%')
+  assert(screenChanges.length === 2 && screenChanges.every(change =>
+    Number.isSafeInteger(change.p95Ms) && change.p95Ms > 0 && change.p95Ms <= 5000),
+  'Each protected screen change p95 must be within five seconds')
+}
+
 // All entries use the same player order through the run. Compare deltas
 // within each page, without assuming that the host clocks agree.
 export function progressWindow(before, after) {

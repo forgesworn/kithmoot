@@ -150,6 +150,18 @@ describe('audience decoder qualification', () => {
   const split = { KITHMOOT_AUDIENCE_PLAYERS: '50', KITHMOOT_AUDIENCE_PORT: '63200',
     KITHMOOT_AUDIENCE_BROWSERS: JSON.stringify([remote]) }
 
+  it('requires a timely gallery, both protected changes and low buffering even when every viewer kept playing', async () => {
+    const { assertAudienceTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const quality = { galleryP95Ms: 3000, bufferingP95Percent: .5 }
+    const screenChanges = [{ p95Ms: 5000 }, { p95Ms: 5000 }]
+    assertAudienceTiming({ quality, screenChanges })
+    expect(() => assertAudienceTiming({ quality: { ...quality, galleryP95Ms: 3001 }, screenChanges })).toThrow(/gallery/)
+    expect(() => assertAudienceTiming({ quality: { ...quality, bufferingP95Percent: .501 }, screenChanges })).toThrow(/buffering/)
+    for (const times of [[5001, 5000], [5000, 5001], [5000], [5000, NaN], [0, 5000]]) {
+      expect(() => assertAudienceTiming({ quality, screenChanges: times.map(p95Ms => ({ p95Ms })) })).toThrow(/screen/)
+    }
+  })
+
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })

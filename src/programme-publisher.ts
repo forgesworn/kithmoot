@@ -16,6 +16,8 @@ export interface ProgrammeEncoderOptions {
   mimeType: string
   /** Trusted executable configured by the operator. Defaults to ffmpeg on PATH. */
   ffmpeg?: string
+  /** VideoToolbox requires a working hardware encoder. Defaults to x264. */
+  videoEncoder?: 'x264' | 'videotoolbox'
   /** Aborting destroys the supplied streams and terminates the encoder. */
   signal?: AbortSignal
 }
@@ -35,13 +37,25 @@ type EncoderOutput = { sink: Writable } | { url: string; app: string; tcUrl: str
 
 const exec = promisify(execFile)
 
-function encoderArgs(mimeType: string, keyframeSeconds: 1 | 2 = 2): string[] {
+function videoArgs(encoder: ProgrammeEncoderOptions['videoEncoder'] = 'x264', keyframeSeconds: 1 | 2 = 2) {
+  if (encoder !== 'x264' && encoder !== 'videotoolbox') throw new TypeError('Choose x264 or videotoolbox as the video encoder.')
   if (keyframeSeconds !== 1 && keyframeSeconds !== 2) throw new TypeError('Choose a one or two second keyframe interval.')
+  return [
+    ...(encoder === 'videotoolbox'
+      ? ['-c:v', 'h264_videotoolbox', '-allow_sw', '0', '-realtime', '1', '-bf', '0']
+      : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-sc_threshold', '0']),
+    '-pix_fmt', 'yuv420p', '-g', String(30 * keyframeSeconds),
+    '-b:v', '4M', '-maxrate', '4M', '-bufsize', '8M',
+  ]
+}
+
+function encoderArgs({ mimeType, videoEncoder }: ProgrammeEncoderOptions, keyframeSeconds?: 1 | 2) {
+  const codec = videoArgs(videoEncoder, keyframeSeconds)
   const mediaType = mimeType.split(';', 1)[0]!.trim().toLowerCase()
   const video = mediaType === 'video/webm' || mediaType === 'video/mp4'
   const mp4 = mediaType === 'audio/mp4' || mediaType === 'video/mp4'
   if (!video && !mp4 && mediaType !== 'audio/webm') throw new TypeError('Unsupported programme input format.')
-  return [
+  const args = [
     '-hide_banner', '-nostdin', '-loglevel', 'error', '-xerror',
     '-protocol_whitelist', 'pipe', '-f', mp4 ? 'mov' : 'matroska',
     '-probesize', '32768', '-analyzeduration', '300000', '-i', 'pipe:0',
@@ -50,11 +64,11 @@ function encoderArgs(mimeType: string, keyframeSeconds: 1 | 2 = 2): string[] {
     ...(video ? [
       '-map', '0:v:0',
       '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
-      '-g', String(30 * keyframeSeconds), '-sc_threshold', '0', '-b:v', '4M', '-maxrate', '4M', '-bufsize', '8M',
+      ...codec,
     ] : ['-vn']),
     '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv',
   ]
+  return { video, args }
 }
 
 async function writeKey(preset: string, key: string, signal: AbortSignal): Promise<void> {
@@ -115,14 +129,15 @@ async function runEncoder(input: Readable, args: string[], output: EncoderOutput
 
 /** Transcode an authorised programme to a streaming AAC/H.264 (optional video) FLV sink. */
 export async function encodeProgramme(input: Readable, sink: Writable, options: ProgrammeEncoderOptions): Promise<void> {
-  await runEncoder(input, encoderArgs(options.mimeType), { sink }, options)
+  await runEncoder(input, encoderArgs(options).args, { sink }, options)
 }
 
 /** Check the publisher configuration without opening the destination. */
 export async function verifyProgrammePublisher(
-  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'ffmpeg' | 'signal'>,
+  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'ffmpeg' | 'signal' | 'videoEncoder' | 'keyframeSeconds'>,
 ): Promise<URL> {
   options.signal?.throwIfAborted()
+  const codec = videoArgs(options.videoEncoder, options.keyframeSeconds)
   if (process.platform === 'win32') throw new Error('The RTMPS publisher requires a host with POSIX named pipes.')
   const destination = URL.parse(options.destination)
   if (!destination || destination.protocol !== 'rtmps:' || !destination.hostname || destination.username ||
@@ -142,14 +157,25 @@ export async function verifyProgrammePublisher(
   if (!/^ffmpeg version n?8\.0\.1(?=[\s-])/.test(stdout)) {
     throw new Error('RTMPS publishing requires FFmpeg 8.0.1 for stream keys supplied over a private pipe.')
   }
+  if (options.videoEncoder === 'videotoolbox') {
+    // The encoder can be listed even when no hardware session is available.
+    // Check the actual settings before connecting to the provider.
+    await exec(options.ffmpeg ?? 'ffmpeg', [
+      '-nostdin', '-loglevel', 'error', '-xerror', '-f', 'lavfi', '-i', 'color=size=1280x720:rate=30',
+      '-frames:v', '1', ...codec, '-f', 'null', '-',
+    ], { signal: options.signal, timeout: 5000, windowsHide: true }).catch(() => {
+      options.signal?.throwIfAborted()
+      throw new Error('Could not encode a test frame with VideoToolbox. Check the Mac and FFmpeg build or choose x264.')
+    })
+  }
   return destination
 }
 
 /** Publish an authorised programme to an operator-configured RTMPS receiver. */
 export async function publishProgramme(input: Readable, options: ProgrammePublisherOptions): Promise<void> {
   options.signal?.throwIfAborted()
-  const args = encoderArgs(options.mimeType, options.keyframeSeconds)
-  const destination = await verifyProgrammePublisher(options)
+  const { video, args } = encoderArgs(options, options.keyframeSeconds)
+  const destination = await verifyProgrammePublisher(video ? options : { ...options, videoEncoder: undefined })
   const hostname = destination.hostname.replace(/^\[|\]$/g, '')
   const relayFailure = new AbortController()
   const signal = options.signal ? AbortSignal.any([options.signal, relayFailure.signal]) : relayFailure.signal

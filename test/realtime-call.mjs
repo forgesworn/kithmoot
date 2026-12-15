@@ -14,7 +14,7 @@ import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { continuitySummary, flightSummary } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMeasurement, stageAudioPaths, stageRender, stageAudioWindows, operatorTimerSummary } from './realtime-stage.mjs';
-import { audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -40,8 +40,10 @@ const audioOnly = media !== 'audio-video';
 const diagnosticOperator = join(output, 'audio-operator.mjs');
 const counts = (process.env.REALTIME_PARTICIPANTS ?? '2,4,8').split(',').map(Number);
 const stage = stageProfile(process.env, counts, !audioOnly && !meshBaseline);
+const videoEncoder = process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264';
 const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
+  assert(videoEncoder === 'x264' || videoEncoder === 'videotoolbox', 'Choose x264 or videotoolbox as the video encoder');
   assert(stage && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
     'The audience needs a forwarded stage, PCM and a loopback Sapflow binary');
 }
@@ -77,6 +79,7 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
   clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host',
   ...(audience && { audienceBrowsers: { localPlayers: audience.local, localBrowser: audience.local ? audience.localBrowser : null, remotePlayers: audience.remote.map(c => c.players) },
     audienceStartup: { warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
+      videoEncoder,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
@@ -663,6 +666,7 @@ try {
       assert(group.operatorShutdown.every(r => r.absent || r.stdoutBytes === Buffer.byteLength('Realtime operator ready\n')),
         'The operator must emit its readiness line only, without call logs');
       assert(!group.browserError);
+      if (audience) assertAudienceTiming(group.audience);
       group.passed = true;
       process.stdout.write(`Realtime ${count}-participant group passed\n`);
     } catch (error) {

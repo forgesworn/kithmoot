@@ -62,7 +62,8 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
       programme: { port, event, lowLatency: mode === 'low-latency',
         startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
-    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert }
+    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
+      videoEncoder: process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264' }
     return await run({ meeting, config, question, port, event, url, publisher })
   } finally {
     for (const socket of sockets) socket.destroy()

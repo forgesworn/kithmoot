@@ -1214,6 +1214,85 @@ viewer machines separate from the stage and encoder before increasing
 the audience. Real permissions, physical devices and listening tests
 remain open.
 
+## Hardware encoding on a Mac
+
+The [programme receiver](call-studio.md#encoder-and-rtmps-publisher)
+can ask FFmpeg to use Apple's VideoToolbox H.264 encoder. It first
+checks that the Mac can encode a frame with those settings. Software
+fallback is disabled in that mode. The existing x264 encoder remains
+the default. This affects only the machine encoding the broadcast.
+
+### Same input, two encoders
+
+We ran stock FFmpeg 8.0.1 on an M4 Max three times per encoder with
+the same 20-second fragmented MP4. It contained a generated moving
+test pattern at 1280 × 720 and 30 fps, and a 440 Hz tone. We sent the
+file to `encodeProgramme` as fast as it would read. Each run requested
+4 Mbit/s, a two-second maximum keyframe interval and stereo AAC at
+128 kbit/s. CPU time includes input decoding, audio and muxing.
+Wall time is for processing the file, separate from live delay.
+
+| Encoder | Median CPU seconds | Median wall seconds | Video Mbit/s | Structural similarity |
+| --- | ---: | ---: | ---: | ---: |
+| x264 veryfast | 3.87 | 0.60 | 4.13 | 0.9973 |
+| VideoToolbox | 1.54 | 1.69 | 2.81 | 0.9946 |
+
+The hardware path used 60% less FFmpeg CPU time on this clip. It took
+longer to finish and produced a lower bitrate and slightly lower picture
+similarity. The AAC bytes matched across all six files. None had B frames
+or more than 60 frames between keyframes. The first input frame lasted
+about 55 ms. The 30 fps filter produced 601 frames from 600, so we
+compared all 601 decoded frames against the source with the same scale
+and frame rate filter. These results cannot establish battery life,
+speech quality or the legibility of a shared screen.
+
+### Simultaneous Watch clicks
+
+On 15 December we repeated the [start pacing setup](#pacing-new-viewers-while-chat-and-voting-continue)
+with 50 starts per second, a one-second keyframe interval and both
+protected shares. The M4 ran the 16-person stage, producer, encoder,
+Sapflow and 40 full Chromium viewers. The M1 ran ten more. The first
+row used just the ten M1 viewers and requested 30 seconds. All other
+rows requested one minute after the last gallery confirmation.
+The media was generated and the broadcast permissions simulated.
+There was no hardware audio output.
+
+VT means VideoToolbox. Live joins gave the producer six seconds before
+the clicks. Cold joins did not wait. Target is the requested playback
+distance from live in seconds. Gallery and share times are milliseconds
+at p95. Share shows the slower of the two changes. Idle is median CPU
+idle on the M4. A peer closed during one setup. The result column
+identifies the failed checks.
+
+| Encoder | Players | Join | Target | Gallery | Share | Missing tones / checks | Idle | Result |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| VT | 10 | Live | 2.5 | 1,637 | 5,011 | 0 / 49,968 | 35.8% | Timing |
+| VT | 50 | Live | 2.5 | 2,421 | 5,167 | 0 / 490,512 | 21.9% | Timing |
+| x264 | 50 | Live | 2.5 | 2,202 | 4,883 | 0 / 488,112 | 17.6% | Pass |
+| VT | 50 | Live | 2.1 | 2,355 | 5,095 | 97 / 487,632 | 22.8% | Both |
+| VT | 50 | Cold | 2.1 | 3,106 | 3,585 | 0 / 486,704 | 21.5% | Timing |
+| x264 | 50 | Live | 2.1 | — | — | — | — | Setup |
+| x264 | 50 | Cold | 2.1 | 3,087 | 3,604 | 0 / 490,480 | 16.3% | Timing |
+| VT | 50 | Live | 2.5 | 2,460 | 5,154 | 0 / 489,152 | 27.5% | Timing |
+| x264 | 50 | Cold | 2.5 | 3,118 | 3,593 | 60 / 483,280 | 14.3% | Both |
+| x264 | 50 | Live | 2.5 | 2,502 | 5,131 | 36 / 487,552 | 7.6% | Both |
+| VT | 50 | Cold | 2.5 | 3,419 | 4,077 | 0 / 486,688 | 9.7% | Timing |
+
+Only one 50-player run met the playback targets and the repeats did
+not reproduce it. Moving the player closer to live did not reliably
+shorten the slower screen change. We kept the 2.5-second target. The
+M1 had less than 7% median CPU idle throughout these trials. We cannot
+attribute the differences between live runs to the encoder alone.
+
+The [measurements and build identities](evidence/programme-mac-encoder-20261215.json)
+include both `runnerPassed` and `metPlaybackTargets`. In the first seven
+trials the runner checked continuity and we assessed timing separately.
+In the last four it also failed on a gallery p95 over three seconds,
+either screen change p95 over five seconds or buffering p95 above 0.5%.
+The same timing limits apply to every row in this table. Both hardware
+runs in the final four passed continuity but failed timing. Repeat the
+comparison on independent viewer hosts before scaling the audience.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
