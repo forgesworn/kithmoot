@@ -84,9 +84,11 @@ export function rehearseStage(browser, credentials, run, options = {}) {
               }
               return window.readForwarded(points, screen)
             }, { points, screen }, { timeout: 30_000, polling: 100 })
-            const sample = await result.jsonValue()
-            if (screen !== -1) sample.confirmedMs = Math.ceil(performance.now() - requested)
-            return sample
+            try {
+              const sample = await result.jsonValue()
+              if (screen !== -1) sample.confirmedMs = Math.ceil(performance.now() - requested)
+              return sample
+            } finally { await result.dispose() }
           })).catch(async error => {
             const failure = await sceneFailure(pages, screen)
             if (meeting.startStats) failure.starts = meeting.startStats()
