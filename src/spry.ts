@@ -288,7 +288,9 @@ export async function spryRemoveGrant(pair: SpryPairing, offer: SpryOffer, fetch
     if (error instanceof SpryRequestError && error.code === 'pairing-unknown') return 'none-held'
     throw error
   }
-  if (value.removed !== true) throw new SpryRequestError(0, 'Invalid Spry answer.')
+  // A 200 that does not say so is a plain retry: never "unanswered", which
+  // could take a new node into an old node's seal-out.
+  if (value.removed !== true) throw new Error('Invalid Spry answer.')
   return 'removed'
 }
 

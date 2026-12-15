@@ -173,6 +173,7 @@ describe('room grant registration requests', () => {
     expect(await kinds(refuse(403, JSON.stringify({ error: 'Something else.' })))).toBe('retry')
     expect(await kinds(refuse(429, JSON.stringify({ error: 'Approval required.' }))), 'L1 counts only in a 403').toBe('retry')
     expect(await kinds(refuse(404, '{}'))).toBe('unanswered')
+    expect(await kinds(async () => Response.json({})), 'a 200 that does not say removed is a plain retry').toBe('retry')
     expect(await kinds(async () => { throw new TypeError('offline') })).toBe('unanswered')
   })
   it('reads only a node\'s own no-pairing and full answers to /v1/grants as holding no grant', async () => {
