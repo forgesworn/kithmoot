@@ -191,6 +191,11 @@ function installMeter() {
     const start = performance.now(), first = video.currentTime
     let previous = first, tick = start, lastFrame = start, frames = 0, frame
     const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
+    stats.acceleratedTicks = 0
+    stats.rateChanges = 0
+    stats.maxRate = 1
+    const rateChanged = () => { stats.rateChanges++ }
+    video.addEventListener('ratechange', rateChanged)
     stats.maxBehind = 0
     stats.minBehind = Infinity
     stats.interruptions = []
@@ -232,6 +237,8 @@ function installMeter() {
         })
       }
       stats.ticks++
+      if (video.playbackRate > 1) stats.acceleratedTicks++
+      stats.maxRate = Math.max(stats.maxRate, video.playbackRate)
       stats.missingTones += count - present
       if (!present) stats.quiet++
       const now = performance.now()
@@ -257,6 +264,7 @@ function installMeter() {
     })
     window.stopSampling = () => {
       video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('ratechange', rateChanged)
       video.removeEventListener('waiting', waiting)
       video.removeEventListener('playing', resume)
       resume()
