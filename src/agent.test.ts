@@ -1072,6 +1072,57 @@ describe('a keeper that asks first', () => {
     await Promise.all([ada.leave(), keeper.leave()])
   })
 
+  it('an admin\u2019s "let in" after the card ran out sends no grant, but lets that account in with no card when it knocks again', async () => {
+    const start = nowSeconds()
+    let t = start
+    const clock = () => t
+    const { relay, admin, knocks, keeper } = await askFirstRoom({ now: clock })
+    const ada = await inRoom(relay, keeper, admin, 'Ada', undefined, clock)
+    const carol = localIdentity(generateSecretKey())
+    const first = knock(relay, keeper, { name: 'Carol', identity: carol, now: clock, timeoutMs: 1_500 })
+    const asked = await card(ada, 'Carol')
+    t = start + 86
+    await answer(ada, asked.id, 'let in')
+    await expect(first).rejects.toThrow(/not answering/)
+    expect(relay.published.filter((e) => e.kind === KINDS.INVITATION_GRANT)).toEqual([])
+    // Knocking again within ten minutes: straight in.
+    const again = await knock(relay, keeper, { identity: carol, now: clock })
+    expect(again.epoch.epoch).toBe(1)
+    expect(cards(ada)).toHaveLength(1)
+    expect(knocks.map((k) => k.outcome)).toEqual(['asked', 'known'])
+    // A guest is not remembered that way: nothing proves who knocks again.
+    const guest = knock(relay, keeper, { name: 'Gail', now: clock, timeoutMs: 1_500 })
+    const guestCard = await card(ada, 'Gail')
+    t = start + 86 + 86
+    await answer(ada, guestCard.id, 'let in')
+    await expect(guest).rejects.toThrow(/not answering/)
+    expect(relay.published.filter((e) => e.kind === KINDS.INVITATION_GRANT)).toHaveLength(1)
+    await Promise.all([ada.leave(), keeper.leave()])
+  })
+
+  it('a second knock from the same account waits on the one card, and at most eight cards are open at once', async () => {
+    const { relay, admin, knocks, keeper } = await askFirstRoom()
+    const ada = await inRoom(relay, keeper, admin, 'Ada')
+    const carol = localIdentity(generateSecretKey())
+    const one = knock(relay, keeper, { name: 'Carol', identity: carol })
+    await card(ada, 'Carol')
+    const two = knock(relay, keeper, { name: 'Carol', identity: carol })
+    await settle()
+    await answer(ada, (await card(ada, 'Carol')).id, 'let in')
+    expect((await one).epoch.epoch).toBe(1)
+    expect((await two).epoch.epoch).toBe(1)
+    expect(cards(ada)).toHaveLength(1)
+
+    // Eight guests waiting: the ninth is not asked about.
+    const waiting = Array.from({ length: 8 }, (_, i) => knock(relay, keeper, { name: `Guest ${i}`, timeoutMs: 3_000 }).catch(() => undefined))
+    for (let i = 0; i < 8; i++) await card(ada, `Guest ${i}`)
+    await expect(knock(relay, keeper, { name: 'Ninth', timeoutMs: 600 })).rejects.toThrow(/not answering/)
+    expect(cards(ada).some((c) => c.knock?.name === 'Ninth')).toBe(false)
+    expect(knocks.filter((k) => k.outcome === 'busy')).toHaveLength(1)
+    await Promise.all([ada.leave(), keeper.leave()])
+    await Promise.all(waiting)
+  }, 15_000)
+
   it('a removed participant gets no card and no grant; an admin, and a member the room knows, come in with no card', async () => {
     const { relay, admin, knocks, keeper } = await askFirstRoom()
     const ada = await inRoom(relay, keeper, admin, 'Ada')
