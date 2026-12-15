@@ -36,25 +36,173 @@ export function loadSpryPairing(store: Pick<Storage, 'getItem'>, participant: st
 export function removeSpryPairing(store: Pick<Storage, 'removeItem'>): void { store.removeItem(KEY) }
 
 const ROOMS_KEY = 'kithmoot.spry-rooms.v1'
-function savedOffers(store: Pick<Storage, 'getItem'>): Record<string, SpryOffer> {
+/**
+ * A saved room offer and where it came from. `pairing` is the id of the
+ * pairing whose own `/v1/grants` answer gave it, or undefined for anything
+ * else (another member's offer, or one saved before this was kept): only an
+ * offer with this pairing's id is ever treated as this device's own grant.
+ * `shared` marks a grant this device offered to the room as its own.
+ */
+export interface SavedSpryOffer { offer: SpryOffer; pairing?: string; shared: boolean }
+const PAIRING_ID = /^[A-Za-z0-9_-]{43}$/
+function savedOffers(store: Pick<Storage, 'getItem'>): Record<string, SavedSpryOffer> {
   try {
     const value = store.getItem(ROOMS_KEY)
     if (!value || value.length > 262144) return {}
     const entries = Object.entries(JSON.parse(value)).slice(0, 64).flatMap(([key, value]) => {
-      const offer = parseSpryOffer(value)
-      return offer && offer.expiresAt > Date.now() / 1000 ? [[key, offer]] : []
+      // Stored as `{v:2,offer,pairing}`; an older bare offer reads as no pairing.
+      const raw = value as { v?: unknown; offer?: unknown; pairing?: unknown; shared?: unknown } | null
+      const v2 = !!raw && typeof raw === 'object' && raw.v === 2
+      const offer = parseSpryOffer(v2 ? raw!.offer : value)
+      if (!offer || offer.expiresAt <= Date.now() / 1000) return []
+      const pairing = v2 && typeof raw!.pairing === 'string' && PAIRING_ID.test(raw!.pairing) ? raw!.pairing : undefined
+      return [[key, { offer, ...(pairing ? { pairing } : {}), shared: v2 && raw!.shared === true }]]
     })
     return Object.fromEntries(entries)
   } catch { return {} }
 }
+function writeOffers(store: Pick<Storage, 'setItem'>, offers: Record<string, SavedSpryOffer>): void {
+  const entries = Object.entries(offers).sort((a, b) => b[1].offer.expiresAt - a[1].offer.expiresAt).slice(0, 64)
+    .map(([key, saved]) => [key, { v: 2, offer: saved.offer, pairing: saved.pairing ?? null, ...(saved.shared ? { shared: true } : {}) }])
+  store.setItem(ROOMS_KEY, JSON.stringify(Object.fromEntries(entries)))
+}
 export function loadSpryOffer(store: Pick<Storage, 'getItem'>, participant: string, room: string): SpryOffer | undefined {
+  return savedOffers(store)[`${participant}:${room}`]?.offer
+}
+export function loadSavedSpryOffer(store: Pick<Storage, 'getItem'>, participant: string, room: string): SavedSpryOffer | undefined {
   return savedOffers(store)[`${participant}:${room}`]
 }
-export function saveSpryOffer(store: Pick<Storage, 'getItem' | 'setItem'>, participant: string, room: string, offer: SpryOffer): void {
-  const offers = savedOffers(store)
-  offers[`${participant}:${room}`] = offer
-  const entries = Object.entries(offers).sort((a, b) => b[1].expiresAt - a[1].expiresAt).slice(0, 64)
-  store.setItem(ROOMS_KEY, JSON.stringify(Object.fromEntries(entries)))
+/** Keep `offer` for the room. `pairing` names the pairing whose own grant it
+ *  is; an offer with the same token keeps the pairing and the shared mark it
+ *  already had, since it is the same grant. */
+export function saveSpryOffer(store: Pick<Storage, 'getItem' | 'setItem'>, participant: string, room: string, offer: SpryOffer,
+  pairing?: string, shared = false): void {
+  const offers = savedOffers(store), key = `${participant}:${room}`
+  const old = offers[key]?.offer.token === offer.token && offers[key]?.offer.endpoint === offer.endpoint ? offers[key] : undefined
+  const id = pairing ?? old?.pairing
+  offers[key] = { offer, ...(id ? { pairing: id } : {}), shared: shared || !!old?.shared }
+  writeOffers(store, offers)
+}
+/** Forget the room's saved offer if it holds one of `tokens`. */
+export function removeSpryOffer(store: Pick<Storage, 'getItem' | 'setItem'>, participant: string, room: string, tokens: readonly string[]): void {
+  const offers = savedOffers(store), key = `${participant}:${room}`
+  if (!offers[key] || !tokens.includes(offers[key]!.offer.token)) return
+  delete offers[key]
+  writeOffers(store, offers)
+}
+
+/**
+ * Requests to end sharing this device's call relay in a room, kept until the
+ * node confirms (spry withdrawal design, section 1). One per participant,
+ * room and pairing; never synced, published or put in a link. A record
+ * holds a copy of the pairing secret, so it outlives the pairing changing.
+ *
+ * `pending` and `withheld` records are retried. `expired` is what a record
+ * becomes at 30 days while its pairing is still the one in use: its secret and
+ * keys are gone and nothing asks the node again, but the room still never asks
+ * for, publishes or registers on that grant.
+ */
+export const SPRY_WITHDRAWALS_KEY = 'kithmoot.spry-withdrawals.v1'
+/** The most live (pending or withheld) records; the next is refused. */
+export const SPRY_WITHDRAWAL_LIMIT = 64
+/** The most expired records; the oldest goes first. */
+export const SPRY_WITHDRAWAL_EXPIRED_LIMIT = 256
+export const SPRY_WITHDRAWAL_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
+export type SpryWithdrawalState = 'pending' | 'withheld' | 'expired'
+export interface SpryWithdrawal {
+  v: 1
+  participant: string
+  room: string
+  endpoint: string
+  pairing: string
+  /** The pairing secret; absent only once expired. */
+  secret?: string
+  offer: SpryOffer | null
+  reason: 'stop' | 'leave'
+  share: boolean
+  state: SpryWithdrawalState
+  /** Room devices' keys to remove from an old `spry:` node's grant. */
+  keys: string[]
+  revision: number
+  createdAt: number
+  attempts: number
+  nextAt: number
+}
+export interface SpryWithdrawalId { participant: string; room: string; pairing: string }
+export class SpryWithdrawalsFull extends Error {
+  constructor() { super('Too many requests to stop sharing are waiting.'); this.name = 'SpryWithdrawalsFull' }
+}
+const HEX = /^[0-9a-f]{64}$/
+const sameWithdrawal = (a: SpryWithdrawalId, b: SpryWithdrawalId): boolean => a.participant === b.participant && a.room === b.room && a.pairing === b.pairing
+function parseWithdrawal(value: unknown): SpryWithdrawal | undefined {
+  try {
+    if (!value || typeof value !== 'object') return undefined
+    const raw = value as Partial<SpryWithdrawal>
+    const state = raw.state
+    if (raw.v !== 1 || typeof raw.participant !== 'string' || !HEX.test(raw.participant) || typeof raw.room !== 'string' || !HEX.test(raw.room) ||
+      typeof raw.pairing !== 'string' || !PAIRING_ID.test(raw.pairing) || (state !== 'pending' && state !== 'withheld' && state !== 'expired') ||
+      (state === 'expired' ? raw.secret !== undefined : typeof raw.secret !== 'string' || !HEX.test(raw.secret)) ||
+      (raw.reason !== 'stop' && raw.reason !== 'leave') || typeof raw.share !== 'boolean' || !Array.isArray(raw.keys) || raw.keys.length > 64 ||
+      raw.keys.some(key => typeof key !== 'string' || !HEX.test(key)) || (state === 'expired' && raw.keys.length) ||
+      ![raw.revision, raw.createdAt, raw.attempts, raw.nextAt].every(n => Number.isSafeInteger(n) && n! >= 0)) return undefined
+    const endpoint = spryEndpoint(raw.endpoint)
+    const offer = raw.offer === null ? null : parseSpryOffer(raw.offer)
+    if (offer === undefined || offer && offer.endpoint !== endpoint) return undefined
+    return { v: 1, participant: raw.participant, room: raw.room, endpoint, pairing: raw.pairing, ...(state === 'expired' ? {} : { secret: raw.secret }),
+      offer, reason: raw.reason, share: raw.share, state, keys: [...raw.keys], revision: raw.revision!, createdAt: raw.createdAt!, attempts: raw.attempts!, nextAt: raw.nextAt! }
+  } catch { return undefined }
+}
+export function loadSpryWithdrawals(store: Pick<Storage, 'getItem'>): SpryWithdrawal[] {
+  try {
+    const value = store.getItem(SPRY_WITHDRAWALS_KEY)
+    if (!value || value.length > 2_097_152) return []
+    const list: unknown = JSON.parse(value)
+    if (!Array.isArray(list)) return []
+    const out: SpryWithdrawal[] = []
+    for (const item of list.slice(0, SPRY_WITHDRAWAL_LIMIT + SPRY_WITHDRAWAL_EXPIRED_LIMIT)) {
+      const record = parseWithdrawal(item)
+      if (record && !out.some(other => sameWithdrawal(other, record))) out.push(record)
+    }
+    return out
+  } catch { return [] }
+}
+export function findSpryWithdrawal(store: Pick<Storage, 'getItem'>, id: SpryWithdrawalId): SpryWithdrawal | undefined {
+  return loadSpryWithdrawals(store).find(record => sameWithdrawal(record, id))
+}
+function writeWithdrawals(store: Pick<Storage, 'setItem' | 'removeItem'>, list: SpryWithdrawal[]): void {
+  if (list.length) store.setItem(SPRY_WITHDRAWALS_KEY, JSON.stringify(list))
+  else store.removeItem(SPRY_WITHDRAWALS_KEY)
+}
+/**
+ * Write `record`, replacing the one with its participant, room and pairing.
+ * Throws `SpryWithdrawalsFull` for a new live record past the limit (nothing
+ * is evicted), and whatever the store throws: a caller that gets a throw has
+ * kept nothing. Expired records past their own limit drop, oldest first.
+ */
+export function putSpryWithdrawal(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, record: SpryWithdrawal): void {
+  const checked = parseWithdrawal(record)
+  if (!checked) throw new Error('Invalid Spry withdrawal.')
+  const list = loadSpryWithdrawals(store)
+  const index = list.findIndex(other => sameWithdrawal(other, checked))
+  const live = (r: SpryWithdrawal) => r.state !== 'expired'
+  if (live(checked) && !(index >= 0 && live(list[index]!)) && list.filter(live).length >= SPRY_WITHDRAWAL_LIMIT) throw new SpryWithdrawalsFull()
+  if (index >= 0) list[index] = checked
+  else list.push(checked)
+  const expired = list.filter(r => !live(r)).sort((a, b) => a.createdAt - b.createdAt)
+  const dropped = new Set(expired.slice(0, Math.max(0, expired.length - SPRY_WITHDRAWAL_EXPIRED_LIMIT)))
+  writeWithdrawals(store, list.filter(r => !dropped.has(r)))
+}
+export function removeSpryWithdrawal(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, id: SpryWithdrawalId): void {
+  const list = loadSpryWithdrawals(store)
+  const kept = list.filter(record => !sameWithdrawal(record, id))
+  if (kept.length !== list.length) writeWithdrawals(store, kept)
+}
+/** Delete every record of one pairing: on a confirmed unpair, on Forget, or
+ *  when another device clears the synced pairing. */
+export function removeSpryWithdrawalsOf(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, pairing: string): void {
+  const list = loadSpryWithdrawals(store)
+  const kept = list.filter(record => record.pairing !== pairing)
+  if (kept.length !== list.length) writeWithdrawals(store, kept)
 }
 
 const SHARE_KEY = 'kithmoot.spry-share.v1'
