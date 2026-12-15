@@ -26,7 +26,9 @@ copies them to `licenses/` and fails if any is missing or empty.
 a provenance description; the `shelter` entry records the Wok revision
 `wok-roomd` was built from. Use the merged node-profile version of Spry and
 Wok 0.7.0 or later, which has `wok-roomd`; arbitrary older builds lack
-required access and purge controls.
+required access and purge controls. Wok 0.8.4 and later ship
+`THIRD_PARTY_LICENSES.txt`, the source of `Shelter-THIRD_PARTY_LICENSES.txt`;
+for an earlier Wok, assemble that file from its dependencies' licences.
 
 ```
 node deploy/node/build-release.mjs --inputs INPUTS --output NEW_OUTPUT --platform linux-arm64
@@ -47,7 +49,7 @@ assigned, publicly routable IPv4 address. This first profile requires that
 address on an interface. It refuses private, reserved and carrier NAT ranges.
 Selecting `rented` or `archy` is an operator assertion, not ISP detection.
 
-From a verified private bundle, run its `kithmoot-node` executable with sudo:
+From a verified release bundle, run its `kithmoot-node` executable with sudo:
 
 ```
 sudo ./kithmoot-node install --name node.example
@@ -87,6 +89,9 @@ has permission to bind a privileged port. Its sole public listener is 443:
 HTTPS/WSS uses the node name and TURN TLS uses `turn.<node-name>`. Spry also
 listens on 3478 UDP/TCP and 5349 TLS. Internal HTTP and Unix control endpoints
 are not exposed. Services have no request, address, room or pairing logs.
+The room relay reports at most once a minute how many connections it turned
+away or closed as silent, with no address, key or room; the supervisor passes
+on only that line, and the shipped units discard it.
 
 Installation retains ownership and grants under `/var/lib/kithmoot-node`,
 root-owned setup under `/etc/kithmoot-node`, and verified immutable releases

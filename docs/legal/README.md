@@ -57,6 +57,8 @@ has read it. The law is in jurisdiction-kit's `law/gb/online-services.md`.
   the 3 November private node candidate kept as a dated record. A second
   pass the same day records the public `rc.1` to `rc.3` prereleases and the
   project's own closed test node.
+  A third pass, 15 December 2026, records `rc.4` (tiered nonce caps, full
+  archive notices, Wok `v0.8.4`); it changes no position.
 
 ## A Lightning address on an agent (7 November 2026)
 
