@@ -126,9 +126,11 @@ What it catches and what it does not, measured on the M4 on 15 December 2026:
 - Turning **Prioritise speech** off does not. At 1000 kbit/s the app holds the
   capped senders' video near 440 kbit/s and their speech stays clear either way.
 - At 300 kbit/s speech breaks up with or without it. With it on, listeners
-  lost 30% to 49% of a capped sender's packets and missed up to 8 of 19
-  markers; with it off, 45% to 80%. That is #1286. Once it is fixed, tighten
-  the constrained scenario's shape so the gate holds the gain.
+  lost 30% to 49% of a capped sender's packets over the 30 s window and missed
+  up to 8 of 19 markers; with it off, 45% to 80%. Per 2-second poll, most of
+  that loss falls in the 12 to 28 s before the camera pause lands; after it,
+  loss is 3% to 7%. That is #1286. Once it is fixed, tighten the constrained
+  scenario's shape so the gate holds the gain.
 
 A gate run accepts a synthetic microphone clock up to 150 ms off the wall
 clock, a tenth of the marker period, instead of 100 ms: the offset is constant,
