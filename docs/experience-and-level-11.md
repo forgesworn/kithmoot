@@ -284,8 +284,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   The full stage timed out under load.
   [Waiting for a late publisher](programme-listening.md#joining-before-publication)
   recovered ten early viewers after a 16-second delay on separate Macs.
-  Startup still exceeded three seconds. Separate the stage and
-  audience machines, isolate audio gaps and repeat with headroom
+  Startup still exceeded three seconds.
+  [An hour with ten viewers on one Mac](programme-listening.md#an-hour-with-ten-viewers)
+  failed after a passing five-minute run. Of 97 severe audio-gap
+  windows, 94 coincided with delayed operator timers. Separate
+  forwarding from competing work and keep measuring all players
   before scaling.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000

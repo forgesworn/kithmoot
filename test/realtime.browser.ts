@@ -90,11 +90,20 @@ function markerChecksum(stamp: number): number {
   }
   return check
 }
+// Use the existing 50 ms camera callback to observe stage page scheduling.
+// Retain only the longest interval ending in each sample, on this page's clock.
+let cameraIntervalMs: number | undefined
 function generatedPicture(index: number, audience: boolean): MediaStream {
   const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
   const context = canvas.getContext('2d')!
   let frame = 0
+  let previousPaint: number | undefined
   const paint = () => {
+    if (audience) {
+      const now = performance.now()
+      if (previousPaint !== undefined) cameraIntervalMs = Math.max(cameraIntervalMs ?? 0, Math.round(now - previousPaint))
+      previousPaint = now
+    }
     context.fillStyle = `hsl(${index * 43},70%,40%)`; context.fillRect(0, 0, 320, 180)
     context.fillStyle = '#ffffff'; context.fillRect((frame++ * 7) % 300, 10, 20, 15)
     context.fillStyle = '#000000'; context.fillText(String(index), 10, 80)
@@ -345,7 +354,9 @@ async function metrics(includeIce = false) {
   const selectedId = stats.find(v => v.type === 'transport' && v.selectedCandidatePairId)?.selectedCandidatePairId
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
-  return { adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
+  const longest = cameraIntervalMs
+  cameraIntervalMs = undefined
+  return { cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
     wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },

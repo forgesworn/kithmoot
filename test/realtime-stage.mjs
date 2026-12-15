@@ -148,11 +148,11 @@ function accumulateRender(path, stats, baseline, samples) {
 // Count output independently of decoder submissions. An advancing audio
 // context alone cannot tell us whether a single participant went silent.
 export function stageRender(plan, baseline, samples) {
-  const totals = {};
+  const totals = { microphones: renderCounters(), shares: renderCounters() };
   for (const [i, sources] of plan.entries()) {
     for (const [j, source] of sources.entries()) {
       const role = source.role === 'screen' ? 'shares' : 'microphones';
-      const path = totals[role] ??= renderCounters();
+      const path = totals[role];
       accumulateRender(path, rows => rows[i].adapter.decoders[j].pcmRender, baseline, samples);
     }
   }
@@ -168,10 +168,30 @@ function addCounters(total, interval) {
   }
 }
 
+// The worklet reports a gap when sound resumes. A delayed page can
+// therefore have missed its camera timer in the preceding interval.
+// Use ordinal positions only. A presenter can send both a mic and a share.
+function severeAudioWindow(plan, clients, previous, rows, fromMs, toMs) {
+  const paths = [];
+  for (const [listener, sources] of plan.entries()) {
+    for (const [j, source] of sources.entries()) {
+      const before = previous[listener].adapter.decoders[j];
+      const after = rows[listener].adapter.decoders[j];
+      const gaps = after.pcmRender.gapsOver150ms - before.pcmRender.gapsOver150ms;
+      if (gaps) paths.push([listener, clients.indexOf(source.sender), source.role, gaps,
+        after.audioDecodeDrops.late - before.audioDecodeDrops.late]);
+    }
+  }
+  const intervals = samples => samples.map(row => row.cameraIntervalMs ?? null);
+  return { fromMs, toMs, cameraIntervalMs: intervals(rows),
+    previousCameraIntervalMs: fromMs ? intervals(previous) : null, paths };
+}
+
 // Keep the previous snapshot for deltas, never the full history of every
 // decoder and media element. The timeline contains only counts and offsets.
 export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) {
   const pictures = stageVideo(plan);
+  const severeAudio = { windows: 0, examples: [] };
   const audioPaths = {}, render = {}, gapWindows = [], stalledDirectionsPerWindow = [];
   let previous = baseline, fromMs = 0, healthy = true;
   return {
@@ -192,7 +212,14 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
         const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
         if (producer !== undefined && over20ms) {
           const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
-          gapWindows.push({ fromMs, toMs, over20ms, over150ms: all.microphones.gapsOver150ms + all.shares.gapsOver150ms,
+          const over150ms = all.microphones.gapsOver150ms + all.shares.gapsOver150ms;
+          if (over150ms) {
+            severeAudio.windows++;
+            if (severeAudio.examples.length < 12) {
+              severeAudio.examples.push(severeAudioWindow(plan, clients, previous, rows, fromMs, toMs));
+            }
+          }
+          gapWindows.push({ fromMs, toMs, over20ms, over150ms,
             producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
             producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
         }
@@ -201,7 +228,7 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
       fromMs = toMs;
     },
     finish(frames, durationMs) {
-      return { healthy, audioPaths, render, gapWindows, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
+      return { healthy, audioPaths, render, gapWindows, severeAudio, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
     },
   };
 }
@@ -216,7 +243,8 @@ export function operatorTimerSummary({ measurementStart, measurementEnd, periodi
   const sends = { calls: 0, totalMs: 0, maxMs: 0, over1ms: 0, over20ms: 0 };
   let complete = true;
   let previous = start;
-  for (const { timer } of [...periodic, measurementEnd]) {
+  let previousDrops = measurementStart.forwarding?.dropped;
+  for (const { timer, forwarding } of [...periodic, measurementEnd]) {
     if (!timer) return null;
     if (timer.until <= start || timer.until > end) continue;
     if (timer.since !== previous) return null;
@@ -230,7 +258,16 @@ export function operatorTimerSummary({ measurementStart, measurementEnd, periodi
     if (timer.maxSlipMs > summary.maxSlipMs) {
       summary.maxSlipMs = timer.maxSlipMs;
       summary.peakAtMs = Math.round(timer.peakAtMs - start);
+      // A forwarding snapshot covers the whole timer interval. Drops
+      // inside that interval may also predate or follow the timer slip.
+      delete summary.peakInterval;
+      const current = forwarding?.dropped;
+      if (Number.isSafeInteger(previousDrops) && previousDrops >= 0 && Number.isSafeInteger(current) && current >= previousDrops) {
+        summary.peakInterval = { fromMs: Math.round(timer.since - start), toMs: Math.round(timer.until - start),
+          droppedDatagrams: current - previousDrops };
+      }
     }
+    previousDrops = forwarding?.dropped;
   }
   if (complete) summary.sends = sends;
   return summary.ticks ? summary : null;

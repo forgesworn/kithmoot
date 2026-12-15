@@ -132,6 +132,58 @@ describe('forwarded stage measurements', () => {
     ])
   })
 
+  it('separates affected paths from repeat gaps and relates them to browser work without exposing identities', () => {
+    const clients = ['private-presenter', 'private-producer', 'private-speaker']
+    const plan = clients.map(listener => clients.flatMap((sender, i) => sender === listener ? []
+      : [{ sender, role: 'camera' }, ...(i === 0 ? [{ sender, role: 'screen' }] : [])]))
+    const rows = (counts: number[][], intervals: number[]) => counts.map((ns, index) => ({
+      cameraIntervalMs: intervals[index], sourceTracksLive: true, transport: { ready: true }, errors: [],
+      media: ns.map(() => ({ width: 0 })),
+      adapter: { decoders: ns.map(n => ({
+        audioFrames: n, audioDecodeDrops: { late: n, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000,
+          gaps: n, gapsOver20ms: n, gapsOver150ms: n },
+      })) },
+    }))
+    const before = [[1, 1], [1, 1, 1], [1, 1, 1]]
+    const monitor = stageMonitor(plan, clients, () => false, rows(before, [800, 50, 50]), 1, true)
+    monitor.observe(rows(before, [212, 51, 52]), 500)
+    const after = [[1, 1], [3, 2, 2], [2, 1, 1]]
+    monitor.observe(rows(after, [50, 305, 60]), 1010)
+    monitor.observe(rows(after, [50, 50, 50]), 1510)
+    const report = monitor.finish(before, 1510).severeAudio
+    expect(report).toEqual({
+      windows: 1, examples: [{
+        fromMs: 500, toMs: 1010, cameraIntervalMs: [50, 305, 60], previousCameraIntervalMs: [212, 51, 52],
+        // Listener, sender, source, resumed gap count and late decoder drops.
+        paths: [[1, 0, 'camera', 2, 2], [1, 0, 'screen', 1, 1], [1, 2, 'camera', 1, 1], [2, 0, 'camera', 1, 1]],
+      }],
+    })
+    expect(JSON.stringify(report)).not.toContain('private-')
+  })
+
+  it('bounds examples, counts all severe windows and excludes setup timings', () => {
+    const plan = [[{ sender: 'B', role: 'camera' }]]
+    const row = (n: number) => [{
+      cameraIntervalMs: n === 0 ? 900 : undefined,
+      sourceTracksLive: true, transport: { ready: true }, errors: [], media: [{ width: 0 }],
+      adapter: { decoders: [{
+        audioFrames: n, audioDecodeDrops: { late: 0, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000,
+          gaps: n, gapsOver20ms: n, gapsOver150ms: n },
+      }] },
+    }]
+    const monitor = stageMonitor(plan, ['A', 'B'], () => false, row(0), 0, true)
+    for (let n = 1; n <= 20; n++) monitor.observe(row(n), n * 500)
+    const report = monitor.finish([[0]], 10000)
+    expect(report.severeAudio.windows).toBe(20)
+    expect(report.severeAudio.examples).toHaveLength(12)
+    expect(report.severeAudio.examples[0]).toEqual({
+      fromMs: 0, toMs: 500, cameraIntervalMs: [null], previousCameraIntervalMs: null, paths: [[0, 1, 'camera', 1, 0]],
+    })
+    expect(report.gapWindows).toHaveLength(20)
+  })
+
   it('keeps early faults and exact counter deltas across a sustained stage run', () => {
     const plan = [[{ sender: 'B', role: 'camera', video: true }, { sender: 'B', role: 'screen', video: true }]]
     const rows = (n: number) => [{
@@ -363,6 +415,18 @@ describe('forwarding operator timer', () => {
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic }).sends)
       .toEqual({ calls: 8, totalMs: 71, maxMs: 32, over1ms: 4, over20ms: 2 })
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic: [middle] })).not.toHaveProperty('sends')
+  })
+
+  it('counts datagrams dropped only during the worst timer interval and refuses reset counters', () => {
+    const first = { ...measurementStart, forwarding: { dropped: 60 } }
+    const middle = { ...sample(1000, 1500, 30), forwarding: { dropped: 75 } }
+    const last = { ...measurementEnd, forwarding: { dropped: 78 } }
+    const summary = (end: typeof last) => operatorTimerSummary({ measurementStart: first, periodic: [middle], measurementEnd: end })
+    expect(summary(last).peakInterval).toEqual({ fromMs: 500, toMs: 1000, droppedDatagrams: 3 })
+    expect(summary({ ...last, forwarding: { dropped: 50 } })).not.toHaveProperty('peakInterval')
+    const slow = { ...middle, timer: { ...middle.timer, maxSlipMs: 200 } }
+    expect(operatorTimerSummary({ measurementStart: first, periodic: [slow], measurementEnd: last }).peakInterval)
+      .toEqual({ fromMs: 0, toMs: 500, droppedDatagrams: 15 })
   })
 
   it('handles short runs and reports missing coverage as unknown', () => {

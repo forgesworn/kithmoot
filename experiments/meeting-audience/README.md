@@ -628,3 +628,30 @@ began. `gapWindows` lists intervals where the stage reported a resumed
 audio gap over 20 ms. The producer counts are a subset of the stage counts.
 An interval can span a phase change, and the worklet can report a gap
 after it ends. Use these times to narrow the search for a stall.
+
+Use `severeAudio` alongside `measurement.operatorTimer` to investigate a
+stage audio gap longer than 150 ms. `windows` counts all affected sample
+intervals. The first twelve examples keep the start and end offsets and
+one row per affected audio path. Each row holds the zero-based listener
+and sender positions, source role (`camera` for a microphone or `screen`
+for presentation audio), number of resumed gaps over 150 ms and number
+of late decoder drops in that interval. Several gaps can occur on one
+path. The producer occupies position 1.
+
+For each stage page, `cameraIntervalMs` gives the longest interval between
+generated camera callbacks ending in the sample. The callback normally
+runs every 50 ms. `previousCameraIntervalMs` covers the preceding sample
+because the gap report arrives when audio resumes. A null value means
+there was no reading. The first sample excludes setup. These durations
+come from each page's own monotonic clock. They can help distinguish
+one delayed page from a wider forwarding problem. They cannot establish
+the cause of an interruption on their own.
+
+`operatorTimer.peakInterval` gives the start and end of the operator
+snapshot interval containing its longest timer slip, with the number
+of datagrams dropped during that interval. Times are relative to the
+operator's measurement start. The controller starts its stage clock
+after receiving that snapshot. The intervals are useful for comparison
+but their boundaries need not align. The count includes any drops before
+and after the slip within the same interval. Missing or decreasing
+counters leave the interval out of the summary.
