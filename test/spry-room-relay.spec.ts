@@ -163,8 +163,10 @@ const registeredOnNode = async (request: APIRequestContext, key: string) =>
   (await (await request.get(`${FACADE}/fixture/registered?k=${key}`)).json()).registered as boolean
 /** The room's grant token, as a device that holds it saved it. */
 const savedToken = (page: Page) => page.evaluate(() => {
-  const offers = JSON.parse(localStorage.getItem('kithmoot.spry-rooms.v1') ?? '{}') as Record<string, { token: string }>
-  return Object.values(offers)[0]?.token
+  // Saved as `{v:2, offer, pairing}`; an older bare offer is the offer itself.
+  const offers = JSON.parse(localStorage.getItem('kithmoot.spry-rooms.v1') ?? '{}') as Record<string, { token?: string, offer?: { token: string } }>
+  const saved = Object.values(offers)[0]
+  return saved?.offer?.token ?? saved?.token
 })
 const credentialSigner = (d: Device) => [...(d.signers.get('/v1/credentials') ?? [])][0]
 const seenByNode = async (request: APIRequestContext, username: string) =>
