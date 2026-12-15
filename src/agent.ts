@@ -5,7 +5,7 @@ import { KithmootNodeError } from './kithmoot-node.js'
 import type { LiveKeeperJournal } from './live-keeper.js'
 import type { LiveAdmissionBudget } from './live-admission-responder.js'
 import { requestLivePersistentAdmission } from './live-admission.js'
-import { decodeLivePersistentDescriptor, decodeInvitationRetirementNotice, deriveInvitationId, retirementError } from '@forgesworn/fold-kit'
+import { decodeLivePersistentDescriptor, decodeInvitationRetirementNotice, deriveInvitationId, requestOwnerApprovedRoomAdmission, retirementError } from '@forgesworn/fold-kit'
 import type { InvitationRequest, OwnerApprovedRoomEpoch } from '@forgesworn/fold-kit'
 import { RoomSession, CONFERENCE_ENDED_MESSAGE } from './session.js'
 import { requireRoomEnds } from './expiration.js'
@@ -308,6 +308,8 @@ const MAX_OPEN_KNOCKS = 8
 /** An account an admin let in is let in again, with no card, for this long:
  *  a "let in" that came after the knock expired, and the person tried again. */
 const LET_IN_REMEMBERED_SECONDS = 600
+/** How long an agent waits for an admin to let it into an ask-first room. */
+const KNOCK_WAIT_MS = 90_000
 
 /**
  * What became of a knock on an ask-first keeper's link, for whoever runs
@@ -372,6 +374,10 @@ export interface JoinRoomOptions extends CommonAgentOptions {
   hostInvitation?: boolean
   /** Signed hosted meetings always use the node’s private route and approval. */
   nodeOptions?: AgentNodeOptions
+  /** On a link to a room that asks first (version 8): how long to wait for
+   *  somebody to let this agent in, in milliseconds. 90 s, the most a knock
+   *  lasts, by default; ask again for longer. */
+  knockTimeoutMs?: number
 }
 
 export interface JoinLiveRoomOptions extends Omit<JoinRoomOptions, 'relays' | 'hostInvitation' | 'deviceKeyForRoom'> {
@@ -710,8 +716,32 @@ export class RoomAgent {
     // that lets this agent in then knows it, and hands it the room's key even
     // after a removal (#207). A room-scoped identity is known only once the
     // room is, so that request goes unnamed and a member is asked instead.
-    const identity = opts.identityForRoom ? undefined : (opts.identity ?? localIdentity(generateSecretKey()))
-    if (link.invitation) {
+    // A link to a room that asks first names the room, so even a room-scoped
+    // identity is known before knocking: the request proves it, and the
+    // keeper lets it straight back in after the first time.
+    const askFirstRoom = link.invitation?.ownerApprovedRoom
+    const identity = opts.identityForRoom
+      ? (askFirstRoom !== undefined ? opts.identityForRoom(askFirstRoom) : undefined)
+      : (opts.identity ?? localIdentity(generateSecretKey()))
+    let approved: OwnerApprovedRoomEpoch | undefined
+    if (link.invitation && askFirstRoom !== undefined) {
+      const transport = makeTransport(agentRelayPool(room, own, opts.profile))
+      try {
+        // A knock: somebody in the room lets this agent in, or nobody does.
+        const admission = await requestOwnerApprovedRoomAdmission({
+          transport,
+          invitation: link.invitation,
+          now,
+          name: opts.name,
+          timeoutMs: opts.knockTimeoutMs ?? KNOCK_WAIT_MS,
+          ...(identity ? { participant: identity.pubkey, identity } : {}),
+        })
+        secret = admission.secret
+        approved = admission.epoch
+      } finally {
+        transport.close()
+      }
+    } else if (link.invitation) {
       const transport = makeTransport(agentRelayPool(room, own, opts.profile))
       try {
         const admission = link.invitation.persistent
@@ -750,7 +780,7 @@ export class RoomAgent {
 
     return RoomAgent.#start({
       ...opts,
-      identity: opts.identityForRoom?.(deriveRoom(secret).roomId) ?? identity,
+      identity: askFirstRoom !== undefined ? identity : (opts.identityForRoom?.(deriveRoom(secret).roomId) ?? identity),
       deviceSk: opts.deviceKeyForRoom?.(deriveRoom(secret).roomId) ?? opts.deviceSk,
       link,
       url: opts.link,
@@ -760,10 +790,21 @@ export class RoomAgent {
       makeTransport,
       now,
       authority: opts.hostInvitation === false ? undefined : authority,
-      expectedEpoch,
+      expectedEpoch: approved?.epoch ?? expectedEpoch,
       endsAt,
       destruct,
       storage,
+      // In at the epoch the grant handed over, reading the room's last month
+      // from it. Nobody else is asked for a key: members' desks stay shut,
+      // and a device that falls behind asks the keeper alone when the grant
+      // says it answers (`desk`), as anybody holding the room's root key
+      // may never have been let in.
+      ...(approved ? {
+        epoch: { epoch: approved.epoch, secret: approved.secret },
+        pastEpochs: approved.passed ?? [],
+        memberEpochDesk: false,
+        epochCatchUp: approved.desk === 'authority' ? 'authority' as const : false,
+      } : {}),
     })
   }
 

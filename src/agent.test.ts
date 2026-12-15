@@ -1235,4 +1235,98 @@ describe('a keeper that asks first', () => {
     expect(relay.published.filter((e) => e.kind === KINDS.INVITATION_RETIREMENT)).toHaveLength(1)
     await expect(knock(relay, keeper, { name: 'Late' })).rejects.toThrow(/retired|ended/)
   })
+
+  describe('an agent joining from the link', () => {
+    it('knocks, is let in, reads the room, and after a restart is let in again with no card', async () => {
+      const { relay, admin, knocks, keeper } = await askFirstRoom()
+      const ada = await inRoom(relay, keeper, admin, 'Ada')
+      const tally = localIdentity(generateSecretKey())
+      const joining = RoomAgent.join({ link: keeper.url, name: 'Tally', identity: tally, transport: transportFor(relay), announceJitterMs: 0 })
+      const asked = await card(ada, 'Tally')
+      expect(asked.knock).toEqual({ name: 'Tally', participant: tally.pubkey, verified: true })
+      await answer(ada, asked.id, 'let in')
+      const agent = await joining
+      expect(agent.roomId).toBe(keeper.roomId)
+      expect(agent.session.epoch).toBe(1)
+      // An owner-approved link has no delegation: the agent answers nobody.
+      expect(agent.hosting).toBe(false)
+      await ada.chat.send('hello Tally')
+      await settleUntil(() => agent.chat.messages().length > 0)
+      expect(agent.chat.messages().map((m) => m.text)).toEqual(['hello Tally'])
+      await settleUntil(() => keeper.roster().some((v) => v.participant === tally.pubkey))
+      expect(keeper.roster().find((v) => v.participant === tally.pubkey)?.agent).toBe(true)
+      await agent.leave()
+
+      // Restarted: the same account, proven, is somebody the room knows.
+      const again = await RoomAgent.join({ link: keeper.url, name: 'Tally', identity: tally, transport: transportFor(relay), announceJitterMs: 0 })
+      expect(again.session.epoch).toBe(1)
+      expect(cards(ada)).toHaveLength(1)
+      expect(knocks.map((k) => [k.from, k.outcome])).toEqual([['account', 'asked'], ['account', 'let in'], ['account', 'known']])
+      await Promise.all([again.leave(), ada.leave(), keeper.leave()])
+    })
+
+    it('a room-scoped identity knocks under the identity it will use in the room', async () => {
+      const { relay, admin, keeper } = await askFirstRoom()
+      const ada = await inRoom(relay, keeper, admin, 'Ada')
+      const scoped = localIdentity(generateSecretKey())
+      const rooms: string[] = []
+      const joining = RoomAgent.join({ link: keeper.url, name: 'Tally', identityForRoom: (room) => { rooms.push(room); return scoped }, transport: transportFor(relay), announceJitterMs: 0 })
+      const asked = await card(ada, 'Tally')
+      expect(asked.knock?.participant).toBe(scoped.pubkey)
+      await answer(ada, asked.id, 'let in')
+      const agent = await joining
+      expect(agent.participant).toBe(scoped.pubkey)
+      expect(rooms).toEqual([keeper.roomId])
+      await Promise.all([agent.leave(), ada.leave(), keeper.leave()])
+    })
+
+    it('"not now" stops the agent joining, and saying so', async () => {
+      const { relay, admin, keeper } = await askFirstRoom()
+      const ada = await inRoom(relay, keeper, admin, 'Ada')
+      const joining = RoomAgent.join({ link: keeper.url, name: 'Tally', transport: transportFor(relay), announceJitterMs: 0 })
+      await answer(ada, (await card(ada, 'Tally')).id, 'not now')
+      await expect(joining).rejects.toBeInstanceOf(InvitationDeclinedError)
+      await Promise.all([ada.leave(), keeper.leave()])
+    })
+
+    it('an agent away through a removal catches up from the keeper alone', async () => {
+      const { relay, admin, keeper } = await askFirstRoom()
+      const ada = await inRoom(relay, keeper, admin, 'Ada')
+      // Tally's connection goes deaf on demand, as a device away hears nothing.
+      let deaf = false
+      const tallyTransport = () => {
+        const inner = new SimTransport(relay)
+        return {
+          publish: (e: Parameters<SimTransport['publish']>[0]) => inner.publish(e),
+          subscribe: (filters: Parameters<SimTransport['subscribe']>[0], onEvent: Parameters<SimTransport['subscribe']>[1], onEose?: () => void) =>
+            inner.subscribe(filters, (event) => { if (!deaf) onEvent(event) }, onEose),
+          close: () => inner.close(),
+        }
+      }
+      const joining = RoomAgent.join({ link: keeper.url, name: 'Tally', identity: localIdentity(generateSecretKey()), transport: tallyTransport, announceJitterMs: 0, epochRequestTimeoutMs: 2_000 })
+      await answer(ada, (await card(ada, 'Tally')).id, 'let in')
+      const tally = await joining
+      const bob = knock(relay, keeper, { name: 'Bob', identity: localIdentity(generateSecretKey()) })
+      await answer(ada, (await card(ada, 'Bob')).id, 'let in')
+      const bobIn = await inRoom(relay, keeper, localIdentity(generateSecretKey()), 'Bob', await bob)
+      await settleUntil(() => keeper.roster().length >= 4)
+
+      // Away while Bob is removed: Tally hears neither the rekey nor the
+      // chat. Back, the next rekey is sealed under a key Tally never had.
+      deaf = true
+      await keeper.remove(bobIn.participant)
+      await settle()
+      deaf = false
+      await keeper.session.rekey({ authoritySk: keeper.keeperState!.inviterSk })
+      await settleUntil(() => tally.session.epoch === 3, 100)
+      expect(tally.session.epoch).toBe(3)
+      expect(tally.session.removed.has(bobIn.participant)).toBe(true)
+      // Nobody but the keeper was asked.
+      expect(relay.published.filter((e) => e.kind === KINDS.MEMBER_EPOCH_REQUEST && e.pubkey === tally.device)).toEqual([])
+      await ada.chat.send('after Bob')
+      await settleUntil(() => tally.chat.messages().some((m) => m.text === 'after Bob'))
+      expect(tally.chat.messages().map((m) => m.text)).toContain('after Bob')
+      await Promise.all([tally.leave(), bobIn.leave(), ada.leave(), keeper.leave()])
+    }, 15_000)
+  })
 })
