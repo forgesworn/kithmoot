@@ -212,12 +212,13 @@ export type ControlMessage =
   /**
    * The keeper of a room that asks first: its link is now the version 8 link
    * for this room and authority with this bearer (64 hex). Signed by the
-   * authority over the room id, the version and the bearer (`signRoomLink`
-   * in `ask-first.ts`); a client checks it against its pinned inviter, takes
-   * the highest version, and shares that link from then on. Sent with
+   * authority over the room id, the version, the room's `rotatedAt` and the
+   * bearer (`signRoomLink` in `ask-first.ts`); a client checks it against its
+   * pinned inviter, takes the highest version, stores the rotation with that
+   * `rotatedAt`, and shares that link from then on. Sent with
    * `ask-first-state`.
    */
-  | { op: 'link'; bearer: string; version: number; sig: string }
+  | { op: 'link'; bearer: string; version: number; rotatedAt: number; sig: string }
   /**
    * An admin: this participant, please stop sending. A request the target's
    * own client honours by stopping its outgoing tracks, and nothing more:
@@ -570,8 +571,9 @@ export function decodeControl(text: string): ControlMessage | null {
       const bearer = typeof m.bearer === 'string' ? m.bearer.toLowerCase() : undefined
       if (bearer === undefined || !HEX64.test(bearer)) return null
       if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (!Number.isSafeInteger(m.rotatedAt) || (m.rotatedAt as number) <= 0) return null
       if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
-      return { op: 'link', bearer, version: m.version as number, sig: m.sig.toLowerCase() }
+      return { op: 'link', bearer, version: m.version as number, rotatedAt: m.rotatedAt as number, sig: m.sig.toLowerCase() }
     }
     case 'approval-request': {
       const id = str(m.id, 64)

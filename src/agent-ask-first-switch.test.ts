@@ -224,7 +224,10 @@ describe('an admin switches a link keeper room to asking first', () => {
     expect(verifyAskFirstState({ roomId: room.keeper.roomId, state: { ...newest, on: false, version: newest.version + 1 }, sig: newest.sig, authority })).toBe(false)
     const link = ops(room.ada, 'link').at(-1)!
     expect(link.bearer).toBe(bytesToHex(parseRoomLink(room.keeper.url).invitation!.bearer))
-    expect(verifyRoomLink({ roomId: room.keeper.roomId, version: link.version, bearer: link.bearer, sig: link.sig, authority })).toBe(true)
+    expect(verifyRoomLink({ roomId: room.keeper.roomId, version: link.version, rotatedAt: link.rotatedAt, bearer: link.bearer, sig: link.sig, authority })).toBe(true)
+    // The link carries the room's own rotatedAt, the one its grants carry, and the signature covers it.
+    expect(link.rotatedAt).toBe(room.states.at(-1)!.rotatedAt)
+    expect(verifyRoomLink({ roomId: room.keeper.roomId, version: link.version, rotatedAt: link.rotatedAt + 1, bearer: link.bearer, sig: link.sig, authority })).toBe(false)
 
     const saved = room.states.at(-1)!
     const written = JSON.parse(serialiseKeeperState(saved))

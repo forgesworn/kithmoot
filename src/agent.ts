@@ -679,7 +679,7 @@ export class RoomAgent {
   readonly #askFirstListeners = new Set<(notice: AskFirstNotice) => void>()
   /** Not a keeper: what the keeper last signed about its door. */
   #announcedAskFirst?: AskFirstState
-  #announcedLink?: { bearer: string; version: number }
+  #announcedLink?: { bearer: string; version: number; rotatedAt: number }
 
   private constructor(fields: {
     session: RoomSession
@@ -2200,7 +2200,8 @@ export class RoomAgent {
         // When the link was made: the change, or the room's making.
         const version = keeper.retirement?.created_at ?? keeper.rotatedAt!
         const bearer = hex(keeper.bearer)
-        await control.send(encodeControl({ op: 'link', bearer, version, sig: signRoomLink({ roomId: this.roomId, version, bearer, authoritySk: keeper.inviterSk }) }))
+        const rotatedAt = keeper.rotatedAt!
+        await control.send(encodeControl({ op: 'link', bearer, version, rotatedAt, sig: signRoomLink({ roomId: this.roomId, version, rotatedAt, bearer, authoritySk: keeper.inviterSk }) }))
       }
     } catch {
       // Said again on the next `catalogue?`, which every arriving app sends.
@@ -2222,8 +2223,8 @@ export class RoomAgent {
       return
     }
     if (this.#announcedLink && control.version < this.#announcedLink.version) return
-    if (!verifyRoomLink({ roomId: this.roomId, version: control.version, bearer: control.bearer, sig: control.sig, authority })) return
-    this.#announcedLink = { bearer: control.bearer, version: control.version }
+    if (!verifyRoomLink({ roomId: this.roomId, version: control.version, rotatedAt: control.rotatedAt, bearer: control.bearer, sig: control.sig, authority })) return
+    this.#announcedLink = { bearer: control.bearer, version: control.version, rotatedAt: control.rotatedAt }
     this.session.stopMemberEpochDesk()
   }
 
