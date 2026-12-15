@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, scenarioResult, skipRecord, workloadResult } from './call-gate-record.mjs'
+
+const commit = 'a'.repeat(40)
+const report = (kind, gate = { pass: true, expectedPairs: 42, failures: [] }, extra = {}) => ({
+  workload: { kind }, failure: null, gate, blockedRequests: 0, measurementElapsedMs: 30_000,
+  host: { loadAverageAtStart: [3.21, 2, 1], hostname: 'example-host' }, loadAverageAtEnd: [4, 3, 2],
+  source: commit, samples: [{ secret: 'raw' }], joins: [{ stage: 'call' }], ...extra,
+})
+const passing = () => SCENARIOS.map(scenario => scenarioResult(scenario, 0, scenario.workloads.map(kind => report(kind))))
+const record = (scenarios = passing()) => buildRecord({
+  commit, tree: 'b'.repeat(40), startedAt: '2026-12-15T14:00:00.000Z', endedAt: '2026-12-15T14:12:00.000Z',
+  host: { platform: 'darwin', release: '23.6.0', architecture: 'arm64', cpus: 16, loadAverageAtStart: [1, 2, 3], loadAverageAtEnd: [2, 3, 4], hostname: 'example-host', home: '/Users/someone' },
+  browser: '149.0.7827.2', scenarios,
+})
+
+describe('call gate record', () => {
+  it('passes a commit only when every fixed scenario passed', () => {
+    expect(checkRecord(record(), commit)).toEqual({ ok: true, reason: 'passed at 2026-12-15T14:12:00.000Z' })
+    const scenarios = passing()
+    scenarios[1] = scenarioResult(SCENARIOS[1], 1, SCENARIOS[1].workloads.map(kind => report(kind, kind === 'video'
+      ? { pass: false, expectedPairs: 42, failures: [{ sender: 2, receiver: 4, kind: 'loss', detail: '9.1% lost' }] } : undefined)))
+    expect(checkRecord(record(scenarios), commit)).toEqual({ ok: false, reason: 'the call gate did not pass: constrained' })
+    expect(checkRecord(record(passing().slice(0, 3)), commit)).toEqual({ ok: false, reason: 'the call gate did not pass: moderated' })
+    expect(checkRecord({ ...record(), pass: true, scenarios: passing().slice(0, 3) }, commit).ok).toBe(false)
+  })
+
+  it('refuses a record for another commit, another format or none', () => {
+    expect(checkRecord(record(), 'c'.repeat(40))).toEqual({ ok: false, reason: 'the record is for a different commit' })
+    expect(checkRecord({ ...record(), format: 'other' }, commit).ok).toBe(false)
+    expect(checkRecord(undefined, commit)).toEqual({ ok: false, reason: 'no call gate record for this commit' })
+  })
+
+  it('fails a scenario whose collector failed, or that left no verdict for a workload', () => {
+    const [direct] = SCENARIOS
+    expect(scenarioResult(direct, 1, direct.workloads.map(kind => report(kind))).pass).toBe(false)
+    const missing = scenarioResult(direct, 0, [report('audio'), report('video')])
+    expect(missing.pass).toBe(false)
+    expect(missing.workloads[2]).toMatchObject({ kind: 'share', pass: false, failure: 'NoReport' })
+    expect(workloadResult('audio', report('audio', null, { failure: 'Error' }))).toMatchObject({ pass: false, failure: 'Error' })
+  })
+
+  it('keeps only the fixed fields: no samples, host names, paths or extra text', () => {
+    const scenarios = passing()
+    const text = JSON.stringify(record(scenarios))
+    for (const leak of ['example-host', '/Users/someone', '"raw"', '"joins"', '"samples"', '"source"']) expect(text).not.toContain(leak)
+    expect(Object.keys(record())).toEqual(['format', 'commit', 'tree', 'startedAt', 'endedAt', 'host', 'browser', 'evidence', 'pass', 'scenarios'])
+    const long = workloadResult('audio', report('audio', {
+      pass: false, expectedPairs: 42,
+      failures: Array.from({ length: 60 }, (_, i) => ({ sender: 1, receiver: 2, kind: 'loss', detail: `${i} ${'x'.repeat(500)}`, room: 'secret' })),
+    }))
+    expect(long.failures).toHaveLength(50)
+    expect(long.moreFailures).toBe(10)
+    expect(long.failures[0].detail.length).toBeLessThanOrEqual(120)
+    expect(JSON.stringify(long)).not.toContain('secret')
+  })
+
+  it('records a deploy without the gate by category only', () => {
+    expect(skipRecord(commit, 'unavailable', '2026-12-15T14:00:00.000Z')).toEqual({
+      format: RECORD_FORMAT, commit, pass: false, skipped: 'unavailable',
+      reason: 'no suitable host could run the gate', at: '2026-12-15T14:00:00.000Z',
+    })
+    expect(() => skipRecord(commit, 'in a hurry', 'now')).toThrow('--without-call-gate takes unavailable or defect')
+  })
+})

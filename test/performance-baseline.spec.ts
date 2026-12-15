@@ -10,6 +10,7 @@ import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallM
 import { presentationFaults, readPresentations, type PresentationFrame } from './performance-presentations.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { pairReport, matrix } from './performance-pairs.js'
+import { callGateVerdict } from './performance-gate.js'
 import {
   duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
   markerDurationMs, markerOffsetMs, markerPeriodMs, readListening, scheduleListeningDuplicate,
@@ -40,6 +41,12 @@ const listening = process.env.PERF_LISTENING === '1'
 // process, which is launched for it below. Device numbers are 1-based.
 const pairs = process.env.PERF_PAIRS === '1'
 const deviceList = (name: string) => (process.env[name] ?? '').split(',').map(v => v.trim()).filter(Boolean).map(Number)
+// The pre-deploy call gate (deploy/call-gate.mjs, test/performance-gate.ts). It judges
+// every ordered pair instead of only reporting them, and keeps every client on loopback.
+// PERF_IMPAIRED_DEVICES names the devices the run constrains through the relay's shaper;
+// starved devices count as impaired too.
+const gate = process.env.PERF_GATE === '1'
+const impairedDevices = deviceList('PERF_IMPAIRED_DEVICES')
 const starveDevices = deviceList('PERF_STARVE_DEVICES')
 const starveMode = process.env.PERF_STARVE_MODE ?? 'taskpolicy' // taskpolicy | cdp | both
 const starveRate = Number(process.env.PERF_STARVE_RATE ?? 6)
@@ -65,6 +72,9 @@ const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST
 if (![1, 2].includes(shares)) throw new Error('PERF_SHARES must be 1 or 2')
 if (shares === 2 && (!fixtureOnly || workloads.some(value => value !== 'share') || docked || hidden || studio || popout || presentationPauseMs)) {
   throw new Error('Two shares need the offline share workload with foreground call tiles and no deliberate pause')
+}
+if (gate && (!pairs || !listening || impairedDevices.some(device => !Number.isInteger(device) || device < 1))) {
+  throw new Error('PERF_GATE needs PERF_PAIRS=1 and PERF_LISTENING=1; PERF_IMPAIRED_DEVICES are 1-based device numbers')
 }
 if (listening) {
   if (!fixtureOnly || hidden || workloads.some(value => !['audio', 'video', 'share'].includes(value))) {
@@ -508,6 +518,9 @@ for (const workload of workloads) {
         controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
       } : undefined,
       presentations: shares === 2 ? [] as { elapsedMs: number; receivers: PresentationFrame[][] }[] : undefined,
+      gate: gate ? null as ReturnType<typeof callGateVerdict> | null : undefined,
+      // Requests to anything but loopback that the gate refused. A count only: no addresses.
+      blockedRequests: gate ? 0 : undefined,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -558,6 +571,15 @@ for (const workload of workloads) {
         contexts.push(context)
         if (listening) await context.clearPermissions()
         if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
+        if (gate) {
+          // A gate run stays on this machine: listening points STUN at loopback and
+          // relayed devices use the loopback relay; refuse any other request.
+          await context.route(url => ['http:', 'https:'].includes(url.protocol) &&
+            !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), route => {
+            result.blockedRequests!++
+            return route.abort('blockedbyclient')
+          })
+        }
         result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
         result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
@@ -957,7 +979,18 @@ for (const workload of workloads) {
             ? !source.scored || source.missing !== 0 || source.duplicated !== 0
             : source.unexpected !== 0)
           .map(source => ({ device: receiver.device, surface: receiver.presentation, ...source })))
-        expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+        // The gate judges the same markers per pair below, with looser limits where the run impairs a link.
+        if (!gate) expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+      }
+      if (gate) {
+        result.gate = callGateVerdict({
+          devices, speakers, impaired: [...new Set([...impairedDevices, ...starveDevices])],
+          pairs: result.pairs ?? undefined, listening: result.listening?.receivers, markerDurationMs,
+        })
+        for (const failure of result.gate.failures) {
+          console.log(`[gate] ${workload}: ${failure.sender ?? '-'} -> ${failure.receiver ?? '-'} ${failure.kind}: ${failure.detail}`)
+        }
+        expect(result.gate.failures, 'Every pair that should hear each other can').toEqual([])
       }
       if (result.presentations) {
         const samples = result.presentations
