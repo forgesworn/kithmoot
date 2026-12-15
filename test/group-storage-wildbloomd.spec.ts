@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createServer as createTcpServer, connect, type AddressInfo, type Server } from 'node:net'
 import { createServer as createTlsServer } from 'node:tls'
@@ -11,6 +12,7 @@ import { hexToBytes } from '@noble/hashes/utils'
 import { RoomAgent } from '../src/agent.js'
 import { buildGroupToken } from '../src/group-storage.js'
 import { open, newDeviceContext, TEST_RELAY_HTTP } from './browser.js'
+import { LOCAL_TEST_RELAY } from './relays.js'
 import { agentRelaysFor } from './relays.js'
 import { MemoryStore } from './group-grants-fixtures.js'
 
@@ -22,8 +24,11 @@ import { MemoryStore } from './group-grants-fixtures.js'
  *
  * Nothing between the page and the node rewrites a request: Chrome resolves
  * the node's name to this machine, and a TLS terminator passes bytes straight
- * to wildbloomd, so its own CORS, token and group rules are what the app
- * meets. Set E2E_WILDBLOOMD_BINARY to a built `wildbloomd` to run it.
+ * to wildbloomd, so its token and group rules, and the CORS headers on its
+ * answers, are what the app meets. The page's other routes make Playwright
+ * answer CORS preflights itself, so each request the app made is preflighted
+ * again here, straight to the daemon, with the headers the app sent. Set
+ * E2E_WILDBLOOMD_BINARY to a built `wildbloomd` to run it.
  */
 
 const BINARY = process.env.E2E_WILDBLOOMD_BINARY
@@ -63,15 +68,16 @@ class RealGroupNode {
   readonly dir = mkdtempSync(join(tmpdir(), 'kithmoot-wildbloomd-'))
   #daemon?: ChildProcess
   #tls?: Server
-  constructor(readonly port: number, readonly daemonPort: number) {}
+  constructor(readonly host: string, readonly port: number, readonly daemonPort: number) {}
 
-  get origin(): string { return `https://${NODE_HOST}:${this.port}` }
+  get origin(): string { return `https://${this.host}:${this.port}` }
+  get cert(): string { return join(this.dir, 'cert.pem') }
   get log(): string { try { return readFileSync(join(this.dir, 'wildbloomd.log'), 'utf8') } catch { return '' } }
 
-  static async prepare(): Promise<RealGroupNode> {
-    const node = new RealGroupNode(await freePort(), await freePort())
+  static async prepare(host = NODE_HOST): Promise<RealGroupNode> {
+    const node = new RealGroupNode(host, await freePort(), await freePort())
     execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
-      '-subj', `/CN=${NODE_HOST}`, '-keyout', join(node.dir, 'key.pem'), '-out', join(node.dir, 'cert.pem')], { stdio: 'ignore' })
+      '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', join(node.dir, 'key.pem'), '-out', join(node.dir, 'cert.pem')], { stdio: 'ignore' })
     node.#tls = createTlsServer({ key: readFileSync(join(node.dir, 'key.pem')), cert: readFileSync(join(node.dir, 'cert.pem')) }, (socket) => {
       const upstream = connect(node.daemonPort, '127.0.0.1')
       socket.pipe(upstream).pipe(socket)
@@ -89,15 +95,15 @@ class RealGroupNode {
     return fetch(`http://127.0.0.1:${this.daemonPort}${url.pathname}${url.search}`, init)
   }) as typeof fetch
 
-  /** Start the daemon with this room's authority enrolled. Enrolment is a start flag: there is no enrolment file. */
-  async start(keeper: string): Promise<void> {
+  /** Start the daemon with `enrolment` (`<authority>:<ceiling>:<room>`, the form `kithmoot-agent create` prints) as its only keeper. Enrolment is a start flag: there is no enrolment file. */
+  async start(enrolment: string): Promise<void> {
     const log = openSync(join(this.dir, 'wildbloomd.log'), 'a')
     this.#daemon = spawn(BINARY!, [
       '--no-tor', '--repair-interval', '0',
       '--bind', `127.0.0.1:${this.daemonPort}`,
       '--public-url', `${this.origin}/`,
-      '--server-name', NODE_HOST,
-      '--group-mode', '--group-keeper', `${keeper}:${CEILING}`,
+      '--server-name', this.host,
+      '--group-mode', '--group-keeper', enrolment,
       '--max-blob-bytes', String(CEILING),
       '--data-dir', join(this.dir, 'data'),
     ], { env: { ...process.env, RUST_LOG: 'info' }, stdio: ['ignore', log, log] })
@@ -122,10 +128,11 @@ class RealGroupNode {
 }
 
 interface NodeHit { method: string; path: string; status: number; reason?: string }
-interface Device { context: BrowserContext; page: Page; offsite: string[]; hits: NodeHit[] }
+interface NodeRequest { method: string; path: string; headers: string[] }
+interface Device { context: BrowserContext; page: Page; offsite: string[]; hits: NodeHit[]; sent: NodeRequest[] }
 
 /** A person's browser: the node is reached for real; anything else off this machine is refused and counted. */
-async function device(browser: Browser, baseURL: string): Promise<Device> {
+async function device(browser: Browser, baseURL: string, node: RealGroupNode): Promise<Device> {
   const context = await newDeviceContext(browser, baseURL, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 860 } })
   const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
   await context.routeWebSocket((url) => url.href !== relay.href && url.hostname !== '127.0.0.1', (ws) => ws.close())
@@ -134,13 +141,19 @@ async function device(browser: Browser, baseURL: string): Promise<Device> {
   await context.route((url) => /^https?:$/.test(url.protocol) && !['localhost', '127.0.0.1', NODE_HOST].includes(url.hostname), (route) => { offsite.push(route.request().url()); return route.abort() })
   const page = await context.newPage()
   const hits: NodeHit[] = []
+  const sent: NodeRequest[] = []
+  page.on('request', async (request) => {
+    const url = new URL(request.url())
+    if (url.origin !== node.origin) return
+    sent.push({ method: request.method(), path: url.pathname, headers: Object.keys(await request.allHeaders()).map((h) => h.toLowerCase()) })
+  })
   page.on('response', async (response) => {
     const url = new URL(response.url())
-    if (url.hostname !== NODE_HOST) return
+    if (url.origin !== node.origin) return
     const reason = await response.headerValue('x-reason').catch(() => null)
     hits.push({ method: response.request().method(), path: url.pathname, status: response.status(), ...(reason ? { reason } : {}) })
   })
-  return { context, page, offsite, hits }
+  return { context, page, offsite, hits, sent }
 }
 
 async function enter(page: Page, link: string, name: string): Promise<void> {
@@ -172,10 +185,31 @@ const deviceSk = (page: Page): Promise<string> => page.evaluate(() => {
 
 /** A signed read of one file, straight to the daemon, as that device would make it. */
 async function readAs(node: RealGroupNode, sk: string, hash: string): Promise<{ status: number; reason: string | null }> {
-  const token = finalizeEvent(buildGroupToken('get', hash, NODE_HOST, Math.floor(Date.now() / 1000)), hexToBytes(sk))
+  const token = finalizeEvent(buildGroupToken('get', hash, node.host, Math.floor(Date.now() / 1000)), hexToBytes(sk))
   const response = await fetch(`http://127.0.0.1:${node.daemonPort}/${hash}`, { headers: { authorization: `Nostr ${Buffer.from(JSON.stringify(token)).toString('base64')}` } })
   await response.arrayBuffer()
   return { status: response.status, reason: response.headers.get('x-reason') }
+}
+
+/** Headers a page sets that a preflight must allow: what the browser adds itself is left out. */
+const BROWSER_HEADERS = new Set(['accept', 'accept-language', 'accept-encoding', 'user-agent', 'referer', 'origin', 'host', 'connection', 'content-length', 'cookie', 'priority'])
+const SIMPLE_METHODS = new Set(['GET', 'HEAD', 'POST'])
+
+/** The daemon's own answer to the preflight a browser makes for this request, judged as a browser judges it. */
+async function preflight(node: RealGroupNode, origin: string, request: NodeRequest): Promise<string | undefined> {
+  const asked = request.headers.filter((h) => !BROWSER_HEADERS.has(h) && !h.startsWith('sec-') && !h.startsWith(':'))
+  const response = await fetch(`http://127.0.0.1:${node.daemonPort}${request.path}`, {
+    method: 'OPTIONS', headers: { origin, 'access-control-request-method': request.method, ...(asked.length ? { 'access-control-request-headers': asked.join(',') } : {}) },
+  })
+  const list = (name: string) => (response.headers.get(name) ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean)
+  const allowOrigin = response.headers.get('access-control-allow-origin')
+  if (!response.ok) return `${request.method} ${request.path}: preflight answered ${response.status}`
+  if (allowOrigin !== '*' && allowOrigin !== origin) return `${request.method} ${request.path}: origin not allowed (${allowOrigin})`
+  if (!SIMPLE_METHODS.has(request.method) && !list('access-control-allow-methods').includes(request.method.toLowerCase())) return `${request.method} ${request.path}: method not allowed`
+  // A wildcard never covers authorization.
+  const headers = list('access-control-allow-headers')
+  const missing = asked.filter((h) => !headers.includes(h) && !(headers.includes('*') && h !== 'authorization'))
+  return missing.length ? `${request.method} ${request.path}: headers not allowed: ${missing.join(', ')}` : undefined
 }
 
 const stored1063 = async (): Promise<number> => ((await (await fetch(`${TEST_RELAY_HTTP}/__stored?kind=1063`)).json()) as { count: number }).count
@@ -197,10 +231,10 @@ test.describe('group storage on a real Wildbloom node', () => {
           backoff: { baseMs: 200, maxMs: 2_000 }, pushBudgetMs: 5_000, rosterDelayMs: 100, sweepIntervalMs: 30_000 },
       })
       // The room's authority key is what the node enrols, so the node starts once the room exists.
-      await node.start(keeper.link.invitation!.inviter)
+      await node.start(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`)
       const announced = await stored1063()
 
-      const ada = await device(browser, baseURL!); people.push(ada)
+      const ada = await device(browser, baseURL!, node); people.push(ada)
       await enter(ada.page, keeper.url, 'Ada')
       await holdsList(ada.page, [node.origin])
       await holdsGrants(ada.page)
@@ -222,7 +256,7 @@ test.describe('group storage on a real Wildbloom node', () => {
       expect(bare.status).toBe(401)
 
       // Bob joins later, is given his grants, and opens the picture.
-      const bob = await device(browser, baseURL!); people.push(bob)
+      const bob = await device(browser, baseURL!, node); people.push(bob)
       await enter(bob.page, keeper.url, 'Bob')
       await holdsGrants(bob.page)
       const card = bob.page.locator('#chatLog .attachment').filter({ has: bob.page.locator('.attName', { hasText: 'hilltop.png' }) })
@@ -240,6 +274,15 @@ test.describe('group storage on a real Wildbloom node', () => {
       await expect.poll(async () => (await readAs(node, bobSk, sha256)).status, { timeout: 60_000 }).toBe(403)
       expect((await readAs(node, adaSk, sha256)).status).toBe(200)
 
+      // Every request the app made would pass the node's own preflight, and every answer it read carried the node's CORS header.
+      const origin = new URL(baseURL!).origin
+      const requests = [...ada.sent, ...bob.sent]
+      const methods = new Set(requests.map((r) => r.method))
+      expect(methods.has('PUT') && methods.has('GET'), [...methods].join(' ')).toBe(true)
+      const refused = (await Promise.all(requests.map((r) => preflight(node, origin, r)))).filter(Boolean)
+      expect(refused, JSON.stringify(requests)).toEqual([])
+      console.log(`node requests: ${JSON.stringify([...new Set(requests.map((r) => `${r.method} ${r.path.length > 20 ? '/<hash>' : r.path} [${r.headers.filter((h) => !BROWSER_HEADERS.has(h) && !h.startsWith('sec-')).join(',')}]`))])}`)
+
       // Nothing went anywhere else, and no public file announcement was made.
       expect(ada.offsite).toEqual([])
       expect(bob.offsite).toEqual([])
@@ -251,6 +294,63 @@ test.describe('group storage on a real Wildbloom node', () => {
     } finally {
       for (const p of people) await p.context.close().catch(() => {})
       await keeper?.leave().catch(() => {})
+      await node.stop()
+    }
+  })
+  test('the keeper an operator runs prints what the node enrols, and a node started with it serves the room', async ({ browser, baseURL }) => {
+    test.setTimeout(300_000)
+    // localhost, so the keeper process reaches the node by name with the node's certificate trusted, as it would a real one.
+    const node = await RealGroupNode.prepare('localhost')
+    const state = join(node.dir, 'keeper.json')
+    const keeper = spawn(process.execPath, ['bin/kithmoot-agent.mjs', 'create', '--base', baseURL!, '--name', 'Keeper', '--room-name', 'Rehearsal',
+      '--state', state, '--identity', join(node.dir, 'keeper.key'), '--relays', LOCAL_TEST_RELAY,
+      '--group-node', node.origin, '--group-bytes', String(CEILING)], { env: { ...process.env, NODE_EXTRA_CA_CERTS: node.cert }, stdio: ['ignore', 'ignore', 'pipe'] })
+    const lines: string[] = []
+    createInterface({ input: keeper.stderr! }).on('line', (line) => lines.push(line))
+    const people: Device[] = []
+    try {
+      // The keeper says what to enrol, with only the room's public authority key and its id in it.
+      const said = /group storage: enrol this room on each node with --group-keeper ([0-9a-f]{64}):<group ceiling bytes>:([0-9a-f]{64})$/
+      await expect.poll(() => lines.find((l) => said.test(l)) ?? lines.find((l) => /kithmoot-agent: /.test(l)) ?? '', { timeout: 60_000 }).toMatch(said)
+      const [, authority, room] = said.exec(lines.find((l) => said.test(l))!)!
+      const link = readFileSync(`${state}.link`, 'utf8').trim()
+
+      // The operator enrols it and starts the node before anyone is let in.
+      await node.start(`${authority}:${CEILING}:${room}`)
+
+      const ada = await device(browser, baseURL!, node); people.push(ada)
+      await enter(ada.page, link, 'Ada')
+      await holdsList(ada.page, [node.origin])
+      await holdsGrants(ada.page)
+      await pick(ada.page, { name: 'hilltop.png', mimeType: 'image/png', buffer: png(96, [64, 130, 109]) })
+      await expect(ada.page.locator('#attachStaged .attachChip .s')).toHaveText(/^\d+ B$|^[\d.]+ KB$/, { timeout: 60_000 })
+      await ada.page.locator('#chatForm button[type=submit]').click()
+      await expect(ada.page.locator('#chatLog .attachment')).toHaveCount(1, { timeout: 30_000 })
+      expect(ada.hits.filter((h) => h.method === 'PUT').map((h) => h.status), JSON.stringify(ada.hits)).toContain(201)
+
+      const bob = await device(browser, baseURL!, node); people.push(bob)
+      await enter(bob.page, link, 'Bob')
+      await holdsGrants(bob.page)
+      const card = bob.page.locator('#chatLog .attachment').filter({ has: bob.page.locator('.attName', { hasText: 'hilltop.png' }) })
+      await expect(card).toHaveCount(1, { timeout: 60_000 })
+      await card.getByRole('button', { name: /^Show / }).click()
+      const picture = card.frameLocator('iframe.attachmentPreviewFrame').locator('img')
+      await expect(picture).toHaveCount(1, { timeout: 60_000 })
+      expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(96)
+
+      // Nothing the keeper said gives away a secret: no line carries the state's keys.
+      const secrets = JSON.stringify(JSON.parse(readFileSync(state, 'utf8'))).match(/[0-9a-f]{64}/g) ?? []
+      const leaked = secrets.filter((hex) => hex !== authority && hex !== room && lines.some((l) => l.includes(hex)))
+      expect(leaked).toEqual([])
+      expect(ada.offsite).toEqual([])
+      expect(bob.offsite).toEqual([])
+    } catch (error) {
+      console.log(`keeper said:\n${lines.join('\n')}\nwildbloomd log:\n${node.log}`)
+      for (const p of people) console.log(`node hits: ${JSON.stringify(p.hits)}`)
+      throw error
+    } finally {
+      for (const p of people) await p.context.close().catch(() => {})
+      keeper.kill('SIGTERM')
       await node.stop()
     }
   })

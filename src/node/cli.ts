@@ -533,6 +533,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       log(`group storage: the room lists no storage nodes; no grant is minted or renewed, and a removal still revokes at the nodes in ${groupGrantLedgerPath(statePath!)}`)
     } else if (groupGrants) {
       log(`group storage: grants signed for ${groupGrants.nodes.length} node${groupGrants.nodes.length === 1 ? '' : 's'} (${groupGrants.nodes.map((n) => new URL(n).hostname).join(', ')}), up to ${groupGrants.bytes} bytes per device; ledger ${groupGrantLedgerPath(statePath!)}`)
+      // What each node's operator enrols, before anyone joins: a node that refuses this keeper as not enrolled is
+      // signed for no more until a daily probe. Only the room's public authority key and its id are shown.
+      const authority = agent.link.invitation?.inviter
+      if (authority) log(`group storage: enrol this room on each node with --group-keeper ${authority}:<group ceiling bytes>:${agent.roomId}`)
     }
     for (const f of forwarders) log(`forwarder: ${f.url}${f.pubkey ? ` (${f.pubkey.slice(0, 8)})` : ''}${f.label ? ` ${f.label}` : ''}, in the room descriptor`)
     log(
