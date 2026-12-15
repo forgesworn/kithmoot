@@ -17,6 +17,12 @@ type RoomRow = NodeRoom & { state: 'active' | 'closing' }
 type VeilPolicy = { startsAt: number; members: string[] }
 type VeilAdmissionReceipt = { sessionPubkey: string; expiresAt: number }
 const KEY = /^[0-9a-f]{64}$/
+/** One-use request markers held at once. Other signers are refused at `others`,
+ * the authorities of enrolled rooms at `authorities` and the owner only at `limit`,
+ * so a flood of strangers' signed requests can't stop a room's authority revoking
+ * access or closing its room, and nobody but the owner can use the owner's last
+ * places to manage the node. */
+export const NONCES = { limit: 8192, authorities: 7680, others: 7168 }
 const SCOPES = new Set(['turn', 'relay-read', 'relay-write'])
 const VEIL_CHALLENGE_LIMIT = 256
 function refusal(status: number, code: string): never { throw new NodeRefusal(status, code) }
@@ -344,13 +350,15 @@ export class NodeLedger {
     const row = this.#db.prepare('SELECT event FROM floors WHERE room=?').get(room)
     return row ? JSON.parse(String(row.event)) : undefined
   }
-  consumeNonce(id: string, until: number): void {
+  consumeNonce(id: string, until: number, signer: string): void {
     this.#transaction(() => {
       const now = this.#clock()
       this.#db.exec('CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY,expiration INTEGER NOT NULL)')
       this.#db.prepare('DELETE FROM nonces WHERE expiration<?').run(now)
       if (this.#db.prepare('SELECT 1 FROM nonces WHERE id=?').get(id)) refusal(409, 'request-replayed')
-      if (Number(this.#db.prepare('SELECT count(*) AS n FROM nonces').get()?.n) >= 8192) refusal(429, 'request-limit')
+      const cap = signer === this.meta('owner') ? NONCES.limit
+        : this.#db.prepare('SELECT 1 FROM rooms WHERE authority=?').get(signer) ? NONCES.authorities : NONCES.others
+      if (Number(this.#db.prepare('SELECT count(*) AS n FROM nonces').get()?.n) >= cap) refusal(429, 'request-limit')
       this.#db.prepare('INSERT INTO nonces(id,expiration) VALUES(?,?)').run(id, until)
     })
   }
