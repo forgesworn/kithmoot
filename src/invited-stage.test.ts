@@ -98,3 +98,36 @@ it('resuming expires overdue offers and promotes the queue without extending out
   expect(next.waiting).toEqual([])
   expect(advanceStage(next, { action: 'accept', participant: id(14), endpoint: id(100), offered: 101 }, 102 + OFFER_MS)).toBe(next)
 })
+
+it('offers a seat left with an earlier connection to the same person in place, without promoting the queue', () => {
+  const full = { ...stage(16), waiting: [id(16), id(17)] }
+  const reoffer = (s: InvitedStage, participant: number, at: number) => advanceStage(s, { action: 'reoffer', participant: id(participant) }, at)
+  const next = reoffer(full, 3, 102)
+  expect(next.seats[3]).toEqual({ participant: id(3), offered: 102 })
+  expect(next.seats.filter((_, i) => i !== 3)).toEqual(full.seats.filter((_, i) => i !== 3))
+  expect(next.waiting).toEqual(full.waiting)
+  expect(hasSeat(next, id(3))).toBe(false)
+  // Never the host's seat, which has Resume hosting; never a pending offer,
+  // whose clock would restart; never somebody without a seat or only queued.
+  expect(reoffer(full, 0, 102)).toBe(full)
+  expect(reoffer(next, 3, 103)).toBe(next)
+  expect(reoffer(full, 16, 102)).toBe(full)
+  expect(reoffer(full, 18, 102)).toBe(full)
+  // Only their own fresh answer binds it, to the connection that answers.
+  const endpoint = stageEndpoint(id(53), 'cd'.repeat(16))
+  expect(advanceStage(next, { action: 'accept', participant: id(4), endpoint, offered: 102 }, 103)).toBe(next)
+  expect(advanceStage(next, { action: 'accept', participant: id(3), endpoint, offered: 101 }, 103)).toBe(next)
+  expect(advanceStage(next, { action: 'accept', participant: id(3), endpoint: id(54), offered: 102 }, 103)).toBe(next)
+  const accepted = advanceStage(next, { action: 'accept', participant: id(3), endpoint, offered: 102 }, 103)
+  expect(hasSeat(accepted, id(3), endpoint)).toBe(true)
+  expect(hasSeat(accepted, id(3), id(53))).toBe(false)
+  expect(accepted.waiting).toEqual(full.waiting)
+  // Unanswered, it lapses like any offer, and then the queue moves up.
+  const lapsed = advanceStage(next, { action: 'expire' }, 102 + OFFER_MS)
+  expect(lapsed.seats.some(s => s.participant === id(3))).toBe(false)
+  expect(lapsed.seats[15]).toEqual({ participant: id(16), offered: 102 + OFFER_MS })
+  // Signed, it reads back as it was: an offer may sit anywhere after the host.
+  const policy = { on: true, speakers: [], version: 102 }
+  const base = { ...policy, sig: signMeetingPolicy({ roomId: room, policy, authoritySk: key }) }
+  expect(readStage(room, base, signStage(room, base, next, key), authority)).toEqual(next)
+})
