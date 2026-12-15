@@ -416,17 +416,32 @@ export function spryRemedy(kind: 'hand' | 'built-in'): string {
 /** The words shown about ending sharing (design section 1, with the legal
  *  check's wording). Web says "in this browser" where Android says "on this phone". */
 export const SPRY_TEXT = {
-  stopConfirmed: 'Your call relay is no longer shared in this room. Anyone using it loses it within five minutes.',
+  stopConfirmed: 'Your call relay is no longer shared in this room from this device. Anyone using it loses it within five minutes, unless another of your devices still shares it here.',
   stopPending: (remedy: string) => 'You have stopped sharing your call relay here, but Spry has not yet confirmed that access already given has ended. ' +
-    'Until it does, people in this room who have it can keep using it. KithMoot asks again while it is open, for up to 30 days, then stops. ' + remedy,
+    'Until it does, people in this room who have it can keep using it. KithMoot asks again while the app is open, for up to 30 days, then stops. ' + remedy,
   stopNamed: 'You have stopped sharing your call relay here. Spry removed every device KithMoot knew of. Any other device that has it may keep using it ' +
     'until Spry is updated and confirms. KithMoot asks again daily for up to 30 days.',
   rowPending: 'Waiting for Spry to confirm. People in this room who had your relay can still use it.',
   rowWithheld: 'Not offered here. People in this room who had your relay may still use it.',
   stopFull: (remedy: string) => 'KithMoot is already waiting for Spry to confirm 64 requests to stop sharing, so your call relay is still shared here. ' + remedy,
+  /** The record could not be written for a reason other than the cap. */
+  unsaved: 'KithMoot could not keep a request to stop sharing, so your call relay is still shared here. Try again.',
+  /** The store of requests could not be read: the room is gated by it. */
+  stopUnreadable: (remedy: string) => 'It is no longer offered here, but KithMoot could not read its requests to stop sharing, so it could not ask Spry to end access here. ' +
+    'People in this room who have it can keep using it. ' + remedy,
   leaveFull: (remedy: string) => 'You left, but KithMoot could not keep a request to stop sharing your call relay there. People in that room who have it can keep using it. ' + remedy,
   unpaired: 'Spry unpaired. Existing relay access expires within five minutes.',
   unpairedNoneHeld: 'Spry no longer had this pairing, so it is removed here.',
+  /** Unpair with a pairing that could not be read: removed here only. */
+  unreadableRemoved: 'The Spry pairing in this browser could not be read, so it is removed here, but Spry was not told. ' +
+    'Until you remove this browser\'s pairing in Spry, people in rooms where you shared it may keep using it.',
+  /** Unpair with no pairing kept for this account. */
+  notPairedHere: 'No Spry pairing is kept in this browser for this account, so there was nothing to unpair.',
+  /** Forget failed before anything changed here. */
+  forgetUnsynced: 'Your Nostr account could not be updated, so this browser keeps its pairing and nothing was forgotten. ' +
+    'Your other devices may still be told later. Check your signer and relays, then try again.',
+  forgetTitleHere: 'Forget Spry in this browser?',
+  forgetTitleEverywhere: 'Forget Spry on all your devices?',
   unpairedUntold: 'Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. KithMoot tells them when your account next connects.',
   unpairFailed: 'Spry could not be reached, so the pairing is kept. Try again when connected. If the node is gone for good, you can forget it without telling Spry.',
   unpairDialog: 'This revokes this pairing for every device that loaded it from your Nostr account. Once Spry confirms, existing call access ends within five minutes.',
@@ -503,4 +518,30 @@ export async function runSpryUnpair(steps: SpryUnpairSteps): Promise<string> {
   try { told = await steps.tell() } catch { told = false }
   if (told === false) return SPRY_TEXT.unpairedUntold
   return result === 'none-held' ? SPRY_TEXT.unpairedNoneHeld : SPRY_TEXT.unpaired
+}
+
+/**
+ * Unpair here. A pairing that cannot be read is removed here only, and the
+ * words say Spry was not told; with none kept, nothing is asked or claimed.
+ * Undefined: the person cancelled.
+ */
+export async function unpairSpryHere(io: {
+  /** This account's pairing here; throws when it cannot be read. */
+  read: () => SpryPairing | undefined
+  /** Remove an unreadable pairing here, and the gates kept for it. */
+  dropUnreadable: () => void
+  confirm: () => Promise<boolean>
+  unpair: (pair: SpryPairing) => Promise<'removed' | 'none-held'>
+  finish: (pair: SpryPairing) => void
+  tell: () => Promise<boolean | undefined>
+}): Promise<string | undefined> {
+  let pair: SpryPairing | undefined
+  try { pair = io.read() } catch {
+    try { io.dropUnreadable() } catch { /* Shown either way: Spry was not told. */ }
+    return SPRY_TEXT.unreadableRemoved
+  }
+  if (!pair) return SPRY_TEXT.notPairedHere
+  if (!await io.confirm()) return undefined
+  const kept = pair
+  return runSpryUnpair({ unpair: () => io.unpair(kept), finish: () => io.finish(kept), tell: io.tell })
 }

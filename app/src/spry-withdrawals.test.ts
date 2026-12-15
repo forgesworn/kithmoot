@@ -6,7 +6,7 @@ import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { opaqueScope, spryUnpair, SpryRequestError, type SpryOffer, type SpryPairing } from '../../src/spry.js'
 import { findSpryWithdrawal, isSpryPairingRevoked, loadSpryPairing, markSpryPairingRevoked, saveSpryPairing, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
   SPRY_WITHDRAWAL_LIMIT, SPRY_WITHDRAWALS_KEY, SpryWithdrawalsFull, type SpryWithdrawal } from './spry-pairing.js'
-import { closedRoomWithdrawal, finishSpryUnpair, runSpryUnpair, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
+import { closedRoomWithdrawal, finishSpryUnpair, runSpryUnpair, unpairSpryHere, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
 import { SpryRoom, type SpryRoomOptions } from './spry-room.js'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -857,4 +857,96 @@ it('a confirmed unpair finishes here even if the identity changed meanwhile', ()
   finishSpryUnpair({ store: mem.store, participant: ME, pair: PAIR, signedIn: () => NEXT, dropRooms: () => { throw new Error('render') }, withdrawals: worker(mem.store) })
   expect(loadSpryPairing(mem.store, NEXT)).toEqual(theirs)
   expect(isSpryPairingRevoked(mem.store, PAIR.id)).toBe(true)
+})
+
+it('stop words', () => {
+  expect(SPRY_TEXT.stopConfirmed).toBe('Your call relay is no longer shared in this room from this device. Anyone using it loses it within five minutes, ' +
+    'unless another of your devices still shares it here.')
+  expect(SPRY_TEXT.stopPending(spryRemedy('hand'))).toContain('KithMoot asks again while the app is open, for up to 30 days, then stops. ')
+  expect(SPRY_TEXT.unsaved).toBe('KithMoot could not keep a request to stop sharing, so your call relay is still shared here. Try again.')
+  expect(SPRY_TEXT.stopUnreadable(spryRemedy('built-in'))).toBe('It is no longer offered here, but KithMoot could not read its requests to stop sharing, ' +
+    'so it could not ask Spry to end access here. People in this room who have it can keep using it. ' +
+    'Removing your built-in relay ends access in every room, your own calls included.')
+  expect(SPRY_TEXT.forgetUnsynced).toBe('Your Nostr account could not be updated, so this browser keeps its pairing and nothing was forgotten. ' +
+    'Your other devices may still be told later. Check your signer and relays, then try again.')
+  expect([SPRY_TEXT.forgetTitleEverywhere, SPRY_TEXT.forgetTitleHere]).toEqual(['Forget Spry on all your devices?', 'Forget Spry in this browser?'])
+})
+
+it('a stop whose request cannot be written for another reason says so, and sharing continues', async () => {
+  const mem = memory(), node = httpNode()
+  const w = worker(mem.store, { node: failing })
+  const r = room([me])
+  const b = broker(r, node.fetcherFor('room'), w)
+  try {
+    await b.prepare()
+    const setItem = mem.store.setItem
+    mem.store.setItem = (k: string, v: string) => { if (k === SPRY_WITHDRAWALS_KEY) throw new DOMException('quota', 'QuotaExceededError'); setItem(k, v) }
+    expect(await b.setShare(false)).toBe('unsaved')
+    expect(b.sharing, 'sharing continues').toBe(true)
+    await b.publish()
+    expect(r.published.at(-1)?.spry?.token).toBe(TOKEN)
+    // A leave says S8, and does not latch.
+    expect(b.leave()).toBe('unsaved')
+    expect(b.sharing).toBe(true)
+  } finally { b.close() }
+})
+
+it('a stop over an unreadable store stops offering the relay here and says nothing could be asked', async () => {
+  const mem = memory(), node = httpNode()
+  const w = worker(mem.store, { node: failing })
+  const r = room([me])
+  const b = broker(r, node.fetcherFor('room'), w)
+  try {
+    await b.prepare()
+    await b.publish()
+    expect(r.published.at(-1)?.spry?.token).toBe(TOKEN)
+    // Damaged meanwhile, by something this tab was not told of.
+    mem.values.set(SPRY_WITHDRAWALS_KEY, '[{"v":1,')
+    expect(await b.setShare(false)).toBe('unreadable')
+    expect(b.sharing).toBe(false)
+    expect(mem.values.get(SPRY_WITHDRAWALS_KEY), 'never replaced').toBe('[{"v":1,')
+    const before = node.paths('room').filter(path => path === '/v1/grants').length
+    r.published.length = 0
+    await b.refresh(); await b.publish()
+    expect(r.published.some(d => d.spry?.endpoint === ENDPOINT), 'not offered here').toBe(false)
+    expect(node.paths('room').filter(path => path === '/v1/grants').length).toBe(before)
+  } finally { b.close() }
+})
+
+it('a stop in a room gated by a damaged entry still writes a request', async () => {
+  const mem = memory(), node = httpNode()
+  store(mem, UNREADABLE)
+  const w = worker(mem.store, { node: failing })
+  const b = broker(room([me]), node.fetcherFor('room'), w)
+  try {
+    await b.setShare(true)
+    expect(await b.setShare(false)).toBe('pending')
+    expect(findSpryWithdrawal(mem.store, id)).toMatchObject({ state: 'pending', offer: null, reason: 'stop' })
+    expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw)).toEqual([UNREADABLE])
+  } finally { b.close() }
+})
+
+it('unpair claims nothing it did not do', async () => {
+  const calls: string[] = []
+  const io = (read: () => SpryPairing | undefined, confirmed = true) => ({
+    read,
+    dropUnreadable: () => { calls.push('drop') },
+    confirm: async () => { calls.push('confirm'); return confirmed },
+    unpair: async () => { calls.push('unpair'); return 'removed' as const },
+    finish: () => { calls.push('finish') },
+    tell: async () => undefined,
+  })
+  expect(await unpairSpryHere(io(() => { throw new Error('unreadable') }))).toBe(SPRY_TEXT.unreadableRemoved)
+  expect(calls, 'removed here, Spry never asked').toEqual(['drop'])
+  expect(SPRY_TEXT.unreadableRemoved).toBe('The Spry pairing in this browser could not be read, so it is removed here, but Spry was not told. ' +
+    'Until you remove this browser\'s pairing in Spry, people in rooms where you shared it may keep using it.')
+  calls.length = 0
+  expect(await unpairSpryHere(io(() => undefined))).toBe(SPRY_TEXT.notPairedHere)
+  expect(calls).toEqual([])
+  expect(SPRY_TEXT.notPairedHere).toBe('No Spry pairing is kept in this browser for this account, so there was nothing to unpair.')
+  expect(await unpairSpryHere(io(() => PAIR, false))).toBeUndefined()
+  expect(calls).toEqual(['confirm'])
+  calls.length = 0
+  expect(await unpairSpryHere(io(() => PAIR))).toBe(SPRY_TEXT.unpaired)
+  expect(calls).toEqual(['confirm', 'unpair', 'finish'])
 })

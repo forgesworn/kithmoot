@@ -3,7 +3,7 @@ import { spryCredentials, spryGrant, spryPeers, spryRegisterDevices, spryVouch, 
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { parseSpryControl, spryNodeCard } from '../../src/spry-link.js'
 import type { RoomSession } from '../../src/session.js'
-import { SPRY_WITHDRAWAL_KEYS, type SpryWithdrawal, type SpryWithdrawalId, type SpryWithdrawalSettled, type SpryWithdrawalState } from './spry-pairing.js'
+import { SPRY_WITHDRAWAL_KEYS, SpryWithdrawalsFull, SpryWithdrawalsUnreadable, type SpryWithdrawal, type SpryWithdrawalId, type SpryWithdrawalSettled, type SpryWithdrawalState } from './spry-pairing.js'
 import { SpryWithdrawals, type SpryWithdrawalOutcome } from './spry-withdrawals.js'
 
 /** Keys registered per participant, so a link holder cannot churn devices to
@@ -79,7 +79,11 @@ export const SPRY_PREPARE_WAIT_MS = 3000
  *  old node that does not enforce the seal), `named` (S3: an old `spry:` node
  *  removed every key KithMoot knew of), `full` (S7: nothing was kept, and the
  *  relay is still shared). */
-export type SpryStopOutcome = 'confirmed' | 'pending' | 'named' | 'full'
+/** Why a stop kept no request: the 64 cap (S7), an unreadable store (the
+ *  relay is no longer offered here, but nothing could be asked), or any other
+ *  write failure (sharing continues). */
+export type SpryStopFailure = 'full' | 'unreadable' | 'unsaved'
+export type SpryStopOutcome = 'confirmed' | 'pending' | 'named' | SpryStopFailure
 
 const memoryStore = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => {
   const values = new Map<string, string>()
@@ -846,7 +850,7 @@ export class SpryRoom {
     }
     if (!this.#share) return this.#record() ? 'pending' : 'confirmed'
     const stopped = this.#stop('stop')
-    if (stopped !== 'queued') return stopped === 'full' ? 'full' : 'confirmed'
+    if (stopped !== 'queued') return stopped === 'none' ? 'confirmed' : stopped
     const outcome = await this.#withdrawals.settleNow(this.#idOf()!, () => this.#nextRevision()).catch((): SpryWithdrawalOutcome => ({ state: 'pending' }))
     if (outcome.state === 'settled') return 'confirmed'
     // S3 names every device KithMoot knew of: only when none was left out.
@@ -856,21 +860,22 @@ export class SpryRoom {
   /**
    * The explicit Leave, or Forget room, while this device shares here: a
    * request to end sharing is written, synchronously, and the choice saved
-   * off. Never waits for the network: the page may reload at once. `full`:
-   * nothing was kept (S8).
+   * off. Never waits for the network: the page may reload at once. A
+   * failure: nothing was kept (S8).
    */
-  leave(): 'queued' | 'full' | 'none' {
+  leave(): 'queued' | 'none' | SpryStopFailure {
     if (this.#closed || !this.#share) return 'none'
     const stopped = this.#stop('leave')
-    if (stopped !== 'full') this.#latched = true
+    if (stopped !== 'full' && stopped !== 'unsaved') this.#latched = true
     const id = this.#idOf()
     if (stopped === 'queued' && id) void this.#withdrawals.settleNow(id, () => this.#nextRevision()).catch(() => {})
     return stopped
   }
   /** Steps 1 to 5 of the stop ordering, with nothing awaited between them. */
-  #stop(reason: 'stop' | 'leave'): 'queued' | 'full' | 'none' {
+  #stop(reason: 'stop' | 'leave'): 'queued' | 'none' | SpryStopFailure {
     const pair = this.pairing
-    const existing = this.#record()
+    // A damaged entry's gate is not a request: one is written as well.
+    const existing = this.#record() === this.#damage ? undefined : this.#record()
     if (!pair || existing) {
       if (existing?.share && this.#records.includes(existing)) { try { this.#withdrawals.put({ ...existing, share: false }) } catch { /* It settles either way. */ } }
       this.#share = false
@@ -898,9 +903,18 @@ export class SpryRoom {
     try {
       // 2. Write the record.
       let kept: SpryWithdrawal
-      try { kept = this.#withdrawals.add(record) } catch {
+      try { kept = this.#withdrawals.add(record) } catch (error) {
         if (own) this.#blocked.delete(own.token)
-        return 'full'
+        if (error instanceof SpryWithdrawalsFull) return 'full'
+        if (!(error instanceof SpryWithdrawalsUnreadable)) return 'unsaved'
+        // Unreadable: the room is gated by it already, so nothing of this
+        // pairing's is offered here; the choice goes off to match.
+        this.#readDamage()
+        this.#share = false
+        this.#latched = true
+        this.#saveShare(false)
+        this.#changed()
+        return 'unreadable'
       }
       // 3. Save the share choice off.
       this.#share = false

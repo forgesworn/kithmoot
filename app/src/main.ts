@@ -418,7 +418,7 @@ import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, c
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
 import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, adoptAccountSpryPairing } from './spry-pairing.js'
-import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, runSpryUnpair, finishSpryUnpair } from './spry-withdrawals.js'
+import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, unpairSpryHere, finishSpryUnpair } from './spry-withdrawals.js'
 import { confirmSpryPairingTarget } from './spry-pairing-prompt.js'
 import { SpryAccountSync } from './spry-account-sync.js'
 import { SpryRoom } from './spry-room.js'
@@ -2709,7 +2709,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- contacts and verified people\n'
         + '- text size, appearance and volume choices\n'
         + '- saved connections to Nostr signers\n'
-        + '- requests to end sharing of your call relay that Spry has not confirmed\n\n'
+        + '- requests to end sharing of your call relay that Spry has not confirmed (KithMoot stops asking)\n\n'
         + "It does not remove anything from relays or from other people's devices. "
         + 'Signed-in room bookmarks on your Nostr account stay unless you Forget each room first.',
       confirmLabel: 'Forget this browser',
@@ -4103,7 +4103,8 @@ async function setSpryShareChoice(on: boolean): Promise<void> {
   if (on) return
   const remedy = spryRemedyFor(s.participant)
   setStatus(outcome === 'confirmed' ? SPRY_TEXT.stopConfirmed : outcome === 'named' ? SPRY_TEXT.stopNamed
-    : outcome === 'full' ? SPRY_TEXT.stopFull(remedy) : SPRY_TEXT.stopPending(remedy))
+    : outcome === 'full' ? SPRY_TEXT.stopFull(remedy) : outcome === 'unsaved' ? SPRY_TEXT.unsaved
+    : outcome === 'unreadable' ? SPRY_TEXT.stopUnreadable(remedy) : SPRY_TEXT.stopPending(remedy))
 }
 
 /**
@@ -4136,8 +4137,8 @@ function queueSpryWithdrawal(roomId: string): void {
   }
   spryWithdrawals.wake()
 }
-function noteSpryLeave(result: 'queued' | 'full' | 'none', participant: string): void {
-  if (result !== 'full') return
+function noteSpryLeave(result: 'queued' | 'none' | 'full' | 'unreadable' | 'unsaved', participant: string): void {
+  if (result === 'queued' || result === 'none') return
   const message = SPRY_TEXT.leaveFull(spryRemedyFor(participant))
   setStatus(message)
   // Leaving reloads the page: the notice is shown again when it comes back.
@@ -25963,21 +25964,28 @@ $('spryPairingRemove').addEventListener('click', async () => {
   try {
     const account = nostrSession
     const participant = currentIdentity().pubkey
-    let pair: ReturnType<typeof loadSpryPairing>
-    try { pair = loadSpryPairing(localStorage, currentIdentity().pubkey) } catch { pair = undefined }
-    if (account && spryAccountSync && !await confirmAction({ title: 'Unpair Spry for your account?', message: SPRY_TEXT.unpairDialog, confirmLabel: 'Unpair Spry', danger: true, isCurrent: () => nostrSession === account && currentIdentity().pubkey === participant })) return
     const sync = account ? spryAccountSync : undefined
     // Only the node's own answer to remove-self ends the pairing here, and
     // only its failure keeps it.
-    setStatus(await runSpryUnpair({
-      unpair: () => pair ? spryUnpair(pair) : Promise.resolve('removed'),
-      finish: () => {
+    const said = await unpairSpryHere({
+      read: () => loadSpryPairing(localStorage, participant),
+      dropUnreadable: () => {
+        removeSpryPairing(localStorage)
+        dropSpryRooms(participant)
+        try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ }
+        spryFailedAt = undefined
+      },
+      confirm: async () => !(account && sync) || await confirmAction({ title: 'Unpair Spry for your account?', message: SPRY_TEXT.unpairDialog, confirmLabel: 'Unpair Spry',
+        danger: true, isCurrent: () => nostrSession === account && currentIdentity().pubkey === participant }),
+      unpair: pair => spryUnpair(pair),
+      finish: pair => {
         finishSpryUnpair({ store: localStorage, participant, pair, signedIn: () => currentIdentity().pubkey,
           dropRooms: () => dropSpryRooms(participant), withdrawals: spryWithdrawals })
         spryFailedAt = undefined
       },
       tell: async () => sync ? await sync.save(null) : undefined,
-    }))
+    })
+    if (said) setStatus(said)
   } finally { button.disabled = false }
 })
 
@@ -25995,10 +26003,10 @@ $('spryPairingForget').addEventListener('click', async () => {
     const label = everywhere ? SPRY_TEXT.forgetEverywhere : SPRY_TEXT.forgetHere
     // All devices: the Nostr gate first, then the account copy.
     if (everywhere && !requireNostrFeature()) return
-    if (!await confirmAction({ title: 'Forget your Spry pairing?', message: SPRY_TEXT.forgetDialog + (everywhere ? '\n\n' + SPRY_TEXT.forgetAllDevices : ''),
+    if (!await confirmAction({ title: everywhere ? SPRY_TEXT.forgetTitleEverywhere : SPRY_TEXT.forgetTitleHere, message: SPRY_TEXT.forgetDialog + (everywhere ? '\n\n' + SPRY_TEXT.forgetAllDevices : ''),
       confirmLabel: label, danger: true, isCurrent: () => nostrSession === account && currentIdentity().pubkey === participant })) return
     // Not cleared from the account: it would come back here. Kept; account sync says why.
-    if (everywhere && !await spryAccountSync?.save(null)) return
+    if (everywhere && !await spryAccountSync?.save(null)) { setStatus(SPRY_TEXT.forgetUnsynced); return }
     if (nostrSession !== account || currentIdentity().pubkey !== participant) return
     removeSpryPairing(localStorage)
     dropSpryRooms()
