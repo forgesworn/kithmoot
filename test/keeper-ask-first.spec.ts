@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { test, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
@@ -6,7 +6,8 @@ import { RoomAgent } from '../src/agent.js'
 import { CONTROL_CHANNEL } from '../src/control.js'
 import { KINDS } from '../src/kinds.js'
 import { parseRoomLink } from '../src/link.js'
-import { join, leaveRoom, newDeviceContext, open, openRoomInfoPage, requestAdmission } from './browser.js'
+import { join, leaveRoom, leaveToChats, newDeviceContext, open, openBoardsDestination, openRoomInfoPage, requestAdmission, switchToRoom } from './browser.js'
+import { accountDevice, signInAccount } from './nostr-account.js'
 import { agentRelaysFor } from './relays.js'
 
 /**
@@ -117,6 +118,63 @@ async function say(page: Page, text: string): Promise<void> {
 }
 
 const relaysOf = (link: string): string[] => parseRoomLink(link).relays
+
+/** The keeper again, from what it saved: a restart. */
+function restarted(baseURL: string, state: NonNullable<RoomAgent['keeperState']>, admins: string[]): Promise<RoomAgent> {
+  return RoomAgent.create({ base: baseURL, name: 'Keeper', agent: false, ...agentRelaysFor(baseURL), admins, state })
+}
+
+/** Until the app follows the keeper to the link that knocks. */
+async function followsTheSwitch(page: Page, roomId: string): Promise<void> {
+  await expect.poll(async () => parseRoomLink(await page.locator('#shareUrl').inputValue()).invitation?.ownerApprovedRoom, { timeout: 60_000 })
+    .toBe(roomId)
+}
+
+/** Records, for the test, any moment the page says the room has closed on
+ *  this device and needs its host again. */
+async function watchForClosing(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const look = (): void => {
+      const said = ['arrivalTitle', 'arrivalLead', 'status', 'epochNotice'].map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+      if (/approve this device again|has a new key|declined/.test(said)) localStorage.setItem('test.roomClosed', said)
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true })
+      look()
+    })
+  })
+}
+
+/** A signed-in account's browser, desktop-sized, its signer in Node. */
+async function accountPerson(browser: Browser, baseURL: string, sk: Uint8Array): Promise<{ context: BrowserContext; page: Page }> {
+  const desktop = { newContext: (options?: BrowserContextOptions) => browser.newContext({ ...options, viewport: { width: 1280, height: 860 } }) }
+  const context = await accountDevice(desktop, baseURL, sk)
+  const page = await context.newPage()
+  await signInAccount(page, baseURL)
+  return { context, page }
+}
+
+/** In by a link as the signed-in account: through the door, or straight in. */
+async function enterAsAccount(page: Page, link: string): Promise<void> {
+  // Through a blank page, so this is a full load: from the start page a
+  // link differs only in its fragment, a same-document navigation.
+  await page.goto('about:blank')
+  await page.goto(link)
+  await expect(page.locator('#roomArea:visible, #join:visible, #requestAdmission:visible').first()).toBeVisible({ timeout: 60_000 })
+  if (await page.locator('#requestAdmission').isVisible()) await requestAdmission(page)
+  if (!await page.locator('#roomArea').isVisible()) {
+    await expect(page.locator('#roomArea:visible, #join:visible').first()).toBeVisible({ timeout: 60_000 })
+    if (await page.locator('#displayName').isVisible()) await page.locator('#displayName').fill('Ada')
+    if (await page.locator('#join').isVisible()) await page.locator('#join').click()
+  }
+  await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+}
+
+async function channelShown(page: Page, name: string): Promise<void> {
+  await openRoomInfoPage(page, 'Conversations')
+  await expect(page.locator(`#channelBar button[data-channel="${name}"]`)).toBeVisible({ timeout: 60_000 })
+  await page.locator('#roomSheetClose').click()
+}
 
 test.describe('a keeper room that asks before letting people in', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'chromium' && info.project.name !== 'chromium-desktop', 'one engine drives the keeper') })
@@ -243,6 +301,7 @@ test.describe('a keeper room that asks before letting people in', () => {
       await walkIn(ada.page, k.url, 'Ada')
       await walkIn(bob.page, k.url, 'Bob')
 
+      const oldLink = k.url
       // Off, from the keeper's signed word: the admin has the switch, on the step.
       const d = await joinStep(ada.page)
       await expect(d.evidence).toHaveText(LETS_IN, { timeout: 30_000 })
@@ -315,6 +374,14 @@ test.describe('a keeper room that asks before letting people in', () => {
       await expect(bob.page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
       await say(bob.page, 'Back after a reload')
       await expect(ada.page.locator('#chatLog')).toContainText('Back after a reload', { timeout: 60_000 })
+
+      // The old link, opened by somebody new, says it no longer works.
+      const carol = await person(browser, baseURL!, 'Carol', relays)
+      try {
+        await carol.page.goto(oldLink)
+        await expect(carol.page.locator('#arrivalTitle')).toHaveText('This invite link is no longer valid', { timeout: 60_000 })
+        await expect(carol.page.locator('#arrivalLead')).toHaveText('Ask somebody in the room for its current invite link.')
+      } finally { await carol.context.close() }
     } finally {
       await Promise.all([ada, bob].map((p) => p.context.close()))
       await k.leave().catch(() => {})
@@ -356,6 +423,190 @@ test.describe('a keeper room that asks before letting people in', () => {
       await expect(ada.page.locator('#approvals .approvalCard.knock')).toHaveCount(0)
     } finally {
       await Promise.all([ada, rowan].map((p) => p.context.close()))
+      await k.leave().catch(() => {})
+    }
+  })
+
+  test('a guest the keeper no longer knows, back after missing a rekey, is asked about again and comes in, and the room never closes', async ({ browser, baseURL }) => {
+    test.setTimeout(300_000)
+    const adminSk = generateSecretKey(), rowanSk = generateSecretKey()
+    const admins = [getPublicKey(adminSk)], rowanPk = getPublicKey(rowanSk)
+    let k = await keeper(baseURL!, { admins })
+    const relays = relaysOf(k.url)
+    const ada = await person(browser, baseURL!, 'Ada', relays, adminSk)
+    const rowan = await person(browser, baseURL!, 'Rowan', relays, rowanSk)
+    try {
+      await walkIn(ada.page, k.url, 'Ada')
+      // The room changes to asking first, and Rowan is let in after.
+      await k.setAskFirst(true)
+      await followsTheSwitch(ada.page, k.roomId)
+      await knock(rowan.page, k.url)
+      const card = ada.page.locator('#approvals .approvalCard.knock')
+      await expect(card).toContainText('Rowan wants to join.', { timeout: 60_000 })
+      await card.getByRole('button', { name: 'Let in', exact: true }).click()
+      await join(rowan.page)
+      await expect(rowan.page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await say(ada.page, 'Before the removal')
+      await expect(rowan.page.locator('#chatLog')).toContainText('Before the removal', { timeout: 30_000 })
+      await leaveRoom(rowan.page)
+      await expect(rowan.page.locator('#roomArea')).toBeHidden({ timeout: 30_000 })
+
+      // A keeper proven let somebody in knows them for good, so this is a
+      // keeper restored from an older copy of its state, from before it let
+      // Rowan in. Its desk no longer knows Rowan.
+      const state = k.keeperState!
+      expect(state.known).toContain(rowanPk)
+      await k.leave()
+      k = await restarted(baseURL!, { ...state, known: state.known!.filter((p) => p !== rowanPk) }, admins)
+      await expect.poll(() => k.session.participants().some((v) => v.participant === admins[0]), { timeout: 60_000 }).toBe(true)
+      // Somebody is removed while Rowan is away: the new key has no copy for Rowan.
+      const before = k.session.epoch
+      await k.session.rekey({ authoritySk: k.keeperState!.inviterSk, removed: [getPublicKey(generateSecretKey())] })
+      expect(k.session.epoch).toBe(before + 1)
+      await say(ada.page, 'After the removal')
+
+      // Back, Rowan's app asks the admins again, quietly, and says so.
+      await watchForClosing(rowan.context)
+      await rowan.page.goto(k.url)
+      await join(rowan.page)
+      await expect(rowan.page.locator('#status')).toContainText('needs to let this device in again', { timeout: 60_000 })
+      await expect(card).toContainText('Rowan wants to join.', { timeout: 60_000 })
+      await card.getByRole('button', { name: 'Let in', exact: true }).click()
+      await expect(rowan.page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await expect(rowan.page.locator('#chatLog')).toContainText('After the removal', { timeout: 60_000 })
+      await say(rowan.page, 'Back in')
+      await expect(ada.page.locator('#chatLog')).toContainText('Back in', { timeout: 60_000 })
+      expect(await rowan.page.evaluate(() => localStorage.getItem('test.roomClosed'))).toBeNull()
+    } finally {
+      await Promise.all([ada, rowan].map((p) => p.context.close()))
+      await k.leave().catch(() => {})
+    }
+  })
+
+  test('a member back while the keeper is away waits for it, and comes in once it is back', async ({ browser, baseURL }) => {
+    test.setTimeout(300_000)
+    const adminSk = generateSecretKey()
+    const admins = [getPublicKey(adminSk)]
+    let k = await keeper(baseURL!, { askFirst: true, admins })
+    const ada = await person(browser, baseURL!, 'Ada', relaysOf(k.url), adminSk)
+    try {
+      await knockIn(ada.page, k.url)
+      await leaveRoom(ada.page)
+      await expect(ada.page.locator('#roomArea')).toBeHidden({ timeout: 30_000 })
+      // A removal while Ada is away, then the keeper goes too.
+      await k.session.rekey({ authoritySk: k.keeperState!.inviterSk, removed: [getPublicKey(generateSecretKey())] })
+      await k.session.chat.send('Said before the keeper went')
+      const state = k.keeperState!
+      await k.leave()
+
+      // Ada comes back: nobody can bring her app up to date, and it says
+      // who it is waiting for, and keeps asking.
+      await ada.page.goto(k.url)
+      await join(ada.page)
+      await expect(ada.page.locator('#status')).toContainText(/Waiting for the room.s keeper/, { timeout: 90_000 })
+      await ada.page.waitForTimeout(30_000)
+      await expect(ada.page.locator('#roomArea')).toBeHidden()
+
+      // The keeper restarts, and Ada is in with no card and nothing pressed.
+      k = await restarted(baseURL!, state, admins)
+      await expect(ada.page.locator('#roomArea')).toBeVisible({ timeout: 90_000 })
+      await expect(ada.page.locator('#chatLog')).toContainText('Said before the keeper went', { timeout: 60_000 })
+      await say(ada.page, 'Back with the keeper')
+      await expect.poll(() => k.session.chat.messages().some((m) => m.text === 'Back with the keeper'), { timeout: 60_000 }).toBe(true)
+    } finally {
+      await ada.context.close()
+      await k.leave().catch(() => {})
+    }
+  })
+
+  test('a room that changes to asking first keeps its place in Workspace, its unread count and its channels', async ({ browser, baseURL }) => {
+    test.setTimeout(300_000)
+    const adaSk = generateSecretKey(), adaPk = getPublicKey(adaSk)
+    const k = await keeper(baseURL!, { admins: [adaPk] })
+    await k.setChannel('design', true)
+    const { context, page } = await accountPerson(browser, baseURL!, adaSk)
+    const row = page.locator('#roomList .roomRow', { has: page.getByRole('button', { name: 'Open Ask room', exact: true }) })
+    const needsYou = (text: string) => page.locator('#workspaceWorkCards .workspaceWorkCard').filter({ hasText: text })
+    const workspace = async () => {
+      await openBoardsDestination(page)
+      await page.locator('#workspaceInboxTab').click()
+    }
+    try {
+      await enterAsAccount(page, k.url)
+      await expect.poll(() => k.session.participants().some((v) => v.participant === adaPk), { timeout: 60_000 }).toBe(true)
+      await channelShown(page, 'design')
+
+      // Before: away from the room, a message for Ada is unread on the list
+      // and waits for her in Workspace.
+      await leaveToChats(page)
+      await k.session.chat.send('Ada, before the change', { mentions: [adaPk] })
+      await expect(row.locator('.unread:not(.agent)')).toHaveText('1', { timeout: 60_000 })
+      await workspace()
+      await expect(needsYou('Ada, before the change')).toContainText('Mentioned you', { timeout: 60_000 })
+      const entry = await needsYou('Ada, before the change').locator('.workMeta').textContent()
+      expect(entry).toContain('Ask room')
+
+      // The change, with Ada in the room.
+      await switchToRoom(page, 'Ask room')
+      await join(page)
+      await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await k.setAskFirst(true)
+      await followsTheSwitch(page, k.roomId)
+
+      // After: the same row, the same count, the same place in Workspace.
+      await leaveToChats(page)
+      await k.session.chat.send('Ada, after the change', { mentions: [adaPk] })
+      await expect(row.locator('.unread:not(.agent)')).toHaveText('1', { timeout: 60_000 })
+      await workspace()
+      await expect(needsYou('Ada, after the change')).toContainText('Mentioned you', { timeout: 60_000 })
+      await expect(needsYou('Ada, after the change').locator('.workMeta')).toHaveText(entry!)
+      await expect(page.locator('#workspaceWorkStatus')).not.toContainText('opening')
+      // And its channels.
+      await switchToRoom(page, 'Ask room')
+      await join(page)
+      await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await channelShown(page, 'design')
+    } finally {
+      await context.close()
+      await k.leave().catch(() => {})
+    }
+  })
+
+  test('a draft and the account’s bookmark come through the change to asking first', async ({ browser, baseURL }) => {
+    test.setTimeout(300_000)
+    const adaSk = generateSecretKey(), adaPk = getPublicKey(adaSk)
+    const k = await keeper(baseURL!, { admins: [adaPk] })
+    const first = await accountPerson(browser, baseURL!, adaSk)
+    let second: { context: BrowserContext; page: Page } | undefined
+    try {
+      const page = first.page
+      await enterAsAccount(page, k.url)
+      await page.locator('#chatInput').fill('Half a thought')
+      await k.setAskFirst(true)
+      await followsTheSwitch(page, k.roomId)
+      await expect(page.locator('#chatInput')).toHaveValue('Half a thought')
+      // Kept on this device: still there after leaving and a reload.
+      await leaveToChats(page)
+      await page.reload()
+      await switchToRoom(page, 'Ask room')
+      await join(page)
+      await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await expect(page.locator('#chatInput')).toHaveValue('Half a thought', { timeout: 30_000 })
+      await say(page, 'From the first device, after the change')
+
+      // The account's other browser has the room from its bookmark, and gets in.
+      second = await accountPerson(browser, baseURL!, adaSk)
+      const other = second.page
+      await expect(other.locator('#roomList').getByRole('button', { name: 'Open Ask room', exact: true })).toBeVisible({ timeout: 60_000 })
+      await other.locator('#roomList').getByRole('button', { name: 'Open Ask room', exact: true }).click()
+      await expect(other.locator('#roomArea:visible, #join:visible, #requestAdmission:visible').first()).toBeVisible({ timeout: 60_000 })
+      if (await other.locator('#requestAdmission').isVisible()) await requestAdmission(other)
+      await join(other)
+      await expect(other.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      await expect(other.locator('#chatLog')).toContainText('From the first device, after the change', { timeout: 60_000 })
+    } finally {
+      await first.context.close()
+      await second?.context.close()
       await k.leave().catch(() => {})
     }
   })
