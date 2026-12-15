@@ -71,7 +71,7 @@ export interface SpryRoomOptions {
 }
 
 /** What the room needs of the withdrawal worker. */
-export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'settledFor' | 'subscribe'>
+export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'settledFor' | 'subscribe' | 'damagedFor' | 'clearDamaged'>
 /** The longest `prepare()` waits for a pending removal before a call. */
 export const SPRY_PREPARE_WAIT_MS = 3000
 
@@ -146,6 +146,10 @@ export class SpryRoom {
    *  tab, a cap): their gate stays until the pairing changes or share is
    *  turned on. */
   #ghosts: SpryWithdrawal[] = []
+  /** A kept entry this version cannot read gates this pairing here: like an
+   *  expired record with no token. Lifted only by turning share on here (a
+   *  readable entry), or by a confirmed unpair, Forget or a new pairing. */
+  #damage?: SpryWithdrawal
   /** The last stop could not name every key it knew of to an old node. */
   #keysDropped = false
   /** The grant under this pairing's request: redeemed, never shared. */
@@ -211,7 +215,9 @@ export class SpryRoom {
     // Opening a room whose share resolves on while it holds a request: turning
     // share on, as the switch would.
     const mine = this.#record()
-    if (this.#share && mine) this.#turnOn(mine)
+    // A damaged entry is not lifted by a stored choice: the switch shows off
+    // until it is turned on.
+    if (this.#share && mine) { if (mine === this.#damage) this.#share = false; else this.#turnOn(mine) }
     this.#unsub.push(session.onDescriptor(descriptor => {
       if (this.#closed || !descriptor.spry) return
       const next = descriptor.spry
@@ -277,7 +283,21 @@ export class SpryRoom {
   /** This pairing's request, if any: it gates every use of its grant. */
   #record(): SpryWithdrawal | undefined {
     const id = this.pairing?.id
-    return id === undefined ? undefined : this.#records.find(record => record.pairing === id) ?? this.#ghosts.find(record => record.pairing === id)
+    return id === undefined ? undefined : this.#records.find(record => record.pairing === id) ?? this.#ghosts.find(record => record.pairing === id) ?? this.#damage
+  }
+  /** Whether a damaged entry gates this pairing here, as a tokenless
+   *  expired record. */
+  #readDamage(): boolean {
+    const pair = this.pairing
+    let damaged: boolean
+    try { damaged = !!pair && this.#withdrawals.damagedFor(this.session.participant, this.session.roomId, pair.id) } catch { damaged = !!pair }
+    const had = !!this.#damage
+    this.#damage = damaged && pair ? {
+      v: 1, participant: this.session.participant, room: this.session.roomId, endpoint: pair.endpoint, pairing: pair.id, offer: null,
+      reason: 'stop', share: false, state: 'expired', keys: [], revision: 0, createdAt: 0, attempts: 0, nextAt: 0,
+    } : undefined
+    if (damaged && !had) this.#moveOwn()
+    return damaged !== had
   }
   /** This pairing's request as stored: the one the worker can still settle. */
   #stored(): SpryWithdrawal | undefined {
@@ -294,6 +314,7 @@ export class SpryRoom {
   #seed(records: SpryWithdrawal[]): void {
     this.#records = records.filter(record => record.participant === this.session.participant && record.room === this.session.roomId)
     for (const record of this.#records) if (record.offer) this.#blocked.add(record.offer.token)
+    this.#readDamage()
     const mine = this.#record()
     this.#recorded = mine?.offer ?? undefined
   }
@@ -310,6 +331,7 @@ export class SpryRoom {
     const previous = this.#records
     const had = this.#record()
     this.#records = records
+    const damageChanged = this.#readDamage()
     const ended: string[] = []
     let settledMine: SpryWithdrawalSettled | undefined
     for (const old of previous) {
@@ -347,6 +369,7 @@ export class SpryRoom {
       else { this.#latched = true; this.#share = false; this.#saveShare(false) }
       changed = true
     }
+    if (damageChanged) changed = true
     if (!changed && !ended.length) { if (mine?.state !== had?.state || mine?.share !== had?.share) this.#changed(); return }
     if (this.#work) this.#peerUpdatePending = true
     else void this.refresh().catch(() => {})
@@ -380,6 +403,13 @@ export class SpryRoom {
    *  settles first and then shares a fresh grant; a withheld or expired one
    *  goes, and the grant it held is shared again. */
   #turnOn(record: SpryWithdrawal): void {
+    if (record === this.#damage) {
+      // Only a readable entry of this room lifts here.
+      try { this.#withdrawals.clearDamaged({ participant: this.session.participant, room: this.session.roomId }) } catch { /* Kept: still gated. */ }
+      this.#readDamage()
+      this.#changed()
+      return
+    }
     const ghost = this.#ghosts.includes(record)
     if (record.state === 'pending' && !ghost) {
       if (!record.share) { try { this.#withdrawals.put({ ...record, share: true }) } catch { /* Shares once settled either way. */ } }
@@ -899,6 +929,8 @@ export class SpryRoom {
     this.#offerPairing = undefined
     this.#records = this.#withdrawals.forRoom(this.session.participant, this.session.roomId)
     for (const record of this.#records) if (record.offer) this.#blocked.add(record.offer.token)
+    this.#damage = undefined
+    this.#readDamage()
     this.#recorded = this.#record()?.offer ?? undefined
     this.#credentials.clear()
     this.#credentialUntil = 0

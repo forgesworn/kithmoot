@@ -1,5 +1,5 @@
 import { spryGrant, spryHoldsNoGrant, spryRegisterDevices, spryRemovalRefusal, spryRemoveGrant, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
+import { clearSpryWithdrawalDamage, dropSpryWithdrawalDamage, readSpryWithdrawalStore, spryWithdrawalDamage, findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
   SPRY_WITHDRAWAL_LIFETIME_MS, SPRY_WITHDRAWALS_KEY, type SpryWithdrawal, type SpryWithdrawalId } from './spry-pairing.js'
 
 /**
@@ -119,6 +119,18 @@ export class SpryWithdrawals {
     return this.all().filter(record => record.participant === participant && record.room === room)
   }
   find(id: SpryWithdrawalId): SpryWithdrawal | undefined { return findSpryWithdrawal(this.#store, id) }
+  /** Whether an entry this version cannot read gates this pairing's own
+   *  endpoint in this room. */
+  damagedFor(participant: string, room: string, pairing: string): boolean {
+    return spryWithdrawalDamage(readSpryWithdrawalStore(this.#store), participant, room, pairing)
+  }
+  /** Lift damaged gates: one room's readable entries when share is turned on
+   *  there; all of them (and an unreadable value) on a confirmed unpair, on
+   *  Forget, or when the current pairing changes. */
+  clearDamaged(room?: { participant: string; room: string }): void {
+    clearSpryWithdrawalDamage(this.#store, room)
+    this.#emit()
+  }
   /** The node's confirmation for exactly this record, if there is one. */
   settledFor(record: SpryWithdrawalId & { createdAt: number }): SpryWithdrawalSettled | undefined { return findSpryWithdrawalSettled(this.#store, record) }
 
@@ -192,6 +204,9 @@ export class SpryWithdrawals {
     this.#running = (async () => {
       do {
         this.#again = false
+        try {
+          if (dropSpryWithdrawalDamage(this.#store, entry => this.#current(entry.participant, entry.pairing) === false)) this.#emit()
+        } catch { /* Kept: it gates until the pairing changes. */ }
         for (const record of this.all()) {
           if (this.#stopped) return
           const now = this.#now()
@@ -434,3 +449,4 @@ export function closedRoomWithdrawal(input: { participant: string; room: string;
   return { v: 1, participant: input.participant, room: input.room, endpoint: input.pair.endpoint, pairing: input.pair.id, secret: input.pair.secretKey,
     offer: own?.offer ?? null, reason: 'leave', share: false, state: 'pending', keys: [], revision: 0, createdAt: input.now, attempts: 0, nextAt: input.now }
 }
+

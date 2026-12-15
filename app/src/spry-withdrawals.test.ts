@@ -4,7 +4,7 @@ import type { RoomSession, ParticipantView, SpryRosterEntry } from '../../src/se
 import type { RoomDescriptor } from '../../src/types.js'
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { opaqueScope, spryUnpair, SpryRequestError, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { findSpryWithdrawal, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
+import { findSpryWithdrawal, readSpryWithdrawalStore, SpryWithdrawalsUnreadable, loadSpryShare, loadSpryWithdrawals, putSpryWithdrawal, saveSpryShare, SPRY_WITHDRAWAL_EXPIRED_LIMIT, SPRY_WITHDRAWAL_LIFETIME_MS,
   SPRY_WITHDRAWAL_LIMIT, SPRY_WITHDRAWALS_KEY, SpryWithdrawalsFull, type SpryWithdrawal } from './spry-pairing.js'
 import { closedRoomWithdrawal, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
 import { SpryRoom, type SpryRoomOptions } from './spry-room.js'
@@ -674,3 +674,135 @@ it('second tab adopts', async () => {
     expect(loadSpryWithdrawals(mem.store)).toHaveLength(1)
   } finally { tabA.close(); tabB.close(); bw.stop() }
 })
+
+const OTHER_ROOM = 'ee'.repeat(32)
+/** A damaged entry whose participant, room and pairing can be read. */
+const READABLE = JSON.stringify({ v: 9, participant: ME, room: ROOM, pairing: PAIR.id, note: 'a, "b" ] }' })
+/** One whose room cannot be read. */
+const UNREADABLE = '{"v":1,"participant":"nope","odd":[1,{"x":"]"}]}'
+const store = (mem: ReturnType<typeof memory>, ...items: string[]) => mem.values.set(SPRY_WITHDRAWALS_KEY, '[' + items.join(',') + ']')
+function inRoom(roomId: string) {
+  const r = room([me])
+  return { ...r, session: { ...r.session, roomId } as RoomSession }
+}
+/** Whether a room asks for a grant of its own and publishes from its own endpoint. */
+async function shares(r: ReturnType<typeof room>, node: ReturnType<typeof httpNode>, w: SpryWithdrawals, by: string) {
+  const b = broker(r, node.fetcherFor(by), w)
+  try {
+    await b.prepare(); await b.refresh(); await b.publish()
+    return { asked: node.paths(by).includes('/v1/grants'), published: r.published.some(d => d.spry?.endpoint === ENDPOINT), withdrawal: b.withdrawal }
+  } finally { b.close() }
+}
+
+it('damaged items kept byte for byte', () => {
+  const mem = memory()
+  store(mem, JSON.stringify(recordOf()), READABLE, UNREADABLE, '42', '"text"', 'null')
+  const w = worker(mem.store, { node: failing })
+  expect(w.all().map(record => record.room)).toEqual([ROOM])
+  // Every write keeps them, as they were.
+  w.add(recordOf({ room: OTHER_ROOM }))
+  w.remove(id)
+  w.removePairing('q'.repeat(43))
+  const value = mem.values.get(SPRY_WITHDRAWALS_KEY)!
+  for (const raw of [READABLE, UNREADABLE, '42', '"text"', 'null']) expect(value).toContain(raw)
+  expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw)).toEqual([READABLE, UNREADABLE, '42', '"text"', 'null'])
+  expect(readSpryWithdrawalStore(mem.store).damaged[0]).toMatchObject({ participant: ME, room: ROOM, pairing: PAIR.id })
+  expect(w.all().map(record => record.room)).toEqual([OTHER_ROOM])
+})
+
+it('a readable damaged item gates its room\'s own endpoint until share is turned on there', async () => {
+  const mem = memory(), node = httpNode()
+  store(mem, READABLE)
+  const w = worker(mem.store, { node: failing })
+  expect(await shares(room([me]), node, w, 'gated'), 'like an expired record with no token').toEqual({ asked: false, published: false, withdrawal: 'expired' })
+  expect((await shares(inRoom(OTHER_ROOM), node, w, 'other')).asked, 'another room is not gated').toBe(true)
+  // Another pairing in the same room is not gated by it.
+  const p = broker(room([me]), node.fetcherFor('pairing'), w, {}, undefined, { ...PAIR, id: 'z'.repeat(43) })
+  try { await p.refresh(); expect(node.paths('pairing')).toContain('/v1/grants') } finally { p.close() }
+  // A stored choice to share does not lift it: the switch shows off.
+  const r = room([me])
+  const b = broker(r, node.fetcherFor('room'), w, { share: true })
+  try {
+    expect(b.sharing).toBe(false)
+    await b.setShare(true)
+    expect(readSpryWithdrawalStore(mem.store).damaged).toEqual([])
+    // The refresh already running finishes first; the next one asks.
+    await vi.waitFor(() => expect(r.published.at(-1)?.spry?.endpoint).toBe(ENDPOINT))
+    expect(node.paths('room')).toContain('/v1/grants')
+  } finally { b.close() }
+})
+
+it('an unreadable damaged item gates every room until unpair, Forget or a new pairing', async () => {
+  const mem = memory(), node = httpNode()
+  store(mem, UNREADABLE, JSON.stringify(recordOf({ room: OTHER_ROOM, state: 'withheld' })))
+  const w = worker(mem.store, { node: failing })
+  expect((await shares(room([me]), node, w, 'a')).asked).toBe(false)
+  expect((await shares(inRoom('11'.repeat(32)), node, w, 'b')).asked).toBe(false)
+  // Turning share on in a room does not lift it.
+  const r = room([me])
+  const b = broker(r, node.fetcherFor('room'), w, { share: false })
+  try {
+    await b.setShare(true)
+    await b.refresh(); await b.publish()
+    expect(node.paths('room')).not.toContain('/v1/grants')
+    expect(r.published).toEqual([])
+    expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw)).toEqual([UNREADABLE])
+    // A confirmed unpair, Forget or a new pairing lifts it: the app calls this.
+    w.clearDamaged()
+    await vi.waitFor(() => expect(r.published.at(-1)?.spry?.endpoint).toBe(ENDPOINT))
+    expect(node.paths('room')).toContain('/v1/grants')
+  } finally { b.close() }
+  expect(mem.values.get(SPRY_WITHDRAWALS_KEY), 'the readable record stays').toContain(OTHER_ROOM)
+  expect(readSpryWithdrawalStore(mem.store).damaged).toEqual([])
+})
+
+it('a readable damaged item of a pairing no longer in use goes', async () => {
+  const mem = memory()
+  store(mem, READABLE, UNREADABLE)
+  await worker(mem.store, { node: failing, current: () => undefined }).run()
+  expect(readSpryWithdrawalStore(mem.store).damaged).toHaveLength(2)
+  await worker(mem.store, { node: failing, current: () => false }).run()
+  expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw), 'one that names no pairing stays').toEqual([UNREADABLE])
+})
+
+it('an unreadable value refuses writes and gates every room until reset', async () => {
+  for (const value of ['[{"v":1,', '{"v":1}', 'x'.repeat(2_097_153)]) {
+    const mem = memory(), node = httpNode()
+    mem.values.set(SPRY_WITHDRAWALS_KEY, value)
+    const w = worker(mem.store, { node: failing })
+    expect(() => w.add(recordOf())).toThrow(SpryWithdrawalsUnreadable)
+    expect(() => putSpryWithdrawal(mem.store, recordOf())).toThrow(SpryWithdrawalsUnreadable)
+    w.remove(id); w.removePairing(PAIR.id); w.clearDamaged({ participant: ME, room: ROOM })
+    expect(mem.values.get(SPRY_WITHDRAWALS_KEY), 'never replaced').toBe(value)
+    expect((await shares(room([me]), node, w, 'a')).asked).toBe(false)
+    expect((await shares(inRoom(OTHER_ROOM), node, w, 'b')).asked).toBe(false)
+    w.clearDamaged()
+    expect(mem.values.has(SPRY_WITHDRAWALS_KEY)).toBe(false)
+    expect((await shares(room([me]), node, w, 'c')).asked).toBe(true)
+  }
+})
+
+it('damaged items sit under the expired cap, not the live one', () => {
+  const mem = memory()
+  const damaged = Array.from({ length: SPRY_WITHDRAWAL_EXPIRED_LIMIT - 1 }, (_, i) => JSON.stringify({ v: 9, n: i }))
+  store(mem, ...damaged)
+  const w = worker(mem.store, { node: failing })
+  for (let i = 0; i < SPRY_WITHDRAWAL_LIMIT; i++) w.add(recordOf({ room: (i + 1).toString(16).padStart(64, '0') }))
+  expect(() => w.add(recordOf({ room: OTHER_ROOM }))).toThrow(SpryWithdrawalsFull)
+  const strip = (record: SpryWithdrawal): SpryWithdrawal => { const { secret: _s, ...rest } = record; return { ...rest, keys: [], state: 'expired' } }
+  w.put(strip(recordOf({ room: 'a1'.repeat(32), createdAt: 1 })))
+  expect(readSpryWithdrawalStore(mem.store).damaged).toHaveLength(SPRY_WITHDRAWAL_EXPIRED_LIMIT - 1)
+  // Past the cap the oldest expired record goes; a damaged item, which may
+  // gate every room, is kept.
+  w.put(strip(recordOf({ room: 'a2'.repeat(32), createdAt: 2 })))
+  expect(w.all().filter(record => record.state === 'expired').map(record => record.room)).toEqual(['a2'.repeat(32)])
+  expect(readSpryWithdrawalStore(mem.store).damaged.map(entry => entry.raw)).toEqual(damaged)
+  expect(w.all().filter(record => record.state === 'pending')).toHaveLength(SPRY_WITHDRAWAL_LIMIT)
+  // Only past the cap with no expired record left does the oldest damaged item go.
+  const full = memory()
+  const many = Array.from({ length: SPRY_WITHDRAWAL_EXPIRED_LIMIT + 1 }, (_, i) => JSON.stringify({ v: 9, n: i }))
+  store(full, ...many)
+  putSpryWithdrawal(full.store, recordOf())
+  expect(readSpryWithdrawalStore(full.store).damaged.map(entry => entry.raw)).toEqual(many.slice(1))
+})
+

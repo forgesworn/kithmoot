@@ -2945,6 +2945,8 @@ function startRoomBookmarks(account: SignetSession): void {
     admissions: groupAdmissions(account.pubkey),
     chatGroupsChanged: chatLayoutChanged,
     spry: pair => {
+      let previous: string | undefined
+      try { previous = ownSpryPairing(account.pubkey)?.id } catch { previous = undefined }
       let cleared: SpryPairing | undefined
       if (pair) saveSpryPairing(localStorage, pair, account.pubkey)
       else {
@@ -2956,6 +2958,10 @@ function startRoomBookmarks(account: SignetSession): void {
       for (const active of [session, dockedCall?.session]) if (active?.participant === account.pubkey) spryRooms.get(active)?.setPairing(pair ?? undefined)
       // Another device cleared the synced pairing: its requests go with it.
       if (cleared) spryWithdrawals.removePairing(cleared.id)
+      // The current pairing changed: damaged requests stop gating.
+      let next: string | undefined
+      try { next = ownSpryPairing(account.pubkey)?.id } catch { next = previous }
+      if (next !== previous) { try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ } }
       // An expired request of a pairing no longer in use goes.
       spryWithdrawals.wake()
       renderSpryShareChoice()
@@ -4001,10 +4007,17 @@ function ownSpryPairing(participant: string): SpryPairing | undefined {
 let desktopRelayKnown = false
 function applyDesktopRelay(value: unknown): void {
   relayPage?.apply(value)
+  const known = desktopRelayKnown
   desktopRelayKnown = true
   const next = parseDesktopRelayPairing((value as { pairing?: unknown } | null)?.pairing)
   if (JSON.stringify(next ?? null) === JSON.stringify(desktopRelayPairing ?? null)) return
+  const viewer = nostrSession?.pubkey
+  const currentId = () => { try { return viewer ? ownSpryPairing(viewer)?.id : undefined } catch { return undefined } }
+  const before = currentId()
   desktopRelayPairing = next
+  // The first report is not a change; a later one that changes the current
+  // pairing lifts damaged requests' gates.
+  if (known && viewer && currentId() !== before) { try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ } }
   spryWithdrawals.wake()
   for (const active of [session, dockedCall?.session]) {
     if (!active) continue
@@ -25955,6 +25968,7 @@ $('spryPairingRemove').addEventListener('click', async () => {
     // of the pairing went with it.
     dropSpryRooms()
     if (pair) spryWithdrawals.removePairing(pair.id)
+    try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ }
     spryFailedAt = undefined
     if (account) await spryAccountSync?.save(null)
     setStatus(result === 'none-held' ? SPRY_TEXT.unpairedNoneHeld : SPRY_TEXT.unpaired)
@@ -25984,6 +25998,7 @@ $('spryPairingForget').addEventListener('click', async () => {
     removeSpryPairing(localStorage)
     dropSpryRooms()
     if (pair) spryWithdrawals.removePairing(pair.id)
+    try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ }
     spryFailedAt = undefined
   } finally { button.disabled = false }
 })
@@ -31692,6 +31707,8 @@ async function pairSpryOnThisDevice(hash: string, pasted = false): Promise<void>
       renderCalls()
       const pair = loadSpryPairing(localStorage, participant)
       if (pair) for (const active of [session, dockedCall?.session]) if (active?.participant === participant) spryRooms.get(active)?.setPairing(pair)
+      // A new pairing: damaged requests stop gating.
+      try { spryWithdrawals.clearDamaged() } catch { /* Still gated. */ }
       spryWithdrawals.wake()
       renderSpryShareChoice()
       const synced = pair && nostrSession?.pubkey === participant ? await spryAccountSync?.save(pair) : undefined

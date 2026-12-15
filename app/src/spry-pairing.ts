@@ -154,57 +154,139 @@ function parseWithdrawal(value: unknown): SpryWithdrawal | undefined {
       offer, reason: raw.reason, share: raw.share, state, keys: [...raw.keys], revision: raw.revision!, createdAt: raw.createdAt!, attempts: raw.attempts!, nextAt: raw.nextAt! }
   } catch { return undefined }
 }
-export function loadSpryWithdrawals(store: Pick<Storage, 'getItem'>): SpryWithdrawal[] {
+/**
+ * An entry this version cannot read: kept byte for byte, and a gate. When
+ * its participant, room and pairing can be read it gates that room's own
+ * endpoint; when not, the own endpoint in every room.
+ */
+export interface DamagedSpryWithdrawal { raw: string; participant?: string; room?: string; pairing?: string }
+export interface SpryWithdrawalStore {
+  records: SpryWithdrawal[]
+  damaged: DamagedSpryWithdrawal[]
+  /** The whole value cannot be read: nothing is written over it. */
+  unreadable: boolean
+}
+export class SpryWithdrawalsUnreadable extends Error {
+  constructor() { super('Requests to stop sharing cannot be read.'); this.name = 'SpryWithdrawalsUnreadable' }
+}
+const STORE_MOST = 2_097_152
+/** The top-level items of a JSON array, each as its own exact text. */
+function arrayItems(text: string): string[] {
+  const body = text.trim()
+  const items: string[] = []
+  let depth = 0, quoted = false, escaped = false, start = 1
+  for (let i = 1; i < body.length - 1; i++) {
+    const c = body[i]
+    if (quoted) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') quoted = false; continue }
+    if (c === '"') quoted = true
+    else if (c === '[' || c === '{') depth++
+    else if (c === ']' || c === '}') depth--
+    else if (c === ',' && depth === 0) { items.push(body.slice(start, i).trim()); start = i + 1 }
+  }
+  const last = body.slice(start, body.length - 1).trim()
+  if (last || items.length) items.push(last)
+  return items
+}
+export function readSpryWithdrawalStore(store: Pick<Storage, 'getItem'>): SpryWithdrawalStore {
+  let value: string | null
+  try { value = store.getItem(SPRY_WITHDRAWALS_KEY) } catch { return { records: [], damaged: [], unreadable: true } }
+  if (!value) return { records: [], damaged: [], unreadable: false }
   try {
-    const value = store.getItem(SPRY_WITHDRAWALS_KEY)
-    if (!value || value.length > 2_097_152) return []
-    const list: unknown = JSON.parse(value)
-    if (!Array.isArray(list)) return []
-    const out: SpryWithdrawal[] = []
-    for (const item of list.slice(0, SPRY_WITHDRAWAL_LIMIT + SPRY_WITHDRAWAL_EXPIRED_LIMIT)) {
-      const record = parseWithdrawal(item)
-      if (record && !out.some(other => sameWithdrawal(other, record))) out.push(record)
-    }
-    return out
-  } catch { return [] }
+    if (value.length > STORE_MOST || !Array.isArray(JSON.parse(value))) throw new Error()
+  } catch { return { records: [], damaged: [], unreadable: true } }
+  const records: SpryWithdrawal[] = [], damaged: DamagedSpryWithdrawal[] = []
+  for (const raw of arrayItems(value)) {
+    let item: unknown
+    try { item = JSON.parse(raw) } catch { item = undefined }
+    const record = parseWithdrawal(item)
+    if (record && !records.some(other => sameWithdrawal(other, record))) { records.push(record); continue }
+    const fields = item && typeof item === 'object' ? item as Partial<SpryWithdrawal> : {}
+    const readable = typeof fields.participant === 'string' && HEX.test(fields.participant) && typeof fields.room === 'string' && HEX.test(fields.room) &&
+      typeof fields.pairing === 'string' && PAIRING_ID.test(fields.pairing)
+    damaged.push(readable ? { raw, participant: fields.participant, room: fields.room, pairing: fields.pairing } : { raw })
+  }
+  return { records, damaged, unreadable: false }
+}
+export function loadSpryWithdrawals(store: Pick<Storage, 'getItem'>): SpryWithdrawal[] {
+  return readSpryWithdrawalStore(store).records
 }
 export function findSpryWithdrawal(store: Pick<Storage, 'getItem'>, id: SpryWithdrawalId): SpryWithdrawal | undefined {
   return loadSpryWithdrawals(store).find(record => sameWithdrawal(record, id))
 }
-function writeWithdrawals(store: Pick<Storage, 'setItem' | 'removeItem'>, list: SpryWithdrawal[]): void {
-  if (list.length) store.setItem(SPRY_WITHDRAWALS_KEY, JSON.stringify(list))
+/** Write the records, with every damaged entry as it was. Refused over a
+ *  value that cannot be read. */
+function writeWithdrawals(store: Pick<Storage, 'setItem' | 'removeItem'>, state: SpryWithdrawalStore, list: SpryWithdrawal[], damaged = state.damaged): void {
+  if (state.unreadable) throw new SpryWithdrawalsUnreadable()
+  const items = [...list.map(record => JSON.stringify(record)), ...damaged.map(entry => entry.raw)]
+  if (items.length) store.setItem(SPRY_WITHDRAWALS_KEY, '[' + items.join(',') + ']')
   else store.removeItem(SPRY_WITHDRAWALS_KEY)
 }
 /**
  * Write `record`, replacing the one with its participant, room and pairing.
  * Throws `SpryWithdrawalsFull` for a new live record past the limit (nothing
- * is evicted), and whatever the store throws: a caller that gets a throw has
- * kept nothing. Expired records past their own limit drop, oldest first.
+ * is evicted), `SpryWithdrawalsUnreadable` over a value that cannot be read,
+ * and whatever the store throws: a caller that gets a throw has kept nothing.
+ * Expired and damaged entries share their own limit: the oldest expired
+ * record drops first, then the oldest damaged entry.
  */
 export function putSpryWithdrawal(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, record: SpryWithdrawal): void {
   const checked = parseWithdrawal(record)
   if (!checked) throw new Error('Invalid Spry withdrawal.')
-  const list = loadSpryWithdrawals(store)
+  const state = readSpryWithdrawalStore(store)
+  if (state.unreadable) throw new SpryWithdrawalsUnreadable()
+  const list = [...state.records]
   const index = list.findIndex(other => sameWithdrawal(other, checked))
   const live = (r: SpryWithdrawal) => r.state !== 'expired'
   if (live(checked) && !(index >= 0 && live(list[index]!)) && list.filter(live).length >= SPRY_WITHDRAWAL_LIMIT) throw new SpryWithdrawalsFull()
   if (index >= 0) list[index] = checked
   else list.push(checked)
   const expired = list.filter(r => !live(r)).sort((a, b) => a.createdAt - b.createdAt)
-  const dropped = new Set(expired.slice(0, Math.max(0, expired.length - SPRY_WITHDRAWAL_EXPIRED_LIMIT)))
-  writeWithdrawals(store, list.filter(r => !dropped.has(r)))
+  let over = Math.max(0, expired.length + state.damaged.length - SPRY_WITHDRAWAL_EXPIRED_LIMIT)
+  const dropped = new Set(expired.slice(0, over))
+  over -= dropped.size
+  writeWithdrawals(store, state, list.filter(r => !dropped.has(r)), state.damaged.slice(over))
 }
 export function removeSpryWithdrawal(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, id: SpryWithdrawalId): void {
-  const list = loadSpryWithdrawals(store)
-  const kept = list.filter(record => !sameWithdrawal(record, id))
-  if (kept.length !== list.length) writeWithdrawals(store, kept)
+  const state = readSpryWithdrawalStore(store)
+  const kept = state.records.filter(record => !sameWithdrawal(record, id))
+  if (kept.length !== state.records.length) writeWithdrawals(store, state, kept)
 }
 /** Delete every record of one pairing: on a confirmed unpair, on Forget, or
  *  when another device clears the synced pairing. */
 export function removeSpryWithdrawalsOf(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, pairing: string): void {
-  const list = loadSpryWithdrawals(store)
-  const kept = list.filter(record => record.pairing !== pairing)
-  if (kept.length !== list.length) writeWithdrawals(store, kept)
+  const state = readSpryWithdrawalStore(store)
+  const kept = state.records.filter(record => record.pairing !== pairing)
+  if (kept.length !== state.records.length) writeWithdrawals(store, state, kept)
+}
+/** Whether damaged entries gate the own endpoint of `pairing` in this
+ *  participant's room: like an expired record that holds no token. */
+export function spryWithdrawalDamage(state: SpryWithdrawalStore, participant: string, room: string, pairing: string): boolean {
+  return state.unreadable || state.damaged.some(entry => entry.participant === undefined ||
+    entry.participant === participant && entry.room === room && entry.pairing === pairing)
+}
+/** Drop the readable damaged entries of pairings no longer in use. */
+export function dropSpryWithdrawalDamage(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, gone: (entry: Required<DamagedSpryWithdrawal>) => boolean): boolean {
+  const state = readSpryWithdrawalStore(store)
+  const kept = state.damaged.filter(entry => entry.participant === undefined || !gone(entry as Required<DamagedSpryWithdrawal>))
+  if (kept.length === state.damaged.length) return false
+  writeWithdrawals(store, state, state.records, kept)
+  return true
+}
+/**
+ * Lift damaged gates. With a room: that room's readable entries, when share
+ * is turned on there. Without: every damaged entry, and an unreadable value
+ * is reset, on a confirmed unpair or Forget of the current pairing or when
+ * the current pairing changes.
+ */
+export function clearSpryWithdrawalDamage(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, room?: { participant: string; room: string }): void {
+  const state = readSpryWithdrawalStore(store)
+  if (!room) {
+    if (state.unreadable) { store.removeItem(SPRY_WITHDRAWALS_KEY); return }
+    if (state.damaged.length) writeWithdrawals(store, state, state.records, [])
+    return
+  }
+  const kept = state.damaged.filter(entry => !(entry.participant === room.participant && entry.room === room.room))
+  if (kept.length !== state.damaged.length) writeWithdrawals(store, state, state.records, kept)
 }
 
 const SHARE_KEY = 'kithmoot.spry-share.v1'
