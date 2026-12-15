@@ -644,3 +644,128 @@ describe('scheduled rekeys and the history window', () => {
     expect(left(later)).toEqual([[2, NOW + 30], [1, NOW + 20]])
   })
 })
+
+describe('a room that asks first: epoch 1 from creation, no rekey into it', () => {
+  /** What an ask-first keeper makes, and what its grant hands a member:
+   *  epoch 1 under a fresh secret, with no rekey event behind it. */
+  const EPOCH_ONE = { epoch: 1, secret: new Uint8Array(32).fill(31) }
+
+  it('a scheduled rekey from it moves every member on, and epoch 1 is read as a left epoch, never epoch 0', async () => {
+    const relay = new SimRelay({ replay: true })
+    const authoritySk = generateSecretKey()
+    const authority = getPublicKey(authoritySk)
+    let t = NOW
+    const clock = () => t
+    const keeper = member(relay, 'Keeper', authority, { now: clock, epoch: EPOCH_ONE, expectedEpoch: 1 })
+    const alice = member(relay, 'Alice', authority, { now: clock, epoch: EPOCH_ONE, expectedEpoch: 1, memberEpochDesk: false })
+    await keeper.join([], {})
+    await alice.join([], {})
+    await settle()
+    expect(keeper.rekeyedAt(1)).toBeUndefined()
+    expect(keeper.pastSecrets()).toEqual([])
+    await alice.chat.send('in epoch 1')
+    await settle()
+
+    t = NOW + 60
+    const notice = await keeper.rekey({ authoritySk, scheduled: true })
+    await settle()
+    expect(notice).toMatchObject({ epoch: 2, scheduled: true, removed: [] })
+    expect(notice.members).toContain(alice.participant)
+    expect(alice.epoch).toBe(2)
+    await alice.chat.send('in epoch 2')
+    await settle()
+    expect(keeper.chat.messages().map((m) => m.text).sort()).toEqual(['in epoch 1', 'in epoch 2'])
+
+    // Epoch 1 is a left epoch from the rekey out of it; epoch 0 never is.
+    const left = (s: RoomSession) => s.pastSecrets().map((e) => [e.epoch, e.leftAt])
+    expect(left(keeper)).toEqual([[1, NOW + 60]])
+    expect(left(alice)).toEqual([[1, NOW + 60]])
+    expect(keeper.pastSecrets()[0]!.secret).toEqual(EPOCH_ONE.secret)
+
+    // A newcomer let in now is handed epoch 2 and the window: it reads both.
+    const dave = member(relay, 'Dave', authority, { now: clock, epoch: keeper.currentEpoch(), expectedEpoch: 2, pastEpochs: keeper.pastSecrets(), memberEpochDesk: false })
+    await dave.join([], {})
+    await settle()
+    expect(dave.epoch).toBe(2)
+    expect(dave.chat.messages().map((m) => m.text).sort()).toEqual(['in epoch 1', 'in epoch 2'])
+    expect(left(dave)).toEqual([[1, NOW + 60]])
+    await Promise.all([keeper.leave(), alice.leave(), dave.leave()])
+  })
+
+  /** Keeper, Alice, Bob and Carol in epoch 1; Carol closes the room; Bob is
+   *  removed while she is away. Carol's copy of that rekey was never made. */
+  async function awayThroughARemoval() {
+    const relay = new SimRelay({ replay: true })
+    const authoritySk = generateSecretKey()
+    const authority = getPublicKey(authoritySk)
+    const keeper = member(relay, 'Keeper', authority, { epoch: EPOCH_ONE, expectedEpoch: 1 })
+    // Alice keeps the member desk a browser has: she would hand Carol the
+    // key if Carol asked members.
+    const alice = member(relay, 'Alice', authority, { epoch: EPOCH_ONE, expectedEpoch: 1, memberEpochJitterMs: 0 })
+    const bob = member(relay, 'Bob', authority, { epoch: EPOCH_ONE, expectedEpoch: 1, memberEpochDesk: false })
+    const carolIdentity = localIdentity(generateSecretKey())
+    const carolDevice = generateSecretKey()
+    const carol = member(relay, 'Carol', authority, { identity: carolIdentity, deviceSk: carolDevice, epoch: EPOCH_ONE, expectedEpoch: 1, memberEpochDesk: false })
+    for (const s of [keeper, alice, bob, carol]) await s.join([], {})
+    await settle()
+    await carol.leave()
+    await settle()
+    await keeper.rekey({ authoritySk, removed: [bob.participant] })
+    await settle()
+    expect(alice.epoch).toBe(2)
+    const desk = () => hostRoomEpoch({
+      transport: new SimTransport(relay),
+      replyDelayMs: [0, 0], // not a test of the quiet-reply wait: answer at once
+      roomId: keeper.roomId,
+      authoritySk,
+      roomKey: deriveRoom(SECRET).roomKey,
+      current: () => keeper.currentEpoch(),
+      removed: () => keeper.removed,
+      known: (p) => keeper.knows(p) || keeper.memberList().includes(p),
+      past: () => keeper.pastSecrets(),
+      now,
+    })
+    // Carol opens the room again from what she kept: epoch 1, asking only
+    // the room's keeper if she has fallen behind.
+    const reopen = () => member(relay, 'Carol', authority, {
+      identity: carolIdentity, deviceSk: carolDevice, epoch: EPOCH_ONE, expectedEpoch: 1,
+      memberEpochDesk: false, epochCatchUp: 'authority', epochRequestTimeoutMs: 400,
+    })
+    const memberAsks = (device: string) => relay.published.filter((e) => e.kind === KINDS.MEMBER_EPOCH_REQUEST && e.pubkey === device)
+    return { relay, keeper, alice, bob, carolIdentity, carolDevice, desk, reopen, memberAsks, close: () => Promise.all([keeper.leave(), alice.leave(), bob.leave()]) }
+  }
+
+  it('a member away through a removal catches up from the keeper, and from nobody else', async () => {
+    const room = await awayThroughARemoval()
+    // With the keeper not answering, Alice could: she must not be asked.
+    const first = room.reopen()
+    await expect(first.join([], {})).rejects.toThrow(/no member could bring this device up to date/)
+    expect(first.epoch).toBe(1)
+    // The keeper's desk answers, and Carol is in step.
+    const desk = room.desk()
+    const back = room.reopen()
+    await back.join([], {})
+    await settle()
+    expect(back.epoch).toBe(2)
+    expect(back.removed.has(room.bob.participant)).toBe(true)
+    await room.alice.chat.send('after Bob')
+    await settle()
+    expect(back.chat.messages().map((m) => m.text)).toContain('after Bob')
+    desk.close()
+    await back.leave()
+    await room.close()
+  })
+
+  it('asking the keeper only sends no member a request', async () => {
+    const room = await awayThroughARemoval()
+    const desk = room.desk()
+    const back = room.reopen()
+    await back.join([], {})
+    await settle()
+    expect(back.epoch).toBe(2)
+    expect(room.memberAsks(getPublicKey(room.carolDevice))).toEqual([])
+    desk.close()
+    await back.leave()
+    await room.close()
+  })
+})

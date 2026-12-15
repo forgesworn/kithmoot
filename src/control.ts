@@ -252,11 +252,30 @@ export type ControlMessage =
    * verified principal (`AgentOwnership`). Anybody else's answer is
    * ignored, and the agent says so to whoever is driving it.
    */
-  | { op: 'approval-request'; id: string; text: string; options?: string[]; expiresAt?: number }
+  | { op: 'approval-request'; id: string; text: string; options?: string[]; expiresAt?: number; knock?: KnockDetails }
   /** A person's answer to an `approval-request`, one of its options. The
    *  sender is the chat message's credential-bound participant, which is
    *  what makes it a signed answer. */
   | { op: 'approval'; id: string; verdict: string; note?: string }
+
+/**
+ * Who is knocking, on a keeper's `approval-request` whose id starts
+ * `knock-`: somebody opened the room's ask-first link and the keeper is
+ * asking its admins whether to let them in. `name` is what the person calls
+ * themselves, a claim like any display name. `participant` is the account
+ * they proved they hold, present exactly when `verified` is true: a claimed
+ * account with no proof is not carried at all. Additive: a reader that
+ * predates it drops it and shows the question's text alone.
+ */
+export interface KnockDetails {
+  name?: string
+  participant?: string
+  verified: boolean
+}
+
+/** The longest name a knock carries as written, before it is sanitised as a
+ *  display name (which caps it shorter). Anything longer is no knock. */
+const MAX_KNOCK_NAME = 64
 
 const HEX64 = /^[0-9a-f]{64}$/
 /** A rename's id: 16 random bytes in lower-case hex, as a message id is. */
@@ -277,6 +296,27 @@ const MAX_DESCRIPTION = 140
 
 function str(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined
+}
+
+/** A knock as `KnockDetails` has it, or undefined for anything else. */
+function readKnock(raw: unknown): KnockDetails | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const k = raw as Record<string, unknown>
+  if (typeof k.verified !== 'boolean') return undefined
+  const out: KnockDetails = { verified: k.verified }
+  if (k.name !== undefined) {
+    if (typeof k.name !== 'string' || [...k.name].length > MAX_KNOCK_NAME) return undefined
+    const name = sanitiseDisplayName(k.name)
+    if (name) out.name = name
+  }
+  const participant = typeof k.participant === 'string' ? k.participant.toLowerCase() : undefined
+  if (k.participant !== undefined && (participant === undefined || !HEX64.test(participant))) return undefined
+  // An account is carried only beside the proof that it is theirs.
+  if (k.verified) {
+    if (participant === undefined) return undefined
+    out.participant = participant
+  }
+  return out
 }
 
 export function encodeControl(message: ControlMessage): string {
@@ -549,6 +589,9 @@ export function decodeControl(text: string): ControlMessage | null {
         if (!Number.isSafeInteger(m.expiresAt) || (m.expiresAt as number) <= 0) return null
         out.expiresAt = m.expiresAt as number
       }
+      // Dropped rather than refused when malformed: the question still reads.
+      const knock = m.knock === undefined ? undefined : readKnock(m.knock)
+      if (knock) out.knock = knock
       return out
     }
     case 'approval': {

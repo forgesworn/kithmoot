@@ -31,6 +31,33 @@ describe('approval control messages', () => {
     expect(decodeControl(JSON.stringify({ op: 'approval-request', id: 'a', text: 'x', options: ['<b>'] }))).toBeNull()
     expect(decodeControl(JSON.stringify({ op: 'approval', id: 'a', verdict: '' }))).toBeNull()
   })
+
+  it('carries a keeper knock, bounded, and drops a malformed one rather than the question', () => {
+    const participant = 'ab'.repeat(32)
+    const verified = { op: 'approval-request' as const, id: 'knock-0123456789abcdef', text: 'Rowan wants to join', options: ['let in', 'not now'], expiresAt: 1_800_000_085, knock: { name: 'Rowan', participant, verified: true } }
+    expect(decodeControl(encodeControl(verified))).toEqual(verified)
+    const guest = { ...verified, knock: { name: 'Rowan', verified: false } }
+    expect(decodeControl(encodeControl(guest))).toEqual(guest)
+    const nameless = { ...verified, knock: { verified: false } }
+    expect(decodeControl(encodeControl(nameless))).toEqual(nameless)
+    // A participant is believed only beside a proof: unverified, it is dropped.
+    expect(decodeControl(JSON.stringify({ ...verified, knock: { name: 'Rowan', participant, verified: false } }))).toEqual(guest)
+    // Upper-case hex is read as lower case, like every other key on the channel.
+    expect(decodeControl(JSON.stringify({ ...verified, knock: { participant: participant.toUpperCase(), verified: true } }))).toEqual({ ...verified, knock: { participant, verified: true } })
+    // The name is sanitised as a display name is.
+    expect(decodeControl(JSON.stringify({ ...verified, knock: { name: 'Ro\u202Ewan', verified: false } }))).toMatchObject({ knock: { name: 'Rowan', verified: false } })
+    const { knock: _knock, ...question } = verified
+    for (const bad of [
+      { name: 'x'.repeat(65), verified: false },
+      { participant: 'nope', verified: true },
+      { verified: 'yes' },
+      { name: 'Rowan', verified: true },
+      'Rowan',
+      null,
+    ]) {
+      expect(decodeControl(JSON.stringify({ ...verified, knock: bad }))).toEqual(question)
+    }
+  })
 })
 
 describe('approvals in the room', () => {

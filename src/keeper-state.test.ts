@@ -63,6 +63,94 @@ describe('keeper state', () => {
     expect(parseKeeperState(serialiseKeeperState({ secret, inviterSk, bearer })).persistent).toBeUndefined()
   })
 
+  describe('an ask-first room (version 3)', () => {
+    const rotatedAt = 1_800_000_000
+    const askFirst = { secret, inviterSk, bearer, askFirst: true as const, rotatedAt, epoch: 1, epochSecret, epochAt: rotatedAt, removed: [] }
+
+    it('is written as version 3 and read back whole', () => {
+      const stored = JSON.parse(serialiseKeeperState(askFirst))
+      expect(stored.v).toBe(3)
+      expect(stored.askFirst).toBe(true)
+      expect(stored.rotatedAt).toBe(rotatedAt)
+      expect(stored).not.toHaveProperty('persistent')
+      const back = parseKeeperState(JSON.stringify(stored))
+      expect(back.askFirst).toBe(true)
+      expect(back.rotatedAt).toBe(rotatedAt)
+      expect(back.epoch).toBe(1)
+      expect(back.epochSecret).toEqual(epochSecret)
+      expect(back.persistent).toBeUndefined()
+      // A link room still writes version 2, so a keeper rolled back reads it.
+      expect(JSON.parse(serialiseKeeperState({ secret, inviterSk, bearer, persistent: true })).v).toBe(2)
+      expect(JSON.parse(serialiseKeeperState({ secret, inviterSk, bearer })).v).toBe(2)
+    })
+
+    it('is read strictly: every field that makes it ask first, or the file is refused', () => {
+      const stored = JSON.parse(serialiseKeeperState(askFirst))
+      const without = (key: string) => { const copy = { ...stored }; delete copy[key]; return copy }
+      for (const bad of [
+        without('askFirst'),
+        { ...stored, askFirst: false },
+        without('rotatedAt'),
+        { ...stored, rotatedAt: 0 },
+        { ...stored, rotatedAt: 1.5 },
+        { ...stored, epoch: 0 },
+        without('epoch'),
+        without('epochSecret'),
+        { ...stored, persistent: true },
+      ]) {
+        expect(() => parseKeeperState(JSON.stringify(bad)), JSON.stringify(bad)).toThrow(/keeper state/)
+      }
+      // `persistent: false` says the same as no field.
+      expect(parseKeeperState(JSON.stringify({ ...stored, persistent: false })).persistent).toBeUndefined()
+      // A version 2 file never asks first: one that claims to is refused,
+      // rather than reopened as a room anybody with its link walks into.
+      expect(() => parseKeeperState(JSON.stringify({ ...stored, v: 2 }))).toThrow(/version 3/)
+      expect(() => parseKeeperState(JSON.stringify({ ...without('askFirst'), v: 2 }))).toThrow(/version 3/)
+    })
+
+    it('refuses to write an ask-first state that could not be read back', () => {
+      expect(() => serialiseKeeperState({ ...askFirst, persistent: true })).toThrow(/persistent/)
+      expect(() => serialiseKeeperState({ ...askFirst, rotatedAt: undefined })).toThrow(/rotatedAt/)
+      expect(() => serialiseKeeperState({ ...askFirst, epoch: 0, epochSecret: undefined })).toThrow(/epoch/)
+      expect(() => serialiseKeeperState({ secret, inviterSk, bearer, rotatedAt })).toThrow(/rotatedAt/)
+    })
+
+    it('keeps the switch, its version, who a changed room knows and the old link\u2019s retirement, and only in version 3', () => {
+      const member = 'ab'.repeat(32)
+      const retirement = { id: 'cd'.repeat(32), pubkey: 'ef'.repeat(32), sig: '01'.repeat(64), kind: 1461, created_at: rotatedAt + 5, content: '', tags: [['d', 'x']] }
+      const changed = { ...askFirst, asking: false as const, askingAt: rotatedAt + 5, known: [member.toUpperCase(), member], retirement }
+      const stored = JSON.parse(serialiseKeeperState(changed))
+      expect(stored).toMatchObject({ v: 3, asking: false, askingAt: rotatedAt + 5, known: [member], retirement })
+      const back = parseKeeperState(JSON.stringify(stored))
+      expect(back).toMatchObject({ asking: false, askingAt: rotatedAt + 5, known: [member], retirement })
+      // Asking on is the absence of the field.
+      expect(JSON.parse(serialiseKeeperState(askFirst))).not.toHaveProperty('asking')
+      for (const bad of [
+        { ...stored, asking: true },
+        { ...stored, askingAt: 0 },
+        { ...stored, known: ['nope'] },
+        { ...stored, known: member },
+        { ...stored, retirement: { ...retirement, kind: 1463 } },
+        { ...stored, retirement: 'x' },
+      ]) {
+        expect(() => parseKeeperState(JSON.stringify(bad)), JSON.stringify(bad)).toThrow(/keeper state/)
+      }
+      // Never in a link room's file.
+      const link = JSON.parse(serialiseKeeperState({ secret, inviterSk, bearer }))
+      for (const extra of [{ asking: false }, { askingAt: rotatedAt }, { known: [member] }, { retirement }]) {
+        expect(() => parseKeeperState(JSON.stringify({ ...link, ...extra }))).toThrow(/version 3/)
+      }
+      expect(() => serialiseKeeperState({ secret, inviterSk, bearer, known: [member] })).toThrow(/belong to a room that asks first/)
+    })
+
+    it('never keeps epoch 0 among the past epochs: its key went only to people let in', () => {
+      const stored = JSON.parse(serialiseKeeperState({ ...askFirst, epoch: 2, past: [{ epoch: 1, secret: new Uint8Array(32).fill(7), leftAt: rotatedAt + 10 }] }))
+      stored.past.push({ epoch: 0, left: rotatedAt })
+      const back = parseKeeperState(JSON.stringify(stored))
+      expect(back.past?.map((e) => e.epoch)).toEqual([1])
+    })
+  })
+
   it('keeps a conference room\'s end, written only for one, and refuses a bad one', () => {
     const ends = 1_800_086_400
     const state = { secret, inviterSk, bearer, persistent: true as const, endsAt: ends }
@@ -145,7 +233,7 @@ describe('keeper state', () => {
   })
 
   it('refuses what it cannot read rather than guessing', () => {
-    expect(() => parseKeeperState('{"v":3}')).toThrow(/version/)
+    expect(() => parseKeeperState('{"v":4}')).toThrow(/version/)
     expect(() => parseKeeperState(JSON.stringify({ v: 1, secret: 'short', inviterSk: bytesToHex(inviterSk), bearer: bytesToHex(bearer) }))).toThrow(/secret/)
     expect(() => parseKeeperState(JSON.stringify({ v: 2, secret: bytesToHex(secret), inviterSk: bytesToHex(inviterSk), bearer: bytesToHex(bearer), removed: ['x'] }))).toThrow(/removed/)
   })

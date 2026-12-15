@@ -428,8 +428,13 @@ export interface RoomSessionBaseOptions {
    */
   memberEpochDesk?: boolean
   /** Defaults to enabled. An embedding with no safe catch-up execution path
-   * can disable it: a missing epoch then terminates the joined session. */
-  epochCatchUp?: boolean
+   * can disable it: a missing epoch then terminates the joined session.
+   * `'authority'` asks the room's authority alone, never another member: for
+   * a room whose root key may be held by people who were never let in, such
+   * as an ask-first keeper's room, where a member's desk could hand the key
+   * to any of them. The grant that admitted the device says the authority
+   * answers (`OwnerApprovedRoomEpoch.desk`). */
+  epochCatchUp?: boolean | 'authority'
   /** Upper bound, in milliseconds, of the random wait before this device's
    *  member desk answers, so several members do not all answer at once.
    *  Default 1500; zero in tests. */
@@ -2210,7 +2215,7 @@ export class RoomSession {
    *  a live session reports through `onRemoved`/`onClosed`. A member's
    *  answer is checked against the authority's own signed rekeys (see
    *  `member-epoch.ts`), so it is taken on the same terms as the
-   *  authority's. */
+   *  authority's. With `epochCatchUp: 'authority'` no member is asked. */
   #catchUp(): Promise<void> {
     if (this.#opts.epochCatchUp === false) {
       this.#setAwaitingEpoch(true)
@@ -2227,8 +2232,9 @@ export class RoomSession {
       const authority = this.#opts.authority
       if (!self || !authority || this.#closed || this.#left) return
       try {
+        const members = this.#opts.epochCatchUp === 'authority' ? undefined : this.#memberSource(self.credential, authority)
         const grant = await requestRoomEpoch({
-          members: this.#memberSource(self.credential, authority),
+          ...(members ? { members } : {}),
           transport: this.#opts.transport,
           roomId: this.roomId,
           authority,
