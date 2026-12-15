@@ -148,7 +148,7 @@ function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
  *   connection must be sending the camera: one that is not, for whatever
  *   reason, leaves the uplink unproven and the rule waits. The device then
  *   loses the camera on every connection, including ones opened later, for
- *   the rest of the call. This reads the device's own stats, so it acts
+ *   the rest of the call, except while the microphone is off. This reads the device's own stats, so it acts
  *   sooner than the loss rule, which waits for receiver reports that arrive
  *   about every five seconds.
  *
@@ -341,7 +341,9 @@ export class SpeechPriority {
       path.applied = paused
       path.reduce(paused)
     }
-    const notice = this.#override ? undefined : this.#uplink ? 'uplink' : device ? 'device' : any || this.#sticky.size ? 'connection' : undefined
+    // The uplink note says the camera is paused for everyone, so it shows only
+    // while it is: muting releases the encoders until the microphone is back.
+    const notice = this.#override ? undefined : this.#uplink && any ? 'uplink' : device ? 'device' : any || this.#sticky.size ? 'connection' : undefined
     if (notice !== this.#notice) {
       this.#notice = notice
       this.changed(notice)

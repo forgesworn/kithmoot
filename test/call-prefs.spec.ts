@@ -249,7 +249,18 @@ test('speech priority pauses the camera for everyone when the connection cannot 
       }
     })
     await expect.poll(camera, { timeout: 25_000 }).toBe(false)
-    await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Your connection is struggling: your camera is paused for everyone so you can be heard\.$/)
+    const message = /^Your connection is struggling: your camera is paused for everyone so you can be heard\.$/
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(message)
+    // Muted, there is no speech to protect: the camera goes out and the note goes.
+    await sender.locator('#toggleMic').click()
+    await expect(sender.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect.poll(camera, { timeout: 10_000 }).toBe(true)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    // Unmuted, it is paused again at once, and said so.
+    await sender.locator('#toggleMic').click()
+    await expect(sender.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect.poll(camera, { timeout: 10_000 }).toBe(false)
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(message)
     await sender.getByRole('button', { name: 'Show camera anyway' }).click()
     await expect.poll(camera, { timeout: 15_000 }).toBe(true)
     await expect(sender.locator('#speechPauseNote')).toBeHidden()

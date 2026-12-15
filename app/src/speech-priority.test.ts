@@ -307,14 +307,15 @@ it('waits while any connection that is not paused is not sending the camera', ()
   expect(changed).not.toHaveBeenCalled()
 })
 
-it('keeps an uplink pause through mute, like a loss pause, and applies it again on unmute', () => {
+it('sends the camera while muted with no uplink note, and pauses it again on unmute', () => {
   const { priority, calls, connections, changed, poll } = uplink(['a', 'b'])
   for (let n = 1; n <= 5; n++) poll(n, () => 30_000)
-  // Muted: the encoders are released and the notice stays.
+  expect(changed).toHaveBeenLastCalledWith('uplink')
+  // Muted: the encoders are released, so the note no longer says the camera is paused.
   for (const key of ['a', 'b']) priority.update(key, connections.get(key), [], undefined)
   for (const reduce of calls.values()) expect(reduce.mock.calls).toEqual([[true], [false]])
-  expect(changed).toHaveBeenLastCalledWith('uplink')
-  // Unmuted on a healthy target: paused again straight away.
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  // Unmuted on a healthy target: paused again straight away, and said so.
   poll(6, () => 2_000_000)
   for (const reduce of calls.values()) expect(reduce.mock.calls).toEqual([[true], [false], [true]])
   expect(changed).toHaveBeenLastCalledWith('uplink')
