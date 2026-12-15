@@ -13151,9 +13151,10 @@ const EPOCH_JOIN_RETRY_MS = 5_000
  *  must not look current. */
 function renderEpochWaiting(waiting: boolean, why: EpochWaitReason = 'unanswered'): void {
   const notice = $('epochNotice')
-  const desk = !!session && keeperDeskRoom(session)
+  const desk = !!session && keeperDeskSession(session)
   const back = session ? knockingBack.get(session)?.state : undefined
   notice.textContent = !waiting ? ''
+    : desk && back === 'reopen' ? KNOCK_BACK_REOPEN
     : desk && back === 'let in' ? KEEPER_DESK_WAITING
     : desk && why === 'unknown' ? back === 'unanswered' ? KNOCK_BACK_UNANSWERED : KNOCKING_BACK_IN_ROOM
     : why === 'unknown' ? EPOCH_LET_IN_NOTICE : desk ? KEEPER_DESK_WAITING : EPOCH_WAITING_NOTICE
@@ -13171,6 +13172,12 @@ const KNOCKING_BACK_IN = 'The room’s keeper needs to let this device in again.
 const KNOCKING_BACK_IN_ROOM = 'The room’s keeper needs to let this device in again. Asking the room’s admins now. Messages may be missing until one of them answers.'
 const KNOCK_BACK_UNANSWERED = 'Nobody who can let this device back in has answered yet. It asks again in a few minutes. Messages may be missing until then.'
 const KNOCK_BACK_DECLINED = 'Someone in the room declined your request to come back in. Ask them before trying again.'
+/** Let back in, and the keeper's desk still has nothing for this device: one
+ *  whose knock carried no proof of its key, which the desk cannot know. What
+ *  it was handed is kept, and opening the room again starts from it. */
+const KNOCK_BACK_REOPEN = 'You were let back in, but this device cannot catch up while the room is open. Leave the room and open it again to see new messages.'
+/** About four of the desk's rounds: a device it now knows is up to date by then. */
+const KNOCK_BACK_REOPEN_MS = 25_000
 /** How long a room on screen leaves its admins before asking again: each
  *  knock is a new card for every one of them. */
 const KNOCK_BACK_AGAIN_MS = 5 * 60_000
@@ -13206,17 +13213,18 @@ async function knockBackIn(roomId: string, participant: string, current: () => b
 }
 
 /** Rooms on screen, or docked, asking to be let back in, and how it is going. */
-const knockingBack = new WeakMap<RoomSession, { state: 'asking' | 'unanswered' | 'let in'; stop: AbortController }>()
+const knockingBack = new WeakMap<RoomSession, { state: 'asking' | 'unanswered' | 'let in' | 'reopen'; stop: AbortController }>()
 
 /** Ask the room's admins to let this device back in, for a room that stays
- *  open meanwhile. Let in: the keeper's desk now knows this device and its
- *  next answer brings it up to date. Declined: the room closes and says so.
- *  Nobody answered: it says so, and asks again later. */
+ *  open meanwhile. Let in: the keeper's desk now knows this device, when its
+ *  knock proved its key, and its next answer brings it up to date; without
+ *  that proof the room says to open it again. Declined: the room closes and
+ *  says so. Nobody answered: it says so, and asks again later. */
 function knockBackFromRoom(s: RoomSession): void {
   const asked = knockingBack.get(s)
   if (asked && asked.state !== 'let in') return
   const stop = new AbortController()
-  const entry: { state: 'asking' | 'unanswered' | 'let in'; stop: AbortController } = { state: 'asking', stop }
+  const entry: { state: 'asking' | 'unanswered' | 'let in' | 'reopen'; stop: AbortController } = { state: 'asking', stop }
   knockingBack.set(s, entry)
   const live = () => !s.closed && knockingBack.get(s) === entry && (session === s || dockedCall?.session === s)
   const shown = () => { if (session === s) renderEpochWaiting(s.awaitingEpoch, 'unknown') }
@@ -13225,6 +13233,11 @@ function knockBackFromRoom(s: RoomSession): void {
     if (!live()) return
     entry.state = 'let in'
     shown()
+    setTimeout(() => {
+      if (!live() || entry.state !== 'let in' || !s.awaitingEpoch) return
+      entry.state = 'reopen'
+      shown()
+    }, KNOCK_BACK_REOPEN_MS)
   }, error => {
     if (!live()) return
     if (error instanceof InvitationDeclinedError) {
@@ -13247,8 +13260,13 @@ function keeperDeskRoom(s: RoomSession): boolean {
   try { return loadRoomRotation(deviceStore, s.roomId, s.participant)?.desk === 'authority' } catch { return false }
 }
 
+/** A session opened on this device's access to a keeper's room. */
+function keeperDeskSession(s: RoomSession): boolean {
+  return rotatedSessions.has(s) && keeperDeskRoom(s)
+}
+
 function sessionEpochWaiting(s: RoomSession, waiting: boolean, why: EpochWaitReason): void {
-  const desk = rotatedSessions.has(s) && keeperDeskRoom(s)
+  const desk = keeperDeskSession(s)
   // A room whose keeper answers catch-up waits for the keeper, as any room
   // waits for a member: it does not need its host to approve it again. One
   // whose keeper no longer knows this device stays open, and asks the
@@ -21159,7 +21177,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // trying, for as long as the person stays on this screen, until a
     // member comes online and brings this device up to date.
     if (err instanceof EpochUnreachableError) {
-      const desk = !!failed && rotatedSessions.has(failed) && keeperDeskRoom(failed)
+      const desk = !!failed && keeperDeskSession(failed)
       // The keeper's desk no longer knows this device: ask the room's
       // admins to let it back in, as the door does, and come in on what
       // they hand over. Declined, or nobody answered, the door says which.
