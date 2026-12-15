@@ -28,10 +28,15 @@ export interface RoomRotation {
   retired?: RetiredLink
   /** When the maker last told the room about the change, in unix seconds. */
   announced?: number
+  /** The room's authority answers catch-up (its grant or its keeper said so),
+   *  and only it is asked: `epochCatchUp: 'authority'`. Kept for good. */
+  desk?: 'authority'
 }
 
 export interface SignedAskFirstState { on: boolean; can: boolean; version: number; sig: string }
-export interface RetiredLink { bearer: string; persistent?: true }
+/** `epoch`: the room's epoch when it changed. Whoever held the old link may
+ *  hold that key, so the maker moves the room past it. */
+export interface RetiredLink { bearer: string; persistent?: true; epoch?: number }
 
 interface StoredRotation {
   link: string
@@ -47,6 +52,7 @@ interface StoredRotation {
   askFirst?: SignedAskFirstState
   retired?: RetiredLink
   announced?: number
+  desk?: 'authority'
 }
 
 function roomPrefix(roomId: string): string {
@@ -80,8 +86,9 @@ function askFirstState(value: unknown): SignedAskFirstState | undefined {
 function retiredLink(value: unknown): RetiredLink | undefined {
   if (value === undefined) return undefined
   const link = value as Partial<RetiredLink> | null
-  if (!link || typeof link.bearer !== 'string' || !HEX.test(link.bearer) || (link.persistent !== undefined && link.persistent !== true)) invalid()
-  return { bearer: link.bearer, ...(link.persistent ? { persistent: true } : {}) }
+  if (!link || typeof link.bearer !== 'string' || !HEX.test(link.bearer) || (link.persistent !== undefined && link.persistent !== true) ||
+      (link.epoch !== undefined && (!Number.isSafeInteger(link.epoch) || link.epoch < 1 || link.epoch > MAX_EPOCH))) invalid()
+  return { bearer: link.bearer, ...(link.persistent ? { persistent: true } : {}), ...(link.epoch !== undefined ? { epoch: link.epoch } : {}) }
 }
 
 /** The newer of two signed states. */
@@ -119,6 +126,7 @@ function decodeRotation(raw: string, roomId: string, participant: string): RoomR
   const askFirst = askFirstState(value.askFirst)
   const retired = retiredLink(value.retired)
   if (value.announced !== undefined && (!Number.isSafeInteger(value.announced) || value.announced < 0)) invalid()
+  if (value.desk !== undefined && value.desk !== 'authority') invalid()
   return {
     participant, link: value.link, past, ...(ownerSk ? { ownerSk } : {}),
     members: participants(value.members), removed: participants(value.removed),
@@ -126,6 +134,7 @@ function decodeRotation(raw: string, roomId: string, participant: string): RoomR
     ...(askFirst ? { askFirst } : {}),
     ...(retired ? { retired } : {}),
     ...(value.announced !== undefined ? { announced: value.announced } : {}),
+    ...(value.desk ? { desk: value.desk } : {}),
     admission: { secret: original, epoch: { epoch, secret: hexToBytes(value.epochSecret!), rotatedAt } },
   }
 }
@@ -184,6 +193,7 @@ export function storeRoomRotation(store: DeviceStore, roomId: string, state: Roo
   const askFirst = newerState(previous?.askFirst, state.askFirst)
   const retired = state.retired ?? previous?.retired
   const announced = Math.max(state.announced ?? -1, previous?.announced ?? -1)
+  const desk = state.desk ?? previous?.desk
   const stored: StoredRotation = {
     link: state.link,
     roomSecret: bytesToHex(state.admission.secret),
@@ -197,6 +207,7 @@ export function storeRoomRotation(store: DeviceStore, roomId: string, state: Roo
     ...(askFirst ? { askFirst } : {}),
     ...(retired ? { retired } : {}),
     ...(announced >= 0 ? { announced } : {}),
+    ...(desk ? { desk } : {}),
   }
   const raw = JSON.stringify(stored)
   const validated = decodeRotation(raw, roomId, state.participant)

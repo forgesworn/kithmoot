@@ -141,3 +141,31 @@ describe('a room changed to asking first', () => {
     expect(() => loadRoomRotation(store, room, first)).toThrow()
   })
 })
+
+describe('a room whose keeper answers catch-up', () => {
+  it('keeps that the room’s desk is its authority, for good, whoever writes the record next', () => {
+    const store = memoryDeviceStore()
+    storeRoomRotation(store, room, { ...rotation(), desk: 'authority' }, now)
+    expect(loadRoomRotation(store, room, first)?.desk).toBe('authority')
+    const held = loadRoomRotation(store, room, first)!
+    storeRoomRotation(store, room, { ...held, desk: undefined, admission: { ...held.admission, epoch: { ...held.admission.epoch, epoch: 2, secret: new Uint8Array(32).fill(13) } } }, now)
+    expect(loadRoomRotation(store, room, first)?.desk).toBe('authority')
+    // A room with no desk says nothing.
+    const other = memoryDeviceStore()
+    storeRoomRotation(other, room, rotation(), now)
+    expect(loadRoomRotation(other, room, first)?.desk).toBeUndefined()
+    const key = `${ROOM_ROTATION_PREFIX}${room}.${first}`
+    store.set(key, JSON.stringify({ ...JSON.parse(store.get(key)!), desk: 'members' }))
+    expect(() => loadRoomRotation(store, room, first)).toThrow()
+  })
+
+  it('a maker’s retired link keeps the epoch the room changed at', () => {
+    const store = memoryDeviceStore()
+    const retired = { bearer: 'ef'.repeat(32), epoch: 1 }
+    storeRoomRotation(store, room, { ...rotation(), ownerSk, retired }, now)
+    expect(loadRoomRotation(store, room, first)?.retired).toEqual(retired)
+    const key = `${ROOM_ROTATION_PREFIX}${room}.${first}`
+    store.set(key, JSON.stringify({ ...JSON.parse(store.get(key)!), retired: { bearer: 'ef'.repeat(32), epoch: 0 } }))
+    expect(() => loadRoomRotation(store, room, first)).toThrow()
+  })
+})
