@@ -18,7 +18,10 @@ to release the relay to everyone, off by default. The section "1 November
 2026: the relay closed again; the default-relay divergence settled" was
 written against this branch, the operator's relay position note as corrected
 on 2 November 2026, and the decision record of that date; where it and any
-older section disagree, the latest dated update governs.
+older section disagree, the latest dated update governs. The section "15
+December 2026: access after sharing is turned off", at the end of the
+built-in call relay section, was written against draft pull requests named
+there.
 
 ## 8 November 2026: public call relay closed
 
@@ -546,10 +549,18 @@ answered.]`
 ### Who can use it
 
 Admitted devices in rooms the person made, and in rooms where they turned
-on **Share my call relay here**. Nobody else: no advert, no anonymous
-issuer, no HTTP listener, and every grant sealed to a registered device key
-(`SPRY_ROOM_SEAL=required`). A copied grant without a registered device key
-is refused (design 3.3).
+on **Share my call relay here**. It is offered to nobody else: no advert, no
+anonymous issuer, no HTTP listener, and every grant sealed to a registered
+device key (`SPRY_ROOM_SEAL=required`). A copied grant without a registered
+device key is refused (design 3.3).
+
+Turning sharing off, or leaving the room, does not end access already
+given. Devices that had it in that room can keep it until the node confirms
+the grant is gone, and on a node that cannot confirm, longer. The section
+"15 December 2026: access after sharing is turned off", below, records how
+long, what the apps now do about it and what remains. *Corrected 15 December
+2026:* this paragraph said "Nobody else", which was not true of devices that
+already had access.
 
 The person does not pick each guest. Room membership follows whoever holds
 the link: in a room without the knock setting, "Anyone who opens the link
@@ -811,6 +822,170 @@ restart; the Calls settings page and its order of preference; behaviour on
 real routers and networks; what operating systems, routers and internet
 providers record; the published privacy page (the edit is in source only);
 the laws of other countries.
+
+### 15 December 2026: access after sharing is turned off
+
+Draft, 15 December 2026. Not legal advice; not reviewed by a lawyer.
+Prepared against kithmoot `5a7705d4` (main) and draft pull request
+forgesworn/kithmoot#1326 at `69fec170`, draft forgesworn/kithmoot-android#602
+at `3af6cb5a`, spry-turn `v0.4.1` (`8db0f6e`) and draft
+forgesworn/spry-turn#93 at `88be488a`. None of the three pull requests is
+merged or released; the code was read, not built or run. The law is
+jurisdiction-kit's GB online-services note: verified 28 September 2026,
+partial updates 23 and 25 October 2026, review by 28 March 2027; its status
+was checked on 15 December 2026 (in date), and no watch item was rechecked.
+Facts below carry a file reference; readings are marked `[U]`.
+
+This applies to every Spry pairing a device shares in a room: a node paired
+by hand, over HTTPS or `spry:`, and the built-in relay on a computer or
+phone, which pairs over `spry:`.
+
+**The residual, as released today (fact).** Turning **Share my call relay
+here** off stops the device offering the grant. Only the node can end access
+already given, by removing the grant. Over HTTPS a node at `v0.4.1` can
+remove it (`crates/spry-access/src/lib.rs:913`-`:934`). Over `spry:` it
+cannot: `/v1/grants/remove` is not among the control paths
+(`crates/spry-link/src/control.rs`, `PATHS`, at `v0.4.1`), so the request
+goes unanswered and the app gives up; members who held the grant kept using
+it (spry-turn#93, description). Until the grant is removed, a grant lasts 30
+days and renews on use at most once a day; each registered device's own
+entry renews the same way; and a registered device can vouch other keys in
+for 24 hours at a time, up to 8 at once on a grant
+(`lib.rs:30`, `:963`-`:972`, `:1115`, `v0.4.1`; `docs/api.md` at #93). So a
+grant that is never removed keeps working for the devices on it until none
+of them has used it for 30 days. The 31 October text "Nobody else" (Who can
+use it, above) was therefore wrong for devices that already had access, and
+is corrected there.
+
+**What the client changes do (fact, draft, unreleased).** Web and Android
+keep a request to end sharing until the node confirms it, and retry it:
+
+- A record per person, room and pairing, written before the share choice is
+  saved off, on **Share my call relay here** off, the explicit Leave and
+  Forget room. It holds the room, the pairing id, the relay endpoint, the
+  room's grant token when it came from this pairing's own grant, a copy of
+  the pairing secret and, for `spry:`, the device keys of room members that
+  KithMoot knew of: up to 64 on Android, 256 on the web
+  (`media/SpryWithdrawal.kt:85`; `app/src/spry-pairing.ts`,
+  `SPRY_WITHDRAWAL_KEYS`; `app/src/spry-room.ts:883`-`:892`).
+- Kept only on the device, never synced or published: web `localStorage`
+  `kithmoot.spry-withdrawals.v1`, listed as private in
+  `app/src/ordinary-physical-snapshot.ts:59`; Android an encrypted store in
+  the no-backup directory (`media/SpryWithdrawalStore.kt:14`-`:17`).
+- At most 64 live records; the 65th is refused and the app says the relay
+  is still shared there.
+- While a record exists, the room makes no new grant request, publishes
+  nothing from the own endpoint, registers and vouches nobody on that
+  token, and keeps using the recorded grant for this device's own calls.
+- Retries: at once, at app start, on room open and before a call, then
+  backing off to 30 minutes while pending; never while the app is closed.
+- Deleted when the node confirms, on a confirmed unpair or Forget of the
+  pairing, when another device clears the synced pairing, or 30 days after
+  creation. If the pairing is still in use at 30 days the record becomes
+  "expired": the secret and keys go, but the room, pairing id, endpoint and
+  token stay as a gate so the old grant is never renewed. An expired record
+  goes when sharing is turned on in that room again, on unpair or Forget, or
+  when the pairing changes; at most 256 are kept, oldest dropped first
+  (`app/src/spry-withdrawals.ts:236`-`:244`; `media/SpryWithdrawals.kt:127`-`:131`).
+- An entry the app cannot read is kept byte for byte as a gate and goes at
+  the same points as an expired record, within the same 256 cap
+  (`app/src/spry-pairing.ts`, `DamagedSpryWithdrawal`;
+  `media/SpryWithdrawalStore.kt`).
+- The web app also keeps `kithmoot.spry-settled.v1` (the last 64
+  confirmations: room, pairing id, record time, up to 8 ended tokens and the
+  share flag) and `kithmoot.spry-revoked.v1` (the last 32 pairing ids
+  unpaired with the node's confirmation, so account sync never takes one
+  back). Nothing deletes them except their caps, Forget this browser
+  (which removes every `kithmoot.` key) and clearing site data. Android has
+  neither.
+
+The apps tell the person: while pending, that people in the room who have
+access can keep using it, that KithMoot asks for up to 30 days and then
+stops, and what ends it everywhere (unpairing Spry, or removing the
+built-in relay, which also ends the person's own calls)
+(`app/src/spry-withdrawals.ts:418`-`:438`; android
+`media/SpryWithdrawal.kt`). Android's confirmed message adds that another
+of the person's devices may still share the relay in that room, since the
+share choice is per device.
+
+**The spry-turn change (#93) and its release dependency (fact).** #93 makes
+`/v1/grants/remove` a control path over `spry:` and in supervised mode, and
+adds refusal codes. It is a draft, with no release. The apps pin spry-turn
+`v0.4.1` for their built-in relays (`desktop/scripts/spry-release.json`;
+android `scripts/fetch-spry-relay.sh`, `scripts/prepare-spry-relay.py`), so
+taking it in needs a spry-turn release and a pin bump, which also takes in
+0.4.x to 0.5.1 and needs its own review. Until then **every built-in relay**
+is an old node for this purpose, as is any node paired by hand over
+`spry:` that its operator has not updated. Nodes run by other people update
+when their operators choose.
+
+**The old-node seal-out (fact).** Over `spry:`, if the node does not answer
+the removal or answers 404, the app sends, once, `/v1/grants/devices`
+removing every key it knew of (in chunks of 32, rising revisions, never its
+own key), then a seal. When the node accepts, the record drops the keys and
+becomes "withheld", retried daily until 30 days. The message says Spry
+removed every device KithMoot knew of only when the node reports the grant
+enforced and no known key was left out by the cap
+(`app/src/spry-withdrawals.ts:383`-`:407`, `app/src/spry-room.ts:853`).
+Otherwise it shows the pending message. What it cannot reach:
+devices KithMoot never saw, such as those vouched in after this device last
+read the roster. They keep access, and can vouch others in a day at a time,
+until none of them has used the grant for 30 days. Two clocks are in play:
+KithMoot stops asking 30 days after the record was made; the node's grant
+and each device's entry last 30 days from last use. Access is not bounded
+by KithMoot's 30 days.
+
+**Position (reading).** Nothing in the change reaches ForgeSworn: no
+record, count or result is sent to anything it runs, and the record never
+leaves the device. ForgeSworn's position as publisher with defaults is
+unchanged and remains `[U]` (note 2.2); it is not the controller of a
+record kept on a person's device about their own rooms. Whether the person's
+own handling of members' device keys is household processing is the test
+in note 3.9: the principle is `[P]`, its application to a given person
+`[U]`. The change shortens what is kept: keys go after the seal-out and
+live records end at 30 days. Expired records and unreadable entries have no
+end date beyond the conditions above. `[DECISION: whether expired records
+and unreadable entries need an end date, given that dropping an expired
+record lets the old grant be renewed.]`
+
+**The trigger at "What would change this reading" (reading, `[U]`).** The
+list there includes "relaying for rooms the person neither made nor chose".
+The residual does not add a room: it is continued access in a room the
+person chose, for devices that had access while they shared. Read as
+written, the trigger is not met. Two points weaken that reading. First,
+after sharing is off the relaying no longer rests on the person's present
+choice; what supports it is that they are told, in the app, that access may
+continue and how to end it. Second, on an old `spry:` node a device KithMoot
+did not know of can vouch in keys the node cannot tie to the room, so the
+relay may briefly forward for devices nobody in the room admitted. That path
+exists while sharing is on too, within the vouch caps; turning sharing off
+does not widen it, but it continues after the choice ends, which bears on
+"forwarding for unrelated users" (note 2.11, `[U]`; gaps 1 and 2 above). If
+the residual went untold, or the seal-out and the node change were dropped,
+this reading would need fresh review.
+
+`[DECISION: spry: residual. The built code follows the option of shipping
+with disclosure. The alternatives were to hold the client release until
+spry-turn#93 is released and the pins bumped, or to add an "end all access"
+lever that rotates the pairing key, which also cuts rooms the person made.
+No recorded owner decision was found.]`
+
+**Public pages.** `site/privacy/index.html` is updated in source on 15
+December 2026: the sharing paragraph (access continues until the relay
+confirms, and the `spry:` residual), a paragraph on the Spry pairing and
+its encrypted account sync (a gap before this change), the records and
+markers in section 4.6, and the date. It names no app versions; `[INPUT:
+the web, desktop and Android versions that ship kithmoot#1326 and
+kithmoot-android#602, before the page is published.]` `site/report/index.html`
+says a member "can stop it, or stop sharing it in a room"; that stays true
+as a statement of what they can do, and is not changed here.
+
+**Not checked.** The builds and tests of all three pull requests; any
+released app's exact behaviour on a `spry:` removal timeout beyond
+spry-turn#93's description; how often the seal-out reaches every device in
+practice; whether spry-turn releases after `v0.4.1` changed grant lifetime
+or vouching; and `docs/spry-account-pairing.md`, outside `docs/legal`,
+which still says turning sharing off ends access within five minutes.
 
 ## Documentation and publication
 

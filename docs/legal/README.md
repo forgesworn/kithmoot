@@ -35,7 +35,14 @@ authenticated private call relay is recorded below.
   everyone, off by default: what is built and what still gates it, who
   operates it, what the person running it and their guests see and reveal,
   the Hide my IP rule, the approved Turn on notice checked against the code,
-  and where the law note leaves the home relay unsettled.
+  and where the law note leaves the home relay unsettled. Its 15 December
+  2026 section, at the end of that part, corrects "Nobody else" can use the
+  relay: devices that had access keep it after sharing is turned off until
+  the node confirms, and on an old `spry:` node longer. It records the
+  records and retries in draft kithmoot#1326 and kithmoot-android#602, the
+  spry-turn#93 node change and its release dependency, the old-node
+  seal-out, and a reading of the "rooms the person neither made nor chose"
+  trigger, with the owner decisions left open.
 
 - [`closure-record.md`](closure-record.md) is the current record: what
   ForgeSworn ran for KithMoot users from 24 August 2026, what closed on 21
