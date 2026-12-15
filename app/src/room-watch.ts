@@ -171,6 +171,9 @@ export interface RoomWatchOptions {
   now?: () => number
   /** Something changed: a message arrived, or somebody came or went. */
   onChange?: () => void
+  /** Each message on the room's control channel, once, as the log accepts
+   *  it: what a keeper asks the room's admins, say. Never for a quiet room. */
+  onControl?: (message: ChatMessage) => void
   /** A quiet room: its chat rides the gift-wrap stream, which a watch
    *  does not pull. Reading a quiet room from the list would cost the
    *  whole stream per room in the background; opening the room reads
@@ -594,6 +597,11 @@ export class RoomWatch {
     for (const message of messages) {
       if (this.#namesSeen.has(message.id)) continue
       this.#namesSeen.add(message.id)
+      try {
+        this.#opts.onControl?.(message)
+      } catch {
+        // A caller's handler is not allowed to close the watch.
+      }
       const record = roomNameFromMessage(message)
       if (record && this.#names.add(record, this.epoch)) added = true
       const logo = roomLogoFromMessage(message)
