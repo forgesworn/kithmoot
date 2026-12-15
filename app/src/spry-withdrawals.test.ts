@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getPublicKey } from 'nostr-tools/pure'
 import type { RoomSession, ParticipantView, SpryRosterEntry } from '../../src/session.js'
 import type { RoomDescriptor } from '../../src/types.js'
@@ -9,7 +9,10 @@ import { findSpryWithdrawal, isSpryPairingRevoked, loadSpryPairing, markSpryPair
 import { closedRoomWithdrawal, finishSpryUnpair, runSpryUnpair, unpairSpryHere, SPRY_TEXT, spryRemedy, SpryWithdrawals, type SpryWithdrawalNode, type SpryWithdrawalsOptions } from './spry-withdrawals.js'
 import { SpryRoom, type SpryRoomOptions } from './spry-room.js'
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+// Sockets stay stubbed between tests too: a `spry:` request queued behind the
+// relay's spacing can fire after its test ends, and must not open a real one.
+beforeEach(() => quietSockets())
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); quietSockets() })
 
 const ENDPOINT = 'https://relay.example'
 const ROOM = 'ab'.repeat(32), ME = 'cd'.repeat(32)
@@ -733,7 +736,6 @@ it('a readable damaged item gates its room\'s own endpoint until share is turned
 })
 
 it('an unreadable damaged item gates every room until unpair, Forget or a new pairing', async () => {
-  quietSockets()
   const mem = memory(), node = httpNode()
   store(mem, UNREADABLE, JSON.stringify(recordOf({ room: OTHER_ROOM, state: 'withheld' })))
   const w = worker(mem.store, { node: failing })
