@@ -103,6 +103,8 @@ export function removeSpryOffer(store: Pick<Storage, 'getItem' | 'setItem'>, par
  * for, publishes or registers on that grant.
  */
 export const SPRY_WITHDRAWALS_KEY = 'kithmoot.spry-withdrawals.v1'
+/** The most room-device keys a record keeps for an old node's seal-out. */
+export const SPRY_WITHDRAWAL_KEYS = 256
 /** The most live (pending or withheld) records; the next is refused. */
 export const SPRY_WITHDRAWAL_LIMIT = 64
 /** The most expired records; the oldest goes first. */
@@ -142,7 +144,7 @@ function parseWithdrawal(value: unknown): SpryWithdrawal | undefined {
     if (raw.v !== 1 || typeof raw.participant !== 'string' || !HEX.test(raw.participant) || typeof raw.room !== 'string' || !HEX.test(raw.room) ||
       typeof raw.pairing !== 'string' || !PAIRING_ID.test(raw.pairing) || (state !== 'pending' && state !== 'withheld' && state !== 'expired') ||
       (state === 'expired' ? raw.secret !== undefined : typeof raw.secret !== 'string' || !HEX.test(raw.secret)) ||
-      (raw.reason !== 'stop' && raw.reason !== 'leave') || typeof raw.share !== 'boolean' || !Array.isArray(raw.keys) || raw.keys.length > 64 ||
+      (raw.reason !== 'stop' && raw.reason !== 'leave') || typeof raw.share !== 'boolean' || !Array.isArray(raw.keys) || raw.keys.length > SPRY_WITHDRAWAL_KEYS ||
       raw.keys.some(key => typeof key !== 'string' || !HEX.test(key)) || (state === 'expired' && raw.keys.length) ||
       ![raw.revision, raw.createdAt, raw.attempts, raw.nextAt].every(n => Number.isSafeInteger(n) && n! >= 0)) return undefined
     const endpoint = spryEndpoint(raw.endpoint)
@@ -259,4 +261,39 @@ export async function completeSpryPairing(hash: string, store: Pick<Storage, 'se
   if (!isCurrent()) return false
   saveSpryPairing(store, pair, participant)
   return true
+}
+
+/**
+ * What the worker writes when the node confirms: which record (by its
+ * participant, room, pairing and `createdAt`) settled, the tokens it ended,
+ * and the record's own share flag. A room takes a fresh grant only on one of
+ * these; a record that vanished any other way keeps the room's gate.
+ */
+export const SPRY_SETTLED_KEY = 'kithmoot.spry-settled.v1'
+const SETTLED_LIMIT = 64
+export interface SpryWithdrawalSettled { participant: string; room: string; pairing: string; createdAt: number; tokens: string[]; share: boolean }
+function parseSettled(value: unknown): SpryWithdrawalSettled | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Partial<SpryWithdrawalSettled>
+  if (typeof raw.participant !== 'string' || !HEX.test(raw.participant) || typeof raw.room !== 'string' || !HEX.test(raw.room) ||
+    typeof raw.pairing !== 'string' || !PAIRING_ID.test(raw.pairing) || !Number.isSafeInteger(raw.createdAt) || typeof raw.share !== 'boolean' ||
+    !Array.isArray(raw.tokens) || raw.tokens.length > 8 || raw.tokens.some(token => typeof token !== 'string' || !PAIRING_ID.test(token))) return undefined
+  return { participant: raw.participant, room: raw.room, pairing: raw.pairing, createdAt: raw.createdAt!, tokens: [...raw.tokens], share: raw.share }
+}
+export function loadSpryWithdrawalsSettled(store: Pick<Storage, 'getItem'>): SpryWithdrawalSettled[] {
+  try {
+    const value = store.getItem(SPRY_SETTLED_KEY)
+    if (!value || value.length > 65536) return []
+    const list: unknown = JSON.parse(value)
+    return Array.isArray(list) ? list.slice(-SETTLED_LIMIT).flatMap(item => { const entry = parseSettled(item); return entry ? [entry] : [] }) : []
+  } catch { return [] }
+}
+export function noteSpryWithdrawalSettled(store: Pick<Storage, 'getItem' | 'setItem'>, entry: SpryWithdrawalSettled): void {
+  const checked = parseSettled(entry)
+  if (!checked) throw new Error('Invalid Spry withdrawal.')
+  store.setItem(SPRY_SETTLED_KEY, JSON.stringify([...loadSpryWithdrawalsSettled(store), checked].slice(-SETTLED_LIMIT)))
+}
+/** The confirmation for exactly this record, if the node gave one. */
+export function findSpryWithdrawalSettled(store: Pick<Storage, 'getItem'>, record: SpryWithdrawalId & { createdAt: number }): SpryWithdrawalSettled | undefined {
+  return loadSpryWithdrawalsSettled(store).find(entry => sameWithdrawal(entry, record) && entry.createdAt === record.createdAt)
 }

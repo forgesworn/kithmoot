@@ -519,11 +519,122 @@ it('sync clear deletes', async () => {
   const b = broker(room([me]), node.fetcherFor('room'), w)
   try {
     expect(b.withdrawal).toBe('pending')
-    // Another device cleared the synced pairing.
+    // Another device cleared the synced pairing (the app moves its rooms off
+    // the pairing first; one that has not, still on it, stays gated).
     w.removePairing(PAIR.id)
     expect(loadSpryWithdrawals(mem.store)).toEqual([])
-    expect(b.withdrawal).toBeUndefined()
-    await b.publish()
+    await b.refresh(); await b.prepare(); await b.publish()
+    expect(node.paths('room'), 'a vanished request is not the node\'s confirmation').not.toContain('/v1/grants')
+    expect(b.withdrawal, 'its gate stays').toBe('pending')
+    // A new pairing lifts it.
+    b.setPairing({ ...PAIR, id: 'z'.repeat(43) })
+    await b.refresh()
+    expect(node.paths('room')).toContain('/v1/grants')
+  } finally { b.close() }
+})
+
+it('the expired cap dropping a record keeps the room gated', async () => {
+  const mem = memory(), node = httpNode()
+  const strip = (record: SpryWithdrawal): SpryWithdrawal => { const { secret: _s, ...rest } = record; return { ...rest, keys: [], state: 'expired' } }
+  putSpryWithdrawal(mem.store, strip(recordOf({ createdAt: 1 })))
+  const w = worker(mem.store, { node: failing })
+  const b = broker(room([me]), node.fetcherFor('room'), w, { share: false })
+  try {
+    await b.prepare()
+    for (let i = 0; i < SPRY_WITHDRAWAL_EXPIRED_LIMIT; i++) w.put(strip(recordOf({ room: (i + 1).toString(16).padStart(64, '0'), createdAt: 1000 + i })))
+    expect(findSpryWithdrawal(mem.store, id), 'the oldest went').toBeUndefined()
+    await b.refresh(); await b.prepare()
+    expect(node.paths('room')).not.toContain('/v1/grants')
+    expect(node.state.posts.filter(post => post.path === '/v1/credentials').map(post => post.body.grant)).toContain(TOKEN)
+  } finally { b.close() }
+})
+
+it('a stop is not undone by a choice that was never saved', async () => {
+  const mem = memory(), node = httpNode()
+  const w = worker(mem.store, { fetch: node.fetcherFor('worker') })
+  const r = room([me])
+  // The stored choice stays on: its save failed, or the page died before it.
+  const b = broker(r, node.fetcherFor('room'), w, { share: true, shareChoice: () => true, saveShare: () => {} })
+  try {
+    await b.prepare()
+    expect(await b.setShare(false)).toBe('confirmed')
+    await vi.waitFor(() => expect(node.paths('room')).toContain('/v1/grants'))
+    await b.refresh(); await b.publish()
+    expect(b.sharing).toBe(false)
+    expect(r.published.some(d => d.spry?.token === FRESH)).toBe(false)
+  } finally { b.close() }
+})
+
+it('an old pairing\'s request blocks its token, not the current pairing\'s grants', async () => {
+  const mem = memory(), node = httpNode()
+  node.state.token = FRESH
+  const w = worker(mem.store, { node: failing })
+  w.add(recordOf({ pairing: 'q'.repeat(43) }))
+  const r = room([me], { spry: offerOf(TOKEN) } as RoomDescriptor)
+  const b = broker(r, node.fetcherFor('room'), w)
+  try {
+    await b.prepare(); await b.publish()
+    expect(node.paths('room')).toContain('/v1/grants')
+    expect(r.published.at(-1)?.spry?.token).toBe(FRESH)
+    expect(r.published.some(d => d.spry?.token === TOKEN)).toBe(false)
+  } finally { b.close() }
+})
+
+it('waits no more than three seconds before a call, and leaves the seal-out to the worker', async () => {
+  vi.useFakeTimers()
+  const mem = memory(), node = httpNode()
+  const w = worker(mem.store, { node: { ...failing, remove: () => never() } })
+  w.add(recordOf())
+  const b = broker(room([me]), node.fetcherFor('room'), w)
+  try {
+    let ready = false
+    const opening = b.prepare().then(() => { ready = true })
+    await vi.advanceTimersByTimeAsync(2900)
+    expect(ready).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    await opening
+    expect(ready).toBe(true)
+  } finally { b.close() }
+  vi.useRealTimers()
+
+  const spry = memory(), devices = vi.fn(async () => ({ enforced: true }))
+  const v = worker(spry.store, { node: { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(0) }, devices } })
+  v.add(recordOf({ endpoint: SPRY, offer: offerOf(TOKEN, SPRY), keys: [key(1)], nextAt: Date.now() + 3_600_000 }))
+  expect(await v.settleNow(id, undefined, { removalOnly: true })).toEqual({ state: 'pending' })
+  expect(devices, 'no seal-out before the call').not.toHaveBeenCalled()
+  await v.run()
+  expect(devices, 'the worker does it after').toHaveBeenCalledTimes(2)
+  expect(findSpryWithdrawal(spry.store, id)?.state).toBe('withheld')
+})
+
+it('does not poll while spry: control is off, or while another tab asks', async () => {
+  const mem = memory(), remove = vi.fn()
+  const w = worker(mem.store, { nostr: () => false, node: { ...failing, remove } })
+  w.add(recordOf({ endpoint: SPRY, offer: offerOf(TOKEN, SPRY) }))
+  await w.run()
+  const stored = findSpryWithdrawal(mem.store, id)!
+  expect(remove).not.toHaveBeenCalled()
+  expect(stored.attempts, 'not a try').toBe(0)
+  expect(stored.nextAt - Date.now()).toBeGreaterThan(25_000)
+
+  const other = memory()
+  const locks = { request: async (_name: string, _options: unknown, callback: (lock: null) => unknown) => callback(null) } as unknown as Pick<LockManager, 'request'>
+  const v = worker(other.store, { node: { ...failing, remove }, locks })
+  v.add(recordOf())
+  await v.run()
+  expect(remove).not.toHaveBeenCalled()
+  expect(findSpryWithdrawal(other.store, id)!.nextAt - Date.now()).toBeGreaterThan(25_000)
+})
+
+it('shows S3 only when every known key was named', async () => {
+  quietSockets()
+  const mem = memory()
+  const node: SpryWithdrawalNode = { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(0) }, devices: async () => ({ enforced: true }) }
+  const w = worker(mem.store, { node })
+  const rows = [me, ...Array.from({ length: 300 }, (_, i): SpryRosterEntry => ({ device: `d${i}`, participant: (i + 1).toString(16).padStart(64, '0'), spryKey: (i + 1).toString(16).padStart(64, 'a'), agent: false }))]
+  const b = broker(room(rows), httpNode().fetcherFor('room'), w, {}, undefined, { ...PAIR, endpoint: SPRY })
+  try {
+    expect(await b.setShare(false), 'S2 or S4, not S3').toBe('pending')
   } finally { b.close() }
 })
 

@@ -3,7 +3,7 @@ import { spryCredentials, spryGrant, spryPeers, spryRegisterDevices, spryVouch, 
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { parseSpryControl, spryNodeCard } from '../../src/spry-link.js'
 import type { RoomSession } from '../../src/session.js'
-import type { SpryWithdrawal, SpryWithdrawalId, SpryWithdrawalState } from './spry-pairing.js'
+import { SPRY_WITHDRAWAL_KEYS, type SpryWithdrawal, type SpryWithdrawalId, type SpryWithdrawalSettled, type SpryWithdrawalState } from './spry-pairing.js'
 import { SpryWithdrawals, type SpryWithdrawalOutcome } from './spry-withdrawals.js'
 
 /** Keys registered per participant, so a link holder cannot churn devices to
@@ -71,7 +71,9 @@ export interface SpryRoomOptions {
 }
 
 /** What the room needs of the withdrawal worker. */
-export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'subscribe'>
+export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'settledFor' | 'subscribe'>
+/** The longest `prepare()` waits for a pending removal before a call. */
+export const SPRY_PREPARE_WAIT_MS = 3000
 
 /** How stopping sharing went: `confirmed` (S1), `pending` (S2, or S4 from an
  *  old node that does not enforce the seal), `named` (S3: an old `spry:` node
@@ -140,6 +142,12 @@ export class SpryRoom {
   #blocked = new Set<string>()
   /** The requests kept for this participant and room, any pairing. */
   #records: SpryWithdrawal[] = []
+  /** Records that vanished without the node's confirmation (Forget, another
+   *  tab, a cap): their gate stays until the pairing changes or share is
+   *  turned on. */
+  #ghosts: SpryWithdrawal[] = []
+  /** The last stop could not name every key it knew of to an old node. */
+  #keysDropped = false
   /** The grant under this pairing's request: redeemed, never shared. */
   #recorded?: SpryOffer
   /** The pairing whose own grant `#offer` is, if it is one. */
@@ -147,9 +155,9 @@ export class SpryRoom {
   #withdrawals: SpryRoomWithdrawals
   #ownWorker?: SpryWithdrawals
   #stopping = false
-  /** Left (Leave or Forget room): the room shares nothing again, whatever
-   *  the stored choice says, until the switch turns it back on. */
-  #left = false
+  /** Stopped or left: the room shares nothing again, whatever the stored
+   *  choice says (it may not have been saved), until share is turned on. */
+  #latched = false
   #shareChoice: () => boolean | undefined
   #saveShare: (on: boolean) => void
   #changed: () => void
@@ -259,7 +267,7 @@ export class SpryRoom {
     }, 30000)
     if (this.#asksOwnNode()) void this.refresh().catch(() => {})
     // At room open, a pending request is tried at once.
-    const pending = this.#record()
+    const pending = this.#stored()
     if (pending?.state === 'pending') void this.#withdrawals.settleNow(pending, () => this.#nextRevision()).catch(() => {})
   }
   /** Whether this device shares its own relay in this room. */
@@ -268,6 +276,11 @@ export class SpryRoom {
   get withdrawal(): SpryWithdrawalState | undefined { return this.#record()?.state }
   /** This pairing's request, if any: it gates every use of its grant. */
   #record(): SpryWithdrawal | undefined {
+    const id = this.pairing?.id
+    return id === undefined ? undefined : this.#records.find(record => record.pairing === id) ?? this.#ghosts.find(record => record.pairing === id)
+  }
+  /** This pairing's request as stored: the one the worker can still settle. */
+  #stored(): SpryWithdrawal | undefined {
     const id = this.pairing?.id
     return id === undefined ? undefined : this.#records.find(record => record.pairing === id)
   }
@@ -286,18 +299,34 @@ export class SpryRoom {
   }
   /**
    * The records changed, here or in another tab. A request that appeared for
-   * this pairing is adopted (its grant moves out of use for sharing); a token
-   * whose request went is withdrawn for good; once this pairing's request
-   * goes, the share choice is read again and a fresh grant taken.
+   * this pairing is adopted (its grant moves out of use for sharing). A
+   * request the node confirmed ends its tokens for good, and only then is a
+   * fresh grant taken, shared as the settled record's own flag says. One that
+   * vanished any other way keeps its gate, as a ghost.
    */
   #reload(): void {
     if (this.#closed || this.#stopping) return
     const records = this.#withdrawals.forRoom(this.session.participant, this.session.roomId)
+    const previous = this.#records
     const had = this.#record()
-    const tokens = new Set(records.flatMap(record => record.offer ? [record.offer.token] : []))
-    const ended = [...this.#blocked].filter(token => !tokens.has(token))
     this.#records = records
-    for (const token of tokens) this.#blocked.add(token)
+    const ended: string[] = []
+    let settledMine: SpryWithdrawalSettled | undefined
+    for (const old of previous) {
+      const still = records.find(record => record.pairing === old.pairing)
+      if (still) {
+        // The worker found the node holds another grant here and ended that.
+        if (old.offer && still.offer?.token !== old.offer.token) ended.push(old.offer.token)
+        continue
+      }
+      const settled = this.#withdrawals.settledFor(old)
+      if (settled) {
+        ended.push(...settled.tokens, ...(old.offer ? [old.offer.token] : []))
+        if (old.pairing === this.pairing?.id) settledMine = settled
+      } else if (!this.#ghosts.some(ghost => ghost.pairing === old.pairing)) this.#ghosts.push(old)
+    }
+    this.#ghosts = this.#ghosts.filter(ghost => !records.some(record => record.pairing === ghost.pairing))
+    for (const record of [...records, ...this.#ghosts]) if (record.offer) this.#blocked.add(record.offer.token)
     const mine = this.#record()
     let changed = false
     if (mine && !had) {
@@ -305,15 +334,17 @@ export class SpryRoom {
       if (this.#own) this.#blocked.add(this.#own.token)
       this.#recorded = mine.offer ?? this.#own ?? this.#recorded
       this.#moveOwn()
+      if (!mine.share) this.#latched = true
       this.#reread()
       changed = true
     } else if (mine?.offer && mine.offer.token !== this.#recorded?.token) this.#recorded = mine.offer
-    if (ended.length) this.#ended(ended)
-    if (had && !mine) {
-      // Settled, or ended some other way: a fresh grant, shared only if the
-      // stored choice says so.
+    if (ended.length) this.#ended([...new Set(ended)])
+    if (settledMine && !mine) {
+      // Confirmed. Shared again only if the settled record says so: a stop
+      // whose choice was never saved is not undone by reading storage.
       this.#pairRevision++
-      this.#reread()
+      if (settledMine.share) this.#share = !this.#latched
+      else { this.#latched = true; this.#share = false; this.#saveShare(false) }
       changed = true
     }
     if (!changed && !ended.length) { if (mine?.state !== had?.state || mine?.share !== had?.share) this.#changed(); return }
@@ -323,7 +354,7 @@ export class SpryRoom {
   }
   /** The share choice as stored, unless this room was left. */
   #reread(): void {
-    if (this.#left) { this.#share = false; return }
+    if (this.#latched) { this.#share = false; return }
     const choice = this.#shareChoice()
     if (choice !== undefined) this.#share = choice
   }
@@ -349,7 +380,8 @@ export class SpryRoom {
    *  settles first and then shares a fresh grant; a withheld or expired one
    *  goes, and the grant it held is shared again. */
   #turnOn(record: SpryWithdrawal): void {
-    if (record.state === 'pending') {
+    const ghost = this.#ghosts.includes(record)
+    if (record.state === 'pending' && !ghost) {
       if (!record.share) { try { this.#withdrawals.put({ ...record, share: true }) } catch { /* Shares once settled either way. */ } }
       return
     }
@@ -357,9 +389,10 @@ export class SpryRoom {
     const offer = this.#recorded
     if (token) this.#blocked.delete(token)
     this.#records = this.#records.filter(other => other !== record)
+    this.#ghosts = this.#ghosts.filter(other => other !== record)
     this.#recorded = undefined
     this.#stopping = true
-    try { this.#withdrawals.remove(record) } catch { /* Kept: the gate lifts here either way. */ } finally { this.#stopping = false }
+    try { if (!ghost) this.#withdrawals.remove(record) } catch { /* Kept: the gate lifts here either way. */ } finally { this.#stopping = false }
     if (offer && offer.token === token) { this.#own = this.#offer = offer; this.#offerPairing = this.pairing?.id }
     this.#changed()
   }
@@ -720,8 +753,17 @@ export class SpryRoom {
     this.#windowStart = Date.now(); this.#retryStep = 0
     // A pending request is tried first, whatever its backoff; a withheld or
     // expired one is not waited for.
-    const pending = this.#record()
-    if (pending?.state === 'pending') await this.#withdrawals.settleNow(pending, () => this.#nextRevision()).catch(() => {})
+    // Bounded: the removal attempt alone, for at most three seconds; an old
+    // node's seal-out goes on in the background.
+    const pending = this.#stored()
+    if (pending?.state === 'pending') {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        this.#withdrawals.settleNow(pending, () => this.#nextRevision(), { removalOnly: true }).catch(() => {}),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, SPRY_PREPARE_WAIT_MS) }),
+      ])
+      clearTimeout(timer)
+    }
     if (!this.#offer && !this.#shared && !this.pairing) {
       const arrival = new Promise<void>(resolve => {
         const finish = () => { clearTimeout(timer); this.#waiters.delete(finish); resolve() }
@@ -763,7 +805,7 @@ export class SpryRoom {
     if (this.#closed) return 'confirmed'
     if (on) {
       if (this.#share) return 'confirmed'
-      this.#left = false
+      this.#latched = false
       this.#share = true
       this.#saveShare(true)
       const mine = this.#record()
@@ -777,7 +819,8 @@ export class SpryRoom {
     if (stopped !== 'queued') return stopped === 'full' ? 'full' : 'confirmed'
     const outcome = await this.#withdrawals.settleNow(this.#idOf()!, () => this.#nextRevision()).catch((): SpryWithdrawalOutcome => ({ state: 'pending' }))
     if (outcome.state === 'settled') return 'confirmed'
-    if (outcome.state === 'withheld' && outcome.enforced) return 'named'
+    // S3 names every device KithMoot knew of: only when none was left out.
+    if (outcome.state === 'withheld' && outcome.enforced && !this.#keysDropped) return 'named'
     return 'pending'
   }
   /**
@@ -789,7 +832,7 @@ export class SpryRoom {
   leave(): 'queued' | 'full' | 'none' {
     if (this.#closed || !this.#share) return 'none'
     const stopped = this.#stop('leave')
-    if (stopped !== 'full') this.#left = true
+    if (stopped !== 'full') this.#latched = true
     const id = this.#idOf()
     if (stopped === 'queued' && id) void this.#withdrawals.settleNow(id, () => this.#nextRevision()).catch(() => {})
     return stopped
@@ -799,8 +842,9 @@ export class SpryRoom {
     const pair = this.pairing
     const existing = this.#record()
     if (!pair || existing) {
-      if (existing?.share) { try { this.#withdrawals.put({ ...existing, share: false }) } catch { /* It settles either way. */ } }
+      if (existing?.share && this.#records.includes(existing)) { try { this.#withdrawals.put({ ...existing, share: false }) } catch { /* It settles either way. */ } }
       this.#share = false
+      if (existing) this.#latched = true
       this.#saveShare(false)
       this.#changed()
       return existing ? 'queued' : 'none'
@@ -811,10 +855,12 @@ export class SpryRoom {
     // 1. Block the token.
     if (own) this.#blocked.add(own.token)
     // Read before the registrar resets: every key KithMoot knew of, but its own.
-    const keys = pair.endpoint.startsWith('spry:')
+    const known = pair.endpoint.startsWith('spry:')
       ? [...new Set([...this.#registered.keys(), ...(this.session.spryRoster?.() ?? []).flatMap(row => row.spryKey ? [row.spryKey] : [])])]
-        .filter(key => key !== this.#spryPublic && HEX_KEY.test(key)).slice(0, 64)
+        .filter(key => key !== this.#spryPublic && HEX_KEY.test(key))
       : []
+    const keys = known.slice(0, SPRY_WITHDRAWAL_KEYS)
+    this.#keysDropped = known.length > keys.length
     const now = Date.now()
     const record: SpryWithdrawal = { v: 1, participant: this.session.participant, room: this.session.roomId, endpoint: pair.endpoint, pairing: pair.id,
       secret: pair.secretKey, offer: own ?? null, reason, share: false, state: 'pending', keys, revision: 0, createdAt: now, attempts: 0, nextAt: now }
@@ -828,6 +874,7 @@ export class SpryRoom {
       }
       // 3. Save the share choice off.
       this.#share = false
+      this.#latched = true
       this.#saveShare(false)
       // 4. The own grant moves to the recorded slot; the registrar resets.
       this.#records = [...this.#records.filter(other => other.pairing !== kept.pairing), kept]

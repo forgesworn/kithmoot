@@ -1,5 +1,5 @@
 import { spryGrant, spryHoldsNoGrant, spryRegisterDevices, spryRemovalRefusal, spryRemoveGrant, type SpryOffer, type SpryPairing } from '../../src/spry.js'
-import { findSpryWithdrawal, loadSpryWithdrawals, type SavedSpryOffer, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
+import { findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
   SPRY_WITHDRAWAL_LIFETIME_MS, SPRY_WITHDRAWALS_KEY, type SpryWithdrawal, type SpryWithdrawalId } from './spry-pairing.js'
 
 /**
@@ -40,11 +40,12 @@ export interface SpryWithdrawalsOptions {
   /** Whether `spry:` control may be used now: it needs the account network on Nostr. */
   nostr: () => boolean
   /**
-   * Whether `pairing` is still the pairing `participant` uses here. False only
-   * when another pairing is known to be in use: an expired record of a
-   * pairing still in use stays, so its old grant is never asked for again.
+   * Whether `pairing` is still the pairing `participant` uses here, or
+   * undefined while that cannot be known yet (this computer's built-in relay
+   * not yet reported). An expired record of a pairing still in use stays, so
+   * its old grant is never asked for again; one known to be out of use goes.
    */
-  current: (participant: string, pairing: string) => boolean
+  current: (participant: string, pairing: string) => boolean | undefined
   now?: () => number
   node?: SpryWithdrawalNode
   /** Cross-tab exclusion where the browser has it. */
@@ -72,7 +73,7 @@ export class SpryWithdrawals {
   #stopped = false
   #online = () => this.wake()
   #storage = (event: StorageEvent) => {
-    if (event.key !== null && event.key !== SPRY_WITHDRAWALS_KEY) return
+    if (event.key !== null && event.key !== SPRY_WITHDRAWALS_KEY && event.key !== SPRY_SETTLED_KEY) return
     this.#emit()
     this.wake()
   }
@@ -118,6 +119,8 @@ export class SpryWithdrawals {
     return this.all().filter(record => record.participant === participant && record.room === room)
   }
   find(id: SpryWithdrawalId): SpryWithdrawal | undefined { return findSpryWithdrawal(this.#store, id) }
+  /** The node's confirmation for exactly this record, if there is one. */
+  settledFor(record: SpryWithdrawalId & { createdAt: number }): SpryWithdrawalSettled | undefined { return findSpryWithdrawalSettled(this.#store, record) }
 
   /**
    * Keep a new record, synchronously, or the one already kept for its
@@ -168,14 +171,17 @@ export class SpryWithdrawals {
    * the stop itself. A withheld or expired record is not asked again here.
    * `nextRevision` is the open room's registration counter, for a seal-out.
    */
-  async settleNow(id: SpryWithdrawalId, nextRevision?: () => number): Promise<SpryWithdrawalOutcome> {
+  async settleNow(id: SpryWithdrawalId, nextRevision?: () => number, options: { removalOnly?: boolean } = {}): Promise<SpryWithdrawalOutcome> {
     const record = this.find(id)
     if (!record) return { state: 'gone' }
     if (record.state !== 'pending' || this.#now() >= record.createdAt + SPRY_WITHDRAWAL_LIFETIME_MS) {
       if (record.state === 'pending') this.wake()
       return { state: record.state }
     }
-    return this.#settleOne(record, nextRevision)
+    const outcome = await this.#settleOne(record, nextRevision, options.removalOnly === true)
+    // The rest (an old node's seal-out) is the worker's, in the background.
+    if (options.removalOnly && outcome.state === 'pending') this.wake()
+    return outcome
   }
 
   /** Run every due record now and wait for it. */
@@ -190,7 +196,7 @@ export class SpryWithdrawals {
           if (this.#stopped) return
           const now = this.#now()
           if (record.state === 'expired') {
-            if (!this.#current(record.participant, record.pairing)) this.#drop(record)
+            if (this.#current(record.participant, record.pairing) === false) this.#drop(record)
             continue
           }
           if (now >= record.createdAt + SPRY_WITHDRAWAL_LIFETIME_MS) { this.#expire(record); continue }
@@ -216,7 +222,7 @@ export class SpryWithdrawals {
    *  `expired`, without its secret or keys, and is never asked again; else
    *  it goes. */
   #expire(record: SpryWithdrawal): void {
-    if (!this.#current(record.participant, record.pairing)) { this.#drop(record); return }
+    if (this.#current(record.participant, record.pairing) === false) { this.#drop(record); return }
     const { secret: _secret, ...rest } = record
     try { putSpryWithdrawal(this.#store, { ...rest, state: 'expired', keys: [], share: false }) } catch { this.#drop(record); return }
     this.#emit()
@@ -226,12 +232,13 @@ export class SpryWithdrawals {
     this.#emit()
   }
 
-  #settleOne(record: SpryWithdrawal, nextRevision?: () => number): Promise<SpryWithdrawalOutcome> {
+  #settleOne(record: SpryWithdrawal, nextRevision?: () => number, removalOnly = false): Promise<SpryWithdrawalOutcome> {
     const key = idOf(record)
     const running = this.#inflight.get(key)
     if (running) return running
-    // `spry:` control needs the account network on Nostr. Not counted as a try.
-    if (record.endpoint.startsWith('spry:') && !this.#nostr()) return Promise.resolve({ state: record.state })
+    // `spry:` control needs the account network on Nostr. Not counted as a
+    // try, but not due again at once either: no polling while it is off.
+    if (record.endpoint.startsWith('spry:') && !this.#nostr()) return Promise.resolve(this.#defer(record))
     const pass = async (): Promise<SpryWithdrawalOutcome> => {
       // Re-read: another tab may have settled or changed it meanwhile.
       const fresh = this.find(record)
@@ -240,15 +247,23 @@ export class SpryWithdrawals {
         node: this.#node,
         now: this.#now,
         nextRevision,
+        removalOnly,
         update: (expect, patch) => this.#update(expect, patch),
         settle: (expect, tokens) => this.#settled(expect, tokens),
       })
     }
     const locked = async (): Promise<SpryWithdrawalOutcome> => await this.#locks!.request(`kithmoot.spry-withdrawal.${key}`, { ifAvailable: true },
-      async (lock): Promise<SpryWithdrawalOutcome> => lock ? pass() : { state: record.state })
+      // Another tab is asking: not due here again at once.
+      async (lock): Promise<SpryWithdrawalOutcome> => lock ? pass() : this.#defer(record))
     const run = (this.#locks ? locked() : pass()).finally(() => { this.#inflight.delete(key) })
     this.#inflight.set(key, run)
     return run
+  }
+
+  /** Not asked now: due again after the usual wait, without counting a try. */
+  #defer(record: SpryWithdrawal): SpryWithdrawalOutcome {
+    const next = this.#update(record, { nextAt: this.#now() + spryWithdrawalDelay(Math.max(1, record.attempts), record.state) })
+    return { state: next?.state ?? record.state }
   }
 
   /** Apply `patch` to the stored record only while it still carries the offer
@@ -264,6 +279,11 @@ export class SpryWithdrawals {
   #settled(expect: SpryWithdrawal, tokens: readonly string[]): boolean {
     const current = this.find(expect)
     if (!current || (current.offer?.token ?? null) !== (expect.offer?.token ?? null)) return false
+    // The confirmation first: a room takes a fresh grant only on it.
+    try {
+      noteSpryWithdrawalSettled(this.#store, { participant: current.participant, room: current.room, pairing: current.pairing,
+        createdAt: current.createdAt, tokens: [...tokens].slice(0, 8), share: current.share })
+    } catch { /* Without it, rooms stay gated until the pairing changes: safe. */ }
     removeSpryWithdrawal(this.#store, current)
     try { removeSpryOffer(this.#store, current.participant, current.room, tokens) } catch { /* The room drops it from memory either way. */ }
     this.#emit()
@@ -275,6 +295,9 @@ export interface SpryWithdrawalIo {
   node: SpryWithdrawalNode
   now: () => number
   nextRevision?: () => number
+  /** Only the removal (and its verification): an old `spry:` node's
+   *  seal-out is left to the worker in the background. */
+  removalOnly?: boolean
   /** Write a change to the record, or undefined when it changed under us. */
   update(expect: SpryWithdrawal, patch: Partial<SpryWithdrawal>): SpryWithdrawal | undefined
   /** Delete a settled record and the saved offers holding its tokens. */
@@ -329,7 +352,14 @@ export async function settleSpryWithdrawal(start: SpryWithdrawal, io: SpryWithdr
         record = next
         continue
       }
-      if (kind === 'unanswered' && record.endpoint.startsWith('spry:') && record.state === 'pending') return sealOut(record, pair, io, retry)
+      if (kind === 'unanswered' && record.endpoint.startsWith('spry:') && record.state === 'pending') {
+        if (io.removalOnly) {
+          // Due at once for the worker, which does the seal-out.
+          const next = io.update(record, { nextAt: io.now() })
+          return next ? { state: 'pending' } : { state: 'gone' }
+        }
+        return sealOut(record, pair, io, retry)
+      }
       return retry()
     }
   }
