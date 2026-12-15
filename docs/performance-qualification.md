@@ -128,13 +128,13 @@ What it catches and what it does not, measured on the M4 on 15 December 2026:
 - At 300 kbit/s speech breaks up with or without it. Before #1286, with it
   on, listeners lost 30% to 49% of a capped sender's packets over the 30 s
   window and missed up to 8 of 19 markers; with it off, 45% to 80%. The loss
-  rule paused the camera one connection at a time, and in four of seven
-  traces a capped sender was still losing 27% to 36% of its speech at 28 s.
-  With #1286's uplink rule the camera is paused for everyone and loss is 10%
-  or less from 14 to 18 s in every trace, but the first 10 s still lose 50%
-  to 80%, so the constrained scenario stays at 1000 kbit/s. Once the rest of
-  #1286 holds the early seconds, tighten its shape so the gate holds the
-  gain.
+  rule paused the camera one connection at a time: of twelve capped-sender
+  traces, eight kept loss at 10% or less from 18 to 28 s on, and four were
+  still losing 27% to 36% at 28 s. With #1286's uplink rule the camera is
+  paused for everyone and all twelve keep loss at 10% or less from 10 to
+  20 s on, but the first 10 s still lose 45% to 80%, so the constrained
+  scenario stays at 1000 kbit/s. Once the rest of #1286 holds the early
+  seconds, tighten its shape so the gate holds the gain.
 
 A gate run accepts a synthetic microphone clock up to 150 ms off the wall
 clock, a tenth of the marker period, instead of 100 ms: the offset is constant,
