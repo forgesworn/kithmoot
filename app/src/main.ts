@@ -4138,6 +4138,8 @@ function stopInvitationHost(): void {
 
 function serveCurrentInvitation(): void {
   stopInvitationHost()
+  // Waiting to take a room's new link: the old one is not answered meanwhile.
+  if (session && leftOldLink.has(session) && !rotatedSessions.has(session)) return
   if (!accountNetwork.nostr || nodeRoom) return
   if (roomUsesBothy) return
   const invitation = roomInvitationCapability
@@ -4273,6 +4275,9 @@ const authorityDesks = new WeakMap<RoomSession, { close(): void }>()
  *  retry after a later step failed does not move it again. */
 const askFirstRekeyed = new WeakSet<RoomSession>()
 const askFirstRetries = new WeakMap<RoomSession, ReturnType<typeof setTimeout>>()
+/** Member sessions that heard the room's new link and stopped answering the
+ *  old one, whether or not they have taken the new one yet. */
+const leftOldLink = new WeakSet<RoomSession>()
 
 function askFirstState(roomId: string): SignedAskFirstState | undefined {
   const s = session
@@ -4497,8 +4502,23 @@ async function adoptAnnouncedLink(s: RoomSession, bearer: string, rotatedAt: num
   const before = roomInvitationCapability, authority = roomAuthority()
   if (session !== s || s.closed || s.epoch < 1 || rotatedSessions.has(s) || !before || before.ownerApprovedRoom || !authority) return
   if (s.participant !== rotationParticipant() || !askFirstRoom()) return
+  // Stop letting anybody in by the old link at once: hand the room's key to
+  // nobody, answer no request, and retire this member's own link.
+  if (!leftOldLink.has(s)) {
+    leftOldLink.add(s)
+    s.stopMemberEpochDesk()
+    stopInvitationHost()
+    // A member's own link (version 5) is theirs to retire.
+    if (before.authority !== undefined && invitationAuthoritySk && invitationDelegation.length === 0) {
+      const pool = configuredPool(relays)
+      void pool.publish(encodeInvitationRetirement({ invitation: before, inviterSk: invitationAuthoritySk, now: nowSeconds(), endsAt: roomEndsAt }))
+        .catch(() => { /* Its holder can no longer answer it either way: the key is dropped below. */ })
+        .finally(() => closeWhenSettled(pool))
+      forgetInvitationOwner(before)
+    }
+  }
   // The room's rotatedAt is the maker's clock. One ahead of this device's
-  // cannot be kept yet, so the link is taken once this clock has caught up.
+  // cannot be kept yet, so the new link is taken once this clock catches up.
   const early = rotatedAt - nowSeconds()
   if (early > 0) {
     setTimeout(() => { void adoptAnnouncedLink(s, bearer, rotatedAt).catch(() => {}) }, Math.min(early + 1, 15 * 60) * 1000)
@@ -4507,10 +4527,6 @@ async function adoptAnnouncedLink(s: RoomSession, bearer: string, rotatedAt: num
   const { roomId, participant } = s
   const invitation: RoomInvitation = { ...roomInvitation(hexToBytes(bearer), authority, false), ownerApprovedRoom: roomId }
   const ownerSk = isRoomAuthority() ? invitationAuthoritySk : undefined
-  // A member's own link (version 5) is theirs to retire.
-  const ownLink = before.authority !== undefined && invitationAuthoritySk && invitationDelegation.length === 0
-    ? { invitation: before, inviterSk: invitationAuthoritySk } : undefined
-  s.stopMemberEpochDesk()
   const now = nowSeconds()
   const current = s.currentEpoch(), past = s.pastSecrets()
   const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
@@ -4522,14 +4538,6 @@ async function adoptAnnouncedLink(s: RoomSession, bearer: string, rotatedAt: num
     ...(askFirst ? { askFirst } : {}),
   }, now))
   if (session !== s || roomInvitationCapability !== before) return
-  stopInvitationHost()
-  if (ownLink) {
-    const pool = configuredPool(relays)
-    void pool.publish(encodeInvitationRetirement({ invitation: ownLink.invitation, inviterSk: ownLink.inviterSk, now, endsAt: roomEndsAt }))
-      .catch(() => { /* Its holder can no longer answer it either way: the key is dropped below. */ })
-      .finally(() => closeWhenSettled(pool))
-    forgetInvitationOwner(ownLink.invitation)
-  }
   forgetKeptAdmission(roomDeviceStore(), deriveInvitationId(before))
   roomInvitationCapability = invitation
   invitationAuthoritySk = ownerSk

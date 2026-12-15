@@ -83,6 +83,10 @@ async function hideRetirements(context: BrowserContext, relays: string[]): Promi
   }
 }
 
+/** How far Rowan's clock runs behind in the room that changes in place:
+ *  inside what presence and chat accept, and long enough to ask in. */
+const ROWAN_BEHIND_MS = 45_000
+
 async function sendChat(page: Page, text: string): Promise<void> {
   await page.locator('#chatInput').fill(text)
   await page.locator('#chatForm button[type=submit]').click()
@@ -307,6 +311,9 @@ test('a room anyone with the link walked into changes in place: a member away co
     expect(parseRoomLink(oldLink).invitation?.persistent).toBe(true)
 
     const member = await memberContext.newPage()
+    // Rowan's clock runs behind the maker's, so Rowan's app hears the new
+    // link before it can keep it.
+    await member.clock.install({ time: Date.now() - ROWAN_BEHIND_MS })
     await open(member, oldLink, 'Rowan')
     await join(member)
     await expect(member.locator('#roomArea')).toBeVisible()
@@ -330,15 +337,13 @@ test('a room anyone with the link walked into changes in place: a member away co
     const roomId = parseRoomLink(newLink).invitation?.ownerApprovedRoom
     expect(roomId).toMatch(/^[0-9a-f]{64}$/)
     await host.locator('#roomSheetClose').click()
-
-    await expect(member.locator('#chatLog')).toContainText('This room asks before letting people in now', { timeout: 60_000 })
-    await expect.poll(async () => parseRoomLink(await member.locator('#shareUrl').inputValue()).invitation?.ownerApprovedRoom, { timeout: 30_000 }).toBe(roomId)
     await sendChat(host, 'After the change')
     await expect(member.locator('#chatLog')).toContainText('After the change', { timeout: 30_000 })
 
     // Sam holds the old link, and so the room's old key, and never hears it
     // was retired. What was said before is Sam's to read; nothing after is,
     // because no member's device hands on the new key, and nobody is asked.
+    // Sam asks while Rowan's app is still waiting to take the new link.
     const sam = await oldKeyContext.newPage()
     await open(sam, oldLink, 'Sam')
     await join(sam)
@@ -346,6 +351,11 @@ test('a room anyone with the link walked into changes in place: a member away co
     await expect(sam.locator('#chatLog')).not.toContainText('After the change')
     await expect(host.locator('#approvals .approvalCard')).toHaveCount(0)
     await expect(member.locator('#approvals .approvalCard')).toHaveCount(0)
+    await expect(member.locator('#chatLog')).not.toContainText('This room asks before letting people in now')
+
+    // Once Rowan's clock catches up, Rowan shares the new link.
+    await expect(member.locator('#chatLog')).toContainText('This room asks before letting people in now', { timeout: ROWAN_BEHIND_MS + 60_000 })
+    await expect.poll(async () => parseRoomLink(await member.locator('#shareUrl').inputValue()).invitation?.ownerApprovedRoom, { timeout: 30_000 }).toBe(roomId)
 
     // Pat comes back on the old link, as a member, with no card, and reads both sides of the change.
     const back = await awayContext.newPage()
