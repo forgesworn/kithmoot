@@ -32,7 +32,7 @@ export type { RoomLink } from './link.js'
 export { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, isLoopbackHostname, originStunGuess, stunFromTurnUrl } from './ice-defaults.js'
 export { RoomAgent, AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL, DEFAULT_RELAYS } from './agent.js'
 export { CONTROL_CHANNEL, encodeControl, decodeControl, DEFAULT_APPROVAL_OPTIONS, MAX_APPROVAL_TEXT, MAX_APPROVAL_OPTIONS } from './control.js'
-export type { ControlMessage, CatalogueEntry, RunningAgent, ModelShortcut } from './control.js'
+export type { ControlMessage, CatalogueEntry, RunningAgent, ModelShortcut, KnockDetails } from './control.js'
 export {
   GROUP_GRANT_KIND, GRANT_SCOPES, KEEPER_SCOPES, MAX_GRANT_SECONDS, GRANT_LIFETIME_SECONDS, GRANT_RENEW_WITHIN_SECONDS,
   GrantReceiver, buildGrant, buildRevocation, buildReset, newGrantId, nextCreatedAt, parseGroupEvent, groupNodeFromBase, isHostName, canonicalBytes,
@@ -40,7 +40,7 @@ export {
 export type { GrantReceiverSnapshot } from './group-grants.js'
 export type { GroupEvent, GrantScope, GrantStatus, ParsedGrant, ParsedReset, ParsedGroupEvent, GroupEventVerdict, GroupEventRefusal, GroupEventContext, GroupNode, GrantSpec } from './group-grants.js'
 export type { GroupGrantsConfig, GroupGrantStore } from './group-grants-keeper.js'
-export type { JoinRoomOptions, JoinLiveRoomOptions, CreateRoomOptions, KeeperState, ApprovalRequestOptions, ApprovalOutcome, IgnoredApproval } from './agent.js'
+export type { JoinRoomOptions, JoinLiveRoomOptions, CreateRoomOptions, KeeperState, ApprovalRequestOptions, ApprovalOutcome, IgnoredApproval, KnockNotice } from './agent.js'
 export { parseKeeperState, serialiseKeeperState, KEEPER_STATE_VERSION } from './keeper-state.js'
 export type { StoredKeeperState } from './keeper-state.js'
 export {
