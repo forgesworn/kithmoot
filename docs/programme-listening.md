@@ -1428,6 +1428,90 @@ include both trials. Private results are under `km-soak-20261215`.
 This exercise used simulated approvals on two Macs. Independent hosts,
 real phones, speech and two full runs with 2,000 players remain open.
 
+## Keeping a viewer close to live
+
+Short live segments start 2.5 seconds behind the live edge. Once the
+player selects complete segments, hls.js 1.7.4 no longer adjusts
+playback speed. A viewer can keep playing smoothly while falling
+several seconds behind the speaker.
+
+The private player now averages drift over a second of playback.
+When the average exceeds 350 ms with at least 1.2 seconds buffered,
+it plays at 1.02×. It restores normal speed within 150 ms of the
+target on average or when the buffer runs low. This correction never
+seeks. A pause, rewind or manual speed change suspends it. **Back to
+live** allows it to resume if the viewer uses normal playback speed. Whole-segment streams, longer segments and native HLS keep their
+previous behaviour.
+
+### Single viewer
+
+The [live-feed check](../experiments/meeting-audience/README.md#check-audio-only-playback)
+started one Chromium player on the M4 one second further behind than
+usual. It used FFmpeg 8.0.1 with x264, one-second keyframes, 16
+generated tones and Sapflow 8546dd3 in low-latency mode. The delay
+below is relative to the player's target, measured over the last five
+seconds of each 75-second run. It excludes capture and delivery time.
+
+| Correction | Initial delay | Final median delay | Rate limit | Result |
+| --- | ---: | ---: | ---: | --- |
+| Original | 1,216 ms | 1,231 ms | 1× | Late |
+| Sustained | 1,015 ms | 541 ms | 1.02× | Late |
+| Averaged | 1,020 ms | 159 ms | 1.02× | Pass |
+| Averaged | 1,015 ms | 134 ms | 1.02× | Pass |
+| Averaged | 1,018 ms | 151 ms | 1.02× | Pass |
+
+All five kept playing without seeks or waits. In the three averaged
+runs, all 34,464 individual tone checks passed. Each gained over
+900 ms of media time relative to elapsed time. Before this comparison,
+a 0.03 gain placed the weakest tone below the detector threshold even
+before encoding. We regenerated the input at the stage's 0.1 gain for
+both players and kept the −48 dB threshold. Hardware sound was off.
+The readings cannot establish speech quality or lip sync.
+
+### Full stage under load
+
+Six 20-minute cold starts used the same generated stage, 50 viewers
+and both protected shares each minute as the hour above. The first
+revision adjusted speed on a single observation. The next required
+sustained drift but stopped on one reading. Each late change missed
+five seconds at p95.
+The CPU columns give median idle percentages across the whole host.
+
+| Player | M4 / M1 viewers | M4 idle | M1 idle | Late changes / 40 | Incomplete windows | Stage gaps over 150 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 40 / 10 | 40.73 | 0.85 | 32 | 87 | 0 |
+| Immediate | 40 / 10 | 38.95 | 24.61 | 38 | 99 | 0 |
+| Original | 46 / 4 | 17.87 | 30.17 | 23 | 74 | 0 |
+| Immediate | 46 / 4 | 13.16 | 31.30 | 26 | 142 | 0 |
+| Sustained | 40 / 10 | 16.66 | 3.94 | 38 | 188 | 1,031 |
+| Sustained | 46 / 4 | 8.83 | 21.52 | 28 | 136 | 145 |
+
+**All six failed.** Other workloads changed during the runs. At least
+one host in every trial had less than 25% median CPU idle. Failures
+included exhausted buffers, missing tones and stage audio gaps. In
+the last trial just three of 46 M4 players registered accelerated
+playback. A speed adjustment requires buffered media. It cannot
+recover absent audio or frames. We have no evidence of a group
+improvement under load. Isolate the stage from the audience machines
+and measure delivery headroom before repeating the hour.
+
+The averaged revision then attempted the 46 / 4 split twice.
+Both trials ended early when a player failed to confirm a screen
+within 30 seconds. The M4 had 2.48% and 2.04% median CPU idle.
+The group remains unqualified with this revision.
+
+In separate ten-player checks starting before publication, both
+Chromium profiles passed both delivery modes on the M4. The M1 also
+had startup failures. With the original player all ten requests for
+the first playlist exhausted their 404 retries. In a diagnostic run
+with extra retries, the playlist arrived about 26 seconds after the
+publisher started, beyond the test timeout. The retry policy and test
+timeout remain unchanged. Investigate cold publication separately.
+
+[Aggregate results and source hashes](evidence/programme-drift-20261215.json)
+include the early failure and the individual playback checks.
+Private measurements are under `km-drift-20261215`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both

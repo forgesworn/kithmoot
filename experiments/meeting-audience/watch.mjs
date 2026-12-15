@@ -150,6 +150,7 @@ async function connect(session) {
         return
       }
       player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
+      if (closer) followLive(session, listen)
       if (media.currentTime || media.buffered.length) return
       // Longer segments still need parts until the live target is playable.
       if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
@@ -169,6 +170,59 @@ async function connect(session) {
     return
   }
   play(session)
+}
+
+// Complete segments avoid stale parts at startup, but hls.js only
+// corrects drift while loading parts. Keep speech continuous by gently
+// catching up within buffered media instead of seeking over it.
+function followLive(session, listen) {
+  const { media, player } = session
+  const rate = 1.02
+  let adjusting = false, since, total = 0, samples = 0
+  function restore() {
+    since = undefined
+    total = samples = 0
+    if (adjusting && media.playbackRate === rate) media.playbackRate = 1
+    adjusting = false
+  }
+  function detach() {
+    if (media.played.length && !session.returningLive) session.delayed = true
+    restore()
+  }
+  listen('pause', detach)
+  listen('seeking', detach)
+  listen('seeked', () => { session.returningLive = false })
+  listen('waiting', restore)
+  session.events.signal.addEventListener('abort', restore, { once: true })
+  listen('timeupdate', () => {
+    if (media.playbackRate !== (adjusting ? rate : 1)) {
+      adjusting = false
+      session.delayed = true
+    }
+    if (session.delayed || media.paused || media.seeking || media.readyState < media.HAVE_FUTURE_DATA) return restore()
+    const target = player.liveSyncPosition
+    const now = media.currentTime
+    if (!Number.isFinite(target) || target < now - .25) return restore()
+    const buffer = media.buffered
+    let i = 0
+    while (i < buffer.length && buffer.end(i) <= now) i++
+    if (i === buffer.length || buffer.start(i) > now || buffer.end(i) - now < 1.2) return restore()
+
+    // The live position moves in steps on playlist refresh. Average a
+    // second of drift before starting or ending a correction.
+    since ??= now
+    total += target - now
+    samples++
+    if (now - since < 1) return
+    const drift = total / samples
+    since = now
+    total = samples = 0
+    if (adjusting && drift <= .15) restore()
+    else if (!adjusting && drift > .35) {
+      media.playbackRate = rate
+      adjusting = true
+    }
+  })
 }
 
 function play(session) {
@@ -196,6 +250,8 @@ edge.addEventListener('click', () => {
   if (!ranges.length) return
   const last = ranges.length - 1
   const target = current.player?.liveSyncPosition ?? ranges.end(last) - 2
+  current.delayed = false
+  current.returningLive = true
   media.currentTime = Math.max(ranges.start(last), Math.min(target, ranges.end(last)))
   play(current)
 })

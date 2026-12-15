@@ -279,8 +279,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   both longer runs. The [first hour with 50 viewers](programme-listening.md#sustained-playback-with-50-viewers)
   failed 22 shared playback checks. All late screen confirmations came
   from the smaller viewer group. Stage audio gaps clustered around
-  minute 53. Isolate playback drift and the audio interruption, then
-  repeat on independent machines with headroom before scaling.
+  minute 53. [Gentle catch-up](programme-listening.md#keeping-a-viewer-close-to-live)
+  recovered a delayed single player in three runs with 16 tones.
+  The full stage timed out under load. Separate the stage and
+  audience machines, isolate audio gaps and repeat with headroom
+  before scaling.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

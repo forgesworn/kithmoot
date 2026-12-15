@@ -33,7 +33,7 @@ async function ports() {
 
 // One generated AAC track is sent with and without the picture.
 // No camera, microphone, output device or existing event is involved.
-async function publish(t, mode) {
+async function publish(t, mode, { duration = 55, tones = 1 } = {}) {
   const [port, ingest, picture, sound] = await ports()
   const pass = randomBytes(16).toString('hex')
   const children = []
@@ -72,9 +72,12 @@ async function publish(t, mode) {
       'srt://' + host + ':' + ingest + '?streamid=publish:live/' + name + ':producer:' + pass + '&latency=200'])
   }
   await delay(500)
+  // Match the 0.1 gain and 80 Hz spacing in test/realtime.browser.ts.
+  const signal = tones === 1 ? 'sine=frequency=440:sample_rate=48000'
+    : 'aevalsrc=' + Array.from({ length: tones }, (_, i) => '0.1*sin(2*PI*' + (440 + i * 80) + '*t)').join('+') + ':s=48000'
   await run('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-re',
-    '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-    '-t', '55', '-map', '0:v', '-map', '1:a', '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
+    '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30', '-f', 'lavfi', '-i', signal,
+    '-t', String(duration), '-map', '0:v', '-map', '1:a', '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
     '-preset', 'veryfast', '-tune', 'zerolatency', '-g', '30', '-sc_threshold', '0', '-b:v', '2500k',
     '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-f', 'tee',
     '[f=mpegts]udp://' + host + ':' + picture + '?pkt_size=1316|[select=a:f=mpegts]udp://' + host + ':' + sound + '?pkt_size=1316'])
@@ -169,3 +172,76 @@ async function rehearse(t, mode) {
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await page.getByText('Message sent.', { exact: true }).waitFor()
 }
+
+test('a viewer behind live catches up without seeking or losing any of 16 audio tones', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'meeting-drift-'))
+  t.after(() => rm(state, { recursive: true, force: true }))
+  const programme = await publish(t, 'low-latency', { duration: 110, tones: 16 })
+  const now = Date.now()
+  const config = await prepareMeeting({ question: 'Next topic?', labels: ['A', 'B'],
+    opens: now - 1000, closes: now + 120_000, voters: 1, writers: [] })
+  const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)), programme })
+  t.after(() => meeting.close())
+  const browser = await chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.goto(meeting.origin + '/#host=' + config.host)
+  await page.locator('#watch:enabled').waitFor()
+  await page.evaluate(async () => {
+    // Start one second behind the usual position in a real, warm feed.
+    // Leave playlist refresh, decoder, media clock and audio unmodified.
+    const { default: Hls } = await import('/hls.js')
+    const start = Hls.prototype.startLoad
+    Hls.prototype.startLoad = function (position, ...args) {
+      window.decoder = this
+      return start.call(this, position > 1 ? position - 1 : position, ...args)
+    }
+    const video = document.querySelector('video')
+    const audio = new AudioContext()
+    const analyser = audio.createAnalyser()
+    analyser.fftSize = 4096
+    analyser.smoothingTimeConstant = 0
+    const silent = audio.createGain()
+    silent.gain.value = 0
+    audio.createMediaElementSource(video).connect(analyser).connect(silent).connect(audio.destination)
+    const bins = new Float32Array(analyser.frequencyBinCount)
+    const centres = Array.from({ length: 16 }, (_, i) => Math.round((440 + i * 80) * analyser.fftSize / audio.sampleRate))
+    window.read = () => {
+      analyser.getFloatFrequencyData(bins)
+      const weakest = Math.min(...centres.map(bin => Math.max(...bins.subarray(bin - 1, bin + 2))))
+      return { time: video.currentTime, behind: window.decoder.liveSyncPosition - video.currentTime,
+        rate: video.playbackRate, weakest, tone: weakest >= -48 }
+    }
+  })
+  await delay(6500)
+  await page.locator('#watch').click()
+  await page.waitForFunction(() => window.decoder && window.read().tone, null, { timeout: 12_000 })
+  const report = await page.evaluate(async () => {
+    const video = document.querySelector('video')
+    const initial = window.read()
+    const result = { initial, seeks: 0, waits: 0, misses: 0, maxRate: 1, samples: 0 }
+    video.addEventListener('seeking', () => result.seeks++)
+    video.addEventListener('waiting', () => result.waits++)
+    const start = performance.now()
+    const deadline = start + 75_000
+    const last = []
+    do {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const sample = window.read()
+      result.samples++
+      if (!sample.tone) result.misses++
+      result.maxRate = Math.max(result.maxRate, sample.rate)
+      result.final = sample
+      if (performance.now() >= deadline - 5000) last.push(sample.behind)
+    } while (performance.now() < deadline)
+    result.elapsedMs = performance.now() - start
+    result.medianBehind = last.sort((a, b) => a - b)[Math.floor(last.length / 2)]
+    return result
+  })
+  t.diagnostic(JSON.stringify(report))
+  assert(report.initial.behind > .5)
+  assert(report.maxRate > 1 && report.maxRate <= 1.02)
+  assert(report.medianBehind <= .5)
+  assert(report.final.time - report.initial.time >= report.elapsedMs / 1000 + .4)
+  assert.equal(report.misses + report.waits + report.seeks, 0)
+})

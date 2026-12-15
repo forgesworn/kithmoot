@@ -170,6 +170,14 @@ viewer. It checks a generated tone, the absence of video requests while
 listening, switching to a 720p picture and back, withdrawal and chat in
 both low-latency and whole-segment modes.
 
+A further 75-second check starts a video viewer one second behind the
+normal live target. The player must gain at least 400 ms of media time,
+keep the final five-second median delay within 500 ms of that target
+and never exceed 1.02×. Every sample must contain all 16 generated tones.
+A seek or wait during the interval fails the check. Run it separately
+with `node --test --test-name-pattern='behind live' listen.test.mjs`
+and the same Sapflow environment variable.
+
 ## Rehearse programme delivery with chat and voting
 
 Start a continuously publishing, disposable Sapflow event with two-second
@@ -558,7 +566,11 @@ counters just before the common sampling period. `firstGalleryMs` measures
 from clicking Watch to the first verified gallery. `firstMediaMs` is its
 position on the player's timeline. Stalls or missing tones after that
 first gallery during the join period also fail the run. `playback` includes
-the join counters, so do not add them together.
+the join counters, so do not add them together. `acceleratedTicks`
+counts tone samples taken above normal speed. `maxRate` records the
+highest sampled speed and `rateChanges` counts rate change events.
+Check these alongside the buffer and tone readings. A player that
+runs out of data cannot catch up by playing faster.
 
 Each viewer records the Chromium video decoder flag as `platform`,
 `software`, `mixed` if it changes, or `unknown` if absent. A platform
