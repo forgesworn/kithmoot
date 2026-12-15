@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { buildGrant, buildReset, buildRevocation, parseGroupEvent, MAX_GRANT_SECONDS } from '../../group-grants.js'
-import { NodeLedger } from './ledger.js'
+import { NodeLedger, NONCES } from './ledger.js'
 
 const NOW = 1_900_000_000
 const paths: string[] = [], ledgers: NodeLedger[] = []
@@ -162,3 +162,16 @@ it('upgrades version-one room state atomically and marks it incompatible with ol
   expect(read.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
   read.close()
 })
+it('keeps the last one-use nonce places for room authorities, and the very last for the owner', () => {
+  const f = fixture(), stranger = getPublicKey(generateSecretKey()), authority = getPublicKey(f.authority)
+  const marker = (n: number) => n.toString(16).padStart(64, '0'), until = NOW + 120
+  let n = 0
+  for (; n < NONCES.others; n++) f.ledger.consumeNonce(marker(n), until, stranger)
+  expect(() => f.ledger.consumeNonce(marker(n), until, stranger)).toThrow('request-limit')
+  for (; n < NONCES.authorities; n++) f.ledger.consumeNonce(marker(n), until, authority)
+  expect(() => f.ledger.consumeNonce(marker(n), until, authority)).toThrow('request-limit')
+  expect(() => f.ledger.consumeNonce(marker(n), until, stranger)).toThrow('request-limit')
+  expect(() => f.ledger.consumeNonce(marker(0), until, f.owner)).toThrow('request-replayed')
+  for (; n < NONCES.limit; n++) f.ledger.consumeNonce(marker(n), until, f.owner)
+  expect(() => f.ledger.consumeNonce(marker(n), until, f.owner)).toThrow('request-limit')
+}, 120_000)
