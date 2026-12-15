@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { b64, fromB64, importPollKey, keyBytes, pollEventTag, pollOptions, suite, tokenSerial } from './protocol.mjs'
 
+import { programmeStarts } from './starts.mjs'
 import { programmeRoute } from './programme.mjs'
 import { createBlindSigner } from './issuer.mjs'
 
@@ -57,6 +58,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
   assert(Number.isInteger(port) && (port === 0 || port >= 1024 && port <= 65535), 'Invalid meeting port')
   const lifetime = new AbortController()
   const media = programme && programmeRoute(programme, lifetime.signal)
+  const starts = programme?.startsPerSecond === undefined ? undefined : programmeStarts(programme.startsPerSecond)
   const { poll, hostKey, issuerKey } = config
   const publicKey = await importPollKey(poll)
   const blindSign = createBlindSigner(issuerKey)
@@ -260,7 +262,9 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     }
     if (media) {
       const index = pages.get('/')
-      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', await readFile(join(assets, 'programme.html'), 'utf8')))
+      const panel = await readFile(join(assets, 'programme.html'), 'utf8')
+      index.body = Buffer.from(index.body.toString().replace('<!-- programme -->',
+        starts ? panel.replace('<section ', '<section data-paced ') : panel))
       pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })
       pages.set('/hls.js', { body: await readFile(join(assets, 'node_modules/hls.js/dist/hls.min.mjs')), mime: 'text/javascript' })
       pages.set('/hls-licence.txt', { body: await readFile(join(assets, 'node_modules/hls.js/LICENSE')), mime: 'text/plain' })
@@ -304,6 +308,17 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
         }
         if (path === '/tally') return json(response, 200, readTally())
       }
+      if (starts && request.method === 'POST' && path === '/watch-start') {
+        if (request.headers.origin !== origin || request.headers['transfer-encoding']
+            || Number(request.headers['content-length'] ?? 0) !== 0) throw new Refusal(400, 'Invalid start request')
+        if (lifetime.signal.aborted) throw new Refusal(410, 'Programme ended')
+        const waitMs = starts.reserve()
+        if (waitMs === undefined) {
+          response.setHeader('retry-after', '2')
+          throw new Refusal(429, 'Too many viewers joining at once')
+        }
+        return json(response, 200, { waitMs })
+      }
       if (request.method === 'POST' && ['/issue', '/vote', '/chat', '/moderate'].includes(path)) {
         if (request.headers.cookie !== undefined || request.headers.authorization !== undefined) throw new Refusal(400, 'Send only the requested pass')
         const payload = await readJson(request)
@@ -341,6 +356,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     endProgramme,
     readers: () => readers.size,
     peakReaders: () => peakReaders,
+    startStats: starts?.stats,
     async close() {
       shuttingDown = true
       endProgramme()

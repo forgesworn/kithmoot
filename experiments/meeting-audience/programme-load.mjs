@@ -27,7 +27,7 @@ export function read(url, agent, digest = false) {
   })
 }
 
-export async function prepareProgrammeLoad(origin, { port, event }, viewers, segments = Number(process.env.KITHMOOT_AUDIENCE_SEGMENTS ?? 2)) {
+export async function prepareProgrammeLoad(origin, { port, event, startsPerSecond }, viewers, segments = Number(process.env.KITHMOOT_AUDIENCE_SEGMENTS ?? 2)) {
   assert(Number.isInteger(viewers) && viewers >= 20 && viewers <= 2000, 'Choose 20 to 2,000 readers')
   assert(Number.isInteger(segments) && segments >= 2 && segments <= 30, 'Choose 2 to 30 segments')
   const worker = fork(new URL('./programme-readers.mjs', import.meta.url), [origin, String(viewers)], {
@@ -69,6 +69,16 @@ export async function prepareProgrammeLoad(origin, { port, event }, viewers, seg
     // A control reader selects each complete object in order. Its requests
     // finish before each measured wave starts, so they are excluded from reads.
     const started = performance.now()
+    if (startsPerSecond !== undefined) {
+      if (failure) throw failure
+      pending = Promise.withResolvers()
+      worker.send({ joining: true })
+      const { times, error } = await pending.promise
+      if (error) throw error
+      assert.equal(times.length, viewers)
+      console.log(JSON.stringify({ phase: 'initial playlists', readers: times.length,
+        p95Ms: Math.ceil(times[Math.ceil(times.length * 0.95) - 1]), maxMs: Math.ceil(times.at(-1)) }))
+    }
     let previous, init
     for (let round = 0; round < segments; round++) {
       const deadline = performance.now() + 8000

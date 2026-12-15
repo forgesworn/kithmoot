@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { configuredStartRate } from './starts.mjs'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
 import { prepareCredential, readPoll, readTally } from './protocol.mjs'
@@ -22,7 +23,8 @@ const chatLatencies = []
 let now = Date.now()
 let meeting, load
 const programme = process.env.SAPFLOW_EVENT || process.env.SAPFLOW_PORT
-  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT } : undefined
+  ? { port: Number(process.env.SAPFLOW_PORT), event: process.env.SAPFLOW_EVENT,
+      startsPerSecond: configuredStartRate(process.env) } : undefined
 
 function json(origin, path, payload) {
   return new Promise((resolve, reject) => {
@@ -183,6 +185,12 @@ try {
   const delivered = Promise.all([cast, chat, reconnect]).then(() =>
     until(() => readerStates.every(reader => reader.seen.size === writerCount), 'Every reader should receive all chat messages'))
   const [receipts] = await Promise.all([cast, delivered, load?.run()])
+  if (meeting.startStats) {
+    const stats = meeting.startStats()
+    assert.equal(stats.accepted, viewers)
+    assert.equal(stats.refused, 0)
+    console.log(JSON.stringify({ phase: 'start requests', ...stats }))
+  }
   const lastSubmitMs = Math.max(...submitted)
   const lastAckMs = Math.max(...acknowledged.map(entry => entry.elapsed))
   assert.ok(lastSubmitMs <= 5_000 && lastAckMs <= 5_000,

@@ -286,3 +286,32 @@ test('each viewer reports only the observed decoder class, including changes', a
   assert.equal(a.read(), 'mixed')
   assert.equal(b.read(), 'software')
 })
+
+test('a refused start fails the reader wave before any segment checks', async t => {
+  let posts = 0, initial = 0, other = 0
+  const server = createServer((req, res) => {
+    if (req.url === '/poll') return res.end()
+    if (req.url === '/watch-start' && req.method === 'POST' && req.headers.origin === origin) {
+      if (++posts === 1) return res.writeHead(429).end()
+      return res.end(JSON.stringify({ waitMs: 1 }))
+    }
+    if (req.url === '/programme/index.m3u8') {
+      initial++
+      return res.end('#EXTM3U\nstream.m3u8\n')
+    }
+    other++
+    res.writeHead(404).end()
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const port = server.address().port
+  const origin = 'http://127.0.0.1:' + port
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const readers = await prepareProgrammeLoad(origin, { port, event: 'event-wave', startsPerSecond: 40 }, 20, 2)
+  try {
+    await assert.rejects(readers.run(), /Start HTTP 429/)
+    assert.deepEqual({ posts, initial, other }, { posts: 20, initial: 19, other: 0 })
+  } finally { await readers.close() }
+})
