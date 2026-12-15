@@ -427,7 +427,7 @@ export const SPRY_TEXT = {
   /** The record could not be written for a reason other than the cap. */
   unsaved: 'KithMoot could not keep a request to stop sharing, so your call relay is still shared here. Try again.',
   /** The store of requests could not be read: the room is gated by it. */
-  stopUnreadable: (remedy: string) => 'It is no longer offered here, but KithMoot could not read its requests to stop sharing, so it could not ask Spry to end access here. ' +
+  stopUnreadable: (remedy: string) => 'Your call relay is no longer offered here, but KithMoot could not read its requests to stop sharing, so it could not ask Spry to end access here. ' +
     'People in this room who have it can keep using it. ' + remedy,
   leaveFull: (remedy: string) => 'You left, but KithMoot could not keep a request to stop sharing your call relay there. People in that room who have it can keep using it. ' + remedy,
   unpaired: 'Spry unpaired. Existing relay access expires within five minutes.',
@@ -438,8 +438,8 @@ export const SPRY_TEXT = {
   /** Unpair with no pairing kept for this account. */
   notPairedHere: 'No Spry pairing is kept in this browser for this account, so there was nothing to unpair.',
   /** Forget failed before anything changed here. */
-  forgetUnsynced: 'Your Nostr account could not be updated, so this browser keeps its pairing and nothing was forgotten. ' +
-    'Your other devices may still be told later. Check your signer and relays, then try again.',
+  forgetUnsynced: 'Your Nostr account could not be updated, so nothing has been forgotten yet. ' +
+    'If the update goes through later, your other devices and this browser may forget the pairing then. Check your signer and relays, then try again.',
   forgetTitleHere: 'Forget Spry in this browser?',
   forgetTitleEverywhere: 'Forget Spry on all your devices?',
   unpairedUntold: 'Spry unpaired, but your other devices could not be told yet. They will stop when they next try it. KithMoot tells them when your account next connects.',

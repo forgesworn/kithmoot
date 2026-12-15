@@ -864,11 +864,11 @@ it('stop words', () => {
     'unless another of your devices still shares it here.')
   expect(SPRY_TEXT.stopPending(spryRemedy('hand'))).toContain('KithMoot asks again while the app is open, for up to 30 days, then stops. ')
   expect(SPRY_TEXT.unsaved).toBe('KithMoot could not keep a request to stop sharing, so your call relay is still shared here. Try again.')
-  expect(SPRY_TEXT.stopUnreadable(spryRemedy('built-in'))).toBe('It is no longer offered here, but KithMoot could not read its requests to stop sharing, ' +
+  expect(SPRY_TEXT.stopUnreadable(spryRemedy('built-in'))).toBe('Your call relay is no longer offered here, but KithMoot could not read its requests to stop sharing, ' +
     'so it could not ask Spry to end access here. People in this room who have it can keep using it. ' +
     'Removing your built-in relay ends access in every room, your own calls included.')
-  expect(SPRY_TEXT.forgetUnsynced).toBe('Your Nostr account could not be updated, so this browser keeps its pairing and nothing was forgotten. ' +
-    'Your other devices may still be told later. Check your signer and relays, then try again.')
+  expect(SPRY_TEXT.forgetUnsynced).toBe('Your Nostr account could not be updated, so nothing has been forgotten yet. ' +
+    'If the update goes through later, your other devices and this browser may forget the pairing then. Check your signer and relays, then try again.')
   expect([SPRY_TEXT.forgetTitleEverywhere, SPRY_TEXT.forgetTitleHere]).toEqual(['Forget Spry on all your devices?', 'Forget Spry in this browser?'])
 })
 
