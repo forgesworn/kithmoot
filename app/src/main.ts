@@ -4171,7 +4171,10 @@ function serveCurrentInvitation(): void {
         if (hostSession && (!liveRotatedHost(hostSession, invitation) || (request.participant && hostSession.removed.has(request.participant)))) return false
         // A link that knocks asks while the room's maker says it does
         // (`roomAsksFirst`); any other link as this device's switch says.
-        const yes = (hostSession ? roomAsksFirst(admissionRoom) : knockOn(admissionRoom)) ? await askToLetIn(request) : true
+        // Once anybody has been removed it may be them under a new key, so
+        // that is asked about too.
+        const asks = hostSession ? roomAsksFirst(admissionRoom) || hostSession.removed.size > 0 : knockOn(admissionRoom)
+        const yes = asks ? await askToLetIn(request) : true
         // A decision can settle while navigation or contact policy changes.
         // It must never authorise the session opened in another room.
         if (currentRoomId() !== admissionRoom || session !== decidingSession || roomInvitationCapability !== invitation ||
@@ -4263,8 +4266,8 @@ const ASK_FIRST_RETRY_MS = 30_000
 const askFirstHeard = new Map<string, SignedAskFirstState>()
 /** A change this device started, and how it ended. */
 let askFirstChange: { roomId: string; to: boolean; failed?: string } | undefined
-/** The maker's epoch desk for a room that asks first: answers the room's
- *  members, and asks about anybody else. */
+/** The maker's epoch desk for a room that asks first: hands the room's key
+ *  to the room's members, and to nobody else. */
 const authorityDesks = new WeakMap<RoomSession, { close(): void }>()
 /** Sessions this device already moved to a new key for the change, so a
  *  retry after a later step failed does not move it again. */
@@ -4382,7 +4385,7 @@ async function changeToAskFirst(s: RoomSession): Promise<void> {
   const state = { on: true, can: true, version: nextAskFirstVersion(askFirstState(roomId)?.version, now) }
   const askFirst = { ...state, sig: signAskFirstState({ roomId, state, authoritySk }) }
   const current = s.currentEpoch(), past = s.pastSecrets()
-  const rotatedAt = past.find(left => left.epoch === 0)?.leftAt ?? now
+  const rotatedAt = Math.min(past.find(left => left.epoch === 0)?.leftAt ?? now, now)
   const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
   try {
     await withRoomRotationLock(roomId, () => storeRoomRotation(deviceStore, roomId, {
@@ -4500,7 +4503,8 @@ async function adoptAnnouncedLink(s: RoomSession, bearer: string): Promise<void>
   s.stopMemberEpochDesk()
   const now = nowSeconds()
   const current = s.currentEpoch(), past = s.pastSecrets()
-  const rotatedAt = past.find(left => left.epoch === 0)?.leftAt ?? now
+  // When the room left epoch 0 is the maker's clock, which may be ahead of this one.
+  const rotatedAt = Math.min(past.find(left => left.epoch === 0)?.leftAt ?? now, now)
   const link = encodeRoomLink(joinLinkBase(), { invitation, relays: invitationRelaysFrom(relays), iceUrls, policy: roomPolicy, name: roomName })
   const askFirst = askFirstHeard.get(roomId)
   await withRoomRotationLock(roomId, () => storeRoomRotation(deviceStore, roomId, {
@@ -4547,7 +4551,9 @@ function startAuthorityDesk(s: RoomSession, authoritySk: Uint8Array): void {
     past: () => s.pastSecrets(),
     credentialFor: device => s.credentialFor(device),
     closed: () => s.closed,
-    onUnknown: request => askAboutUnknown(s, request),
+    // Nobody else is put to the maker as a card: holding the old key proves
+    // nothing, and anybody holding it could otherwise raise cards at will.
+    // Somebody new asks on the room's new link instead.
   })
   authorityDesks.set(s, { close: () => { desk.close(); pool.close() } })
 }
@@ -15533,6 +15539,7 @@ function ingestControl(messages: ChatMessage[]): void {
         if (!s || !authority || nodeRoom || roomUsesBothy || keeperParticipant !== undefined) break
         if (!verifyRoomLink({ roomId: s.roomId, version: control.version, bearer: control.bearer, sig: control.sig, authority })) break
         void adoptAnnouncedLink(s, control.bearer).catch(() => {
+          controlSeen.delete(m.id)
           if (session === s) setStatus('This room changed to asking first, and this device could not save its new link. Check this browser’s storage, then open the room again.')
         })
         break
