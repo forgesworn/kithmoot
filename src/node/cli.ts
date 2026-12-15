@@ -177,8 +177,10 @@ Options
                            The nodes are also signed into the room, in this order
                            (at most 8, first is preferred): a client that
                            implements group storage keeps the group's files on
-                           them. Today that is the library (GroupStorage); the web
-                           app does not use them yet. A restart without these
+                           them: the library (GroupStorage) and the web, desktop
+                           and Android apps. Each node enrols this keeper before
+                           anyone joins (wildbloomd --group-keeper); the value is
+                           written to <state>.enrol. A restart without these
                            flags refuses to start while the room lists nodes (or
                            while <state>.grants names any): give the same flags
                            again, or --group-withdraw. Do not run an older keeper
@@ -455,7 +457,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   // take it with it. A shared --memory directory loses its log.jsonl whole.
   const keptFiles = (room?: { roomId: string }): RoomFiles => ({
     files: [
-      ...(command === 'create' && statePath ? [statePath, `${statePath}.link`, `${statePath}.lock`, groupGrantLedgerPath(statePath), ...movedAsideLedgers(statePath)] : []),
+      ...(command === 'create' && statePath ? [statePath, `${statePath}.link`, `${statePath}.enrol`, `${statePath}.lock`, groupGrantLedgerPath(statePath), ...movedAsideLedgers(statePath)] : []),
       ...(command === 'join' && statePath ? [join(statePath, 'private.json')] : []),
       ...(common.memory ? [join(common.memory, 'log.jsonl')] : []),
       ...(values.context ? [values.context, `${values.context}.lock`] : []),
@@ -534,9 +536,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     } else if (groupGrants) {
       log(`group storage: grants signed for ${groupGrants.nodes.length} node${groupGrants.nodes.length === 1 ? '' : 's'} (${groupGrants.nodes.map((n) => new URL(n).hostname).join(', ')}), up to ${groupGrants.bytes} bytes per device; ledger ${groupGrantLedgerPath(statePath!)}`)
       // What each node's operator enrols, before anyone joins: a node that refuses this keeper as not enrolled is
-      // signed for no more until a daily probe. Only the room's public authority key and its id are shown.
+      // signed for no more until a daily probe. It names the room, so it goes beside the state like the link, not in
+      // the log; it holds only the room's public authority key and its id.
       const authority = agent.link.invitation?.inviter
-      if (authority) log(`group storage: enrol this room on each node with --group-keeper ${authority}:<group ceiling bytes>:${agent.roomId}`)
+      if (authority && statePath) {
+        await writeFile(`${statePath}.enrol`, `--group-keeper ${authority}:<group ceiling bytes>:${agent.roomId}\n`, { mode: 0o600 })
+        log(`group storage: what each node enrols for this room is written to ${statePath}.enrol`)
+      }
     }
     for (const f of forwarders) log(`forwarder: ${f.url}${f.pubkey ? ` (${f.pubkey.slice(0, 8)})` : ''}${f.label ? ` ${f.label}` : ''}, in the room descriptor`)
     log(

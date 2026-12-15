@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer as createTcpServer, connect, type AddressInfo, type Server } from 'node:net'
 import { createServer as createTlsServer } from 'node:tls'
 import { tmpdir } from 'node:os'
@@ -309,10 +309,14 @@ test.describe('group storage on a real Wildbloom node', () => {
     createInterface({ input: keeper.stderr! }).on('line', (line) => lines.push(line))
     const people: Device[] = []
     try {
-      // The keeper says what to enrol, with only the room's public authority key and its id in it.
-      const said = /group storage: enrol this room on each node with --group-keeper ([0-9a-f]{64}):<group ceiling bytes>:([0-9a-f]{64})$/
-      await expect.poll(() => lines.find((l) => said.test(l)) ?? lines.find((l) => /kithmoot-agent: /.test(l)) ?? '', { timeout: 60_000 }).toMatch(said)
-      const [, authority, room] = said.exec(lines.find((l) => said.test(l))!)!
+      // The keeper writes what to enrol beside its state, with only the room's public authority key and its id in it, and
+      // says where in its log.
+      await expect.poll(() => lines.find((l) => l.includes(`written to ${state}.enrol`)) ?? lines.find((l) => /kithmoot-agent: /.test(l)) ?? '', { timeout: 60_000 }).toContain(`${state}.enrol`)
+      const said = /^--group-keeper ([0-9a-f]{64}):<group ceiling bytes>:([0-9a-f]{64})\n$/
+      const enrol = readFileSync(`${state}.enrol`, 'utf8')
+      expect(enrol).toMatch(said)
+      expect(statSync(`${state}.enrol`).mode & 0o777).toBe(0o600)
+      const [, authority, room] = said.exec(enrol)!
       const link = readFileSync(`${state}.link`, 'utf8').trim()
 
       // The operator enrols it and starts the node before anyone is let in.
@@ -338,10 +342,9 @@ test.describe('group storage on a real Wildbloom node', () => {
       await expect(picture).toHaveCount(1, { timeout: 60_000 })
       expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(96)
 
-      // Nothing the keeper said gives away a secret: no line carries the state's keys.
-      const secrets = JSON.stringify(JSON.parse(readFileSync(state, 'utf8'))).match(/[0-9a-f]{64}/g) ?? []
-      const leaked = secrets.filter((hex) => hex !== authority && hex !== room && lines.some((l) => l.includes(hex)))
-      expect(leaked).toEqual([])
+      // The keeper's log names no key and no room: nothing 64-hex from its state, the authority key or the room id.
+      const named = [...(JSON.stringify(JSON.parse(readFileSync(state, 'utf8'))).match(/[0-9a-f]{64}/g) ?? []), authority, room]
+      expect(named.filter((hex) => lines.some((l) => l.includes(hex)))).toEqual([])
       expect(ada.offsite).toEqual([])
       expect(bob.offsite).toEqual([])
     } catch (error) {
