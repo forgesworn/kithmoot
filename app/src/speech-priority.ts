@@ -23,14 +23,30 @@ const RECOVERY_POLLS = 5
 const REPEAT_WITHIN_MS = 180_000
 const FIRST_HOLD_MS = 30_000
 const MAX_HOLD_MS = 240_000
+// The camera encoder's floor is 30 kbit/s, and the lowest ceiling the app sets
+// is 500 kbit/s, so a target at or under 40 kbit/s comes only from the
+// bandwidth estimate. Sitting there is not enough on its own: at a 500 or
+// 750 kbit/s cap the camera often does, then settles at the floor with speech
+// clear. At a 300 kbit/s cap it went on sending two to six times its target,
+// keyframes and resends the link could not carry, and speech was lost behind
+// them until the camera stopped. Measured with seven devices: at least twice
+// the target, on every connection at the floor, lasted 5 to 14 polls at
+// 300 kbit/s, at most 2 at 500 and none at 750 or above.
+const CAMERA_FLOOR_BPS = 40_000
+const OVERSHOOT = 2
+const OVERSHOOT_POLLS = 4
 
 /** What the person is told: the camera is paused on some connections because
- * the path is losing audio, or on all of them because this device is too busy
- * to send the microphone at full rate. */
-export type SpeechPause = 'connection' | 'device'
+ * the path is losing audio, on all of them because this device is too busy to
+ * send the microphone at full rate, or on all of them because the connection
+ * cannot carry the camera to anyone. */
+export type SpeechPause = 'connection' | 'device' | 'uplink'
 
 type Loss = { id: string; timestamp: number; sent: number; lost: number }
 type Rate = { id: string; timestamp: number; sent: number; ptime: number }
+type Camera = { id: string; timestamp: number; bytes: number }
+/** One poll of the camera: at the floor or not, what it sent and what its target allowed. */
+type Interval = { floored: boolean; bits: number; budget: number }
 type Reduce = (on: boolean) => void
 
 /** Escalating minimum pause for a rule that keeps re-triggering. */
@@ -63,6 +79,10 @@ type Path = {
   busy: boolean
   busyExpiry?: ReturnType<typeof setTimeout>
   busyHold: Hold
+  camera?: Camera
+  /** The latest fresh polls in a row in which the camera sent something,
+   * newest last. A poll in which it sent nothing empties it. */
+  cameraLog: Interval[]
 }
 
 // Follow the outgoing microphone all the way to its receiver report.
@@ -71,6 +91,15 @@ function outgoing(stats: readonly StatLike[], mic: string): StatLike | undefined
   const source = stats.find(s => s.type === 'media-source' && s.kind === 'audio' && s.trackIdentifier === mic)
   if (!source?.id) return
   const out = stats.find(s => s.type === 'outbound-rtp' && s.kind === 'audio' && s.mediaSourceId === source.id)
+  return out?.id ? out : undefined
+}
+
+// The camera's own encoding on this connection, by its track. A screen share
+// is a different track and never counts.
+function cameraOut(stats: readonly StatLike[], camera: string): StatLike | undefined {
+  const source = stats.find(s => s.type === 'media-source' && s.kind === 'video' && s.trackIdentifier === camera)
+  if (!source?.id) return
+  const out = stats.find(s => s.type === 'outbound-rtp' && s.kind === 'video' && s.mediaSourceId === source.id)
   return out?.id ? out : undefined
 }
 
@@ -103,7 +132,7 @@ function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
   return { id: out.id as string, timestamp: at, sent, ptime: packetTime(line) }
 }
 
-/** Speech comes before the camera. Two things stop this device's camera
+/** Speech comes before the camera. Three things stop this device's camera
  * video (the encoder is switched off with `setParameters`, nothing is
  * renegotiated):
  *
@@ -112,7 +141,16 @@ function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
  *   for the rest of the call;
  * - a device whose microphone sends well under its expected packet rate is
  *   too busy to keep up, and loses the camera on every connection until it
- *   keeps up again (five polls at 80 percent).
+ *   keeps up again (five polls at 80 percent);
+ * - a device whose camera is held at the encoder floor on every connection
+ *   not already paused, and still sends at least twice what those targets
+ *   allow, for four polls, cannot carry the camera to anyone. Every such
+ *   connection must be sending the camera: one that is not, for whatever
+ *   reason, leaves the uplink unproven and the rule waits. The device then
+ *   loses the camera on every connection, including ones opened later, for
+ *   the rest of the call, except while the microphone is off. This reads the device's own stats, so it acts
+ *   sooner than the loss rule, which waits for receiver reports that arrive
+ *   about every five seconds.
  *
  * Uses the existing two-second stats poll. Only fresh reports with new
  * microphone packets count. A busy-device pause cannot outlive a stalled
@@ -127,13 +165,16 @@ export class SpeechPriority {
   // speech again. Only `override` or the end of the call lifts it.
   readonly #sticky = new Set<string>()
   #notice: SpeechPause | undefined
+  // The camera is paused on every connection because the uplink cannot carry
+  // it. Like the loss pause, it stays until `override` or the end of the call.
+  #uplink = false
   readonly register = (connection: object, reduce: Reduce): void => { this.#controls.set(connection, reduce) }
 
   constructor(private readonly changed: (pause: SpeechPause | undefined) => void) {}
 
   get overridden(): boolean { return this.#override }
 
-  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string): void {
+  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string): void {
     const reduce = connection && this.#controls.get(connection)
     if (!reduce || !mic) return this.#release(key)
     const out = outgoing(stats, mic)
@@ -143,12 +184,13 @@ export class SpeechPriority {
     if (!path) {
       path = {
         reduce, mic, applied: false, pressure: new AudioPressure(), lossPaused: this.#sticky.has(key),
-        lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(),
+        lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(), cameraLog: [],
       }
       this.#paths.set(key, path)
     }
     this.#rate(path, sample(stats, out))
     this.#lossRule(key, path, reading(stats, out))
+    this.#cameraRule(path, camera ? cameraOut(stats, camera) : undefined)
     this.#sync()
   }
 
@@ -157,6 +199,7 @@ export class SpeechPriority {
    * surprised by the same notice twice. */
   override(): void {
     this.#override = true
+    this.#uplink = false
     this.#sticky.clear()
     for (const path of this.#paths.values()) path.lossPaused = false
     this.#sync()
@@ -182,6 +225,7 @@ export class SpeechPriority {
   /** The call is over, or the setting was turned off. */
   clear(): void {
     this.#override = false
+    this.#uplink = false
     this.#sticky.clear()
     for (const key of [...this.#paths.keys()]) this.#release(key)
     this.#sync()
@@ -242,20 +286,64 @@ export class SpeechPriority {
     this.#sticky.add(key)
   }
 
+  #cameraRule(path: Path, out: StatLike | undefined): void {
+    const before = path.camera
+    const at = out?.timestamp, bytes = out?.bytesSent, target = out?.targetBitrate
+    if (!out || typeof at !== 'number' || !Number.isFinite(at) || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) {
+      path.camera = undefined
+      path.cameraLog = []
+      return
+    }
+    const next = { id: out.id as string, timestamp: at, bytes }
+    path.camera = next
+    if (!before || before.id !== next.id || next.bytes < before.bytes) { path.cameraLog = []; return }
+    if (next.timestamp <= before.timestamp) return
+    // An encoder switched off, or a camera that sends nothing, uses none of the uplink.
+    const bits = (next.bytes - before.bytes) * 8
+    if (bits === 0) { path.cameraLog = []; return }
+    const known = typeof target === 'number' && Number.isFinite(target) && target > 0
+    const poll = known
+      ? { floored: target <= CAMERA_FLOOR_BPS, bits, budget: target * (next.timestamp - before.timestamp) / 1000 }
+      : { floored: false, bits, budget: 0 }
+    path.cameraLog = [...path.cameraLog, poll].slice(-OVERSHOOT_POLLS)
+  }
+
+  /** For each of the latest polls, every connection not already paused sent
+   * the camera at the floor, and together they sent at least twice what their
+   * targets allowed. */
+  #uplinkRule(paths: readonly Path[]): void {
+    if (this.#override || this.#uplink) return
+    const live = paths.filter(p => !p.applied)
+    if (!live.length || !live.every(p => p.cameraLog.length >= OVERSHOOT_POLLS)) return
+    for (let back = 1; back <= OVERSHOOT_POLLS; back++) {
+      let bits = 0, budget = 0
+      for (const path of live) {
+        const poll = path.cameraLog[path.cameraLog.length - back]!
+        if (!poll.floored) return
+        bits += poll.bits; budget += poll.budget
+      }
+      if (bits < OVERSHOOT * budget) return
+    }
+    this.#uplink = true
+  }
+
   /** Apply what each connection should now be doing, and tell the person. */
   #sync(): void {
     const paths = [...this.#paths.values()]
+    this.#uplinkRule(paths)
     const rated = paths.filter(p => p.rated)
     const device = !this.#override && rated.some(p => p.busy) && rated.filter(p => p.busy).length * 2 > rated.length
     let any = false
     for (const path of paths) {
-      const paused = !this.#override && (device || path.lossPaused)
+      const paused = !this.#override && (device || this.#uplink || path.lossPaused)
       any ||= paused
       if (paused === path.applied) continue
       path.applied = paused
       path.reduce(paused)
     }
-    const notice = this.#override ? undefined : device ? 'device' : any || this.#sticky.size ? 'connection' : undefined
+    // The uplink note says the camera is paused for everyone, so it shows only
+    // while it is: muting releases the encoders until the microphone is back.
+    const notice = this.#override ? undefined : this.#uplink && any ? 'uplink' : device ? 'device' : any || this.#sticky.size ? 'connection' : undefined
     if (notice !== this.#notice) {
       this.#notice = notice
       this.changed(notice)

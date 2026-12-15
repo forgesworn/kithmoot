@@ -6771,6 +6771,7 @@ const speechSetting = $('speechPriority') as HTMLInputElement
 const SPEECH_PAUSE_TEXT = {
   connection: 'Your connection is struggling: your camera is paused for some people so you can be heard.',
   device: 'Your device is struggling: your camera is paused for everyone so you can be heard.',
+  uplink: 'Your connection is struggling: your camera is paused for everyone so you can be heard.',
 } as const
 const speechPriority = new SpeechPriority(pause => {
   $('speechPriorityStatus').hidden = !pause
@@ -6800,7 +6801,7 @@ const peerAssist = installPeerAssist({
       const pc = openConnections.get(key)
       const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
         micTrack?.readyState === 'live' && micTrack.enabled
-      speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined)
+      speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
     },
     forget(key) { callAudioHealth.forget(key); speechPriority.forget(key) },
   },
