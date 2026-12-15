@@ -15,6 +15,7 @@ import { callRelayPeerConnection, callRelaySetConfiguration } from './turn-confi
 import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, VEIL_POLL_MAX_QUESTION, VEIL_POLL_MAX_VOTERS,
   type VeilPollLink, type VeilPollView } from './veil-room-poll.js'
 import type { Contribution } from 'nostr-veil/proof'
+import { HOST_ROUTES } from './host-routes.js'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -28,7 +29,11 @@ export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
 }
 type NodeVeilAdmission = { sessionPubkey: string; expiresAt: number }
 export interface NodeRelayOptions { websocketImplementation?: typeof WebSocket; now?: () => number; allowed?: () => boolean }
-export interface PairedKithmootNode { v: 1; origin: string; serviceKey: string; owner: string; turnPorts?: NodeTurnPorts }
+/** `hosted` marks a node somebody else owns, on which `owner` holds a host
+ * grant: they may enrol rooms there and nothing else an owner may do. */
+export interface PairedKithmootNode { v: 1; origin: string; serviceKey: string; owner: string; turnPorts?: NodeTurnPorts; hosted?: true }
+/** What a host may learn about their own grant on someone else's node. */
+export interface NodeHostGrant { state: 'active' | 'grace'; rooms: number; guests: number; expiration: number; open: number }
 export interface NodeOwnerStatus {
   v: 1; version: string; ready: boolean; paired: boolean; rooms: number; devices: number; pending: number
   turnReady: boolean; relayReady: boolean; storeBytes?: number
@@ -48,10 +53,13 @@ export type NodeDeviceAccess =
   | { state: 'removed'; grant: ParsedGrant }
   | { state: 'reset'; reset: ParsedReset }
   | { state: 'closed'; closure: Event }
+  /** The node's operator closed the room. The node says so itself: this is
+   *  not the keeper's signed closure and never authorises deleting a copy. */
+  | { state: 'withdrawn' }
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
 const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage])
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, HOST_ROUTES.mine])
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -175,17 +183,20 @@ export function parseKithmootNodePairingLink(fragment: string, now = Math.floor(
     return { origin: nodeOrigin(raw.node), code: raw.code, expiresAt: raw.expiresAt }
   } catch (error) { if (error instanceof KithmootNodeError) throw error; return invalid() }
 }
+async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Record<string, unknown>> {
+  try {
+    const response = await (options.fetcher ?? fetch)(origin + '/node/v1/info', { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
+    if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
+    return await body(response)
+  } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+}
+
 export async function claimKithmootNode(link: NodePairingLink, owner: ParticipantIdentity, options: NodeClientOptions = {}): Promise<PairedKithmootNode> {
   if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))()
   if (link.expiresAt <= now || link.expiresAt > now + 360 || !/^[A-Za-z0-9_-]{43}$/.test(link.code)) throw new KithmootNodeError(0, 'expired')
   const origin = nodeOrigin(link.origin)
-  let info: Record<string, unknown>
-  try {
-    const response = await (options.fetcher ?? fetch)(origin + '/node/v1/info', { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
-    if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
-    info = await body(response)
-  } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+  const info = await nodeInfo(origin, options)
   if (info.v !== 1 || info.profile !== 'kithmoot-node/1' || info.origin !== origin || typeof info.serviceKey !== 'string' || !KEY.test(info.serviceKey)
     || info.serviceKey === owner.pubkey || info.relay !== `wss://${new URL(origin).host}/events` || info.calls !== 'relay-only' || info.files !== 'off') return invalid()
   const ports = readNodeTurnPorts(info.turnPorts)
@@ -193,6 +204,32 @@ export async function claimKithmootNode(link: NodePairingLink, owner: Participan
   const result = await request(origin, '/node/v1/claim', { code: link.code }, owner, options)
   if (result.paired !== true) return invalid()
   return { v: 1, origin, serviceKey: info.serviceKey, owner: owner.pubkey, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) }
+}
+/** Use a node somebody else owns, as a host, from its address alone. Nothing
+ * is claimed and no code is needed: the node accepts this person's rooms only
+ * while its operator's host grant for their key stands. */
+export async function openHostedKithmootNode(address: string, host: ParticipantIdentity, options: NodeClientOptions = {}): Promise<PairedKithmootNode> {
+  if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
+  let origin: string
+  try { const text = address.trim(); origin = nodeOrigin(new URL(/^https:\/\//i.test(text) ? text : `https://${text}`).origin) }
+  catch { return invalid() }
+  const info = await nodeInfo(origin, options)
+  if (info.v !== 1 || info.profile !== 'kithmoot-node/1' || info.origin !== origin || typeof info.serviceKey !== 'string' || !KEY.test(info.serviceKey)
+    || info.serviceKey === host.pubkey || info.relay !== `wss://${new URL(origin).host}/events` || info.calls !== 'relay-only' || info.files !== 'off') return invalid()
+  if (info.hosts !== true) throw new KithmootNodeError(404, 'refused', 'not-found')
+  const ports = readNodeTurnPorts(info.turnPorts)
+  if (!ports) return invalid()
+  const pair: PairedKithmootNode = { v: 1, origin, serviceKey: info.serviceKey, owner: host.pubkey, ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }), hosted: true }
+  await queryNodeHostGrant(pair, host, options)
+  return pair
+}
+/** Refused with the node's code `host-grant-required` when this key has none. */
+export async function queryNodeHostGrant(pair: PairedKithmootNode, host: ParticipantIdentity, options: NodeClientOptions = {}): Promise<NodeHostGrant> {
+  if (pair.v !== 1 || pair.hosted !== true || pair.owner !== host.pubkey) return invalid()
+  const value = await request(pair.origin, HOST_ROUTES.mine, {}, host, options)
+  if (value.v !== 1 || value.state !== 'active' && value.state !== 'grace'
+    || ['rooms', 'guests', 'expiration', 'open'].some(k => !Number.isSafeInteger(value[k]) || Number(value[k]) < 0)) return invalid()
+  return { state: value.state, rooms: Number(value.rooms), guests: Number(value.guests), expiration: Number(value.expiration), open: Number(value.open) }
 }
 export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRecord, owner: ParticipantIdentity, options: NodeRoomEnrolmentOptions = {}): Promise<void> {
   const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
@@ -256,7 +293,7 @@ export async function submitNodeVeilAdmission(record: NodeRoomRecord, device: Pa
 }
 
 export async function queryKithmootNodeStatus(pair: PairedKithmootNode, owner: ParticipantIdentity, options: NodeClientOptions = {}): Promise<NodeOwnerStatus> {
-  if (pair.v !== 1 || pair.owner !== owner.pubkey || !KEY.test(pair.serviceKey) || pair.serviceKey === owner.pubkey) return invalid()
+  if (pair.v !== 1 || pair.hosted || pair.owner !== owner.pubkey || !KEY.test(pair.serviceKey) || pair.serviceKey === owner.pubkey) return invalid()
   const value = await request(pair.origin, '/node/v1/status', {}, owner, options)
   if (value.v !== 1 || value.serviceKey !== pair.serviceKey || typeof value.version !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/.test(value.version)
     || ['ready', 'paired', 'turnReady', 'relayReady'].some(k => typeof value[k] !== 'boolean')
@@ -292,6 +329,7 @@ export async function queryNodeAccess(record: NodeRoomRecord, grantId: string | 
   if (node.endsAt !== undefined && node.endsAt <= now) return { state: 'ended' }
   if (grantId === undefined ? !node.existing : !/^[a-f0-9]{32}$/.test(grantId)) return invalid()
   const value = await request(node.origin, '/node/v1/access', { room: node.room, ...(grantId === undefined ? {} : { grant: grantId }) }, device, options)
+  if (value.state === 'closed' && value.by === 'keep' && value.proof === null) return { state: 'withdrawn' }
   if (value.state === 'closed') {
     const closure = recoverNodeClosure(value.proof, node, now)
     return closure ? { state: 'closed', closure } : invalid()

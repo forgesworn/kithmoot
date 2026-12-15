@@ -19,7 +19,8 @@ import { encodeRosterEvent } from './roster.js'
 import { SimRelay } from '../test/sim-relay.js'
 import { enrolNodeRoom, nodeTurnCredentials, queryNodeAccess, postNodeGrant, parseKithmootNodePairingLink, claimKithmootNode, nodeRoomTransport,
   nodeQuietRoomTransport, nodeCallFactory, nodeKeeperInbox, queryKithmootNodeStatus, assertNodeRoomTransport, assertNodeCallFactory,
-  requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission, type NodeDeviceAccess } from './kithmoot-node.js'
+  requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission, openHostedKithmootNode, queryNodeHostGrant, KithmootNodeError,
+  type NodeDeviceAccess } from './kithmoot-node.js'
 
 const NOW = 1_900_000_000
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -1275,4 +1276,44 @@ it('takes a second-watch opt-in only from a valid room access response', async (
   expect(await query(true)).toMatchObject({ state: 'active', secondBellWatch: true })
   for (const ignored of [undefined, false, 'true', 2]) expect(await query(ignored)).not.toHaveProperty('secondBellWatch')
   await expect(query(true, { ...f.grant, sig: '0'.repeat(128) })).rejects.toMatchObject({ reason: 'invalid' })
+})
+
+it('adds a node somebody else owns from its address, only when it says this key may host', async () => {
+  const host = localIdentity(generateSecretKey()), serviceKey = getPublicKey(generateSecretKey()), calls: string[] = []
+  let info: Record<string, unknown> = { v: 1, profile: 'kithmoot-node/1', origin: 'https://1.keep.example', serviceKey, relay: 'wss://1.keep.example/events',
+    calls: 'relay-only', files: 'off', hosts: true }
+  let mine: (() => Response) | undefined
+  const fetcher: typeof fetch = async (url, init) => {
+    calls.push(String(url))
+    if (String(url).endsWith('/node/v1/info')) return response(info)
+    const proof = JSON.parse(atob(String(new Headers(init?.headers).get('authorization')).slice(6))) as Event
+    expect(proof.pubkey).toBe(host.pubkey); expect(proof.tags.find(t => t[0] === 'u')?.[1]).toBe('https://1.keep.example/node/v1/hosts/mine'); expect(init?.body).toBe('{}')
+    return mine?.() ?? response({ v: 1, state: 'active', rooms: 2, guests: 3, expiration: NOW + 86400, open: 1 })
+  }
+  const options = { now: () => Math.floor(Date.now() / 1000), fetcher }
+  const pair = await openHostedKithmootNode(' 1.keep.example ', host, options)
+  expect(pair).toEqual({ v: 1, origin: 'https://1.keep.example', serviceKey, owner: host.pubkey, hosted: true })
+  expect(calls).toEqual(['https://1.keep.example/node/v1/info', 'https://1.keep.example/node/v1/hosts/mine'])
+  await expect(queryNodeHostGrant(pair, host, options)).resolves.toEqual({ state: 'active', rooms: 2, guests: 3, expiration: NOW + 86400, open: 1 })
+  // A host never sends an owner's status request, and an owner's pairing is never a host's.
+  calls.length = 0
+  await expect(queryKithmootNodeStatus(pair, host, options)).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(queryNodeHostGrant({ ...pair, hosted: undefined }, host, options)).rejects.toMatchObject({ reason: 'invalid' })
+  expect(calls).toEqual([])
+  mine = () => new Response(JSON.stringify({ error: 'host-grant-required' }), { status: 404, headers: { 'content-type': 'application/json' } })
+  await expect(openHostedKithmootNode('https://1.keep.example', host, options)).rejects.toMatchObject({ reason: 'refused', code: 'host-grant-required' })
+  mine = undefined; info = { ...info, hosts: undefined }
+  await expect(openHostedKithmootNode('1.keep.example', host, options)).rejects.toMatchObject({ status: 404, reason: 'refused' })
+  info = { ...info, hosts: true, origin: 'https://other.example' }
+  await expect(openHostedKithmootNode('1.keep.example', host, options)).rejects.toMatchObject({ reason: 'invalid' })
+  for (const bad of ['http://1.keep.example', '192.168.1.4', 'keep.local', '']) await expect(openHostedKithmootNode(bad, host, options)).rejects.toBeInstanceOf(KithmootNodeError)
+})
+
+it('reads a room the node closed itself as withdrawn, never as the keeper\'s closure', async () => {
+  const f = fixture(), at = Math.floor(Date.now() / 1000)
+  const options = (value: unknown) => ({ now: () => at, fetcher: (async () => response(value)) as typeof fetch })
+  const live = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, serviceKey: f.node.serviceKey, origin: 'https://node.example', now: at }), at)!
+  await expect(queryNodeAccess(live, '01'.repeat(16), f.identity, options({ state: 'closed', closedAt: 5, proof: null, by: 'keep' }))).resolves.toEqual({ state: 'withdrawn' })
+  await expect(queryNodeAccess(live, '01'.repeat(16), f.identity, options({ state: 'closed', closedAt: 5, proof: null }))).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(queryNodeAccess(live, '01'.repeat(16), f.identity, options({ state: 'closed', closedAt: 5, proof: { keep: true }, by: 'keep' }))).rejects.toMatchObject({ reason: 'invalid' })
 })

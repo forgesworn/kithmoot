@@ -178,7 +178,8 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
   const ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: c.host, serviceKey, salt, maxRooms: c.maxRooms })
   const relaySocket = join(directory, 'shelter.sock'), controlSocket = join(directory, 'node.sock')
   const supervisor = new NodeSupervisor(ledger, new SpryBackend({ local: `http://127.0.0.1:${c.spryPort}`, origin, key, turnSecret: secret, capacity: nodeRelayRange(c).count }), new ShelterBackend(relaySocket), c.host, key)
-  const http = nodeHttp(supervisor, { origin, origins: c.origins, serviceKey, turnPorts: c.turnPorts, secondBellWatch: c.secondBellWatch })
+  const http = nodeHttp(supervisor, { origin, origins: c.origins, serviceKey, turnPorts: c.turnPorts, secondBellWatch: c.secondBellWatch,
+    log: line => { console.log(line) } })
   const children = new Set<ChildProcess>(), timers = new Set<ReturnType<typeof setTimeout>>()
   let closing = false
   const launch = (binary: string, args: string[], environment: NodeJS.ProcessEnv, reports = false, failures = 0): void => {

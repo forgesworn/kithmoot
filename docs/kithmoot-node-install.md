@@ -14,6 +14,16 @@ The bundles include Node.js, Spry and Shelter. Shelter is `wok-roomd`, the
 room relay in the public Wok repository. The release includes dependency
 provenance and redistribution notices.
 
+## Hosting on rc.5
+
+The owner can now let another person host rooms under a grant.
+See [host limits, withdrawals and known limitations](kithmoot-node-hosts.md).
+The first applied host message upgrades the ledger to schema 4.  Older
+nodes refuse that ledger, so upgrading and then enabling hosting rules out
+an in-place downgrade to rc.4.  The service key can also prove its configured
+HTTPS origin to a client that already knows the key.  The ledger still
+requires the original hostname.
+
 ## Build and verify a release candidate
 
 Use Node 24. Supply a protected local input directory containing Linux `node`,
