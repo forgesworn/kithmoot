@@ -400,6 +400,22 @@ the requested number of half-second windows and through audience shutdown.
 Inspect `groups[].audience` and `groups[].measurement` in the result file
 and retain the individual HTTP wave summaries from stdout.
 
+For a sustained run, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
+`REALTIME_TRACE_AUDIO`. The fixed reader workload and packet trace
+cover short trials only. Set `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=300` for
+five minutes or `3600` for an hour. The interval starts after every
+player has confirmed the gallery. Leave `REALTIME_STAGE_SECONDS` at its
+usual setting. The stage continues to run through withdrawal, keeping
+the previous snapshot for comparison and summarising each interval.
+
+Up to 120 seconds the producer shows each protected screen once. For
+longer trials it shows both in turn at the start of each full minute.
+`roundStartsMs` records when each pair began. Each change must separately
+reach 95% of players within five seconds. For an hour, check for 60 rounds,
+120 changes and a final `windows[].elapsedMs` of at least 3,600,000.
+A final sample completes the last interval when the duration timer expires
+between observations.
+
 The proxy shares a 4 MiB write budget across all pending groups before
 allowing two milliseconds for I/O. It finishes a response that crosses the threshold. A
 single fragment can be up to 8 MiB. This limits the work between yields.
@@ -526,7 +542,7 @@ groups of ten. Set `KITHMOOT_AUDIENCE_JOIN_BATCH=1` for individual
 joins. Use at most 5,000 ms per interval and 60 seconds of total delay.
 For the 38 / 12 trial, set the total to 50, assign 12 to the remote browser,
 set the batch to one and the interval to 400 ms.
-The stage checks run through setup, both scene changes and shutdown.
+The stage checks run through setup, every scene change and shutdown.
 Each player starts measuring when its gallery first has the expected
 camera markers and microphone tones. The shared sampling period starts
 when everyone has decoded the gallery. The second stage participant
@@ -555,7 +571,7 @@ since the first verified gallery. `frames` counts presentation callbacks.
 of each viewer's measured time spent waiting and the percentage of frames
 dropped per viewer. It also gives the lowest presentation rate and longest
 frame gap among viewers. Inspect frame loss and gaps separately. Use
-the two screen changes to assess delay through the broadcast path.
+each screen change to assess delay through the broadcast path.
 
 `windows` samples all players roughly every
 second between gallery approval and the end of the sample period. Each

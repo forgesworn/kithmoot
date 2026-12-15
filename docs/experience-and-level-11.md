@@ -276,8 +276,12 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Reducing input decoder delay](programme-listening.md#removing-delay-from-the-incoming-video-decoder)
   gave six passes with 50 viewers across cold and live starts, including
   two 120-second runs. One viewer host had under 4% median spare CPU in
-  both longer runs. Repeat on independent viewer machines with headroom
-  before scaling. Audience authorisation,
+  both longer runs. The [first hour with 50 viewers](programme-listening.md#sustained-playback-with-50-viewers)
+  failed 22 shared playback checks. All late screen confirmations came
+  from the smaller viewer group. Stage audio gaps clustered around
+  minute 53. Isolate playback drift and the audio interruption, then
+  repeat on independent machines with headroom before scaling.
+  Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
 - **G22c — Make watching effortless.** One link opens a player with sound

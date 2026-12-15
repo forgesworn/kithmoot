@@ -1376,6 +1376,58 @@ reports under `km-switch-20261215`. Repeat on independent viewer machines
 with sustained spare capacity. Phone playback, speech, screen readability
 and an hour under load still need separate tests.
 
+## Sustained playback with 50 viewers
+
+**The hour failed.** A short rehearsal missed the drift in screen
+changes and the burst of stage audio gaps. Keep the capacity claim
+open and repeat with more spare capacity on the viewer hosts.
+
+We repeated the cold start above with VideoToolbox, one-second
+keyframes and the same 40 / 10 split. Every minute, the producer
+selected the first protected screen and then the second. All 50
+players confirmed each picture before the next selection. The
+[rehearsal](../experiments/meeting-audience/README.md) sampled the
+players together about once per second. The stage checked all 270
+directed audio paths and 105 visible camera and share paths throughout.
+Sound came from generated tones with hardware output disabled.
+
+| Requested | Common observation | Gallery p95 | Slowest change p95 | Incomplete windows | Missed tones / checks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 minutes | 299.658 s | 2,516 ms | 3,900 ms | 0 / 286 | 0 / 2,402,304 |
+| 1 hour | 3,600.893 s | 2,422 ms | 8,376 ms | 22 / 3,406 | 1,932 / 28,809,472 |
+
+The preliminary five-minute run passed the original checks but its last
+common sample ended 342 ms early. The runner now completes the final
+interval and checks its duration. Only the hour used that revision.
+The longest interval between common samples was 2.99 seconds in the hour.
+
+**Screen delay.** In the hour, 67 of 120 changes exceeded five seconds at
+p95. All 570 late confirmations and all 72 player waiting events came from
+the ten M1 viewers. The first late confirmation came on change 27, about
+13 minutes in. Their maximum observed distance behind the seekable end
+was 6.987 seconds. The M4 players confirmed all changes within 2.958
+seconds. Median CPU idle was 11.14% on the M1 and 39.83% on the M4.
+Browser load, host differences and the remote path are confounded.
+Repeat across smaller viewer groups and measure drift against the live
+edge before tuning playback speed.
+
+**Audio.** Every viewer missed at least one tone check, even though
+no player met the one-second stall criterion. About 53 minutes into
+common playback, two adjacent stage samples counted 111 gaps longer
+than 150 ms across audio paths, including 17 on producer inputs.
+Those counts can include many paths affected at the same time.
+All 40 M4 players failed the same common check shortly afterwards.
+Investigate the producer and stage scheduling around that burst
+separately from the earlier screen delay. Tone detection cannot
+establish speech quality.
+
+No stage picture froze or exposed a protected centre in the samples.
+Withdrawal cleared all players within 202 ms. The
+[aggregate measurements and build identities](evidence/programme-sustained-20261215.json)
+include both trials. Private results are under `km-soak-20261215`.
+This exercise used simulated approvals on two Macs. Independent hosts,
+real phones, speech and two full runs with 2,000 players remain open.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both
