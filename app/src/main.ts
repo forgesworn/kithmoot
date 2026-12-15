@@ -436,8 +436,8 @@ import './diagnostics.css'
 import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
 import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { dialAngle } from './privacy-dial-input.js'
-import { renderPrivacyDial } from './privacy-dial.js'
-import { devicePrivacyJourney, privacyLevel, roomPrivacyJourney } from './privacy-journey.js'
+import { renderPrivacyDial, type QuickPrivacyAction } from './privacy-dial.js'
+import { devicePrivacyJourney, privacyLevel, roomPrivacyJourney, type RoomDoor, type RoomPowers } from './privacy-journey.js'
 import { loadCallStun, parseCallStun, saveCallStun, withDeviceStun } from './call-stun.js'
 import { BoxRelayReader } from './box-relay-reader.js'
 import { BoxDiscovery, boxDiscoveryRevision } from './box-discovery.js'
@@ -692,8 +692,9 @@ function setDeliveryReceipts(on: boolean): boolean {
   renderRoomPrivacyScore()
   return saved === on
 }
-function applyPrivacyChoice(action: 'profiles' | 'delivery'): boolean {
+function applyPrivacyChoice(action: QuickPrivacyAction): boolean {
   if (action === 'delivery') return setDeliveryReceipts(false)
+  if (action === 'knock') return chooseKnock(true)
   return setPublicProfiles(false)
 }
 const SEND_DELAYS = [0, 5, 10]
@@ -8343,6 +8344,34 @@ function roomPrivacyAdmission(roomId: string): 'approved' | 'members' | 'link' {
   return roomPolicy?.members?.length ? 'members' : 'link'
 }
 
+/** Who answers this room's link, from this device: what the privacy dial says
+ *  about a room anyone with the link can enter. The knock switch is this
+ *  device's alone, so it never closes the door for the room. */
+function roomPrivacyDoor(roomId: string): RoomDoor {
+  if (keeperParticipant !== undefined) return 'keeper'
+  if (roomUsesBothy) return 'bothy'
+  const invitation = roomInvitationCapability
+  if (!invitation) return 'legacy'
+  if (invitation.persistent) return 'walk-in'
+  if (invitationAuthoritySk !== undefined && !invitation.ownerApprovedRoom && !cannotAnswerRoomLink()) return knockOn(roomId) ? 'device-asks' : 'device-open'
+  return 'others'
+}
+
+/** What this person can change in the room on screen, for the privacy dial. */
+function roomPrivacyPowers(roomId: string): RoomPowers {
+  const maker = isRoomAuthority()
+  return {
+    door: roomPrivacyDoor(roomId), maker,
+    // The same conditions as Move room to your node being shown and enabled.
+    move: maker && !nodeRoom && !roomUsesBothy && !movingExistingRoom && !!session && !!nostrSession?.signer && !!loadPairedNode(deviceStore, nostrSession.pubkey),
+    recover: canRecoverExposedLink(),
+    relays: !nodeRoom && !roomUsesBothy && roomRelayScope !== 'default',
+    calls: !nodeRoom && !roomUsesBothy,
+    keeper: keeperParticipant !== undefined,
+    node: !!nodeRoom,
+  }
+}
+
 function renderRoomPrivacyScore(): void {
   const roomId = currentRoomId()
   if (!roomId) { $('roomPrivacyScore').hidden = true; return }
@@ -8359,24 +8388,27 @@ function renderRoomPrivacyScore(): void {
   const calls = privacyCalls(true)
   const milestones = roomPrivacyJourney({
     admission, quiet, relays, files, calls, textOnly: roomUsesBothy, deliveryReceipts: sendsDeliveryReceipts(localStorage),
+    powers: roomPrivacyPowers(roomId),
   })
   const level = privacyLevel(milestones)
   renderPrivacyCircle($('roomPrivacyScore'), level, 'Room privacy level')
   if (infoSheet().open && infoPage === 'privacy') {
     renderPrivacyDial($('roomPrivacyDial'), {
       scope: 'room', key: roomId, milestones, apply: applyPrivacyChoice,
-      canOpen: action => action !== 'invitations' || (roomMenuModel().invite && !roomUsesBothy),
+      // The journey offers only what this person can change here (`roomPrivacyPowers`).
+      canOpen: () => true,
       open: (action, from) => {
-        if (action === 'invitations') showInfoPage('invite', from)
-        else if (action === 'roomRoutes' && !nodeRoom && !roomUsesBothy && roomRelayScope !== 'default') {
-          relaySettings.open(from)
-        } else if (action === 'roomFiles' || action === 'roomRoutes') {
-          const details = $('privacyRoomDetails') as HTMLDetailsElement
-          details.open = true
-          const row = $('roomPrivacyChecks').querySelector<HTMLElement>(action === 'roomFiles' ? '[data-check="files"]' : '[data-check="relays"]')!
-          row.focus()
-          row.scrollIntoView({ block: 'center' })
-        } else {
+        if (action === 'roomRoutes') relaySettings.open(from)
+        else if (action === 'moveRoom') {
+          // The page may have opened without the first page's render: bring the button up to date.
+          renderRoomInfo()
+          ;($('privacyRoomDetails') as HTMLDetailsElement).open = true
+          const move = $('moveRoomToNode')
+          move.focus()
+          move.scrollIntoView({ block: 'center' })
+        } else if (action === 'replaceKey') $('recoverExposedLink').click()
+        else if (action === 'knock') chooseKnock(true)
+        else {
           closeRoomSheet()
           openDestination('settings')
           openPrivacyCheck(action, from)
@@ -15135,6 +15167,8 @@ function ingestControl(messages: ChatMessage[]): void {
         renderHost()
         renderApprovals()
         renderChannels()
+        // A keeper room: the privacy dial says who decides who joins.
+        renderRoomPrivacyScore()
         break
       }
       case 'meeting':
@@ -26242,15 +26276,20 @@ $('toggleNotifyText').addEventListener('click', () => {
 
 $('toggleKeep').addEventListener('click', () => setKeepRoomChoice($('toggleKeep').dataset.on !== 'true'))
 $('toggleSpryShare').addEventListener('click', () => { void setSpryShareChoice($('toggleSpryShare').dataset.on !== 'true') })
-$('toggleKnock').addEventListener('click', () => {
+$('toggleKnock').addEventListener('click', () => { chooseKnock($('toggleKnock').dataset.on !== 'true') })
+/** The switch, from Room details or in place from the privacy dial. Says
+ *  whether this device now holds the choice. */
+function chooseKnock(on: boolean): boolean {
   const roomId = currentRoomId()
-  if (!roomId) return
-  setKnock(roomId, $('toggleKnock').dataset.on !== 'true')
+  if (!roomId) return false
+  setKnock(roomId, on)
   renderKnockChoice()
   renderMeetingCode()
   // The host loop reads the switch when it starts, so start it again.
   serveCurrentInvitation()
-})
+  renderRoomPrivacyScore()
+  return knockOn(roomId) === on
+}
 $('toggleNudge').addEventListener('click', () => {
   const button = $('toggleNudge') as HTMLButtonElement
   button.disabled = true
@@ -31771,7 +31810,7 @@ function renderPrivacyScore(): void {
     scope: 'device', key: 'device', milestones, apply: applyPrivacyChoice,
     canOpen: () => true,
     open: (action, from) => {
-      if (action !== 'roomRoutes' && action !== 'roomFiles' && action !== 'invitations') openPrivacyCheck(action, from)
+      if (action !== 'roomRoutes' && action !== 'knock' && action !== 'moveRoom' && action !== 'replaceKey') openPrivacyCheck(action, from)
     },
   })
   const checks = privacyChecks({ ...facts, ...calls })

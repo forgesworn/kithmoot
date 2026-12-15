@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { devicePrivacyJourney, privacyAgentPrompt, privacyLevel, roomPrivacyJourney } from './privacy-journey.js'
+import { devicePrivacyJourney, privacyAgentPrompt, privacyLevel, roomPrivacyJourney, type RoomDoor, type RoomPowers } from './privacy-journey.js'
 import type { CallPrivacy, PrivacyRoute, PrivacyTrust } from './privacy-score.js'
 
 const route = (trust: PrivacyTrust): PrivacyRoute => ({ trust, service: 'test-service.example' })
@@ -11,7 +11,8 @@ const direct: CallPrivacy = { hideIp: false, stun: pub, turn: pub }
 const relayOnly: CallPrivacy = { hideIp: true, stun: off, turn: own }
 
 const device = { calls: direct, files: pub, relays: pub, publicProfiles: true, deliveryReceipts: true, publicAccountNetwork: true }
-const room = { calls: direct, files: pub, relays: pub, admission: 'link' as const, quiet: false, deliveryReceipts: true, textOnly: false }
+const member: RoomPowers = { door: 'walk-in', maker: false, move: false, recover: false, relays: true, calls: true, keeper: false, node: false }
+const room = { calls: direct, files: pub, relays: pub, admission: 'link' as const, quiet: false, deliveryReceipts: true, textOnly: false, powers: member }
 
 describe('the privacy dial', () => {
   it('starts at one, and marks future preparations before all previous levels are configured', () => {
@@ -91,4 +92,91 @@ it('offers verification for configured steps and troubleshooting for a failed re
   expect(prompt).not.toContain('switch off')
   const failed = roomPrivacyJourney({ ...room, calls: { ...relayOnly, turn: { ...chosen, testFailed: true } } })[6]!
   expect(privacyAgentPrompt(failed, 'room', 7)).toContain('failed its last test')
+})
+
+describe('every open room step offers a control this person can use, or says who can', () => {
+  const join = (door: RoomDoor, over: Partial<RoomPowers> = {}) => roomPrivacyJourney({ ...room, powers: { ...member, door, ...over } })[1]!
+  const files = (over: Partial<RoomPowers> = {}) => roomPrivacyJourney({ ...room, powers: { ...member, ...over } })[4]!
+
+  it('in a keeper room, admin or member, says only the keeper’s operator decides, with no button', () => {
+    const step = join('keeper', { keeper: true })
+    expect(step.achieved).toBe(false)
+    expect(step.evidence).toBe('Anyone with the link can join. This room’s keeper lets them in.')
+    expect(step.step).toBe('Only whoever runs this room’s keeper can change who can join.')
+    expect(step.action).toBeUndefined()
+    // Holding the room's key (an admin's device signed in as its maker) changes nothing here.
+    expect(join('keeper', { keeper: true, maker: true, move: true }).action).toBeUndefined()
+  })
+
+  it('counts a device that asks first as open, says so, and turns the switch on in place', () => {
+    const open = join('device-open', { maker: true })
+    expect(open.achieved).toBe(false)
+    expect(open.evidence).toBe('Anyone with the link can join. This device lets them straight in.')
+    expect(open).toMatchObject({ action: 'knock', actionLabel: 'Ask me before letting people in' })
+    const asks = join('device-asks', { maker: true })
+    expect(asks.achieved).toBe(false)
+    expect(asks.evidence).toContain('Other members’ devices answer the link too')
+    expect(asks.action).toBeUndefined()
+    expect(asks.step).toBe('To approve everyone who joins, pair your KithMoot node in Settings, then move this room to it.')
+    expect(join('device-asks', { maker: true, move: true })).toMatchObject({ action: 'moveRoom', actionLabel: 'Move room to your node' })
+  })
+
+  it('tells a member who can change who joins, with no button', () => {
+    for (const door of ['device-asks', 'others', 'walk-in'] as const) {
+      const step = join(door)
+      expect(step.action).toBeUndefined()
+      expect(step.step).toBe('Only the person who made this room can change who can join.')
+    }
+    expect(join('walk-in').evidence).toBe('Anyone with the link can join without asking.')
+    expect(join('others').evidence).toBe('Anyone with the link can ask to join. Other members’ devices let them in.')
+    expect(join('walk-in', { maker: true, move: true }).action).toBe('moveRoom')
+    expect(join('bothy').action).toBeUndefined()
+    expect(join('bothy').step).toContain('Invitations are off on this Bothy route')
+  })
+
+  it('offers the shared-key replacement only where it can run', () => {
+    expect(join('legacy', { recover: true })).toMatchObject({ action: 'replaceKey', actionLabel: 'Replace this room’s shared key' })
+    expect(join('legacy').action).toBeUndefined()
+    expect(join('legacy').step).toContain('Start a new room')
+  })
+
+  it('shows no button on a met join step', () => {
+    for (const admission of ['members', 'approved'] as const) {
+      const step = roomPrivacyJourney({ ...room, admission, powers: { ...member, door: 'device-open' } })[1]!
+      expect(step.achieved).toBe(true)
+      expect(step.action).toBeUndefined()
+    }
+  })
+
+  it('never offers a room storage button: it says who can choose shared storage', () => {
+    expect(files().action).toBeUndefined()
+    expect(files().step).toBe('Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.')
+    expect(files({ keeper: true }).step).toContain('Only whoever runs this room’s keeper')
+    const services = roomPrivacyJourney({ ...room, relays: own, calls: relayOnly })[7]!
+    expect(services.requirements?.find(check => !check.ready)).toMatchObject({ label: 'Controlled room storage or uploads off' })
+    expect(services.requirements?.every(check => check.label !== 'Controlled room storage or uploads off' || !check.action)).toBe(true)
+    expect(services.action).toBeUndefined()
+    expect(services.step).toBe(files().step)
+  })
+
+  it('in a node room offers no device settings the node’s route and calls ignore', () => {
+    const node = { ...member, door: 'walk-in' as const, relays: false, calls: false, node: true }
+    const chosenNode = route('chosen')
+    const milestones = roomPrivacyJourney({ ...room, admission: 'approved', deliveryReceipts: false, relays: chosenNode, files: off, calls: { hideIp: true, stun: off, turn: chosenNode }, powers: node })
+    for (const index of [1, 3, 4, 5, 6]) expect(milestones[index]!.action, `level ${index + 1}`).toBeUndefined()
+    expect(milestones.slice(0, 7).every(step => step.achieved)).toBe(true)
+    const services = milestones[7]!
+    expect(services.achieved).toBe(false)
+    expect(services.action).toBeUndefined()
+    expect(services.step).toBe('Only whoever runs this room’s node controls its route.')
+    expect(services.requirements?.some(check => check.action)).toBe(false)
+  })
+
+  it('keeps room routes and call relays where this device’s settings apply', () => {
+    const milestones = roomPrivacyJourney(room)
+    expect(milestones[3]).toMatchObject({ action: 'roomRoutes', actionLabel: 'Review room routes' })
+    expect(milestones[5]).toMatchObject({ action: 'calls' })
+    expect(milestones[6]).toMatchObject({ action: 'turn', actionLabel: 'Review call relays' })
+    expect(milestones[7]).toMatchObject({ action: 'roomRoutes' })
+  })
 })

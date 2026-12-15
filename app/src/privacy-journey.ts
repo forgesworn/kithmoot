@@ -1,6 +1,7 @@
 import type { CallPrivacy, PrivacyCheckId, PrivacyRoute } from './privacy-score.js'
 
-export type PrivacyJourneyAction = PrivacyCheckId | 'invitations' | 'roomRoutes' | 'roomFiles'
+/** `knock` is applied in place; `roomRoutes`, `moveRoom` and `replaceKey` open the exact control. */
+export type PrivacyJourneyAction = PrivacyCheckId | 'roomRoutes' | 'knock' | 'moveRoom' | 'replaceKey'
 
 export interface PrivacyMilestone {
   title: string
@@ -28,11 +29,114 @@ interface DeviceJourney extends JourneyRoutes {
   publicAccountNetwork: boolean
 }
 
+/**
+ * Who answers a room's link, as this device sees it, for a room anyone with
+ * the link can enter. Only `admission` decides whether level 2 is met; the
+ * door decides what the dial says and offers about it.
+ */
+export type RoomDoor =
+  /** A keeper answers the link; only whoever runs it can change that. */
+  | 'keeper'
+  /** A Bothy text route, which has no invitations of its own. */
+  | 'bothy'
+  /** This device answers the temporary link and lets people straight in. */
+  | 'device-open'
+  /** This device answers the temporary link and asks its owner first. */
+  | 'device-asks'
+  /** Other members' devices answer the temporary link; this one does not. */
+  | 'others'
+  /** A group link that lets anyone in by itself. */
+  | 'walk-in'
+  /** An older link that carries the room's key. */
+  | 'legacy'
+
+/** What this person can change in this room. Every open step offers one of
+ *  these or says, in a fixed sentence, who can; never a button to a page with
+ *  nothing this person can change. */
+export interface RoomPowers {
+  door: RoomDoor
+  /** This device holds the room's own key: it made the room. */
+  maker: boolean
+  /** Move room to your node can run now: the maker, with a paired node. */
+  move: boolean
+  /** Replace this room's shared key can run now. */
+  recover: boolean
+  /** This device's relay settings choose the room's message route. */
+  relays: boolean
+  /** This device's call settings reach this room's calls (not a node's, not text-only). */
+  calls: boolean
+  /** The room has a keeper, which alone can name shared storage. */
+  keeper: boolean
+  /** The room is hosted on a KithMoot node, whose host runs its routes. */
+  node: boolean
+}
+
 interface RoomJourney extends JourneyRoutes {
   admission: 'approved' | 'members' | 'link'
   quiet: boolean
   deliveryReceipts: boolean
   textOnly: boolean
+  powers: RoomPowers
+}
+
+type JoinStep = Pick<PrivacyMilestone, 'step' | 'evidence' | 'action' | 'actionLabel'>
+
+const ONLY_MAKER = 'Only the person who made this room can change who can join.'
+
+/** For a door this device does not hold closed: the maker's way to approve
+ *  everyone, or who can. */
+function makerJoinStep(powers: RoomPowers): Pick<PrivacyMilestone, 'step' | 'action' | 'actionLabel'> {
+  if (!powers.maker) return { step: ONLY_MAKER }
+  return powers.move
+    ? { step: 'To approve everyone who joins, move this room to your KithMoot node.', action: 'moveRoom', actionLabel: 'Move room to your node' }
+    : { step: 'To approve everyone who joins, pair your KithMoot node in Settings, then move this room to it.' }
+}
+
+/** A keeper room. Kept apart: an ask-first keeper mode will replace it. */
+function keeperJoinStep(): JoinStep {
+  return {
+    evidence: 'Anyone with the link can join. This room’s keeper lets them in.',
+    step: 'Only whoever runs this room’s keeper can change who can join.',
+  }
+}
+
+function joinStep(admission: RoomJourney['admission'], powers: RoomPowers): JoinStep {
+  if (admission === 'members') return { step: 'Only named members can join.', evidence: 'Only named members can join.' }
+  if (admission === 'approved') return { step: 'Joining needs approval.', evidence: 'Joining needs approval.' }
+  switch (powers.door) {
+    case 'keeper': return keeperJoinStep()
+    case 'bothy': return { evidence: 'Anyone with the link can join.', step: 'Invitations are off on this Bothy route. ' + ONLY_MAKER }
+    case 'device-open': return {
+      evidence: 'Anyone with the link can join. This device lets them straight in.',
+      step: 'This device can ask you before letting anyone in. Other members’ devices answer the link too.',
+      action: 'knock', actionLabel: 'Ask me before letting people in',
+    }
+    case 'device-asks': return {
+      evidence: 'This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.',
+      ...makerJoinStep(powers),
+    }
+    case 'others': return { evidence: 'Anyone with the link can ask to join. Other members’ devices let them in.', ...makerJoinStep(powers) }
+    case 'walk-in': return { evidence: 'Anyone with the link can join without asking.', ...makerJoinStep(powers) }
+    case 'legacy': return {
+      evidence: 'Anyone with the link can join. The link carries this room’s key.',
+      ...powers.recover
+        ? { step: 'Replace the shared key, then approve each device as it returns.', action: 'replaceKey' as const, actionLabel: 'Replace this room’s shared key' }
+        : { step: 'This older link cannot ask first. Start a new room to choose who can join.' },
+    }
+  }
+}
+
+/** Nobody in the room can name shared storage from here; say who can. */
+function roomFilesWho(powers: RoomPowers): string {
+  return powers.keeper
+    ? 'Only whoever runs this room’s keeper can choose shared storage for everyone. You choose where your own files go in Settings.'
+    : 'Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.'
+}
+
+function routeWho(powers: RoomPowers, what: 'route' | 'call relay'): string {
+  return powers.node ? `Only whoever runs this room’s node controls its ${what}.`
+    : powers.door === 'bothy' ? `Only whoever runs this room’s Bothy controls its ${what}.`
+    : `Only the person who made this room can change its ${what}.`
 }
 
 const protocols: readonly PrivacyMilestone[] = [
@@ -162,7 +266,22 @@ export function devicePrivacyJourney({ calls, files, relays, publicProfiles, del
   ]
 }
 
-export function roomPrivacyJourney({ calls, files, relays, admission, quiet, deliveryReceipts, textOnly }: RoomJourney): PrivacyMilestone[] {
+export function roomPrivacyJourney({ calls, files, relays, admission, quiet, deliveryReceipts, textOnly, powers }: RoomJourney): PrivacyMilestone[] {
+  const routeAction = powers.relays ? 'roomRoutes' as const : undefined
+  const callAction = !textOnly && powers.calls
+  const services = [
+    { label: 'Controlled message route', ready: relays.trust === 'controlled', action: routeAction,
+      step: routeAction ? 'Use verified circle relays for this room, or a KithMoot node you run.' : routeWho(powers, 'route'), actionLabel: 'Review room routes' },
+    { label: 'Controlled room storage or uploads off', ready: controlled(files), action: undefined, step: roomFilesWho(powers), actionLabel: undefined },
+    ...(textOnly ? [] : [{ label: 'Managed call relay with no reported public fallback', ready: calls.turn.trust === 'controlled',
+      action: callAction ? 'turn' as const : undefined,
+      step: callAction ? 'Pair a Spry call relay with no public fallback, or run the call relay on this device.' : routeWho(powers, 'call relay'),
+      actionLabel: 'Review call relays' }]),
+  ]
+  const servicesReady = services.every(check => check.ready)
+  const missing = services.find(check => !check.ready)
+  const join = joinStep(admission, powers)
+  const filesReady = selected(files) || files.trust === 'off'
   return [
     {
       title: 'Start with an encrypted room',
@@ -173,10 +292,8 @@ export function roomPrivacyJourney({ calls, files, relays, admission, quiet, del
     {
       title: 'Decide who can join',
       why: 'Forwarded links can travel further than you intended. Named members or join approval give you a say in who enters.',
-      step: 'Review this room’s invitation options. If the room uses a shared link, use approval or a room restricted to named members.',
       achieved: admission !== 'link',
-      evidence: admission === 'link' ? 'Anyone with the link can join.' : admission === 'members' ? 'Only named members can join.' : 'Joining needs approval.',
-      action: 'invitations', actionLabel: 'Review invitations',
+      ...join,
       agent: 'Help me check who can join my KithMoot room. Explain how to use named members or approval and how to deal with links that have already been shared.',
     },
     {
@@ -192,17 +309,16 @@ export function roomPrivacyJourney({ calls, files, relays, admission, quiet, del
     {
       title: 'Choose this room’s message route',
       why: 'Message relays see when devices connect and when encrypted traffic passes through.',
-      step: 'Review which relays or node this room uses. Choose a route whose operators the room can trust.',
+      step: routeAction ? 'Review which relays this room uses on this device. Choose relays whose operators the room can trust.' : routeWho(powers, 'route'),
       achieved: selected(relays), evidence: relays.service,
-      action: 'roomRoutes', actionLabel: 'Review room routes',
+      ...(routeAction ? { action: routeAction, actionLabel: 'Review room routes' } : {}),
       agent: 'Help me inspect the relays, Bothy or KithMoot node for this room. Explain who operates each route and how to test a chosen route with another participant.',
     },
     {
       title: 'Agree where room files go',
       why: 'A shared storage policy lets people know which service can see upload timing and encrypted file sizes.',
-      step: 'Ask the room owner to choose shared storage the group trusts or turn shared uploads off where the room supports it.',
-      achieved: selected(files) || files.trust === 'off', evidence: files.service,
-      action: 'roomFiles', actionLabel: 'Review room storage',
+      step: roomFilesWho(powers),
+      achieved: filesReady, evidence: files.service,
       agent: 'Show me how to review the shared file policy for a KithMoot room. Check whether users choose storage individually or the room has a shared policy. Explain how the owner can select trusted storage or disable uploads.',
     },
     {
@@ -210,34 +326,31 @@ export function roomPrivacyJourney({ calls, files, relays, admission, quiet, del
       why: textOnly ? 'This Bothy route carries text only. There is no call connection to expose an IP address.'
         : 'Routing calls through a relay keeps direct connections from revealing your IP address to other callers.',
       step: textOnly ? 'If the room moves to a route with calls, check its IP protection again.'
-        : 'Check how calls are routed from this device. On a direct route, use Hide my IP address in Calls and test the connection.',
+        : callAction ? 'Check how calls are routed from this device. On a direct route, use Hide my IP address in Calls and test the connection.'
+        : 'Calls in this room go through its node, so other callers do not see your IP address.',
       achieved: textOnly || hidesIp(calls), failedRelayTest: !textOnly && calls.turn.testFailed,
-      evidence: textOnly ? undefined : ipEvidence(calls) + ' Reopen this room after changing call settings.',
-      ...(textOnly ? {} : { action: 'calls', actionLabel: 'Open call settings',
-        agent: 'Check how my device routes KithMoot calls for this room. Show me how to use relay-only calls and check that the room still connects.' }),
+      evidence: textOnly ? undefined : callAction ? ipEvidence(calls) + ' Reopen this room after changing call settings.' : undefined,
+      ...(textOnly ? {} : { agent: 'Check how my device routes KithMoot calls for this room. Show me how to use relay-only calls and check that the room still connects.' }),
+      ...(callAction ? { action: 'calls' as const, actionLabel: 'Open call settings' } : {}),
     },
     {
       title: 'Know who carries calls',
       why: textOnly ? 'This room has no call relay on its current route.'
         : 'A chosen call relay makes it clear who can see call timing and connection addresses from this device.',
       step: textOnly ? 'Review TURN when choosing a route that supports calls.'
-        : 'Choose a TURN relay you trust or use a room hosted on a trusted node. Test a call with another participant.',
+        : callAction ? 'Choose a TURN relay you trust or use a room hosted on a trusted node. Test a call with another participant.'
+        : routeWho(powers, 'call relay'),
       achieved: textOnly || selected(calls.turn), evidence: textOnly ? undefined : calls.turn.service, failedRelayTest: !textOnly && calls.turn.testFailed,
-      ...(textOnly ? {} : { action: 'turn', actionLabel: 'Review call relays',
-        agent: 'Help me review which TURN relay my device uses in this KithMoot room. Compare choosing a TURN relay with hosting the room on a node and give me a two-device call test.' }),
+      ...(textOnly ? {} : { agent: 'Help me review which TURN relay my device uses in this KithMoot room. Compare choosing a TURN relay with hosting the room on a node and give me a two-device call test.' }),
+      ...(callAction ? { action: 'turn' as const, actionLabel: 'Review call relays' } : {}),
     },
     {
       title: 'Bring the room’s services under your control',
       why: 'The room relies less on outside operators when its routing and storage are controlled by people it trusts.',
-      step: 'Use a paired node or verified circle relays, confirm controlled or disabled file storage, and check the relay and fallback for any calls this room supports.',
-      achieved: relays.trust === 'controlled' && controlled(files) && (textOnly || calls.turn.trust === 'controlled'),
-      requirements: [
-        { label: 'Controlled message route', ready: relays.trust === 'controlled', action: 'roomRoutes' },
-        { label: 'Controlled room storage or uploads off', ready: controlled(files), action: 'roomFiles' },
-        ...(textOnly ? [] : [{ label: 'Managed call relay with no reported public fallback', ready: calls.turn.trust === 'controlled', action: 'turn' as const }]),
-      ],
-      action: relays.trust !== 'controlled' ? 'roomRoutes' : !controlled(files) ? 'roomFiles' : textOnly ? 'roomRoutes' : 'turn',
-      actionLabel: relays.trust !== 'controlled' ? 'Review room routes' : !controlled(files) ? 'Review room storage' : textOnly ? 'Review room routes' : 'Review call relays',
+      step: missing?.step ?? 'Use a paired node or verified circle relays, confirm controlled or disabled file storage, and check the relay and fallback for any calls this room supports.',
+      achieved: servicesReady,
+      requirements: services.map(({ label, ready, action }) => ({ label, ready, ...(action ? { action } : {}) })),
+      ...(missing?.action ? { action: missing.action, actionLabel: missing.actionLabel } : {}),
       agent: 'Help the room owner plan a move to infrastructure we control. Check KithMoot node or circle relays, Wildbloom, TURN and public fallback. Work out how to keep invitations, message history and uploads available, then propose a test before moving people.',
     },
     ...protocols,

@@ -1,11 +1,15 @@
 import { connectDialInput, dialAngle } from './privacy-dial-input.js'
 import { privacyAgentPrompt, privacyLevel, type PrivacyJourneyAction, type PrivacyMilestone } from './privacy-journey.js'
 
+/** Settings the dial changes in place, on this device. */
+export type QuickPrivacyAction = 'profiles' | 'delivery' | 'knock'
+const QUICK: readonly PrivacyJourneyAction[] = ['profiles', 'delivery', 'knock'] satisfies QuickPrivacyAction[]
+
 interface DialView {
   scope: 'device' | 'room'
   key: string
   milestones: readonly PrivacyMilestone[]
-  apply: (action: 'profiles' | 'delivery') => boolean
+  apply: (action: QuickPrivacyAction) => boolean
   canOpen: (action: PrivacyJourneyAction) => boolean
   open: (action: PrivacyJourneyAction, from: HTMLElement) => void
 }
@@ -54,7 +58,7 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   let earned = 1
   let preview: number | undefined
   let currentAction: PrivacyJourneyAction | undefined
-  let quick: 'profiles' | 'delivery' | undefined
+  let quick: QuickPrivacyAction | undefined
   let prompt = ''
   let renderedGuidance = ''
   let renderedRequirements = ''
@@ -93,7 +97,8 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
     field('evidence').hidden = !milestone.evidence
     field('evidence').classList.toggle('ready', milestone.achieved)
     const requirementList = milestone.requirements ?? []
-    const requirementKey = JSON.stringify(requirementList)
+    // A requirement's button belongs to the room it was made for.
+    const requirementKey = JSON.stringify([view.key, requirementList])
     if (renderedRequirements !== requirementKey) {
       renderedRequirements = requirementKey
       requirements.replaceChildren(...requirementList.map(requirement => {
@@ -118,7 +123,7 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
     }
     currentAction = milestone.action && view.canOpen(milestone.action) ? milestone.action : undefined
     action.hidden = !currentAction
-    quick = !milestone.achieved && (currentAction === 'profiles' || currentAction === 'delivery') ? currentAction : undefined
+    quick = !milestone.achieved && currentAction && QUICK.includes(currentAction) ? currentAction as QuickPrivacyAction : undefined
     setText('action', quick === 'profiles' ? 'Turn off public lookups'
       : quick === 'delivery' ? 'Turn off confirmations on this device' : milestone.actionLabel ?? '')
     reset.hidden = level === next
