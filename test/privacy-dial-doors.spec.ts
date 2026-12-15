@@ -76,8 +76,8 @@ test('a browser room’s host asks first right in the dial, and is told other de
     const d = dial(page)
     await expect(d.heading).toHaveText('Decide who can join')
     await expect(d.evidence).toHaveText('This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.')
-    await expect(d.how).toHaveText('To approve everyone who joins, pair your KithMoot node in Settings, then move this room to it.')
-    await expect(d.action).toBeHidden()
+    await expect(d.how).toHaveText('To approve everyone who joins, pair your KithMoot node, then move this room to it.')
+    await expect(d.action).toHaveText('Pair your node')
     await shot(page, info, 'browser-level2')
 
     // With the switch off on the invite page, the dial offers it back in place.
@@ -92,12 +92,18 @@ test('a browser room’s host asks first right in the dial, and is told other de
     await d.action.click()
     await expect(d.feedback).toHaveText('Saved on this device.')
     await expect(d.evidence).toHaveText('This device asks you before letting anyone in. Other members’ devices answer the link too and may let people straight in.')
-    await expect(d.action).toBeHidden()
+    await expect(d.action).toHaveText('Pair your node')
     await expect(page.locator('#toggleKnock')).toHaveAttribute('data-on', 'true')
 
     // Nobody in a room without a keeper can choose shared storage: it says so, with no button.
     await d.level(5)
     await expect(d.how).toHaveText('Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.')
     await expect(d.action).toBeHidden()
+
+    // The maker's way to approve everyone opens the node pairing page itself.
+    await d.level(2)
+    await d.action.click()
+    await expect(page.locator('[data-settings-page="callNode"]')).toBeVisible()
+    await expect(page.locator('#nodeAccountNote')).toBeVisible()
   } finally { await context.close() }
 })

@@ -116,8 +116,8 @@ describe('every open room step offers a control this person can use, or says who
     const asks = join('device-asks', { maker: true })
     expect(asks.achieved).toBe(false)
     expect(asks.evidence).toContain('Other members’ devices answer the link too')
-    expect(asks.action).toBeUndefined()
-    expect(asks.step).toBe('To approve everyone who joins, pair your KithMoot node in Settings, then move this room to it.')
+    expect(asks.step).toBe('To approve everyone who joins, pair your KithMoot node, then move this room to it.')
+    expect(asks).toMatchObject({ action: 'pairNode', actionLabel: 'Pair your node' })
     expect(join('device-asks', { maker: true, move: true })).toMatchObject({ action: 'moveRoom', actionLabel: 'Move room to your node' })
   })
 

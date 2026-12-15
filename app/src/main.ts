@@ -8406,7 +8406,8 @@ function renderRoomPrivacyScore(): void {
           const move = $('moveRoomToNode')
           move.focus()
           move.scrollIntoView({ block: 'center' })
-        } else if (action === 'replaceKey') $('recoverExposedLink').click()
+        } else if (action === 'pairNode') { openDestination('settings'); showSettingsPage('callNode') }
+        else if (action === 'replaceKey') $('recoverExposedLink').click()
         else if (action === 'knock') chooseKnock(true)
         else {
           closeRoomSheet()
@@ -31810,7 +31811,7 @@ function renderPrivacyScore(): void {
     scope: 'device', key: 'device', milestones, apply: applyPrivacyChoice,
     canOpen: () => true,
     open: (action, from) => {
-      if (action !== 'roomRoutes' && action !== 'knock' && action !== 'moveRoom' && action !== 'replaceKey') openPrivacyCheck(action, from)
+      if (action !== 'roomRoutes' && action !== 'knock' && action !== 'moveRoom' && action !== 'pairNode' && action !== 'replaceKey') openPrivacyCheck(action, from)
     },
   })
   const checks = privacyChecks({ ...facts, ...calls })

@@ -1,7 +1,7 @@
 import type { CallPrivacy, PrivacyCheckId, PrivacyRoute } from './privacy-score.js'
 
 /** `knock` is applied in place; `roomRoutes`, `moveRoom` and `replaceKey` open the exact control. */
-export type PrivacyJourneyAction = PrivacyCheckId | 'roomRoutes' | 'knock' | 'moveRoom' | 'replaceKey'
+export type PrivacyJourneyAction = PrivacyCheckId | 'roomRoutes' | 'knock' | 'moveRoom' | 'pairNode' | 'replaceKey'
 
 export interface PrivacyMilestone {
   title: string
@@ -89,7 +89,7 @@ function makerJoinStep(powers: RoomPowers): Pick<PrivacyMilestone, 'step' | 'act
   if (!powers.maker) return { step: ONLY_MAKER }
   return powers.move
     ? { step: 'To approve everyone who joins, move this room to your KithMoot node.', action: 'moveRoom', actionLabel: 'Move room to your node' }
-    : { step: 'To approve everyone who joins, pair your KithMoot node in Settings, then move this room to it.' }
+    : { step: 'To approve everyone who joins, pair your KithMoot node, then move this room to it.', action: 'pairNode', actionLabel: 'Pair your node' }
 }
 
 /** A keeper room. Kept apart: an ask-first keeper mode will replace it. */
