@@ -5739,6 +5739,21 @@
   ],
   "android": [
     {
+      "version": "0.6.253",
+      "published": "2026-12-16",
+      "files": [
+        {
+          "os": "android",
+          "arch": "any",
+          "kind": "production",
+          "filename": "kithmoot-0.6.253-production.apk",
+          "url": "/apk/kithmoot-0.6.253-production.apk",
+          "bytes": 85943127,
+          "sha256": "d304e61f2b50710cbbab247b8a4da939305c3f60d476ebd77179a1ef3969a592"
+        }
+      ]
+    },
+    {
       "version": "0.6.252",
       "published": "2026-12-16",
       "files": [
@@ -5882,7 +5897,7 @@
           "arch": "any",
           "kind": "production",
           "filename": "kithmoot-0.6.241-production.apk",
-          "url": "/apk/kithmoot-0.6.241-production.apk",
+          "url": "https://github.com/forgesworn/kithmoot-android/releases/download/v0.6.241/kithmoot-0.6.241-production.apk",
           "bytes": 85709597,
           "sha256": "f75a704aa9aea12442818ad4956960a48d62fb96e77f37e51d27308578116db5"
         }

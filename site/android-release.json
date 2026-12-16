@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.252",
-  "versionCode": 275,
+  "versionName": "0.6.253",
+  "versionCode": 276,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85939031,
-  "apkSha256": "fabb3ea915f0d256fc74ee8ffa9a1fefe80cb14eedff634f2156aef69e141b06",
+  "apkBytes": 85943127,
+  "apkSha256": "d304e61f2b50710cbbab247b8a4da939305c3f60d476ebd77179a1ef3969a592",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,10 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.252-production.apk",
+  "downloadFilename": "kithmoot-0.6.253-production.apk",
   "releaseNotes": [
-    "Turn on Ask before letting people in on a room's privacy dial, and anyone with the invite link waits until they're let in.",
-    "Until everyone in a room has updated, an older version of KithMoot may still let people in without asking.",
-    "Copy text on a long message now copies all of it, not just the part shown."
+    "On audio calls, your screen can turn off after its usual timeout. Sound meters pause when the app is hidden.",
+    "Listening without sharing audio no longer opens the microphone.",
+    "Video calls reduce camera processing when you use effects, turn on Battery Saver or the phone gets warm."
   ]
 }
