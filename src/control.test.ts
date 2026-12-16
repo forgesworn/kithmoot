@@ -170,3 +170,39 @@ it('carries bounded migration fragments inside the encrypted control message sch
     expect(decodeControl(JSON.stringify(raw))).toBeNull()
   }
 })
+
+describe('the ask-first ops', () => {
+  const sig = 'ab'.repeat(64)
+  const bearer = 'cd'.repeat(32)
+
+  it('round-trip, an admin\u2019s switch and the keeper\u2019s two signed words', () => {
+    for (const op of [
+      { op: 'ask-first', on: true },
+      { op: 'ask-first', on: false },
+      { op: 'ask-first-state', on: true, can: true, version: 1_800_000_000, sig },
+      { op: 'ask-first-state', on: false, can: false, version: 0, sig },
+      { op: 'link', bearer, version: 1_800_000_000, rotatedAt: 1_799_000_000, sig },
+    ] as const) {
+      expect(decodeControl(encodeControl(op))).toEqual(op)
+    }
+    // Hex is read in any case and kept lower-case.
+    expect(decodeControl(JSON.stringify({ op: 'link', bearer: bearer.toUpperCase(), version: 1, rotatedAt: 1, sig: sig.toUpperCase() }))).toEqual({ op: 'link', bearer, version: 1, rotatedAt: 1, sig })
+  })
+
+  it('drops a malformed one', () => {
+    for (const bad of [
+      { op: 'ask-first' },
+      { op: 'ask-first', on: 'yes' },
+      { op: 'ask-first-state', on: true, version: 1, sig },
+      { op: 'ask-first-state', on: true, can: true, version: -1, sig },
+      { op: 'ask-first-state', on: true, can: true, version: 1, sig: 'nope' },
+      { op: 'link', bearer: 'short', version: 1, rotatedAt: 1, sig },
+      { op: 'link', bearer, version: 1.5, rotatedAt: 1, sig },
+      { op: 'link', version: 1, rotatedAt: 1, sig },
+      { op: 'link', bearer, version: 1, sig },
+      { op: 'link', bearer, version: 1, rotatedAt: 0, sig },
+    ]) {
+      expect(decodeControl(JSON.stringify(bad)), JSON.stringify(bad)).toBeNull()
+    }
+  })
+})

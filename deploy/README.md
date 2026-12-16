@@ -863,7 +863,10 @@ DEPLOY_HOST=deploy@YOUR_BOX \
 wrote (the room's secret, inviter key and bearer) over ssh on stdin, never
 as an argument, and lands it 0600 under the new instance's state directory
 before the first start. It is refused if the instance already has a room,
-and rejected if it is not a v1 keeper state. The box's keeper gets its own
+and rejected if it is not a v1 keeper state. A room that asks first
+(`--ask-first`, a version 3 state) cannot be moved this way: create it on
+its box, with `KITHMOOT_ASK_FIRST=1` and at least one admin
+(`KITHMOOT_ADMINS`) in the instance's env file. The box's keeper gets its own
 participant identity, generated there; only the room moves. With the same
 base and relays the box writes the same link, byte for byte, and the old
 keeper can be stopped, or switched to `join` on that link, once the box's

@@ -50,6 +50,7 @@ describe('invitation envelopes', () => {
     expect(decodeInvitationRequest(event, { invitation: host.invitation, now: NOW })).toEqual({
       device: getPublicKey(requesterSk),
       request: event.id,
+      createdAt: NOW,
     })
   })
 
@@ -391,7 +392,7 @@ describe('asking before letting people in', () => {
     const host = createRoomInvitation()
     const sk = generateSecretKey()
     const plain = encodeInvitationRequest({ invitation: host.invitation, requesterSk: sk, now: NOW })
-    expect(decodeInvitationRequest(plain, { invitation: host.invitation, now: NOW })).toEqual({ device: getPublicKey(sk), request: plain.id })
+    expect(decodeInvitationRequest(plain, { invitation: host.invitation, now: NOW })).toEqual({ device: getPublicKey(sk), request: plain.id, createdAt: NOW })
     expect(() => encodeInvitationRequest({ invitation: host.invitation, requesterSk: sk, now: NOW, participant: 'nope' })).toThrow()
   })
 })

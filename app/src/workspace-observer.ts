@@ -1,5 +1,5 @@
 import { AssignmentLog, type AssignmentStorage } from '../../src/assignment-log.js'
-import { ChatLog, type EpochRoot } from '../../src/chat.js'
+import { ChatLog, type EpochRoot, type PastEpoch } from '../../src/chat.js'
 import { deriveEpoch } from '../../src/epoch.js'
 import { KINDS } from '../../src/kinds.js'
 import type { RelayTransport } from '../../src/relay-pool.js'
@@ -26,6 +26,8 @@ export function workspaceAccountAdmission(store: Pick<DeviceStore, 'get'>, room:
 export function observeWorkspaceActivity(options: {
   participant: string; name: string; roomId: string; roomKey: Uint8Array
   transport: RelayTransport; policy?: RoomPolicy; epoch?: EpochRoot & { epoch: number }
+  /** Epochs the room has left whose messages are still recent: read too. */
+  pastEpochs?: readonly PastEpoch[]
   authority?: string; deviceSk?: Uint8Array; sealSks?: () => Uint8Array[]
   journal: Pick<AssignmentStorage, 'load' | 'loadIncremental'>
   isBlocked(participant: string): boolean
@@ -59,7 +61,8 @@ export function observeWorkspaceActivity(options: {
     roomKey: options.roomKey, transport, epoch: options.epoch, policy: options.policy,
     storage: { load: () => journal.load(), ...(journal.loadIncremental ? { loadIncremental: () => journal.loadIncremental!() } : {}) }, now, historyLimit: 128 })
   const chat = new ChatLog({ roomId: options.roomId, roomKey: options.roomKey, policy: options.policy,
-    epoch: options.epoch, transport, now, isBlocked: options.isBlocked, isRemoved: participant => removed.has(participant) })
+    epoch: options.epoch, ...(options.pastEpochs?.length ? { pastEpochs: options.pastEpochs } : {}),
+    transport, now, isBlocked: options.isBlocked, isRemoved: participant => removed.has(participant) })
   const close = () => { if (closed) return; closed = true; work.close(); chat.close(); watch?.close(); options.transport.close() }
   const changed = () => { if (!closed) options.changed() }
   let workDirty = true, workSnapshot = work.snapshot()

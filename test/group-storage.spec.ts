@@ -1,13 +1,14 @@
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { deflateSync, crc32 } from 'node:zlib'
-import { getPublicKey } from 'nostr-tools/pure'
-import { hexToBytes } from '@noble/hashes/utils'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import { RoomAgent, type KeeperState } from '../src/agent.js'
 import { CONTROL_CHANNEL } from '../src/control.js'
+import { parseRoomLink } from '../src/link.js'
 import { signRoomStorage } from '../src/room-storage.js'
 import { GROUP_STORAGE_MESSAGES, GROUP_STORAGE_WAITING } from '../src/group-storage.js'
-import { open, openRoomBoard, openRoomInfoPage, leaveRoom, newDeviceContext, showChats, startRoom, switchToRoom, TEST_RELAY_HTTP, createRoom } from './browser.js'
+import { join, open, openRoomBoard, openRoomInfoPage, leaveRoom, newDeviceContext, requestAdmission, showChats, startRoom, switchToRoom, TEST_RELAY_HTTP, createRoom } from './browser.js'
 import { agentRelaysFor } from './relays.js'
 import { MemoryStore } from './group-grants-fixtures.js'
 import { GroupNodeServer, routeGroupNode } from './group-node.js'
@@ -49,13 +50,14 @@ interface Rig {
 }
 
 /** A keeper, its node, and the room they make: the room lists the node. */
-async function rig(baseURL: string, over: { roomName?: string; slow?: boolean; host?: string } = {}): Promise<Rig> {
+async function rig(baseURL: string, over: { roomName?: string; slow?: boolean; host?: string; askFirst?: true; admins?: string[] } = {}): Promise<Rig> {
   const node = await GroupNodeServer.start(over.host ?? NODE_HOST)
   let state: KeeperState | undefined
   const keeper = await RoomAgent.create({
     base: baseURL, name: 'Keeper', roomName: over.roomName ?? 'Our group', agent: false, ...agentRelaysFor(baseURL),
     // A keeper that does not look for devices to let in unless it is asked: the roster delay and the sweep are an hour away.
     onState: (s) => { state = s }, groupGrants: { ...grantsConfig(node, new MemoryStore()), ...(over.slow ? { rosterDelayMs: 3_600_000, sweepIntervalMs: 3_600_000 } : {}) },
+    ...(over.askFirst ? { askFirst: true } : {}), ...(over.admins ? { admins: over.admins } : {}),
   })
   node.authority = keeper.link.invitation!.inviter
   return {
@@ -80,7 +82,7 @@ async function bringKeeperBack(baseURL: string, r: Rig, state: KeeperState): Pro
 interface Device { context: BrowserContext; page: Page; offsite: string[] }
 
 /** A person's browser: hermetic, with the node answered by the rig and every other request off this machine refused and counted. */
-async function device(browser: Browser, baseURL: string, r: Rig, opts: { viewport?: { width: number; height: number }; dark?: boolean } = {}): Promise<Device> {
+async function device(browser: Browser, baseURL: string, r: Rig, opts: { viewport?: { width: number; height: number }; dark?: boolean; participant?: Uint8Array } = {}): Promise<Device> {
   const viewport = opts.viewport ?? { width: 1280, height: 860 }
   const context = await newDeviceContext(browser, baseURL, {
     ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport, colorScheme: opts.dark ? 'dark' : 'light',
@@ -92,6 +94,8 @@ async function device(browser: Browser, baseURL: string, r: Rig, opts: { viewpor
   const offsite: string[] = []
   await context.route((url) => /^https?:$/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname), (route) => { offsite.push(route.request().url()); return route.abort() })
   await routeGroupNode(context, r.node)
+  // Chosen before the keeper was made, so the keeper can name it an admin.
+  if (opts.participant) await context.addInitScript((hex) => localStorage.setItem('kithmoot.participant', hex as string), bytesToHex(opts.participant))
   const page = await context.newPage()
   return { context, page, offsite }
 }
@@ -182,6 +186,33 @@ test.describe('a room that keeps its files on its group’s own computers', () =
       expect(uploads).toHaveLength(1)
       expect(JSON.parse(uploads[0]!)).toEqual([{ url: `${r.node.origin}/${hash}`, sha256: hash, key: 'device' }])
       expect(await stored1063()).toBe(announced)
+      expect(ada.offsite).toEqual([])
+    } finally { await ada.context.close(); await r.stop() }
+  })
+
+  test('a room whose keeper asks before letting people in keeps its files on the node too', async ({ browser, baseURL }) => {
+    test.setTimeout(180_000)
+    const adminSk = generateSecretKey()
+    const r = await rig(baseURL!, { askFirst: true, admins: [getPublicKey(adminSk)] })
+    expect(parseRoomLink(r.link).invitation?.ownerApprovedRoom).toBe(r.keeper.roomId)
+    const ada = await device(browser, baseURL!, r, { participant: adminSk })
+    try {
+      const p = ada.page
+      // The room's link knocks; an admin is let straight in.
+      await p.addInitScript(() => localStorage.setItem('kithmoot.name', 'Ada'))
+      await p.goto(r.link)
+      await requestAdmission(p)
+      await join(p)
+      await expect(p.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+      // The keeper's signed storage list is taken in a room on a knocking link.
+      await holdsList(p, [r.node.origin])
+      await holdsGrants(p, r.node)
+      await pick(p, PHOTO())
+      await expect(chip(p)).toHaveText(/^\d+ B$|^[\d.]+ KB$/, { timeout: 30_000 })
+      await send(p)
+      await expect(card(p, 'hilltop.png')).toHaveCount(1, { timeout: 30_000 })
+      expect(r.node.hitsTo('PUT')).toMatchObject([{ path: '/upload', token: true, status: 201 }])
+      expect(r.node.blobs.size).toBe(1)
       expect(ada.offsite).toEqual([])
     } finally { await ada.context.close(); await r.stop() }
   })
