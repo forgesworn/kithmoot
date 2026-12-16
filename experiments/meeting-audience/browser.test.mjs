@@ -143,9 +143,11 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const [gaps, duration, parts, sequence, latency] of [
+    for (const [gaps, duration, parts, sequence, latency, whip = false] of [
       [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
       [8, 2, true, 8, 4], [0, 2, false, 7, 4],
+      [7, 1, true, 7, 3.25, true], [0, 1, false, 6, 3.25, true],
+      [0, 2, false, 7, 4, true],
     ]) {
       const viewer = await browser.newPage()
       // With seven gaps and one-second segments the first response has
@@ -176,6 +178,7 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       }))
       await viewer.route('**/programme/*.mp4', route => route.abort())
       await viewer.goto(meeting.origin + '/#host=' + config.host)
+      if (whip) await viewer.locator('#programme').evaluate(panel => panel.setAttribute('data-whip', ''))
       // hls.js can reject a gap before making an HTTP request. Observe
       // the actual fragment decision, including those rejected locally.
       await viewer.evaluate(async () => {
