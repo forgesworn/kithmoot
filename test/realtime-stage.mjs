@@ -4,6 +4,11 @@ import { strict as assert } from 'node:assert';
 
 export function stageProfile(env, counts, forwardedVideo) {
   const limit = env.REALTIME_STAGE_CAMERAS;
+  const stageAudioBatchMs = Number(env.REALTIME_STAGE_AUDIO_BATCH_MS ?? 4);
+  if (env.REALTIME_STAGE_AUDIO_BATCH_MS !== undefined) {
+    assert(limit !== undefined && counts.every(n => n === 16) && env.REALTIME_AUDIO_BATCHING !== '0'
+      && [4, 8].includes(stageAudioBatchMs), 'Choose 4 or 8 ms with audio batching on a 16-person stage');
+  }
   const seconds = Number(env.REALTIME_STAGE_SECONDS ?? 4);
   const second = Number(env.REALTIME_SECOND_BROWSER_DEVICES ?? 0);
   const endpoint = env.REALTIME_SECOND_BROWSER_WS;
@@ -22,7 +27,7 @@ export function stageProfile(env, counts, forwardedVideo) {
     assert(url.hostname === '127.0.0.1' && url.protocol === 'ws:' && !url.username && !url.password && url.port && !url.hash, 'Use a private loopback browser connection');
     assert(Number.isInteger(port) && port >= 1024 && port <= 65535, 'Choose a loopback fixture port');
   }
-  return { cameras: limit === 'all' ? undefined : +limit, seconds, second, endpoint, port };
+  return { cameras: limit === 'all' ? undefined : +limit, seconds, second, endpoint, port, stageAudioBatchMs };
 }
 
 // The second participant mixes the programme. A remote producer must reach
@@ -198,6 +203,7 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
     sender: clients.indexOf(source.sender), role: source.role, firstGapOver20ms: null,
     gapsOver20ms: 0, gapsOver150ms: 0, gapSamples: 0, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0,
   })) : [];
+  const producerCadence = { peaks: [], examples: [] };
   const audioPaths = {}, render = {}, gapWindows = [], stalledDirectionsPerWindow = [];
   let previous = baseline, fromMs = 0, healthy = true;
   return {
@@ -226,9 +232,29 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
             path[key] += after.audioDecodeDrops[key] - before.audioDecodeDrops[key];
           }
         }
+        // Same order as the producer's remote bindings. Keep every path's
+        // peak and a bounded number of examples around interrupted playout.
+        const cadence = rows[producer]?.producerCadence;
+        if (baseline[producer]?.producerCadence) {
+          assert(Array.isArray(cadence), 'Missing producer audio timing');
+          assert.equal(cadence.length, producerInputs.length);
+          for (const [j, stages] of cadence.entries()) {
+            const peaks = producerCadence.peaks[j] ??= {};
+            for (const step of ['received', 'submitted', 'decoded']) {
+              const { count, longestMs } = stages[step];
+              assert(Number.isSafeInteger(count) && count >= 0);
+              assert(Number.isFinite(longestMs) && longestMs >= 0, 'Missing producer audio timing');
+              if (!peaks[step] || longestMs > peaks[step].longestMs) peaks[step] = { longestMs, fromMs, toMs };
+            }
+          }
+        }
         const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
         if (producer !== undefined && over20ms) {
           const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
+          const producerOver150ms = input.microphones.gapsOver150ms + input.shares.gapsOver150ms;
+          if (cadence && producerOver150ms > 0 && producerCadence.examples.length < 12) {
+            producerCadence.examples.push({ fromMs, toMs, previous: previous[producer].producerCadence, current: cadence });
+          }
           const over150ms = all.microphones.gapsOver150ms + all.shares.gapsOver150ms;
           if (over150ms) {
             severeAudio.windows++;
@@ -238,14 +264,14 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
           }
           gapWindows.push({ fromMs, toMs, over20ms, over150ms,
             producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,
-            producerOver150ms: input.microphones.gapsOver150ms + input.shares.gapsOver150ms });
+            producerOver150ms });
         }
       }
       previous = rows;
       fromMs = toMs;
     },
     finish(frames, durationMs) {
-      return { healthy, audioPaths, render, gapWindows, severeAudio, producerInputs, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
+      return { healthy, audioPaths, render, gapWindows, severeAudio, producerInputs, producerCadence, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
     },
   };
 }

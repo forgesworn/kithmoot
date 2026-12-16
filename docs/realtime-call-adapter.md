@@ -340,6 +340,14 @@ namespace nor this transport key is a room/media key.
 node dist/realtime-forwarder.mjs /private/path/operator.json
 ```
 
+The optional operator setting `"stageAudioBatchMs": 8` gives the
+forwarder up to 4 ms longer to combine small audio packets when at least
+16 peers publish. Leave it out or set it to `4` for the default. Only
+receivers that negotiate batching can get combined packets. This may
+save sends at the cost of extra delay and more audio affected by a lost
+packet. [The ten-minute trials](programme-listening.md#speech-delivery-at-the-producer)
+still lost speech with either setting.
+
 For TURN, supply operator-issued `iceServers` and select `relay`; an empty
 relay-only configuration cannot connect. Each browser receives its own
 short-lived profile independently. No TURN credential is put into the room
@@ -486,6 +494,22 @@ between two participants on the second browser still visits the first
 machine's operator.
 
 #### Finding pauses in generated stage audio
+
+For a 16-person forwarded stage with batching enabled, compare
+`REALTIME_STAGE_AUDIO_BATCH_MS=4` and `REALTIME_STAGE_AUDIO_BATCH_MS=8`.
+Read the configured window in `stage.stageAudioBatchMs`.
+
+An audience run records `measurement.audienceTiming.producerCadence`
+throughout playback, even after the packet trace fills. Match its arrays
+to `producerInputs` by index. Each input has three peak callback intervals
+in milliseconds. The browser observes receipt before authentication,
+successful decoder submission and decoder output. An interval includes
+time since the last callback if no new one has arrived by the sample
+boundary. For the first 12 sampling windows containing a producer playout
+gap over 150 ms, compare counts and longest intervals with the preceding
+window. The first preceding window can include setup. A long receipt
+interval can reflect browser scheduling as well as a delayed sender or
+forwarder. These measurements cannot establish network transit time.
 
 Add `REALTIME_TRACE_AUDIO=presenters` to either stage command above.
 This works with one or two browsers and direct ICE. It follows the first

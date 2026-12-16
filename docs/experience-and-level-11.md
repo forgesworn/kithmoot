@@ -298,6 +298,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   reduced short delays but the 50-viewer hour failed as CPU idle fell
   below 1%. Keep the current transport and repeat on hosts with spare
   capacity before scaling.
+  [Producer timing](programme-listening.md#speech-delivery-at-the-producer)
+  now covers the entire run. All 17 audio inputs paused together during
+  the first severe interruption in a ten-minute direct Sapflow trial with
+  50 players. A longer audio batching window saved sends but failed the
+  listening check. Keep the 4 ms default.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

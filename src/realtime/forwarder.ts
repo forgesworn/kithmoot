@@ -14,12 +14,14 @@ const ID = /^[0-9a-f]{32}$/
 export class RealtimeForwarder {
   #peers = new Map<string, AttachedPeer>()
   #owners = new Map<string, string>()
+  #publishers = 0
   #pendingAudio = new Set<AttachedPeer>()
   #audioTimer?: ReturnType<typeof setTimeout>
   #flushAt = Infinity
   #closed = false
   #counters = { receivedDatagrams: 0, receivedBytes: 0, forwardedDatagrams: 0, forwardedBytes: 0, forwardedPackets: 0, rejected: 0, dropped: 0 }
-  constructor(readonly maxPeers = 16, readonly now = () => performance.now()) {
+  constructor(readonly maxPeers = 16, readonly now = () => performance.now(), readonly stageAudioBatchMs: 4 | 8 = AUDIO_BATCH_WAIT_MS) {
+    if (stageAudioBatchMs !== 4 && stageAudioBatchMs !== 8) throw new Error('Invalid stage audio batch duration')
     if (!Number.isSafeInteger(maxPeers) || maxPeers < 2 || maxPeers > 64) throw new Error('Invalid forwarding capacity')
   }
   attach(id: string, link: DatagramSender, publications: readonly string[], subscriptions: readonly string[], batchAudio = false): void {
@@ -30,6 +32,7 @@ export class RealtimeForwarder {
     const peer: AttachedPeer = { id, link, publications: new Set(publications), subscriptions: new Set(subscriptions) }
     if (batchAudio) peer.audio = { entries: [], size: AUDIO_BATCH_HEADER_BYTES }
     this.#peers.set(id, peer)
+    if (peer.publications.size) this.#publishers++
     for (const publication of publications) this.#owners.set(publication, id)
   }
   /** Replace only this link's temporary video omissions. Invalid sets
@@ -82,8 +85,12 @@ export class RealtimeForwarder {
     queue.entries.push(pending)
     queue.size += size
     if (this.#audioTimer === undefined) {
-      this.#flushAt = arrived + AUDIO_BATCH_WAIT_MS
-      this.#audioTimer = setTimeout(() => this.#flushPendingAudio(), AUDIO_BATCH_WAIT_MS)
+      // On a full stage each 20 ms microphone block can trigger fifteen native
+      // sends. Give negotiated receivers up to 8 ms to share a channel message.
+      // Never extend an open batch or move the expiry of its first datagram.
+      const wait = this.#publishers >= 16 ? this.stageAudioBatchMs : AUDIO_BATCH_WAIT_MS
+      this.#flushAt = arrived + wait
+      this.#audioTimer = setTimeout(() => this.#flushPendingAudio(), wait)
     }
   }
   #flushPendingAudio(): void {
@@ -127,6 +134,7 @@ export class RealtimeForwarder {
     const peer = this.#peers.get(id)
     if (!peer) return
     this.#peers.delete(id)
+    if (peer.publications.size) this.#publishers--
     if (peer.audio) {
       this.#counters.dropped += peer.audio.entries.length
       peer.audio.entries = []

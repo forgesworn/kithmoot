@@ -37,3 +37,36 @@ export class AudioFlight {
       clockShiftMs: Math.abs(Date.now() - performance.now() - this.initialOffset) }
   }
 }
+
+// The full packet trace fills up after about 163 seconds. A programme can
+// last hours. Keep only counts and the longest interval between callbacks
+// per input on the producer's clock. Never retain datagrams or timestamps
+// from the sender. Include a gap still open at the end of a sample.
+class Cadence {
+  private count = 0
+  private longest = 0
+  private last?: number
+
+  mark(now: number) {
+    if (this.last !== undefined) this.longest = Math.max(this.longest, now - this.last)
+    this.last = now
+    this.count++
+  }
+
+  take(now: number) {
+    const longestMs = this.last === undefined ? null : Math.max(this.longest, now - this.last)
+    const count = this.count
+    this.longest = this.count = 0
+    return { count, longestMs }
+  }
+}
+
+export class ProducerCadence {
+  readonly received = new Cadence()
+  readonly submitted = new Cadence()
+  readonly decoded = new Cadence()
+
+  take(now: number) {
+    return { received: this.received.take(now), submitted: this.submitted.take(now), decoded: this.decoded.take(now) }
+  }
+}

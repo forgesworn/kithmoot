@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AUDIO_BATCH_WAIT_MS, MAX_AUDIO_BATCH_BYTES, unpackAudioBatch } from './audio-batch.js'
 import { RealtimeForwarder, type DatagramSender } from './forwarder.js'
-import { FrameOpener, FrameSealer, fragmentPacket, type Publication } from './wire.js'
+import { FrameOpener, FrameSealer, fragmentPacket, datagramPublication, type Publication } from './wire.js'
 
 const ROOM = new Uint8Array(32).fill(17)
 const PUBLICATION: Publication = { id: '12'.repeat(16), sender: 'ab'.repeat(32) }
 function sender(accept = true) {
   return { send: vi.fn((_bytes: Uint8Array, _options?: { deadlineMs?: number }) => accept), close: vi.fn() } satisfies DatagramSender
 }
-function datagram(kind: 'audio' | 'video' = 'video', data = new Uint8Array([7, 11, 29, 41])) {
-  const sealer = new FrameSealer(PUBLICATION, ROOM)
+function datagram(kind: 'audio' | 'video' = 'video', data = new Uint8Array([7, 11, 29, 41]), publication = PUBLICATION) {
+  const sealer = new FrameSealer(publication, ROOM)
   const sealed = fragmentPacket(sealer.seal({ kind, type: 'key', timestampUs: 1234567,
     durationUs: 20000, data }).packet)[0]
   sealer.close(); return sealed
@@ -211,6 +211,73 @@ describe('opaque realtime fanout', () => {
 })
 
 describe('audio during a native callback burst', () => {
+  it('retains the four millisecond default at capacity and rejects unmeasured windows', () => {
+    vi.useFakeTimers()
+    expect(() => new RealtimeForwarder(16, undefined, 80 as 8)).toThrow('Invalid stage audio batch duration')
+    const router = new RealtimeForwarder(), listener = sender()
+    router.attach('source', sender(), [PUBLICATION.id], [])
+    router.attach('listener', listener, ['ff'.repeat(16)], [PUBLICATION.id], true)
+    for (let i = 0; i < 14; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
+    router.receive('source', datagram('audio'))
+    vi.advanceTimersByTime(4)
+    expect(listener.send).toHaveBeenCalledOnce()
+    router.close()
+  })
+
+  it('packs a staggered 16-microphone round into three sends per listener and keeps original deadlines', () => {
+    vi.useFakeTimers()
+    let now = 0
+    const router = new RealtimeForwarder(16, () => now, 8)
+    const ids = Array.from({ length: 16 }, (_, i) => i.toString(16).repeat(32))
+    const links = ids.map(id => {
+      const link = sender()
+      router.attach(id, link, [id], ids, true)
+      return link
+    })
+    const packets = ids.map(id => datagram('audio', new Uint8Array(60), { ...PUBLICATION, id }))
+    for (const [i, packet] of packets.entries()) {
+      now = 20 * i / 16
+      router.receive(ids[i], packet)
+    }
+    vi.advanceTimersByTime(8)
+    for (const [i, link] of links.entries()) {
+      expect(link.send).toHaveBeenCalledTimes(3)
+      const delivered = link.send.mock.calls.flatMap(([bytes, options]) => {
+        const inner = unpackAudioBatch(bytes) ?? [bytes]
+        expect(bytes.length).toBeLessThanOrEqual(MAX_AUDIO_BATCH_BYTES)
+        expect(options?.deadlineMs).toBe(80 + ids.indexOf(datagramPublication(inner[0])!) * 1.25)
+        return inner
+      })
+      expect(delivered).toEqual(packets.filter((_, j) => j !== i))
+    }
+    expect(router.snapshot()).toMatchObject({ forwardedDatagrams: 240, forwardedPackets: 48, dropped: 0 })
+    router.close()
+  })
+
+  it('keeps an open batch on its original timer when a publisher joins or leaves', () => {
+    vi.useFakeTimers()
+    const router = new RealtimeForwarder(16, () => 0, 8), listener = sender()
+    router.attach('source', sender(), [PUBLICATION.id], [])
+    router.attach('listener', listener, ['ff'.repeat(16)], [PUBLICATION.id], true)
+    for (let i = 0; i < 13; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
+    const speech = datagram('audio')
+    router.receive('source', speech)
+    router.attach('last', sender(), ['dd'.repeat(16)], [])
+    vi.advanceTimersByTime(4)
+    expect(listener.send).toHaveBeenCalledOnce()
+    router.receive('source', speech)
+    router.detach('last')
+    router.detach('last')
+    vi.advanceTimersByTime(7)
+    expect(listener.send).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    expect(listener.send).toHaveBeenCalledTimes(2)
+    router.receive('source', speech)
+    vi.advanceTimersByTime(4)
+    expect(listener.send).toHaveBeenCalledTimes(3)
+    router.close()
+  })
+
   it('flushes between video datagrams when the timer cannot run, preserving deadlines and all pictures', () => {
     vi.useFakeTimers()
     let now = 0

@@ -207,7 +207,7 @@ async function exerciseAudioPriority(pages, expected, target, playout = false) {
 async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
   await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
-    maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
+    maxPeers: Math.max(16, clients.length), ...await profile(name), stageAudioBatchMs: stage?.stageAudioBatchMs }), { mode: 0o600 });
   const child = diagnoseOperator
     ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
     : start('dist/realtime-forwarder.mjs', [config]);
@@ -402,7 +402,7 @@ try {
     const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
+      ...(stage && { stage: { stageAudioBatchMs: stage.stageAudioBatchMs, camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
         ...(audience && { producerCameras: count - 1 }) } }),
       protectedShare: !!shareCount, forwarderReplacement: false };
     try {
@@ -451,6 +451,7 @@ try {
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
+        producer: i === producer,
         trace: traceAudio ? {
           send: routes.filter(r => r.from === i).map(publication),
           receive: routes.filter(r => r.to === i).map(publication),
@@ -498,6 +499,8 @@ try {
       const windows = (stage?.seconds ?? 4) * 2;
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
+      if (audience) assert.equal(baseline[producer].producerCadence?.length, expected[producer].length,
+        'Rebuild the stage fixture to measure all producer inputs');
       // Retain stage health checks throughout audience setup, media load,
       // picture changes and withdrawal, even if they exceed the minimum.
       const phases = {};
@@ -554,7 +557,7 @@ try {
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
         if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows,
-          producerInputs: monitored.producerInputs, severeAudio: monitored.severeAudio };
+          producerInputs: monitored.producerInputs, producerCadence: monitored.producerCadence, severeAudio: monitored.severeAudio };
         group.measurement.audioPaths = monitored.audioPaths;
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = monitored.video;

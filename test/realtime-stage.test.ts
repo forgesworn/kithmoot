@@ -15,6 +15,16 @@ describe('forwarded stage measurements', () => {
     expect(stageProfile({ ...split, REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/test' }, [16], true)).toMatchObject({ second: 2, cameras: 4 })
   })
 
+  it('only enables a longer batch comparison on the full negotiated stage', () => {
+    const env = { REALTIME_STAGE_CAMERAS: '4', REALTIME_STAGE_AUDIO_BATCH_MS: '8' }
+    expect(stageProfile({ REALTIME_STAGE_CAMERAS: '4' }, [16], true).stageAudioBatchMs).toBe(4)
+    expect(stageProfile(env, [16], true).stageAudioBatchMs).toBe(8)
+    expect(() => stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '9' }, [16], true)).toThrow()
+    expect(() => stageProfile({ ...env, REALTIME_AUDIO_BATCHING: '0' }, [16], true)).toThrow()
+    expect(() => stageProfile(env, [8, 16], true)).toThrow()
+    expect(() => stageProfile({ REALTIME_STAGE_AUDIO_BATCH_MS: '8' }, [16], true)).toThrow()
+  })
+
   it('can put the entire stage on a private browser while reserving a separate producer port', () => {
     const env = { REALTIME_STAGE_CAMERAS: 'all', REALTIME_STAGE_PORT: '62360', REALTIME_RELAY_PORT: '62361',
       REALTIME_SECOND_BROWSER_DEVICES: '16', REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/stage' }
@@ -137,6 +147,29 @@ describe('forwarded stage measurements', () => {
       { fromMs: 510, toMs: 1060, over20ms: 4, over150ms: 4, producerOver20ms: 2, producerOver150ms: 2 },
       { fromMs: 1060, toMs: 1590, over20ms: 2, over150ms: 2, producerOver20ms: 1, producerOver150ms: 1 },
     ])
+  })
+
+  it('keeps arrival and decoder peaks for each producer input and two intervals around a resumed gap', () => {
+    const interval = (longestMs: number) => ({ count: 22, longestMs })
+    const row = (n: number, rx: number, output: number) => [{
+      producerCadence: [{ received: interval(rx), submitted: interval(50), decoded: interval(output) }],
+      adapter: { decoders: [{ audioFrames: n, audioDecodeDrops: { late: n, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000, gaps: n, gapsOver20ms: n, gapsOver150ms: n } }] },
+      media: [{ width: 0 }], sourceTracksLive: true, transport: { ready: true }, errors: [],
+    }]
+    const monitor = stageMonitor([[{ sender: 'B', role: 'camera' }]], ['A', 'B'], () => false, row(1, 500, 501), 0, true)
+    monitor.observe(row(1, 250, 100), 500)
+    monitor.observe(row(2, 30, 320), 1000)
+    for (let n = 3; n <= 20; n++) monitor.observe(row(n, 51, 60), n * 500)
+    const { peaks, examples } = monitor.finish([[0]], 10000).producerCadence
+    expect(peaks[0].received).toEqual({ longestMs: 250, fromMs: 0, toMs: 500 })
+    expect(peaks[0].decoded).toEqual({ longestMs: 320, fromMs: 500, toMs: 1000 })
+    expect(examples).toHaveLength(12)
+    expect(examples[0].previous[0].received).toEqual(interval(250))
+    expect(examples[0].current[0].decoded).toEqual(interval(320))
+    const missing = row(21, 22, 23).map(({ producerCadence, ...other }) => other)
+    expect(() => monitor.observe(missing, 10500)).toThrow('Missing producer audio timing')
+    expect(() => monitor.observe(row(21, NaN, 60), 10500)).toThrow('Missing producer audio timing')
   })
 
   it('separates affected paths from repeat gaps and relates them to browser work without exposing identities', () => {
