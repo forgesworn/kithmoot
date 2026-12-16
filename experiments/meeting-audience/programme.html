@@ -11,6 +11,13 @@
       </svg>
       <h2>Watch the meeting</h2>
       <p>Join the audience without using your camera or microphone.</p>
+      <fieldset id="quality" hidden>
+        <legend>Video quality</legend>
+        <div>
+          <label><input type="radio" name="quality" value="full" checked>Full detail</label>
+          <label><input type="radio" name="quality" value="low">Save data</label>
+        </div>
+      </fieldset>
       <div class="choices">
         <button id="watch" type="button" disabled>Watch with sound</button>
         <button id="listen" type="button" disabled hidden>Listen only</button>
@@ -19,6 +26,7 @@
   </div>
   <div class="transport">
     <span id="playback" role="status"></span>
+    <button id="detail" type="button" hidden>Save data</button>
     <button id="switch" type="button" hidden>Listen only</button>
     <button id="edge" type="button" hidden>Back to live</button>
     <button id="leave" type="button" hidden>Stop watching</button>

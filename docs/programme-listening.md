@@ -1950,12 +1950,48 @@ The rehearsal does not measure switching delay, prove matching consent
 or establish phone playback, bandwidth savings over a full event or
 audience capacity.
 
+## Choosing a smaller picture
+
+On 16 December 2026 we sent one generated test pattern at 30 fps and a
+440 Hz tone through stock FFmpeg 8.0.1, srt-live-transmit 1.5.7 and
+Sapflow 8546dd3 on an M4 Max. Two headless Chromium contexts watched
+simultaneously, with speaker output disabled. The viewer at 320 CSS
+pixels selected **Save data** before joining. The other viewer chose
+**Full detail**. We encoded 360p at 500 kbit/s and 720p at 2,500 kbit/s
+with the same 128 kbit/s AAC track.
+
+| Sapflow mode | 360p MP4 bytes | 720p MP4 bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| Low latency | 1,064,872 | 4,308,943 | 75.3% |
+| Whole segments | 981,676 | 3,978,412 | 75.3% |
+
+The sample began after both players decoded the requested picture
+size and detected the tone. We summed the declared lengths of successful
+MP4 responses over 12 seconds, including any prefetch in the window.
+This excludes startup, playlists and network overhead. Both playback
+clocks advanced over ten seconds, with over 240 frames presented and
+the tone still detected at the end. The smaller player never requested
+the full feed until the viewer explicitly switched.
+
+The viewer switched to full detail and back, kept the selected volume,
+listened without video and returned to the smaller picture. Switching
+while paused required a fresh press of Watch. Withdrawal emptied both
+players and all three playlists returned 410. In a separate failed-start
+test Chromium and WebKit kept the lower-data selection and made no
+full-video request.
+
+[Run the comparison](../experiments/meeting-audience/README.md#check-audio-only-playback)
+with disposable media. This checks manual selection between separately
+published feeds. It does not establish sustained savings, automatic
+adaptation, slide readability, device power use or conference capacity.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
-selects a video event and optionally a separate audio event. Anyone
-with access to the local page can play the selected feeds.
-Room eligibility, caption consent, multiple video qualities, automatic
+selects a full video event and optionally a smaller video event and
+an audio event. Anyone with access to the local page can play the
+selected feeds.
+Room eligibility, caption consent, automatic quality selection, automatic
 audio fallback, caching, withdrawal on unreliable networks, actual audience devices
 and a production distribution path remain open. Repeat the full stage with
 2,000 advancing players across independent hosts for two hour-long runs
