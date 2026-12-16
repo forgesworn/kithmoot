@@ -29,12 +29,17 @@ const MAX_HOLD_MS = 240_000
 // 750 kbit/s cap the camera often does, then settles at the floor with speech
 // clear. At a 300 kbit/s cap it went on sending two to six times its target,
 // keyframes and resends the link could not carry, and speech was lost behind
-// them until the camera stopped. Measured with seven devices: at least twice
-// the target, on every connection at the floor, lasted 5 to 14 polls at
-// 300 kbit/s, at most 2 at 500 and none at 750 or above.
+// them until the camera stopped. Most of it was resends, about three quarters
+// of what the camera sent. Measured with seven devices, polled every two seconds:
+// two polls in a row of at least twice the target, on every connection at the
+// floor, came 4 to 9 s after a 300 kbit/s cap in every run, in most runs at
+// 400, in a few at 500 (where the loss rule had already paused the camera on
+// most connections) and in none at 750 and above.
+// Two polls rather than four, because the camera goes on resending for about
+// five seconds after it is paused, and speech is lost until that stops.
 const CAMERA_FLOOR_BPS = 40_000
 const OVERSHOOT = 2
-const OVERSHOOT_POLLS = 4
+const OVERSHOOT_POLLS = 2
 
 /** What the person is told: the camera is paused on some connections because
  * the path is losing audio, on all of them because this device is too busy to
@@ -144,7 +149,7 @@ function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
  *   keeps up again (five polls at 80 percent);
  * - a device whose camera is held at the encoder floor on every connection
  *   not already paused, and still sends at least twice what those targets
- *   allow, for four polls, cannot carry the camera to anyone. Every such
+ *   allow, for two polls, cannot carry the camera to anyone. Every such
  *   connection must be sending the camera: one that is not, for whatever
  *   reason, leaves the uplink unproven and the rule waits. The device then
  *   loses the camera on every connection, including ones opened later, for
