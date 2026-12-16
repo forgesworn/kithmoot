@@ -2069,6 +2069,65 @@ The [aggregate results](evidence/programme-dual-video-20261216.json)
 include the build identities, viewer placement and continuity for all
 seven trials. The private reports are under `km-dual-20261216`.
 
+## Following each microphone through the producer
+
+We wanted to know whether a player lost the whole programme or just the
+voices that had crossed the forwarder. The 16 generated microphones each
+use a different tone. Microphone 1 enters the mix locally. The producer
+receives the other 15 microphones and two protected screen audio feeds
+through the forwarder. The screen feeds have their own counters and do
+not count towards the 16 microphone checks.
+
+The same M4 Max ran the stage, producer, both video outputs, Sapflow and
+all Chromium players. Each player chose Save data (360p) and checked the
+tones every 100 ms from its first verified gallery. We used one-second
+keyframes and low-latency HLS. For the M1 rows a temporary controller
+connected the forwarder across the private LAN. Only signalling went
+through the tunnel. All five runs used matching operator and programme
+builds. The order below is the test order.
+
+| Forwarder | Players | Target | Local misses | Remote misses | Player waits | Late drops at producer | Stage gaps over 150 ms | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| M1 | 10 | 90 s | 0 | 10,466 | 0 | 5,469 | 656 | Fail |
+| M4 | 10 | 90 s | 0 | 0 | 0 | 0 | 0 | Pass |
+| M1 | 10 | 90 s | 0 | 9,309 | 0 | 4,690 | 491 | Fail |
+| M4 | 50 | 180 s | 0 | 2,952 | 0 | 215 | 412 | Fail |
+| M1 | 50 | 180 s | 0 | 108,789 | 0 | 10,020 | 4,003 | Fail |
+
+In both ten-player M1 runs, **every viewer missed all 15 remote voices
+at some point**. All kept hearing the local tone. Across the remote
+microphones the producer reported 6.94–7.16 seconds of cumulative gaps
+per input in the first run and 6.12–6.28 in the repeat. That figure
+comes from the 48 kHz output counters. It does not imply one continuous
+interruption. The all-M4 control had zero missing tones and zero stage
+gaps over 20 ms.
+
+The M1 still forwarded at least 20 Mbps averaged over each roughly
+five-second interval in those two runs. These averages can hide a short
+pause or a burst. Changing the host also changed the network path.
+The producer counts cover the whole stage measurement, including setup
+and cleanup. The viewer checks cover playback. A late packet and a missed
+tone cannot be matched one to one.
+
+Both 50-player runs lost remote sound. The first failed interval came
+about one second into the all-M4 run and 38 seconds into the split run.
+All six screen changes in each run met the five-second p95 target.
+The M4 had less than 25% idle CPU in 54 of 58 samples when it ran
+everything. Moving the forwarder to the M1 freed some CPU on the M4
+but increased missed tone checks from 2,952 to 108,789.
+
+Keep the existing audio limits. Before another hour, repeat the
+ten-player pair on a wired path. Measure arrival gaps, late drops
+before and after decoding, and output recovery on the same time axis.
+This should distinguish a sustained delivery stall from a decoder
+that keeps rejecting frames after delivery recovers. Give the players
+their own host before increasing the audience.
+
+[Aggregate results and build identities](evidence/programme-producer-audio-20261216.json)
+include the counts by microphone. The private reports are under
+`km-timing-20261216`. All sound and pictures were generated. No phones
+or public rooms took part.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

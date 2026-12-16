@@ -126,7 +126,14 @@ describe('forwarded stage measurements', () => {
     monitor.observe(row(1), 510)
     monitor.observe(row(3), 1060)
     monitor.observe(row(4), 1590)
-    expect(monitor.finish([[0], [0, 0]], 1590).gapWindows).toEqual([
+    const report = monitor.finish([[0], [0, 0]], 1590)
+    expect(report.producerInputs).toEqual([
+      { sender: 0, role: 'camera', firstGapOver20ms: null, gapsOver20ms: 0, gapsOver150ms: 0,
+        gapSamples: 0, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0 },
+      { sender: 0, role: 'screen', firstGapOver20ms: { fromMs: 510, toMs: 1060 }, gapsOver20ms: 3, gapsOver150ms: 3,
+        gapSamples: 24000, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0 },
+    ])
+    expect(report.gapWindows).toEqual([
       { fromMs: 510, toMs: 1060, over20ms: 4, over150ms: 4, producerOver20ms: 2, producerOver150ms: 2 },
       { fromMs: 1060, toMs: 1590, over20ms: 2, over150ms: 2, producerOver20ms: 1, producerOver150ms: 1 },
     ])
@@ -208,6 +215,8 @@ describe('forwarded stage measurements', () => {
       render: { shares: { directions: 1, gapsOver20ms: 1 }, microphones: { directions: 1, renderedSamples: 6912000 } },
       gapWindows: [{ fromMs: 0, toMs: 500, over20ms: 1, producerOver20ms: 1 }],
     })
+    expect(report.producerInputs).toHaveLength(2)
+    expect(report.producerInputs[1]).toMatchObject({ firstGapOver20ms: { fromMs: 0, toMs: 500 }, late: 7200 })
     expect(report.stalledDirectionsPerWindow).toHaveLength(7200)
     expect(report.stalledDirectionsPerWindow.slice(0, 2)).toEqual([2, 0])
   })

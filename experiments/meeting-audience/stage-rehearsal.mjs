@@ -214,6 +214,8 @@ function installMeter(low) {
     stats.minBehind = Infinity
     stats.interruptions = []
     stats.toneMisses = []
+    // Keep counts for every source even after the first eight examples.
+    stats.missesByMic = Array(count).fill(0)
     let waitingSince, waitingMs = 0
     const resume = () => {
       if (waitingSince === undefined) return
@@ -244,8 +246,9 @@ function installMeter(low) {
       let present = 0
       for (let i = 0; i < count; i++) {
         const hz = 440 + i * 80, db = level(hz)
-        if (db >= -48) present++
-        else if (stats.toneMisses.length < 8) stats.toneMisses.push({
+        if (db >= -48) { present++; continue }
+        stats.missesByMic[i]++
+        if (stats.toneMisses.length < 8) stats.toneMisses.push({
           hz, db: Number.isFinite(db) ? Math.round(db) : null,
           mediaMs: Math.round(video.currentTime * 1000), elapsedMs: Math.round(performance.now() - start),
         })
@@ -270,7 +273,8 @@ function installMeter(low) {
     }, 100)
     window.joinStats = () => ({
       firstGalleryMs: Math.round(start - clicked), firstMediaMs: Math.round(first * 1000),
-      ticks: stats.ticks, missingTones: stats.missingTones, waits: stats.waits, stalls: stats.stalls,
+      ticks: stats.ticks, missingTones: stats.missingTones, missesByMic: stats.missesByMic.slice(),
+      waits: stats.waits, stalls: stats.stalls,
     })
     window.progress = () => ({
       time: video.currentTime, frames, ticks: stats.ticks, audio: audio.currentTime,

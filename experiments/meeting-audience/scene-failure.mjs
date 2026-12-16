@@ -10,7 +10,7 @@ export async function sceneFailure(pages, screen, timeoutMs = 2000) {
       return {
         mediaMs: Math.round(video.currentTime * 1000), paused: video.paused, readyState: video.readyState,
         firstGalleryMs: join?.firstGalleryMs ?? null, frames: progress?.frames ?? null,
-        ticks: join?.ticks ?? null, missingTones: join?.missingTones ?? null,
+        ticks: join?.ticks ?? null, missingTones: join?.missingTones ?? null, missesByMic: join?.missesByMic ?? null,
         waits: join?.waits ?? null, stalls: join?.stalls ?? null,
         observation: window.lastSample ?? null,
       }

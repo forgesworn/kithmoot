@@ -312,7 +312,7 @@ test('a failed scene retains each available meter in order and bounds disconnect
     document: { querySelector: () => video }, window,
   }) })
   const started = page({
-    joinStats: () => ({ firstGalleryMs: 2100, ticks: 9, missingTones: 4, stalls: 0, waits: 1 }),
+    joinStats: () => ({ firstGalleryMs: 2100, ticks: 9, missingTones: 4, missesByMic: [1, 3], stalls: 0, waits: 1 }),
     progress: () => ({ frames: 12 }),
     lastSample: { tones: [-41], time: 1.1 },
   })
@@ -325,10 +325,10 @@ test('a failed scene retains each available meter in order and bounds disconnect
   assert.deepEqual(JSON.parse(JSON.stringify(result.players)), [
     null,
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: 2100, frames: 12, ticks: 9,
-      missingTones: 4, waits: 1, stalls: 0, observation: { tones: [-41], time: 1.1 } },
+      missingTones: 4, missesByMic: [1, 3], waits: 1, stalls: 0, observation: { tones: [-41], time: 1.1 } },
     null,
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: null, frames: null, ticks: null,
-      missingTones: null, waits: null, stalls: null, observation: null },
+      missingTones: null, missesByMic: null, waits: null, stalls: null, observation: null },
   ])
 })
 
