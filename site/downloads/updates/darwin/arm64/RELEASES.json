@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.271",
+  "currentRelease": "0.1.272",
   "releases": [
     {
-      "version": "0.1.271",
+      "version": "0.1.272",
       "updateTo": {
-        "version": "0.1.271",
-        "name": "0.1.271",
-        "pub_date": "2026-12-16T01:09:55Z",
-        "notes": "The privacy dial's \"Decide who can join\" step is now a switch: Ask before letting people in. When it's on, anyone who opens the room's invite link waits until they're let in. The person who made the room, or its admins, can turn it on. Everyone else sees who can. Until everyone in a room has updated, an older version of KithMoot may still let people in without asking. Every step on the privacy dial now offers its fix where you are, or says who can change it. Copy text on a long message now copies all of it, not just the part shown. In a call with several people, when your connection is too weak to send your camera to any of them, KithMoot now pauses it for everyone, so your voice comes through more reliably. The call says why, and Show camera anyway sends it again for the rest of the call. On an invited stage, a seat stays with the connection that took it. If you rejoin, you and the host are now told so, your raised hand reaches the host, and the host can choose Invite again to offer you the same seat. A second device in the call says your seat is with your other device.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.271/KithMoot-0.1.271-mac-arm64.zip",
-        "sha256": "b057c96d9453dfc8eb92fd04a6a6838d7d7d7fd15b8aa25a17c01f7fcf5f029b",
-        "size": 213377425
+        "version": "0.1.272",
+        "name": "0.1.272",
+        "pub_date": "2026-12-16T18:28:09Z",
+        "notes": "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room. Your microphone stays muted if you muted it. When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.272/KithMoot-0.1.272-mac-arm64.zip",
+        "sha256": "d09238e6cc02ef6007b001a01390e8c5704d06096fc1ce62079898c574454572",
+        "size": 213377654
       }
     }
   ]
