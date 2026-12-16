@@ -280,8 +280,10 @@ export interface PeerFactory {
   iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
    * replace/close this connection or call restart once it is ready. The
-   * continuation ignores a connection already closed or replaced. */
-  onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void) => void
+   * continuation ignores a connection already closed or replaced. A
+   * mesh endpoint can also replace just this transport if an ICE restart
+   * restores connectivity but the sender remains silent. */
+  onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void, rebuild?: () => void) => void
   /** Let the app reduce only this connection's camera budget while
    * microphone packets are being lost. */
   onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: (on: boolean) => void) => void
@@ -493,6 +495,8 @@ export interface PeerOptions {
    * signal for that. Optional, because most callers never care.
    */
   onConnectionState?: (state: RTCPeerConnectionState) => void
+  /** Replace this endpoint on the current route after an unsuccessful media recovery. */
+  onRebuild?: () => void
   /**
    * How a connection that was up is given the chance to come back before it
    * is reported failed. Defaults to `ICE_RESTART_GRACE_MS` and
@@ -963,7 +967,9 @@ export class Peer implements NegotiatingPeer {
     this.#restarted = true
     this.#clearRestartTimers()
     if (!delegated && this.#opts.factory.onIceRestart) {
-      this.#opts.factory.onIceRestart(this.#pc, () => { if (this.#pc.signalingState !== 'closed') this.#restartIce(true) })
+      this.#opts.factory.onIceRestart(this.#pc, () => {
+        if (this.#pc.signalingState !== 'closed') this.#restartIce(true)
+      }, this.#opts.onRebuild)
       return
     }
     this.#pc.restartIce?.()

@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.272",
+    "date": "16 December 2026",
+    "title": "Getting your voice back after a relay switch",
+    "changes": [
+      "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
+      "Your microphone stays muted if you muted it.",
+      "When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly."
+    ]
+  },
+  {
     "desktopVersion": "0.1.271",
     "date": "16 December 2026",
     "title": "Ask before letting people in",

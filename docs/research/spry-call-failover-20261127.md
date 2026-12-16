@@ -50,3 +50,45 @@ The browser test covers established calls using a device's saved relay
 settings. Public certificate validation, separate networks, fresh guest
 bootstrap and physical handset handover have their own acceptance steps.
 [Independent call requirements](call-independence-requirements.md)
+
+## Sustained speech after a switch, 16 December 2026
+
+The first two attempts of [main CI](https://github.com/forgesworn/kithmoot/actions/runs/49839683929)
+lost one direction of speech after unmuting or stopping the primary.
+Chromium reported an enabled, negotiated microphone with increasing
+sample duration and energy. Its active outbound stream sent zero
+packets. The other browser's received packet count stopped at 258
+or 266. A few packets during the switch could pass the old check.
+
+The web and desktop clients now use two consecutive call measurements
+to recognise this condition and replace the affected pair once on
+the approved standby. A connection created on standby does not arm
+another recovery. The check never turns on the microphone.
+
+The command above now repeats four cases. Half the cases delay sending
+the first two offers by 240 ms per browser to exercise simultaneous
+offers. After recovery both browsers must receive increasing audio
+energy and decoded frames for ten consecutive one-second intervals
+on the same streams and allocations. The test checks the masked area
+of the share again and sends a chat message in the same room.
+
+On the M4, 12 of 12 runs passed with two local Chromium clients and
+synthetic microphones. The Spry revision above produced binary SHA-256
+`2e3780d2856623d1cf99e0708f71a20592f7619525a4ab77a3d62714b410359d`.
+
+| Primary fault | Runs | First received speech on standby | After manual unmute |
+| --- | ---: | ---: | ---: |
+| Stopped | 6 | 626–945 ms, both directions | Already speaking |
+| Silently discarded packets | 6 | 6,405–8,506 ms, unmuted direction | 203–2,183 ms |
+
+Two stop runs used a second connection on each device. The sustained
+check took 10.049–13.065 seconds, including any resets. The first
+speech figures measure initial recovery and can precede a further gap.
+These local timings do not predict a handset's recovery on mobile data.
+
+For a separate comparison, run the same test with
+`--grep='stop.*delayed' --repeat-each=6 --max-failures=1`. With the
+app and library from `1da4aed5`, the fifth trial reached initial
+playback but timed out on the sustained check after 35 seconds.
+The sixth trial was skipped. With the recovery change all six trials
+passed, including one that replaced the connection on both devices.
