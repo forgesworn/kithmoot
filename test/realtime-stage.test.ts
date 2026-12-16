@@ -334,13 +334,15 @@ describe('audience decoder qualification', () => {
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
-    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
       warmupMs: 0, keyframeSeconds: 2, sampleSeconds: 0 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })
+    expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_SAVE_DATA: '50' }).saveData).toBe(50)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_PLAYERS: '40' }).local).toBe(0)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' }).joinMs).toBe(1500)
     for (const change of [
+      { KITHMOOT_AUDIENCE_SAVE_DATA: '-1' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '51' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '1.5' },
       { KITHMOOT_AUDIENCE_LOCAL_BROWSER: 'chrome' }, { KITHMOOT_AUDIENCE_LOCAL_BROWSER: '' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '15001' }, { KITHMOOT_AUDIENCE_WARMUP_MS: '-1' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '1.5' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1.5' },

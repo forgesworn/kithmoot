@@ -307,7 +307,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   checks manual switching when a separate audio feed is available.
   [Save data](programme-listening.md#choosing-a-smaller-picture) lets
   viewers choose a second video feed before joining and change it during
-  playback. Test slide detail and switching gaps on real phones.
+  playback. The receiver can now publish
+  [both sizes from one stage](programme-listening.md#two-pictures-from-a-single-stage).
+  Test slide detail and switching gaps on real phones.
   Keep hands, moderated questions, reactions and
   polls on a bounded channel, with a separate grant to write. Integrate the
   prototype with real eligibility, reconnect, mute, removal, deduplication
@@ -328,7 +330,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   watch claim. [Measurements across two Macs](programme-listening.md#tracking-a-drop-across-two-macs)
   now retain the minimum advancing count and restart the measured
   interval for each affected browser and the entire audience after
-  a drop, even if the next screen change times out.
+  a drop, even if the next screen change times out. The
+  [50-viewer Save data trial](programme-listening.md#attempting-an-hour-with-50-save-data-viewers)
+  stopped at switch 33. Repeat with dedicated hosts.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

@@ -61,7 +61,9 @@ for this audience. The upstream publishers remain under operator control.
 Publish a second, lower-bitrate H.264/AAC-LC version of the same programme
 on the same Sapflow server. Use identical consented inputs, protection
 masks and audio, and check that the feeds end together. Choose distinct
-event IDs. The audio-only event remains optional.
+event IDs. The audio-only event remains optional. KithMoot's
+[programme receiver](../../docs/call-studio.md#publish-both-sizes-for-save-data)
+can produce both pictures from one incoming video feed.
 
 ```sh
 SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_LOW_EVENT=event-small npm start
@@ -271,6 +273,12 @@ KITHMOOT_SAPFLOW_BIN="$PWD/../sapflow/target/release/sapflow" \
   --project=chromium --project=chromium-mp4 -g 'through Sapflow'
 ```
 
+For a mixed audience, set `KITHMOOT_AUDIENCE_SAVE_DATA=5` alongside
+`KITHMOOT_SAPFLOW_BIN`. The first five viewers choose Save data before
+joining. The others keep Full detail. The rehearsal checks each viewer's
+requests, decoded dimensions, picture changes and both audio channels.
+Leave it unset to publish only the original picture.
+
 The test starts a disposable Sapflow server and a local TLS terminator.
 A synthetic KithMoot programme travels through a single-use ingress ticket
 and one RTMPS publisher. Ten separate browser contexts on one machine
@@ -372,6 +380,17 @@ presentations where applicable. This makes 75 remote camera paths, 30
 screen paths and 270 audio paths. Check `stage.producerCameras`,
 `stage.camerasPerListener` and `measurement.video`. With `all`, every
 stage participant receives all 15 remote cameras.
+
+Set `KITHMOOT_AUDIENCE_SAVE_DATA` to the number of viewers who should
+choose the smaller picture before joining. It defaults to zero. Allocation
+starts with the first browser and continues in the order listed. Any
+positive count makes the receiver publish both sizes from the same
+stage. The report records the count in `audienceStartup.saveData` and
+each player's decoded width and height in every confirmed scene.
+The runner checks the 16 camera codes, microphone tones and screen masks
+on the selected feed. Withdrawal must clear every player and retire
+both playlists and a known fragment from each watched feed.
+Extra HTTP readers still request the full stream.
 
 To compare encoders on a Mac, run the same Sapflow rehearsal with
 `KITHMOOT_AUDIENCE_VIDEO_ENCODER=x264` (the default) and then with

@@ -23,10 +23,11 @@ export async function observeDecoder(page) {
 }
 
 export function rehearseStage(browser, credentials, run, options = {}) {
-  const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0 } = options
+  const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0, saveData = 0 } = options
   return withSapflow(credentials, async ({ meeting, publisher, url, config, port, event }) => {
     const pages = [], decoders = []
-    let load, lastFragment
+    let load
+    const fragments = new Map()
     try {
       for (const { browser: host, players } of cohorts) {
         for (let i = 0; i < players; i++) {
@@ -35,12 +36,17 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         }
       }
       const [phone, paused] = pages
-      // One known fragment is enough to check withdrawal at the origin.
-      // Avoid sending every playlist and fragment event from every browser
-      // to the controller. All players still verify media and teardown.
-      paused.on('response', response => {
-        if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
-      })
+      // Collect a known fragment per active rendition. Avoid forwarding
+      // network events from every page to the controller.
+      const paths = ['/programme/']
+      if (saveData) paths.push('/programme/low/')
+      function track(page, path) {
+        page.on('response', response => {
+          if (response.ok() && response.url().endsWith('.mp4')) fragments.set(path, response.url())
+        })
+      }
+      if (saveData) track(phone, paths[1])
+      if (saveData < pages.length) track(pages[Math.max(1, saveData)], paths[0])
       // Bound simultaneous navigation and instrumentation on a live
       // stage. Watch clicks below still use the requested join pattern.
       for (let start = 0; start < pages.length; start += 4) {
@@ -48,7 +54,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           const i = start + offset
           await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
           await page.getByText('Connected', { exact: true }).waitFor()
-          await page.evaluate(installMeter)
+          if (i < saveData) await page.getByRole('radio', { name: 'Save data' }).check()
+          await page.evaluate(installMeter, i < saveData)
           if (options.measureDecoder) decoders[i] = await observeDecoder(page)
         }))
       }
@@ -137,8 +144,12 @@ export function rehearseStage(browser, credentials, run, options = {}) {
               video.networkState === video.NETWORK_EMPTY && document.querySelector('#welcome h2').textContent === 'Programme ended'
           }, null, { timeout: 6000 })))
           const clearedAt = performance.now()
-          assert(lastFragment?.startsWith(meeting.origin + '/programme/'))
-          for (const path of [lastFragment, meeting.origin + '/programme/stream.m3u8']) {
+          assert.equal(fragments.size, saveData && saveData < pages.length ? 2 : 1)
+          for (const [path, fragment] of fragments) {
+            assert.equal(new URL(fragment).origin, meeting.origin)
+            assert.equal(new URL(fragment).pathname.split('/').slice(0, -1).join('/') + '/', path)
+          }
+          for (const path of [...fragments.values(), ...paths.map(p => meeting.origin + p + 'stream.m3u8')]) {
             const response = await fetch(path)
             assert.equal(response.status, 410)
             assert.equal((await response.arrayBuffer()).byteLength, 0)
@@ -156,10 +167,10 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       await load?.close()
       await Promise.allSettled(pages.map(page => page.close()))
     }
-  }, meetingPort)
+  }, meetingPort, saveData > 0)
 }
 
-function installMeter() {
+function installMeter(low) {
   const video = document.querySelector('video')
   const canvas = document.createElement('canvas')
   canvas.width = 12
@@ -303,8 +314,10 @@ function installMeter() {
     window.lastSample = { tones, screens, time: video.currentTime }
     if (!(weakest >= -48 && other <= weakest - 18)) return false
     // Inspect all camera stripes and both mask points from one decoded frame.
-    if (video.videoWidth !== picture.width || video.videoHeight !== picture.height) return false
-    snapshot.drawImage(video, 0, 0)
+    const width = video.videoWidth, height = video.videoHeight
+    if (width !== (low ? 640 : 1280) || height !== (low ? 360 : 720)) return false
+    // The compositor reports marker locations in its 1280 by 720 space.
+    snapshot.drawImage(video, 0, 0, picture.width, picture.height)
     const codes = []
     if (screen === -1) {
       for (const { x, y, width, height } of points) {
@@ -326,7 +339,7 @@ function installMeter() {
     window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
     if (!matches) return false
     if (screen === -1 && !window.joinStats) startSampling(points.length)
-    return { cameras, time: video.currentTime, weakest, other, masked: screen !== -1 }
+    return { cameras, width, height, time: video.currentTime, weakest, other, masked: screen !== -1 }
   }
   window.readStage = (colour, tone) => {
     if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false

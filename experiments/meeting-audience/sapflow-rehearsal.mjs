@@ -20,8 +20,9 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function withSapflow(credentials, run, meetingPort = 0) {
+export async function withSapflow(credentials, run, meetingPort = 0, withLow = false) {
   const event = 'event-rehearsal'
+  const lowEvent = withLow ? 'event-rehearsal-low' : undefined
   const question = 'Which topic next?'
   const pass = randomBytes(16).toString('hex')
   const state = await mkdtemp(join(tmpdir(), 'km-sapflow-'))
@@ -59,10 +60,11 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port, event, lowLatency: mode === 'low-latency',
+      programme: { port, event, lowEvent, lowLatency: mode === 'low-latency',
         startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
     const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
+      ...(lowEvent && { lowStreamKey: lowEvent + '?user=producer&pass=' + pass }),
       videoEncoder: process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264' }
     return await run({ meeting, config, question, port, event, url, publisher })
   } finally {
@@ -87,18 +89,21 @@ export async function rehearse(browser, credentials, begin, finish, output) {
   // Reuse the same loopback-only browser checks as the full stage.
   const { audienceProfile, withViewers } = await import('../../test/realtime-viewers.mjs')
   const profile = audienceProfile(process.env)
+  const { saveData, keyframeSeconds } = profile
+  assert(saveData <= 10, 'The capture rehearsal has ten viewers')
   const run = (viewers, port = 0) => withSapflow(credentials,
-    origin => watchProgramme(viewers, origin, begin, finish, output, publishDelayMs, profile.keyframeSeconds), port)
+    origin => watchProgramme(viewers, origin, begin, finish, output, publishDelayMs, keyframeSeconds, saveData),
+    port, saveData > 0)
   if (!profile.remote.length) return run(browser)
   assert(profile.total === 10 && !profile.local && profile.remote.length === 1,
     'Use one remote browser with ten viewers for the capture rehearsal')
   return withViewers(browser.browserType(), browser, profile, ({ cohorts, port }) => run(cohorts[0].browser, port))
 }
 
-async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output, publishDelayMs, keyframeSeconds) {
+async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output, publishDelayMs, keyframeSeconds, saveData) {
   const pages = []
   let ingress, load, watching, publishing
-  const startup = { publishDelayMs, keyframeSeconds, missingManifests: 0, manifestsMs: [], playingMs: [] }
+  const startup = { publishDelayMs, keyframeSeconds, saveData, missingManifests: 0, manifestsMs: [], playingMs: [] }
   try {
     const requests = new Map()
     const unexpected = new Set()
@@ -106,9 +111,10 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
       const viewer = await browser.newPage({ viewport: { width: i ? 960 : 320, height: 740 } })
       pages.push(viewer)
       requests.set(viewer, 0)
+      const path = i < saveData ? '/programme/low/' : '/programme/'
       let ready = false
       viewer.on('response', response => {
-        if (ready || !response.url().endsWith('/programme/index.m3u8')) return
+        if (ready || !response.url().endsWith(path + 'index.m3u8')) return
         if (response.status() === 404) startup.missingManifests++
         if (response.ok()) {
           ready = true
@@ -117,6 +123,9 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
       })
       viewer.on('request', request => {
         const target = new URL(request.url())
+        if (target.pathname.startsWith('/programme/') && target.pathname.slice(0, target.pathname.lastIndexOf('/') + 1) !== path) {
+          unexpected.add('wrong rendition')
+        }
         if (target.origin !== meeting.origin) unexpected.add(target.protocol)
         if (target.pathname.startsWith('/programme/') || target.pathname === '/hls.js') requests.set(viewer, requests.get(viewer) + 1)
       })
@@ -124,6 +133,7 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     await Promise.all(pages.map(async (viewer, i) => {
       await viewer.goto(i === 1 ? url + '&chat=' + config.writerPasses[0].pass : url)
       await viewer.getByRole('heading', { name: question }).waitFor()
+      if (i < saveData) await viewer.getByRole('radio', { name: 'Save data' }).check()
       assert.equal(requests.get(viewer), 0)
       assert(await viewer.evaluate(() => ['camera', 'microphone', 'display-capture'].every(f => !document.featurePolicy.allowsFeature(f))))
       await viewer.evaluate(installMeters)
@@ -138,12 +148,13 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     startup.beforePublishMs = Math.ceil(publishing - watching)
     ingress = await begin({ ...publisher, keyframeSeconds })
     startup.captureReadyMs = Math.ceil(performance.now() - publishing)
-    await Promise.all(pages.map(async viewer => {
-      await viewer.waitForFunction(() => {
+    const playing = i => i < saveData ? 'Playing · Data saver' : 'Playing'
+    await Promise.all(pages.map(async (viewer, i) => {
+      await viewer.waitForFunction(expected => {
         const status = document.getElementById('playback').textContent
         if (status.includes('unavailable')) throw new Error(status)
-        return document.querySelector('video').currentTime > 0 && status === 'Playing'
-      }, null, { timeout: 25_000 })
+        return document.querySelector('video').currentTime > 0 && status === expected
+      }, playing(i), { timeout: 25_000 })
       startup.playingMs.push(Math.ceil(performance.now() - publishing))
     }))
     assert.equal(startup.manifestsMs.length, pages.length)
@@ -172,8 +183,9 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     const last = await Promise.all(pages.map(page => page.evaluate(() => window.measurePlayback(false))))
     const stats = last.map((v, i) => ({ ...v, seconds: v.time - first[i].time, requests: requests.get(pages[i]), minimum: minimum[i] }))
     console.log(JSON.stringify({ browser: browser.version(), viewers: stats }))
-    for (const v of stats) {
-      assert(v.seconds >= 14 && v.minimum > 0.35 && v.frames >= 200 && v.changes >= 80 && v.width === 1280 && v.height === 720)
+    for (const [i, v] of stats.entries()) {
+      assert(v.seconds >= 14 && v.minimum > 0.35 && v.frames >= 200 && v.changes >= 80)
+      assert.deepEqual([v.width, v.height], i < saveData ? [640, 360] : [1280, 720])
       assert(v.left >= 10 && v.right >= 10 && v.requests > 3 && v.fits)
     }
     assert.equal(meeting.readers(), 10)
@@ -196,8 +208,8 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     await delay(2000)
     assert.deepEqual([...requests.values()], stopped)
     await phone.getByRole('button', { name: 'Watch with sound' }).click()
-    await phone.waitForFunction(() => document.querySelector('video').currentTime > 0
-      && document.getElementById('playback').textContent === 'Playing', null, { timeout: 12_000 })
+    await phone.waitForFunction(expected => document.querySelector('video').currentTime > 0
+      && document.getElementById('playback').textContent === expected, playing(0), { timeout: 12_000 })
     await phone.getByRole('button', { name: 'Stop watching' }).click()
     assert.equal(unexpected.size, 0)
     await finish()

@@ -15,6 +15,7 @@ const usage = `Usage: kithmoot-programme-receiver --origin APP_ORIGIN --destinat
   --destination     Destination ID shown to participants, usually the YouTube channel ID
   --rtmps           RTMPS application URL from the streaming provider
   --stream-key-file Operator's file containing the provider stream key
+  --low-stream-key-file  Optional 360p key file for the same video event on the same receiver
   --receiver        Browser-facing WebSocket URL, including the path
   --port            Loopback HTTP port behind the TLS proxy (default 9040)
   --ffmpeg          Trusted FFmpeg executable (default ffmpeg)
@@ -35,6 +36,7 @@ async function run() {
       destination: { type: 'string' },
       rtmps: { type: 'string' },
       'stream-key-file': { type: 'string' },
+      'low-stream-key-file': { type: 'string' },
       receiver: { type: 'string' },
       port: { type: 'string', default: '9040' },
       ffmpeg: { type: 'string' },
@@ -59,8 +61,10 @@ async function run() {
   }
   const receiverUrl = programmeReceiverUrl(receiver ?? `ws://127.0.0.1:${port}/programme`)
   const streamKey = (await readFile(values['stream-key-file'], 'utf8')).trim()
+  const lowFile = values['low-stream-key-file']
+  const lowStreamKey = lowFile === undefined ? undefined : (await readFile(lowFile, 'utf8')).trim()
   const ca = values['ca-file'] ? await readFile(values['ca-file']) : undefined
-  const publisher = { destination: rtmps, streamKey, ffmpeg, ca, videoEncoder: values['video-encoder'] }
+  const publisher = { destination: rtmps, streamKey, lowStreamKey, ffmpeg, ca, videoEncoder: values['video-encoder'] }
   await verifyProgrammePublisher(publisher)
   const ingress = createProgrammeIngress({ origin, destination, async publish(input, mimeType, signal) {
     process.stdout.write('Programme feed admitted. Check the provider for live status.\n')
