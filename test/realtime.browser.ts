@@ -1,6 +1,6 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
-import { AudioFlight } from './realtime-flight.js'
+import { AudioFlight, ProducerCadence } from './realtime-flight.js'
 import { datagramPublication } from '../src/realtime/wire.js'
 import { RealtimeCallAdapter, planRealtimeSubscriptions, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
   createRealtimeAudioMixer, type RealtimePcmAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
@@ -165,7 +165,8 @@ async function protectedShare(): Promise<void> {
   local.push({ ...binding('screen'), stream })
 }
 let outgoing: AudioFlight[] | undefined, incomingFlights: AudioFlight[] | undefined
-async function begin(options: { trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
+let producerCadence: Map<string, ProducerCadence> | undefined
+async function begin(options: { producer?: boolean; trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -181,31 +182,39 @@ async function begin(options: { trace?: { send: string[]; receive: string[] }; r
   const remote = options.pageable ? options.remote : plan?.remote ?? options.remote
   const NativeDecoder = window.AudioDecoder
   if (options.trace?.send.length) outgoing = options.trace.send.map(id => new AudioFlight(id))
-  if (options.trace?.receive.length) {
-    const probes = incomingFlights = options.trace.receive.map(id => new AudioFlight(id))
+  if (options.trace?.receive.length || options.producer) {
+    const probes = incomingFlights = options.trace?.receive.map(id => new AudioFlight(id))
     // Adapter construction creates one decoder per audio binding, in order.
     const bindings = remote.flatMap(s => s.audio ? [s.audio.id] : [])
+    if (options.producer) producerCadence = new Map(bindings.map(id => [id, new ProducerCadence()]))
     window.AudioDecoder = class extends NativeDecoder {
       // This fixture submits single 20 ms Opus packets. WebCodecs can
       // reconstruct a continuous output clock rather than echo capture
       // timestamps. Match one output per accepted input in decode order.
       readonly pending: number[]
       readonly probe?: AudioFlight
+      readonly cadence?: ProducerCadence
       constructor(init: AudioDecoderInit) {
         const publication = bindings.shift()
-        const probe = probes.find(p => p.publication === publication)
+        const probe = probes?.find(p => p.publication === publication)
+        const cadence = publication ? producerCadence?.get(publication) : undefined
         const pending: number[] = []
-        super(probe ? { ...init, output: frame => {
-          const timestamp = pending.shift()
-          if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
+        super(probe || cadence ? { ...init, output: frame => {
+          cadence?.decoded.mark(performance.now())
+          if (probe) {
+            const timestamp = pending.shift()
+            if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
+          }
           init.output(frame)
         } } : init)
         this.pending = pending
         this.probe = probe
+        this.cadence = cadence
       }
       override decode(chunk: EncodedAudioChunk) {
         this.probe?.decoder(chunk.timestamp, 'submitted')
         super.decode(chunk)
+        this.cadence?.submitted.mark(performance.now())
         if (this.probe) this.pending.push(chunk.timestamp)
       }
       override reset() { this.pending.length = 0; super.reset() }
@@ -226,7 +235,7 @@ async function begin(options: { trace?: { send: string[]; receive: string[] }; r
         received.push({ source, video })
       } })
   } finally {
-    if (options.trace?.receive.length) window.AudioDecoder = NativeDecoder
+    if (options.trace?.receive.length || options.producer) window.AudioDecoder = NativeDecoder
   }
   if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio, options.pageable)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
@@ -256,6 +265,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
     gallery: pageable ? adapter!.gallery : undefined,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
+      if (producerCadence) producerCadence.get(datagramPublication(bytes) ?? '')?.received.mark(performance.now())
       if (incomingFlights) for (const probe of incomingFlights) probe.packet(bytes, 'received')
       if (requested) {
         const id = datagramPublication(bytes) ?? ''
@@ -356,7 +366,9 @@ async function metrics(includeIce = false) {
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
   const longest = cameraIntervalMs
   cameraIntervalMs = undefined
-  return { cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
+  const now = performance.now()
+  return { producerCadence: producerCadence && Array.from(producerCadence.values(), probe => probe.take(now)),
+    cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
     wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },

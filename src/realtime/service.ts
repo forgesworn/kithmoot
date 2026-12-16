@@ -31,9 +31,9 @@ export class RealtimeServiceHost {
   #keyframeAt = new Map<string, number>()
   #bindings = new Map<string, number>()
   #closed = false
-  constructor(readonly runtime: TransportRuntime, readonly session: SwarmSession, readonly allowedClients: ReadonlySet<string>, readonly ice: ServiceIce, maxPeers = 16) {
+  constructor(readonly runtime: TransportRuntime, readonly session: SwarmSession, readonly allowedClients: ReadonlySet<string>, readonly ice: ServiceIce, maxPeers = 16, stageAudioBatchMs?: 4 | 8) {
     if (allowedClients.size < 1 || allowedClients.size > 64 || [...allowedClients].some(v => !HEX64.test(v))) throw new Error('Explicit transport client identities required')
-    this.router = new RealtimeForwarder(maxPeers)
+    this.router = new RealtimeForwarder(maxPeers, undefined, stageAudioBatchMs)
     this.#unlisten = session.onSignal(event => this.#signal(event))
   }
   announce(): void {

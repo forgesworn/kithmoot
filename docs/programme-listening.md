@@ -2433,6 +2433,76 @@ include failed trials and the original short sample. Raw reports
 are private under `km-origin-20261216`. These were generated sources
 on shared Macs, without a public endpoint or phones.
 
+## Speech delivery at the producer
+
+The 50-player failure can start before the programme is encoded. In a
+ten-minute direct Sapflow run the first severe producer gap fell between
+130.755 and 131.582 seconds of stage measurement. All 17 audio inputs
+had a long interval between browser receipt callbacks (277–343 ms).
+Decoder output also paused (287–353 ms). The forwarder's timer ran
+350 ms late at 131.209 seconds. These intervals overlap. They do not
+identify which process or thread lost CPU first.
+
+We checked the diagnosis on a temporary diagnostic build. Blocking
+the forwarder's event loop once for 187 or 250 ms, 20 seconds into
+stage measurement, produced delays of 260 and 308 ms. All ten viewers
+missed sound in each trial. The undisturbed 35-second control passed.
+The forced pause is absent from the operator and the checked-in tests.
+
+### Cost of a longer batch
+
+We replayed 400 encrypted 20 ms packets per microphone through the
+forwarder with a simulated clock. Each of the other 15 participants
+received every packet exactly once, with the original bytes and
+earliest deadline. For evenly spaced arrivals, allowing 8 ms instead of
+4 ms reduced channel sends from 25,600 to 14,640. For simultaneous
+arrivals both needed 12,800 sends. The 95th percentile wait rose from
+4 to 8 ms in both cases. At eight and fifteen publishers the two
+settings gave identical results.
+
+On the shared M4 Max, four 90-second trials in order (4, 8, 8, 4 ms)
+averaged 4,273 versus 3,651 sends per second including video. Both
+8 ms runs avoided severe stage gaps. All four failed the viewer
+listening test. The longer runs below also failed. Changing the viewer
+browser's scheduling class to utility protected the stage but left
+3,207 viewer stalls in 91 seconds. Keep the 4 ms default.
+
+| Viewers | Batch | Observed | Median host idle | Worst timer delay | Stage gaps over 150 ms | Missing tone checks | Result |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 50 | 4 ms | 600.961 s | 5.68% | 5,657 ms | 37,406 | 629,273 / 4,872,096 | Fail |
+| 50 | 8 ms | 600.181 s | 2.82% | 5,782 ms | 22,812 | 736,640 / 4,869,632 | Fail |
+| 10 | 4 ms | 60.238 s | 47.70% | 8 ms | 0 | 0 / 98,544 | Pass |
+| 50 | 8 ms | 120.390 s | 6.58% | 393 ms | 409 | 6,374 / 1,030,352 | Fail |
+| 25 | 8 ms | 90.086 s | 20.60% | 29 ms | 0 | 0 / 375,600 | Pass |
+
+The last three trials used the final configurable operator and a
+separate player browser launched with `nice -n 12`. Earlier builds
+tested the original operator and a version that selected 8 ms
+automatically at 16 publishers. The hosts were shared and CPU load
+varied. The shorter passes do not establish sustained capacity.
+Use separate machines with spare CPU for the next 50-player repeat.
+
+### Repeating the listening check
+
+Start with the [direct WHIP rehearsal](../experiments/meeting-audience/README.md)
+and the [stage timing guide](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio).
+Use 16 generated participants and two protected shares. Set
+`REALTIME_VIDEO_OUTPUT=frames`, `KITHMOOT_AUDIENCE_PLAYERS=50`,
+`KITHMOOT_AUDIENCE_SAVE_DATA=40`, `KITHMOOT_AUDIENCE_JOIN_BATCH=1`,
+`KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=300`,
+`KITHMOOT_AUDIENCE_WARMUP_MS=5000` and
+`KITHMOOT_AUDIENCE_SAMPLE_SECONDS=600`. Repeat with
+`REALTIME_STAGE_AUDIO_BATCH_MS=4` and `8`. A tone check is one
+microphone at one player's sampling tick. Inspect missed tones even
+when video advances and stall counters are zero.
+
+[Aggregate results and build hashes](evidence/programme-stage-arrivals-20261216.json)
+include the failed trials. The three interval values are the minimum,
+median and maximum across the producer's inputs. Raw reports are private
+under `km-stage-audio-20261216`. The failing FFmpeg stand-in was never
+called. This tests local Chromium WHIP ingest into Sapflow. The default
+RTMPS publisher still uses FFmpeg.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

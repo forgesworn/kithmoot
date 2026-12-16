@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AudioFlight } from './realtime-flight.js'
+import { AudioFlight, ProducerCadence } from './realtime-flight.js'
 import { FrameSealer, fragmentPacket } from '../src/realtime/wire.js'
 
 const { flightSummary, continuitySummary } = await import(new URL('./realtime-flight.mjs', import.meta.url).href)
@@ -123,5 +123,25 @@ describe('generated audio continuity on independent clocks', () => {
       expect(continuitySummary(...inputs)).toMatchObject({ complete: 0, decodedOver150: { unmatched: 1 } })
     }
     expect(continuitySummary(a, missing, c)).toMatchObject({ truncated: true, intervals: { entered: { maxMs: null } } })
+  })
+})
+
+describe('producer callback intervals', () => {
+  it('observes ongoing starvation across windows without confusing packet arrivals and decoder output', () => {
+    const probe = new ProducerCadence()
+    expect(probe.take(90).received).toEqual({ count: 0, longestMs: null })
+    probe.received.mark(100)
+    probe.submitted.mark(101)
+    probe.decoded.mark(104)
+    probe.received.mark(120)
+    probe.received.mark(136)
+    expect(probe.take(140)).toEqual({
+      received: { count: 3, longestMs: 20 }, submitted: { count: 1, longestMs: 39 }, decoded: { count: 1, longestMs: 36 },
+    })
+    expect(probe.take(305).decoded).toEqual({ count: 0, longestMs: 201 })
+    probe.decoded.mark(330)
+    expect(probe.take(331).decoded).toEqual({ count: 1, longestMs: 226 })
+    probe.decoded.mark(350)
+    expect(probe.take(352).decoded).toEqual({ count: 1, longestMs: 20 })
   })
 })

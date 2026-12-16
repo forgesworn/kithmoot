@@ -1,0 +1,792 @@
+{
+  "base": "1a9de03cce76f327b2da54611611d1841f46d0a0",
+  "stage": "16 synthetic participants, two protected shares, four remote cameras except the producer",
+  "ingest": "Local Chromium WHIP to Sapflow 8546dd3abdd682e282ee73a53794096adcf52f08, LL-HLS, 1 s keyframes",
+  "host": "One shared M4 Max, separate Chromium processes for stage and players",
+  "units": "Rates cover stage measurement. CPU idle is median host percentage throughout trial. Audience checks count one microphone tone at one player tick. Severe counts stage playout gaps over 150 ms.",
+  "replay": [
+    {
+      "n": 8,
+      "timing": "sync",
+      "before": {
+        "messages": 3200,
+        "deliveries": 22400,
+        "medianMs": 4,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 3200,
+        "deliveries": 22400,
+        "medianMs": 4,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 8,
+      "timing": "regular",
+      "before": {
+        "messages": 12800,
+        "deliveries": 22400,
+        "medianMs": 4,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 12800,
+        "deliveries": 22400,
+        "medianMs": 4,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 8,
+      "timing": "mixed",
+      "before": {
+        "messages": 10205,
+        "deliveries": 22400,
+        "medianMs": 3.192,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 10205,
+        "deliveries": 22400,
+        "medianMs": 3.192,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 15,
+      "timing": "sync",
+      "before": {
+        "messages": 12000,
+        "deliveries": 84000,
+        "medianMs": 0,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 12000,
+        "deliveries": 84000,
+        "medianMs": 0,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 15,
+      "timing": "regular",
+      "before": {
+        "messages": 30000,
+        "deliveries": 84000,
+        "medianMs": 2.667,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 30000,
+        "deliveries": 84000,
+        "medianMs": 2.667,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 15,
+      "timing": "mixed",
+      "before": {
+        "messages": 23416,
+        "deliveries": 84000,
+        "medianMs": 2.654,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 23416,
+        "deliveries": 84000,
+        "medianMs": 2.654,
+        "p95Ms": 4,
+        "maxMs": 4
+      }
+    },
+    {
+      "n": 16,
+      "timing": "sync",
+      "before": {
+        "messages": 12800,
+        "deliveries": 96000,
+        "medianMs": 0,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 12800,
+        "deliveries": 96000,
+        "medianMs": 0,
+        "p95Ms": 8,
+        "maxMs": 8
+      }
+    },
+    {
+      "n": 16,
+      "timing": "regular",
+      "before": {
+        "messages": 25600,
+        "deliveries": 96000,
+        "medianMs": 2.75,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 14640,
+        "deliveries": 96000,
+        "medianMs": 4.25,
+        "p95Ms": 8,
+        "maxMs": 8
+      }
+    },
+    {
+      "n": 16,
+      "timing": "mixed",
+      "before": {
+        "messages": 25253,
+        "deliveries": 96000,
+        "medianMs": 2.622,
+        "p95Ms": 4,
+        "maxMs": 4
+      },
+      "after": {
+        "messages": 15701,
+        "deliveries": 96000,
+        "medianMs": 4.54,
+        "p95Ms": 8,
+        "maxMs": 8
+      }
+    }
+  ],
+  "builds": {
+    "check": {
+      "fixtureSha256": "c258ff606e71bc0e1b38f56a6d0de9fe0b459ff049555b1a73c7fe7f74017707",
+      "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+      "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    },
+    "delay187": {
+      "fixtureSha256": "c258ff606e71bc0e1b38f56a6d0de9fe0b459ff049555b1a73c7fe7f74017707",
+      "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+      "audioOperatorSha256": "44728c01d2db2ae9a4ae9e21ac9472f2bf23b71d209f125b9a89c0fc6cf1889d",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    },
+    "delay250": {
+      "fixtureSha256": "c258ff606e71bc0e1b38f56a6d0de9fe0b459ff049555b1a73c7fe7f74017707",
+      "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+      "audioOperatorSha256": "12e7fcd4832979cad70817c791629bac92ac2097a0b0a38740dd83b7591effec",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    },
+    "wide1": {
+      "fixtureSha256": "c258ff606e71bc0e1b38f56a6d0de9fe0b459ff049555b1a73c7fe7f74017707",
+      "operatorSha256": "5117bf2dc23a723a7d3a9387c9464b9eac56b86126528a83359223586c4ba636",
+      "audioOperatorSha256": "2bbe92a78e5b1ef31e9a1a70e9364af376172c9b6dfedc105d489a30eed3c62a",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    },
+    "utility": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "5117bf2dc23a723a7d3a9387c9464b9eac56b86126528a83359223586c4ba636",
+      "audioOperatorSha256": "2bbe92a78e5b1ef31e9a1a70e9364af376172c9b6dfedc105d489a30eed3c62a",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    },
+    "finaldefault": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+      "audioOperatorSha256": "2b69ac1e18253265ab977a1892466a9746f1269a8cf9336735109d8a759f02c2",
+      "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+    }
+  },
+  "trials": {
+    "check": {
+      "build": "check",
+      "windowMs": 4,
+      "forcedPauseMs": 0,
+      "passed": true,
+      "failure": null,
+      "players": 10,
+      "durationPlayedMs": 35150,
+      "checks": 58352,
+      "misses": 0,
+      "stalls": 0,
+      "switchWorstP95Ms": 3688,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "durationMs": 45733,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 4355.83,
+      "datagramsPerSecond": 14766.27,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 212.78,
+      "peakTimerMs": 7.02,
+      "medianIdle": 50.12,
+      "operatorCpuMsPerSecond": 445.97,
+      "severe": 0
+    },
+    "delay187": {
+      "build": "delay187",
+      "windowMs": 4,
+      "forcedPauseMs": 187,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 10,
+      "durationPlayedMs": 35191,
+      "checks": 58448,
+      "misses": 233,
+      "stalls": 0,
+      "switchWorstP95Ms": 3656,
+      "firstFailedMs": 14088,
+      "failedPlayersFirst": 10,
+      "durationMs": 45469,
+      "producerPaths": 17,
+      "producerSevere": 5,
+      "firstSevere": {
+        "fromMs": 20027,
+        "toMs": 20590,
+        "over20ms": 270,
+        "over150ms": 174,
+        "producerOver20ms": 17,
+        "producerOver150ms": 5
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 259.91,
+          "peakAtMs": 20267
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          206.3,
+          237.1,
+          260.8
+        ],
+        "submitted": [
+          206.2,
+          237.1,
+          262.1
+        ],
+        "decoded": [
+          206.3,
+          237.1,
+          262.2
+        ]
+      },
+      "sentPerSecond": 4176.85,
+      "datagramsPerSecond": 14761.89,
+      "dropsPerSecond": 0.33,
+      "synchronousMsPerSecond": 226.75,
+      "peakTimerMs": 259.91,
+      "medianIdle": 31.75,
+      "operatorCpuMsPerSecond": 450.26,
+      "severe": 174
+    },
+    "delay250": {
+      "build": "delay250",
+      "windowMs": 4,
+      "forcedPauseMs": 250,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 10,
+      "durationPlayedMs": 35170,
+      "checks": 58464,
+      "misses": 273,
+      "stalls": 0,
+      "switchWorstP95Ms": 3739,
+      "firstFailedMs": 14072,
+      "failedPlayersFirst": 10,
+      "durationMs": 45362,
+      "producerPaths": 17,
+      "producerSevere": 17,
+      "firstSevere": {
+        "fromMs": 19930,
+        "toMs": 20517,
+        "over20ms": 270,
+        "over150ms": 270,
+        "producerOver20ms": 17,
+        "producerOver150ms": 17
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 307.69,
+          "peakAtMs": 20314
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          272.6,
+          299,
+          330.5
+        ],
+        "submitted": [
+          273.1,
+          299.1,
+          330.6
+        ],
+        "decoded": [
+          273.8,
+          299.2,
+          330.7
+        ]
+      },
+      "sentPerSecond": 4002.18,
+      "datagramsPerSecond": 14763.01,
+      "dropsPerSecond": 1.65,
+      "synchronousMsPerSecond": 214.94,
+      "peakTimerMs": 307.69,
+      "medianIdle": 37.64,
+      "operatorCpuMsPerSecond": 434.2,
+      "severe": 270
+    },
+    "fifty": {
+      "build": "check",
+      "windowMs": 4,
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 600961,
+      "checks": 4872096,
+      "misses": 629273,
+      "stalls": 0,
+      "switchWorstP95Ms": 8322,
+      "firstFailedMs": 99808,
+      "failedPlayersFirst": 37,
+      "durationMs": 630484,
+      "producerPaths": 17,
+      "producerSevere": 2356,
+      "firstSevere": {
+        "fromMs": 130755,
+        "toMs": 131582,
+        "over20ms": 477,
+        "over150ms": 285,
+        "producerOver20ms": 31,
+        "producerOver150ms": 19
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 349.71,
+          "peakAtMs": 131209
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          277.2,
+          322.9,
+          343.1
+        ],
+        "submitted": [
+          286.8,
+          332.9,
+          348.8
+        ],
+        "decoded": [
+          287.1,
+          332.8,
+          353.3
+        ]
+      },
+      "sentPerSecond": 4124.25,
+      "datagramsPerSecond": 14763.73,
+      "dropsPerSecond": 1.25,
+      "synchronousMsPerSecond": 563.11,
+      "peakTimerMs": 5657.12,
+      "medianIdle": 5.68,
+      "operatorCpuMsPerSecond": 493.71,
+      "severe": 37406
+    },
+    "base1": {
+      "build": "check",
+      "windowMs": 4,
+      "viewerScheduling": "nice 5",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 90116,
+      "checks": 787456,
+      "misses": 1174,
+      "stalls": 0,
+      "switchWorstP95Ms": 3732,
+      "firstFailedMs": 25916,
+      "failedPlayersFirst": 36,
+      "durationMs": 119402,
+      "producerPaths": 17,
+      "producerSevere": 6,
+      "firstSevere": {
+        "fromMs": 113016,
+        "toMs": 113790,
+        "over20ms": 439,
+        "over150ms": 64,
+        "producerOver20ms": 27,
+        "producerOver150ms": 6
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 236.21,
+          "peakAtMs": 113012
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          202.9,
+          264.1,
+          291.1
+        ],
+        "submitted": [
+          202.9,
+          272.6,
+          291.2
+        ],
+        "decoded": [
+          201.7,
+          272.9,
+          291.1
+        ]
+      },
+      "sentPerSecond": 4257.66,
+      "datagramsPerSecond": 14764.53,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 412.63,
+      "peakTimerMs": 236.21,
+      "medianIdle": 17.05,
+      "operatorCpuMsPerSecond": 507.31,
+      "severe": 64
+    },
+    "wide1": {
+      "build": "wide1",
+      "windowMs": 8,
+      "viewerScheduling": "nice 5",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 90447,
+      "checks": 791040,
+      "misses": 1585,
+      "stalls": 0,
+      "switchWorstP95Ms": 3991,
+      "firstFailedMs": 1105,
+      "failedPlayersFirst": 32,
+      "durationMs": 120831,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 3651.03,
+      "datagramsPerSecond": 14764.42,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 383.16,
+      "peakTimerMs": 209.88,
+      "medianIdle": 11.72,
+      "operatorCpuMsPerSecond": 447.39,
+      "severe": 0
+    },
+    "wide2": {
+      "build": "wide1",
+      "windowMs": 8,
+      "viewerScheduling": "nice 5",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 90098,
+      "checks": 787408,
+      "misses": 49,
+      "stalls": 0,
+      "switchWorstP95Ms": 3797,
+      "firstFailedMs": 36385,
+      "failedPlayersFirst": 16,
+      "durationMs": 119901,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 3651.26,
+      "datagramsPerSecond": 14764.84,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 364.61,
+      "peakTimerMs": 99.0,
+      "medianIdle": 14.89,
+      "operatorCpuMsPerSecond": 463.08,
+      "severe": 0
+    },
+    "base2": {
+      "build": "check",
+      "windowMs": 4,
+      "viewerScheduling": "nice 5",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 90149,
+      "checks": 789936,
+      "misses": 28544,
+      "stalls": 0,
+      "switchWorstP95Ms": 3775,
+      "firstFailedMs": 11594,
+      "failedPlayersFirst": 15,
+      "durationMs": 120746,
+      "producerPaths": 17,
+      "producerSevere": 192,
+      "firstSevere": {
+        "fromMs": 49446,
+        "toMs": 50074,
+        "over20ms": 574,
+        "over150ms": 25,
+        "producerOver20ms": 36,
+        "producerOver150ms": 2
+      },
+      "operatorNearFirstSevere": [],
+      "firstSevereIntervalsMs": {
+        "received": [
+          235.8,
+          267,
+          297.3
+        ],
+        "submitted": [
+          246.3,
+          279,
+          297.2
+        ],
+        "decoded": [
+          246.5,
+          279,
+          297.5
+        ]
+      },
+      "sentPerSecond": 4287.97,
+      "datagramsPerSecond": 14764.37,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 518.95,
+      "peakTimerMs": 674.93,
+      "medianIdle": 6.57,
+      "operatorCpuMsPerSecond": 483.65,
+      "severe": 3054
+    },
+    "widelong": {
+      "build": "wide1",
+      "windowMs": 8,
+      "viewerScheduling": "nice 5",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "An early viewer lost picture or sound while others joined",
+      "players": 50,
+      "durationPlayedMs": 600181,
+      "checks": 4869632,
+      "misses": 736640,
+      "stalls": 0,
+      "switchWorstP95Ms": 23761,
+      "firstFailedMs": 14945,
+      "failedPlayersFirst": 22,
+      "durationMs": 632572,
+      "producerPaths": 17,
+      "producerSevere": 1437,
+      "firstSevere": {
+        "fromMs": 42652,
+        "toMs": 43490,
+        "over20ms": 496,
+        "over150ms": 11,
+        "producerOver20ms": 32,
+        "producerOver150ms": 2
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 380.42,
+          "peakAtMs": 43485
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          217.4,
+          251.9,
+          297.3
+        ],
+        "submitted": [
+          217.3,
+          251.9,
+          297.3
+        ],
+        "decoded": [
+          216.9,
+          252.3,
+          294.6
+        ]
+      },
+      "sentPerSecond": 3671.06,
+      "datagramsPerSecond": 14761.5,
+      "dropsPerSecond": 3.21,
+      "synchronousMsPerSecond": 553.78,
+      "peakTimerMs": 5781.78,
+      "medianIdle": 2.82,
+      "operatorCpuMsPerSecond": 426.65,
+      "severe": 22812
+    },
+    "utility": {
+      "build": "utility",
+      "windowMs": 8,
+      "viewerScheduling": "utility",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "An early viewer lost picture or sound while others joined",
+      "players": 50,
+      "durationPlayedMs": 90811,
+      "checks": 758480,
+      "misses": 21709,
+      "stalls": 3207,
+      "switchWorstP95Ms": 7929,
+      "firstFailedMs": 4182,
+      "failedPlayersFirst": 5,
+      "durationMs": 125396,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 3601.68,
+      "datagramsPerSecond": 14764.76,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 206.2,
+      "peakTimerMs": 8.52,
+      "medianIdle": 14.97,
+      "operatorCpuMsPerSecond": 421.18,
+      "severe": 0
+    },
+    "finaldefault": {
+      "build": "finaldefault",
+      "windowMs": 4,
+      "viewerScheduling": "nice 12",
+      "forcedPauseMs": 0,
+      "passed": true,
+      "failure": null,
+      "players": 10,
+      "durationPlayedMs": 60238,
+      "checks": 98544,
+      "misses": 0,
+      "stalls": 0,
+      "switchWorstP95Ms": 3690,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "durationMs": 70924,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 3832.03,
+      "datagramsPerSecond": 14766.28,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 200.69,
+      "peakTimerMs": 7.87,
+      "medianIdle": 47.7,
+      "operatorCpuMsPerSecond": 412.03,
+      "severe": 0
+    },
+    "final8": {
+      "build": "finaldefault",
+      "windowMs": 8,
+      "viewerScheduling": "nice 12",
+      "forcedPauseMs": 0,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "players": 50,
+      "durationPlayedMs": 120390,
+      "checks": 1030352,
+      "misses": 6374,
+      "stalls": 0,
+      "switchWorstP95Ms": 3789,
+      "firstFailedMs": 8332,
+      "failedPlayersFirst": 2,
+      "durationMs": 151105,
+      "producerPaths": 17,
+      "producerSevere": 26,
+      "firstSevere": {
+        "fromMs": 53330,
+        "toMs": 54113,
+        "over20ms": 509,
+        "over150ms": 314,
+        "producerOver20ms": 32,
+        "producerOver150ms": 20
+      },
+      "operatorNearFirstSevere": [
+        {
+          "slipMs": 392.92,
+          "peakAtMs": 53516
+        }
+      ],
+      "firstSevereIntervalsMs": {
+        "received": [
+          296.8,
+          465.1,
+          529.1
+        ],
+        "submitted": [
+          304.3,
+          475.5,
+          536.8
+        ],
+        "decoded": [
+          304.5,
+          475.7,
+          537
+        ]
+      },
+      "sentPerSecond": 3627.11,
+      "datagramsPerSecond": 14764.34,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 432.95,
+      "peakTimerMs": 392.92,
+      "medianIdle": 6.58,
+      "operatorCpuMsPerSecond": 437.56,
+      "severe": 409
+    },
+    "final8small": {
+      "build": "finaldefault",
+      "windowMs": 8,
+      "viewerScheduling": "nice 12",
+      "forcedPauseMs": 0,
+      "passed": true,
+      "failure": null,
+      "players": 25,
+      "durationPlayedMs": 90086,
+      "checks": 375600,
+      "misses": 0,
+      "stalls": 0,
+      "switchWorstP95Ms": 3843,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "durationMs": 107466,
+      "producerPaths": 17,
+      "producerSevere": 0,
+      "firstSevere": null,
+      "operatorNearFirstSevere": null,
+      "sentPerSecond": 3650.01,
+      "datagramsPerSecond": 14764.72,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 277.65,
+      "peakTimerMs": 28.95,
+      "medianIdle": 20.6,
+      "operatorCpuMsPerSecond": 418.28,
+      "severe": 0
+    }
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "stageSources": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  }
+}
