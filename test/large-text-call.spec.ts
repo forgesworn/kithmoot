@@ -241,12 +241,21 @@ test('large text and a phone in a call', async ({ browser, baseURL }) => {
     })
 
     await sweep('speaking line wraps', by('p393-std-100', 'p393-huge-150'), toCall, async () => {
-      // Whichever of the stage's line and the bar's line is drawn.
-      const line = pageA.locator('#speakingNow:visible, #speakingLine:visible').first()
-      await expect(line).toContainText(/\S/, { timeout: 30_000 })
-      const b = await line.boundingBox()
-      expect(b!.x, 'the line starts inside the viewport').toBeGreaterThanOrEqual(0)
-      expect(b!.x + b!.width, 'the line ends inside the viewport').toBeLessThanOrEqual((await read(pageA)).vw + 1)
+      // Whichever of the stage's line and the bar's line is drawn. The line
+      // hides between bursts of speech, so find it and measure it in one read:
+      // a second round trip can land after it has gone.
+      const drawn = () => pageA.evaluate(() => {
+        for (const el of document.querySelectorAll('#speakingNow, #speakingLine')) {
+          const r = el.getBoundingClientRect()
+          const s = getComputedStyle(el)
+          if (r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && /\S/.test(el.textContent || '')) return { left: r.left, right: r.right, vw: innerWidth }
+        }
+        return null
+      })
+      let line = null as Awaited<ReturnType<typeof drawn>>
+      await expect.poll(async () => (line = await drawn()), { timeout: 30_000, message: 'a speaking line is drawn with text' }).not.toBeNull()
+      expect(line!.left, 'the line starts inside the viewport').toBeGreaterThanOrEqual(0)
+      expect(line!.right, 'the line ends inside the viewport').toBeLessThanOrEqual(line!.vw + 1)
     })
 
     await sweep('speaking icon', by('p393-std-100'), toCall, async () => {
