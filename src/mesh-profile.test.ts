@@ -221,6 +221,39 @@ describe('fresh node allocations', () => {
       expect(h.factory.instances.every(peer => peer.closed)).toBe(true)
     } finally { h.mesh.close() }
   })
+  it('replaces the stalled legacy transport on the same tier and ignores a late repair from it', async () => {
+    const h = harness({ initialTier: 'turn' }), other = device()
+    let rebuild: (() => void) | undefined
+    Object.assign(h.factory, { onIceRestart: (_pc: unknown, restart: () => void, replace?: () => void) => {
+      rebuild = replace
+      restart()
+    } })
+    try {
+      h.roster(1)
+      h.session.setViews([...h.session.participants(), { participant: device().pub, devices: [other.pub], tracks: [] }])
+      const mic = fakeTrack('audio')
+      h.mesh.publish([mic]); await settle()
+      const first = h.factory.to(h.remote.pub)!, healthy = h.factory.to(other.pub)!
+      first.setConnectionState('connected')
+      healthy.setConnectionState('connected')
+      first.setConnectionState('failed')
+      first.setConnectionState('connected')
+      expect(rebuild).toBeDefined()
+      mic.enabled = false
+      rebuild!(); await settle()
+      const next = h.factory.to(h.remote.pub)!
+      expect(first.closed).toBe(true)
+      expect(next).not.toBe(first)
+      expect(next.getSenders().some(sender => sender.track === mic && !sender.track.enabled)).toBe(true)
+      expect(h.mesh.routes.get(h.remote.pub)).toMatchObject({ tier: 'turn', connected: false })
+      expect(h.factory.to(other.pub)).toBe(healthy)
+      expect(healthy.closed).toBe(false)
+      rebuild!(); await settle()
+      expect(h.factory.to(h.remote.pub)).toBe(next)
+      expect(next.closed).toBe(false)
+    } finally { h.mesh.close() }
+  })
+
   it.each([1, 2] as const)('rebuilds only the named participant on profile %s', async (profile) => {
     const h = harness({ callProfile: profile, initialTier: 'turn' }), other = device()
     try {

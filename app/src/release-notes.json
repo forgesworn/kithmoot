@@ -1,18 +1,9 @@
 {
-  "id": "2026-12-16-speech-sooner",
+  "id": "2026-12-16-standby-microphone",
   "date": "16 December 2026",
-  "title": "Ask before letting people in",
+  "title": "Getting your voice back after a relay switch",
   "changes": [
-    "The privacy dial's \"Decide who can join\" step is now a switch: Ask before letting people in. When it's on, anyone who opens the room's invite link waits until they're let in. The person who made the room, or its admins, can turn it on. Everyone else sees who can.",
-    "Until everyone in a room has updated, an older version of KithMoot may still let people in without asking.",
-    "Every step on the privacy dial now offers its fix where you are, or says who can change it.",
-    "Copy text on a long message now copies all of it, not just the part shown.",
-    "When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly.",
-    "In a call with several people, when your connection is too weak to send your camera to any of them, KithMoot now pauses it for everyone, so your voice comes through more reliably. The call says why, and Show camera anyway sends it again for the rest of the call.",
-    "Rejoin the same call and choose Resume hosting under Run as a meeting. You keep the speakers and queue in place without opening the floor. Your mic and camera stay off until you turn them on.",
-    "In a meeting, if someone who isn't a speaker sends video, sound or a screen share anyway, their tile and the call controls now say what isn't being shown or played, and why.",
-    "On an invited stage, a seat stays with the connection that took it. If you rejoin, you and the host are now told so, your raised hand reaches the host, and the host can choose Invite again to offer you the same seat. A second device in the call says your seat is with your other device.",
-    "Choose a light, dark or high contrast appearance and a colour vision palette in Settings under Display. Call controls fit better at large text sizes, and shapes and words help you spot who is speaking.",
-    "Prioritise speech is now on by default. If your voice starts breaking up, KithMoot can pause your camera while you keep talking. Screen sharing continues. Choose Show camera anyway to override this for the call."
+    "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
+    "Your microphone stays muted if you muted it."
   ]
 }

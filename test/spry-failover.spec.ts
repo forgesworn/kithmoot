@@ -88,6 +88,27 @@ async function waitForMedia(page: Page, login: CallRelayLogin, since: number, au
   return { allocation, videoMs, audioMs }
 }
 
+// A few packets immediately after selection can hide a sender that goes
+// silent a second later. Count only consecutive intervals on the same
+// allocation and inbound streams. Both directions must advance together.
+async function sustainedMedia(pages: Page[], profiles: Profile[]): Promise<number> {
+  let before: Awaited<ReturnType<typeof selectedMedia>>[] = []
+  let intervals = 0
+  const started = performance.now()
+  await expect.poll(async () => {
+    const after = await Promise.all(pages.map((page, i) => selectedMedia(page, profiles[i].standby)))
+    const advancing = after.every((next, i) => {
+      const prev = before[i]
+      return next && prev && next.allocation === prev.allocation && next.epoch === prev.epoch &&
+        next.frames > prev.frames && next.audioEnergy > prev.audioEnergy
+    })
+    before = after
+    intervals = advancing ? intervals + 1 : 0
+    return intervals
+  }, { intervals: [1000], timeout: 35_000, message: 'Both standby receivers keep hearing speech and seeing video' }).toBe(10)
+  return Math.ceil(performance.now() - started)
+}
+
 async function expectMutedVideo(page: Page, login: CallRelayLogin): Promise<void> {
   type MediaSample = NonNullable<Awaited<ReturnType<typeof selectedMedia>>>
   let baseline: (MediaSample & { observedAt: number }) | undefined
@@ -147,8 +168,24 @@ async function expectProtectedShare(receiver: Page): Promise<void> {
   }, before), { message: 'fresh remote share frames must show permitted green pixels and keep the red marker masked' }).toBe(true)
 }
 
-for (const fault of ['stop', 'blackhole'] as const) {
-  test('same-room relay-only call recovers through an approved Spry standby after ' + fault, async ({ browser, baseURL }) => {
+// Give the other device time to offer while a local offer is outstanding.
+// This reproduces the crossed joins that preceded the silent sender. Keep
+// all SDP, media tracks and counters native, including on replacement.
+function delayOpeningOffers() {
+  const original: (description?: RTCLocalSessionDescriptionInit) => Promise<void> = RTCPeerConnection.prototype.setLocalDescription
+  let remaining = 2
+  RTCPeerConnection.prototype.setLocalDescription = async function (description) {
+    await original.call(this, description)
+    if (description?.type === 'offer' && remaining > 0) {
+      remaining--
+      await new Promise(resolve => setTimeout(resolve, 240))
+    }
+  }
+}
+
+for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] as const) {
+  const timing = delayed ? ' with delayed opening offers' : ''
+  test('same-room relay-only call recovers through an approved Spry standby after ' + fault + timing, async ({ browser, baseURL }) => {
     await fixture('/reset', 'POST')
     const profiles = await Promise.all([0, 1].map(index => fixture<Profile>('/login/' + index)))
     const logins = profiles.flatMap(({ username, standby }) => [username, standby.username])
@@ -172,6 +209,7 @@ for (const fault of ['stop', 'blackhole'] as const) {
           else { denied.add(url.origin); socket.close() }
         })
         await context.addInitScript(SYNTHETIC_MIC)
+        if (delayed) await context.addInitScript(delayOpeningOffers)
         await context.addInitScript(() => {
           localStorage.setItem('kithmoot.hide-ip.v1', '1')
           localStorage.setItem('kithmoot.profiles.enabled', 'false')
@@ -231,6 +269,10 @@ for (const fault of ['stop', 'blackhole'] as const) {
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
         unmuteAudioMs = (await waitForMedia(rowan, profiles[1].standby, unmutedAt, true, 'Rowan receives audio and video after Ada unmutes')).audioMs
       }
+      const sustainedMs = await sustainedMedia(pages, profiles)
+      const connections = await Promise.all(pages.map(page => page.evaluate(() =>
+        (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length)))
+      await expectProtectedShare(rowan)
       await chat(rowan, ada, 'Same room after automatic recovery')
       for (const [index, page] of pages.entries()) {
         await expect(page.locator('#roomArea')).toBeVisible()
@@ -248,7 +290,7 @@ for (const fault of ['stop', 'blackhole'] as const) {
       }
       expect([...denied]).toEqual([])
       const recovery = standby.map(({ audioMs, videoMs }) => ({ audioMs, videoMs }))
-      const evidence = { fault, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, unmuteAudioMs }
+      const evidence = { fault, delayed, connections, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, unmuteAudioMs, sustainedMs }
       await test.info().attach('spry-failover', { contentType: 'application/json', body: JSON.stringify(evidence) })
       console.log('Local Spry failover', JSON.stringify(evidence))
     } catch (error) {

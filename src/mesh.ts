@@ -2155,12 +2155,7 @@ export class Mesh {
     }
     this.#diagnose({ kind: 'signal-received', device: endpoint,
       detail: answerFirst ? 'offer: conflicting first media offers; rebuilding' : 'offer: far end started a new session; rebuilding' })
-    this.#closePeer(endpoint, stale, true)
-    for (const [device, route] of this.#routes) {
-      if (route.endpoint !== endpoint || !route.connected) continue
-      route.connected = false
-      this.#announceRoute(device, route)
-    }
+    this.#disconnectEndpoint(endpoint, stale, true)
     const peer = this.#createPeer(endpoint, false, this.#tierOfEndpoint(endpoint))
     this.#peers.set(endpoint, peer)
     this.#rebalanceCamera()
@@ -2176,6 +2171,17 @@ export class Mesh {
     }
     if (answerFirst) peer.start(this.#tracksFor(endpoint)).catch(() => {})
     this.#armRouteTimerForOffer(endpoint)
+  }
+
+  /** A transport replacement retains the current tier and gives the
+   * new connection its own deadline on every route using the endpoint. */
+  #disconnectEndpoint(endpoint: string, stale: Peer, retainMedia: boolean): void {
+    this.#closePeer(endpoint, stale, retainMedia)
+    for (const [device, route] of this.#routes) {
+      if (route.endpoint !== endpoint || !route.connected) continue
+      route.connected = false
+      this.#announceRoute(device, route)
+    }
   }
 
   #createPeer(remoteDevice: string, forwarder = false, tier: RouteTier = 'direct'): Peer {
@@ -2241,6 +2247,12 @@ export class Mesh {
             // Checks have begun. See `DEFAULT_DIRECT_CHECK_TIMEOUT_MS`.
             else if (state === 'connecting' && this.#peers.get(remoteDevice) === peer) this.#armCheckTimer(remoteDevice)
           },
+      onRebuild: forwarder ? undefined : () => {
+        if (this.#closed || this.#quiet || this.#peers.get(remoteDevice) !== peer) return
+        this.#diagnose({ kind: 'pair-ladder', device: remoteDevice, detail: 'standby microphone stalled, replacing connection' })
+        this.#disconnectEndpoint(remoteDevice, peer, false)
+        this.#reconcile(this.#opts.session.participants())
+      },
       onRemoteRestart: forwarder
         ? undefined
         : (offer, candidates, retiredSession, answerFirst) =>

@@ -149,6 +149,7 @@ import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
 import './call-dock-more.js'
 import { observedCallConnection } from './call-connection.js'
+import { StandbyMicrophone } from './standby-microphone.js'
 import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
 import { outgoingAudioOutcome } from './outgoing-audio-health.js'
@@ -7481,6 +7482,7 @@ function nameOfDevice(device: string): string {
 
 /** Incoming call audio over the last ten seconds, fed by the assist poll. */
 const callAudioHealth = new CallAudioHealth()
+const standbyMicrophone = new StandbyMicrophone()
 
 const speechSetting = $('speechPriority') as HTMLInputElement
 const SPEECH_PAUSE_TEXT = {
@@ -7512,8 +7514,9 @@ const peerAssist = installPeerAssist({
   measure: {
     update(key, stats, now) {
       callAudioHealth.update(key, stats, now)
-      if (!speechSetting.checked) return
       const pc = openConnections.get(key)
+      if (pc) standbyMicrophone.update(pc, micTrack, stats, now)
+      if (!speechSetting.checked) return
       const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
         micTrack?.readyState === 'live' && micTrack.enabled
       speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
@@ -20626,7 +20629,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // Give a momentary outage time to clear, then use the approved alternative.
       factory.iceRestartGraceMs = connection => standbyConnections.has(connection as unknown as RTCPeerConnection)
         ? undefined : RELAY_STANDBY_GRACE_MS
-      factory.onIceRestart = (connection, restart) => {
+      factory.onIceRestart = (connection, restart, rebuild) => {
         const pc = connection as unknown as RTCPeerConnection
         if (!alive() || pc.signalingState === 'closed') return
         if (!standbyConnections.has(pc)) {
@@ -20634,7 +20637,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
             callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })
             standbyConnections.add(pc)
             const device = connectionDevices.get(pc)
-            if (device) standbyDevices.add(device)
+            if (device) {
+              standbyDevices.add(device)
+              if (rebuild) standbyMicrophone.watch(pc, rebuild)
+            }
           } catch { /* The existing ICE restart may still recover the primary. */ }
         }
         restart()
