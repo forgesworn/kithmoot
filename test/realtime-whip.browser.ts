@@ -11,6 +11,18 @@ declare global {
   }
 }
 
+// The first 720p keyframe can consume Chromium's initial bandwidth
+// estimate for half a second. Both ends of this rehearsal are on the
+// same machine. Start at the rendition's existing cap and let congestion
+// control take over. This Chromium encoder hint stays in the local answer.
+export function localWhipAnswer(answer: string, maxBitrate: number): string {
+  const h264 = /^a=rtpmap:(\d+) H264\/90000$/im.exec(answer)?.[1]
+  if (!h264) return answer
+  return answer.replace(/^a=fmtp:(\d+) [^\r\n]+/gm, (line, payload) =>
+    payload === h264 && !/\bx-google-start-bitrate=/i.test(line)
+      ? line + ';x-google-start-bitrate=' + maxBitrate / 1000 : line)
+}
+
 export class WhipProgramme extends ProgrammeAudio {
   constructor(fail: (reason: string) => void) {
     super({ processing: { workletUrl: studioWorkletUrl, onFailure: fail } })
@@ -40,8 +52,9 @@ export class WhipProgramme extends ProgrammeAudio {
       const stream = new MediaStream([video, audio])
       for (const track of [audio, video]) track.addEventListener('ended', fail, { once: true, signal })
       const small = name === 'low'
+      const maxBitrate = small ? 500000 : 3000000
       const { sender } = peer.addTransceiver(video, { direction: 'sendonly', streams: [stream],
-        sendEncodings: [{ maxBitrate: small ? 500000 : 3000000, scaleResolutionDownBy: small ? 2 : 1 }] })
+        sendEncodings: [{ maxBitrate, scaleResolutionDownBy: small ? 2 : 1 }] })
       peer.addTransceiver(audio, { direction: 'sendonly', streams: [stream] })
       const connected = new Promise<void>(resolve => {
         peer.onconnectionstatechange = () => {
@@ -56,7 +69,7 @@ export class WhipProgramme extends ProgrammeAudio {
       permission.assert()
       const answer = await window.offerProgramme(name, peer.localDescription!.sdp)
       permission.assert()
-      await peer.setRemoteDescription({ type: 'answer', sdp: answer })
+      await peer.setRemoteDescription({ type: 'answer', sdp: localWhipAnswer(answer, maxBitrate) })
       await connected
       // A connected peer may still have sent no audio or video. Check the
       // actual outbound codec and first payload before reporting a live mix.

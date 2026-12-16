@@ -144,13 +144,14 @@ async function connect(session) {
       const reserve = 1.55
       const short = details.partTarget && first && first.duration < reserve
       const closer = short && details.live
+      const whip = closer && panel.hasAttribute('data-whip')
       if (closer) {
         // hls.js otherwise moves the target a second further back after
         // a stall. followLive already waits for a safe buffer to resume.
         player.config.liveSyncOnStallIncrease = 0
         // WHIP requests keyframes at intervals. A late response can
         // stretch a segment past a second, so keep more media in hand.
-        player.targetLatency = panel.hasAttribute('data-whip') ? 3.25 : 2.5
+        player.targetLatency = whip ? 3.25 : 2.5
       }
       const target = player.liveSyncPosition
       if (target == null) return
@@ -160,7 +161,7 @@ async function connect(session) {
       }
       // One second plus three 200 ms parts, allowing 50 ms for timestamp
       // rounding. Keep refreshing the playlist while holding segment
-      // requests. Starting on complete segments avoids a stale final part.
+      // requests.
       if (closer && target < first.start && details.edge - first.start < reserve) {
         waitingForMedia = true
         player.pauseBuffering()
@@ -169,8 +170,11 @@ async function connect(session) {
       player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
       if (closer) followLive(session, listen, Hls)
       if (media.currentTime || media.buffered.length) return
-      // Longer segments still need parts until the live target is playable.
-      if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
+      // An early WHIP keyframe can leave the segment open until the
+      // next keyframe. Keep parts for cold starts with a short buffer.
+      // Once the full live reserve is available, complete segments
+      // avoid getting stuck on a stale part.
+      if (details.partTarget && (target >= first.start || (short && !whip))) player.lowLatencyMode = false
       // hls.js chose its initial position before the playlist callback.
       if (closer || waitingForMedia || target < first.start) {
         player.startLoad(Math.max(target, first.start))

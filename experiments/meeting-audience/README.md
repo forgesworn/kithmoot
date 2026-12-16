@@ -34,7 +34,8 @@ SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
 Choose **Watch with sound** to load the player and request live video. Use
 the video controls for volume and fullscreen. **Back to live** resumes near
 the live edge after a pause. With one-second segments and low-latency
-parts, the HLS.js player targets 2.5 seconds behind the stream. It keeps
+parts, the HLS.js player targets 2.5 seconds behind the stream for RTMPS
+and 3.25 seconds for the local WHIP rehearsal. It keeps
 that target after buffering and can catch up at up to 1.02× when there
 is enough media ahead. Pausing, rewinding or choosing a different speed
 disables catch-up. Use **Back to live** at normal speed to resume it. For longer
@@ -408,9 +409,10 @@ Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
 `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=400`. Watch for stalls during
 joins as well as once everyone sees the gallery. The hls.js player
 waits for at least 1.55 seconds of media when a cold low-latency
-playlist starts with one-second segments and the 2.5-second live target
-falls in a gap. It then requests complete segments. With longer segments
-it still uses parts until the target becomes playable. Whole-segment
+playlist starts with one-second segments and the live target falls in
+a gap. In that case it requests complete segments for RTMPS and keeps
+fetching parts for WHIP. With longer segments it still uses parts
+until the target becomes playable. Whole-segment
 origins and the native HLS fallback keep their previous behaviour.
 For the 50-viewer comparison, set `KITHMOOT_AUDIENCE_PLAYERS=50`,
 select full Chromium on both Macs and put ten on the second machine
@@ -581,6 +583,20 @@ session addresses out of the audience. There is no fallback to another
 encoder. `audienceStartup.ingest` reports the selected path. For WHIP,
 the keyframe interval controls requests to the browser. Actual frame
 spacing depends on the encoder.
+
+On this loopback connection, Chromium gets a local H.264 starting
+bitrate hint of 3 Mbit/s for 720p or 500 kbit/s for 360p. These match
+the existing ceilings. The hint applies only to the local copy of
+Sapflow's answer. It makes no request to an external service. Keep
+congestion control enabled. There is no evidence for starting this
+fast over a real uplink.
+
+When the live target precedes the first playable short segment, WHIP
+viewers keep fetching low-latency HLS parts. This lets audio keep
+playing if an early keyframe leaves Sapflow waiting for the following
+keyframe to close a segment. It also means more requests per viewer.
+Check origin load before increasing the audience. Viewers joining with
+a full reserve use complete segments.
 
 The producer checks outbound H.264 and Opus bytes before announcing the
 mix. On withdrawal it stops the composed tracks. The meeting retires

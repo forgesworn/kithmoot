@@ -2225,12 +2225,73 @@ Every player cleared within 37 ms and the meeting refused the old
 playlists and fragments. These checks do not establish public access
 control or permanent deletion of previously downloaded media.
 
-Keep RTMPS as the default. The direct path still misses the cold-start
-budget. Preserve the audio and video alignment check when investigating
-the initial delay. The [nine comparison runs](evidence/programme-direct-sapflow-20261216.json)
+The first direct implementation missed the cold-start budget.
+The [nine comparison runs](evidence/programme-direct-sapflow-20261216.json)
 include the earlier playback target. Private reports are under
 `km-sapstage-20261216`. These were generated sources on one machine,
 with no phones or public broadcast.
+
+### Cold starts with the direct publisher
+
+We traced a fresh start with no deliberate wait. Sapflow aligned audio
+and video from sender reports and made the streams available about
+2.5 seconds after publication. In one 720p player the first frame
+arrived 2,473 ms after the click. The analyser still saw silence at
+2,988 ms. The player verified all voices and cameras at 3,105 ms.
+
+We gave Chromium a local H.264 starting bitrate hint equal to each
+rendition's existing ceiling. With that change alone, Sapflow received
+30 full-size video frames in the first second, up from eight in the
+previous trace. Gallery p95 fell from 3,112 to 2,621 ms. Both streams
+still used sender reports. The faster start left a playback problem.
+A keyframe came about 967 ms after the previous one, too early to
+close a one-second segment. All ten players ran out of buffered media
+and one missed 16 microphone checks.
+
+The player now keeps fetching HLS parts for short live WHIP segments.
+This costs more requests but lets the audience hear the next audio
+while the segment is still open. The startup reserve, live target,
+measurement clocks and acceptance thresholds are unchanged. RTMPS
+continues to use complete segments for this case.
+
+We first used parts for everyone watching short segments. Both mixed
+cold starts passed. On the full-resolution run, all ten players lost
+tones together. The stage recorded 606 microphone gaps over 20 ms
+including gaps at the producer. On a warm join, one player ran out
+of media and stopped showing new frames for 3.66 seconds. The final
+policy keeps parts only for viewers whose initial live target precedes
+the first playable short segment. Viewers who can start with the full
+reserve use complete segments as before.
+
+The same M4 Max ran the generated stage and ten Chromium players.
+We requested one-second keyframes. Mixed runs split the players evenly
+between 360p and 720p. Full runs used 720p throughout. The warm joins
+waited five seconds. The table includes that wait in producer time.
+The FFmpeg stand-in recorded no invocations.
+
+| Viewers using parts | Join | Sample | Gallery p95 | Producer to all galleries | Missed checks | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| All | Cold mixed | 180 s | 2,688 ms | 2,866 ms | 0 | Pass |
+| All | Cold full | 90 s | 2,791 ms | 3,014 ms | 193 | Fail |
+| All | Warm mixed | 90 s | 448 ms | 5,625 ms | 576 | Fail |
+| All | Cold mixed | 90 s | 2,686 ms | 2,884 ms | 0 | Pass |
+| Cold only | Cold mixed | 180 s | 2,626 ms | 2,854 ms | 0 | Pass |
+| Cold only | Cold full | 90 s | 2,615 ms | 2,837 ms | 0 | Pass |
+| Cold only | Warm mixed | 90 s | 413 ms | 5,654 ms | 0 | Pass |
+
+The last three runs passed all 577,504 microphone checks with no waits
+or stalls. All ten players advanced together. Screen switch p95 ranged
+from 2,691 to 3,642 ms. Each withdrawal cleared every player within
+32 ms and removed all WHIP sessions. The change for late joiners cannot
+explain the difference between the two full-resolution cold runs.
+Neither the earlier stage gaps nor playback over a network are resolved
+by this test.
+
+The [seven runs](evidence/programme-whip-start-20261216.json) include
+the player and producer hashes. Private reports are under
+`km-cold-20261216`. Keep the direct publisher on loopback. Test
+independent hosts, longer sessions and the extra part requests before
+considering a change to the default.
 
 ## Before opening a real watch link
 
