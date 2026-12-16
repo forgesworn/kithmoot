@@ -2503,6 +2503,87 @@ under `km-stage-audio-20261216`. The failing FFmpeg stand-in was never
 called. This tests local Chromium WHIP ingest into Sapflow. The default
 RTMPS publisher still uses FFmpeg.
 
+## Holding a little more speech for late joiners
+
+One ten-minute run with 50 independent players on two Macs passed.
+The repeat failed. The difference matters because a player can run out
+of media while the stage is healthy, or faithfully play a gap that was
+already in the mix. A larger playback reserve can help only the first
+case.
+
+We used [direct Chromium WHIP to Sapflow](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow)
+with the same 16 generated participants, two protected shares, 4 ms
+forwarder window and one-second keyframe requests. The first 40 players
+chose Save data on the M4 Max. The ten Full detail players used the
+same Mac or the M1 over private SSH tunnels. We waited five seconds
+before the first join and spaced clicks by 300 ms. No FFmpeg process
+was requested. The fail-on-use stand-in stayed untouched.
+
+### Playback timing
+
+At the original 3.25-second target, seven Save data viewers missed
+tones near media time 32 seconds. The buffer ended at the point they
+were trying to play. No producer playout gap over 20 ms was recorded
+during the run. In another trial we gave those viewers 350 ms more
+reserve. All ten Full detail players, still using the earlier target,
+had two waits each. Either stream can run short of complete segments.
+
+The player now uses 3.6 seconds for either short WHIP feed when it has
+that much media at startup. Cold starts retain the existing behaviour.
+This trades up to 350 ms of target latency for more time to fetch a
+complete segment. Keep checking every screen change against five seconds.
+
+In the table, each target pair gives Save data then Full detail in
+seconds. The optional cap affects only Save data. Waits count player
+waiting events. The last timing column gives the worst individual
+screen change at p95.
+
+| Macs | Targets | Cap | Observed | Waits | Missed tones / checks | Worst switch | Result |
+|---:|---|---|---:|---:|---:|---:|---|
+| 2 | 3.25 / 3.25 | 15 fps | 100.456 s | 19 | 94 / 879,952 | 3,996 ms | Fail |
+| 2 | 3.25 / 3.25 | Off | 100.239 s | 0 | 659 / 874,384 | 4,104 ms | Fail |
+| 2 | 3.6 / 3.25 | 15 fps | 181.344 s | 0 | 1,931 / 1,540,752 | 4,429 ms | Fail |
+| 2 | 3.6 / 3.25 | Off | 181.365 s | 0 | 0 / 1,519,808 | 4,457 ms | Pass |
+| 1 | 3.6 / 3.25 | 15 fps | 600.878 s | 20 | 245 / 4,871,264 | 4,211 ms | Fail |
+| 1 | 3.6 / 3.6 | 15 fps | 600.346 s | 0 | 521 / 4,866,976 | 4,156 ms | Fail |
+| 2 | 3.6 / 3.6 | 15 fps | 600.828 s | 0 | 0 / 4,882,208 | 4,302 ms | Pass |
+| 2 | 3.6 / 3.6 | 15 fps | 600.014 s | 3 | 553 / 4,878,832 | 5,108 ms | Fail |
+| 1 | 3.6 / 3.6 | Off | 600.650 s | 0 | 8,724 / 4,870,480 | 4,287 ms | Fail |
+
+### Motion and host load
+
+The test cameras encode at 12 fps, but the compositor captures up to
+30 fps. With the optional 15 fps cap, the passing ten-minute run
+presented a median 15 fps at 360p and 27.81 fps at 720p. In the two
+short pairs the M4 GPU processes used less CPU with the cap, while
+queued bytes per second barely changed. These measurements cannot
+establish battery life, motion quality or savings on other devices.
+Keep the full frame rate by default.
+
+### When every player hears the same gap
+
+In the first single-Mac run at 3.6 seconds on both feeds, no player
+buffered. All 50 still missed tones at 543.138 seconds. The producer's
+browser went about 191 ms between receipt callbacks on its first input
+while the operator's timer was 188 ms late.
+
+On two Macs the next run passed all 4,882,208 microphone checks,
+all 20 screen changes and withdrawal of both streams. It had no stage
+playout gaps above 20 ms. The M4's lowest sampled idle CPU was 30.42%.
+On the repeat it reached zero. Even before publishing began, the
+forwarder's longest timer tick took 2,188 ms. It attempted 6,485 sends
+taking 1,969 ms of elapsed time. Its thread used 298 ms of CPU during
+the tick. The two measurements overlap and cannot distinguish scheduling
+from blocking inside the transport. Further delays occurred during joins
+and playback. Two screen changes also exceeded five seconds at p95.
+
+[Aggregate reports and hashes](evidence/programme-viewer-reserve-20261216.json)
+include the failed trials. The final builds record
+[CPU time for the worst tick](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio).
+Private reports are under `km-viewer-power-20261216`. Repeat with
+dedicated capacity for forwarding and a separate load test for competing
+work. The results do not establish a sustained room size.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

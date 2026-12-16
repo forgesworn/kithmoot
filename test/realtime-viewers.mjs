@@ -12,6 +12,9 @@ export function audienceProfile(env) {
   const saveData = Number(env.KITHMOOT_AUDIENCE_SAVE_DATA ?? 0)
   assert(Number.isInteger(saveData) && saveData >= 0 && saveData <= total,
     'Choose a Save data player count within the audience')
+  const cap = env.KITHMOOT_AUDIENCE_SAVE_DATA_FPS
+  if (cap !== undefined) assert(ingest === 'whip' && saveData > 0 && cap === '15',
+    'Choose 15 fps only for a WHIP rehearsal with Save data viewers')
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
   const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
   const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
@@ -48,7 +51,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { ingest, local, localBrowser, total, saveData, port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
+  return { ingest, local, localBrowser, total, saveData, ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -78,7 +81,7 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, ingest: profile.ingest, saveData: profile.saveData, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+    return await run({ cohorts, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
       sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))

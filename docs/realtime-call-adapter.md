@@ -511,6 +511,15 @@ window. The first preceding window can include setup. A long receipt
 interval can reflect browser scheduling as well as a delayed sender or
 forwarder. These measurements cannot establish network transit time.
 
+For the worst operator delay, inspect `measurement.operatorTimer.peakTick`.
+`wallMs` includes the expected 10 ms period. `calls` counts synchronous
+send attempts and `sendMs` sums their elapsed time. On Node versions
+with per-thread accounting, `threadMs` measures user and system CPU on
+the operator thread over the same tick. It excludes other native threads.
+The measurements overlap. A long send can include time waiting to run.
+The summary omits this detail when the tick began before measurement.
+A tick can cross the boundary between five-second snapshots.
+
 Add `REALTIME_TRACE_AUDIO=presenters` to either stage command above.
 This works with one or two browsers and direct ICE. It follows the first
 and last participants' microphones and protected presentation audio in

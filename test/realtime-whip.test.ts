@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest'
-import { localWhipAnswer } from './realtime-whip.browser.js'
+import { localWhipAnswer, whipEncoding } from './realtime-whip.browser.js'
+
+it('limits only the optional Save data sender and keeps both bitrate budgets', () => {
+  const full = { maxBitrate: 3000000, scaleResolutionDownBy: 1 }
+  const low = { maxBitrate: 500000, scaleResolutionDownBy: 2 }
+  expect(whipEncoding('full')).toStrictEqual(full)
+  expect(whipEncoding('full', 15)).toStrictEqual(full)
+  expect(whipEncoding('low')).toStrictEqual(low)
+  expect(whipEncoding('low', 15)).toStrictEqual({ ...low, maxFramerate: 15 })
+})
 
 const video = 'a=fmtp:107 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f'
 const answer = [

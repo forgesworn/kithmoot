@@ -604,6 +604,18 @@ encoder. `audienceStartup.ingest` reports the selected path. For WHIP,
 the keyframe interval controls requests to the browser. Actual frame
 spacing depends on the encoder.
 
+To measure decoding work, repeat the example with
+`KITHMOOT_AUDIENCE_SAVE_DATA_FPS=15`. This optional limit applies only
+to the 360p video sender and requires at least one Save data viewer.
+The 720p video sender and both audio senders keep their settings.
+Omit the variable for normal motion. Compare the first
+`audienceStartup.saveData` entries of `audience.playback` with the rest.
+Divide each player's `frames` by `wallMs / 1000` for presented fps.
+`audience.traffic.queuedByRendition` counts response body bytes after
+playlist compression for full, low and audio feeds, including repeat
+deliveries. It excludes headers and transport overhead. Fewer frames
+can still cost about the same number of bytes.
+
 On this loopback connection, Chromium gets a local H.264 starting
 bitrate hint of 3 Mbit/s for 720p or 500 kbit/s for 360p. These match
 the existing ceilings. The hint applies only to the local copy of
@@ -618,8 +630,11 @@ keyframe to close a segment. It also means more requests per viewer.
 Check origin load before increasing the audience. Viewers joining with
 a full reserve use complete segments. Their initial position allows
 two seconds of complete media where available. The live edge alone
-can include parts they cannot play in this mode. The ongoing target
-remains 3.25 seconds.
+can include parts they cannot play in this mode. On short WHIP segments
+the target is 3.6 seconds behind live if that much media is already
+available when choosing the starting position. Earlier arrivals keep
+the 3.25-second target. [Check both renditions](../../docs/programme-listening.md#holding-a-little-more-speech-for-late-joiners)
+for waiting events and scene-change latency.
 
 The producer checks outbound H.264 and Opus bytes before announcing the
 mix. On withdrawal it stops the composed tracks. The meeting retires

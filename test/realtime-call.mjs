@@ -80,7 +80,7 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
   ...(audience && { audienceBrowsers: { localPlayers: audience.local, localBrowser: audience.local ? audience.localBrowser : null, remotePlayers: audience.remote.map(c => c.players) },
     audienceStartup: { warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
       ingest: audience.ingest, videoEncoder: audience.ingest === 'whip' ? 'browser-h264' : videoEncoder,
-      saveData: audience.saveData,
+      saveData: audience.saveData, saveDataFps: audience.saveDataFps,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };

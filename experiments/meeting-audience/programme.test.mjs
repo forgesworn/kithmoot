@@ -208,6 +208,7 @@ test('traffic snapshots separate media kinds and count each overlapping read onc
   const single = { requests: 1, shared: 0, originReads: 1, originBytes: 3, queuedBytes: 3 }
   assert.deepEqual(traffic(), {
     playlists: { requests: 0, shared: 0, originReads: 0, originBytes: 0, queuedBytes: 0 },
+    queuedByRendition: { full: 12, low: 3, audio: 0 },
     segments: single, init: single, refused: 0, playlistBytesSaved: 0,
     parts: { requests: 3, shared: 1, originReads: 2, originBytes: 6, queuedBytes: 9 },
   })
@@ -238,6 +239,7 @@ test('one live playlist read serves gzip and identity viewers without retaining 
   assert.deepEqual(traffic().playlists, { requests: 4, shared: 3, originReads: 1,
     originBytes: playlist.length, queuedBytes: bytes })
   assert.equal(traffic().playlistBytesSaved, 4 * playlist.length - bytes)
+  assert.deepEqual(traffic().queuedByRendition, { full: bytes, low: 0, audio: 0 })
   const again = viewer(file, 'gzip')
   await ready(5, 2)
   reads[1].response.end('fresh')

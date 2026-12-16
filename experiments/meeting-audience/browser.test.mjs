@@ -139,18 +139,23 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
   const config = await prepareMeeting({ question: 'Which topic?', labels: ['Alpha', 'Beta'],
     opens: now - 1000, closes: now + 60_000, voters: 1, writers: ['Audience member'] })
   const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
-    programme: { port: 1, event: 'event-start' } })
+    programme: { port: 1, event: 'event-start', lowEvent: 'event-small' } })
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const [gaps, duration, parts, sequence, latency, whip = false, pending = 1] of [
+    for (const [gaps, duration, parts, sequence, latency, whip = false, pending = 1, low = false] of [
       [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
       [8, 2, true, 8, 4], [0, 2, false, 7, 4],
-      [7, 1, true, 7, 3.25, true], [0, 1, false, 6, 3.25, true],
+      [7, 1, true, 7, 3.25, true], [0, 1, false, 5, 3.6, true],
       [0, 2, false, 7, 4, true],
+      // Only a warm, short WHIP feed has the extra reserve.
+      [7, 1, true, 7, 3.25, true, 1, true],
+      [0, 1, false, 5, 3.6, true, 1, true],
+      [0, 2, false, 7, 4, true, 1, true],
+      [0, 1, false, 7, 2.5, false, 1, true],
       // Two seconds of parts can be visible before the keyframe
       // that makes them available as a complete segment.
-      [0, 1, false, 7, 3.25, true, 4],
+      [0, 1, false, 7, 3.6, true, 4],
     ]) {
       const viewer = await browser.newPage()
       // With seven gaps and one-second segments the first response has
@@ -175,15 +180,17 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
         }
         return lines.join('\n') + '\n'
       }
-      await viewer.route('**/programme/index.m3u8', route => route.fulfill({
+      const prefix = low ? '**/programme/low/' : '**/programme/'
+      await viewer.route(prefix + 'index.m3u8', route => route.fulfill({
         contentType: 'application/vnd.apple.mpegurl',
         body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\nstream.m3u8\n',
       }))
-      await viewer.route('**/programme/stream.m3u8*', route => route.fulfill({
+      await viewer.route(prefix + 'stream.m3u8*', route => route.fulfill({
         contentType: 'application/vnd.apple.mpegurl', body: playlist(),
       }))
-      await viewer.route('**/programme/*.mp4', route => route.abort())
+      await viewer.route(prefix + '*.mp4', route => route.abort())
       await viewer.goto(meeting.origin + '/#host=' + config.host)
+      if (low) await viewer.getByRole('radio', { name: 'Save data' }).check()
       if (whip) await viewer.locator('#programme').evaluate(panel => panel.setAttribute('data-whip', ''))
       // hls.js can reject a gap before making an HTTP request. Observe
       // the actual fragment decision, including those rejected locally.

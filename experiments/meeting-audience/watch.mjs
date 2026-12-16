@@ -151,7 +151,10 @@ async function connect(session) {
         player.config.liveSyncOnStallIncrease = 0
         // WHIP requests keyframes at intervals. A late response can
         // stretch a segment past a second, so keep more media in hand.
-        player.targetLatency = whip ? 3.25 : 2.5
+        // Either rendition can wait longer for its next keyframe.
+        // Keep a little more speech in reserve on established streams.
+        const warm = details.edge - first.start >= 3.6
+        player.targetLatency = !whip ? 2.5 : warm ? 3.6 : 3.25
       }
       const target = player.liveSyncPosition
       if (target == null) return
