@@ -1857,6 +1857,72 @@ counters. Every native snapshot reconciled, including outstanding
 work. Private reports and experimental patches are under
 `km-drain-20261216`.
 
+## Tracking a drop across two Macs
+
+We repeated the trial with the pinned transport on 16 December 2026.
+The M4 Max ran the generated 16-person stage, the forwarder, producer
+and Sapflow origin. Listeners received four cameras each. The producer
+received all 15 remote cameras. Both protected shares stayed on the
+stage. We used one-second keyframes and low-latency HLS with the
+stock FFmpeg 8.0.1 VideoToolbox encoder. Each player had a separate
+Chromium context, a media decoder and an audio analyser. The M1 used
+private loopback tunnels. Both Macs had other work running.
+
+A timeout during a screen change used to discard the earlier audience
+observations. The runner now keeps the number of advancing viewers
+and the longest run of passing checks per browser and overall. A
+failed interval resets the affected clocks. The same stage, playback,
+withdrawal and timing checks still decide the result.
+
+With all ten players on the M1, all 85 checks passed across 89.067
+seconds of common observations. The audience missed none of 144,384
+microphone checks. The stage had no audio gap over 150 ms or frozen
+video path. Median CPU idle was 34.17% on the M4 and 9.48% on the M1.
+
+The first 50-player run placed 40 viewers on the M4 and kept ten
+on the M1. All 50 started. Both browsers recorded a drop in the
+first interval, ending at 1.103 seconds. The longest run of checks
+with all 50 advancing was 29.738 seconds. The M4 had 1.14% median
+idle CPU. The M1 had 37.10%. The stage recorded 18,409 audio gaps
+over 150 ms across 270 paths. A screen change timed out. We retained
+81 checks, of which 53 failed. These are partial results.
+
+The repeat completed the three-minute sample but failed 87 of 165
+checks. The first failed interval ended at 24.342 seconds for the M4
+viewers and 31.129 seconds for the M1 viewers. The M1 viewers reported
+zero waits, yet missed 69,412 microphone checks between them. Checking
+player buffering alone would have missed that loss. The M4 had only
+4.21% median idle CPU, against 53.78% on the M1.
+
+Moving 15 viewers to the M1 reversed the order. With 25 viewers on
+each Mac, the M1 first dropped at 1.576 seconds and the M4 at 6.743
+seconds. The longest passing span was 39.665 seconds. One collection
+took 2.045 seconds. We cannot infer continuous playback between checks.
+
+| Viewers on M4 / M1 | Median idle CPU on M4 / M1 | Gallery p95 | Slowest change p95 | Stage gaps over 150 ms | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| 0 / 10 | 34.17% / 9.48% | 2.702 s | 3.334 s | 0 | Pass |
+| 40 / 10 | 1.14% / 37.10% | Incomplete | Timeout | 18,409 | Fail |
+| 40 / 10 repeat | 4.21% / 53.78% | 2.641 s | 20.197 s | 35,031 | Fail |
+| 25 / 25 | 8.74% / 0.84% | 4.435 s | 6.625 s | 1,660 | Fail |
+
+For the last two trials we sampled the rehearsal process trees and
+other work separately. On the M4 the median CPU estimates for other
+work were 5.92 and 6.19 cores respectively. These are smoothed process
+estimates, so they do not sum to the separate system idle readings.
+We cannot isolate the effect of changing the viewer split.
+
+Across the two completed 50-player samples, the largest increase in
+any seat's mean transport payload rate from the ten-player baseline
+was 1.53%. This excludes transport overhead and the separate programme
+output. The samples differed in duration and both failed playback.
+Repeat with dedicated viewer hosts and measure network egress and
+operator CPU headroom before increasing the audience.
+
+[Aggregate results and build identities](evidence/programme-cohorts-20261216.json)
+use browser order, with the M4 viewer group first when present. The
+private reports are under `km-scale-20261216`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both

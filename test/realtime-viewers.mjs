@@ -147,7 +147,52 @@ export function progressWindow(before, after) {
   return { advancing: after.length - failed.length, failed }
 }
 
-export async function measureViewers(sample, run, minimumMs = 0) {
+// Keep only counts by browser, in the original page order. A failed
+// interval contributes no time to the next uninterrupted run, even if
+// all players have recovered by the following observation.
+export function playbackContinuity(cohorts, windows) {
+  assert(cohorts.length && cohorts.every(n => Number.isSafeInteger(n) && n > 0))
+  const total = cohorts.reduce((sum, n) => sum + n, 0)
+  const group = players => ({ players, minimum: null, drops: 0, firstDropMs: null, longestMs: 0, currentMs: 0 })
+  const result = { windows: windows.length, elapsedMs: 0, maxIntervalMs: 0, maxSampleMs: 0,
+    all: group(total), cohorts: cohorts.map(group) }
+  function record(row, advancing, elapsedMs, interval) {
+    row.minimum = Math.min(row.minimum ?? row.players, advancing)
+    if (advancing < row.players) {
+      row.firstDropMs ??= elapsedMs
+      row.drops++
+      row.currentMs = 0
+    } else {
+      row.currentMs += interval
+      row.longestMs = Math.max(row.longestMs, row.currentMs)
+    }
+  }
+  for (const { elapsedMs, sampleMs, advancing, failed } of windows) {
+    const interval = elapsedMs - result.elapsedMs
+    assert(Number.isSafeInteger(interval) && interval > 0)
+    assert(advancing === total - failed.length)
+    result.maxIntervalMs = Math.max(result.maxIntervalMs, interval)
+    result.maxSampleMs = Math.max(result.maxSampleMs, sampleMs)
+    result.elapsedMs = elapsedMs
+    record(result.all, advancing, elapsedMs, interval)
+    // progressWindow lists failed page indices in ascending order.
+    let start = 0, i = 0
+    for (const row of result.cohorts) {
+      const end = start + row.players
+      const from = i
+      while (i < failed.length && failed[i] < end) {
+        assert(Number.isInteger(failed[i]) && failed[i] >= start && (!i || failed[i] > failed[i - 1]))
+        i++
+      }
+      record(row, row.players - (i - from), elapsedMs, interval)
+      start = end
+    }
+    assert.equal(i, failed.length)
+  }
+  return result
+}
+
+export async function measureViewers(sample, run, minimumMs = 0, onFinish) {
   let before = await sample()
   const start = performance.now()
   const windows = []
@@ -167,15 +212,20 @@ export async function measureViewers(sample, run, minimumMs = 0) {
       await observe()
     }
   }
-  // Finish all in-flight observations before tearing down the pages.
-  const results = await Promise.allSettled([task, monitor()])
-  for (const result of results) if (result.status === 'rejected') throw result.reason
-  // The duration timer usually ends between samples. Finish the last
-  // interval before pausing, leaving enough time for the playback checks.
-  const lastMs = windows.at(-1)?.elapsedMs ?? 0
-  if (lastMs < minimumMs) {
-    await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
-    await observe()
+  try {
+    // Finish all in-flight observations before tearing down the pages.
+    const results = await Promise.allSettled([task, monitor()])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+    // The duration timer usually ends between samples. Finish the last
+    // interval before pausing, leaving enough time for the playback checks.
+    const lastMs = windows.at(-1)?.elapsedMs ?? 0
+    if (lastMs < minimumMs) {
+      await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
+      await observe()
+    }
+    return windows
+  } finally {
+    // A later screen timeout must not erase earlier observations.
+    onFinish?.(windows)
   }
-  return windows
 }
