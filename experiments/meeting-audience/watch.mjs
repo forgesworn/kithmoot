@@ -134,7 +134,12 @@ async function connect(session) {
       const reserve = 1.55
       const short = details.partTarget && first && first.duration < reserve
       const closer = short && details.live
-      if (closer) player.targetLatency = 2.5
+      if (closer) {
+        // hls.js otherwise moves the target a second further back after
+        // a stall. followLive already waits for a safe buffer to resume.
+        player.config.liveSyncOnStallIncrease = 0
+        player.targetLatency = 2.5
+      }
       const target = player.liveSyncPosition
       if (target == null) return
       if (!first || (!details.partTarget && target < first.start)) {
@@ -150,7 +155,7 @@ async function connect(session) {
         return
       }
       player.off(Hls.Events.LEVEL_UPDATED, onPlaylist)
-      if (closer) followLive(session, listen)
+      if (closer) followLive(session, listen, Hls)
       if (media.currentTime || media.buffered.length) return
       // Longer segments still need parts until the live target is playable.
       if (details.partTarget && (short || target >= first.start)) player.lowLatencyMode = false
@@ -175,7 +180,7 @@ async function connect(session) {
 // Complete segments avoid stale parts at startup, but hls.js only
 // corrects drift while loading parts. Keep speech continuous by gently
 // catching up within buffered media instead of seeking over it.
-function followLive(session, listen) {
+function followLive(session, listen, Hls) {
   const { media, player } = session
   const rate = 1.02
   let adjusting = false, since, total = 0, samples = 0
@@ -189,9 +194,36 @@ function followLive(session, listen) {
     if (media.played.length && !session.returningLive) session.delayed = true
     restore()
   }
+  // hls.js moves the playhead before reporting a buffer repair. Only
+  // exempt the matching queued seek. Never re-enable a delayed viewer.
+  let repairTime
+  // On a longer outage hls.js can seek to live synchronously after
+  // LEVEL_UPDATED, without reporting a buffer repair. Check for that
+  // move before a viewer can scrub in the next event turn.
+  player.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
+    if (!details.live || session.delayed || media.paused || media.seeking ||
+        media.currentTime >= details.edge - player.config.liveMaxLatencyDuration) return
+    const target = player.liveSyncPosition
+    if (!Number.isFinite(target)) return
+    queueMicrotask(() => {
+      // The decoder can round the target to a media timestamp.
+      if (media.seeking && Math.abs(media.currentTime - target) < .002) repairTime = media.currentTime
+    })
+  })
+  player.on(Hls.Events.ERROR, (_, { details, fatal }) => {
+    if (!fatal && media.seeking && (details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL ||
+        details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE)) repairTime = media.currentTime
+  })
   listen('pause', detach)
-  listen('seeking', detach)
-  listen('seeked', () => { session.returningLive = false })
+  listen('seeking', () => {
+    if (media.currentTime === repairTime) restore()
+    else detach()
+    repairTime = undefined
+  })
+  listen('seeked', () => {
+    repairTime = undefined
+    session.returningLive = false
+  })
   listen('waiting', restore)
   session.events.signal.addEventListener('abort', restore, { once: true })
   listen('timeupdate', () => {

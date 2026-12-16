@@ -34,7 +34,10 @@ SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal npm start
 Choose **Watch with sound** to load the player and request live video. Use
 the video controls for volume and fullscreen. **Back to live** resumes near
 the live edge after a pause. With one-second segments and low-latency
-parts, the HLS.js player targets 2.5 seconds behind the stream. For longer
+parts, the HLS.js player targets 2.5 seconds behind the stream. It keeps
+that target after buffering and can catch up at up to 1.02× when there
+is enough media ahead. Pausing, rewinding or choosing a different speed
+disables catch-up. Use **Back to live** at normal speed to resume it. For longer
 segments and whole-segment origins it targets four seconds. Native HLS
 can use different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
@@ -170,12 +173,17 @@ viewer. It checks a generated tone, the absence of video requests while
 listening, switching to a 720p picture and back, withdrawal and chat in
 both low-latency and whole-segment modes.
 
-A further 75-second check starts a video viewer one second behind the
-normal live target. The player must gain at least 400 ms of media time,
+Two further checks each measure 75 seconds of playback. One starts a
+video viewer one second behind the normal live target. The other holds
+back media requests until playback has been waiting for 1.3 seconds.
+It checks that the original 2.5-second target survives the interruption
+and starts measuring once picture and sound return.
+
+In both checks the player must gain at least 400 ms of media time,
 keep the final five-second median delay within 500 ms of that target
 and never exceed 1.02×. Every sample must contain all 16 generated tones.
-A seek or wait during the interval fails the check. Run it separately
-with `node --test --test-name-pattern='behind live' listen.test.mjs`
+A seek or wait during the interval fails the check. Run the pair separately
+with `node --test --test-name-pattern='behind live|network stall' listen.test.mjs`
 and the same Sapflow environment variable.
 
 ## Rehearse programme delivery with chat and voting
