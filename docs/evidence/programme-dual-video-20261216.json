@@ -1,0 +1,766 @@
+{
+  "base": "e5923714d1150bba20e27620238b35b22c72d83b",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "stagePublishers": 16,
+  "protectedShares": 2,
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "ffmpeg": "Homebrew 8.0.1 VideoToolbox",
+  "originHashes": [
+    "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+    "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  ],
+  "runs": [
+    {
+      "run": "dual10",
+      "passed": false,
+      "stageMs": 97998,
+      "frozen": 0,
+      "minimum": 0,
+      "windows": 85,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 449,
+          "waits": 17
+        }
+      ],
+      "beforeHangupFix": true,
+      "continuity": {
+        "windows": 85,
+        "elapsedMs": 89805,
+        "maxIntervalMs": 1575,
+        "maxSampleMs": 574,
+        "all": {
+          "players": 10,
+          "minimum": 0,
+          "drops": 3,
+          "firstDropMs": 14828,
+          "longestMs": 71216,
+          "currentMs": 71216
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 0,
+            "drops": 3,
+            "firstDropMs": 14828,
+            "longestMs": 71216,
+            "currentMs": 71216
+          }
+        ]
+      },
+      "resultsSha256": "03efbcc9ed9e10b6eedbb8c2de89e5bc9d72e80b8975aeb80681bcff86f3d605",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 173
+      },
+      "medianCpuCores": {
+        "m4": {
+          "fixture": 3.9,
+          "outside": 1.05
+        },
+        "m1": {
+          "fixture": 0.93,
+          "outside": 4.35
+        }
+      },
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 0,
+        "m1": 10
+      },
+      "saveData": 5,
+      "operatorMaxSlipMs": 3.3,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 64.23,
+        "minimum": 44.56,
+        "samples": 32,
+        "under25": 0
+      },
+      "m1IdlePercent": {
+        "median": 5.8,
+        "minimum": 0.11,
+        "samples": 30,
+        "under25": 28
+      },
+      "observedMs": 89805,
+      "slowestScreenP95Ms": 2818,
+      "galleryP95Ms": 2336,
+      "frameDropsP95Percent": 1.63,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 154,
+      "uploadKbps": [
+        237.63,
+        143.79,
+        143.29,
+        144.44,
+        144.19,
+        142.09,
+        135.49,
+        141.91,
+        138.05,
+        141.41,
+        130.55,
+        146.9,
+        136.77,
+        142.75,
+        136.91,
+        240.68
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 649,
+      "minPresentedFps": 29.33,
+      "receiverStopMs": 4,
+      "slowCuts": 0,
+      "clearedMs": 181,
+      "cuts": 2,
+      "toneChecks": 144480,
+      "bufferingP95Percent": 0.4843,
+      "platformDecoders": 10,
+      "publisherJsSha256": "b842ecee8f2c825fdd213bd9742511939dd3fad629d21eb820daf60a4fe2b067",
+      "sapflowRehearsalSha256": "482fc1f13086a6c54d5211c5e9b06047d006168db6bac5801fda5e75e0f6264d"
+    },
+    {
+      "run": "mixed10",
+      "passed": true,
+      "stageMs": 94803,
+      "frozen": 0,
+      "minimum": 10,
+      "windows": 89,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "beforeHangupFix": true,
+      "continuity": {
+        "windows": 89,
+        "elapsedMs": 89394,
+        "maxIntervalMs": 1010,
+        "maxSampleMs": 9,
+        "all": {
+          "players": 10,
+          "minimum": 10,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 89394,
+          "currentMs": 89394
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 10,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 89394,
+            "currentMs": 89394
+          }
+        ]
+      },
+      "resultsSha256": "71b4ef3c016cc8b7c66cc3d2ec3de142784659a5c17425457e192e6b92c207af",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 177
+      },
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 10,
+        "m1": 0
+      },
+      "saveData": 5,
+      "operatorMaxSlipMs": 7.1,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 50.84,
+        "minimum": 2.3,
+        "samples": 33,
+        "under25": 1
+      },
+      "m1IdlePercent": null,
+      "observedMs": 89394,
+      "slowestScreenP95Ms": 2470,
+      "galleryP95Ms": 2105,
+      "frameDropsP95Percent": 0.04,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 154,
+      "uploadKbps": [
+        237.59,
+        143.54,
+        141.06,
+        143.86,
+        145.33,
+        143.32,
+        134.55,
+        141.19,
+        136.42,
+        142.93,
+        130.65,
+        144.61,
+        136.34,
+        143.49,
+        138.68,
+        240.4
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 51,
+      "minPresentedFps": 29.99,
+      "receiverStopMs": 5,
+      "slowCuts": 0,
+      "clearedMs": 17,
+      "cuts": 2,
+      "toneChecks": 144080,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10,
+      "publisherJsSha256": "b842ecee8f2c825fdd213bd9742511939dd3fad629d21eb820daf60a4fe2b067",
+      "sapflowRehearsalSha256": "482fc1f13086a6c54d5211c5e9b06047d006168db6bac5801fda5e75e0f6264d"
+    },
+    {
+      "run": "low50of50",
+      "passed": true,
+      "stageMs": 191092,
+      "frozen": 0,
+      "minimum": 50,
+      "windows": 175,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "beforeHangupFix": true,
+      "continuity": {
+        "windows": 175,
+        "elapsedMs": 180111,
+        "maxIntervalMs": 1126,
+        "maxSampleMs": 126,
+        "all": {
+          "players": 50,
+          "minimum": 50,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 180111,
+          "currentMs": 180111
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 50,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 180111,
+            "currentMs": 180111
+          }
+        ]
+      },
+      "resultsSha256": "853751d33e370c9da44d6bd7617f9b43f7bec5a8421cea9f7fc61c15d99ca2ea",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 763
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 50,
+      "operatorMaxSlipMs": 88.0,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 24.7,
+        "minimum": 5.75,
+        "samples": 61,
+        "under25": 33
+      },
+      "m1IdlePercent": null,
+      "observedMs": 180111,
+      "slowestScreenP95Ms": 3248,
+      "galleryP95Ms": 2827,
+      "frameDropsP95Percent": 5.03,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 157,
+      "uploadKbps": [
+        240.08,
+        143.8,
+        143.49,
+        146.45,
+        146.5,
+        144.15,
+        136.31,
+        142.15,
+        138.06,
+        143.17,
+        130.49,
+        146.79,
+        136.43,
+        145.81,
+        138.06,
+        241.22
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 166,
+      "minPresentedFps": 28.45,
+      "receiverStopMs": 13,
+      "slowCuts": 0,
+      "clearedMs": 91,
+      "cuts": 6,
+      "toneChecks": 1442864,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 50,
+      "publisherJsSha256": "b842ecee8f2c825fdd213bd9742511939dd3fad629d21eb820daf60a4fe2b067",
+      "sapflowRehearsalSha256": "482fc1f13086a6c54d5211c5e9b06047d006168db6bac5801fda5e75e0f6264d"
+    },
+    {
+      "run": "low0of50",
+      "passed": true,
+      "stageMs": 192521,
+      "frozen": 0,
+      "minimum": 50,
+      "windows": 176,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 176,
+        "elapsedMs": 180988,
+        "maxIntervalMs": 1126,
+        "maxSampleMs": 121,
+        "all": {
+          "players": 50,
+          "minimum": 50,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 180988,
+          "currentMs": 180988
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 50,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 180988,
+            "currentMs": 180988
+          }
+        ]
+      },
+      "resultsSha256": "da84bfe5364728070b8dda436acd255a7d6c9d1fcb468ee9549fdf9996b02af2",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 781
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 0,
+      "operatorMaxSlipMs": 75.5,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 24.19,
+        "minimum": 4.1,
+        "samples": 61,
+        "under25": 36
+      },
+      "m1IdlePercent": null,
+      "observedMs": 180988,
+      "slowestScreenP95Ms": 3483,
+      "galleryP95Ms": 2837,
+      "frameDropsP95Percent": 5.0,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 157,
+      "uploadKbps": [
+        239.46,
+        143.08,
+        142.88,
+        146.37,
+        145.6,
+        144.82,
+        135.28,
+        143.91,
+        139.37,
+        142.37,
+        130.58,
+        146.32,
+        136.35,
+        146.61,
+        141.01,
+        241.3
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 181,
+      "minPresentedFps": 28.5,
+      "receiverStopMs": 9,
+      "slowCuts": 0,
+      "clearedMs": 85,
+      "cuts": 6,
+      "toneChecks": 1451712,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 50,
+      "publisherJsSha256": "88f2d5f48f21d4559b5eb5ba80008e9a853fd1458520e837f641bf0644df200c",
+      "sapflowRehearsalSha256": "286a0225c274271840882c65cae19f727115fa071584e042f86259e607755aff"
+    },
+    {
+      "run": "final10",
+      "passed": true,
+      "stageMs": 94406,
+      "frozen": 0,
+      "minimum": 10,
+      "windows": 89,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "beforeSeparateCaptureTestLabelFix": true,
+      "continuity": {
+        "windows": 89,
+        "elapsedMs": 89425,
+        "maxIntervalMs": 1011,
+        "maxSampleMs": 9,
+        "all": {
+          "players": 10,
+          "minimum": 10,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 89425,
+          "currentMs": 89425
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 10,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 89425,
+            "currentMs": 89425
+          }
+        ]
+      },
+      "resultsSha256": "8b821092da2e4ac644417fa57911cc39da7960dc1ac2792d23d1e041e7fe63f7",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 179
+      },
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 10,
+        "m1": 0
+      },
+      "saveData": 5,
+      "operatorMaxSlipMs": 7.6,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 54.75,
+        "minimum": 42.36,
+        "samples": 33,
+        "under25": 0
+      },
+      "m1IdlePercent": null,
+      "observedMs": 89425,
+      "slowestScreenP95Ms": 2464,
+      "galleryP95Ms": 2090,
+      "frameDropsP95Percent": 0.04,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 152,
+      "uploadKbps": [
+        237.65,
+        143.84,
+        142.62,
+        144.05,
+        143.46,
+        142.39,
+        136.31,
+        141.74,
+        137.43,
+        142.79,
+        130.72,
+        146.24,
+        136.29,
+        143.86,
+        137.28,
+        241.54
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 51,
+      "minPresentedFps": 29.99,
+      "receiverStopMs": 5,
+      "slowCuts": 0,
+      "clearedMs": 16,
+      "cuts": 2,
+      "toneChecks": 144032,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10,
+      "publisherJsSha256": "88f2d5f48f21d4559b5eb5ba80008e9a853fd1458520e837f641bf0644df200c",
+      "sapflowRehearsalSha256": "286a0225c274271840882c65cae19f727115fa071584e042f86259e607755aff"
+    },
+    {
+      "run": "final50",
+      "passed": false,
+      "stageMs": 192322,
+      "frozen": 0,
+      "minimum": 0,
+      "windows": 176,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 773,
+          "waits": 0
+        }
+      ],
+      "beforeSeparateCaptureTestLabelFix": true,
+      "continuity": {
+        "windows": 176,
+        "elapsedMs": 180998,
+        "maxIntervalMs": 1087,
+        "maxSampleMs": 87,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 2,
+          "firstDropMs": 1029,
+          "longestMs": 178944,
+          "currentMs": 178944
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 0,
+            "drops": 2,
+            "firstDropMs": 1029,
+            "longestMs": 178944,
+            "currentMs": 178944
+          }
+        ]
+      },
+      "resultsSha256": "598bac4cf720f23950ee797ed41556f4264d56e620c615e30dcd6290a56af6ef",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 758
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 50,
+      "operatorMaxSlipMs": 174.1,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 24.2,
+        "minimum": 7.51,
+        "samples": 59,
+        "under25": 34
+      },
+      "m1IdlePercent": null,
+      "observedMs": 180998,
+      "slowestScreenP95Ms": 3413,
+      "galleryP95Ms": 2920,
+      "frameDropsP95Percent": 4.54,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 158,
+      "uploadKbps": [
+        238.74,
+        143.66,
+        143.61,
+        146.0,
+        146.33,
+        143.89,
+        135.48,
+        143.55,
+        136.4,
+        143.19,
+        130.7,
+        146.61,
+        137.45,
+        145.77,
+        140.85,
+        241.4
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 174,
+      "minPresentedFps": 28.56,
+      "receiverStopMs": 16,
+      "slowCuts": 0,
+      "clearedMs": 109,
+      "cuts": 6,
+      "toneChecks": 1449712,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 50,
+      "publisherJsSha256": "88f2d5f48f21d4559b5eb5ba80008e9a853fd1458520e837f641bf0644df200c",
+      "sapflowRehearsalSha256": "286a0225c274271840882c65cae19f727115fa071584e042f86259e607755aff"
+    },
+    {
+      "run": "hour50",
+      "passed": false,
+      "stageMs": 1000952,
+      "frozen": 15,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 246008,
+          "waits": 222
+        }
+      ],
+      "continuity": {
+        "windows": 961,
+        "elapsedMs": 989340,
+        "maxIntervalMs": 1195,
+        "maxSampleMs": 186,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 39,
+          "firstDropMs": 1023,
+          "longestMs": 525258,
+          "currentMs": 0
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 0,
+            "drops": 39,
+            "firstDropMs": 1023,
+            "longestMs": 525258,
+            "currentMs": 0
+          }
+        ]
+      },
+      "resultsSha256": "3c4627103b08a3d4058ab2d20f33d5486a1dcf365f428a0559547fae871916e5",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 850
+      },
+      "targetSeconds": 3600,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 50,
+      "operatorMaxSlipMs": 934.6,
+      "stageGapsOver150ms": 2324,
+      "m4IdlePercent": {
+        "median": 19.74,
+        "minimum": 0.0,
+        "samples": 303,
+        "under25": 252
+      },
+      "m1IdlePercent": null,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 160,
+      "uploadKbps": [
+        237.44,
+        144.95,
+        145.55,
+        146.39,
+        146.12,
+        144.83,
+        136.77,
+        144.11,
+        138.89,
+        143.67,
+        132.54,
+        146.97,
+        136.47,
+        145.04,
+        139.09,
+        242.61
+      ],
+      "severeWindows": 12,
+      "partial": true,
+      "publisherJsSha256": "88f2d5f48f21d4559b5eb5ba80008e9a853fd1458520e837f641bf0644df200c",
+      "sapflowRehearsalSha256": "d81fa8c637ade752a97865cded4bf284de6197c0ab26310ac43c22a6cbedfe82",
+      "confirmedScreenP95Ms": [
+        3131,
+        3137,
+        3127,
+        3123,
+        3126,
+        3104,
+        3125,
+        3137,
+        3120,
+        3260,
+        3130,
+        3124,
+        3132,
+        3132,
+        3111,
+        3112,
+        3122,
+        3107,
+        6255,
+        6144,
+        5098,
+        5120,
+        3937,
+        3876,
+        3741,
+        3765,
+        3772,
+        5114,
+        5991,
+        5800,
+        4808,
+        4691
+      ],
+      "slowCuts": 7,
+      "toneChecks": 7920096,
+      "timeoutOnScreenChange": 33
+    }
+  ],
+  "codeSha256": {
+    "test/realtime-viewers.mjs": "3dfd261959f5fb046f60f58fb5c29195e0a4087b50c2224eeb88b57c88ff77f9",
+    "test/realtime-audience.mjs": "5a92abdc9ecbd0d6436fb5be834f0b430cd2b8edc3315ee59adee98e0cb4c690",
+    "test/realtime-call.mjs": "9d884125977196cd729dc6e9fba2adf42678d52b66023b64f995ac4aa59296d4",
+    "src/programme-publisher.ts": "5f7de54fa1f8d7dca9195b3f5298219e66a5009e11ce110090e5aa1ba189266a",
+    "experiments/meeting-audience/stage-rehearsal.mjs": "872e53ba6fa10918dd94b9f530ace66bd93420fbc1d6be0cbdf5533ea55b94b3",
+    "experiments/meeting-audience/sapflow-rehearsal.mjs": "d81fa8c637ade752a97865cded4bf284de6197c0ab26310ac43c22a6cbedfe82"
+  },
+  "publisherSourceCommit": "309dc9d0a017235f5e6b8d77cd92d25ed326d6ad"
+}

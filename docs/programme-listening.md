@@ -2044,6 +2044,31 @@ seconds passed. Count the whole attempt as a failure. The smaller feed
 can save viewer bandwidth. These trials show no clear improvement in
 decoder capacity.
 
+### Attempting an hour with 50 Save data viewers
+
+The stage and 50 players shared the M4. We requested an hour and two
+switches per minute. **The run failed.** The first common interval
+already missed audio or picture. Of 961 intervals over 989.340 seconds,
+39 failed. The longest uninterrupted interval with all 50 advancing
+was 525.258 seconds. The sixteenth minute ended with 32 completed
+switches. Seven missed the five-second p95 budget, starting with
+switch 19. Switch 33 timed out after 30 seconds.
+
+The partial report includes 222 waits and 246,008 missed microphone
+checks. The stage reported 2,324 audio gaps over 150 ms and 15 frozen
+video paths. In the last eight host samples idle CPU fell to 0.1% or
+lower. That coincides with the timeout but cannot explain the earlier
+misses on its own. The host also ran other work.
+
+Keep the two output sizes optional. Separate the operator, the stage and
+the players on dedicated hosts with spare CPU before repeating the hour.
+Check microphone continuity from the first gallery onwards and measure
+screen delay throughout. A short pass cannot establish a room capacity.
+
+The [aggregate results](evidence/programme-dual-video-20261216.json)
+include the build identities, viewer placement and continuity for all
+seven trials. The private reports are under `km-dual-20261216`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
