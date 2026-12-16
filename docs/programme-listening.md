@@ -1764,6 +1764,99 @@ measure the stage and audience separately.
 cover the two placements, live recovery and the full-stage trials.
 Private results are under `km-isolation-20261215`.
 
+## Moving native sends off the operator thread
+
+**Keep the current transport.** A separate send thread reduced delays in
+two short trials. In the hour attempt, the stage lost audio and a screen
+change timed out after about 11 minutes. The test ran on a shared Mac, so
+it cannot tell us how either transport would perform with dedicated CPU.
+
+On 16 December 2026 we ran 16 generated publishers and two protected
+shares on one M4 Max. Each listener subscribed to four cameras and the
+producer received the full gallery. A separate Chromium instance ran
+the audience at reduced scheduling priority. We used low-latency HLS,
+one-second keyframes and stock FFmpeg 8.0.1 with VideoToolbox. There
+were no physical phones or public viewers.
+
+The pinned build passed three minutes with 50 players, including
+1,448,752 tone checks without a miss. For the comparison we added timing
+to the native binding and ran the same experimental build four times
+in the order below. Direct sends ran on the operator thread. Queued
+sends copied the sealed packets to one worker in arrival order, with
+at most 512 outstanding sends and at most 64 sends or 64 KiB per peer.
+The worker checked the remaining deadline before sending. Audio kept
+its four-millisecond batching and 80 ms deadline. Video kept 200 ms.
+
+| Three minutes, 50 players | Median CPU idle | Worst timer delay | Incoming callbacks delayed over 20 ms | Missing tones | Slowest screen change at p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct A | 32.84% | 87.88 ms | 394 | 167 | 3.203 s |
+| Queued A | 29.76% | 10.87 ms | 0 | 0 | 3.207 s |
+| Queued B | 31.94% | 14.52 ms | 0 | 0 | 3.313 s |
+| Direct B | 33.11% | 36.24 ms | 130 | 0 | 3.204 s |
+
+All four runs had zero stage audio gaps over 150 ms. No native sends
+were refused, expired or failed during the measured intervals. Nine
+remained in flight at the end of queued A. All queues drained on exit,
+with some closed channels and send errors outside the measured intervals.
+The worker used about 35 seconds of CPU inside sends per trial, against
+32 to 33 seconds for direct sends. Packet counts varied.
+
+### Where the hour failed
+
+With 50 players and the worker, the last sample at 587.483 seconds
+showed zero refusals, expiries or incoming callback delays over 150 ms.
+The first severe audio window began at 588.757 seconds. The last 14
+host readings spanned 50 seconds, all below 1% idle. The operator
+timer slipped by up to 1.119 seconds and 25,990 incoming callbacks
+waited over 150 ms before reaching JavaScript. Moving sends to another
+thread still leaves incoming packets dependent on that event loop.
+
+In 640.965 seconds of stage measurement, 47 windows contained 6,287
+audio gaps over 150 ms across 270 paths. All 105 visible video paths
+froze at least once. A timeout waiting for the first screen (index 0)
+ended the test. Audience totals are partial.
+
+The worker refused 56,600 submissions. It began with nine outstanding
+and accepted 2,770,409 more. Of those, 13,574 expired in the queue and
+2,756,844 returned from the send call, including 166 after deadline.
+None remained outstanding. A successful return does not prove playback.
+
+### Four deliberate operator pauses
+
+We blocked the operator for 300 ms every 14 seconds, four times in
+each one-minute trial with ten players. Each pair of changes ran
+between controls on the same build. Host load varied between trials.
+The first change counted time waiting to enter JavaScript against
+each packet's deadline. The second kept the original deadlines,
+reserved 96 global slots and eight slots and 8 KiB per peer for audio,
+and served up to four audio packets before a waiting video packet.
+
+| Trial in run order | Missing tones | Stage gaps over 150 ms | Frozen video paths | Refused audio sends |
+| --- | ---: | ---: | ---: | ---: |
+| Deadline control A | 1,731 | 1,200 | 42 | Unmeasured |
+| Earlier expiry A | 4,411 | 2,322 | 105 | Unmeasured |
+| Earlier expiry B | 5,294 | 3,149 | 105 | Unmeasured |
+| Deadline control B | 1,700 | 1,204 | 28 | Unmeasured |
+| Priority control A | 1,356 | 1,080 | 12 | 605 |
+| Audio priority A | 2,152 | 1,572 | 79 | 532 |
+| Audio priority B | 1,600 | 1,155 | 35 | 372 |
+| Priority control B | 1,396 | 1,092 | 20 | 546 |
+
+Earlier expiry more than doubled missed tones in both trials. Audio
+priority reduced audio refusals, yet both trials still missed more
+tones and froze more video paths than either control. Even the two
+controls differed in median CPU idle (64% and 25%). Neither change
+earned a rollout. Repeat the pinned hour with the viewers on a separate
+host and record CPU headroom on both machines before increasing load.
+
+[Aggregate measurements and build identities](evidence/programme-native-drain-20261216.json)
+separate native admissions from outcomes. `late` counts queued sends
+that expired before the send call. `completedLate` is a subset of
+`sent`. Two operator calls in earlier expiry A were outside the native
+counters. Every native snapshot reconciled, including outstanding
+work. Private reports and experimental patches are under
+`km-drain-20261216`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both
