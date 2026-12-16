@@ -197,6 +197,19 @@ function followLive(session, listen, Hls) {
   // hls.js moves the playhead before reporting a buffer repair. Only
   // exempt the matching queued seek. Never re-enable a delayed viewer.
   let repairTime
+  // On a longer outage hls.js can seek to live synchronously after
+  // LEVEL_UPDATED, without reporting a buffer repair. Check for that
+  // move before a viewer can scrub in the next event turn.
+  player.on(Hls.Events.LEVEL_UPDATED, (_, { details }) => {
+    if (!details.live || session.delayed || media.paused || media.seeking ||
+        media.currentTime >= details.edge - player.config.liveMaxLatencyDuration) return
+    const target = player.liveSyncPosition
+    if (!Number.isFinite(target)) return
+    queueMicrotask(() => {
+      // The decoder can round the target to a media timestamp.
+      if (media.seeking && Math.abs(media.currentTime - target) < .002) repairTime = media.currentTime
+    })
+  })
   player.on(Hls.Events.ERROR, (_, { details, fatal }) => {
     if (!fatal && media.seeking && (details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL ||
         details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE)) repairTime = media.currentTime

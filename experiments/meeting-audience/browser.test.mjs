@@ -244,6 +244,23 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
           if (override) now -= 2
           return seek(false)
         }
+        async function sync({ user = false, override = false } = {}) {
+          // Simulate a playhead outside the seven-second live window.
+          const details = window.decoder.latestLevelDetails
+          now = details.edge - 8
+          window.decoder.trigger(Hls.Events.LEVEL_UPDATED, { details, level: 0 })
+          if (user) await Promise.resolve()
+          now = 11
+          seeking = true
+          await Promise.resolve()
+          if (override) now = 7
+          return seek(false)
+        }
+        const resynchronised = await sync()
+        const scrubToLive = await sync({ user: true })
+        seek(true)
+        const overridden = await sync({ override: true })
+        seek(true)
         const nudged = recover(Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL)
         const gap = recover(Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE)
         const rewind = seek(false)
@@ -256,11 +273,12 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
         seek(true)
         media.playbackRate = 1.25
         const manual = drift()
-        return { initial, lowBuffer, nudged, gap, rewind, stillRewound, returnToLive, interrupted, paused, manual }
+        return { initial, lowBuffer, resynchronised, scrubToLive, overridden, nudged, gap, rewind, stillRewound, returnToLive, interrupted, paused, manual }
       })
       const catchUp = duration === 1 ? 1.02 : 1
       assert.deepEqual(speeds, {
         initial: [1, catchUp, catchUp, catchUp, 1], lowBuffer: [1, catchUp, 1],
+        resynchronised: [1, catchUp], scrubToLive: [1, 1], overridden: [1, 1],
         nudged: [1, catchUp], gap: [1, catchUp], rewind: [1, 1], stillRewound: [1, 1],
         returnToLive: [1, catchUp], interrupted: [1, 1], paused: [1, 1], manual: [1.25, 1.25],
       })

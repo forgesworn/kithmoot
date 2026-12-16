@@ -1727,8 +1727,41 @@ last incomplete check was at 32.38 seconds. Recovery cannot replace
 the 22,514 missed tones out of 2,407,280 checks. These trials ran under
 different loads and do not establish a capacity improvement.
 
+### A longer outage
+
+**The following hour failed.** The M4 ran ten players with the
+fixed stall target and buffer repair handling at 781cbb8e. All ten
+waited at about 18 minutes 30 seconds. None ever accelerated. After
+3,600.395 seconds of common playback, elapsed time exceeded media
+progress by 4.88 to 5.02 seconds per player. The run missed 77,886
+of 5,760,640 tones. Of 3,576 shared checks, 138 failed. Of 120 screen
+changes, 82 exceeded five seconds at p95. The stage also recorded
+17,806 gaps over 150 ms across audio paths. Median CPU idle was
+43.36%, with 237 of 1,123 readings below 25%.
+
+We reproduced the loss of catch-up with a single Chromium player by
+holding media requests until 8.7 seconds after playback began waiting.
+In this run, the live target stayed at 2.5 seconds. When the playlist
+reached 24 seconds and the playhead was still at 16.003 seconds,
+hls.js sought to 21.5 seconds to stay inside its seven-second live
+window. The player interpreted the decoder's seek as a viewer action.
+It stayed at normal speed for 25 seconds after playback resumed,
+ending 3.41 seconds behind target. The hour recorded no seek reasons,
+so this reproduction cannot attribute every late change to that cause.
+
+The player now checks for the decoder's synchronous move to the live
+target during a playlist update. It only exempts the matching seek.
+A scrub to the same target on a later turn still disables catch-up.
+With the same request hold, hls.js moved from 17.003 to 22.5 seconds.
+The player resumed 3.44 seconds behind target and accelerated to
+1.02×. After 235 seconds of recovery, the last five seconds had a
+median extra delay of 193 ms. All 2,287 samples contained all 16
+tones, without another wait or seek. This does not recover speech
+already skipped by the decoder. Repeat the hour with this change and
+measure the stage and audience separately.
+
 [Measurements and build identities](evidence/programme-live-recovery-20261215.json)
-cover the two placements, live recovery and the full-stage trial.
+cover the two placements, live recovery and the full-stage trials.
 Private results are under `km-isolation-20261215`.
 
 ## Listening without downloading video

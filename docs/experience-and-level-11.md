@@ -291,8 +291,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   [Recovery after buffering](programme-listening.md#recovering-the-live-target-after-buffering)
   kept all ten screen changes within five seconds at p95 in a five-minute
   run with 50 viewers. All viewers still buffered. A separate forwarder
-  with little spare CPU also lost audio with ten viewers. Repeat on
-  hosts with spare capacity before scaling.
+  with little spare CPU also lost audio with ten viewers.
+  [A longer outage](programme-listening.md#a-longer-outage) revealed
+  that automatic live seeks could disable catch-up. The revised player
+  recovered in isolation. Repeat the full hour on hosts with spare
+  capacity before scaling.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

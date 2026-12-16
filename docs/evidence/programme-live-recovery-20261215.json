@@ -5,9 +5,9 @@
   "hardwareAudio": false,
   "simulatedLeases": true,
   "audience": {
-    "watch.mjs": "4f1b52a000672ef350f8ddbb3d61832f7ea9a6205cf102e90b0106ebf67811c2",
+    "watch.mjs": "bf989a43d475ed6ac471e6d1e04ff17c839dd69bbedfc96d0f4ee566ba552740",
     "listen.test.mjs": "ed15f50a6f4a2a1895aff32aa5555f18f1b18948375658fcb28e653f232f3912",
-    "browser.test.mjs": "86fad4aa2b8d98f99652d4563be482aae3982b900d7d4757c99979bb3f8a148c"
+    "browser.test.mjs": "155c49d8c53d9b8583be9ea630df7f30193bb77de1abf7952aa5fd3883b03109"
   },
   "pins": {
     "format": 1,
@@ -127,7 +127,11 @@
         2382,
         2401
       ],
-      "clearedMs": 17
+      "clearedMs": 17,
+      "playersAccelerating": 0,
+      "playersWaiting": 0,
+      "medianWaitingMs": 0.0,
+      "lateChanges": 0
     },
     {
       "name": "local10",
@@ -222,7 +226,11 @@
         2384,
         2463
       ],
-      "clearedMs": 25
+      "clearedMs": 25,
+      "playersAccelerating": 0,
+      "playersWaiting": 0,
+      "medianWaitingMs": 0.0,
+      "lateChanges": 0
     },
     {
       "name": "fixed50",
@@ -326,7 +334,234 @@
         3836,
         3782
       ],
-      "clearedMs": 136
+      "clearedMs": 136,
+      "playersAccelerating": 50,
+      "playersWaiting": 50,
+      "medianWaitingMs": 1929.0,
+      "lateChanges": 0
+    },
+    {
+      "name": "fixedhour",
+      "sha256": "8b888bbf388bddeb827e7a94c0d0663983b5fce3324322bd46c2a625b26d306c",
+      "watch": "4f1b52a000672ef350f8ddbb3d61832f7ea9a6205cf102e90b0106ebf67811c2",
+      "passed": false,
+      "stage": {
+        "camerasPerListener": 4,
+        "presenters": 2,
+        "secondBrowserDevices": 16,
+        "remoteProducer": true,
+        "producerCameras": 15
+      },
+      "viewerCount": 10,
+      "stageHost": "M4",
+      "forwarder": "M4",
+      "idleM4": {
+        "count": 1123,
+        "median": 43.36,
+        "min": 0.0,
+        "under25": 237
+      },
+      "operatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+      "failure": "A concurrent audience sample lost picture or sound",
+      "audio": {
+        "microphones": {
+          "directions": 240,
+          "stalledWindows": 1295,
+          "renderedSamples": 41113323374,
+          "missedSamples": 104,
+          "gapSamples": 415443858,
+          "gaps": 43017,
+          "gapsOver20ms": 37543,
+          "gapsOver150ms": 15931
+        },
+        "shares": {
+          "directions": 30,
+          "stalledWindows": 136,
+          "renderedSamples": 5141548353,
+          "missedSamples": 0,
+          "gapSamples": 49557695,
+          "gaps": 5057,
+          "gapsOver20ms": 4372,
+          "gapsOver150ms": 1875
+        }
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.03816930339304,
+        "frozen": 105,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 10
+      },
+      "operator": {
+        "ticks": 331375,
+        "over20ms": 1226,
+        "over80ms": 302,
+        "over150ms": 150,
+        "maxSlipMs": 2893.3939580000006,
+        "peakAtMs": 2120511,
+        "peakInterval": {
+          "fromMs": 2113093,
+          "toMs": 2120511,
+          "droppedDatagrams": 192
+        },
+        "sends": {
+          "calls": 15540164,
+          "totalMs": 1000966.8800285434,
+          "maxMs": 242.9875419999007,
+          "over1ms": 35257,
+          "over20ms": 242
+        }
+      },
+      "forwarderDrops": 1553,
+      "commonMs": 3600395,
+      "windows": 3576,
+      "incomplete": 138,
+      "quality": {
+        "galleryP95Ms": 2109,
+        "bufferingP95Percent": 0.550095001512303,
+        "minimumPresentedFps": 29.60086588719414,
+        "maximumFrameGapMs": 10659,
+        "droppedFramesP95Percent": 0.683067747647004
+      },
+      "toneChecks": 5760640,
+      "missingTones": 77886,
+      "waits": 91,
+      "stalls": 140,
+      "screenChangesP95Ms": [
+        2465,
+        2478,
+        2461,
+        2484,
+        2475,
+        2476,
+        2458,
+        2470,
+        2470,
+        2473,
+        2464,
+        2475,
+        2472,
+        2474,
+        2488,
+        2493,
+        2468,
+        2476,
+        2465,
+        2472,
+        2466,
+        2476,
+        2463,
+        2470,
+        2464,
+        2468,
+        2468,
+        2472,
+        2470,
+        2471,
+        2468,
+        2476,
+        2481,
+        2476,
+        2474,
+        2471,
+        2466,
+        2476,
+        5654,
+        5686,
+        5684,
+        5654,
+        5670,
+        5645,
+        5672,
+        5641,
+        5653,
+        5645,
+        5650,
+        5742,
+        5656,
+        5657,
+        5643,
+        5656,
+        5644,
+        5647,
+        5675,
+        5668,
+        5654,
+        5664,
+        5665,
+        5659,
+        5659,
+        5652,
+        5649,
+        5633,
+        5673,
+        5659,
+        5661,
+        5660,
+        5673,
+        6863,
+        6019,
+        5998,
+        6015,
+        6011,
+        7426,
+        6031,
+        6208,
+        6229,
+        6214,
+        6202,
+        6316,
+        6314,
+        6434,
+        6440,
+        6415,
+        6451,
+        6439,
+        6488,
+        6546,
+        6457,
+        6509,
+        6505,
+        6505,
+        6514,
+        6515,
+        6503,
+        6499,
+        6516,
+        6508,
+        6506,
+        6506,
+        6502,
+        7479,
+        7446,
+        7441,
+        7434,
+        7432,
+        7443,
+        7434,
+        7427,
+        7444,
+        7436,
+        7430,
+        7430,
+        7439,
+        7425,
+        7434,
+        7437
+      ],
+      "clearedMs": 49,
+      "playersAccelerating": 0,
+      "playersWaiting": 10,
+      "medianWaitingMs": 19593.5,
+      "lateChanges": 82,
+      "firstWaitMs": 1109492,
+      "delayRangeMs": [
+        4884,
+        5017
+      ]
     }
   ],
   "recovery": {
@@ -500,6 +735,193 @@
         },
         "elapsedMs": 75039.80000001192,
         "medianBehind": 0.2289209999999997
+      }
+    ],
+    "major": [
+      {
+        "initial": {
+          "time": 21.537333,
+          "behind": 3.4626669999999997,
+          "rate": 1,
+          "weakest": -46.480552673339844,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1,
+        "samples": 245,
+        "final": {
+          "time": 46.609333,
+          "behind": 3.3906670000000005,
+          "rate": 1,
+          "weakest": -38.16693115234375,
+          "tone": true
+        },
+        "elapsedMs": 25066,
+        "medianBehind": 3.4128830000000008,
+        "events": [
+          [
+            "initial",
+            14346,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "waiting",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "bufferStalledError",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "set:21.5",
+            16003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "aborted",
+            21500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "seeking",
+            21500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "waiting",
+            21500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "seeked",
+            21500,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "playing",
+            21500,
+            2.5,
+            1,
+            false
+          ]
+        ]
+      }
+    ],
+    "recovered": [
+      {
+        "initial": {
+          "time": 22.537333,
+          "behind": 3.438666999999999,
+          "rate": 1,
+          "weakest": -46.552162170410156,
+          "tone": true
+        },
+        "seeks": 0,
+        "waits": 0,
+        "misses": 0,
+        "maxRate": 1.02,
+        "samples": 2287,
+        "final": {
+          "time": 260.875812,
+          "behind": 0.12418800000000374,
+          "rate": 1,
+          "weakest": -38.098690032958984,
+          "tone": true
+        },
+        "elapsedMs": 235085.09999999404,
+        "medianBehind": 0.19318800000002057,
+        "events": [
+          [
+            "initial",
+            14557,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "waiting",
+            17003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "bufferStalledError",
+            17003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "set:22.5",
+            17003,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "aborted",
+            22500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "seeking",
+            22500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "waiting",
+            22500,
+            2.5,
+            1,
+            true
+          ],
+          [
+            "seeked",
+            22500,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "playing",
+            22500,
+            2.5,
+            1,
+            false
+          ],
+          [
+            "ratechange",
+            23556,
+            2.5,
+            1.02,
+            false
+          ]
+        ]
       }
     ]
   }
