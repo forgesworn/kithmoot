@@ -263,7 +263,8 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     if (media) {
       const index = pages.get('/')
       const template = await readFile(join(assets, 'programme.html'), 'utf8')
-      const flags = (programme.audioEvent ? ' data-audio' : '') + (starts ? ' data-paced' : '')
+      const flags = (programme.audioEvent ? ' data-audio' : '')
+        + (programme.lowEvent ? ' data-low' : '') + (starts ? ' data-paced' : '')
       const panel = template.replace('<section ', '<section' + flags + ' ')
       index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', panel))
       pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })

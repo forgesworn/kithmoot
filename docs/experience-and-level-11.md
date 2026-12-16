@@ -305,6 +305,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   activation, captions, quality, fullscreen and “Back to live”. A viewer
   needs no camera permission. The [local listening trial](programme-listening.md#listening-without-downloading-video)
   checks manual switching when a separate audio feed is available.
+  [Save data](programme-listening.md#choosing-a-smaller-picture) lets
+  viewers choose a second video feed before joining and change it during
+  playback. Test slide detail and switching gaps on real phones.
   Keep hands, moderated questions, reactions and
   polls on a bounded channel, with a separate grant to write. Integrate the
   prototype with real eligibility, reconnect, mute, removal, deduplication

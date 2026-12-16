@@ -10,6 +10,10 @@ const radio = document.getElementById('listen')
 const change = document.getElementById('switch')
 const panel = document.getElementById('programme')
 const hasAudio = panel.hasAttribute('data-audio')
+const hasLow = panel.hasAttribute('data-low')
+const quality = document.getElementById('quality')
+const low = quality.querySelector('[value="low"]')
+const detail = document.getElementById('detail')
 let current
 
 function stop(message) {
@@ -21,7 +25,7 @@ function stop(message) {
   const { media, button } = session
   watch.textContent = 'Watch with sound'
   radio.textContent = 'Listen only'
-  watch.disabled = radio.disabled = panel.dataset.state !== 'available'
+  quality.disabled = watch.disabled = radio.disabled = panel.dataset.state !== 'available'
   // Carry volume and mute across both a switch and a later restart.
   const other = session.audioOnly ? video : audio
   other.muted = media.muted
@@ -30,7 +34,7 @@ function stop(message) {
   media.pause()
   media.removeAttribute('src')
   media.load()
-  media.hidden = listening.hidden = change.hidden = edge.hidden = leave.hidden = true
+  media.hidden = listening.hidden = detail.hidden = change.hidden = edge.hidden = leave.hidden = true
   media.controls = false
   welcome.hidden = false
   status.textContent = message
@@ -41,6 +45,8 @@ async function start(audioOnly) {
   const button = audioOnly ? radio : watch
   if (current || button.disabled || (audioOnly && !hasAudio)) return
   const session = { events: new AbortController(), audioOnly, button, media: audioOnly ? audio : video }
+  session.low = hasLow && !audioOnly && low.checked
+  quality.disabled = true
   current = session
   if (panel.hasAttribute('data-paced')) {
     button.textContent = 'Cancel'
@@ -79,22 +85,26 @@ async function start(audioOnly) {
 async function connect(session) {
   if (session !== current) return
   const { media, audioOnly } = session
-  const source = audioOnly ? '/programme/audio/index.m3u8' : '/programme/index.m3u8'
+  const source = audioOnly ? '/programme/audio/index.m3u8'
+    : session.low ? '/programme/low/index.m3u8' : '/programme/index.m3u8'
   const listen = (event, callback) => media.addEventListener(event, callback, { signal: session.events.signal })
   const fail = () => {
     if (current === session) stop(audioOnly ? 'Audio unavailable. Try again or choose video.'
+      : session.low ? 'Lower-data video unavailable. Try again or choose Full detail.'
       : 'Programme unavailable. Try again in a moment.')
   }
   status.textContent = 'Connecting…'
   welcome.hidden = true
   listening.hidden = !audioOnly
+  detail.hidden = !hasLow || audioOnly
+  detail.textContent = session.low ? 'Full detail' : 'Save data'
   change.hidden = !hasAudio
   change.textContent = audioOnly ? 'Watch video' : 'Listen only'
   leave.textContent = audioOnly ? 'Stop listening' : 'Stop watching'
   media.hidden = leave.hidden = false
   media.controls = true
   media.focus({ preventScroll: true })
-  listen('playing', () => { status.textContent = 'Playing' })
+  listen('playing', () => { status.textContent = session.low ? 'Playing · Data saver' : 'Playing' })
   listen('waiting', () => { status.textContent = 'Buffering…' })
   listen('pause', () => { status.textContent = 'Paused' })
   listen('ended', () => stop('Programme ended'))
@@ -269,6 +279,14 @@ for (const button of [watch, radio]) {
     else void start(button === radio)
   })
 }
+detail.addEventListener('click', () => {
+  if (!hasLow || !current || current.audioOnly) return
+  const paused = current.media.paused
+  quality.querySelector(current.low ? '[value="full"]' : '[value="low"]').checked = true
+  // A paused viewer may be reading a slide. Never resume sound for them.
+  stop(paused ? 'Quality changed. Press Watch to rejoin live.' : '')
+  if (!paused) void start(false)
+})
 change.addEventListener('click', () => {
   if (!current || !hasAudio) return
   const { audioOnly } = current
@@ -294,6 +312,8 @@ window.addEventListener('pagehide', () => stop('Stopped watching'))
 // A viewer who missed withdrawal must not keep playing buffered media.
 function updateProgramme() {
   const state = panel.dataset.state
+  quality.hidden = !hasLow || state === 'ended'
+  quality.disabled = state !== 'available' || Boolean(current)
   watch.disabled = radio.disabled = state !== 'available'
   radio.hidden = !hasAudio || state === 'ended'
   if (state === 'available') {

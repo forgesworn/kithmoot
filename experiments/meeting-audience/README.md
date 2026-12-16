@@ -49,12 +49,40 @@ event on that Sapflow server. Supply both IDs when starting the demo.
 SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_AUDIO_EVENT=event-sound npm start
 ```
 
-The operator must check that the two feeds cover the same meeting and
+The operator must check that all feeds cover the same meeting and
 consent. The player checks Sapflow's single AAC variant before playing
 audio. It never chooses video automatically if audio fails. Switching
 stops the current feed and rejoins near live with the same volume and
-mute setting. Expect a short gap. Ending the programme stops both feeds
+mute setting. Expect a short gap. Ending the programme stops all feeds
 for this audience. The upstream publishers remain under operator control.
+
+### Offer a smaller picture
+
+Publish a second, lower-bitrate H.264/AAC-LC version of the same programme
+on the same Sapflow server. Use identical consented inputs, protection
+masks and audio, and check that the feeds end together. Choose distinct
+event IDs. The audio-only event remains optional.
+
+```sh
+SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_LOW_EVENT=event-small npm start
+```
+
+**Full detail** is selected initially. Choose **Save data** before pressing
+**Watch with sound** to request only the smaller stream. Switching during
+playback rejoins near live with a brief interruption. Switching while
+paused returns to the join screen and keeps the sound off until you press
+Watch. Returning from **Listen only** uses your last video choice on this
+page. If the smaller feed fails, you choose whether to retry or use more
+data. The player never upgrades on its own.
+
+The smaller feed must advertise a single Sapflow H.264/AAC-LC variant
+with average bandwidth at most 1 Mbit/s and peak at most 1.5 Mbit/s.
+Check the encoder settings and the actual traffic. Sapflow derives these
+figures from recent segments and can advertise minimal values before the
+first complete segment. The initial check cannot guarantee future
+bandwidth, slide readability or matching consent.
+
+### Media access and limits
 
 The watch panel and media route are absent by default. This loopback
 prototype gives anyone who can reach the page access to the selected
@@ -172,6 +200,13 @@ This launches disposable loopback publishers and a silent Chromium
 viewer. It checks a generated tone, the absence of video requests while
 listening, switching to a 720p picture and back, withdrawal and chat in
 both low-latency and whole-segment modes.
+
+Two checks compare simultaneous 640 × 360 and 1280 × 720 playback of
+the same generated picture and tone over 12 seconds. They require both
+players to present over 240 frames and advance by more than ten seconds,
+with the smaller picture using less than half the MP4 bytes. Run this pair
+with `node --test --test-name-pattern='two video qualities' listen.test.mjs`
+and the same Sapflow environment variable.
 
 Two further checks each measure 75 seconds of playback. One starts a
 video viewer one second behind the normal live target. The other holds

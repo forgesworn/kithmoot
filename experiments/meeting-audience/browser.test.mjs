@@ -100,6 +100,7 @@ for (const engine of [chromium, webkit]) {
         await viewer.goto(link + '&chat=' + config.writerPasses[0].pass)
         await viewer.locator('#watch:enabled').waitFor()
         assert(await viewer.locator('#listen').isHidden())
+        assert(await viewer.locator('#quality').isHidden())
       } finally {
         requests.unsubscribe(capture)
       }
@@ -377,5 +378,45 @@ for (const engine of [chromium, webkit]) {
     assert(await page.locator('video').isHidden())
     assert(await page.locator('audio').isHidden())
     assert(await page.locator('#listen').isHidden())
+  })
+}
+
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' chooses quality before joining and never upgrades after a low-data error', async t => {
+    const state = await mkdtemp(join(tmpdir(), 'meeting-video-'))
+    t.after(() => rm(state, { recursive: true, force: true }))
+    const now = Date.now()
+    const config = await prepareMeeting({ question: 'Topic?', labels: ['A', 'B'],
+      opens: now - 1000, closes: now + 60_000, voters: 1, writers: [] })
+    const meeting = await openMeeting(config, { state, assets: fileURLToPath(new URL('.', import.meta.url)),
+      programme: { port: 1, event: 'event-full', lowEvent: 'event-saver', startsPerSecond: 40 } })
+    t.after(() => meeting.close())
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width: 320, height: 720 } })
+    page.setDefaultTimeout(8000)
+    const reads = []
+    await page.route('**/programme/**', route => {
+      reads.push(new URL(route.request().url()).pathname)
+      return route.fulfill({ status: 403 })
+    })
+    await page.goto(meeting.origin + '/#host=' + config.host)
+    await page.locator('#watch:enabled').waitFor()
+    const saver = page.getByRole('radio', { name: 'Save data' })
+    assert(await page.getByRole('radio', { name: 'Full detail' }).isChecked())
+    await saver.check()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.deepEqual(reads, [])
+    assert.equal(meeting.startStats().accepted, 0)
+    await page.getByRole('button', { name: 'Watch with sound' }).click()
+    await page.getByText('Lower-data video unavailable. Try again or choose Full detail.').waitFor()
+    assert(await saver.isChecked())
+    assert(await saver.isEnabled())
+    assert(reads.length && reads.every(path => path === '/programme/low/index.m3u8'))
+    assert(await page.locator('video').isHidden())
+    assert(await page.locator('#listen').isHidden())
+    meeting.endProgramme()
+    await page.getByRole('heading', { name: 'Programme ended' }).waitFor()
+    assert(await page.locator('#quality').isHidden())
   })
 }

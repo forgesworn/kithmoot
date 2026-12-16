@@ -20,21 +20,27 @@ function isPlaylist(file) {
   return params.length <= 3 && params.every(param => /^_HLS_(?:(?:msn|part)=\d{1,20}|skip=(?:YES|v2))$/.test(param))
 }
 
-// Only accept the single AAC-LC variant emitted by Sapflow. Refuse a
-// swapped video feed or any alternate playlist location before playback.
-function audioMaster(body) {
+// Extra feeds use Sapflow's single local variant. The advertised rates
+// describe recent segments, not a hard limit on future transfer.
+function matchesMaster(body, audio) {
   const lines = body.toString('utf8').trim().split(/\r?\n/).filter(Boolean)
-  return lines.length === 5 && lines[0] === '#EXTM3U' && lines[1] === '#EXT-X-VERSION:9'
-    && lines[2] === '#EXT-X-INDEPENDENT-SEGMENTS' && lines[4] === 'stream.m3u8'
-    && /^#EXT-X-STREAM-INF:BANDWIDTH=\d+,AVERAGE-BANDWIDTH=\d+,CODECS="mp4a\.40\.2"$/.test(lines[3])
+  if (lines.length !== 5 || lines[0] !== '#EXTM3U' || lines[1] !== '#EXT-X-VERSION:9'
+    || lines[2] !== '#EXT-X-INDEPENDENT-SEGMENTS' || lines[4] !== 'stream.m3u8') return false
+  if (audio) return /^#EXT-X-STREAM-INF:BANDWIDTH=\d+,AVERAGE-BANDWIDTH=\d+,CODECS="mp4a\.40\.2"$/.test(lines[3])
+  const rates = /^#EXT-X-STREAM-INF:BANDWIDTH=(\d+),AVERAGE-BANDWIDTH=(\d+),CODECS="avc1\.[0-9a-f]{6},mp4a\.40\.2"(?:,FRAME-RATE=\d+\.\d{3})?$/.exec(lines[3])
+  if (!rates) return false
+  const peak = Number(rates[1]), average = Number(rates[2])
+  return average > 0 && average <= peak && average <= 1_000_000 && peak <= 1_500_000
 }
 
-// The operator selects the local Sapflow events. Both renditions share
-// the response, memory and origin budgets and one withdrawal signal.
-export function programmeRoute({ port, event, audioEvent, lowLatency = false }, lifetime) {
+// All renditions share the response, memory and origin budgets and one withdrawal signal.
+export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency = false }, lifetime) {
   const valid = id => typeof id === 'string' && /^event-[a-z0-9-]{1,122}$/.test(id)
   if (audioEvent !== undefined && (!valid(audioEvent) || audioEvent === event)) {
     throw new Error('Choose a distinct Sapflow audio event ID')
+  }
+  if (lowEvent !== undefined && (!valid(lowEvent) || lowEvent === event || lowEvent === audioEvent)) {
+    throw new Error('Choose a distinct Sapflow lower-data video event ID')
   }
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !valid(event)) {
     throw new Error('Choose a local Sapflow HTTP port and event ID')
@@ -91,7 +97,8 @@ export function programmeRoute({ port, event, audioEvent, lowLatency = false }, 
       chunks.push(chunk)
     }
     const body = Buffer.concat(chunks, group.bytes)
-    if (group.event === audioEvent && group.file.split('?')[0] === 'index.m3u8' && !audioMaster(body)) {
+    if (group.event !== event && group.file.split('?')[0] === 'index.m3u8'
+      && !matchesMaster(body, group.event === audioEvent)) {
       return { status: 503 }
     }
     return { status: 200, body }
@@ -101,7 +108,8 @@ export function programmeRoute({ port, event, audioEvent, lowLatency = false }, 
   // After a miss, keep each wave together while the publisher starts.
   // The browser still owns the retry limit. Never wait for a missing
   // manifest after a successful read or share state across renditions.
-  const starting = new Map([event, audioEvent].filter(Boolean).map(id => [id, 'first']))
+  const feeds = new Map([['/programme/', event], ['/programme/audio/', audioEvent], ['/programme/low/', lowEvent]])
+  const starting = new Map([...feeds.values()].filter(Boolean).map(id => [id, 'first']))
   async function readProgramme(group, playlist) {
     const phase = starting.get(group.event)
     if (!phase || group.file !== 'index.m3u8') return read(group, playlist)
@@ -141,9 +149,10 @@ export function programmeRoute({ port, event, audioEvent, lowLatency = false }, 
 
   return (path, response) => {
     if (lifetime?.aborted) return gone(response)
-    const audio = path.startsWith('/programme/audio/')
-    if (audio && !audioEvent) return response.writeHead(404).end()
-    const file = path.slice(audio ? '/programme/audio/'.length : '/programme/'.length)
+    const start = path.lastIndexOf('/') + 1
+    const selected = feeds.get(path.slice(0, start))
+    if (!selected) return response.writeHead(404).end()
+    const file = path.slice(start)
     const playlist = isPlaylist(file)
     const fragment = /^[a-zA-Z0-9_-]{1,96}_(?:init\d{0,20}|(?:seg|part)\d{1,20})\.mp4$/.test(file)
     if (!playlist && !fragment) return response.writeHead(404).end()
@@ -152,7 +161,7 @@ export function programmeRoute({ port, event, audioEvent, lowLatency = false }, 
     if (responses >= maxResponses || (!group && pending.size >= maxReads)) return response.writeHead(503).end()
     if (!group) {
       const stop = new AbortController()
-      group = { path, file, event: audio ? audioEvent : event, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
+      group = { path, file, event: selected, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
       pending.set(path, group)
       open.add(group)
     }

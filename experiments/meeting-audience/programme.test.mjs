@@ -10,11 +10,11 @@ import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent, lowEvent) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent, lowEvent }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -426,4 +426,43 @@ test('refuse a misconfigured picture feed before a listener downloads any video'
     reads[i].response.end(body)
     assert.deepEqual(await pending, i ? [503, ''] : [200, master])
   }
+})
+
+test('lower-data video must have its own operator-selected event', async t => {
+  const { viewer } = await fixture(t)
+  assert.deepEqual(await viewer('low/index.m3u8').done, [404, ''])
+  for (const lowEvent of ['event-test', 'event-radio', '', 'event-x/other', 'event-x?name=y', null]) {
+    assert.throws(() => programmeRoute({ port: 9000, event: 'event-test', audioEvent: 'event-radio', lowEvent }))
+  }
+})
+
+test('the lower-data route accepts a single local H.264 and AAC feed within its advertised budget', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, false, undefined, 'event-small')
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=920000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.4d400d,mp4a.40.2"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('"\nstream', '",FRAME-RATE=30.000\nstream'),
+    master.replace('avc1.4d400d,', ''), master.replace(',mp4a.40.2', ''), master + master,
+    master.replace('stream.m3u8', '../stream.m3u8'), master.replace('920000', '3000000'),
+    master.replace('920000', '1300000').replace('750000', '1200000'), master.replace('750000', '930000')].entries()) {
+    const pending = viewer('low/index.m3u8').done
+    await ready(i + 1, i + 1)
+    assert.equal(reads[i].path, '/live/event-small/index.m3u8')
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i < 2 ? [200, body] : [503, ''])
+  }
+})
+
+test('low and full video share withdrawal but never a fragment or playlist', { timeout: 5000 }, async t => {
+  const lifetime = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, lifetime.signal, undefined, false, 'event-radio', 'event-small')
+  const wave = ['clip_seg3.mp4', 'low/clip_seg3.mp4', 'low/clip_seg3.mp4', 'audio/clip_seg3.mp4'].map(path => viewer(path).done)
+  await ready(4, 3)
+  for (const { path, response } of reads) response.end(path)
+  const values = await Promise.all(wave)
+  assert.deepEqual(values, ['test', 'small', 'small', 'radio'].map(name => [200, '/live/event-' + name + '/clip_seg3.mp4']))
+  const waiting = ['stream.m3u8', 'low/stream.m3u8?_HLS_msn=10', 'audio/stream.m3u8'].map(path => viewer(path).done)
+  await ready(7, 6)
+  lifetime.abort()
+  assert.deepEqual(await Promise.all(waiting), [[410, ''], [410, ''], [410, '']])
+  assert.deepEqual(await viewer('low/index.m3u8').done, [410, ''])
 })
