@@ -1,0 +1,1499 @@
+{
+  "base": "ce60d65b577e1d84b9b21bde7643c5154b5072c6",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "cohortHosts": [
+    "M4 Max",
+    "M1"
+  ],
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowSha256": "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+  "artifacts": {
+    "fixtureSha256": "276d30ee2a1f0e16ec57c88171e3325b97407133c9f1d90c2fa424d28963c8c2",
+    "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+    "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+    "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+  },
+  "runs": [
+    {
+      "name": "localbase",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": false,
+      "elapsedMs": 59687,
+      "requestedSeconds": 60,
+      "revisedTimer": false,
+      "cohorts": [
+        10
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2758,
+      "galleryMaxMs": 2758,
+      "startToEveryoneMs": 3097,
+      "screensP95Ms": [
+        3365,
+        3373
+      ],
+      "checks": 96160,
+      "misses": 5268,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.4,
+      "advancing": {
+        "players": 10,
+        "minimum": 0,
+        "drops": 10,
+        "firstDropMs": 1019,
+        "longestMs": 45310,
+        "currentMs": 45310
+      },
+      "clearedMs": 39,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 4003,
+      "stageGapsOver150ms": 2168,
+      "traffic": {
+        "playlists": {
+          "requests": 2710,
+          "shared": 2168,
+          "originReads": 580,
+          "originBytes": 2067040,
+          "queuedBytes": 10335200
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 2780,
+          "shared": 2208,
+          "originReads": 572,
+          "originBytes": 6482348,
+          "queuedBytes": 31442315
+        },
+        "init": {
+          "requests": 10,
+          "shared": 8,
+          "originReads": 2,
+          "originBytes": 2265,
+          "queuedBytes": 11325
+        },
+        "refused": 0
+      },
+      "playlistReduction": 0.0,
+      "bodyReduction": 0.0,
+      "additionalHttpReaders": 0,
+      "routeSha256": "927db7b99f9d7917c3f521408d3c27d147a58cf70250a02597635231b5291107",
+      "resultSha256": "534cf6e477d567b9a08e1cfec6e8697d84ca034076748cb7ad86dfc96bf9dddd"
+    },
+    {
+      "name": "plain",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 64438,
+      "requestedSeconds": 65,
+      "revisedTimer": false,
+      "cohorts": [
+        10
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2723,
+      "galleryMaxMs": 2723,
+      "startToEveryoneMs": 2948,
+      "screensP95Ms": [
+        2811,
+        2807
+      ],
+      "checks": 104080,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.7,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 64438,
+        "currentMs": 64438
+      },
+      "clearedMs": 33,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 221,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 3275,
+          "shared": 2620,
+          "originReads": 698,
+          "originBytes": 2671604,
+          "queuedBytes": 13358020
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 3350,
+          "shared": 2656,
+          "originReads": 694,
+          "originBytes": 7030049,
+          "queuedBytes": 34023775
+        },
+        "init": {
+          "requests": 10,
+          "shared": 8,
+          "originReads": 2,
+          "originBytes": 2265,
+          "queuedBytes": 11325
+        },
+        "refused": 0
+      },
+      "playlistReduction": 0.0,
+      "bodyReduction": 0.0,
+      "additionalHttpReaders": 0,
+      "routeSha256": "927db7b99f9d7917c3f521408d3c27d147a58cf70250a02597635231b5291107",
+      "resultSha256": "f7aa9fa7d58ac7a251ef8e3522e62e0aa22d9d37b6c1c26922dddab2cba4053e"
+    },
+    {
+      "name": "zip",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 64354,
+      "requestedSeconds": 65,
+      "revisedTimer": false,
+      "cohorts": [
+        10
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2684,
+      "galleryMaxMs": 2684,
+      "startToEveryoneMs": 2864,
+      "screensP95Ms": [
+        2779,
+        2794
+      ],
+      "checks": 104000,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.7,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 64354,
+        "currentMs": 64354
+      },
+      "clearedMs": 38,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 3285,
+          "shared": 2628,
+          "originReads": 701,
+          "originBytes": 2701491,
+          "queuedBytes": 2466620
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 3370,
+          "shared": 2673,
+          "originReads": 697,
+          "originBytes": 7112081,
+          "queuedBytes": 33941290
+        },
+        "init": {
+          "requests": 10,
+          "shared": 8,
+          "originReads": 2,
+          "originBytes": 2265,
+          "queuedBytes": 11325
+        },
+        "refused": 0,
+        "playlistBytesSaved": 11040835
+      },
+      "playlistReduction": 81.74,
+      "bodyReduction": 23.26,
+      "additionalHttpReaders": 0,
+      "routeSha256": "c001679d79e7f9355c698e06a3aac86e1c3e0422759000bb820d9ffecec187d3",
+      "resultSha256": "679a120e6d00c19503a7026a866f4f4f2f93b2be8a8225b8c4a0c64dc51b5eff"
+    },
+    {
+      "name": "firstsplit",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 64657,
+      "requestedSeconds": 65,
+      "revisedTimer": false,
+      "cohorts": [
+        8,
+        2
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2957,
+      "galleryMaxMs": 2957,
+      "startToEveryoneMs": 3530,
+      "screensP95Ms": [
+        3195,
+        3195
+      ],
+      "checks": 105024,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.6,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 64657,
+        "currentMs": 64657
+      },
+      "clearedMs": 250,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 146,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 3306,
+          "shared": 2639,
+          "originReads": 710,
+          "originBytes": 2737559,
+          "queuedBytes": 2504379
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 3396,
+          "shared": 2318,
+          "originReads": 1078,
+          "originBytes": 12861911,
+          "queuedBytes": 35637388
+        },
+        "init": {
+          "requests": 10,
+          "shared": 7,
+          "originReads": 3,
+          "originBytes": 3397,
+          "queuedBytes": 11325
+        },
+        "refused": 0,
+        "playlistBytesSaved": 11077440
+      },
+      "playlistReduction": 81.56,
+      "bodyReduction": 22.5,
+      "additionalHttpReaders": 0,
+      "routeSha256": "c001679d79e7f9355c698e06a3aac86e1c3e0422759000bb820d9ffecec187d3",
+      "resultSha256": "9a7fb1601cea4bb60148e78a99ce503c35c0449b1a3c499dc588668e68185a3b"
+    },
+    {
+      "name": "more",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 89246,
+      "requestedSeconds": 90,
+      "revisedTimer": false,
+      "cohorts": [
+        16,
+        2
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 8,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 18,
+      "galleryP95Ms": 2957,
+      "galleryMaxMs": 2957,
+      "startToEveryoneMs": 3886,
+      "screensP95Ms": [
+        3359,
+        3311
+      ],
+      "checks": 261952,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.7,
+      "advancing": {
+        "players": 18,
+        "minimum": 18,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89246,
+        "currentMs": 89246
+      },
+      "clearedMs": 169,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 8280,
+          "shared": 7353,
+          "originReads": 969,
+          "originBytes": 3859821,
+          "queuedBytes": 6284264
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 8434,
+          "shared": 6864,
+          "originReads": 1570,
+          "originBytes": 17886720,
+          "queuedBytes": 90292728
+        },
+        "init": {
+          "requests": 18,
+          "shared": 15,
+          "originReads": 3,
+          "originBytes": 3397,
+          "queuedBytes": 20384
+        },
+        "refused": 0,
+        "playlistBytesSaved": 28306776
+      },
+      "playlistReduction": 81.83,
+      "bodyReduction": 22.66,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "527569acd89d73440c94982900812496b7fd40067994a61df68edf0f2586f0ca"
+    },
+    {
+      "name": "medium",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 180877,
+      "requestedSeconds": 180,
+      "revisedTimer": false,
+      "cohorts": [
+        24,
+        2
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 12,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 26,
+      "galleryP95Ms": 2943,
+      "galleryMaxMs": 2944,
+      "startToEveryoneMs": 3462,
+      "screensP95Ms": [
+        3187,
+        3205,
+        3455,
+        3425,
+        3576,
+        3639
+      ],
+      "checks": 754832,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.8,
+      "advancing": {
+        "players": 26,
+        "minimum": 26,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180877,
+        "currentMs": 180877
+      },
+      "clearedMs": 120,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 148,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 23681,
+          "shared": 21849,
+          "originReads": 1873,
+          "originBytes": 7853073,
+          "queuedBytes": 18572493
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 23906,
+          "shared": 20870,
+          "originReads": 3036,
+          "originBytes": 33847811,
+          "queuedBytes": 242565346
+        },
+        "init": {
+          "requests": 26,
+          "shared": 22,
+          "originReads": 4,
+          "originBytes": 4529,
+          "queuedBytes": 29444
+        },
+        "refused": 0,
+        "playlistBytesSaved": 83009502
+      },
+      "playlistReduction": 81.72,
+      "bodyReduction": 24.12,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "09e96a0386876f7879f0990a45c0a3d976f03ba712af67c328d6b66a80818de4"
+    },
+    {
+      "name": "burst",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 6040,
+      "requestedSeconds": 65,
+      "revisedTimer": false,
+      "cohorts": [
+        10
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2697,
+      "galleryMaxMs": 2697,
+      "startToEveryoneMs": 2886,
+      "screensP95Ms": [
+        2794,
+        2820
+      ],
+      "checks": 9600,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 25.8,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 6040,
+        "currentMs": 6040
+      },
+      "clearedMs": 29,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 14280,
+          "shared": 14177,
+          "originReads": 147,
+          "originBytes": 249575,
+          "queuedBytes": 7691468
+        },
+        "segments": {
+          "requests": 13930,
+          "shared": 13894,
+          "originReads": 36,
+          "originBytes": 3318735,
+          "queuedBytes": 1275584030
+        },
+        "parts": {
+          "requests": 435,
+          "shared": 334,
+          "originReads": 101,
+          "originBytes": 1808075,
+          "queuedBytes": 6676850
+        },
+        "init": {
+          "requests": 2000,
+          "shared": 1990,
+          "originReads": 10,
+          "originBytes": 11321,
+          "queuedBytes": 2264005
+        },
+        "refused": 0,
+        "playlistBytesSaved": 29765769
+      },
+      "playlistReduction": 79.47,
+      "bodyReduction": 2.25,
+      "additionalHttpReaders": 1990,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "0b149f80614fd5082bf427133537c10769836ccb17374c6284642a0e627c6a67",
+      "httpChecks": 29850,
+      "httpMaxP95Ms": 439,
+      "httpWaveElapsedMs": 5718
+    },
+    {
+      "name": "matched",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": true,
+      "elapsedMs": 65336,
+      "requestedSeconds": 65,
+      "revisedTimer": true,
+      "cohorts": [
+        10
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 10,
+      "galleryP95Ms": 2698,
+      "galleryMaxMs": 2698,
+      "startToEveryoneMs": 2913,
+      "screensP95Ms": [
+        2778,
+        2812
+      ],
+      "checks": 104480,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.5,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 65336,
+        "currentMs": 65336
+      },
+      "clearedMs": 35,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 17240,
+          "shared": 16545,
+          "originReads": 738,
+          "originBytes": 2803109,
+          "queuedBytes": 9904875
+        },
+        "segments": {
+          "requests": 13930,
+          "shared": 13896,
+          "originReads": 34,
+          "originBytes": 3285805,
+          "queuedBytes": 1280178940
+        },
+        "parts": {
+          "requests": 3390,
+          "shared": 2662,
+          "originReads": 728,
+          "originBytes": 7496650,
+          "queuedBytes": 34458960
+        },
+        "init": {
+          "requests": 2000,
+          "shared": 1992,
+          "originReads": 8,
+          "originBytes": 9057,
+          "queuedBytes": 2264005
+        },
+        "refused": 0,
+        "playlistBytesSaved": 39558510
+      },
+      "playlistReduction": 79.98,
+      "bodyReduction": 2.9,
+      "additionalHttpReaders": 1990,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "426486dea99e19c25c7811adb40ddba77358bdf45e8557eb9cabb9152c860300",
+      "httpChecks": 29850,
+      "httpMaxP95Ms": 501,
+      "httpWaveElapsedMs": 5697
+    },
+    {
+      "name": "fifty",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": false,
+      "elapsedMs": 180799,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        48,
+        2
+      ],
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 24,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 50,
+      "galleryP95Ms": 3385,
+      "galleryMaxMs": 3398,
+      "startToEveryoneMs": 3956,
+      "screensP95Ms": [
+        3310,
+        3384,
+        3550,
+        3537,
+        3659,
+        3560
+      ],
+      "checks": 1451552,
+      "misses": 13416,
+      "waits": 38,
+      "stalls": 59,
+      "minimumFps": 26.3,
+      "advancing": {
+        "players": 50,
+        "minimum": 1,
+        "drops": 51,
+        "firstDropMs": 2053,
+        "longestMs": 36184,
+        "currentMs": 10489
+      },
+      "clearedMs": 131,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 14,
+      "stageGapsOver20ms": 1139,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 40780,
+          "shared": 39146,
+          "originReads": 1669,
+          "originBytes": 6577054,
+          "queuedBytes": 31439332
+        },
+        "segments": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "parts": {
+          "requests": 40853,
+          "shared": 38063,
+          "originReads": 2790,
+          "originBytes": 34012835,
+          "queuedBytes": 461255216
+        },
+        "init": {
+          "requests": 50,
+          "shared": 47,
+          "originReads": 3,
+          "originBytes": 3397,
+          "queuedBytes": 56624
+        },
+        "refused": 0,
+        "playlistBytesSaved": 133232140
+      },
+      "playlistReduction": 80.91,
+      "bodyReduction": 21.28,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "743fbfe6dc3d2e601bc20a031e376b48f16bc60e8fccd01f43f22b1c4dea0f70"
+    },
+    {
+      "name": "established",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": false,
+      "elapsedMs": 180580,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        42,
+        8
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 24,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 0,
+      "joinBatch": 50,
+      "galleryP95Ms": 2137,
+      "galleryMaxMs": 2439,
+      "startToEveryoneMs": 8207,
+      "screensP95Ms": [
+        4265,
+        4193,
+        4269,
+        4125,
+        4215,
+        4069
+      ],
+      "checks": 1457344,
+      "misses": 3578,
+      "waits": 1,
+      "stalls": 0,
+      "minimumFps": 27.5,
+      "advancing": {
+        "players": 50,
+        "minimum": 0,
+        "drops": 2,
+        "firstDropMs": 2138,
+        "longestMs": 177387,
+        "currentMs": 177387
+      },
+      "clearedMs": 231,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 1,
+      "stageGapsOver20ms": 638,
+      "stageGapsOver150ms": 382,
+      "traffic": {
+        "playlists": {
+          "requests": 9556,
+          "shared": 4605,
+          "originReads": 4951,
+          "originBytes": 21123289,
+          "queuedBytes": 7408777
+        },
+        "segments": {
+          "requests": 8975,
+          "shared": 4336,
+          "originReads": 4639,
+          "originBytes": 239257349,
+          "queuedBytes": 480314338
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 28,
+          "originReads": 22,
+          "originBytes": 24915,
+          "queuedBytes": 56624
+        },
+        "refused": 0,
+        "playlistBytesSaved": 32994356
+      },
+      "playlistReduction": 81.66,
+      "bodyReduction": 6.34,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "a4a3581e43802b82a5d75baae9d333a138e751d424f649452af4982949aaa776"
+    },
+    {
+      "name": "ramp",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": false,
+      "elapsedMs": 180300,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        42,
+        8
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 24,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 200,
+      "joinBatch": 1,
+      "galleryP95Ms": 423,
+      "galleryMaxMs": 465,
+      "startToEveryoneMs": 17328,
+      "screensP95Ms": [
+        3725,
+        3671,
+        4429,
+        4442,
+        4051,
+        4191
+      ],
+      "checks": 1493392,
+      "misses": 37,
+      "waits": 1,
+      "stalls": 0,
+      "minimumFps": 27.6,
+      "advancing": {
+        "players": 50,
+        "minimum": 48,
+        "drops": 1,
+        "firstDropMs": 1043,
+        "longestMs": 179257,
+        "currentMs": 179257
+      },
+      "clearedMs": 124,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 34,
+      "playersWaiting": 1,
+      "stageGapsOver20ms": 228,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 9557,
+          "shared": 3532,
+          "originReads": 6025,
+          "originBytes": 25491360,
+          "queuedBytes": 7466842
+        },
+        "segments": {
+          "requests": 9387,
+          "shared": 3593,
+          "originReads": 5794,
+          "originBytes": 296150446,
+          "queuedBytes": 506781581
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56624,
+          "queuedBytes": 56624
+        },
+        "refused": 0,
+        "playlistBytesSaved": 33036300
+      },
+      "playlistReduction": 81.56,
+      "bodyReduction": 6.04,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "b9ccde655e857b1a075c8e33ffb47c29a84f4064451d76f9fd8acdd362644e03"
+    },
+    {
+      "name": "lighter",
+      "revisedPlayer": false,
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "passed": false,
+      "elapsedMs": 180912,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        40,
+        10
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 300,
+      "joinBatch": 1,
+      "galleryP95Ms": 509,
+      "galleryMaxMs": 774,
+      "startToEveryoneMs": 22856,
+      "screensP95Ms": [
+        3799,
+        3797,
+        4030,
+        4059,
+        4272,
+        4174
+      ],
+      "checks": 1524592,
+      "misses": 31,
+      "waits": 1,
+      "stalls": 0,
+      "minimumFps": 27.4,
+      "advancing": {
+        "players": 50,
+        "minimum": 50,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180912,
+        "currentMs": 180912
+      },
+      "clearedMs": 224,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 31,
+      "playersWaiting": 1,
+      "stageGapsOver20ms": 73,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 9834,
+          "shared": 4499,
+          "originReads": 5335,
+          "originBytes": 22449816,
+          "queuedBytes": 7639824
+        },
+        "segments": {
+          "requests": 9421,
+          "shared": 4534,
+          "originReads": 4887,
+          "originBytes": 200772380,
+          "queuedBytes": 405707190
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56640,
+          "queuedBytes": 56640
+        },
+        "refused": 0,
+        "playlistBytesSaved": 34070316
+      },
+      "playlistReduction": 81.68,
+      "bodyReduction": 7.61,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "12d16e0d46a6249d9ede72ec8c3aef1362d7a4d34e78ce35b49afddaf1b64040"
+    },
+    {
+      "name": "reserve",
+      "revisedPlayer": true,
+      "watchSha256": "6b74f41db6a9b4b39ddee4d8aac3080554371c1fc0f8b2d8e5d409cf79a5c8ce",
+      "passed": false,
+      "elapsedMs": 180567,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        40,
+        10
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 300,
+      "joinBatch": 1,
+      "galleryP95Ms": 839,
+      "galleryMaxMs": 1038,
+      "startToEveryoneMs": 28264,
+      "screensP95Ms": [
+        3855,
+        4291,
+        5886,
+        6216,
+        6114,
+        6811
+      ],
+      "checks": 1558224,
+      "misses": 1758,
+      "waits": 28,
+      "stalls": 6,
+      "minimumFps": 26.2,
+      "advancing": {
+        "players": 50,
+        "minimum": 40,
+        "drops": 5,
+        "firstDropMs": 96634,
+        "longestMs": 95269,
+        "currentMs": 17551
+      },
+      "clearedMs": 142,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 10,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 9919,
+          "shared": 4288,
+          "originReads": 5631,
+          "originBytes": 23896628,
+          "queuedBytes": 7826556
+        },
+        "segments": {
+          "requests": 9736,
+          "shared": 4390,
+          "originReads": 5346,
+          "originBytes": 229501449,
+          "queuedBytes": 423647535
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56640,
+          "queuedBytes": 56640
+        },
+        "refused": 0,
+        "playlistBytesSaved": 34462739
+      },
+      "playlistReduction": 81.49,
+      "bodyReduction": 7.4,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "620411637708c8e36e2386e489d710103641b24740e75f0bf4542102e4751e8c"
+    },
+    {
+      "name": "reservesmall",
+      "revisedPlayer": true,
+      "watchSha256": "6b74f41db6a9b4b39ddee4d8aac3080554371c1fc0f8b2d8e5d409cf79a5c8ce",
+      "passed": false,
+      "elapsedMs": 180379,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        42,
+        8
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 50,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 250,
+      "joinBatch": 1,
+      "galleryP95Ms": 338,
+      "galleryMaxMs": 528,
+      "startToEveryoneMs": 19148,
+      "screensP95Ms": [
+        4034,
+        3974,
+        4244,
+        4778,
+        5215,
+        5315
+      ],
+      "checks": 1501216,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.2,
+      "advancing": {
+        "players": 50,
+        "minimum": 50,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180379,
+        "currentMs": 180379
+      },
+      "clearedMs": 443,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 9684,
+          "shared": 5498,
+          "originReads": 4186,
+          "originBytes": 17565562,
+          "queuedBytes": 7526307
+        },
+        "segments": {
+          "requests": 9151,
+          "shared": 5264,
+          "originReads": 3887,
+          "originBytes": 135526750,
+          "queuedBytes": 324002881
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56650,
+          "queuedBytes": 56650
+        },
+        "refused": 0,
+        "playlistBytesSaved": 33565911
+      },
+      "playlistReduction": 81.68,
+      "bodyReduction": 9.19,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "4fcf7d6bb529b33d56d65dd1fda9e1c1453a7e7f94c3c54b6f0ca0c5701c8956"
+    },
+    {
+      "name": "reserverepeat",
+      "revisedPlayer": true,
+      "watchSha256": "6b74f41db6a9b4b39ddee4d8aac3080554371c1fc0f8b2d8e5d409cf79a5c8ce",
+      "passed": true,
+      "elapsedMs": 181009,
+      "requestedSeconds": 180,
+      "revisedTimer": true,
+      "cohorts": [
+        40,
+        10
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 300,
+      "joinBatch": 1,
+      "galleryP95Ms": 438,
+      "galleryMaxMs": 529,
+      "startToEveryoneMs": 22273,
+      "screensP95Ms": [
+        3811,
+        3788,
+        4297,
+        4233,
+        4130,
+        4128
+      ],
+      "checks": 1520064,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.4,
+      "advancing": {
+        "players": 50,
+        "minimum": 50,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 181009,
+        "currentMs": 181009
+      },
+      "clearedMs": 173,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 0,
+      "stageGapsOver150ms": 0,
+      "traffic": {
+        "playlists": {
+          "requests": 9792,
+          "shared": 4603,
+          "originReads": 5189,
+          "originBytes": 21940904,
+          "queuedBytes": 7691934
+        },
+        "segments": {
+          "requests": 9470,
+          "shared": 4600,
+          "originReads": 4870,
+          "originBytes": 196684746,
+          "queuedBytes": 400437907
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56640,
+          "queuedBytes": 56640
+        },
+        "refused": 0,
+        "playlistBytesSaved": 33954353
+      },
+      "playlistReduction": 81.53,
+      "bodyReduction": 7.68,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "db4b07f18ee787e5332e8fd86973c6b9f069a39d9d1540fa94a80d63f1704d33"
+    },
+    {
+      "name": "reservelong",
+      "complete": false,
+      "passed": false,
+      "reason": "Real-time peer closed",
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "resultSha256": "1ade1a9099c8877950bc6375a4f96ee80f9bb72584bc1b7c7f811db06cf296d3"
+    },
+    {
+      "name": "longrepeat",
+      "revisedPlayer": true,
+      "watchSha256": "6b74f41db6a9b4b39ddee4d8aac3080554371c1fc0f8b2d8e5d409cf79a5c8ce",
+      "passed": false,
+      "elapsedMs": 600855,
+      "requestedSeconds": 600,
+      "revisedTimer": true,
+      "cohorts": [
+        40,
+        10
+      ],
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "joinMs": 300,
+      "joinBatch": 1,
+      "galleryP95Ms": 425,
+      "galleryMaxMs": 522,
+      "startToEveryoneMs": 22057,
+      "screensP95Ms": [
+        3782,
+        3731,
+        4056,
+        4120,
+        4075,
+        4074,
+        4060,
+        4117,
+        4136,
+        4037,
+        4121,
+        4152,
+        4213,
+        4202,
+        4177,
+        4213,
+        4009,
+        4088,
+        4050,
+        4065
+      ],
+      "checks": 4877920,
+      "misses": 88720,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.6,
+      "advancing": {
+        "players": 50,
+        "minimum": 0,
+        "drops": 20,
+        "firstDropMs": 378885,
+        "longestMs": 377840,
+        "currentMs": 166618
+      },
+      "clearedMs": 153,
+      "deletedWhipSessions": 2,
+      "earlyMisses": 0,
+      "playersWaiting": 0,
+      "stageGapsOver20ms": 4273,
+      "stageGapsOver150ms": 3028,
+      "traffic": {
+        "playlists": {
+          "requests": 31172,
+          "shared": 16869,
+          "originReads": 14303,
+          "originBytes": 61718452,
+          "queuedBytes": 24576488
+        },
+        "segments": {
+          "requests": 29529,
+          "shared": 16222,
+          "originReads": 13307,
+          "originBytes": 504429850,
+          "queuedBytes": 1191501001
+        },
+        "parts": {
+          "requests": 0,
+          "shared": 0,
+          "originReads": 0,
+          "originBytes": 0,
+          "queuedBytes": 0
+        },
+        "init": {
+          "requests": 50,
+          "shared": 0,
+          "originReads": 50,
+          "originBytes": 56640,
+          "queuedBytes": 56640
+        },
+        "refused": 0,
+        "playlistBytesSaved": 110179817
+      },
+      "playlistReduction": 81.76,
+      "bodyReduction": 8.31,
+      "additionalHttpReaders": 0,
+      "routeSha256": "02d76e253274ed41efd50b236433622306b41fa7f75b8807a91f5680cc712783",
+      "resultSha256": "23a678cb1eb14130a20f83ef5d16a9c9bb167d2ad656994fa48b6e3a7f8064e8",
+      "missesByMicrophone": [
+        5711,
+        43,
+        5926,
+        5943,
+        5874,
+        5855,
+        5918,
+        5941,
+        5916,
+        5931,
+        5970,
+        5971,
+        5912,
+        5869,
+        5997,
+        5943
+      ],
+      "localMicrophoneIndex": 1,
+      "firstSevereStageWindow": {
+        "fromMs": 405705,
+        "toMs": 406272,
+        "over20ms": 286,
+        "over150ms": 270,
+        "producerOver20ms": 18,
+        "producerOver150ms": 17
+      },
+      "stageEveryoneReadyMs": 30729,
+      "producerMicrophones": {
+        "late": 8187,
+        "decoderQueue": 88,
+        "playoutQueue": 633,
+        "gapsOver150ms": 189
+      }
+    }
+  ]
+}

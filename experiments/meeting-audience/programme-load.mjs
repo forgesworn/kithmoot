@@ -4,24 +4,32 @@ import { createHash } from 'node:crypto'
 import { channel } from 'node:diagnostics_channel'
 import { fork } from 'node:child_process'
 import { get } from 'node:http'
+import { gunzipSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export function read(url, agent, digest = false) {
+export function read(url, agent, { digest = false, gzip = false } = {}) {
   return new Promise((resolve, reject) => {
-    get(url, { agent, signal: AbortSignal.timeout(10_000) }, response => {
+    const headers = gzip ? { 'accept-encoding': 'gzip' } : {}
+    get(url, { agent, headers, signal: AbortSignal.timeout(10_000) }, response => {
       const hash = digest && createHash('sha256')
-      let body = ''
+      const chunks = []
       let bytes = 0
       response.on('error', reject)
       response.on('data', chunk => {
         bytes += chunk.length
         if (bytes > 8 * 1024 * 1024) return response.destroy(new Error('Oversize rehearsal response'))
         if (hash) hash.update(chunk)
-        else body += chunk.toString()
+        else chunks.push(chunk)
       })
       response.on('end', () => {
         if (response.statusCode !== 200) return reject(new Error('HTTP ' + response.statusCode))
-        resolve({ bytes, body: hash ? hash.digest('hex') : body })
+        if (hash) return resolve({ bytes, body: hash.digest('hex') })
+        const body = Buffer.concat(chunks, bytes)
+        if (!response.headers['content-encoding']) return resolve({ bytes, body: body.toString() })
+        if (!gzip || response.headers['content-encoding'] !== 'gzip') return reject(new Error('Unexpected rehearsal encoding'))
+        try {
+          resolve({ bytes, body: gunzipSync(body, { maxOutputLength: 512 * 1024 }).toString() })
+        } catch (error) { reject(error) }
       })
     }).once('error', reject)
   })
@@ -96,9 +104,9 @@ export async function prepareProgrammeLoad(origin, { port, event, startsPerSecon
       await wave('stream.m3u8', undefined, segment)
       if (!init) {
         init = current
-        await wave(init, await read(root + init, false, true))
+        await wave(init, await read(root + init, false, { digest: true }))
       }
-      await wave(segment, await read(root + segment, false, true))
+      await wave(segment, await read(root + segment, false, { digest: true }))
     }
     console.log(JSON.stringify({ phase: 'media complete', segments, elapsedMs: Math.ceil(performance.now() - started) }))
   }

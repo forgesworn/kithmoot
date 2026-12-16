@@ -177,7 +177,11 @@ async function connect(session) {
       if (details.partTarget && (target >= first.start || (short && !whip))) player.lowLatencyMode = false
       // hls.js chose its initial position before the playlist callback.
       if (closer || waitingForMedia || target < first.start) {
-        player.startLoad(Math.max(target, first.start))
+        // The live edge includes unfinished parts. A late WHIP keyframe
+        // can leave only 1.5 seconds of complete media at the target.
+        // Allow two seconds for the next complete segment when joining.
+        const start = whip && !player.lowLatencyMode ? Math.min(target, details.fragmentEnd - 2) : target
+        player.startLoad(Math.max(start, first.start))
       }
     }
     player.on(Hls.Events.LEVEL_UPDATED, onPlaylist)

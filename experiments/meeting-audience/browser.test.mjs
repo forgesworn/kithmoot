@@ -143,11 +143,14 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const [gaps, duration, parts, sequence, latency, whip = false] of [
+    for (const [gaps, duration, parts, sequence, latency, whip = false, pending = 1] of [
       [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
       [8, 2, true, 8, 4], [0, 2, false, 7, 4],
       [7, 1, true, 7, 3.25, true], [0, 1, false, 6, 3.25, true],
       [0, 2, false, 7, 4, true],
+      // Two seconds of parts can be visible before the keyframe
+      // that makes them available as a complete segment.
+      [0, 1, false, 7, 3.25, true, 4],
     ]) {
       const viewer = await browser.newPage()
       // With seven gaps and one-second segments the first response has
@@ -166,7 +169,10 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
           }
           lines.push('#EXTINF:' + duration + '.000,', 'chunk_seg' + i + '.mp4')
         }
-        lines.push('#EXT-X-PART:DURATION=0.500,INDEPENDENT=YES,URI="part' + count + '_0.mp4"')
+        for (let part = 0; part < pending; part++) {
+          lines.push('#EXT-X-PART:DURATION=0.500,' + (part ? '' : 'INDEPENDENT=YES,')
+            + 'URI="part' + count + '_' + part + '.mp4"')
+        }
         return lines.join('\n') + '\n'
       }
       await viewer.route('**/programme/index.m3u8', route => route.fulfill({
@@ -184,6 +190,11 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       await viewer.evaluate(async () => {
         const { default: Hls } = await import('/hls.js')
         const trigger = Hls.prototype.trigger
+        const start = Hls.prototype.startLoad
+        Hls.prototype.startLoad = function (position) {
+          if (position >= 0) window.chosenPosition = position
+          return start.apply(this, arguments)
+        }
         let updates = 0
         Hls.prototype.trigger = function (event, data) {
           if (event === Hls.Events.LEVEL_UPDATED) updates++
@@ -199,6 +210,7 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
         sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
       })
+      if (pending === 4) assert.equal(await viewer.evaluate(() => window.chosenPosition), 7)
       // A reported decoder stall must leave the short programme target in
       // place. Longer segments still use the library's extra reserve.
       const afterStall = await viewer.evaluate(async () => {

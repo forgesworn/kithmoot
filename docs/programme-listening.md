@@ -2293,6 +2293,146 @@ the player and producer hashes. Private reports are under
 independent hosts, longer sessions and the extra part requests before
 considering a change to the default.
 
+### Direct Sapflow on two Macs
+
+The M4 Max ran the generated 16-person stage, two protected shares,
+Chromium publisher, Sapflow origin and a group of full Chromium
+players. A second group ran on the M1, with the meeting and browser
+connections forwarded privately over SSH. The publisher and WHIP
+listener stayed on the M4's loopback interface. A failing FFmpeg
+stand-in was first on the rehearsal path. We requested one-second
+keyframes and admitted up to 50 starts per second.
+
+#### Playlist traffic
+
+Ten players on the M4 used about 13.36 MB of playlist bodies during
+the uncompressed comparison. On a separate run gzip reduced 13.51 MB
+of playlist bodies to 2.47 MB. That saved 81.74% of playlist bytes
+and 23.26% of all programme body bytes in that run. It still took
+3,285 playlist requests and 3,370 part requests. Shared reads reduced
+those to 701 playlist attempts including retries and 697 part reads
+at Sapflow. These are response body counts before withdrawal. They
+exclude connection and header costs.
+
+Both comparisons passed. An earlier uncompressed attempt missed
+5,268 microphone checks. The stage recorded 2,168 microphone gaps over
+150 ms. We cannot attribute audio results to compression. Load on both
+hosts varied during the trials.
+
+#### Concurrent browser playback
+
+Each player checked the gallery, all microphone tones and both
+protected screen changes. The time column uses the last common
+observation after all players saw the gallery. A failed check interrupts
+the continuous playback clock. Gallery time starts with Watch. The
+producer column includes any wait before clicking and the time to
+verify the gallery on the last player.
+
+| Players M4 + M1 | Save data | Wait | Observed | Gallery p95 | Producer to all | Worst switch p95 | Missed checks | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 8 + 2 | 5 | 0 | 64.657 s | 2,957 ms | 3,530 ms | 3,195 ms | 0 | Pass |
+| 16 + 2 | 8 | 0 | 89.246 s | 2,957 ms | 3,886 ms | 3,359 ms | 0 | Pass |
+| 24 + 2 | 12 | 0 | 180.877 s | 2,943 ms | 3,462 ms | 3,639 ms | 0 | Pass |
+| 48 + 2 | 24 | 0 | 180.799 s | 3,385 ms | 3,956 ms | 3,659 ms | 13,416 | Fail |
+| 42 + 8 | 24 | 5 s | 180.580 s | 2,137 ms | 8,207 ms | 4,269 ms | 3,578 | Fail |
+| 42 + 8, 200 ms apart | 24 | 5 s | 180.300 s | 423 ms | 17,328 ms | 4,442 ms | 37 | Fail |
+| 40 + 10, 300 ms apart | 40 | 5 s | 180.912 s | 509 ms | 22,856 ms | 4,272 ms | 31 | Fail |
+| 40 + 10, 300 ms apart, revised start | 40 | 5 s | 180.567 s | 839 ms | 28,264 ms | 6,811 ms | 1,758 | Fail |
+| 42 + 8, 250 ms apart, revised start | 50 | 5 s | 180.379 s | 338 ms | 19,148 ms | 5,315 ms | 0 | Fail |
+| 40 + 10, 300 ms apart, revised start | 40 | 5 s | 181.009 s | 438 ms | 22,273 ms | 4,297 ms | 0 | Pass |
+| 40 + 10, 300 ms apart, ten-minute repeat | 40 | 5 s | 600.855 s | 425 ms | 22,057 ms | 4,213 ms | 88,720 | Fail |
+
+The 26 players advanced together through all 754,832 microphone checks
+and six screen switches. The stage recorded 148 microphone gaps over
+20 ms and none over 150 ms. Passing the sampled audience checks still
+leaves room to improve stage audio.
+
+At 50 cold starts, 14 of the full-resolution viewers on the M4 ran
+out of buffered media. At most 36.184 seconds passed without an
+audience drop. The route refused no requests. On the established
+stream we also moved six players to the M1. One player waited. The
+two failed windows were both in the first four seconds of the common
+sample. Every viewer lost tones. The producer's own microphone missed
+one check and the stage recorded 382 microphone gaps over 150 ms.
+The next 177.387 seconds of uninterrupted playback cannot cancel
+those losses.
+
+Spacing the clicks by 200 ms on that same split reduced the misses
+to 37. Of those, 34 were recorded before the last player joined.
+The common interval then dropped to 48 advancing players in its first
+window. This is why we check both the early listeners and the entire
+group. The reported spacing is the pause between click commands, so
+the elapsed join time also includes browser control overhead.
+
+With 40 Save data viewers, one full-resolution listener on the M1
+ran out of buffered media 1.459 seconds into playback, during joins.
+All 31 misses were on that player. The previous run had a similar
+interruption at 1.428 seconds. A live edge can include nearly two
+seconds of parts that a player loading whole segments cannot read.
+For an established WHIP stream we tried starting with two seconds of
+complete media where available, still targeting 3.25 seconds behind
+live. The first repeat had no early misses. Later, all ten M1 viewers
+waited and one controller sample took 4.771 seconds. The stage had no
+microphone gaps over 20 ms.
+
+With every viewer at 360p, the 50 browsers advanced together and missed
+none of 1,501,216 microphone checks. The last two screen changes still
+took 5,215 and 5,315 ms at p95. All eight M1 players fell behind
+despite trying to catch up at 1.02×. That leaves a failed run even
+though the audio checks passed.
+
+We repeated the revised 40 + 10 setup with the M1 browser at normal
+scheduling priority. The first two revised runs used a niceness of
+four on that host. On the repeat, the 40 M4 viewers used 360p and
+all ten M1 viewers used 720p. No player stalled or missed any of the
+1,520,064 microphone checks. All six screen switches passed. The stage
+reported no microphone gaps over 20 ms. Sapflow acknowledged both WHIP
+deletions and all players cleared within 173 ms. Scheduling and other
+work on each host varied, so these comparisons cannot isolate the effect
+of the revised start.
+
+The first attempt at ten minutes stopped when a real-time peer
+closed during setup. There was no audience measurement for this run.
+
+On the repeat, all 20 screen changes passed. No player reported waiting
+or stalling. The first 377.840 seconds passed without an audience drop.
+At 378.885 seconds every player failed the same interval. We counted
+20 affected intervals and 88,720 missed tones in 4,877,920 checks.
+The producer's local microphone accounted for 43 misses. Each remote
+microphone accounted for 5,711 to 5,997.
+
+The first severe stage gaps came 405.705–406.272 seconds into the stage
+clock. Subtracting the 30.729 seconds before the audience was ready
+places them about three seconds before the first audience drop. All 17
+remote inputs at the producer had a gap over 150 ms in that window.
+The stage recorded 3,028 such microphone gaps across all participants
+over the run. Other work on the M4 was heavier around the losses. That
+coincidence cannot identify the cause. Isolate the stage from viewer
+load and trace remote audio arrival, decoding and playout together
+before trying an hour.
+
+#### Checking downloads alongside playback
+
+We found that the original reader test stopped sampling as soon as
+the HTTP waves and screen switches finished. It recorded a requested
+65 s but its last observation was at 6.040 s. Even without HTTP readers,
+short runs could stop between samples. The first three rows above used
+that earlier timer and report the observed intervals. We now enforce
+the requested duration on every timed run and complete the final
+sample. The fixed download workload still ends after its last segment.
+
+On the repeat, ten M4 players advanced together for 65.336 s and
+passed all 104,480 microphone checks. Another 1,990 HTTP readers
+verified the named segment in each decoded playlist, the initialisation
+object and seven media segments. Those 29,850 checks took 5.697 s.
+The slowest wave's p95 was 501 ms. No request hit the concurrency
+limits. Only the ten browsers rendered the programme.
+
+The [run summaries](evidence/programme-whip-traffic-20261216.json)
+include failed trials and the original short sample. Raw reports
+are private under `km-origin-20261216`. These were generated sources
+on shared Macs, without a public endpoint or phones.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

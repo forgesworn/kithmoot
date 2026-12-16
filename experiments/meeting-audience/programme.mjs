@@ -1,4 +1,5 @@
 import { get } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { setTimeout as yieldToIO } from 'node:timers/promises'
 
 // Finite playlists and CMAF objects only. Readers share the bytes while the
@@ -11,6 +12,11 @@ const maxResponses = 8192
 const maxHeldBytes = 64 * 1024 * 1024
 const maxPlaylist = 512 * 1024
 const maxFragment = 8 * 1024 * 1024
+
+export function acceptsGzip(request) {
+  const encodings = request.headers['accept-encoding'] ?? ''
+  return encodings.split(',').some(value => /^\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?$/i.test(value))
+}
 
 function isPlaylist(file) {
   const [name, query, extra] = file.split('?')
@@ -45,6 +51,10 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !valid(event)) {
     throw new Error('Choose a local Sapflow HTTP port and event ID')
   }
+  // A fixed set of totals for the rehearsal report. No viewer IDs,
+  // paths, cursors or event names. Retries are separate origin reads.
+  const counts = () => ({ requests: 0, shared: 0, originReads: 0, originBytes: 0, queuedBytes: 0 })
+  const traffic = { playlists: counts(), segments: counts(), parts: counts(), init: counts(), refused: 0, playlistBytesSaved: 0 }
   const pending = new Map()
   // Responses still draining to slow readers outlive the pending read.
   // End both on withdrawal, even if Sapflow can still serve old segments.
@@ -78,6 +88,7 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
   }
 
   async function read(group, playlist) {
+    group.counts.originReads++
     const limit = playlist ? maxPlaylist : maxFragment
     const upstream = await new Promise((resolve, reject) => {
       get({ hostname: '127.0.0.1', port, path: '/live/' + group.event + '/' + group.file,
@@ -92,6 +103,7 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
       if (group.stop.signal.aborted || group.bytes + chunk.length > limit || heldBytes + chunk.length > maxHeldBytes) {
         throw new Error('Programme read stopped')
       }
+      group.counts.originBytes += chunk.length
       group.bytes += chunk.length
       heldBytes += chunk.length
       chunks.push(chunk)
@@ -128,40 +140,74 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
     return result
   }
 
+  // Spend at most one fast gzip pass on a bounded playlist per read.
+  // Both representations count towards the same held-byte limit.
+  function compressedPlaylist(group, original) {
+    const encoded = gzipSync(original, { level: 1 })
+    if (encoded.length >= original.length || heldBytes + encoded.length > maxHeldBytes) return null
+    heldBytes += encoded.length
+    group.bytes += encoded.length
+    return encoded
+  }
+
   async function deliver(group, playlist) {
-    const { status, body } = await readProgramme(group, playlist).catch(() => ({ status: 503 }))
+    const { status, body: original } = await readProgramme(group, playlist).catch(() => ({ status: 503 }))
     forget(group)
     clearTimeout(group.timer)
+    // Only compress bounded, shared HLS text. Prepare one copy for
+    // this wave and discard it with the original on the last close.
+    let compressed
+    const compressible = playlist && original?.length >= 1024 && original.length <= 32 * 1024
     for (const response of group.viewers) {
       while (sent >= batchBytes && !lifetime?.aborted) await nextBatch()
       if (response.destroyed || response.writableEnded || lifetime?.aborted) continue
       response.setHeader('cache-control', 'no-store')
+      let body = original
+      if (compressible) {
+        response.setHeader('vary', 'Accept-Encoding')
+        if (acceptsGzip(response.req)) {
+          if (compressed === undefined) compressed = compressedPlaylist(group, original)
+          if (compressed) {
+            response.setHeader('content-encoding', 'gzip')
+            body = compressed
+            traffic.playlistBytesSaved += original.length - body.length
+          }
+        }
+      }
       if (body) {
         const type = group.event === audioEvent ? 'audio/mp4' : 'video/mp4'
         response.setHeader('content-type', playlist ? 'application/vnd.apple.mpegurl' : type)
         response.setHeader('content-length', body.length)
       }
       response.writeHead(status).end(body)
+      group.counts.queuedBytes += body?.length ?? 0
       sent += body?.length ?? 0
       if (sent >= batchBytes) nextBatch()
     }
   }
 
-  return (path, response) => {
+  function route(path, response) {
     if (lifetime?.aborted) return gone(response)
     const start = path.lastIndexOf('/') + 1
     const selected = feeds.get(path.slice(0, start))
     if (!selected) return response.writeHead(404).end()
     const file = path.slice(start)
     const playlist = isPlaylist(file)
-    const fragment = /^[a-zA-Z0-9_-]{1,96}_(?:init\d{0,20}|(?:seg|part)\d{1,20})\.mp4$/.test(file)
+    const fragment = /^[a-zA-Z0-9_-]{1,96}_(?:init\d{0,20}|(seg|part)\d{1,20})\.mp4$/.exec(file)
     if (!playlist && !fragment) return response.writeHead(404).end()
     // Include the rendition as well as the blocking reload cursor.
     let group = pending.get(path)
-    if (responses >= maxResponses || (!group && pending.size >= maxReads)) return response.writeHead(503).end()
+    if (responses >= maxResponses || (!group && pending.size >= maxReads)) {
+      traffic.refused++
+      return response.writeHead(503).end()
+    }
+    const bucket = playlist ? traffic.playlists : fragment[1] === 'seg' ? traffic.segments
+      : fragment[1] === 'part' ? traffic.parts : traffic.init
+    bucket.requests++
+    if (group) bucket.shared++
     if (!group) {
       const stop = new AbortController()
-      group = { path, file, event: selected, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
+      group = { path, file, counts: bucket, event: selected, stop, viewers: new Set(), bytes: 0, timer: setTimeout(() => stop.abort(), 20_000) }
       pending.set(path, group)
       open.add(group)
     }
@@ -181,4 +227,6 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
     })
     if (group.viewers.size === 1) return deliver(group, playlist)
   }
+  route.traffic = () => structuredClone(traffic)
+  return route
 }
