@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { disposableCertificate } from '../dist/test/programme-certificate.js'
 import { createProgrammeIngress } from '../dist/src/programme-ingress.js'
 import { publishProgramme } from '../dist/src/programme-publisher.js'
-import { audienceQuality, measureViewers, screenChangeTiming, screenRounds } from './realtime-viewers.mjs'
+import { audienceQuality, measureViewers, playbackContinuity, screenChangeTiming, screenRounds } from './realtime-viewers.mjs'
 import { rehearseStage } from '../experiments/meeting-audience/stage-rehearsal.mjs'
 
 export async function watchStage(browser, page, clients, viewers, mark, ingressPort = 0) {
@@ -64,7 +64,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       const { sampleSeconds } = viewers
       const segments = Number(process.env.KITHMOOT_AUDIENCE_SEGMENTS ?? 7)
       const rounds = []
-      const windows = await measureViewers(audience.sample, () => audience.load(async () => {
+      const showScreens = async () => {
         const start = performance.now()
         for (const offset of screenRounds(sampleSeconds)) {
           const wait = start + offset * 1000 - performance.now()
@@ -73,7 +73,11 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
           await observe(0)
           await observe(1)
         }
-      }, segments, sampleSeconds), sampleSeconds > 120 ? sampleSeconds * 1000 : 0)
+      }
+      const windows = await measureViewers(audience.sample,
+        () => audience.load(showScreens, segments, sampleSeconds),
+        sampleSeconds > 120 ? sampleSeconds * 1000 : 0,
+        samples => viewers.onContinuity?.(playbackContinuity(cohorts, samples)))
       const playback = await audience.stopSampling()
       await audience.pause()
       assert.equal(endedAt, undefined)

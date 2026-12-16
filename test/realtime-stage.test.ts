@@ -260,6 +260,53 @@ describe('audience decoder qualification', () => {
     expect(() => assertAudienceTiming(report)).toThrow(/screen/)
   })
 
+  it('restarts the shared playback clock on a drop and preserves healthy cohorts', async () => {
+    const { playbackContinuity } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const windows = [[], [], [1, 2], [], [3], []].map((failed, i) => ({
+      elapsedMs: (i + 1) * 1020, sampleMs: 20, advancing: 4 - failed.length, failed,
+    }))
+    const report = playbackContinuity([1, 2, 1], windows)
+    expect(report).toMatchObject({
+      windows: 6, elapsedMs: 6120, maxIntervalMs: 1020, maxSampleMs: 20,
+      all: { players: 4, minimum: 2, drops: 2, firstDropMs: 3060, longestMs: 2040, currentMs: 1020 },
+      cohorts: [
+        { players: 1, minimum: 1, drops: 0, firstDropMs: null, longestMs: 6120, currentMs: 6120 },
+        { players: 2, minimum: 0, drops: 1, firstDropMs: 3060, longestMs: 3060, currentMs: 3060 },
+        { players: 1, minimum: 0, drops: 1, firstDropMs: 5100, longestMs: 4080, currentMs: 1020 },
+      ],
+    })
+    expect(playbackContinuity([4], [])).toMatchObject({ windows: 0, all: { minimum: null, longestMs: 0 } })
+    expect(() => playbackContinuity([3], windows)).toThrow()
+    expect(() => playbackContinuity([4], [windows[0], windows[0]])).toThrow()
+  })
+
+  it('keeps browser boundaries distinct at the configured 2,000-player limit', async () => {
+    const { playbackContinuity } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const cohorts = Array(40).fill(50)
+    const sample = { elapsedMs: 1100, sampleMs: 100, advancing: 1996, failed: [0, 49, 50, 1999] }
+    const result = playbackContinuity(cohorts, [sample])
+    expect(result.all.minimum).toEqual(1996)
+    expect(result.cohorts.map((c: { minimum: number }) => c.minimum))
+      .toEqual([48, 49, ...Array(37).fill(50), 49])
+    for (const failed of [[0, 49, 49, 50], [0, 49, 50, 2000]]) {
+      expect(() => playbackContinuity(cohorts, [{ ...sample, failed }])).toThrow()
+    }
+  })
+
+  it('retains completed viewer windows when a later screen change fails', async () => {
+    const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    let n = 0
+    const observed: unknown[] = []
+    let fail!: () => void
+    const cut = new Promise<void>((_, reject) => { fail = () => reject(new Error('cut timed out')) })
+    await expect(measureViewers(async () => {
+      ++n
+      if (n === 2) fail()
+      return [{ time: n, frames: n, ticks: n, audio: n, missing: 0, paused: false }]
+    }, () => cut, 0, (windows: unknown[]) => observed.push(...windows))).rejects.toThrow('cut timed out')
+    expect(observed).toMatchObject([{ advancing: 1, failed: [] }])
+  })
+
   it('takes a final whole playback window when the timer ends between samples', async () => {
     const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     let n = 0

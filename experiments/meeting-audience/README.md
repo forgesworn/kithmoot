@@ -447,6 +447,21 @@ reach 95% of players within five seconds. For an hour, check for 60 rounds,
 A final sample completes the last interval when the duration timer expires
 between observations.
 
+Once sampling starts, `groups[].audienceContinuity` summarises the
+completed checks even when a later screen change times out. Read
+`all` for the entire audience and `cohorts` for each browser in page
+order (local first if used, then the configured remote browsers).
+`minimum` is the lowest observed count of advancing players, or null
+before the first observation. `drops` counts intervals with at least
+one failed player. `firstDropMs` marks the end of the first such interval.
+
+Each failed interval resets `currentMs` for the affected browser and
+the whole audience. `longestMs` records the longest uninterrupted span
+of passing intervals. These use the controller clock. Check
+`maxIntervalMs` and `maxSampleMs` for gaps between observations and
+slow collections. The summary cannot establish what happened between
+samples. A partial run or a run with a failed interval still fails.
+
 The proxy shares a 4 MiB write budget across all pending groups before
 allowing two milliseconds for I/O. It finishes a response that crosses the threshold. A
 single fragment can be up to 8 MiB. This limits the work between yields.

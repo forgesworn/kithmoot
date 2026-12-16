@@ -322,7 +322,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   on every supported browser/device class at every step. Report synthetic
   decoders, browser players and physical devices separately. A request-only
   load test sizes the origin. Count simultaneous advancing players for the
-  watch claim.
+  watch claim. [Measurements across two Macs](programme-listening.md#tracking-a-drop-across-two-macs)
+  now retain the minimum advancing count and restart the measured
+  interval for each affected browser and the entire audience after
+  a drop, even if the next screen change times out.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart
