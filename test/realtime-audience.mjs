@@ -92,10 +92,10 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
         }
       }
       const windows = await measureViewers(audience.sample,
-        () => audience.load(showScreens, segments, sampleSeconds),
-        sampleSeconds > 120 ? sampleSeconds * 1000 : 0,
+        () => audience.load(showScreens, segments), sampleSeconds * 1000,
         samples => viewers.onContinuity?.(playbackContinuity(cohorts, samples)))
       const playback = await audience.stopSampling()
+      const traffic = audience.traffic()
       await audience.pause()
       assert.equal(endedAt, undefined)
       mark('withdrawal')
@@ -108,7 +108,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
       if (whip) assert.equal(removed, viewers.saveData ? 2 : 1)
       report = { publications, ...(whip && { withdrawnWhipSessions: removed }), players, cohorts, sampleSeconds, roundStartsMs: rounds, windows, quality: audienceQuality(joins, playback), joinMs: viewers.joinMs, joinBatch: viewers.joinMs ? viewers.batch : players,
         additionalHttpReaders: Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS ?? 0),
-        starts,
+        starts, traffic,
         screenChanges: scenes.slice(1).map(samples => screenChangeTiming(samples, players)),
         scenes, joins, playback, segments: process.env.KITHMOOT_AUDIENCE_HTTP_READERS ? segments : 0, receiverStopMs: Math.round(endedAt - start), clearedMs: Math.round(clearedAt - start) }
     } finally {

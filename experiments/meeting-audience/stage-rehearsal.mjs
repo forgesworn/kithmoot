@@ -62,6 +62,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       const audience = {
         end: meeting.endProgramme,
         startStats: meeting.startStats,
+        traffic: meeting.programmeTraffic,
         async watch(points) {
           if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
           // A burst is the default. During a ramp keep the stage checks live
@@ -117,14 +118,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           console.log(JSON.stringify({ playback: results }))
           return results
         },
-        async load(change, segments = 7, sampleSeconds = 0) {
-          if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
-            if (!sampleSeconds) return change()
-            const timer = new AbortController()
-            try { await Promise.all([change(), delay(sampleSeconds * 1000, undefined, { signal: timer.signal })]) }
-            finally { timer.abort() }
-            return
-          }
+        async load(change, segments = 7) {
+          if (!process.env.KITHMOOT_AUDIENCE_HTTP_READERS) return change()
           load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), segments)
           try { await Promise.all([load.run(), change()]) } finally { await load.close() }
         },

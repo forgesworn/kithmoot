@@ -265,6 +265,9 @@ describe('audience decoder qualification', () => {
     assertAudienceTiming(report)
     expect(() => assertAudienceTiming({ ...report, windows: [{ elapsedMs: 299999 }] })).toThrow(/duration/)
     expect(() => assertAudienceTiming({ ...report, screenChanges: screenChanges.slice(0, 2) })).toThrow(/screen/)
+    const short = { ...report, sampleSeconds: 65, screenChanges: screenChanges.slice(0, 2) }
+    assertAudienceTiming({ ...short, windows: [{ elapsedMs: 65000 }] })
+    expect(() => assertAudienceTiming({ ...short, windows: [{ elapsedMs: 6040 }] })).toThrow(/duration/)
     screenChanges[9].p95Ms = 5001
     expect(() => assertAudienceTiming(report)).toThrow(/screen/)
   })
@@ -326,6 +329,17 @@ describe('audience decoder qualification', () => {
     expect(windows).toHaveLength(1)
     expect(windows[0].advancing).toBe(1)
     expect(windows[0].elapsedMs).toBeGreaterThanOrEqual(950)
+  })
+
+  it('continues to sample all players after the last HTTP wave finishes', async () => {
+    const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    let n = 0
+    const windows = await measureViewers(async () => {
+      ++n
+      return [{ time: n, frames: n, ticks: n, audio: n, missing: 0, paused: false }]
+    }, async () => {}, 1800)
+    expect(windows.at(-1).elapsedMs).toBeGreaterThanOrEqual(1800)
+    expect(windows.every((w: { advancing: number }) => w.advancing === 1)).toBe(true)
   })
 
   it('requires a timely gallery, both protected changes and low buffering even when every viewer kept playing', async () => {

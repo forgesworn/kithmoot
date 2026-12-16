@@ -487,7 +487,27 @@ set `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. With HTTP readers, use 20–2,000
 extra readers and 2–30 consecutive segments. The stage runs for at least
 the requested number of half-second windows and through audience shutdown.
 Inspect `groups[].audience` and `groups[].measurement` in the result file
-and retain the individual HTTP wave summaries from stdout.
+and retain the individual HTTP wave summaries from stdout. The HTTP
+readers accept compressed playlists and check each decoded playlist
+against the selected segment. They digest media bytes without decoding
+sound or picture. Their waves can finish early. Browser sampling still
+runs for the requested duration. Check the last window's elapsed time.
+
+`groups[].audience.traffic` counts programme requests up to the end of
+playback sampling. It includes the extra HTTP readers when enabled.
+Each playlist, segment, part and initialisation count distinguishes
+accepted requests from those that joined an existing read (`shared`).
+`originReads` counts attempts including startup retries. `originBytes`
+counts response body bytes accepted from Sapflow. `queuedBytes` counts
+bytes queued for viewers, excluding headers and transport overhead.
+It cannot confirm arrival. `refused` counts requests rejected by the
+route's concurrency limits. The totals carry no viewer or event IDs.
+
+The route offers gzip for 1–32 KiB playlists, using at most one
+compressed copy per shared read. For the same responses without gzip,
+add `playlistBytesSaved` to `playlists.queuedBytes`. Compare these
+figures alongside actual playback. Parts can require several playlist
+requests per second even with small responses.
 
 For a sustained run, omit `KITHMOOT_AUDIENCE_HTTP_READERS` and
 `REALTIME_TRACE_AUDIO`. The fixed reader workload and packet trace
@@ -596,7 +616,10 @@ viewers keep fetching low-latency HLS parts. This lets audio keep
 playing if an early keyframe leaves Sapflow waiting for the following
 keyframe to close a segment. It also means more requests per viewer.
 Check origin load before increasing the audience. Viewers joining with
-a full reserve use complete segments.
+a full reserve use complete segments. Their initial position allows
+two seconds of complete media where available. The live edge alone
+can include parts they cannot play in this mode. The ongoing target
+remains 3.25 seconds.
 
 The producer checks outbound H.264 and Opus bytes before announcing the
 mix. On withdrawal it stops the composed tracks. The meeting retires

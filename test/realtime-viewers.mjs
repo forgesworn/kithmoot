@@ -132,7 +132,7 @@ export function assertAudienceTiming({ quality, screenChanges, windows, sampleSe
   const within = (n, limit) => Number.isFinite(n) && n >= 0 && n <= limit
   assert(within(quality.galleryP95Ms, 3000), 'Audience gallery p95 must be within three seconds')
   assert(within(quality.bufferingP95Percent, .5), 'Audience buffering p95 must be at most 0.5%')
-  if (sampleSeconds > 120) {
+  if (sampleSeconds > 0) {
     assert(windows.at(-1)?.elapsedMs >= sampleSeconds * 1000, 'Playback must cover the requested duration')
   }
   assert(screenChanges.length === 2 * screenRounds(sampleSeconds).length && screenChanges.every(change =>
@@ -222,10 +222,11 @@ export async function measureViewers(sample, run, minimumMs = 0, onFinish) {
     // Finish all in-flight observations before tearing down the pages.
     const results = await Promise.allSettled([task, monitor()])
     for (const result of results) if (result.status === 'rejected') throw result.reason
-    // The duration timer usually ends between samples. Finish the last
-    // interval before pausing, leaving enough time for the playback checks.
-    const lastMs = windows.at(-1)?.elapsedMs ?? 0
-    if (lastMs < minimumMs) {
+    // Screen changes and the fixed HTTP waves can finish well before
+    // the requested watch interval. Keep sampling the same players until
+    // a complete observation covers it, including on short runs.
+    while ((windows.at(-1)?.elapsedMs ?? 0) < minimumMs) {
+      const lastMs = windows.at(-1)?.elapsedMs ?? 0
       await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
       await observe()
     }

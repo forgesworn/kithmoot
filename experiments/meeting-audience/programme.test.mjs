@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { gunzipSync } from 'node:zlib'
 import { observeDecoder } from './stage-rehearsal.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
@@ -38,28 +39,33 @@ async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEven
     }
   })
   return {
-    reads,
+    reads, traffic: route.traffic,
     async ready(clients, sources) {
       while (received < clients) await once(audience, 'request')
       while (reads.length < sources) await once(source, 'request')
     },
-    viewer(file) {
-      let request
+    viewer(file, encoding) {
+      let request, headers
+      const accept = encoding ? { 'accept-encoding': encoding } : {}
       const done = new Promise((resolve, reject) => {
-        request = get({ host: '127.0.0.1', port: audience.address().port, path: '/programme/' + file, agent: false }, response => {
+        request = get({ host: '127.0.0.1', port: audience.address().port, path: '/programme/' + file, agent: false, headers: accept }, response => {
+          headers = response.headers
           const chunks = []
           response.on('data', chunk => chunks.push(chunk))
           response.once('error', reject)
-          response.once('end', () => resolve([response.statusCode, Buffer.concat(chunks).toString()]))
+          response.once('end', () => {
+            const body = Buffer.concat(chunks)
+            resolve([response.statusCode, encoding ? body : body.toString()])
+          })
         }).once('error', reject)
       })
-      return { done, cancel: () => request.destroy() }
+      return { done, headers: () => headers, cancel: () => request.destroy() }
     },
   }
 }
 
 test('low-latency viewers share the first manifest wait and never replay it', { timeout: 5000 }, async t => {
-  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true)
+  const { reads, viewer, ready, traffic } = await fixture(t, undefined, undefined, true)
   const first = viewer('index.m3u8')
   await ready(1, 1)
   reads[0].response.writeHead(404).end('private origin details')
@@ -68,6 +74,7 @@ test('low-latency viewers share the first manifest wait and never replay it', { 
   await ready(2, 2)
   reads[1].response.end('ready')
   for (const client of [first, late]) assert.deepEqual(await client.done, [200, 'ready'])
+  assert.deepEqual(traffic().playlists, { requests: 2, shared: 1, originReads: 2, originBytes: 5, queuedBytes: 10 })
   const again = viewer('index.m3u8')
   await ready(3, 3)
   reads[2].response.writeHead(404).end('private origin details')
@@ -190,6 +197,67 @@ test('one overlapping request per exact live cursor, with no cache after complet
   assert.deepEqual(await again.done, [404, ''])
 })
 
+test('traffic snapshots separate media kinds and count each overlapping read once', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t, undefined, undefined, true, undefined, 'event-small', true)
+  const before = traffic()
+  const files = ['camera_init.mp4', 'camera_seg9.mp4', 'camera_part9.mp4', 'camera_part9.mp4', 'low/camera_part9.mp4']
+  const clients = files.map(file => viewer(file))
+  await ready(5, 4)
+  for (const { response } of reads) response.end('abc')
+  for (const client of clients) assert.deepEqual(await client.done, [200, 'abc'])
+  const single = { requests: 1, shared: 0, originReads: 1, originBytes: 3, queuedBytes: 3 }
+  assert.deepEqual(traffic(), {
+    playlists: { requests: 0, shared: 0, originReads: 0, originBytes: 0, queuedBytes: 0 },
+    segments: single, init: single, refused: 0, playlistBytesSaved: 0,
+    parts: { requests: 3, shared: 1, originReads: 2, originBytes: 6, queuedBytes: 9 },
+  })
+  assert.equal(before.parts.requests, 0)
+  assert.equal(before.segments.originBytes, 0)
+})
+
+test('one live playlist read serves gzip and identity viewers without retaining the response', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t)
+  const file = 'stream.m3u8?_HLS_msn=4&_HLS_part=0'
+  const playlist = Buffer.from('#EXTM3U\n' + '#EXTINF:1.0,\nlive_seg3.mp4\n'.repeat(80))
+  const clients = ['gzip;q=0', 'br, GZip', 'identity', 'gzip;q=1.0'].map(value => viewer(file, value))
+  await ready(4, 1)
+  reads[0].response.end(playlist)
+  let bytes = 0
+  for (const [i, client] of clients.entries()) {
+    const [status, body] = await client.done
+    const headers = client.headers()
+    assert.equal(status, 200)
+    assert.equal(headers.vary, 'Accept-Encoding')
+    assert.equal(headers['cache-control'], 'no-store')
+    assert.equal(headers['content-encoding'], i % 2 ? 'gzip' : undefined)
+    assert.equal(Number(headers['content-length']), body.length)
+    assert.deepEqual(i % 2 ? gunzipSync(body) : body, playlist)
+    bytes += body.length
+  }
+  assert(bytes < 3 * playlist.length)
+  assert.deepEqual(traffic().playlists, { requests: 4, shared: 3, originReads: 1,
+    originBytes: playlist.length, queuedBytes: bytes })
+  assert.equal(traffic().playlistBytesSaved, 4 * playlist.length - bytes)
+  const again = viewer(file, 'gzip')
+  await ready(5, 2)
+  reads[1].response.end('fresh')
+  assert.deepEqual(await again.done, [200, Buffer.from('fresh')])
+  assert.equal(again.headers()['content-encoding'], undefined)
+})
+
+test('never recompresses media or large playlists', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t)
+  const files = ['live_part1.mp4', 'live_seg1.mp4', 'live_init.mp4', 'stream.m3u8']
+  const clients = files.map(file => viewer(file, 'gzip'))
+  await ready(4, 4)
+  for (const { path, response } of reads) response.end(Buffer.alloc(path.endsWith('m3u8') ? 32769 : 4096))
+  for (const [i, client] of clients.entries()) {
+    assert.deepEqual(await client.done, [200, Buffer.alloc(i === 3 ? 32769 : 4096)])
+    assert.equal(client.headers()['content-encoding'], undefined)
+  }
+  assert.equal(traffic().playlistBytesSaved, 0)
+})
+
 test('a leaving viewer cannot interrupt a shared part, and the last departure cancels the origin', { timeout: 5000 }, async t => {
   const { reads, viewer, ready } = await fixture(t)
   const file = 'live_part4.mp4'
@@ -276,7 +344,7 @@ test('withdrawal can interrupt delivery between batches of the same fragment', {
 
 test('isolated readers report failed connections and reject one wrong media digest', { timeout: 10000 }, async t => {
   let ready = false, media = 0
-  const playlist = '#EXTM3U\n#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
+  const playlist = '#EXTM3U\n' + '# Comment\n'.repeat(140) + '#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
   const source = createServer((request, response) => {
     response.end(request.url.endsWith('.m3u8') ? playlist : 'good')
   })
@@ -302,6 +370,7 @@ test('isolated readers report failed connections and reject one wrong media dige
   try {
     await assert.rejects(readers.run(), /deep-equal/)
     assert.equal(media, 20)
+    assert(route.traffic().playlistBytesSaved > 0)
   } finally {
     await readers.close()
   }
