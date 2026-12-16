@@ -552,7 +552,8 @@ try {
       const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
-        if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows, severeAudio: monitored.severeAudio };
+        if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows,
+          producerInputs: monitored.producerInputs, severeAudio: monitored.severeAudio };
         group.measurement.audioPaths = monitored.audioPaths;
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = monitored.video;

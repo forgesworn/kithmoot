@@ -706,6 +706,23 @@ audio gap over 20 ms. The producer counts are a subset of the stage counts.
 An interval can span a phase change, and the worklet can report a gap
 after it ends. Use these times to narrow the search for a stall.
 
+With PCM playout, `producerInputs` keeps one row per remote input for
+the full stage measurement. Match the zero-based `sender` and `role` to
+the stage plan. A presenter has separate microphone (`camera`) and share
+(`screen`) rows. Each row counts resumed gaps over 20 and 150 ms, gap
+and missed samples, and drops due to lateness or queue limits.
+`firstGapOver20ms` is the first reporting interval or null. A resumed
+gap can start before that interval.
+
+Each viewer's `missesByMic[i]` counts failed checks for the generated
+microphone at position i (440 + 80 × i Hz). The total equals
+`missingTones` even when `toneMisses` has reached eight examples.
+The counters start at that viewer's first verified gallery. A scene
+timeout keeps the counts where available. A null reading means no
+measurement. Position 1 is the producer's local microphone, so it has
+a viewer count but no remote input row. A missed check does not measure
+the length of a silence.
+
 Use `severeAudio` alongside `measurement.operatorTimer` to investigate a
 stage audio gap longer than 150 ms. `windows` counts all affected sample
 intervals. The first twelve examples keep the start and end offsets and

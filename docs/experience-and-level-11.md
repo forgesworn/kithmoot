@@ -332,7 +332,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   interval for each affected browser and the entire audience after
   a drop, even if the next screen change times out. The
   [50-viewer Save data trial](programme-listening.md#attempting-an-hour-with-50-save-data-viewers)
-  stopped at switch 33. Repeat with dedicated hosts.
+  stopped at switch 33. In the next [five microphone trials](programme-listening.md#following-each-microphone-through-the-producer)
+  the local microphone stayed audible. Both 50-player runs lost remote
+  sound without buffering. Isolate the arrival and decoder delays with
+  ten players before repeating the hour on dedicated hosts.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

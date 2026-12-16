@@ -192,6 +192,12 @@ function severeAudioWindow(plan, clients, previous, rows, fromMs, toMs) {
 export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) {
   const pictures = stageVideo(plan);
   const severeAudio = { windows: 0, examples: [] };
+  // A presenter's microphone and shared sound travel on different paths.
+  // The producer's own microphone bypasses these remote decoders.
+  const producerInputs = pcm && producer !== undefined ? plan[producer].map(source => ({
+    sender: clients.indexOf(source.sender), role: source.role, firstGapOver20ms: null,
+    gapsOver20ms: 0, gapsOver150ms: 0, gapSamples: 0, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0,
+  })) : [];
   const audioPaths = {}, render = {}, gapWindows = [], stalledDirectionsPerWindow = [];
   let previous = baseline, fromMs = 0, healthy = true;
   return {
@@ -209,6 +215,17 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
       if (pcm) {
         const all = stageRender(plan, previous, [rows]);
         for (const [role, counts] of Object.entries(all)) addCounters(render[role] ??= {}, counts);
+        // Snapshot deltas have already been validated by stageAudioPaths.
+        for (const [j, path] of producerInputs.entries()) {
+          const before = previous[producer].adapter.decoders[j], after = rows[producer].adapter.decoders[j];
+          for (const key of ['gapsOver20ms', 'gapsOver150ms', 'gapSamples', 'missedSamples']) {
+            path[key] += after.pcmRender[key] - before.pcmRender[key];
+          }
+          if (path.gapsOver20ms && !path.firstGapOver20ms) path.firstGapOver20ms = { fromMs, toMs };
+          for (const key of ['late', 'decoderQueue', 'playoutQueue']) {
+            path[key] += after.audioDecodeDrops[key] - before.audioDecodeDrops[key];
+          }
+        }
         const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
         if (producer !== undefined && over20ms) {
           const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
@@ -228,7 +245,7 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
       fromMs = toMs;
     },
     finish(frames, durationMs) {
-      return { healthy, audioPaths, render, gapWindows, severeAudio, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
+      return { healthy, audioPaths, render, gapWindows, severeAudio, producerInputs, stalledDirectionsPerWindow, video: pictures.finish(frames, durationMs) };
     },
   };
 }
