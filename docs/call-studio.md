@@ -310,6 +310,30 @@ receiver's certificate and hostname and supplies the key over a private
 process pipe. The audio-only feed encodes stereo AAC. A video feed adds H.264
 at 1280×720 and 30 frames per second with a two-second keyframe interval.
 
+#### Publish both sizes for Save data
+
+For a Sapflow receiver, configure two distinct event keys for the
+**same authorised video programme and audience** on the same RTMPS
+application. Add `--low-stream-key-file /path/to/smaller-event-key` to
+the receiver command or set `lowStreamKey` in `publishProgramme()`.
+Keep each key in an operator-only file. Omit the second key for audio-only
+broadcasts and services such as YouTube that already make smaller versions.
+
+The producer still sends one mix. One FFmpeg process produces the usual
+720p picture and a 640×360 picture at 30 fps targeting 500 kbit/s. Both
+have 128 kbit/s stereo AAC and the same keyframe interval. The receiver
+needs extra encoding capacity and upload bandwidth. Use `--check` first.
+On a Mac with VideoToolbox selected, it exercises both encoders together.
+Check access to the two events and the actual streams in a rehearsal.
+
+Both connections share the lifetime of the programme. Withdrawing permission
+closes both. A blocked or failed output can interrupt both sizes. Stop the
+receiver and remove the extra key option and the audience's `SAPFLOW_LOW_EVENT`
+before restarting with only the original picture. See the
+[local player setup](../experiments/meeting-audience/README.md#offer-a-smaller-picture).
+
+#### Encoder requirements
+
 For incoming video, the receiver asks FFmpeg to decode slices within a
 picture so it can publish without waiting for a queue of future frames.
 [Receiver measurements](programme-listening.md#removing-delay-from-the-incoming-video-decoder)

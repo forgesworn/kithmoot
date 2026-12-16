@@ -1985,6 +1985,65 @@ with disposable media. This checks manual selection between separately
 published feeds. It does not establish sustained savings, automatic
 adaptation, slide readability, device power use or conference capacity.
 
+## Two pictures from a single stage
+
+On 16 December 2026 we sent one authorised mix to KithMoot's programme
+receiver over loopback. It used one FFmpeg 8.0.1 process and two local
+RTMPS connections to publish full and smaller pictures on Sapflow
+8546dd3. The audience chose its quality before joining. Only the
+receiver needed a second output. Each stage participant still uploaded
+one copy of each source.
+
+Two software encoding trials with x264 covered WebM and fragmented
+MP4 input. In each, five viewers selected Save data and five kept
+Full detail. All ten decoded the expected dimensions and changing
+pictures and stereo tones. Each requested only its chosen rendition.
+Both trials passed pause, return to live, stop and rejoin checks.
+
+For the stage trials the M4 Max ran 16 generated participants, four
+camera subscriptions per listener, all 15 remote cameras at the producer,
+two protected shares, the forwarder, VideoToolbox encoding and the
+origin. We used the [stage setup](../experiments/meeting-audience/README.md#rehearse-the-full-video-path)
+with low-latency HLS, one-second keyframes, simultaneous Watch clicks
+with no warm-up and up to 50 starts per second. A separate full Chromium
+browser ran at nice 19 on the M4 with one context per viewer and sound
+output disabled. The first trial instead put all viewers on the M1
+over private loopback tunnels.
+
+The mixed groups used five viewers at each resolution. The 360p trials
+also published 720p. The full-only trial used the default single output.
+Every gallery check required all 16 camera markers and microphone tones.
+Each switch required the selected screen's sound, colour and mask.
+The 90-second trials included two switches and each three-minute trial
+included six. Timing columns give the gallery p95 and slowest per-switch
+p95 in milliseconds. Frame loss is the p95 of per-player drop percentages.
+
+| Viewers | Gallery | Switch | Frame loss | Missed tones / checks | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 10 mixed on M1, first build | 2,336 | 2,818 | 1.63% | 449 / 144,480 | Fail |
+| 10 mixed on M4, first build | 2,105 | 2,470 | 0.04% | 0 / 144,080 | Pass |
+| 50 at 360p, first build | 2,827 | 3,248 | 5.03% | 0 / 1,442,864 | Pass |
+| 50 at 720p | 2,837 | 3,483 | 5.00% | 0 / 1,451,712 | Pass |
+| 10 mixed on M4 | 2,090 | 2,464 | 0.04% | 0 / 144,032 | Pass |
+| 50 at 360p | 2,920 | 3,413 | 4.54% | 773 / 1,449,712 | Fail |
+
+The first build preceded a fix for the second receiver hanging up during
+startup. None of these trials injected a disconnect. Separate tests
+checked that losing the second connection released the first and that
+signed withdrawal stopped both. In the final mixed trial the receiver
+observed withdrawal after 5 ms and every player cleared within 16 ms.
+Both playlists and a previously fetched fragment of each size returned
+HTTP 410 with empty bodies.
+
+The M1 reported 5.8% median idle CPU and 17 buffering events. On the
+M4 the three short 50-viewer runs had 24.70%, 24.19% and 24.20% median
+idle CPU respectively. All reported zero player waits and no stage
+audio gap over 150 ms. Yet in the final short run all 50 viewers missed
+tones in each of the first two common intervals. The remaining 178.944
+seconds passed. Count the whole attempt as a failure. The smaller feed
+can save viewer bandwidth. These trials show no clear improvement in
+decoder capacity.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

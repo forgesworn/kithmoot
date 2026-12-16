@@ -29,15 +29,19 @@ export interface ProgrammePublisherOptions extends ProgrammeEncoderOptions {
   destination: string
   /** The separate, opaque stream key for the application. */
   streamKey: string
+  /** Optional 360p rendition of this same video programme on the same RTMPS application. */
+  lowStreamKey?: string
   /** Optional trust anchor for a self-hosted receiver. Hostname checks still apply. */
   ca?: ConnectionOptions['ca']
 }
 
-type EncoderOutput = { sink: Writable } | { url: string; app: string; tcUrl: string; key: string; preset: string }
+type RelayOutput = { url: string; app: string; tcUrl: string; key: string; preset: string }
+
+type EncoderOutput = { sink: Writable } | { full: RelayOutput; low?: RelayOutput }
 
 const exec = promisify(execFile)
 
-function videoArgs(encoder: ProgrammeEncoderOptions['videoEncoder'] = 'x264', keyframeSeconds: 1 | 2 = 2) {
+function videoArgs(encoder: ProgrammeEncoderOptions['videoEncoder'] = 'x264', keyframeSeconds: 1 | 2 = 2, low = false) {
   if (encoder !== 'x264' && encoder !== 'videotoolbox') throw new TypeError('Choose x264 or videotoolbox as the video encoder.')
   if (keyframeSeconds !== 1 && keyframeSeconds !== 2) throw new TypeError('Choose a one or two second keyframe interval.')
   return [
@@ -45,12 +49,12 @@ function videoArgs(encoder: ProgrammeEncoderOptions['videoEncoder'] = 'x264', ke
       ? ['-c:v', 'h264_videotoolbox', '-allow_sw', '0', '-realtime', '1', '-bf', '0']
       : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-sc_threshold', '0']),
     '-pix_fmt', 'yuv420p', '-g', String(30 * keyframeSeconds),
-    '-b:v', '4M', '-maxrate', '4M', '-bufsize', '8M',
+    '-b:v', low ? '500k' : '4M', '-maxrate', low ? '600k' : '4M', '-bufsize', low ? '600k' : '8M',
   ]
 }
 
 function encoderArgs({ mimeType, videoEncoder }: ProgrammeEncoderOptions, keyframeSeconds?: 1 | 2) {
-  const codec = videoArgs(videoEncoder, keyframeSeconds)
+  const full = videoArgs(videoEncoder, keyframeSeconds)
   const mediaType = mimeType.split(';', 1)[0]!.trim().toLowerCase()
   const video = mediaType === 'video/webm' || mediaType === 'video/mp4'
   const mp4 = mediaType === 'audio/mp4' || mediaType === 'video/mp4'
@@ -62,16 +66,21 @@ function encoderArgs({ mimeType, videoEncoder }: ProgrammeEncoderOptions, keyfra
     // Let the decoder parallelise within a picture without holding later frames.
     ...(video ? ['-thread_type:v', 'slice'] : []),
     '-probesize', '32768', '-analyzeduration', '300000', '-i', 'pipe:0',
-    '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '128k',
-    ...(video ? [
-      '-map', '0:v:0',
-      '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30',
-      ...codec,
-    ] : ['-vn']),
-    '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv',
   ]
-  return { video, args }
+  function rendition(low: boolean) {
+    const size = low ? '640:360' : '1280:720'
+    return [
+      '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
+      '-c:a', 'aac', '-ac', '2', '-ar', '44100', '-b:a', '128k',
+      ...(video ? [
+        '-map', '0:v:0',
+        '-vf', `scale=${size}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${size}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30`,
+        ...(low ? videoArgs(videoEncoder, keyframeSeconds, true) : full),
+      ] : ['-vn']),
+      '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv',
+    ]
+  }
+  return { video, args, rendition }
 }
 
 async function writeKey(preset: string, key: string, signal: AbortSignal): Promise<void> {
@@ -95,16 +104,18 @@ async function writeKey(preset: string, key: string, signal: AbortSignal): Promi
   }
 }
 
-async function runEncoder(input: Readable, args: string[], output: EncoderOutput, options: ProgrammeEncoderOptions): Promise<void> {
+async function runEncoder(input: Readable, { args, rendition }: ReturnType<typeof encoderArgs>, output: EncoderOutput, options: ProgrammeEncoderOptions): Promise<void> {
   options.signal?.throwIfAborted()
   const failure = new AbortController()
   const signal = options.signal ? AbortSignal.any([options.signal, failure.signal]) : failure.signal
   // An inherited FFREPORT setting would create a log file containing the RTMP session.
   const env = { ...process.env }
   delete env.FFREPORT
-  const child = spawn(options.ffmpeg ?? 'ffmpeg', [...args, ...('sink' in output ? ['pipe:1'] : [
-    '-rtmp_app', output.app, '-rtmp_tcurl', output.tcUrl, '-fpre', output.preset, output.url,
-  ])], {
+  const outputs = 'sink' in output ? [] : output.low ? [output.full, output.low] : [output.full]
+  const targets = 'sink' in output ? [...rendition(false), 'pipe:1'] : outputs.flatMap((target, i) => [
+    ...rendition(i === 1), '-rtmp_app', target.app, '-rtmp_tcurl', target.tcUrl, '-fpre', target.preset, target.url,
+  ])
+  const child = spawn(options.ffmpeg ?? 'ffmpeg', [...args, ...targets], {
     env,
     windowsHide: true,
     stdio: ['pipe', 'sink' in output ? 'pipe' : 'ignore', 'ignore'],
@@ -118,7 +129,7 @@ async function runEncoder(input: Readable, args: string[], output: EncoderOutput
   })
   const tasks = [closed, pipeline(input, child.stdin!, { signal })]
   if ('sink' in output) tasks.push(pipeline(child.stdout!, output.sink, { signal }))
-  else tasks.push(writeKey(output.preset, output.key, signal))
+  for (const target of outputs) tasks.push(writeKey(target.preset, target.key, signal))
   try {
     await Promise.all(tasks)
   } catch (error) {
@@ -132,12 +143,12 @@ async function runEncoder(input: Readable, args: string[], output: EncoderOutput
 
 /** Transcode an authorised programme to a streaming AAC/H.264 (optional video) FLV sink. */
 export async function encodeProgramme(input: Readable, sink: Writable, options: ProgrammeEncoderOptions): Promise<void> {
-  await runEncoder(input, encoderArgs(options).args, { sink }, options)
+  await runEncoder(input, encoderArgs(options), { sink }, options)
 }
 
 /** Check the publisher configuration without opening the destination. */
 export async function verifyProgrammePublisher(
-  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'ffmpeg' | 'signal' | 'videoEncoder' | 'keyframeSeconds'>,
+  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey' | 'ffmpeg' | 'signal' | 'videoEncoder' | 'keyframeSeconds'>,
 ): Promise<URL> {
   options.signal?.throwIfAborted()
   const codec = videoArgs(options.videoEncoder, options.keyframeSeconds)
@@ -149,6 +160,10 @@ export async function verifyProgrammePublisher(
   }
   if (typeof options.streamKey !== 'string' || !/^[!-~]{1,512}$/.test(options.streamKey)) {
     throw new TypeError('Invalid RTMPS stream key.')
+  }
+  if (options.lowStreamKey !== undefined && (typeof options.lowStreamKey !== 'string' ||
+      !/^[!-~]{1,512}$/.test(options.lowStreamKey) || options.lowStreamKey === options.streamKey)) {
+    throw new TypeError('Choose a distinct RTMPS stream key for the smaller picture.')
   }
   // FFmpeg 8.1.3 reads the preset yet silently ignores its RTMP playpath.
   // Qualify the exact encoder that preserves the key before opening a destination.
@@ -166,6 +181,8 @@ export async function verifyProgrammePublisher(
     await exec(options.ffmpeg ?? 'ffmpeg', [
       '-nostdin', '-loglevel', 'error', '-xerror', '-f', 'lavfi', '-i', 'color=size=1280x720:rate=30',
       '-frames:v', '1', ...codec, '-f', 'null', '-',
+      ...(options.lowStreamKey ? ['-frames:v', '1', '-vf', 'scale=640:360',
+        ...videoArgs(options.videoEncoder, options.keyframeSeconds, true), '-f', 'null', '-'] : []),
     ], { signal: options.signal, timeout: 5000, windowsHide: true }).catch(() => {
       options.signal?.throwIfAborted()
       throw new Error('Could not encode a test frame with VideoToolbox. Check the Mac and FFmpeg build or choose x264.')
@@ -177,24 +194,48 @@ export async function verifyProgrammePublisher(
 /** Publish an authorised programme to an operator-configured RTMPS receiver. */
 export async function publishProgramme(input: Readable, options: ProgrammePublisherOptions): Promise<void> {
   options.signal?.throwIfAborted()
-  const { video, args } = encoderArgs(options, options.keyframeSeconds)
+  const encoder = encoderArgs(options, options.keyframeSeconds)
+  const { video } = encoder
+  if (!video && options.lowStreamKey !== undefined) throw new TypeError('The smaller picture requires video input.')
   const destination = await verifyProgrammePublisher(video ? options : { ...options, videoEncoder: undefined })
-  const hostname = destination.hostname.replace(/^\[|\]$/g, '')
   const relayFailure = new AbortController()
   const signal = options.signal ? AbortSignal.any([options.signal, relayFailure.signal]) : relayFailure.signal
+  // One decoder and one encoder process. The optional second output has
+  // its own private pipe and TLS connection, with a shared lifetime.
+  const { streamKey, lowStreamKey, ca } = options
+  const relay = (key: string, send: (output: RelayOutput) => Promise<void>) =>
+    withRelay(destination, key, ca, signal, relayFailure, send)
+  try {
+    await relay(streamKey, full => {
+      const send = (low?: RelayOutput) => runEncoder(input, encoder, { full, low }, { ...options, signal })
+      return lowStreamKey === undefined ? send() : relay(lowStreamKey, send)
+    })
+  } catch (error) {
+    input.destroy()
+    signal.throwIfAborted()
+    throw error
+  }
+}
+
+async function withRelay(destination: URL, key: string, ca: ConnectionOptions['ca'], signal: AbortSignal,
+  relayFailure: AbortController, send: (output: RelayOutput) => Promise<void>): Promise<void> {
+  signal.throwIfAborted()
+  const hostname = destination.hostname.replace(/^\[|\]$/g, '')
   // FFmpeg TLS implementations differ in peer-name verification. Node owns
-  // outbound TLS; FFmpeg gets one local connection and sends ordinary RTMP.
+  // outbound TLS; each output has a local connection for ordinary RTMP.
   const remote = connect({
-    host: hostname, port: Number(destination.port || '443'), ca: options.ca, minVersion: 'TLSv1.2',
+    host: hostname, port: Number(destination.port || '443'), ca, minVersion: 'TLSv1.2',
     ...(isIP(hostname) ? {} : { servername: hostname }),
     rejectUnauthorized: true,
     checkServerIdentity: (_, certificate) => checkServerIdentity(hostname, certificate),
   })
   remote.setTimeout(15_000, () => remote.destroy(new Error('The RTMPS destination timed out.')))
   remote.on('error', error => relayFailure.abort(error))
-  remote.once('close', () => {
-    if (!remote.writableFinished) relayFailure.abort(new Error('The RTMPS destination disconnected.'))
-  })
+  // A receiver may hang up while the encoder is still probing its input.
+  // Detect the read-side end before TLS automatically finishes the writer.
+  const disconnected = () => relayFailure.abort(new Error('The RTMPS destination disconnected.'))
+  remote.once('end', () => { if (!remote.writableEnded) disconnected() })
+  remote.once('close', () => { if (!remote.writableFinished) disconnected() })
   const relay = createServer({ pauseOnConnect: true })
   let local: Socket | undefined
   let scratch: string | undefined
@@ -216,6 +257,8 @@ export async function publishProgramme(input: Readable, options: ProgrammePublis
   })
   try {
     await once(remote, 'secureConnect', { signal })
+    // Start reading without consuming any handshake bytes before pipe().
+    remote.read(0)
     scratch = await mkdtemp(join(tmpdir(), 'kithmoot-rtmps-'))
     const preset = join(scratch, 'publish.fifo')
     await exec('mkfifo', ['-m', '600', preset], { signal })
@@ -223,17 +266,11 @@ export async function publishProgramme(input: Readable, options: ProgrammePublis
     await once(relay, 'listening', { signal })
     const app = destination.pathname.slice(1)
     const port = (relay.address() as AddressInfo).port
-    await runEncoder(input, args, {
+    await send({
       url: `rtmp://127.0.0.1:${port}/${app}`, app, tcUrl: `rtmps://${destination.host}${destination.pathname}`,
-      key: options.streamKey, preset,
-    }, { ...options, signal })
+      key, preset,
+    })
     await finished(remote, { readable: false, signal, cleanup: true })
-  } catch (error) {
-    // At TLS validation failure, the input has not been passed to FFmpeg yet.
-    input.destroy()
-    options.signal?.throwIfAborted()
-    signal.throwIfAborted()
-    throw error
   } finally {
     signal.removeEventListener('abort', disconnect)
     disconnect()

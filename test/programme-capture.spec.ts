@@ -497,8 +497,38 @@ test('rejects untrusted and wrong-host RTMPS before sending any application byte
   }
 })
 
-for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
-  test(`${reason} closes an authorised RTMPS connection`, async ({ page, fixtureUrl }) => {
+test('a second receiver disconnect during startup releases both outputs and the input', async () => {
+  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+  const credentials = await disposableCertificate()
+  const sockets: Socket[] = []
+  const peer = createTlsServer(credentials, socket => {
+    sockets.push(socket)
+    socket.on('error', () => {})
+    socket.resume()
+    if (sockets.length === 2) socket.destroy()
+  }).listen(0, '127.0.0.1')
+  try {
+    await once(peer, 'listening')
+    const port = (peer.address() as AddressInfo).port
+    const signal = AbortSignal.timeout(6000)
+    const input = new PassThrough()
+    await expect(publishProgramme(input, {
+      mimeType: 'video/webm', streamKey: 'fixture-full', lowStreamKey: 'fixture-small',
+      destination: `rtmps://localhost:${port}/live`, signal, ca: credentials.cert,
+    })).rejects.toThrow()
+    expect(signal.aborted).toBe(false)
+    expect(input.destroyed).toBe(true)
+    expect(sockets).toHaveLength(2)
+    await expect.poll(() => sockets.every(socket => socket.destroyed)).toBe(true)
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await closeServer(peer)
+  }
+})
+
+for (const reason of ['signed withdrawal', 'lease expiry', 'dual withdrawal'] as const) {
+  const dual = reason === 'dual withdrawal'
+  test(`${reason} closes ${dual ? 'both RTMPS connections' : 'an authorised RTMPS connection'}`, async ({ page, fixtureUrl }) => {
     test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
     const credentials = await disposableCertificate()
     const sockets = new Set<Socket>()
@@ -513,6 +543,7 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       ingress = await openIngress(fixtureUrl, async (input, mimeType, signal) => {
         try {
           await publishProgramme(input, { mimeType, signal, streamKey: 'disposable-fixture-key',
+            ...(dual && { lowStreamKey: 'disposable-low-key' }),
             destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
           })
         } finally { released = signal.aborted && input.destroyed }
@@ -555,7 +586,7 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       const live = host.send('7'.repeat(32), expected, BROADCAST_LIVE_CHANNEL)
       const response = { ...answer, run: expected.run }
       const renew = guest.send('8'.repeat(32), { ...response, op: 'renew' }, BROADCAST_LIVE_CHANNEL)
-      await openFeed(page, fixtureUrl)
+      await openFeed(page, fixtureUrl, { withVideo: dual })
       await page.evaluate(async ({ moduleUrl, input, producer, guest, expected }) => {
         const { BroadcastPermission, broadcastLive }: typeof import('../src/broadcast-live.js') = await import(moduleUrl)
       const fixed: BroadcastLiveInput = { ...input, endpoints: [producer, guest], role: participant => participant === producer.participant ? 'host' : undefined }
@@ -578,11 +609,12 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       void connected.catch(() => {})
       await connectFeed(page, fixtureUrl, ingress)
       const [socket] = await connected
-      const closed = new Promise<void>(resolve => socket.once('close', resolve))
+      await expect.poll(() => sockets.size).toBe(dual ? 2 : 1)
+      const closed = Promise.all([...sockets].map(peer => new Promise<void>(resolve => peer.once('close', resolve))))
       await once(socket, 'data', { signal: AbortSignal.timeout(6000) })
-      socket.resume()
+      for (const connection of sockets) connection.resume()
       const withdrawal = guest.send('5'.repeat(32), { ...response, op: 'withdraw' }, BROADCAST_LIVE_CHANNEL)
-      const messages = reason === 'signed withdrawal' ? [live, renew, withdrawal] : [live, renew]
+      const messages = reason !== 'lease expiry' ? [live, renew, withdrawal] : [live, renew]
       const result = await page.evaluate(async ({ messages, nowMs, refresh }) => {
         window.updateFixturePermission!(messages, nowMs, refresh)
         const { audio } = window.programmeFeed!
