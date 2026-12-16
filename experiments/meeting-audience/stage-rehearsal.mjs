@@ -32,11 +32,15 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         for (let i = 0; i < players; i++) {
           const page = await host.newPage({ viewport: { width: pages.length ? 960 : 320, height: 740 } })
           pages.push(page)
-          page.on('response', response => {
-            if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
-          })
         }
       }
+      const [phone, paused] = pages
+      // One known fragment is enough to check withdrawal at the origin.
+      // Avoid sending every playlist and fragment event from every browser
+      // to the controller. All players still verify media and teardown.
+      paused.on('response', response => {
+        if (response.ok() && response.url().endsWith('.mp4')) lastFragment = response.url()
+      })
       // Bound simultaneous navigation and instrumentation on a live
       // stage. Watch clicks below still use the requested join pattern.
       for (let start = 0; start < pages.length; start += 4) {
@@ -48,7 +52,6 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           if (options.measureDecoder) decoders[i] = await observeDecoder(page)
         }))
       }
-      const [phone, paused] = pages
       const audience = {
         end: meeting.endProgramme,
         startStats: meeting.startStats,
@@ -191,6 +194,11 @@ function installMeter() {
     const start = performance.now(), first = video.currentTime
     let previous = first, tick = start, lastFrame = start, frames = 0, frame
     const stats = { ticks: 0, quiet: 0, missingTones: 0, windows: 0, stalls: 0, maxFrameGapMs: 0, waits: 0 }
+    stats.acceleratedTicks = 0
+    stats.rateChanges = 0
+    stats.maxRate = 1
+    const rateChanged = () => { stats.rateChanges++ }
+    video.addEventListener('ratechange', rateChanged)
     stats.maxBehind = 0
     stats.minBehind = Infinity
     stats.interruptions = []
@@ -232,6 +240,8 @@ function installMeter() {
         })
       }
       stats.ticks++
+      if (video.playbackRate > 1) stats.acceleratedTicks++
+      stats.maxRate = Math.max(stats.maxRate, video.playbackRate)
       stats.missingTones += count - present
       if (!present) stats.quiet++
       const now = performance.now()
@@ -257,6 +267,7 @@ function installMeter() {
     })
     window.stopSampling = () => {
       video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('ratechange', rateChanged)
       video.removeEventListener('waiting', waiting)
       video.removeEventListener('playing', resume)
       resume()

@@ -81,6 +81,76 @@ constrained uplink or a busy device, not a real phone, radio or carrier NAT.
 Run each comparison back to back and record host load before and after: a
 shared measurement host can move concealment by a few percent on its own.
 
+## The deploy gate
+
+`deploy/call-gate.mjs` runs a fixed set of these workloads before every web
+deploy, and `deploy/deploy.sh` refuses a commit without a passing record. The
+scenarios are in `deploy/call-gate-record.mjs`. Each runs audio, video and
+share with seven devices in two browser processes for 30 seconds:
+
+- **direct**: every device on a direct call;
+- **constrained**: devices 2 and 3 relayed through the loopback relay at
+  1000 kbit/s with a 50 ms queue and 1% loss, and device 5's main thread
+  slowed six times (`PERF_STARVE_MODE=cdp`);
+- **relayed**: the same impairments with every device relayed;
+- **moderated**: two speakers and five listeners, both speakers sharing,
+  with the last listener joining late (share only).
+
+`PERF_GATE=1` turns `PERF_PAIRS` and `PERF_LISTENING` into a verdict
+(`test/performance-gate.ts`). The gate fails when any pair that should hear
+each other cannot:
+
+- an expected pair, from each speaker to every other device, has no matched
+  audio stream, no packets, or a connection that changed during measurement;
+- a pair whose sender is not impaired conceals more than 5% of its samples
+  or loses more than 3% of its packets. Across 45 reports on the M4, those
+  pairs measured at most 0.44% concealed and 0% lost, including the pairs
+  into an impaired device: nothing shapes what it receives;
+- a pair whose sender is impaired conceals more than 10% or loses more than
+  8%. Over five repeats those pairs measured at most 4.2% concealed and 4.9%
+  lost against 1% injected while host load stayed between 8 and 18, and 5.8%
+  and 6.6% in the one repeat where it rose to 28. That leaves about 1.4
+  points of loss above the worst seen;
+- a listener misses a marker, hears one it should not, or hears one twice.
+  From an impaired sender, a repeat that starts within one marker length
+  (300 ms) of the first is a marker split by loss, not a second copy, and passes;
+- any client reaches beyond loopback: a request, a socket or an ICE server
+  elsewhere. Service workers are blocked so every request meets the refusal,
+  and each client first asks for an unreachable host to prove the refusal
+  works. The run fails if that proof is missing.
+
+What it catches and what it does not, measured on the M4 on 15 December 2026:
+
+- 15% loss on device 2's uplink fails it: that sender's pairs lost 14% to 16%
+  of their packets and concealed 10% to 11%.
+- Turning **Prioritise speech** off does not. At 1000 kbit/s the app holds the
+  capped senders' video near 440 kbit/s and their speech stays clear either way.
+- At 300 kbit/s speech breaks up with or without it. Before #1286, with it
+  on, listeners lost 30% to 49% of a capped sender's packets over the 30 s
+  window and missed up to 8 of 19 markers; with it off, 45% to 80%. The loss
+  rule paused the camera one connection at a time: of twelve capped-sender
+  traces, eight kept loss at 10% or less from 18 to 28 s on, and four were
+  still losing 27% to 36% at 28 s. With #1286's uplink rule the camera is
+  paused for everyone and all ten traces keep loss at 10% or less from 14 to
+  20 s on, but the first 10 s still lose 45% to 80%, so the constrained
+  scenario stays at 1000 kbit/s. Once the rest of #1286 holds the early
+  seconds, tighten its shape so the gate holds the gain.
+
+A gate run accepts a synthetic microphone clock up to 150 ms off the wall
+clock, a tenth of the marker period, instead of 100 ms: the offset is constant,
+and scoring takes a marker that much early, so it cannot move a marker into
+another slot. A loaded host reached 130 ms while the clients joined. An offset
+that moves by more than 100 ms during measurement still invalidates the run.
+On the slowed device the analyser's timing anchors, which its main thread
+posts, may arrive up to 1000 ms apart instead of 500 ms; their clock step and
+age limits stay as they are. One gate run saw 539 ms there with no step at all.
+
+The slowed device tests the app's own work on a slow main thread. It does not
+starve audio: `taskpolicy` starvation also stops the synthetic microphone's
+clock, which is the harness failing, not the call. A busy device that keeps
+its speech alive is #1286. The verdict, failures and counts go into the
+record; the per-sample reports stay in `release/call-gates/runs/`.
+
 ## Measurements and acceptance
 
 The opt-in local collector starts a production PWA build and a deterministic

@@ -81,12 +81,24 @@ export async function withSapflow(credentials, run, meetingPort = 0) {
 }
 
 export async function rehearse(browser, credentials, begin, finish, output) {
-  return withSapflow(credentials, origin => watchProgramme(browser, origin, begin, finish, output))
+  const publishDelayMs = Number(process.env.KITHMOOT_AUDIENCE_PUBLISH_DELAY_MS ?? 0)
+  assert(Number.isInteger(publishDelayMs) && publishDelayMs >= 0 && publishDelayMs <= 20_000,
+    'Choose 0 to 20,000 ms between waiting and publication')
+  // Reuse the same loopback-only browser checks as the full stage.
+  const { audienceProfile, withViewers } = await import('../../test/realtime-viewers.mjs')
+  const profile = audienceProfile(process.env)
+  const run = (viewers, port = 0) => withSapflow(credentials,
+    origin => watchProgramme(viewers, origin, begin, finish, output, publishDelayMs, profile.keyframeSeconds), port)
+  if (!profile.remote.length) return run(browser)
+  assert(profile.total === 10 && !profile.local && profile.remote.length === 1,
+    'Use one remote browser with ten viewers for the capture rehearsal')
+  return withViewers(browser.browserType(), browser, profile, ({ cohorts, port }) => run(cohorts[0].browser, port))
 }
 
-async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output) {
+async function watchProgramme(browser, { meeting, config, question, port, event, url, publisher }, begin, finish, output, publishDelayMs, keyframeSeconds) {
   const pages = []
-  let ingress, load
+  let ingress, load, watching, publishing
+  const startup = { publishDelayMs, keyframeSeconds, missingManifests: 0, manifestsMs: [], playingMs: [] }
   try {
     const requests = new Map()
     const unexpected = new Set()
@@ -94,6 +106,15 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
       const viewer = await browser.newPage({ viewport: { width: i ? 960 : 320, height: 740 } })
       pages.push(viewer)
       requests.set(viewer, 0)
+      let ready = false
+      viewer.on('response', response => {
+        if (ready || !response.url().endsWith('/programme/index.m3u8')) return
+        if (response.status() === 404) startup.missingManifests++
+        if (response.ok()) {
+          ready = true
+          startup.manifestsMs.push(Math.ceil(performance.now() - publishing))
+        }
+      })
       viewer.on('request', request => {
         const target = new URL(request.url())
         if (target.origin !== meeting.origin) unexpected.add(target.protocol)
@@ -109,14 +130,23 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     }))
     const phone = pages[0]
     await phone.screenshot({ path: join(output, 'before.png') })
+    watching = performance.now()
     await Promise.all(pages.map(page => page.getByRole('button', { name: 'Watch with sound' }).click()))
     await phone.getByText('Waiting for the programme…', { exact: true }).waitFor({ timeout: 5000 })
-    ingress = await begin(publisher)
-    await Promise.all(pages.map(viewer => viewer.waitForFunction(() => {
-      const status = document.getElementById('playback').textContent
-      if (status.includes('unavailable')) throw new Error(status)
-      return document.querySelector('video').currentTime > 0 && status === 'Playing'
-    }, null, { timeout: 25_000 })))
+    if (publishDelayMs) await delay(publishDelayMs)
+    publishing = performance.now()
+    startup.beforePublishMs = Math.ceil(publishing - watching)
+    ingress = await begin({ ...publisher, keyframeSeconds })
+    startup.captureReadyMs = Math.ceil(performance.now() - publishing)
+    await Promise.all(pages.map(async viewer => {
+      await viewer.waitForFunction(() => {
+        const status = document.getElementById('playback').textContent
+        if (status.includes('unavailable')) throw new Error(status)
+        return document.querySelector('video').currentTime > 0 && status === 'Playing'
+      }, null, { timeout: 25_000 })
+      startup.playingMs.push(Math.ceil(performance.now() - publishing))
+    }))
+    assert.equal(startup.manifestsMs.length, pages.length)
     if (process.env.KITHMOOT_AUDIENCE_HTTP_READERS) {
       load = await prepareProgrammeLoad(meeting.origin, { port, event }, Number(process.env.KITHMOOT_AUDIENCE_HTTP_READERS), 7)
     }
@@ -172,6 +202,7 @@ async function watchProgramme(browser, { meeting, config, question, port, event,
     assert.equal(unexpected.size, 0)
     await finish()
   } finally {
+    if (publishing) console.log(JSON.stringify({ startup }))
     await load?.close()
     await Promise.allSettled(pages.map(page => page.close()))
     const ingressError = await ingress?.close().then(() => null, error => error)

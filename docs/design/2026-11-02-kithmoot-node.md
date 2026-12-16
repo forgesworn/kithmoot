@@ -32,8 +32,18 @@ Owner decisions, 2 November 2026:
   advanced option that warns it shows the person's home IP to guests.
 - ForgeSworn writes the software. It runs no node, relay, credential broker,
   directory or default for this.
+
 - A hosted server is not anonymous: the provider knows who pays. That is
   accepted. No hosting provider or purchase is recommended here.
+
+Proposed by decented, 13 December 2026, to replace "never at home" above, and
+not yet agreed: a node at home may host rooms, including rooms a family member
+opens for their friends under a host grant, when it is reached only through a
+gatehouse (a tunnel from a hosted machine, with TLS ending at home), so that
+the home address is never shown. A node whose own address is public is still
+not for a home line. The installer's wording and its address checks have not
+been changed to match. Hosting is described in
+[hosts on a node](../kithmoot-node-hosts.md).
 
 Tags: **[unverified]** marks a claim not checked against source, documentation
 or a running system for this design. **[decision]** marks an owner decision,

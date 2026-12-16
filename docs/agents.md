@@ -90,6 +90,121 @@ meant to stay open for days wants: the keeper is the room's availability, and
 people and their agents drift in and out around it. `--room-name` puts a
 name on the link, so everybody sent it calls the room the same thing.
 
+**Ask first.** `kithmoot-agent create --ask-first --admin <pubkey> ...`
+(or `KITHMOOT_ASK_FIRST=1`) makes a room whose link only knocks. The link
+(version 8) names the room and carries no key; opening it sends the keeper
+a request, and the keeper puts it to the room's admins as an approval card,
+"Rowan wants to join", with **let in** and **not now** (see "Approvals, in
+the room"). The first admin to answer decides. **Let in** hands the newcomer
+the room's key, the current epoch, the room's last month and word that the
+keeper answers for later keys; **not now** tells them so; no answer within
+about 85 seconds tells them nothing, and they can knock again. The room is
+made at epoch 1, under a key that is not the link's, and nothing is ever
+said under epoch 0. It needs at least one admin, since nobody else can let
+anybody in.
+
+The keeper skips the card for its admins, for anybody the room already
+knows (a member, signed in, proven by the request) and for an account an
+admin let in in the last ten minutes, and it never lets in somebody removed.
+A second knock from somebody already waiting waits on the same card, and at
+most eight cards are open at once. Members' own devices hand the key on to
+nobody in such a room: after a removal, a member who was away catches up
+from the keeper's desk alone. The keeper logs each knock in short forms
+only, never a name, a full key or the link: `knock 1a2b3c4d from a guest:
+asked 2 admins`, then `let in by an admin`, `not now` or `nobody answered`.
+
+A stored ask-first room goes on asking with or without the flag, and
+`--ask-first` on a room that already lets in anyone with its link is
+refused: every holder of that link already holds its key. Its state file is
+written as version 3, which an older keeper refuses rather than opening the
+old door on the same link. Conference rooms (`--ends`), Tor-only rooms and a
+node room's live keeper cannot ask first yet.
+
+**Switching a link room to asking first.** An admin turns on "Ask before
+letting people in" in the room: `{op:'ask-first', on:true}` on the `control`
+channel, honoured only from the keeper's admins. In a room whose link
+carries its key, the first `on` changes the door for good, in this order:
+
+1. The keeper's desk hands the room's key only to the members it knows now
+   (its member list) and its admins, and from then on to verified people let
+   in; never again to somebody merely because they hold the room's key, which
+   everybody who ever held the old link does. The roster adds nobody. The
+   keeper's own member desk shuts.
+2. A room never rekeyed moves to epoch 1 first, removing nobody: a room
+   that asks first is never written at epoch 0. Epoch 1 is still the room
+   before the change, which the old link's holders could read anyway.
+3. The state becomes version 3, with a new bearer, the old link's signed
+   retirement, who the room knows and the epoch it changed at. `rotatedAt`
+   is when the room left epoch 0, so a newcomer is handed the month since,
+   as a member is.
+4. The old link is retired (its holders are told "this invite link is no
+   longer valid"), the new knocking link opens, the storage list is signed
+   again at a later version, the keeper writes the new link to
+   `<state>.link`, and it announces the new state and link, signed.
+5. Only then does the room rekey, removing nobody, sealed as a scheduled
+   rekey is to every device seen in the last month. Members carry on without
+   knocking; one away at the time catches up from the keeper's desk. The
+   rekey comes last so that every updated member has heard the new link, and
+   shut its own desk, before the new key exists: a member desk still open
+   then would hand it to anybody holding the old link. A failed rekey is
+   tried again every half minute, and a keeper stopped before it makes it
+   when it starts.
+
+After that, `on` and `off` only decide whether a knock is put to the admins
+or let straight in; the link never again carries the key, and the removed
+are still refused. Once anybody has been removed, a knock is asked about
+even with asking off, since it may be the removed person under a new key.
+The same answer twice changes nothing. What was said before the switch
+stays readable: a newcomer is handed epoch 0 up to when the room left it,
+and the month since.
+
+The keeper says where its door stands in two signed `control` messages,
+checked against the inviter pinned in the link like `admins`, and newest
+version wins: `ask-first-state` (`on`, `can`, `version`), on every start,
+epoch, switch and `catalogue?`, from every keeper that knows the switch
+(`can: false` when this one cannot ask first); and, once the room asks
+first, `link` (the bearer of its version 8 link). A keeper that announces
+its admins but never `ask-first-state` is too old for the switch. An agent
+in the room that hears the signed change shuts its own member desk.
+
+What the keeper cannot do: shut the member desks on devices running an app
+from before the switch. Until somebody is removed, such a desk hands the
+room's key to anybody holding the old link who asks, so the change is only
+as tight as the oldest app still open in the room. Agents that joined on
+the old link cannot restart on it: give them the new link, and a verified
+agent the room knew comes straight in.
+
+**In the web and desktop app.** The room's admins see the switch on the
+privacy dial's "Decide who can join" step, and in Room details. Turning it
+sends `ask-first` and shows the switch waiting until the keeper's signed
+`ask-first-state` with a newer version says so; after 45 seconds without
+it, the switch says whether the keeper answered at all. Everybody else sees
+it locked, saying only the room's admins can change it. "Needs an update"
+shows only for a keeper heard announcing its admins at the room's current
+key that never said where its door stands. On a signed `link`, a member's
+app shuts its member desk, keeps the room as one that knocks, asks only the
+keeper's desk to catch up from then on, and shares the new link. A knock
+(`approval-request` carrying `knock`) is a card for the room's admins only,
+"Let in" or "Not now", saying "Signed in as" the account the person proved
+or "Name not checked"; an admin in another room gets it over that page, and
+Let in there opens the room and answers. A room made in a browser follows
+the same order when its maker turns the switch on: a room at its first key
+moves to a second, the change is saved, the new link and state are said,
+and the room rekeys last, the rekey owed until it happens.
+
+**Knock.** `kithmoot-agent join <version 8 link> --name Tally` knocks under
+the identity it will use in the room, and waits for an admin: it knocks
+again every 90 seconds until `--wait <minutes>` (10 by default) runs out,
+logging `waiting for an admin to let this agent in`, and stops on **not
+now**. Once let in, the keeper knows the account, so a restart is let in
+again with no card. An agent let into such a room answers the link for
+nobody.
+
+**Keeper info.** `kithmoot-agent keeper-info --state room.json` prints the
+keeper's authority key and room id, `authority <hex>` and `room <hex>`, and
+nothing else: what a storage node's `--group-keeper` line needs. It never
+prints the state, the link or a key, and logs nothing.
+
 For basic group chat and calls, the web app can instead create a persistent
 v3 group.  `kithmoot-agent join` reads its stored encrypted invitation with
 every member offline, without receiving an inviter signing key.  A keeper
@@ -638,7 +753,13 @@ participant by its credential.
 
 Who the agent listens to is the whole of the rule: a participant on the
 keeper's announced admin list, or the agent's own verified principal (see
-"Whose agent is this"). An answer from anybody else is ignored, and the
+"Whose agent is this"). A keeper's knock card (see "Ask first") is the same
+message with an id that starts `knock-` and a `knock` field, `{name?,
+participant?, verified}`, saying who is at the door: `participant` only
+when the request proved it, and the name already cut to 32 characters and
+cleaned. An app that does not know the field shows the card as it shows any
+other. The keeper keeps the outcome to itself rather than telling
+`onApproval` listeners. An answer from anybody else is ignored, and the
 agent says so to whoever drives it (`onApprovalIgnored`; the CLI logs it).
 The app shows the card only to those people, because a button whose click
 is ignored is a lie, and it shows everybody the outcome as a local line -

@@ -74,6 +74,77 @@ test('low-latency viewers share the first manifest wait and never replay it', { 
   assert.equal(reads.length, 3)
 })
 
+test('early viewers share retries until the first usable playlist, even after a whole-segment miss', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const initial = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await initial.done, [404, ''])
+
+  const wave = Array.from({ length: 10 }, () => viewer('index.m3u8').done)
+  const replies = Promise.all(wave)
+  await ready(11, 2)
+  reads[1].response.writeHead(404).end()
+  // Either the group retries once at the origin or the clients get
+  // another miss. An immediate response must fail the check.
+  await Promise.race([ready(11, 3), replies])
+  assert.equal(reads.length, 3)
+  reads[2].response.end('live')
+  for (const reply of await replies) assert.deepEqual(reply, [200, 'live'])
+
+  const later = viewer('index.m3u8')
+  await ready(12, 4)
+  reads[3].response.writeHead(404).end()
+  assert.deepEqual(await later.done, [404, ''])
+  assert.equal(reads.length, 4)
+})
+
+test('a shared retry stops when the last viewer leaves and can restart for a new viewer', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const first = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await first.done, [404, ''])
+
+  const leaving = viewer('index.m3u8')
+  await ready(2, 2)
+  reads[1].response.writeHead(404).end()
+  await ready(2, 3)
+  const closed = once(reads[2].response, 'close')
+  leaving.cancel()
+  await assert.rejects(leaving.done)
+  await closed
+  const next = viewer('index.m3u8')
+  await ready(3, 4)
+  reads[3].response.end('ready')
+  assert.deepEqual(await next.done, [200, 'ready'])
+})
+
+test('audio readiness is independent of picture startup and withdrawal interrupts a later wave', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal, undefined, false, 'event-radio')
+  const picture = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await picture.done, [404, ''])
+
+  const audio = viewer('audio/index.m3u8')
+  await ready(2, 2)
+  reads[1].response.end('#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=160000,AVERAGE-BANDWIDTH=128000,CODECS="mp4a.40.2"\nstream.m3u8\n')
+  assert.equal((await audio.done)[0], 200)
+  const wave = [viewer('index.m3u8'), viewer('index.m3u8')]
+  await ready(4, 3)
+  reads[2].response.writeHead(404).end()
+  await ready(4, 4)
+  const closed = once(reads[3].response, 'close')
+  control.abort()
+  await closed
+  for (const client of wave) assert.deepEqual(await client.done, [410, ''])
+  assert.deepEqual(await viewer('index.m3u8').done, [410, ''])
+  assert.equal(reads.length, 4)
+})
+
 test('withdrawing during startup closes the shared origin read and every viewer', { timeout: 5000 }, async t => {
   const control = new AbortController()
   const { reads, viewer, ready } = await fixture(t, control.signal, undefined, true)

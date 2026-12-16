@@ -1428,6 +1428,226 @@ include both trials. Private results are under `km-soak-20261215`.
 This exercise used simulated approvals on two Macs. Independent hosts,
 real phones, speech and two full runs with 2,000 players remain open.
 
+## Keeping a viewer close to live
+
+Short live segments start 2.5 seconds behind the live edge. Once the
+player selects complete segments, hls.js 1.7.4 no longer adjusts
+playback speed. A viewer can keep playing smoothly while falling
+several seconds behind the speaker.
+
+The private player now averages drift over a second of playback.
+When the average exceeds 350 ms with at least 1.2 seconds buffered,
+it plays at 1.02×. It restores normal speed within 150 ms of the
+target on average or when the buffer runs low. This correction never
+seeks. A pause, rewind or manual speed change suspends it. **Back to
+live** allows it to resume if the viewer uses normal playback speed. Whole-segment streams, longer segments and native HLS keep their
+previous behaviour.
+
+### Single viewer
+
+The [live-feed check](../experiments/meeting-audience/README.md#check-audio-only-playback)
+started one Chromium player on the M4 one second further behind than
+usual. It used FFmpeg 8.0.1 with x264, one-second keyframes, 16
+generated tones and Sapflow 8546dd3 in low-latency mode. The delay
+below is relative to the player's target, measured over the last five
+seconds of each 75-second run. It excludes capture and delivery time.
+
+| Correction | Initial delay | Final median delay | Rate limit | Result |
+| --- | ---: | ---: | ---: | --- |
+| Original | 1,216 ms | 1,231 ms | 1× | Late |
+| Sustained | 1,015 ms | 541 ms | 1.02× | Late |
+| Averaged | 1,020 ms | 159 ms | 1.02× | Pass |
+| Averaged | 1,015 ms | 134 ms | 1.02× | Pass |
+| Averaged | 1,018 ms | 151 ms | 1.02× | Pass |
+
+All five kept playing without seeks or waits. In the three averaged
+runs, all 34,464 individual tone checks passed. Each gained over
+900 ms of media time relative to elapsed time. Before this comparison,
+a 0.03 gain placed the weakest tone below the detector threshold even
+before encoding. We regenerated the input at the stage's 0.1 gain for
+both players and kept the −48 dB threshold. Hardware sound was off.
+The readings cannot establish speech quality or lip sync.
+
+### Full stage under load
+
+Six 20-minute cold starts used the same generated stage, 50 viewers
+and both protected shares each minute as the hour above. The first
+revision adjusted speed on a single observation. The next required
+sustained drift but stopped on one reading. Each late change missed
+five seconds at p95.
+The CPU columns give median idle percentages across the whole host.
+
+| Player | M4 / M1 viewers | M4 idle | M1 idle | Late changes / 40 | Incomplete windows | Stage gaps over 150 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 40 / 10 | 40.73 | 0.85 | 32 | 87 | 0 |
+| Immediate | 40 / 10 | 38.95 | 24.61 | 38 | 99 | 0 |
+| Original | 46 / 4 | 17.87 | 30.17 | 23 | 74 | 0 |
+| Immediate | 46 / 4 | 13.16 | 31.30 | 26 | 142 | 0 |
+| Sustained | 40 / 10 | 16.66 | 3.94 | 38 | 188 | 1,031 |
+| Sustained | 46 / 4 | 8.83 | 21.52 | 28 | 136 | 145 |
+
+**All six failed.** Other workloads changed during the runs. At least
+one host in every trial had less than 25% median CPU idle. Failures
+included exhausted buffers, missing tones and stage audio gaps. In
+the last trial just three of 46 M4 players registered accelerated
+playback. A speed adjustment requires buffered media. It cannot
+recover absent audio or frames. We have no evidence of a group
+improvement under load. Isolate the stage from the audience machines
+and measure delivery headroom before repeating the hour.
+
+The averaged revision then attempted the 46 / 4 split twice.
+Both trials ended early when a player failed to confirm a screen
+within 30 seconds. The M4 had 2.48% and 2.04% median CPU idle.
+The group remains unqualified with this revision.
+
+In separate ten-player checks starting before publication, both
+Chromium profiles passed both delivery modes on the M4. The M1 also
+had startup failures. With the original player all ten requests for
+the first playlist exhausted their 404 retries. In a diagnostic run
+with extra retries, the playlist arrived about 26 seconds after the
+publisher started, beyond the test timeout. The retry policy and test
+timeout remain unchanged. Investigate cold publication separately.
+
+[Aggregate results and source hashes](evidence/programme-drift-20261215.json)
+include the early failure and the individual playback checks.
+Private measurements are under `km-drift-20261215`.
+
+## Joining before publication
+
+On 15 December 2026 we held publication for 16 seconds after a narrow
+viewer displayed the waiting message. With the previous proxy, each
+of ten players received seven missing playlist responses and gave up.
+This happened in both the low-latency and whole-segment trials.
+
+The proxy now shares another short wait when players retry a missing
+master playlist. The wait ends on success, withdrawal or the last
+viewer leaving. Each later request group gets up to four seconds.
+The original browser retry count, playback timeout and checks remain
+in place. Audio and video start independently.
+
+We ran one synthetic capture on the M1 with FFmpeg 8.0.1, VideoToolbox
+and Sapflow. Ten Chromium contexts ran together on the M4 with hardware
+sound disabled. We allowed 40 starts per second. Each passing run also
+checked advancing pictures, alternating stereo tones, chat, pause,
+return to live and rejoining. Both capture profiles ran with no extra
+delay. The delayed two-second tests used the default Chromium profile
+for parts and the MP4 profile for whole segments. Both profiles ran
+with delayed publication and one-second keyframes.
+
+| Delivery | Keyframe interval | Extra delay | Last player after publication request |
+| --- | ---: | ---: | ---: |
+| Low-latency parts | 2 s | 0 s | 4.23 and 4.67 s |
+| Whole segments | 2 s | 0 s | 6.57 and 7.20 s |
+| Low-latency parts | 2 s | 16 s | 4.33 and 4.38 s |
+| Whole segments | 2 s | 16 s | 7.10 and 9.40 s |
+| Low-latency parts | 1 s | 0 s | 3.38 and 3.97 s |
+| Low-latency parts | 1 s | 16 s | 3.49 and 3.98 s |
+
+The clock starts when the runner asks the producer to start. It
+excludes time spent waiting before publication. The full stage test
+starts at Watch and checks every gallery marker. Even this narrower
+measurement exceeded three seconds. Keep two-second keyframes as
+the default pending further timing and picture quality measurements.
+This test isolates late publication. It leaves the original overloaded
+single-machine failure and full-stage capacity open.
+
+[Run data and source hashes](evidence/programme-startup-20261215.json)
+include the original failures and the wait before publication.
+Private logs are under `km-startup-20261215`.
+
+## Locating a shared audio interruption
+
+On 15 December 2026 we put the 16 stage pages, two protected shares,
+operator, producer and viewers on the same M4 Max. This removes the
+M1 and its tunnel from the test. The shared machine ran other workloads.
+Each viewer used a separate full Chromium context at nice 19. The stage
+kept its four-camera pages, with all 15 remote cameras at the producer.
+We kept one-second keyframes, VideoToolbox, low-latency Sapflow, cold
+simultaneous Watch clicks and a limit of 50 starts per second. All media
+was generated, broadcast approvals were simulated and speakers were off.
+
+### Checking the measurements
+
+The [stage report](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+now records which audio paths resumed after a gap longer than 150 ms.
+It keeps the longest interval between camera callbacks in each stage
+page for that sample and the one before it. A separate operator reading
+counts datagrams dropped in the interval containing its worst timer slip.
+
+For a control, a temporary test driver held stage page 6's main thread
+for 450 ms seven seconds after everyone verified the gallery. That
+page had a 496 ms camera interval in the preceding sample. All 32
+affected paths involved page 6. Its microphone was interrupted at
+15 listeners and its own 17 incoming feeds were interrupted. The
+operator dropped no datagrams. The run correctly failed. The driver
+used for the other trials contains no injected delay.
+
+### Five minutes on one machine
+
+Each five-minute run checked both presentations every minute. Gallery
+and slowest screen timings are p95 milliseconds. Missing tones count
+individual microphone checks. One pause can affect many stage paths.
+
+| Run | Viewers | Median CPU idle | Gallery | Screen | Missing tones | Gaps over 150 ms | Failed windows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 50 | 17.45% | 2,988 | 3,531 | 35 | 0 | 3 / 291 |
+| With path measurements | 50 | 12.92% | 3,008 | 10,642 | 64,616 | 1,450 | 15 / 290 |
+| One response listener | 50 | 5.17% | 3,101 | 11,777 | 299,188 | 0 | 76 / 289 |
+| One response listener | 10 | 38.90% | 2,120 | 2,495 | 0 | 0 | 0 / 299 |
+
+**All three 50-viewer trials failed.** In the second trial, the
+first severe interval included all 270 audio paths. Across the seven
+affected intervals and their preceding samples, no observed camera
+interval exceeded 126 ms. The operator timer slipped 1,631 ms. It
+dropped 426 datagrams in that snapshot interval and 180 in the next.
+These observations locate a shared interruption. They cannot establish
+why the operator was delayed.
+
+The last two trials collected the fragment for the withdrawal check
+from the paused viewer alone. Every viewer still had to play and
+then clear media. In the third trial all 50 viewers stalled despite
+zero severe stage gaps. Background load varied. The runs cannot
+establish a performance benefit from reducing response listeners.
+Ten viewers passed with 480,992 tone checks and no missing tones.
+
+### An hour with ten viewers
+
+**The hour failed.** The ten players shared 3,600.333 seconds of
+observation. The initial gallery took 2,104 ms at p95. The first
+incomplete check came about 467 seconds in. Overall, 202 of 3,573
+shared checks failed and 87 of 120 screen changes missed five seconds
+at p95. The slowest change took 15,263 ms at p95. The stage reported
+24,583 resumed gaps over 150 ms across 97 intervals. These are counts
+across audio paths. The first affected interval included all 270 paths.
+The first twelve examples showed no camera interval longer than 62 ms
+in the affected or preceding samples.
+
+Median host idle CPU over the trial was 34.95%. It fell below 25% in
+387 of 1,109 readings. All eleven readings between 610 and 647 seconds
+from the start of host sampling had between 0.24% and 1.90% idle CPU.
+The first severe stage interruption was around 612 seconds on the
+stage clock. The host sampler started during setup.
+
+| Worst operator timer slip in a snapshot | Snapshots | Severe stage windows | Gaps over 150 ms | Median time inside synchronous sends |
+| --- | ---: | ---: | ---: | ---: |
+| Over 150 ms | 57 | 94 | 24,140 | 70.85% |
+| Up to 150 ms | 664 | 3 | 443 | 23.26% |
+
+We matched the end offset of each stage window to the operator interval
+covering the same offset since its measurement start. The clocks start
+on opposite sides of an IPC exchange and each worklet reports a gap on
+resumption. This is an approximate comparison. Send time includes any
+time the process was descheduled. The operator's longest timer slip was
+1,596 ms, yet its snapshot interval recorded no drops. A low drop count
+alone cannot verify timely delivery. Isolate forwarding from competing
+work and measure how much time each native send takes under load before
+repeating the hour. Keep both the stage and independent player checks.
+
+[Measurements, failures and build hashes](evidence/programme-stage-pauses-20261215.json)
+include the earlier trials with the operator interval calculated from
+their saved snapshots. The hour used the final report directly.
+Private logs are under `km-sampling-20261215`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both

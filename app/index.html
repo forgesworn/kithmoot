@@ -2594,6 +2594,10 @@
             they follow the link.
           </p>
           <button id="ownLink" type="button" hidden>Make a link from this device</button>
+          <div id="askFirstRow" class="toggles switchRow" hidden>
+            <button id="toggleAskFirst" class="toggle" data-on="false" aria-pressed="false" aria-describedby="askFirstNote">Ask before letting people in</button>
+            <span id="askFirstNote" class="note inline"></span>
+          </div>
           <div id="knockRow" class="toggles switchRow" hidden>
             <button id="toggleKnock" class="toggle" data-on="false" aria-pressed="false">Ask me before letting people in</button>
             <span id="knockNote" class="note inline"></span>
@@ -3101,6 +3105,10 @@
             <p class="privacyDialHow" data-dial-how></p>
             <p class="privacyDialEvidence" data-dial-evidence hidden></p>
             <ul class="privacyDialRequirements" data-dial-requirements hidden></ul>
+          </div>
+          <div class="privacyDialSwitch" data-dial-switch hidden>
+            <label class="checkboxRow"><input type="checkbox" role="switch" data-dial-switch-input /> <span data-dial-switch-label></span></label>
+            <p class="note privacyDialSwitchNote" data-dial-switch-note hidden></p>
           </div>
           <div class="privacyDialActions">
             <button class="privacyDialOpen" type="button" data-dial-action hidden></button>

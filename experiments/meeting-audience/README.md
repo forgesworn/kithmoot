@@ -170,6 +170,14 @@ viewer. It checks a generated tone, the absence of video requests while
 listening, switching to a 720p picture and back, withdrawal and chat in
 both low-latency and whole-segment modes.
 
+A further 75-second check starts a video viewer one second behind the
+normal live target. The player must gain at least 400 ms of media time,
+keep the final five-second median delay within 500 ms of that target
+and never exceed 1.02×. Every sample must contain all 16 generated tones.
+A seek or wait during the interval fails the check. Run it separately
+with `node --test --test-name-pattern='behind live' listen.test.mjs`
+and the same Sapflow environment variable.
+
 ## Rehearse programme delivery with chat and voting
 
 Start a continuously publishing, disposable Sapflow event with two-second
@@ -229,6 +237,21 @@ levels and changing frequencies in each stereo channel over a common
 chat delivery, pause and return to live, release of media requests and
 rejoining. The narrowest viewport is 320 CSS pixels. The synthetic source
 does not exercise room consent or a live panel.
+
+To reproduce a late publisher, add `KITHMOOT_AUDIENCE_PUBLISH_DELAY_MS=16000`
+to the command. This waits after the narrow player displays the waiting
+message. The default is zero and the maximum is 20,000 ms. To isolate
+the publisher, follow [the separate browser setup](#count-simultaneous-decoders-on-separate-machines)
+with one loopback browser assigned all ten players. Omit the stage
+settings. Compare one and two seconds with
+`KITHMOOT_AUDIENCE_KEYFRAME_SECONDS` and the same capture profile.
+
+The `startup` result counts missing playlist responses at the viewers.
+`beforePublishMs` includes the initial Watch clicks, waiting for the
+message and the requested delay. The other times start when the runner
+asks for publication. They record the capture connection, each player's
+first successful master playlist and each player's first observed
+playback. Use the stage rehearsal for Watch-to-gallery timing.
 
 To put HTTP demand on the same programme while measuring the ten players,
 run the Playwright command above with `KITHMOOT_AUDIENCE_HTTP_READERS=1990`
@@ -521,11 +544,13 @@ producer run for nine seconds before anyone presses Watch. The limit is
 15,000 ms. This is a fixed delay, so check the actual startup timings
 before attributing a result to a live stream.
 
-With Sapflow's low-latency parts the proxy shares the first
-`index.m3u8` request while the encoder starts. It retries a missing
-manifest every 100 ms for about three seconds, once per event. Withdrawal
-or the last viewer leaving cancels the wait. Completed replies are never
-replayed. Whole segments retain their existing loading behaviour.
+With Sapflow's low-latency parts the proxy checks a missing first
+`index.m3u8` every 100 ms for about three seconds. Whole segments return
+the first miss immediately. After a miss, overlapping viewers share a
+check every 250 ms for up to four seconds per request group. This stops
+on the first success, independently for video and audio. Withdrawal or
+the last viewer leaving cancels the wait. Completed replies are never
+replayed.
 
 Use `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` to test a shorter video
 interval with parts. The default is two seconds. More frequent keyframes
@@ -558,7 +583,11 @@ counters just before the common sampling period. `firstGalleryMs` measures
 from clicking Watch to the first verified gallery. `firstMediaMs` is its
 position on the player's timeline. Stalls or missing tones after that
 first gallery during the join period also fail the run. `playback` includes
-the join counters, so do not add them together.
+the join counters, so do not add them together. `acceleratedTicks`
+counts tone samples taken above normal speed. `maxRate` records the
+highest sampled speed and `rateChanges` counts rate change events.
+Check these alongside the buffer and tone readings. A player that
+runs out of data cannot catch up by playing faster.
 
 Each viewer records the Chromium video decoder flag as `platform`,
 `software`, `mixed` if it changes, or `unknown` if absent. A platform
@@ -599,3 +628,30 @@ began. `gapWindows` lists intervals where the stage reported a resumed
 audio gap over 20 ms. The producer counts are a subset of the stage counts.
 An interval can span a phase change, and the worklet can report a gap
 after it ends. Use these times to narrow the search for a stall.
+
+Use `severeAudio` alongside `measurement.operatorTimer` to investigate a
+stage audio gap longer than 150 ms. `windows` counts all affected sample
+intervals. The first twelve examples keep the start and end offsets and
+one row per affected audio path. Each row holds the zero-based listener
+and sender positions, source role (`camera` for a microphone or `screen`
+for presentation audio), number of resumed gaps over 150 ms and number
+of late decoder drops in that interval. Several gaps can occur on one
+path. The producer occupies position 1.
+
+For each stage page, `cameraIntervalMs` gives the longest interval between
+generated camera callbacks ending in the sample. The callback normally
+runs every 50 ms. `previousCameraIntervalMs` covers the preceding sample
+because the gap report arrives when audio resumes. A null value means
+there was no reading. The first sample excludes setup. These durations
+come from each page's own monotonic clock. They can help distinguish
+one delayed page from a wider forwarding problem. They cannot establish
+the cause of an interruption on their own.
+
+`operatorTimer.peakInterval` gives the start and end of the operator
+snapshot interval containing its longest timer slip, with the number
+of datagrams dropped during that interval. Times are relative to the
+operator's measurement start. The controller starts its stage clock
+after receiving that snapshot. The intervals are useful for comparison
+but their boundaries need not align. The count includes any drops before
+and after the slip within the same interval. Missing or decreasing
+counters leave the interval out of the summary.

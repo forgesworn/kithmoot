@@ -132,7 +132,7 @@ for (const engine of [chromium, webkit]) {
   })
 }
 
-test('a new viewer skips leading gaps before choosing the first programme fragment', async () => {
+test('a new viewer skips leading gaps and only corrects drift on short live segments', async () => {
   const state = await mkdtemp(join(tmpdir(), 'meeting-start-'))
   const now = Date.now()
   const config = await prepareMeeting({ question: 'Which topic?', labels: ['Alpha', 'Beta'],
@@ -184,6 +184,7 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
         Hls.prototype.trigger = function (event, data) {
           if (event === Hls.Events.LEVEL_UPDATED) updates++
           if (event === Hls.Events.FRAG_LOADING && typeof data.frag.sn === 'number') {
+            window.decoder = this
             window.firstFragment ??= { sequence: data.frag.sn, parts: this.lowLatencyMode, latency: this.targetLatency, updates }
           }
           return trigger.apply(this, arguments)
@@ -193,6 +194,47 @@ test('a new viewer skips leading gaps before choosing the first programme fragme
       await viewer.waitForFunction(() => window.firstFragment !== undefined, undefined, { timeout: 5000 })
       assert.deepEqual(await viewer.evaluate(() => window.firstFragment), {
         sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
+      })
+      // Hold the playlist target still and simulate the player clock
+      // falling behind. Keep the actual HLS startup and media controls.
+      const speeds = await viewer.evaluate(() => {
+        const media = document.querySelector('video')
+        let now = 10, ahead = 2
+        const ranges = { length: 1, start: () => 0, end: () => now + ahead }
+        Object.defineProperty(window.decoder, 'liveSyncPosition', { get: () => 11 })
+        Object.defineProperties(media, {
+          currentTime: { get: () => now, set: t => { now = t } },
+          paused: { value: false }, played: { value: ranges }, buffered: { value: ranges },
+          seekable: { value: ranges }, readyState: { value: 4 },
+        })
+        function sample(t, buffer = 2) {
+          now = t
+          ahead = buffer
+          media.dispatchEvent(new Event('timeupdate'))
+          return media.playbackRate
+        }
+        function drift() { return [sample(9), sample(10)] }
+        function seek(live) {
+          if (live) document.getElementById('edge').click()
+          media.dispatchEvent(new Event('seeking'))
+          media.dispatchEvent(new Event('seeked'))
+          return drift()
+        }
+        const initial = [...drift(), sample(10.7), sample(10.95), sample(11.05)]
+        const lowBuffer = [...drift(), sample(10, .5)]
+        const rewind = seek(false)
+        const returnToLive = seek(true)
+        media.dispatchEvent(new Event('pause'))
+        const paused = drift()
+        seek(true)
+        media.playbackRate = 1.25
+        const manual = drift()
+        return { initial, lowBuffer, rewind, returnToLive, paused, manual }
+      })
+      const catchUp = duration === 1 ? 1.02 : 1
+      assert.deepEqual(speeds, {
+        initial: [1, catchUp, catchUp, catchUp, 1], lowBuffer: [1, catchUp, 1],
+        rewind: [1, 1], returnToLive: [1, catchUp], paused: [1, 1], manual: [1.25, 1.25],
       })
       await viewer.close()
     }

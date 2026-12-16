@@ -188,6 +188,38 @@ export type ControlMessage =
   /** An admin: keeper, close the room. */
   | { op: 'close' }
   /**
+   * An admin: keeper, ask before letting people in (`on`), or stop asking.
+   * The first `on` in a room whose link carries its key changes the door
+   * for good: a new link that only knocks, the old one retired, the room
+   * rekeyed, and from then on the keeper's desk hands the key only to the
+   * members it knew then and the people let in since. After that `on` and
+   * `off` change only whether a knock is put to the admins or let straight
+   * in; the door never again carries the key. Idempotent; from anybody but
+   * an admin, ignored.
+   */
+  | { op: 'ask-first'; on: boolean }
+  /**
+   * The keeper: whether the room asks before letting people in, and whether
+   * this keeper can ask at all. Signed by the authority over the room id,
+   * the version and both flags (`signAskFirstState` in `ask-first.ts`); a
+   * client checks it against the inviter pinned in its link and takes only
+   * the highest version. Sent when the keeper starts, on every epoch, on
+   * every switch and in answer to `catalogue?`. A keeper that announces its
+   * admins and never this predates the switch. Like `storage`, any member may
+   * repost it, so it has no `host`.
+   */
+  | { op: 'ask-first-state'; on: boolean; can: boolean; version: number; sig: string }
+  /**
+   * The keeper of a room that asks first: its link is now the version 8 link
+   * for this room and authority with this bearer (64 hex). Signed by the
+   * authority over the room id, the version, the room's `rotatedAt` and the
+   * bearer (`signRoomLink` in `ask-first.ts`); a client checks it against its
+   * pinned inviter, takes the highest version, stores the rotation with that
+   * `rotatedAt`, and shares that link from then on. Sent with
+   * `ask-first-state`.
+   */
+  | { op: 'link'; bearer: string; version: number; rotatedAt: number; sig: string }
+  /**
    * An admin: this participant, please stop sending. A request the target's
    * own client honours by stopping its outgoing tracks, and nothing more:
    * media goes device to device, so nothing in the middle could enforce it,
@@ -220,11 +252,30 @@ export type ControlMessage =
    * verified principal (`AgentOwnership`). Anybody else's answer is
    * ignored, and the agent says so to whoever is driving it.
    */
-  | { op: 'approval-request'; id: string; text: string; options?: string[]; expiresAt?: number }
+  | { op: 'approval-request'; id: string; text: string; options?: string[]; expiresAt?: number; knock?: KnockDetails }
   /** A person's answer to an `approval-request`, one of its options. The
    *  sender is the chat message's credential-bound participant, which is
    *  what makes it a signed answer. */
   | { op: 'approval'; id: string; verdict: string; note?: string }
+
+/**
+ * Who is knocking, on a keeper's `approval-request` whose id starts
+ * `knock-`: somebody opened the room's ask-first link and the keeper is
+ * asking its admins whether to let them in. `name` is what the person calls
+ * themselves, a claim like any display name. `participant` is the account
+ * they proved they hold, present exactly when `verified` is true: a claimed
+ * account with no proof is not carried at all. Additive: a reader that
+ * predates it drops it and shows the question's text alone.
+ */
+export interface KnockDetails {
+  name?: string
+  participant?: string
+  verified: boolean
+}
+
+/** The longest name a knock carries as written, before it is sanitised as a
+ *  display name (which caps it shorter). Anything longer is no knock. */
+const MAX_KNOCK_NAME = 64
 
 const HEX64 = /^[0-9a-f]{64}$/
 /** A rename's id: 16 random bytes in lower-case hex, as a message id is. */
@@ -245,6 +296,27 @@ const MAX_DESCRIPTION = 140
 
 function str(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined
+}
+
+/** A knock as `KnockDetails` has it, or undefined for anything else. */
+function readKnock(raw: unknown): KnockDetails | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const k = raw as Record<string, unknown>
+  if (typeof k.verified !== 'boolean') return undefined
+  const out: KnockDetails = { verified: k.verified }
+  if (k.name !== undefined) {
+    if (typeof k.name !== 'string' || [...k.name].length > MAX_KNOCK_NAME) return undefined
+    const name = sanitiseDisplayName(k.name)
+    if (name) out.name = name
+  }
+  const participant = typeof k.participant === 'string' ? k.participant.toLowerCase() : undefined
+  if (k.participant !== undefined && (participant === undefined || !HEX64.test(participant))) return undefined
+  // An account is carried only beside the proof that it is theirs.
+  if (k.verified) {
+    if (participant === undefined) return undefined
+    out.participant = participant
+  }
+  return out
 }
 
 export function encodeControl(message: ControlMessage): string {
@@ -486,6 +558,23 @@ export function decodeControl(text: string): ControlMessage | null {
     }
     case 'close':
       return { op: 'close' }
+    case 'ask-first':
+      if (typeof m.on !== 'boolean') return null
+      return { op: 'ask-first', on: m.on }
+    case 'ask-first-state': {
+      if (typeof m.on !== 'boolean' || typeof m.can !== 'boolean') return null
+      if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
+      return { op: 'ask-first-state', on: m.on, can: m.can, version: m.version as number, sig: m.sig.toLowerCase() }
+    }
+    case 'link': {
+      const bearer = typeof m.bearer === 'string' ? m.bearer.toLowerCase() : undefined
+      if (bearer === undefined || !HEX64.test(bearer)) return null
+      if (!Number.isSafeInteger(m.version) || (m.version as number) < 0) return null
+      if (!Number.isSafeInteger(m.rotatedAt) || (m.rotatedAt as number) <= 0) return null
+      if (typeof m.sig !== 'string' || !/^[0-9a-f]{128}$/i.test(m.sig)) return null
+      return { op: 'link', bearer, version: m.version as number, rotatedAt: m.rotatedAt as number, sig: m.sig.toLowerCase() }
+    }
     case 'approval-request': {
       const id = str(m.id, 64)
       const text = str(m.text, MAX_APPROVAL_TEXT)
@@ -500,6 +589,9 @@ export function decodeControl(text: string): ControlMessage | null {
         if (!Number.isSafeInteger(m.expiresAt) || (m.expiresAt as number) <= 0) return null
         out.expiresAt = m.expiresAt as number
       }
+      // Dropped rather than refused when malformed: the question still reads.
+      const knock = m.knock === undefined ? undefined : readKnock(m.knock)
+      if (knock) out.knock = knock
       return out
     }
     case 'approval': {

@@ -29,6 +29,12 @@ it('collects anonymous ballots for a fixed roster and publishes a consistent tal
     ledger = new NodeLedger(join(directory, 'ledger.sqlite'), options)
     const supervisor = { ledger, host: options.host, now: options.now } as NodeSupervisor
     server = nodeHttp(supervisor, { origin, origins: [], serviceKey: options.serviceKey })
+    // Ballots and the tally check are synchronous proof work on the server's
+    // own event loop. Run past the node's five-second idle timeout, the server
+    // closes a pooled socket just as fetch reuses it, and the request fails
+    // with ECONNRESET on a slow machine. Real clients are other processes, so
+    // the fixture keeps idle connections open instead.
+    server.keepAliveTimeout = 0
     await once(server.listen(0, '127.0.0.1'), 'listening')
     base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   }

@@ -20,7 +20,23 @@ export interface RoomRotation {
   members?: string[]
   removed?: string[]
   needsApproval?: true
+  /** The newest signed `ask-first-state` heard for the room, as it was
+   *  verified: whether its maker's device asks before letting people in. */
+  askFirst?: SignedAskFirstState
+  /** On the maker's device of a room it changed to asking first: the link
+   *  it retired, so it can publish the retirement again. */
+  retired?: RetiredLink
+  /** When the maker last told the room about the change, in unix seconds. */
+  announced?: number
+  /** The room's authority answers catch-up (its grant or its keeper said so),
+   *  and only it is asked: `epochCatchUp: 'authority'`. Kept for good. */
+  desk?: 'authority'
 }
+
+export interface SignedAskFirstState { on: boolean; can: boolean; version: number; sig: string }
+/** `epoch`: the room's epoch when it changed. Whoever held the old link may
+ *  hold that key, so the maker moves the room past it. */
+export interface RetiredLink { bearer: string; persistent?: true; epoch?: number }
 
 interface StoredRotation {
   link: string
@@ -33,6 +49,10 @@ interface StoredRotation {
   members?: string[]
   removed?: string[]
   needsApproval?: true
+  askFirst?: SignedAskFirstState
+  retired?: RetiredLink
+  announced?: number
+  desk?: 'authority'
 }
 
 function roomPrefix(roomId: string): string {
@@ -53,6 +73,29 @@ function participants(value: unknown): string[] | undefined {
   if (value === undefined) return undefined
   if (!Array.isArray(value) || value.some(key => typeof key !== 'string' || !HEX.test(key))) invalid()
   return [...new Set(value)]
+}
+
+function askFirstState(value: unknown): SignedAskFirstState | undefined {
+  if (value === undefined) return undefined
+  const state = value as Partial<SignedAskFirstState> | null
+  if (!state || typeof state.on !== 'boolean' || typeof state.can !== 'boolean' || !Number.isSafeInteger(state.version) ||
+      (state.version as number) < 0 || typeof state.sig !== 'string' || !/^[0-9a-f]{128}$/.test(state.sig)) invalid()
+  return { on: state.on, can: state.can, version: state.version as number, sig: state.sig }
+}
+
+function retiredLink(value: unknown): RetiredLink | undefined {
+  if (value === undefined) return undefined
+  const link = value as Partial<RetiredLink> | null
+  if (!link || typeof link.bearer !== 'string' || !HEX.test(link.bearer) || (link.persistent !== undefined && link.persistent !== true) ||
+      (link.epoch !== undefined && (!Number.isSafeInteger(link.epoch) || link.epoch < 1 || link.epoch > MAX_EPOCH))) invalid()
+  return { bearer: link.bearer, ...(link.persistent ? { persistent: true } : {}), ...(link.epoch !== undefined ? { epoch: link.epoch } : {}) }
+}
+
+/** The newer of two signed states. */
+function newerState(a: SignedAskFirstState | undefined, b: SignedAskFirstState | undefined): SignedAskFirstState | undefined {
+  if (!a) return b
+  if (!b) return a
+  return b.version > a.version ? b : a
 }
 
 function decodeRotation(raw: string, roomId: string, participant: string): RoomRotation {
@@ -80,10 +123,18 @@ function decodeRotation(raw: string, roomId: string, participant: string): RoomR
     return { epoch: item.epoch, secret: hexToBytes(item.secret), leftAt: item.leftAt }
   })
   if (new Set(past.map(item => item.epoch)).size !== past.length) invalid()
+  const askFirst = askFirstState(value.askFirst)
+  const retired = retiredLink(value.retired)
+  if (value.announced !== undefined && (!Number.isSafeInteger(value.announced) || value.announced < 0)) invalid()
+  if (value.desk !== undefined && value.desk !== 'authority') invalid()
   return {
     participant, link: value.link, past, ...(ownerSk ? { ownerSk } : {}),
     members: participants(value.members), removed: participants(value.removed),
     ...(value.needsApproval ? { needsApproval: true } : {}),
+    ...(askFirst ? { askFirst } : {}),
+    ...(retired ? { retired } : {}),
+    ...(value.announced !== undefined ? { announced: value.announced } : {}),
+    ...(value.desk ? { desk: value.desk } : {}),
     admission: { secret: original, epoch: { epoch, secret: hexToBytes(value.epochSecret!), rotatedAt } },
   }
 }
@@ -139,6 +190,10 @@ export function storeRoomRotation(store: DeviceStore, roomId: string, state: Roo
     throw new Error('This invitation does not match the latest room key this device holds.')
   }
   const ownerSk = state.ownerSk ?? previous?.ownerSk
+  const askFirst = newerState(previous?.askFirst, state.askFirst)
+  const retired = state.retired ?? previous?.retired
+  const announced = Math.max(state.announced ?? -1, previous?.announced ?? -1)
+  const desk = state.desk ?? previous?.desk
   const stored: StoredRotation = {
     link: state.link,
     roomSecret: bytesToHex(state.admission.secret),
@@ -149,6 +204,10 @@ export function storeRoomRotation(store: DeviceStore, roomId: string, state: Roo
     ...(ownerSk ? { ownerSk: bytesToHex(ownerSk) } : {}),
     members: state.members, removed: state.removed,
     ...(state.needsApproval ? { needsApproval: true } : {}),
+    ...(askFirst ? { askFirst } : {}),
+    ...(retired ? { retired } : {}),
+    ...(announced >= 0 ? { announced } : {}),
+    ...(desk ? { desk } : {}),
   }
   const raw = JSON.stringify(stored)
   const validated = decodeRotation(raw, roomId, state.participant)

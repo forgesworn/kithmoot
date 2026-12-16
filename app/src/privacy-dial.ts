@@ -1,16 +1,25 @@
 import { connectDialInput, dialAngle } from './privacy-dial-input.js'
 import { privacyAgentPrompt, privacyLevel, type PrivacyJourneyAction, type PrivacyMilestone } from './privacy-journey.js'
+import { stepSwitchView, type StepSwitch } from './privacy-switch.js'
+
+/** Settings the dial changes in place, on this device. */
+export type QuickPrivacyAction = 'profiles' | 'delivery'
+const QUICK: readonly PrivacyJourneyAction[] = ['profiles', 'delivery'] satisfies QuickPrivacyAction[]
 
 interface DialView {
   scope: 'device' | 'room'
   key: string
   milestones: readonly PrivacyMilestone[]
-  apply: (action: 'profiles' | 'delivery') => boolean
+  apply: (action: QuickPrivacyAction) => boolean
   canOpen: (action: PrivacyJourneyAction) => boolean
   open: (action: PrivacyJourneyAction, from: HTMLElement) => void
+  /** A step's switch was turned towards `to`. The caller changes the setting
+   *  and renders again with the facts: pending, then on, off or failed. */
+  toggle?: (setting: StepSwitch['setting'], to: boolean) => void
 }
 
 const panels = new WeakMap<HTMLElement, (view: DialView) => void>()
+let dials = 0
 
 export function renderPrivacyDial(root: HTMLElement, view: DialView): void {
   let update = panels.get(root)
@@ -31,6 +40,11 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   const action = field<HTMLButtonElement>('action')
   const reset = field<HTMLButtonElement>('reset')
   const requirements = field('requirements')
+  const toggleRow = field('switch')
+  const toggleInput = field<HTMLInputElement>('switch-input')
+  const toggleNote = field('switch-note')
+  toggleNote.id = `privacyDialSwitchNote-${++dials}`
+  toggleInput.setAttribute('aria-describedby', toggleNote.id)
   const scale = field('marks')
   const count = Number(range.max)
   const copy = field<HTMLButtonElement>('copy')
@@ -54,7 +68,8 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
   let earned = 1
   let preview: number | undefined
   let currentAction: PrivacyJourneyAction | undefined
-  let quick: 'profiles' | 'delivery' | undefined
+  let quick: QuickPrivacyAction | undefined
+  let currentToggle: StepSwitch | undefined
   let prompt = ''
   let renderedGuidance = ''
   let renderedRequirements = ''
@@ -93,7 +108,8 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
     field('evidence').hidden = !milestone.evidence
     field('evidence').classList.toggle('ready', milestone.achieved)
     const requirementList = milestone.requirements ?? []
-    const requirementKey = JSON.stringify(requirementList)
+    // A requirement's button belongs to the room it was made for.
+    const requirementKey = JSON.stringify([view.key, requirementList])
     if (renderedRequirements !== requirementKey) {
       renderedRequirements = requirementKey
       requirements.replaceChildren(...requirementList.map(requirement => {
@@ -116,9 +132,24 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
       }))
       requirements.hidden = !requirementList.length
     }
+    // The switch: shown whether the step is met or not, as the facts say.
+    currentToggle = milestone.toggle
+    toggleRow.hidden = !currentToggle
+    if (currentToggle) {
+      const shown = stepSwitchView(currentToggle)
+      setText('switch-label', currentToggle.label)
+      toggleInput.checked = shown.checked
+      toggleInput.disabled = shown.locked
+      toggleInput.setAttribute('aria-disabled', String(shown.locked || shown.busy))
+      toggleInput.setAttribute('aria-busy', String(shown.busy))
+      toggleRow.dataset.state = currentToggle.status
+      setText('switch-note', shown.note)
+      toggleNote.hidden = !shown.note
+      toggleNote.setAttribute('role', shown.alert ? 'alert' : 'status')
+    }
     currentAction = milestone.action && view.canOpen(milestone.action) ? milestone.action : undefined
     action.hidden = !currentAction
-    quick = !milestone.achieved && (currentAction === 'profiles' || currentAction === 'delivery') ? currentAction : undefined
+    quick = !milestone.achieved && currentAction && QUICK.includes(currentAction) ? currentAction as QuickPrivacyAction : undefined
     setText('action', quick === 'profiles' ? 'Turn off public lookups'
       : quick === 'delivery' ? 'Turn off confirmations on this device' : milestone.actionLabel ?? '')
     reset.hidden = level === next
@@ -150,6 +181,21 @@ function connectDial(root: HTMLElement): (view: DialView) => void {
     view.open(target, from)
   }
 
+  // A pending or read-only switch does not move: what it shows is the facts.
+  toggleInput.addEventListener('click', event => {
+    const toggle = currentToggle
+    if (!toggle || toggle.status === 'pending' || toggle.status === 'locked' || !view.toggle) event.preventDefault()
+  })
+  toggleInput.addEventListener('change', () => {
+    const toggle = currentToggle
+    if (!toggle || toggle.status === 'pending' || toggle.status === 'locked' || !view.toggle) return
+    const to = toggleInput.checked
+    // Back to the facts until the caller says otherwise.
+    toggleInput.checked = toggle.on
+    // Keep the same step on screen so the change has visible feedback.
+    preview = Number(range.value)
+    view.toggle(toggle.setting, to)
+  })
   connectDialInput(field('face'), range, select)
   down.addEventListener('click', () => select(Number(range.value) - 1))
   up.addEventListener('click', () => select(Number(range.value) + 1))
