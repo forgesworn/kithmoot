@@ -148,7 +148,9 @@ async function connect(session) {
         // hls.js otherwise moves the target a second further back after
         // a stall. followLive already waits for a safe buffer to resume.
         player.config.liveSyncOnStallIncrease = 0
-        player.targetLatency = 2.5
+        // WHIP requests keyframes at intervals. A late response can
+        // stretch a segment past a second, so keep more media in hand.
+        player.targetLatency = panel.hasAttribute('data-whip') ? 3.25 : 2.5
       }
       const target = player.liveSyncPosition
       if (target == null) return

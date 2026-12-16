@@ -2178,6 +2178,60 @@ more players, compare the forwarder's send timing and the producer's
 arrival bursts over a wired path. Private test reports and the controlled
 comparison are under `km-recovery-20261216`.
 
+## Publishing directly to Sapflow
+
+The [generated stage can now publish over WHIP](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow).
+Chromium sends H.264 and Opus from the composed picture and authorised
+audio mix. Sapflow receives WebRTC and packages low-latency HLS. This
+bypasses MediaRecorder, the KithMoot RTMPS receiver and the external
+FFmpeg executable. The browser still encodes the media. We verified
+the outgoing codecs but did not measure hardware encoder use.
+
+We kept this on loopback. All 16 speakers, two masked screen shares,
+the forwarder, Sapflow and ten Chromium viewers shared one M4 Max.
+Ordinary stage listeners received four remote cameras. The producer
+received 15. Mixed trials had five viewers at 720p and five at 360p.
+Full trials had ten at 720p. The controller requested one-second
+keyframes. For the direct runs a stand-in first on PATH would record
+and fail any FFmpeg invocation. It recorded none. The control used
+Homebrew FFmpeg 8.0.1 with VideoToolbox and the same Sapflow origin.
+
+### Starting the stream and joining it
+
+The gallery target is three seconds from the viewer's click at p95.
+The last column measures from the producer command until every gallery
+was verified, including any deliberate wait before viewers joined.
+
+| Ingest and viewers | Wait before joining | Sample | Gallery p95 | Missed microphone checks | Result | Producer to all galleries |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| RTMPS mixed | 0 | 50 s | 2,095 ms | 0 | Pass | 2,445 ms |
+| WHIP mixed | 0 | 50 s | 3,114 ms | 80 | Fail | 3,359 ms |
+| WHIP mixed | 5 s | 90 s | 413 ms | 0 | Pass | 5,635 ms |
+| WHIP full | 5 s | 90 s | 420 ms | 0 | Pass | 5,618 ms |
+| WHIP mixed | 5 s | 180 s | 416 ms | 0 | Pass | 5,697 ms |
+
+A separate trace showed Sapflow waiting about 2.5 seconds for sender
+reports to align audio and video. Short WHIP segments can also stretch
+while waiting for the next keyframe. At the existing 2.5-second playback
+target, the two 90-second trials lost 48 and 600 tone checks. We changed
+the short-segment WHIP target to 3.25 seconds. Both repeats then passed.
+The screen change cost rose from about 3.1 to 3.8 seconds. Resource
+contention varied between runs. The RTMPS target stays at 2.5 seconds.
+
+All ten players advanced together for 180.965 seconds in the longer
+trial. All 289,680 tone checks passed. Six protected screen switches
+took 3,620–3,671 ms at p95. Sapflow acknowledged both session removals.
+Every player cleared within 37 ms and the meeting refused the old
+playlists and fragments. These checks do not establish public access
+control or permanent deletion of previously downloaded media.
+
+Keep RTMPS as the default. The direct path still misses the cold-start
+budget. Preserve the audio and video alignment check when investigating
+the initial delay. The [nine comparison runs](evidence/programme-direct-sapflow-20261216.json)
+include the earlier playback target. Private reports are under
+`km-sapstage-20261216`. These were generated sources on one machine,
+with no phones or public broadcast.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

@@ -354,8 +354,10 @@ cannot recall copies already delivered or stop access to a separate origin.
 Use the [realtime setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations),
 including the pinned RelaySwarm operator and the Sapflow realtime WASM.
 The HLS origin is a separate Sapflow executable. Run from the KithMoot
-root with Node 24, OpenSSL, the compatible FFmpeg publisher and an absolute
-path to that executable. Use disposable synthetic media on loopback.
+root with Node 24 and an absolute path to that executable. The default
+RTMPS path needs OpenSSL and the compatible FFmpeg publisher. The
+[browser WHIP path](#publish-directly-from-chromium-to-sapflow) uses
+neither. Use disposable synthetic media on loopback.
 The producer is the second participant. By default it runs on the same
 machine as the operator.
 
@@ -552,6 +554,44 @@ The stage rehearsal also enforces the [watch targets](../../docs/experience-and-
 A gallery p95 over three seconds, either screen change p95 over five
 seconds or buffering p95 over 0.5% fails the run even when every player
 keeps playing. The report retains the measurements for diagnosis.
+
+### Publish directly from Chromium to Sapflow
+
+For the generated stage on **one machine**, you can skip FFmpeg and
+the RTMPS receiver. In the setup above, use a Sapflow binary with WHIP
+support and a Chromium build offering H.264 and Opus. Keep the programme
+producer on the Sapflow host. Leave `KITHMOOT_AUDIENCE_VIDEO_ENCODER`
+unset. This example starts ten independent viewers together, five at
+each size.
+
+```sh
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
+  REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=30 \
+  REALTIME_STAGE_AUDIENCE=1 KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow \
+  KITHMOOT_AUDIENCE_INGEST=whip KITHMOOT_AUDIENCE_HLS_MODE=low-latency \
+  KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1 KITHMOOT_AUDIENCE_SAVE_DATA=5 \
+  KITHMOOT_AUDIENCE_LOCAL_BROWSER=chromium KITHMOOT_AUDIENCE_SAMPLE_SECONDS=90 \
+  npm run test:realtime
+```
+
+The browser encodes the authorised mix once per requested size. Two
+sizes use two WebRTC uploads from the producer. The controller exchanges
+offers with a temporary local WHIP listener and keeps the password and
+session addresses out of the audience. There is no fallback to another
+encoder. `audienceStartup.ingest` reports the selected path. For WHIP,
+the keyframe interval controls requests to the browser. Actual frame
+spacing depends on the encoder.
+
+The producer checks outbound H.264 and Opus bytes before announcing the
+mix. On withdrawal it stops the composed tracks. The meeting retires
+the feeds and the controller requires Sapflow to acknowledge removal of
+each session. Check `audience.withdrawnWhipSessions` alongside the player
+clearance and old fragment checks.
+
+Keep WHIP on loopback with generated sources. This trial does not
+qualify a public origin, other browsers or hardware encoding. The
+default remains `KITHMOOT_AUDIENCE_INGEST=rtmps`. See the
+[comparison](../../docs/programme-listening.md#publishing-directly-to-sapflow).
 
 ### Count simultaneous decoders on separate machines
 

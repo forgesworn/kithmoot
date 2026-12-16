@@ -336,6 +336,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   the local microphone stayed audible. Both 50-player runs lost remote
   sound without buffering. Isolate the arrival and decoder delays with
   ten players before repeating the hour on dedicated hosts.
+  The [direct Sapflow trial](programme-listening.md#publishing-directly-to-sapflow)
+  delivered both sizes to ten viewers for three minutes after a five-second
+  warm-up. Cold start still failed. Retest both before increasing load.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

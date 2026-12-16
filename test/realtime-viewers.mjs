@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export function audienceProfile(env) {
+  const ingest = env.KITHMOOT_AUDIENCE_INGEST ?? 'rtmps'
+  assert(ingest === 'rtmps' || ingest === 'whip', 'Choose rtmps or whip for local audience ingest')
+  assert(ingest !== 'whip' || !env.KITHMOOT_AUDIENCE_VIDEO_ENCODER, 'WHIP uses browser H.264 encoding')
   const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? 'shell'
   assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
@@ -45,7 +48,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { local, localBrowser, total, saveData, port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
+  return { ingest, local, localBrowser, total, saveData, port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -75,7 +78,7 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, saveData: profile.saveData, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+    return await run({ cohorts, ingest: profile.ingest, saveData: profile.saveData, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
       sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))

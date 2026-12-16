@@ -22,19 +22,19 @@ function isPlaylist(file) {
 
 // Extra feeds use Sapflow's single local variant. The advertised rates
 // describe recent segments, not a hard limit on future transfer.
-function matchesMaster(body, audio) {
+function matchesMaster(body, audio, whipIngest) {
   const lines = body.toString('utf8').trim().split(/\r?\n/).filter(Boolean)
   if (lines.length !== 5 || lines[0] !== '#EXTM3U' || lines[1] !== '#EXT-X-VERSION:9'
     || lines[2] !== '#EXT-X-INDEPENDENT-SEGMENTS' || lines[4] !== 'stream.m3u8') return false
   if (audio) return /^#EXT-X-STREAM-INF:BANDWIDTH=\d+,AVERAGE-BANDWIDTH=\d+,CODECS="mp4a\.40\.2"$/.test(lines[3])
-  const rates = /^#EXT-X-STREAM-INF:BANDWIDTH=(\d+),AVERAGE-BANDWIDTH=(\d+),CODECS="avc1\.[0-9a-f]{6},mp4a\.40\.2"(?:,FRAME-RATE=\d+\.\d{3})?$/.exec(lines[3])
-  if (!rates) return false
+  const rates = /^#EXT-X-STREAM-INF:BANDWIDTH=(\d+),AVERAGE-BANDWIDTH=(\d+),CODECS="avc1\.[0-9a-f]{6},(mp4a\.40\.2|Opus)"(?:,FRAME-RATE=\d+\.\d{3})?$/.exec(lines[3])
+  if (!rates || rates[3] !== (whipIngest ? 'Opus' : 'mp4a.40.2')) return false
   const peak = Number(rates[1]), average = Number(rates[2])
   return average > 0 && average <= peak && average <= 1_000_000 && peak <= 1_500_000
 }
 
 // All renditions share the response, memory and origin budgets and one withdrawal signal.
-export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency = false }, lifetime) {
+export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency = false, whipIngest = false }, lifetime) {
   const valid = id => typeof id === 'string' && /^event-[a-z0-9-]{1,122}$/.test(id)
   if (audioEvent !== undefined && (!valid(audioEvent) || audioEvent === event)) {
     throw new Error('Choose a distinct Sapflow audio event ID')
@@ -98,7 +98,7 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
     }
     const body = Buffer.concat(chunks, group.bytes)
     if (group.event !== event && group.file.split('?')[0] === 'index.m3u8'
-      && !matchesMaster(body, group.event === audioEvent)) {
+      && !matchesMaster(body, group.event === audioEvent, whipIngest)) {
       return { status: 503 }
     }
     return { status: 200, body }

@@ -309,6 +309,12 @@ In the [local audience rehearsal](programme-listening.md), Sapflow
 takes the encoded RTMP feeds and packages them for low-latency HLS
 playback. Running Sapflow alone does not convert the browser capture.
 
+The [generated stage rehearsal](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow)
+also has a direct browser-to-Sapflow path. It takes the live mix before
+container capture and sends H.264 and Opus over WebRTC. That experiment
+runs on loopback only. It does not change the receiver command or the
+requirements of an external RTMPS provider.
+
 Node applications can import `encodeProgramme()` and `publishProgramme()` from
 `kithmoot/programme-publisher`. Both accept an ordered Node readable stream and
 the browser capture's MIME type. `encodeProgramme()` takes a Node writable
