@@ -1,0 +1,1163 @@
+{
+  "base": "1a8b22a459c6fbeae6cca0314c757af5553f8e32",
+  "host": "Single shared M4 Max",
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "simulatedLeases": true,
+  "viewerNice": 19,
+  "stagePublishers": 16,
+  "protectedShares": 2,
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "ffmpeg": "stock Homebrew 8.0.1 VideoToolbox",
+  "originSapflow": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sha256": {
+    "originSapflow": "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+    "ffmpeg": "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4",
+    "fixture": "e7f9d090aa665b4a78d931c674dbf54e0df52d432a319188f4f5bf2717582907",
+    "programme": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26"
+  },
+  "lowLatencyHls": true,
+  "keyframeSeconds": 1,
+  "chromium": true,
+  "stageAudioPaths": 270,
+  "stageVideoPaths": 105,
+  "queuedLimits": {
+    "totalSends": 512,
+    "sendsPerPeer": 64,
+    "bytesPerPeer": 65536,
+    "audioDeadlineMs": 80,
+    "videoDeadlineMs": 200
+  },
+  "runs": [
+    {
+      "name": "stock50",
+      "mode": "direct",
+      "players": 50,
+      "passed": true,
+      "stageMs": 191619,
+      "hostIdle": {
+        "samples": 63,
+        "median": 28.77,
+        "min": 14.84,
+        "under25": 17
+      },
+      "worstTimerMs": 36.0,
+      "sha256": {
+        "results": "a5b03241d8350af23ed6e9083bcc06d8e28b8c766a488c1f5fa4627b517a2fad",
+        "native": "d7f6b319ffbe1c4e6aa3215f2ea77b6eca644e4a15a63c236da96462999cf07a",
+        "operator": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 180,
+      "audience": {
+        "commonMs": 180713,
+        "toneChecks": 1448752,
+        "missingTones": 0,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2710,
+        "slowestScreenP95Ms": 3300
+      }
+    },
+    {
+      "name": "async10",
+      "mode": "queued",
+      "players": 10,
+      "passed": true,
+      "stageMs": 64313,
+      "hostIdle": {
+        "samples": 23,
+        "median": 59.52,
+        "min": 44.61,
+        "under25": 0
+      },
+      "worstTimerMs": 4.55,
+      "sha256": {
+        "results": "3bdf9231e5dc32a9d0e1111e1b0e43c06b5a64d2316103aae796466c36da00de",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59270,
+        "toneChecks": 96048,
+        "missingTones": 0,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2107,
+        "slowestScreenP95Ms": 2455
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 287106,
+        "refused": 0,
+        "sent": 287106,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 287106,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 8560.765,
+        "sendWallMs": 11778.757,
+        "callbacks": 71833,
+        "callbacksOver20ms": 0,
+        "callbacksOver150ms": 0
+      },
+      "wholeProcessNative": {
+        "high": 70,
+        "inFlight": 0,
+        "admitted": 320140,
+        "refused": 0,
+        "sent": 320138,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 1,
+        "pressure": 0,
+        "errors": 1
+      }
+    },
+    {
+      "name": "sync50a",
+      "mode": "direct",
+      "players": 50,
+      "passed": false,
+      "stageMs": 192220,
+      "hostIdle": {
+        "samples": 61,
+        "median": 32.84,
+        "min": 15.67,
+        "under25": 4
+      },
+      "worstTimerMs": 87.88,
+      "sha256": {
+        "results": "17baaeaafe4f20b9feaf0b1640c459f8be3abe0659438c40d2d0f938fc8ae02e",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 180,
+      "audience": {
+        "commonMs": 180619,
+        "toneChecks": 1447792,
+        "missingTones": 167,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2678,
+        "slowestScreenP95Ms": 3203
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 771122,
+        "refused": 0,
+        "sent": 771122,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 771122,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 31657.148,
+        "sendWallMs": 54878.739,
+        "callbacks": 214681,
+        "callbacksOver20ms": 394,
+        "callbacksOver150ms": 0
+      },
+      "wholeProcessNative": {
+        "high": 0,
+        "inFlight": 0,
+        "admitted": 779792,
+        "refused": 0,
+        "sent": 779792,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "async50a",
+      "mode": "queued",
+      "players": 50,
+      "passed": true,
+      "stageMs": 191291,
+      "hostIdle": {
+        "samples": 62,
+        "median": 29.76,
+        "min": 18.8,
+        "under25": 7
+      },
+      "worstTimerMs": 10.87,
+      "sha256": {
+        "results": "369c76519a9ac2748ef4c23f92db15dd3c2533c76581e5f6bb9b3ddba6cd4045",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 180,
+      "audience": {
+        "commonMs": 180434,
+        "toneChecks": 1446528,
+        "missingTones": 0,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2731,
+        "slowestScreenP95Ms": 3207
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 851944,
+        "refused": 0,
+        "sent": 851935,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 9,
+        "operatorCalls": 851944,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 35070.568,
+        "sendWallMs": 64672.643,
+        "callbacks": 213638,
+        "callbacksOver20ms": 0,
+        "callbacksOver150ms": 0
+      },
+      "wholeProcessNative": {
+        "high": 111,
+        "inFlight": 0,
+        "admitted": 884766,
+        "refused": 0,
+        "sent": 884759,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 6,
+        "pressure": 0,
+        "errors": 1
+      }
+    },
+    {
+      "name": "async50b",
+      "mode": "queued",
+      "players": 50,
+      "passed": true,
+      "stageMs": 191200,
+      "hostIdle": {
+        "samples": 62,
+        "median": 31.94,
+        "min": 18.12,
+        "under25": 6
+      },
+      "worstTimerMs": 14.52,
+      "sha256": {
+        "results": "5c6c25583e089fc8e9c9aef810991e1a3e19922f229704770d56d4cf9facc8b6",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 180,
+      "audience": {
+        "commonMs": 180743,
+        "toneChecks": 1448736,
+        "missingTones": 0,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2735,
+        "slowestScreenP95Ms": 3313
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 831078,
+        "refused": 0,
+        "sent": 831078,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 831078,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 35053.433,
+        "sendWallMs": 65066.159,
+        "callbacks": 213542,
+        "callbacksOver20ms": 0,
+        "callbacksOver150ms": 0
+      },
+      "wholeProcessNative": {
+        "high": 147,
+        "inFlight": 0,
+        "admitted": 863257,
+        "refused": 0,
+        "sent": 863245,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 10,
+        "pressure": 0,
+        "errors": 2
+      }
+    },
+    {
+      "name": "sync50b",
+      "mode": "direct",
+      "players": 50,
+      "passed": true,
+      "stageMs": 190983,
+      "hostIdle": {
+        "samples": 62,
+        "median": 33.11,
+        "min": 16.22,
+        "under25": 6
+      },
+      "worstTimerMs": 36.24,
+      "sha256": {
+        "results": "bd334eb91f13816a82afbfc8865e9b12a309417ae6a8a2c6a51bea23494e3edd",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 0,
+        "severeWindows": 0,
+        "producerGapsOver150ms": 0,
+        "frozenPaths": 0
+      },
+      "targetSeconds": 180,
+      "audience": {
+        "commonMs": 180730,
+        "toneChecks": 1448768,
+        "missingTones": 0,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2726,
+        "slowestScreenP95Ms": 3204
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 852115,
+        "refused": 0,
+        "sent": 852115,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 852115,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 33151.782,
+        "sendWallMs": 55490.175,
+        "callbacks": 213300,
+        "callbacksOver20ms": 130,
+        "callbacksOver150ms": 0
+      },
+      "wholeProcessNative": {
+        "high": 0,
+        "inFlight": 0,
+        "admitted": 884739,
+        "refused": 0,
+        "sent": 884732,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 7,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncHour",
+      "mode": "queued",
+      "players": 50,
+      "passed": false,
+      "stageMs": 640965,
+      "hostIdle": {
+        "samples": 195,
+        "median": 23.31,
+        "min": 0.0,
+        "under25": 115
+      },
+      "worstTimerMs": 1119.09,
+      "sha256": {
+        "results": "fab51a7f35f5f4356e88ef9cf58147c7dd4ec5d7f8081d9ec274723b70ad4591",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "fa91ecc9a422028fe74b2353edd8c37e4da812bf57b45a56da18110c3730e90e",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 6287,
+        "severeWindows": 47,
+        "producerGapsOver150ms": 389,
+        "frozenPaths": 105
+      },
+      "partialAudience": {
+        "screen": 0,
+        "reports": 50,
+        "missingTones": 394793,
+        "waits": 599,
+        "timedOut": true
+      },
+      "targetSeconds": 3600,
+      "onset": {
+        "firstSevereWindowMs": [
+          588757,
+          589523
+        ],
+        "lastPriorSampleMs": 587483,
+        "refused": 0,
+        "expired": 0,
+        "callbacksOver150ms": 0,
+        "finalHostIdlePercent": [
+          0.9,
+          0.0,
+          0.0,
+          0.0,
+          0.3,
+          0.4,
+          0.24,
+          0.4,
+          0.18,
+          0.21,
+          0.14,
+          0.2,
+          0.1,
+          0.25
+        ],
+        "lastHostSpanSeconds": 50.0
+      },
+      "measuredNative": {
+        "pendingBefore": 9,
+        "admitted": 2770409,
+        "refused": 56600,
+        "sent": 2756844,
+        "completedLate": 166,
+        "late": 13574,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 2827009,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 119186.348,
+        "sendWallMs": 236530.67,
+        "callbacks": 715795,
+        "callbacksOver20ms": 38103,
+        "callbacksOver150ms": 25990
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 2779740,
+        "refused": 56600,
+        "sent": 2766166,
+        "completedLate": 166,
+        "late": 13574,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncPauseA",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 66074,
+      "hostIdle": {
+        "samples": 22,
+        "median": 13.43,
+        "min": 6.77,
+        "under25": 15
+      },
+      "worstTimerMs": 323.98,
+      "sha256": {
+        "results": "be5ee051459938e4f914d257a01dbbf420e675ab1f4fa8d346b246541cab316d",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 1200,
+        "severeWindows": 6,
+        "producerGapsOver150ms": 77,
+        "frozenPaths": 42
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59581,
+        "toneChecks": 96160,
+        "missingTones": 1731,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2195,
+        "slowestScreenP95Ms": 2592
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          306.06,
+          301.27,
+          306.92,
+          309.91
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 286632,
+        "refused": 1296,
+        "sent": 286627,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 5,
+        "operatorCalls": 287928,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 10464.998,
+        "sendWallMs": 23725.613,
+        "callbacks": 73788,
+        "callbacksOver20ms": 2439,
+        "callbacksOver150ms": 879
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 294930,
+        "refused": 1296,
+        "sent": 294930,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncPauseAgeA",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 65717,
+      "hostIdle": {
+        "samples": 21,
+        "median": 15.55,
+        "min": 6.99,
+        "under25": 14
+      },
+      "worstTimerMs": 308.78,
+      "sha256": {
+        "results": "2007cab23b5afdcb68dc1414af44769311f46352eacdc24a64a1fc603b5e475e",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 2322,
+        "severeWindows": 10,
+        "producerGapsOver150ms": 151,
+        "frozenPaths": 105
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59496,
+        "toneChecks": 96064,
+        "missingTones": 4411,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2239,
+        "slowestScreenP95Ms": 2677
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          307.57,
+          308.29,
+          309.43,
+          302.22
+        ],
+        "countAgeBeforeRouter": true,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 2010,
+          "video": 159
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 278448,
+        "refused": 1,
+        "sent": 276484,
+        "completedLate": 24,
+        "late": 1964,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 278451,
+        "callsOutsideNativeCounters": 2,
+        "sendCpuMs": 9689.175,
+        "sendWallMs": 21724.395,
+        "callbacks": 73383,
+        "callbacksOver20ms": 4145,
+        "callbacksOver150ms": 1445
+      },
+      "wholeProcessNative": {
+        "high": 371,
+        "inFlight": 0,
+        "admitted": 287016,
+        "refused": 1,
+        "sent": 285052,
+        "completedLate": 24,
+        "late": 1964,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncPauseAgeB",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 64306,
+      "hostIdle": {
+        "samples": 21,
+        "median": 19.35,
+        "min": 9.31,
+        "under25": 12
+      },
+      "worstTimerMs": 319.36,
+      "sha256": {
+        "results": "03402d2546a8789619fb323c69f789b9a2a77b27032c4e721522a5ca1ebdbe57",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 3149,
+        "severeWindows": 16,
+        "producerGapsOver150ms": 195,
+        "frozenPaths": 105
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59533,
+        "toneChecks": 96000,
+        "missingTones": 5294,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2049,
+        "slowestScreenP95Ms": 2475
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          308.77,
+          305.72,
+          309.41,
+          302.92
+        ],
+        "countAgeBeforeRouter": true,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 2770,
+          "video": 256
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 267684,
+        "refused": 2,
+        "sent": 265786,
+        "completedLate": 19,
+        "late": 1883,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 15,
+        "operatorCalls": 267686,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 9117.933,
+        "sendWallMs": 19340.325,
+        "callbacks": 71799,
+        "callbacksOver20ms": 5365,
+        "callbacksOver150ms": 2055
+      },
+      "wholeProcessNative": {
+        "high": 375,
+        "inFlight": 0,
+        "admitted": 276738,
+        "refused": 2,
+        "sent": 274855,
+        "completedLate": 19,
+        "late": 1883,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncPauseB",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 65216,
+      "hostIdle": {
+        "samples": 21,
+        "median": 27.26,
+        "min": 19.22,
+        "under25": 3
+      },
+      "worstTimerMs": 323.67,
+      "sha256": {
+        "results": "f3b8fe0a9d30dab518f22d7969319d96807d0d7344a1117854305554ea1c89fe",
+        "native": "2a5692b512dd7cbdbf73311c2536f78a40b7c6b76db590467460cd5a99baac75",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "9584c8ef755c46ba00065efbb88cd01efcbc883f11d19e242a8a5eb7ca13f4af"
+      },
+      "stage": {
+        "gapsOver150ms": 1204,
+        "severeWindows": 7,
+        "producerGapsOver150ms": 76,
+        "frozenPaths": 28
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59558,
+        "toneChecks": 96016,
+        "missingTones": 1700,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2136,
+        "slowestScreenP95Ms": 2481
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          310.0,
+          309.04,
+          301.13,
+          308.77
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 266760,
+        "refused": 1355,
+        "sent": 266760,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 268115,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 10135.117,
+        "sendWallMs": 21155.33,
+        "callbacks": 72842,
+        "callbacksOver20ms": 2385,
+        "callbacksOver150ms": 881
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 275727,
+        "refused": 1355,
+        "sent": 275727,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncBasePauseA",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 64320,
+      "hostIdle": {
+        "samples": 22,
+        "median": 63.69,
+        "min": 30.53,
+        "under25": 0
+      },
+      "worstTimerMs": 314.06,
+      "sha256": {
+        "results": "75afff9b1436b1e3e3d55ce9031f3e7e75bddfcd15284b6fd8a4f00290374ec1",
+        "native": "e5b283c898fd728a62daaf4eff2d302fd6150598a495982c86e7f0b3881ac448",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "4ea1f3b21ced8e1150a766966d72b67395a8a3b6681f085c72730c33891653bf"
+      },
+      "stage": {
+        "gapsOver150ms": 1080,
+        "severeWindows": 4,
+        "producerGapsOver150ms": 68,
+        "frozenPaths": 12
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59304,
+        "toneChecks": 96048,
+        "missingTones": 1356,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2096,
+        "slowestScreenP95Ms": 2377
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          303.82,
+          307.62,
+          309.96,
+          308.59
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 258145,
+        "refused": 1158,
+        "sent": 258129,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 16,
+        "operatorCalls": 259303,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 8310.163,
+        "sendWallMs": 12573.929,
+        "callbacks": 71832,
+        "callbacksOver20ms": 1718,
+        "callbacksOver150ms": 727,
+        "audioSent": 177339,
+        "audioRefused": 605,
+        "audioExpired": 0,
+        "audioWaitedOver20ms": 815
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 266448,
+        "refused": 1158,
+        "sent": 266448,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncReservePauseA",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 65848,
+      "hostIdle": {
+        "samples": 22,
+        "median": 26.23,
+        "min": 14.1,
+        "under25": 7
+      },
+      "worstTimerMs": 345.45,
+      "sha256": {
+        "results": "481d937722aefe15fce5407e0fd6873816da89e0230f864ec8766e848d7db5a3",
+        "native": "e5b283c898fd728a62daaf4eff2d302fd6150598a495982c86e7f0b3881ac448",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "4ea1f3b21ced8e1150a766966d72b67395a8a3b6681f085c72730c33891653bf"
+      },
+      "stage": {
+        "gapsOver150ms": 1572,
+        "severeWindows": 10,
+        "producerGapsOver150ms": 99,
+        "frozenPaths": 79
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59572,
+        "toneChecks": 96128,
+        "missingTones": 2152,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2172,
+        "slowestScreenP95Ms": 2596
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          303.37,
+          305.26,
+          304.78,
+          301.11
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": true,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 281749,
+        "refused": 1927,
+        "sent": 281749,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 283676,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 11131.325,
+        "sendWallMs": 23672.314,
+        "callbacks": 73526,
+        "callbacksOver20ms": 3449,
+        "callbacksOver150ms": 1266,
+        "audioSent": 199864,
+        "audioRefused": 532,
+        "audioExpired": 0,
+        "audioWaitedOver20ms": 2873
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 290460,
+        "refused": 1927,
+        "sent": 290460,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncReservePauseB",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 66000,
+      "hostIdle": {
+        "samples": 22,
+        "median": 23.33,
+        "min": 13.3,
+        "under25": 12
+      },
+      "worstTimerMs": 319.53,
+      "sha256": {
+        "results": "e2bafa5266b580b44865989d764fa9e2641ddc9d4bf135cd1421b5a80cc69954",
+        "native": "e5b283c898fd728a62daaf4eff2d302fd6150598a495982c86e7f0b3881ac448",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "4ea1f3b21ced8e1150a766966d72b67395a8a3b6681f085c72730c33891653bf"
+      },
+      "stage": {
+        "gapsOver150ms": 1155,
+        "severeWindows": 7,
+        "producerGapsOver150ms": 73,
+        "frozenPaths": 35
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59529,
+        "toneChecks": 96064,
+        "missingTones": 1600,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2217,
+        "slowestScreenP95Ms": 2579
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          307.05,
+          308.49,
+          303.09,
+          308.26
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": true,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 5,
+        "admitted": 276970,
+        "refused": 1369,
+        "sent": 276975,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 278339,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 10356.8,
+        "sendWallMs": 23311.713,
+        "callbacks": 73711,
+        "callbacksOver20ms": 2721,
+        "callbacksOver150ms": 864,
+        "audioSent": 194445,
+        "audioRefused": 372,
+        "audioExpired": 0,
+        "audioWaitedOver20ms": 2293
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 285396,
+        "refused": 1369,
+        "sent": 285396,
+        "completedLate": 0,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    },
+    {
+      "name": "asyncBasePauseB",
+      "mode": "queued",
+      "players": 10,
+      "passed": false,
+      "stageMs": 64773,
+      "hostIdle": {
+        "samples": 21,
+        "median": 24.5,
+        "min": 12.73,
+        "under25": 11
+      },
+      "worstTimerMs": 317.37,
+      "sha256": {
+        "results": "262dff6b31a0a50dfa6459963e09d3376c7e2a00c8b1af2d48a41a22cd798bdf",
+        "native": "e5b283c898fd728a62daaf4eff2d302fd6150598a495982c86e7f0b3881ac448",
+        "operator": "eea97d1b2ad9e393bfebff24780eaa4e6c31bb8dff31446060fd977cfb161d55",
+        "experimentalPatch": "4ea1f3b21ced8e1150a766966d72b67395a8a3b6681f085c72730c33891653bf"
+      },
+      "stage": {
+        "gapsOver150ms": 1092,
+        "severeWindows": 6,
+        "producerGapsOver150ms": 69,
+        "frozenPaths": 20
+      },
+      "targetSeconds": 60,
+      "audience": {
+        "commonMs": 59517,
+        "toneChecks": 96016,
+        "missingTones": 1396,
+        "waits": 0,
+        "stalls": 0,
+        "galleryP95Ms": 2111,
+        "slowestScreenP95Ms": 2481
+      },
+      "pauseTest": {
+        "operatorPausesMs": [
+          302.94,
+          304.97,
+          300.44,
+          307.56
+        ],
+        "countAgeBeforeRouter": false,
+        "audioReserve": false,
+        "expiredBeforeFanout": {
+          "audio": 0,
+          "video": 0
+        }
+      },
+      "measuredNative": {
+        "pendingBefore": 0,
+        "admitted": 270312,
+        "refused": 1100,
+        "sent": 270312,
+        "completedLate": 1,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0,
+        "pendingAfter": 0,
+        "operatorCalls": 271412,
+        "callsOutsideNativeCounters": 0,
+        "sendCpuMs": 9955.353,
+        "sendWallMs": 20668.295,
+        "callbacks": 72349,
+        "callbacksOver20ms": 2326,
+        "callbacksOver150ms": 732,
+        "audioSent": 188914,
+        "audioRefused": 546,
+        "audioExpired": 0,
+        "audioWaitedOver20ms": 2641
+      },
+      "wholeProcessNative": {
+        "high": 512,
+        "inFlight": 0,
+        "admitted": 278329,
+        "refused": 1100,
+        "sent": 278329,
+        "completedLate": 1,
+        "late": 0,
+        "closed": 0,
+        "pressure": 0,
+        "errors": 0
+      }
+    }
+  ]
+}

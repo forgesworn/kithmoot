@@ -294,7 +294,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   with little spare CPU also lost audio with ten viewers.
   [A longer outage](programme-listening.md#a-longer-outage) revealed
   that automatic live seeks could disable catch-up. The revised player
-  recovered in isolation. Repeat the full hour on hosts with spare
+  recovered in isolation. [A separate send thread](programme-listening.md#moving-native-sends-off-the-operator-thread)
+  reduced short delays but the 50-viewer hour failed as CPU idle fell
+  below 1%. Keep the current transport and repeat on hosts with spare
   capacity before scaling.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
