@@ -166,6 +166,7 @@ import { AttachmentViewer } from './attachment-viewer.js'
 import { NativeAttachmentViewer, nativeAttachmentSupport } from './native-attachment-viewer.js'
 import { destroyAttachmentPreviews } from './attachment-preview.js'
 import { paintAttachmentCard, openingErrorText, type OpenedAttachment, type OpenedFile } from './attachment-card.js'
+import { fullTextOf, longTextShare } from './long-text-share.js'
 import { assessAttachment, cleanFileName, familyLabel, SNIFF_BYTES } from '../../src/attachment-safety.js'
 import { ShareViewer, type ShareSource } from './share-viewer.js'
 import { FloatingSharePreview, floatingPreviewSupported } from './floating-share-preview.js'
@@ -16300,6 +16301,9 @@ function pruneOpenedAttachments(logId: string, conversation: { byKey: Map<string
   for (const key of openedAttachments.keys()) {
     if (key.startsWith(`${logId}/`) && !live.has(key)) disposeOpenedAttachment(key)
   }
+  for (const key of attachmentCardRedraws.keys()) {
+    if (key.startsWith(`${logId}/`) && !live.has(key)) attachmentCardRedraws.delete(key)
+  }
 }
 
 /**
@@ -16315,6 +16319,76 @@ async function openGroupAttachment(a: ChatAttachment, base: string): Promise<Dec
   const envelope = await group.storage.get(a.sha256, { prefer: base, maxBytes: DEFAULT_MAX_BLOB_ATTACHMENT_BYTES })
   if (await sha256BlobHex(envelope) !== a.sha256.toLowerCase()) throw new Error('The download is not the file the message named.')
   return decryptEnvelopeBlob(envelope, a.key)
+}
+
+/** Opens under way, by attachment key, so the card's Open and a long paste's
+ *  Copy text wait on one fetch. */
+const openingAttachments = new Map<string, Promise<OpenedAttachment | undefined>>()
+/** The newest card drawn for each attachment key, to draw again when an open
+ *  that did not start from it finishes. */
+const attachmentCardRedraws = new Map<string, () => void>()
+
+/**
+ * Fetch, check, open and assess one attachment, and keep the result in
+ * `openedAttachments`. Only a press gets here: the card's Open, or Copy text
+ * on a long paste. Undefined if the room changed or the message left the log
+ * meanwhile; `{ error }` with the words for why it failed.
+ */
+function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: ChatAttachment, generation: number): Promise<OpenedAttachment | undefined> {
+  const key = attachmentKey(logId, m.id, index)
+  const done = openedAttachments.get(key)
+  if (done && 'url' in done) return Promise.resolve(done)
+  const pending = openingAttachments.get(key)
+  if (pending) return pending
+  const host = (() => { try { return new URL(a.url).host } catch { return 'the server' } })()
+  const work = (async (): Promise<OpenedAttachment | undefined> => {
+    try {
+      if (generation !== roomGeneration) return undefined
+      const location = privateAttachmentLocation(a.url, a.sha256)
+      // A file on one of the room's own nodes is read with a signed token; a
+      // node never answers an unauthenticated read.
+      const groupBase = location ? undefined : listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256)
+      if (!location && !groupBase && bothyFiles()) throw new Error('This file uses a public store. Public downloads are held on this Bothy route.')
+      const file = location
+        ? await privateFiles.download(a, new AbortController().signal)
+        : groupBase ? await openGroupAttachment(a, groupBase)
+        : await fetchAttachmentBlob(a)
+      if (generation !== roomGeneration) return undefined
+      // One decision, on the decrypted file, whichever fetch produced it.
+      const head = new Uint8Array(await file.source.slice(0, SNIFF_BYTES).arrayBuffer())
+      const decision = assessAttachment({
+        bytes: head,
+        envelopeName: file.name,
+        declaredType: file.type || a.type || '',
+        ...(a.name !== undefined ? { messageName: a.name } : {}),
+        sender: shownAs(m.participant, m.name).name,
+      })
+      // Text goes through textContent, never as a document. Nothing is read
+      // as text unless the decision allows a text preview.
+      const text = decision.preview === 'text' ? await file.source.text() : undefined
+      if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return undefined
+      // Re-wrapped as the type the bytes are, so only Save uses the parent's
+      // origin; an isolated renderer receives the Blob for every preview.
+      const blob = new Blob([file.source], { type: decision.mime })
+      const url = URL.createObjectURL(blob)
+      attachmentEnvelopes.set(key, file.envelope)
+      const opened: OpenedFile = {
+        url, blob, name: decision.name, type: decision.mime, size: file.size, decision,
+        ...(text !== undefined ? { text } : {}),
+      }
+      openedAttachments.set(key, opened)
+      return opened
+    } catch (err) {
+      // The reason and nothing else: an error here never carries the key.
+      if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return undefined
+      const why = openingErrorText(err, host)
+      openedAttachments.set(key, { error: why })
+      setStatus(why)
+      return { error: why }
+    }
+  })().finally(() => { openingAttachments.delete(key) })
+  openingAttachments.set(key, work)
+  return work
 }
 
 /**
@@ -16337,7 +16411,6 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
   const closed = cleanFileName(a.name ?? 'Encrypted file')
   const shownSize = size ?? a.size
   const closedMeta = `${familyLabel({ ext: closed.ext, declaredType: a.type })}${shownSize !== undefined ? ` \u00b7 ${formatBytes(shownSize)}` : ''}`
-  const host = (() => { try { return new URL(a.url).host } catch { return 'the server' } })()
   const focusInto = (focus: 'first' | 'save' | 'copy' | undefined): void => {
     if (!focus) return
     const target = focus === 'save'
@@ -16418,54 +16491,19 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
     button.disabled = true
     // Words, not a flash: "Opening…" only if it takes a moment.
     const slow = setTimeout(() => { button.replaceChildren('Opening\u2026') }, 300)
-    let opened = false
+    let opened: OpenedAttachment | undefined
     try {
-      if (generation !== roomGeneration) return
-      const location = privateAttachmentLocation(a.url, a.sha256)
-      // A file on one of the room's own nodes is read with a signed token; a
-      // node never answers an unauthenticated read.
-      const groupBase = location ? undefined : listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256)
-      if (!location && !groupBase && bothyFiles()) throw new Error('This file uses a public store. Public downloads are held on this Bothy route.')
-      const file = location
-        ? await privateFiles.download(a, new AbortController().signal)
-        : groupBase ? await openGroupAttachment(a, groupBase)
-        : await fetchAttachmentBlob(a)
-      if (generation !== roomGeneration) return
-      // One decision, on the decrypted file, whichever fetch produced it.
-      const head = new Uint8Array(await file.source.slice(0, SNIFF_BYTES).arrayBuffer())
-      const decision = assessAttachment({
-        bytes: head,
-        envelopeName: file.name,
-        declaredType: file.type || a.type || '',
-        ...(a.name !== undefined ? { messageName: a.name } : {}),
-        sender: shownAs(m.participant, m.name).name,
-      })
-      // Text goes through textContent, never as a document. Nothing is read
-      // as text unless the decision allows a text preview.
-      const text = decision.preview === 'text' ? await file.source.text() : undefined
-      if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return
-      // Re-wrapped as the type the bytes are, so only Save uses the parent's
-      // origin; an isolated renderer receives the Blob for every preview.
-      const blob = new Blob([file.source], { type: decision.mime })
-      const url = URL.createObjectURL(blob)
-      attachmentEnvelopes.set(key, file.envelope)
-      openedAttachments.set(key, {
-        url, blob, name: decision.name, type: decision.mime, size: file.size, decision,
-        ...(text !== undefined ? { text } : {}),
-      })
-      opened = true
-    } catch (err) {
-      // The reason and nothing else: an error here never carries the key.
-      if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return
-      const why = openingErrorText(err, host)
-      openedAttachments.set(key, { error: why })
-      setStatus(why)
+      opened = await openAttachmentFile(logId, m, index, a, generation)
     } finally {
       clearTimeout(slow)
     }
+    if (!opened) return
     const hadFocus = document.activeElement === document.body || card.contains(document.activeElement)
-    render(hadFocus && opened ? 'first' : undefined)
+    render(hadFocus && 'url' in opened ? 'first' : undefined)
   }
+  // Copy text on a long paste opens this file without a press on the card,
+  // then draws the newest card for it open.
+  attachmentCardRedraws.set(key, () => { if (card.isConnected) render() })
   // Chat can replace this card before Wildbloom replies. Let the new card show the result.
   const pendingCopy = attachmentCopies.get(key)
   if (pendingCopy?.status === 'saving') pendingCopy.showResult = showCopyResult
@@ -17845,7 +17883,7 @@ function appendMentions(into: HTMLElement, text: string, pattern: RegExp | undef
  *  style.css). Falls back to a hidden textarea's `execCommand('copy')` the
  *  way `copyInput` above does for the invite link, for a browser that has
  *  no async clipboard API or refuses it here. */
-async function copyMessageText(text: string): Promise<boolean> {
+async function copyMessageText(text: string, shortfall = ''): Promise<boolean> {
   let copied = false
   try {
     if (navigator.clipboard) { await navigator.clipboard.writeText(text); copied = true }
@@ -17862,8 +17900,56 @@ async function copyMessageText(text: string): Promise<boolean> {
     try { copied = document.execCommand('copy') } catch { /* Manual copying remains available. */ }
     area.remove()
   }
-  setStatus(copied ? 'Message text copied.' : 'Could not copy automatically. Expand the message, then select and copy its text.', copied ? 'done' : 'problem')
+  copiedStatus(copied, shortfall)
   return copied
+}
+
+/** What a copy says. `shortfall` is why a long paste's message gave only its
+ *  preview, so a part is never called the message. */
+function copiedStatus(copied: boolean, shortfall: string): void {
+  if (!copied) setStatus('Could not copy automatically. Expand the message, then select and copy its text.', 'problem')
+  else if (shortfall) setStatus(`Copied the preview only. ${shortfall}`, 'problem')
+  else setStatus('Message text copied.', 'done')
+}
+
+/**
+ * Copy a message as it was written. A long paste's message holds only the
+ * start of the text; the whole of it is in the encrypted document under it,
+ * so that is fetched and opened as the card's Open does (the same checks and
+ * the same safety decision) and copied instead. The clipboard write starts in
+ * the press, while it still counts as the person's, and waits for the text.
+ */
+async function copyMessage(logId: string, m: ChatMessage): Promise<'copied' | 'preview' | 'failed'> {
+  const share = longTextShare(m.text, m.attachments)
+  const a = share && m.attachments?.[share.index]
+  if (!share || !a) return await copyMessageText(m.text) ? 'copied' : 'failed'
+  let shortfall = ''
+  const outcome = (copied: boolean): 'copied' | 'preview' | 'failed' => !copied ? 'failed' : shortfall ? 'preview' : 'copied'
+  const fullOr = (opened: OpenedAttachment | undefined): string => {
+    if (!opened) shortfall = 'The room changed before the full text opened.'
+    else if ('error' in opened) shortfall = opened.error
+    else {
+      const full = opened.text !== undefined ? fullTextOf(share, opened.text) : undefined
+      if (full !== undefined) return full
+      shortfall = 'The attached document doesn’t match this message.'
+    }
+    return m.text
+  }
+  const key = attachmentKey(logId, m.id, share.index)
+  const ready = openedAttachments.get(key)
+  if (ready && 'url' in ready) { const text = fullOr(ready); return outcome(await copyMessageText(text, shortfall)) }
+  setStatus('Opening the full text to copy…', 'progress')
+  const text = openAttachmentFile(logId, m, share.index, a, roomGeneration)
+    .then(opened => { attachmentCardRedraws.get(key)?.(); return fullOr(opened) }, () => { shortfall = 'The full text could not be opened.'; return m.text })
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('no ClipboardItem')
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(value => new Blob([value], { type: 'text/plain' })) })])
+  } catch {
+    const value = await text
+    return outcome(await copyMessageText(value, shortfall))
+  }
+  copiedStatus(true, shortfall)
+  return outcome(true)
 }
 
 /**
@@ -18266,7 +18352,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         paintText(); paintExpand()
       }
       const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Copy'
-      copy.onclick = event => { event.stopPropagation(); void copyMessageText(m.text).then(ok => { copy.textContent = ok ? 'Copied' : 'Copy failed' }) }
+      copy.onclick = event => { event.stopPropagation(); void copyMessage(logId, m).then(done => { copy.textContent = done === 'copied' ? 'Copied' : done === 'preview' ? 'Preview copied' : 'Copy failed' }) }
       tools.append(expand, copy); bubble.append(tools)
     }
     for (const [i, a] of (m.attachments ?? []).entries()) bubble.append(attachmentCard(logId, m, i, a))
@@ -18355,7 +18441,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         }
         const actions: MessageAction[] = [
           { label: `Reply to ${senderLabel(original)}`, text: 'Reply', run: () => setComposing({ replyTo: original }) },
-          { label: 'Copy text', text: 'Copy text', run: () => { void copyMessageText(m.text) } },
+          { label: 'Copy text', text: 'Copy text', run: () => { void copyMessage(logId, m) } },
           { label: 'Send as task', text: 'Send as task', run: () => offer(false) },
           { label: 'Summarise this', text: 'Summarise this', run: () => offer(true) },
         ]
@@ -23257,6 +23343,7 @@ function resetRoomState(): void {
   attachmentViewer.close()
   nativeAttachmentViewer.close()
   openedAttachments.clear()
+  attachmentCardRedraws.clear()
   liveAttachmentKeys.clear()
   catalogues.clear()
   controlSeen.clear()

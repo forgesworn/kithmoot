@@ -21,7 +21,7 @@ const CONSENT = 'kithmoot.file-storage.v1'
 /** What the stand-in for the default server does with a request. `block`
  *  fails the test's expectation by recording the hit; `serve` answers from the
  *  local test store; a number answers with that status. */
-interface Gate { mode: 'block' | 'serve' | number; hits: string[]; uploads: number }
+interface Gate { mode: 'block' | 'serve' | number; hits: string[]; uploads: number; bodies: Buffer[] }
 
 async function setup(browser: Browser, baseURL: string, viewport = { width: 390, height: 844 }, consent?: string) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport, hasTouch: viewport.width < 700, isMobile: viewport.width < 700 })
@@ -32,11 +32,16 @@ async function setup(browser: Browser, baseURL: string, viewport = { width: 390,
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   // Underneath: the local test store answering as the default server.
   await routeTestBlossom(context, DEFAULT)
-  const gate: Gate = { mode: 'block', hits: [], uploads: 0 }
+  const gate: Gate = { mode: 'block', hits: [], uploads: 0, bodies: [] }
   await context.route(url => url.origin === DEFAULT, async route => {
     const request = route.request()
     gate.hits.push(`${request.method()} ${new URL(request.url()).pathname}`)
-    if (request.method() === 'PUT') gate.uploads++
+    if (request.method() === 'PUT') {
+      gate.uploads++
+      // What the server is handed, where the browser lets the test see it.
+      const body = request.postDataBuffer()
+      if (body) gate.bodies.push(body)
+    }
     if (gate.mode === 'block') return route.abort()
     if (typeof gate.mode === 'number') return route.fulfill({ status: gate.mode, body: '' })
     return route.fallback()
@@ -192,6 +197,63 @@ test('a long paste becomes a held file with the notice, and nothing uploads unti
     await page.locator('#chatInput').press('Enter')
     await expect(page.locator('#chatLog')).toContainText('Shared full text', { timeout: 30_000 })
     expect(gate.uploads).toBe(1)
+  } finally { await context.close() }
+})
+
+test('Copy text on a long paste copies the whole paste, and the server only ever held it encrypted', async ({ browser, baseURL }) => {
+  // Reading the clipboard back, and the upload's bytes, are Chromium's to give.
+  test.skip(browser.browserType().name() !== 'chromium', 'clipboard read and upload bodies are Chromium only')
+  const { page, context, gate } = await setup(browser, baseURL!, { width: 1280, height: 800 })
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
+    // A mention, an emoji that straddles character 600 (where the preview is
+    // cut), tabs and trailing spaces: the preview the message carries must
+    // still be the start of the document, or the copy falls back.
+    const long = `@Ada ${'a'.repeat(594)}\u{1F642}\n` + Array.from({ length: 700 }, (_, i) => `Line ${i + 1}\tof the plan, all of it needed.  `).join('\n')
+    gate.mode = 'serve'
+    await page.locator('#chatInput').fill(long)
+    await page.locator('#chatInput').press('Enter')
+    await expect(page.locator('#fileNoticeTitle')).toHaveText(NOTICE_TITLE)
+    await page.locator('#chatInput').press('Enter')
+    const row = page.locator('#chatLog .msg').filter({ hasText: 'Shared full text' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    // The server was handed an envelope, never the words.
+    expect(gate.bodies).toHaveLength(1)
+    expect(gate.bodies[0]!.includes(Buffer.from('of the plan, all of it needed'))).toBe(false)
+    // Nothing is fetched until a press asks for it.
+    expect(gate.hits.filter(hit => hit.startsWith('GET'))).toEqual([])
+
+    await row.locator('.bubble').hover()
+    await row.locator('.messageMore').click()
+    await page.locator('#messageActionPanel').getByRole('button', { name: 'Copy text', exact: true }).click()
+    await expect(page.locator('#status')).toHaveText('Message text copied.')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(long)
+    // The copy opened the document, and its card shows it open.
+    await expect(row.locator('pre.attachmentText')).toBeVisible()
+  } finally { await context.close() }
+})
+
+test('Copy text on a long paste whose document is gone copies the preview and says so', async ({ browser, baseURL }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'clipboard read is Chromium only')
+  const { page, context, gate } = await setup(browser, baseURL!, { width: 1280, height: 800 })
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
+    gate.mode = 'serve'
+    await page.locator('#chatInput').fill('word '.repeat(2600))
+    await page.locator('#chatInput').press('Enter')
+    await expect(page.locator('#fileNoticeTitle')).toHaveText(NOTICE_TITLE)
+    await page.locator('#chatInput').press('Enter')
+    const row = page.locator('#chatLog .msg').filter({ hasText: 'Shared full text' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    // The server has since let the file go.
+    gate.mode = 404
+    await row.locator('.bubble').hover()
+    await row.locator('.messageMore').click()
+    await page.locator('#messageActionPanel').getByRole('button', { name: 'Copy text', exact: true }).click()
+    await expect(page.locator('#status')).toHaveText('Copied the preview only. This file is no longer on blossom.yakihonne.com.')
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.startsWith('Shared full text (13,000 characters).')).toBe(true)
+    expect(copied.endsWith('…')).toBe(true)
   } finally { await context.close() }
 })
 
