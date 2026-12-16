@@ -2128,6 +2128,56 @@ include the counts by microphone. The private reports are under
 `km-timing-20261216`. All sound and pictures were generated. No phones
 or public rooms took part.
 
+## Recovering after a growing audio delay
+
+We found two ways for speech to disappear. In the first, the decoder
+kept refusing new audio after the delivery rate had recovered. In the
+second, the producer received no packets for over a second and then
+received a burst of old audio. Only the first case changed here.
+
+### Controlled route change
+
+Chromium 151 encoded a generated 500 Hz tone into 301 Opus packets of
+20 ms each. Two decoders received the same packets at the same time.
+The first ten arrived at playback speed. Packet 11 arrived at 480 ms,
+then the next 25 arrived every 40 ms. From 1,480 ms onwards delivery
+kept pace with playback. The resulting extra delay stayed at 780 ms.
+We counted decoded PCM blocks containing a sample above 0.02 in absolute
+value. This measures decoder output before the speakers.
+
+| Decoder | Non-silent blocks | Late drops | First output after slowdown |
+| --- | ---: | ---: | --- |
+| Original, both runs | 10 | 291 | None before the test ended at 6.88 s |
+| Revised, first run | 225 | 76 | 2,502 ms |
+| Revised, repeat | 225 | 76 | 2,501 ms |
+
+The revised receiver starts a new observation window if the previous
+second fell too far behind. It still requires sustained arrivals at
+roughly playback speed before adopting a new delay. The separate
+650 ms burst test released 32 packets, rejected 23 late packets and
+recovered. The six-packet burst test also passed.
+
+### Delivery stalls on the LAN
+
+Before the change we recorded timing only for generated packets at
+the producer. Ten Chromium players chose Save data. The M4 ran the
+16-person stage, two protected shares, publisher, Sapflow and players.
+The M1 ran the forwarder. During a three-minute run, all 2,992 late
+drops across the 17 remote inputs occurred before decoder submission.
+The worst input went 1,580 ms between arrivals. Replaying its 9,280
+arrival times and sender timestamps through both versions gave the
+same decisions on every packet. No microphone recordings were kept.
+
+With the normal build and the revised timing code, ten players passed
+all 144,000 tone checks over a 90-second trial on the M4. Moving the
+forwarder to the M1 still failed 324 of 144,000 checks. No player
+reported a buffering wait. The producer reported ten late drops and
+294 playout queue refusals. The tests changed both host and network
+path. They cannot establish whether the split improved. Before adding
+more players, compare the forwarder's send timing and the producer's
+arrival bursts over a wired path. Private test reports and the controlled
+comparison are under `km-recovery-20261216`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

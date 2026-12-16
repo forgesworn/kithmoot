@@ -301,6 +301,14 @@ to drain the receiver. Receiver admission precedes provider readiness.
 
 ### Encoder and RTMPS publisher
 
+Ordinary calls do not need an FFmpeg installation. When you run
+`kithmoot-programme-receiver`, the receiver host needs FFmpeg to
+decode the browser's WebM or MP4 mix, resize video, encode H.264 and
+AAC, and publish the result. Selecting VideoToolbox still uses FFmpeg.
+In the [local audience rehearsal](programme-listening.md), Sapflow
+takes the encoded RTMP feeds and packages them for low-latency HLS
+playback. Running Sapflow alone does not convert the browser capture.
+
 Node applications can import `encodeProgramme()` and `publishProgramme()` from
 `kithmoot/programme-publisher`. Both accept an ordered Node readable stream and
 the browser capture's MIME type. `encodeProgramme()` takes a Node writable

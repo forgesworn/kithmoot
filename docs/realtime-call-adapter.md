@@ -561,6 +561,14 @@ long gap. The estimate allows for clock drift and rebases after a sustained
 change in delivery delay. The fixture requires stale packets to be discarded,
 fresh playback to recover and both directions to meet the normal cadence gate.
 
+A steady new route can follow a period of increasing delay. If one second
+of arrivals carries less than 800 ms of speech, the receiver keeps its
+existing delay limit and starts measuring progress again at the latest
+packet. Otherwise a slow first second can prevent recovery indefinitely
+even when fresh packets arrive at playback speed. A gap over 250 ms still
+breaks the run. The [recovery comparison](programme-listening.md#recovering-after-a-growing-audio-delay)
+covers both a controlled slowdown and a separate delivery stall.
+
 The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for
 the transfer, within the existing per-source queue limit. When the lead
