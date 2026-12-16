@@ -234,12 +234,12 @@ function uplink(keys: string[]) {
   return { ...s, poll }
 }
 
-it('pauses the camera for everyone once every connection sends twice its floor target for four polls', () => {
+it('pauses the camera for everyone once every connection sends twice its floor target for two polls', () => {
   const { priority, calls, changed, poll } = uplink(['a', 'b'])
-  // The first report is the baseline; four intervals follow it.
-  for (let n = 1; n <= 4; n++) poll(n, () => 30_000)
+  // The first report is the baseline; two intervals follow it.
+  for (let n = 1; n <= 2; n++) poll(n, () => 30_000)
   for (const reduce of calls.values()) expect(reduce).not.toHaveBeenCalled()
-  poll(5, () => 30_000)
+  poll(3, () => 30_000)
   for (const reduce of calls.values()) expect(reduce.mock.calls).toEqual([[true]])
   expect(changed).toHaveBeenLastCalledWith('uplink')
   // A connection opened later starts paused: the uplink is the same.
@@ -248,7 +248,7 @@ it('pauses the camera for everyone once every connection sends twice its floor t
   priority.update('c', connection, reports(12_000, 600, 0), 'mic', 'cam')
   expect(later.mock.calls).toEqual([[true]])
   // It holds for the call, whatever the targets do next.
-  for (let n = 6; n <= 30; n++) poll(n, () => 2_000_000)
+  for (let n = 4; n <= 30; n++) poll(n, () => 2_000_000)
   for (const reduce of calls.values()) expect(reduce.mock.calls).toEqual([[true]])
   expect(vi.getTimerCount()).toBe(0)
 })
@@ -261,14 +261,14 @@ it('leaves the camera alone at the floor while it sends within twice its target'
   expect(changed).not.toHaveBeenCalled()
 })
 
-it('needs four polls in a row over twice the target', () => {
+it('needs two polls in a row over twice the target', () => {
   const { reduce, poll } = uplink(['a'])
-  const sent = [5000, 20_000, 20_000, 20_000, 10_000, 20_000, 20_000, 20_000, 20_000]
+  const sent = [5000, 20_000, 10_000, 20_000, 10_000, 20_000, 20_000]
   const total = (n: number) => sent.slice(0, n).reduce((sum, bytes) => sum + bytes, 0)
-  // Three loud polls, one at 40 kbit/s, then three more: not yet.
-  for (let n = 1; n <= 8; n++) poll(n, () => 30_000, () => total(n))
+  // Loud polls each followed by one at 40 kbit/s, then one loud poll: not yet.
+  for (let n = 1; n <= 6; n++) poll(n, () => 30_000, () => total(n))
   expect(reduce).not.toHaveBeenCalled()
-  poll(9, () => 30_000, () => total(9))
+  poll(7, () => 30_000, () => total(7))
   expect(reduce.mock.calls).toEqual([[true]])
 })
 
@@ -289,13 +289,13 @@ it('counts only a camera that is sending, on fresh reports, and never a screen s
   expect(share.reduce).not.toHaveBeenCalled()
   const repeated = uplink(['a'])
   // The same report again is one poll, not several.
-  for (const n of [1, 2, 3, 4, 4, 4]) repeated.poll(n, () => 30_000)
+  for (const n of [1, 2, 2, 2]) repeated.poll(n, () => 30_000)
   expect(repeated.reduce).not.toHaveBeenCalled()
   // A counter reset starts the count again.
-  repeated.poll(5, () => 30_000, () => 1000)
-  for (let n = 6; n <= 8; n++) repeated.poll(n, () => 30_000, () => 1000 + (n - 5) * 20_000)
+  repeated.poll(3, () => 30_000, () => 1000)
+  repeated.poll(4, () => 30_000, () => 1000 + 20_000)
   expect(repeated.reduce).not.toHaveBeenCalled()
-  repeated.poll(9, () => 30_000, () => 1000 + 4 * 20_000)
+  repeated.poll(5, () => 30_000, () => 1000 + 2 * 20_000)
   expect(repeated.reduce.mock.calls).toEqual([[true]])
 })
 
@@ -346,9 +346,7 @@ it('counts connections already paused for loss as paused, and says the uplink is
   expect(calls.get('a')!.mock.calls).toEqual([[true]])
   expect(calls.get('b')).not.toHaveBeenCalled()
   expect(changed).toHaveBeenLastCalledWith('connection')
-  step(5, 40); step(6, 50)
-  expect(calls.get('b')).not.toHaveBeenCalled()
-  step(7, 60)
+  step(5, 40)
   expect(calls.get('a')!.mock.calls).toEqual([[true]])
   expect(calls.get('b')!.mock.calls).toEqual([[true]])
   expect(changed).toHaveBeenLastCalledWith('uplink')
