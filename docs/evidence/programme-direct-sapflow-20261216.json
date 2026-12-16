@@ -1,0 +1,358 @@
+{
+  "base": "788816259ca83df2313bda982b0a4225a2574917",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowSha256": "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+  "artifacts": {
+    "fixtureSha256": "276d30ee2a1f0e16ec57c88171e3325b97407133c9f1d90c2fa424d28963c8c2",
+    "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+    "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+    "programmeSha256": "b5900ffb9f1eb386f302cd96cddd6607d47adb1946c327328ff0e05df55e14fe"
+  },
+  "runs": [
+    {
+      "whipShortSegmentTargetSeconds": 2.5,
+      "name": "immediate",
+      "passed": false,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 50,
+      "producerStartToJoinMs": 154,
+      "startToEveryoneMs": 3317,
+      "galleryP95Ms": 3121,
+      "screensP95Ms": [
+        2785,
+        2787
+      ],
+      "checks": 80240,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.2,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 49247,
+        "currentMs": 49247
+      },
+      "clearedMs": 31,
+      "deletedWhipSessions": 2,
+      "resultSha256": "0bf63c93de7ca16619a4f39f5de0b4963470e2911940005ff3bf95358878e00b"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 2.5,
+      "name": "higher",
+      "passed": false,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 50,
+      "producerStartToJoinMs": 151,
+      "startToEveryoneMs": 3399,
+      "galleryP95Ms": 3215,
+      "screensP95Ms": [
+        2828,
+        2788
+      ],
+      "checks": 80128,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.1,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 49266,
+        "currentMs": 49266
+      },
+      "clearedMs": 29,
+      "deletedWhipSessions": 1,
+      "resultSha256": "0e8909711d0c011b31acad6fa9c4884beeefa8d187812e2fc450c3d88e577873"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 2.5,
+      "name": "open",
+      "passed": false,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5144,
+      "startToEveryoneMs": 5610,
+      "galleryP95Ms": 425,
+      "screensP95Ms": [
+        3088,
+        3101
+      ],
+      "checks": 144080,
+      "misses": 48,
+      "waits": 6,
+      "stalls": 0,
+      "minimumFps": 27.8,
+      "advancing": {
+        "players": 10,
+        "minimum": 7,
+        "drops": 1,
+        "firstDropMs": 31221,
+        "longestMs": 58304,
+        "currentMs": 58304
+      },
+      "clearedMs": 39,
+      "deletedWhipSessions": 2,
+      "resultSha256": "b0624929c62d4be2c4a9b62243957332ba12265a7c893576b24bc089586a040a"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 2.5,
+      "name": "opensingle",
+      "passed": false,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5155,
+      "startToEveryoneMs": 5622,
+      "galleryP95Ms": 418,
+      "screensP95Ms": [
+        3082,
+        3122
+      ],
+      "checks": 144064,
+      "misses": 600,
+      "waits": 11,
+      "stalls": 0,
+      "minimumFps": 27.5,
+      "advancing": {
+        "players": 10,
+        "minimum": 0,
+        "drops": 3,
+        "firstDropMs": 59557,
+        "longestMs": 58538,
+        "currentMs": 28307
+      },
+      "clearedMs": 45,
+      "deletedWhipSessions": 1,
+      "resultSha256": "a3901528ea00a1d7ca7f3e3cee53d1d8d1d23437eec2c31178b4c4cd708a0383"
+    },
+    {
+      "whipShortSegmentTargetSeconds": null,
+      "name": "stock",
+      "passed": true,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "rtmps",
+        "videoEncoder": "videotoolbox",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 50,
+      "producerStartToJoinMs": 314,
+      "startToEveryoneMs": 2445,
+      "galleryP95Ms": 2095,
+      "screensP95Ms": [
+        2380,
+        2457
+      ],
+      "checks": 80032,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 30.0,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 49277,
+        "currentMs": 49277
+      },
+      "clearedMs": 25,
+      "deletedWhipSessions": 0,
+      "resultSha256": "ac5110d14cb30c1851b3e9319bee648fbecf9a6d5e08779399b6675baac1f3f9"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "cushion",
+      "passed": true,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5146,
+      "startToEveryoneMs": 5635,
+      "galleryP95Ms": 413,
+      "screensP95Ms": [
+        3823,
+        3831
+      ],
+      "checks": 144128,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.7,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89453,
+        "currentMs": 89453
+      },
+      "clearedMs": 29,
+      "deletedWhipSessions": 2,
+      "resultSha256": "fe231af317208f345032e5f10bad034c0a4695b3e34a02e979f688344caaa8a7"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "cushionfull",
+      "passed": true,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5147,
+      "startToEveryoneMs": 5618,
+      "galleryP95Ms": 420,
+      "screensP95Ms": [
+        3819,
+        3829
+      ],
+      "checks": 144096,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.7,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89458,
+        "currentMs": 89458
+      },
+      "clearedMs": 42,
+      "deletedWhipSessions": 1,
+      "resultSha256": "1b72fae3e490f81b372852c025f694c0d6f61ec4f5eba6b0c81e100bbc1a6ab0"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "cold",
+      "passed": false,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 50,
+      "producerStartToJoinMs": 146,
+      "startToEveryoneMs": 3359,
+      "galleryP95Ms": 3114,
+      "screensP95Ms": [
+        2777,
+        2762
+      ],
+      "checks": 80240,
+      "misses": 80,
+      "waits": 20,
+      "stalls": 0,
+      "minimumFps": 27.1,
+      "advancing": {
+        "players": 10,
+        "minimum": 5,
+        "drops": 1,
+        "firstDropMs": 16085,
+        "longestMs": 33164,
+        "currentMs": 33164
+      },
+      "clearedMs": 33,
+      "deletedWhipSessions": 2,
+      "resultSha256": "3d2a180507de7b0edc6bfd974e5716ef5ac12d723929f5c7b37070fa9c4704ab"
+    },
+    {
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "long",
+      "passed": true,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 180,
+      "producerStartToJoinMs": 5162,
+      "startToEveryoneMs": 5697,
+      "galleryP95Ms": 416,
+      "screensP95Ms": [
+        3620,
+        3627,
+        3632,
+        3626,
+        3635,
+        3671
+      ],
+      "checks": 289680,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.3,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180965,
+        "currentMs": 180965
+      },
+      "clearedMs": 37,
+      "deletedWhipSessions": 2,
+      "resultSha256": "70ec959f9370d3b31614a95869a44d6f334debdaf585554300fc04dd519d09df"
+    }
+  ]
+}

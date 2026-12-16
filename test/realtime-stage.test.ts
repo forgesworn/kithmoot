@@ -343,7 +343,10 @@ describe('audience decoder qualification', () => {
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
-    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip' }).ingest).toBe('whip')
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'other' })).toThrow()
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toThrow()
+    expect(audienceProfile(split)).toEqual({ ingest: 'rtmps', local: 10, localBrowser: 'shell', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
       warmupMs: 0, keyframeSeconds: 2, sampleSeconds: 0 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })

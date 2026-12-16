@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTlsServer } from 'node:tls'
 import { fileURLToPath } from 'node:url'
+import { whipPublisher } from './whip.mjs'
 import { configuredStartRate } from './starts.mjs'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
@@ -20,7 +21,7 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function withSapflow(credentials, run, meetingPort = 0, withLow = false) {
+export async function withSapflow(credentials, run, meetingPort = 0, withLow = false, whipSeconds = 0) {
   const event = 'event-rehearsal'
   const lowEvent = withLow ? 'event-rehearsal-low' : undefined
   const question = 'Which topic next?'
@@ -28,14 +29,20 @@ export async function withSapflow(credentials, run, meetingPort = 0, withLow = f
   const state = await mkdtemp(join(tmpdir(), 'km-sapflow-'))
   const sockets = new Set()
   let meeting, origin, closed, tls
-  const http = createServer(), rtmp = createServer()
+  const http = createServer(), rtmp = createServer(), whip = createServer()
   try {
     const port = await listen(http)
     const ingest = await listen(rtmp)
-    await Promise.all([http, rtmp].map(server => new Promise(resolve => server.close(resolve))))
+    const signalling = whipSeconds && await listen(whip)
+    await Promise.all([http, rtmp, ...(signalling ? [whip] : [])].map(server => new Promise(resolve => server.close(resolve))))
     const mode = process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency'
     origin = spawn(process.env.KITHMOOT_SAPFLOW_BIN, [], { stdio: 'ignore', env: {
       SAPFLOW_HLS_MODE: mode,
+      ...(signalling && {
+        SAPFLOW_WHIP_ADDR: host + ':' + signalling, SAPFLOW_WHIP_PUBLIC_URL: 'http://' + host + ':' + signalling,
+        SAPFLOW_WHIP_UDP_ADDR: host + ':' + signalling, SAPFLOW_WHIP_CANDIDATES: 'udp ' + host + ':' + signalling,
+        SAPFLOW_WHIP_KEYFRAME_INTERVAL: String(whipSeconds),
+      }),
       SAPFLOW_HTTP_ADDR: host + ':' + port, SAPFLOW_RTMP_ADDR: host + ':' + ingest, SAPFLOW_SRT_ADDR: host + ':0',
       SAPFLOW_PUBLISH_USER: 'producer', SAPFLOW_PUBLISH_PASS: pass,
     } })
@@ -46,24 +53,28 @@ export async function withSapflow(credentials, run, meetingPort = 0, withLow = f
       assert(origin.exitCode === null && Date.now() - before < 5000, 'Sapflow failed to listen')
       await delay(50)
     }
-    // Terminate RTMPS locally, as an operator's TLS proxy would.
-    tls = createTlsServer(credentials, encrypted => {
-      const raw = connect(ingest, host)
-      sockets.add(encrypted)
-      sockets.add(raw)
-      encrypted.on('error', () => raw.destroy())
-      raw.on('error', () => encrypted.destroy())
-      encrypted.pipe(raw).pipe(encrypted)
-    })
-    const destination = 'rtmps://localhost:' + await listen(tls) + '/live'
+    let destination
+    if (!signalling) {
+      // Terminate RTMPS locally, as an operator's TLS proxy would.
+      tls = createTlsServer(credentials, encrypted => {
+        const raw = connect(ingest, host)
+        sockets.add(encrypted)
+        sockets.add(raw)
+        encrypted.on('error', () => raw.destroy())
+        raw.on('error', () => encrypted.destroy())
+        encrypted.pipe(raw).pipe(encrypted)
+      })
+      destination = 'rtmps://localhost:' + await listen(tls) + '/live'
+    }
     const now = Date.now()
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port, event, lowEvent, lowLatency: mode === 'low-latency',
+      programme: { port, event, lowEvent, whipIngest: !!signalling, lowLatency: mode === 'low-latency',
         startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
-    const publisher = { destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
+    const publisher = signalling ? { whip: whipPublisher(signalling, pass, event, lowEvent) } : {
+      destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
       ...(lowEvent && { lowStreamKey: lowEvent + '?user=producer&pass=' + pass }),
       videoEncoder: process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264' }
     return await run({ meeting, config, question, port, event, url, publisher })
@@ -72,6 +83,7 @@ export async function withSapflow(credentials, run, meetingPort = 0, withLow = f
     tls?.close()
     http.close()
     rtmp.close()
+    whip.close()
     if (origin) {
       origin.kill('SIGTERM')
       const timer = setTimeout(() => origin.kill('SIGKILL'), 4000)

@@ -167,7 +167,7 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       await load?.close()
       await Promise.allSettled(pages.map(page => page.close()))
     }
-  }, meetingPort, saveData > 0)
+  }, meetingPort, saveData > 0, options.ingest === 'whip' ? options.keyframeSeconds : 0)
 }
 
 function installMeter(low) {

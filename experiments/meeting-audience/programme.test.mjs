@@ -6,15 +6,16 @@ import { runInNewContext } from 'node:vm'
 import { observeDecoder } from './stage-rehearsal.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
+import { whipPublisher } from './whip.mjs'
 import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent, lowEvent) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent, lowEvent, whipIngest = false) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent, lowEvent }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent, lowEvent, whipIngest }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -441,7 +442,7 @@ test('the lower-data route accepts a single local H.264 and AAC feed within its 
   const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
     + '#EXT-X-STREAM-INF:BANDWIDTH=920000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.4d400d,mp4a.40.2"\nstream.m3u8\n'
   for (const [i, body] of [master, master.replace('"\nstream', '",FRAME-RATE=30.000\nstream'),
-    master.replace('avc1.4d400d,', ''), master.replace(',mp4a.40.2', ''), master + master,
+    master.replace('avc1.4d400d,', ''), master.replace(',mp4a.40.2', ''), master.replace('mp4a.40.2', 'Opus'), master + master,
     master.replace('stream.m3u8', '../stream.m3u8'), master.replace('920000', '3000000'),
     master.replace('920000', '1300000').replace('750000', '1200000'), master.replace('750000', '930000')].entries()) {
     const pending = viewer('low/index.m3u8').done
@@ -465,4 +466,62 @@ test('low and full video share withdrawal but never a fragment or playlist', { t
   lifetime.abort()
   assert.deepEqual(await Promise.all(waiting), [[410, ''], [410, ''], [410, '']])
   assert.deepEqual(await viewer('low/index.m3u8').done, [410, ''])
+})
+
+test('only the WHIP lower-data feed expects Opus and keeps the same bitrate limits', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true, undefined, 'event-small', true)
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=920000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.4d400d,Opus"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('Opus', 'mp4a.40.2'), master.replace('920000', '1600000'),
+    master.replace('stream.m3u8', '../stream.m3u8')].entries()) {
+    const pending = viewer('low/index.m3u8').done
+    await ready(i + 1, i + 1)
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i === 0 ? [200, body] : [503, ''])
+  }
+})
+
+async function whipOrigin(t, respond) {
+  const calls = []
+  const server = createServer((req, res) => {
+    calls.push([req.method, req.url, req.headers.authorization])
+    respond(req, res, 'http://127.0.0.1:' + server.address().port)
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  return { calls, publisher: whipPublisher(server.address().port, 'fixture', 'event-full', 'event-small') }
+}
+
+test('withdrawal waits for an outstanding WHIP answer and removes each session once', async t => {
+  const { promise, resolve } = Promise.withResolvers()
+  const { calls, publisher } = await whipOrigin(t, (req, res, base) => {
+    if (req.method === 'DELETE') return res.end()
+    const low = req.url.endsWith('small')
+    const reply = () => res.writeHead(201, { Location: base + '/whip/session/' + (low ? 'b' : 'a').repeat(32) }).end('answer')
+    if (low) resolve(reply)
+    else reply()
+  })
+  assert.equal(await publisher.offer('full', 'offer'), 'answer')
+  await assert.rejects(publisher.offer('full', 'repeat'), /repeated/)
+  const low = publisher.offer('low', 'offer')
+  const reply = await promise
+  const closing = publisher.close()
+  reply()
+  assert.equal(await low, 'answer')
+  assert.equal(await closing, 2)
+  assert.equal(await publisher.close(), 2)
+  assert.equal(calls.length, 4)
+  assert(calls.every(([, , auth]) => auth === 'Bearer producer:fixture'))
+  assert.deepEqual(calls.slice(2).map(([method, path]) => method + ' ' + path).sort(),
+    ['a', 'b'].map(id => 'DELETE /whip/session/' + id.repeat(32)))
+})
+
+test('a WHIP session must stay at the local controller origin', async t => {
+  const { calls, publisher } = await whipOrigin(t, (_req, res, base) => {
+    res.writeHead(201, { Location: base + '/whip/session/' + 'a'.repeat(32) + '?unexpected' }).end()
+  })
+  await assert.rejects(publisher.offer('full', 'offer'), /Unexpected/)
+  assert.equal(await publisher.close(), 0)
+  await assert.rejects(publisher.offer('low', 'offer'), /Invalid/)
+  assert.equal(calls.length, 1)
 })
