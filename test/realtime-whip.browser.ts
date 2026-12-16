@@ -23,13 +23,21 @@ export function localWhipAnswer(answer: string, maxBitrate: number): string {
       ? line + ';x-google-start-bitrate=' + maxBitrate / 1000 : line)
 }
 
+// Reduce only the small rendition. The full picture and both audio
+// senders share the original tracks, so never constrain the tracks.
+export function whipEncoding(name: 'full' | 'low', saveDataFps?: 15) {
+  return name === 'low'
+    ? { maxBitrate: 500000, scaleResolutionDownBy: 2, ...(saveDataFps && { maxFramerate: saveDataFps }) }
+    : { maxBitrate: 3000000, scaleResolutionDownBy: 1 }
+}
+
 export class WhipProgramme extends ProgrammeAudio {
   constructor(fail: (reason: string) => void) {
     super({ processing: { workletUrl: studioWorkletUrl, onFailure: fail } })
   }
 
-  async send({ video, permission, onSending, low }: {
-    video: MediaStreamTrack; permission: BroadcastPermission; onSending(): void; low?: boolean
+  async send({ video, permission, onSending, low, saveDataFps }: {
+    video: MediaStreamTrack; permission: BroadcastPermission; onSending(): void; low?: boolean; saveDataFps?: 15
   }) {
     const peers: RTCPeerConnection[] = []
     const { signal } = permission
@@ -51,10 +59,9 @@ export class WhipProgramme extends ProgrammeAudio {
       const audio = this.stream.getAudioTracks()[0]!
       const stream = new MediaStream([video, audio])
       for (const track of [audio, video]) track.addEventListener('ended', fail, { once: true, signal })
-      const small = name === 'low'
-      const maxBitrate = small ? 500000 : 3000000
+      const encoding = whipEncoding(name, saveDataFps)
       const { sender } = peer.addTransceiver(video, { direction: 'sendonly', streams: [stream],
-        sendEncodings: [{ maxBitrate, scaleResolutionDownBy: small ? 2 : 1 }] })
+        sendEncodings: [encoding] })
       peer.addTransceiver(audio, { direction: 'sendonly', streams: [stream] })
       const connected = new Promise<void>(resolve => {
         peer.onconnectionstatechange = () => {
@@ -69,7 +76,7 @@ export class WhipProgramme extends ProgrammeAudio {
       permission.assert()
       const answer = await window.offerProgramme(name, peer.localDescription!.sdp)
       permission.assert()
-      await peer.setRemoteDescription({ type: 'answer', sdp: localWhipAnswer(answer, maxBitrate) })
+      await peer.setRemoteDescription({ type: 'answer', sdp: localWhipAnswer(answer, encoding.maxBitrate) })
       await connected
       // A connected peer may still have sent no audio or video. Check the
       // actual outbound codec and first payload before reporting a live mix.

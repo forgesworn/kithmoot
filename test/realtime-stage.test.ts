@@ -387,6 +387,18 @@ describe('audience decoder qualification', () => {
     }
   })
 
+  it('requires low WHIP video to compare a Save data frame limit', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const env = { KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_SAVE_DATA: '5' }
+    expect(audienceProfile(env).saveDataFps).toBeUndefined()
+    const capped = { ...env, KITHMOOT_AUDIENCE_SAVE_DATA_FPS: '15' }
+    expect(audienceProfile(capped).saveDataFps).toBe(15)
+    for (const change of [{ KITHMOOT_AUDIENCE_INGEST: 'rtmps' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '0' },
+      ...['', '15.5', '0', '60'].map(value => ({ KITHMOOT_AUDIENCE_SAVE_DATA_FPS: value }))]) {
+      expect(() => audienceProfile({ ...capped, ...change })).toThrow(/15 fps/)
+    }
+  })
+
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
@@ -523,6 +535,17 @@ describe('forwarding operator timer', () => {
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic }).sends)
       .toEqual({ calls: 8, totalMs: 71, maxMs: 32, over1ms: 4, over20ms: 2 })
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic: [middle] })).not.toHaveProperty('sends')
+  })
+
+  it('takes CPU and send cost from the worst complete tick, including across snapshots', () => {
+    const first = sample(1000, 1500, 30)
+    const peakTick = { wallMs: 109, threadMs: 20, calls: 45, sendMs: 90 }
+    const end = { timer: { ...measurementEnd.timer, peakAtMs: 1560, peakTick } }
+    const periodic = [{ timer: { ...first.timer, peakTick: { wallMs: 40, calls: 1, sendMs: 1 } } }]
+    expect(operatorTimerSummary({ measurementStart, periodic, measurementEnd: end }).peakTick).toEqual(peakTick)
+    expect(operatorTimerSummary({ measurementStart, periodic, measurementEnd })).not.toHaveProperty('peakTick')
+    const early = { timer: { ...sample(1000, 1500, 160).timer, peakAtMs: 1100, peakTick: { ...peakTick, wallMs: 170 } } }
+    expect(operatorTimerSummary({ measurementStart, periodic: [early], measurementEnd: end })).not.toHaveProperty('peakTick')
   })
 
   it('counts datagrams dropped only during the worst timer interval and refuses reset counters', () => {

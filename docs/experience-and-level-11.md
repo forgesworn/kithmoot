@@ -303,6 +303,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   the first severe interruption in a ten-minute direct Sapflow trial with
   50 players. A longer audio batching window saved sends but failed the
   listening check. Keep the 4 ms default.
+  [A longer playback reserve](programme-listening.md#holding-a-little-more-speech-for-late-joiners)
+  and an optional 15 fps Save data stream passed ten minutes with
+  50 players on two Macs. A repeat failed with severe stage interruptions.
+  Check the operator under competing load before increasing the audience.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.

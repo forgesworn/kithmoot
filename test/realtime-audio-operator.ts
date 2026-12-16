@@ -12,25 +12,44 @@ const snapshot = await startRealtimeOperator(process.argv[2], process.argv[3])
 // Keep just the longest timer slip and counts since the previous snapshot.
 // Use the operator's own monotonic clock, including for the snapshot bounds.
 const tickMs = 10
-let lastTick = performance.now()
+// A five-second average cannot distinguish a busy thread from a long
+// wait. Take differences on timer ticks, never a CPU sample per packet.
+// Older versions of Node only provide CPU time for the entire process.
+function threadMs() {
+  const cpu = process.threadCpuUsage?.()
+  return cpu && (cpu.user + cpu.system) / 1000
+}
+let lastCpu = threadMs(), lastTick = performance.now()
+let tickCalls = 0, tickSendMs = 0
+let peakTick: { wallMs: number; threadMs?: number; calls: number; sendMs: number } | undefined
 let since = lastTick, ticks = 0, over20ms = 0, over80ms = 0, over150ms = 0
 let maxSlipMs = 0, peakAtMs = 0
 setInterval(() => {
   const now = performance.now()
-  const slip = now - lastTick - tickMs
-  lastTick = now
+  const wallMs = now - lastTick
+  const slip = wallMs - tickMs
+  const cpu = threadMs()
   ticks++
   if (slip > 20) over20ms++
   if (slip > 80) over80ms++
   if (slip > 150) over150ms++
-  if (slip > maxSlipMs) { maxSlipMs = slip; peakAtMs = now }
+  if (slip > maxSlipMs) {
+    maxSlipMs = slip
+    peakAtMs = now
+    peakTick = { wallMs, calls: tickCalls, sendMs: tickSendMs,
+      threadMs: cpu !== undefined && lastCpu !== undefined && cpu >= lastCpu ? cpu - lastCpu : undefined }
+  }
+  lastTick = now
+  lastCpu = cpu
+  tickCalls = tickSendMs = 0
 }, tickMs).unref()
 
 const newInterval = () => ({ calls: 0, totalMs: 0, maxMs: 0, over1ms: 0, over20ms: 0 })
 let sends = newInterval()
 function sendSnapshot(id?: number) {
   const until = performance.now()
-  const timer = { since, until, ticks, over20ms, over80ms, over150ms, maxSlipMs, peakAtMs, sends }
+  const timer = { since, until, ticks, over20ms, over80ms, over150ms, maxSlipMs, peakAtMs, peakTick, sends }
+  peakTick = undefined
   sends = newInterval()
   since = until
   ticks = over20ms = over80ms = over150ms = maxSlipMs = peakAtMs = 0
@@ -56,6 +75,8 @@ RealtimeForwarder.prototype.attach = function (id, link, ...args) {
       // Time spent inside the synchronous transport call includes any
       // descheduling. It is neither CPU time nor delivery confirmation.
       const cost = performance.now() - at
+      tickCalls++
+      tickSendMs += cost
       sends.calls++
       sends.totalMs += cost
       sends.maxMs = Math.max(sends.maxMs, cost)

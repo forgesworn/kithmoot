@@ -55,6 +55,9 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
   // paths, cursors or event names. Retries are separate origin reads.
   const counts = () => ({ requests: 0, shared: 0, originReads: 0, originBytes: 0, queuedBytes: 0 })
   const traffic = { playlists: counts(), segments: counts(), parts: counts(), init: counts(), refused: 0, playlistBytesSaved: 0 }
+  // Count compressed playlist bodies and media as queued for each
+  // rendition. Total bytes include repeated deliveries of shared reads.
+  traffic.queuedByRendition = { full: 0, low: 0, audio: 0 }
   const pending = new Map()
   // Responses still draining to slow readers outlive the pending read.
   // End both on withdrawal, even if Sapflow can still serve old segments.
@@ -181,6 +184,8 @@ export function programmeRoute({ port, event, audioEvent, lowEvent, lowLatency =
       }
       response.writeHead(status).end(body)
       group.counts.queuedBytes += body?.length ?? 0
+      const rendition = group.event === event ? 'full' : group.event === lowEvent ? 'low' : 'audio'
+      traffic.queuedByRendition[rendition] += body?.length ?? 0
       sent += body?.length ?? 0
       if (sent >= batchBytes) nextBatch()
     }

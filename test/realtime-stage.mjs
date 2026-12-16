@@ -301,6 +301,10 @@ export function operatorTimerSummary({ measurementStart, measurementEnd, periodi
     if (timer.maxSlipMs > summary.maxSlipMs) {
       summary.maxSlipMs = timer.maxSlipMs;
       summary.peakAtMs = Math.round(timer.peakAtMs - start);
+      // Only attribute CPU and sends for a complete timer tick. A tick
+      // may span periodic snapshots or begin before measurement started.
+      delete summary.peakTick;
+      if (timer.peakTick && timer.peakAtMs - timer.peakTick.wallMs >= start) summary.peakTick = timer.peakTick;
       // A forwarding snapshot covers the whole timer interval. Drops
       // inside that interval may also predate or follow the timer slip.
       delete summary.peakInterval;

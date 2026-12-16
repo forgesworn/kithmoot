@@ -1,0 +1,659 @@
+{
+  "base": "a552e29aad905bf955a40aa0323b3b3a964ed07e",
+  "programme": "Generated 16-person stage on M4 Max, two protected shares, 4 ms forwarder, local WHIP to Sapflow 8546dd3abdd682e282ee73a53794096adcf52f08. 1 s keyframe requests. LL-HLS. Warmup 5 s. Joins 300 ms apart.",
+  "players": "40 Save data on M4 Max then 10 Full detail on M1 (both) or M4 Max (m4). No HTTP-only readers.",
+  "units": "Times in milliseconds except live target in seconds. FPS min, median, max presented per player. dropped is percent of all video frames dropped. kbps uses queued HLS body bytes divided by total observed player wall time including early viewers. Not wire bitrate. Median idle on M4 in percent. gpuProcessCpuMedian is macOS ps CPU percent of rehearsal GPU processes on M4, not hardware utilisation or energy.",
+  "builds": {
+    "capA": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+      "audioOperatorSha256": "2b69ac1e18253265ab977a1892466a9746f1269a8cf9336735109d8a759f02c2",
+      "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+      "watchSha256": "6b74f41db6a9b4b39ddee4d8aac3080554371c1fc0f8b2d8e5d409cf79a5c8ce"
+    },
+    "capB": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+      "audioOperatorSha256": "2b69ac1e18253265ab977a1892466a9746f1269a8cf9336735109d8a759f02c2",
+      "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+      "watchSha256": "82987a269e607f61c61858f120d87cefbfb1c3e31ab135381199f2bdea1bb565"
+    },
+    "warmAll": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+      "audioOperatorSha256": "2b69ac1e18253265ab977a1892466a9746f1269a8cf9336735109d8a759f02c2",
+      "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+      "watchSha256": "fb891471767a66c985f7acfdedcd4fbf656a23feabb3d2c8f6a10ac591e63026"
+    },
+    "uncapped": {
+      "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+      "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+      "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7",
+      "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+      "watchSha256": "fb891471767a66c985f7acfdedcd4fbf656a23feabb3d2c8f6a10ac591e63026"
+    }
+  },
+  "trials": {
+    "capA": {
+      "host": "both",
+      "build": "capA",
+      "lowTargetSeconds": 3.25,
+      "fullTargetSeconds": 3.25,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 100456,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 2134,
+      "failedPlayersFirst": 7,
+      "misses": 94,
+      "checks": 879952,
+      "switchWorstP95Ms": 3996,
+      "producerSevere": 0,
+      "peakTimerMs": 51.05,
+      "severe": 0,
+      "medianIdle": 17.99,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 524,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          13.66,
+          14.99,
+          15.03
+        ],
+        "dropped": 0.42,
+        "tonesMissed": 94,
+        "queuedBytes": 173447051,
+        "kbps": 310.2,
+        "waits": 19,
+        "bufferedPlayers": 14
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.51,
+          27.54,
+          27.58
+        ],
+        "dropped": 0.204,
+        "tonesMissed": 0,
+        "queuedBytes": 78722171,
+        "kbps": 612.0,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 133432,
+      "producerStartMs": 15550,
+      "minimumHostIdlePercent": 7.65,
+      "playbackWindows": 96,
+      "failedWindows": 1,
+      "gpuProcessCpuMedian": 77.0,
+      "switches": 2,
+      "bufferingP95Percent": 0.097,
+      "stageOver20ms": 22,
+      "clearedMs": 164
+    },
+    "normalA": {
+      "host": "both",
+      "build": "capA",
+      "lowTargetSeconds": 3.25,
+      "fullTargetSeconds": 3.25,
+      "passed": false,
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationPlayedMs": 100239,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 659,
+      "checks": 874384,
+      "switchWorstP95Ms": 4104,
+      "producerSevere": 2,
+      "peakTimerMs": 217.79,
+      "severe": 28,
+      "medianIdle": 17.44,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 508,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          27.68,
+          27.7,
+          27.76
+        ],
+        "dropped": 0.002,
+        "tonesMissed": 645,
+        "queuedBytes": 173141433,
+        "kbps": 311.7,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.61,
+          27.64,
+          27.66
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 14,
+        "queuedBytes": 78793940,
+        "kbps": 615.9,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 26211,
+      "producerStartMs": 10613,
+      "minimumHostIdlePercent": 4.71,
+      "playbackWindows": 95,
+      "failedWindows": 0,
+      "gpuProcessCpuMedian": 117.0,
+      "switches": 2,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 538,
+      "clearedMs": 176
+    },
+    "capB": {
+      "host": "both",
+      "build": "capB",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.25,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 181344,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 79431,
+      "failedPlayersFirst": 50,
+      "misses": 1931,
+      "checks": 1540752,
+      "switchWorstP95Ms": 4429,
+      "producerSevere": 0,
+      "peakTimerMs": 340.51,
+      "severe": 45,
+      "medianIdle": 26.46,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 429,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          14.91,
+          14.96,
+          14.99
+        ],
+        "dropped": 0.084,
+        "tonesMissed": 1552,
+        "queuedBytes": 281885329,
+        "kbps": 289.6,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.58,
+          27.62,
+          27.66
+        ],
+        "dropped": 0.002,
+        "tonesMissed": 379,
+        "queuedBytes": 134812782,
+        "kbps": 583.8,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 109373,
+      "producerStartMs": 9476,
+      "minimumHostIdlePercent": 0.13,
+      "playbackWindows": 170,
+      "failedWindows": 2,
+      "gpuProcessCpuMedian": 72.6,
+      "switches": 6,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 325,
+      "clearedMs": 163
+    },
+    "normalB": {
+      "host": "both",
+      "build": "capB",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.25,
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 181365,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 0,
+      "checks": 1519808,
+      "switchWorstP95Ms": 4457,
+      "producerSevere": 0,
+      "peakTimerMs": 35.93,
+      "severe": 0,
+      "medianIdle": 21.3,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 416,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          27.78,
+          27.8,
+          27.81
+        ],
+        "dropped": 0.001,
+        "tonesMissed": 0,
+        "queuedBytes": 278378781,
+        "kbps": 290.3,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.53,
+          27.55,
+          27.59
+        ],
+        "dropped": 0.124,
+        "tonesMissed": 0,
+        "queuedBytes": 131398013,
+        "kbps": 573.3,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 2157,
+      "producerStartMs": 11134,
+      "minimumHostIdlePercent": 2.88,
+      "playbackWindows": 169,
+      "failedWindows": 0,
+      "gpuProcessCpuMedian": 111.7,
+      "switches": 6,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 0,
+      "clearedMs": 186
+    },
+    "capSolo": {
+      "host": "m4",
+      "build": "capB",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.25,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 600878,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 5213,
+      "failedPlayersFirst": 1,
+      "misses": 245,
+      "checks": 4871264,
+      "switchWorstP95Ms": 4211,
+      "producerSevere": 0,
+      "peakTimerMs": 125.47,
+      "severe": 0,
+      "medianIdle": 19.31,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        50
+      ],
+      "galleryP95Ms": 219,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          14.16,
+          15.0,
+          15.0
+        ],
+        "dropped": 0.215,
+        "tonesMissed": 74,
+        "queuedBytes": 793861837,
+        "kbps": 260.0,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.41,
+          27.41,
+          27.42
+        ],
+        "dropped": 0.005,
+        "tonesMissed": 171,
+        "queuedBytes": 405178788,
+        "kbps": 537.9,
+        "waits": 20,
+        "bufferedPlayers": 10
+      },
+      "operatorPeakAtMs": 482163,
+      "producerStartMs": 7153,
+      "minimumHostIdlePercent": 1.19,
+      "playbackWindows": 584,
+      "failedWindows": 4,
+      "switches": 20,
+      "bufferingP95Percent": 0.03,
+      "stageOver20ms": 356,
+      "clearedMs": 109
+    },
+    "warmAll": {
+      "host": "m4",
+      "build": "warmAll",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.6,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 600346,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 543138,
+      "failedPlayersFirst": 50,
+      "misses": 521,
+      "checks": 4866976,
+      "switchWorstP95Ms": 4156,
+      "producerSevere": 0,
+      "peakTimerMs": 188.07,
+      "severe": 0,
+      "medianIdle": 29.81,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        50
+      ],
+      "galleryP95Ms": 315,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          13.74,
+          14.99,
+          15.0
+        ],
+        "dropped": 0.858,
+        "tonesMissed": 416,
+        "queuedBytes": 793335758,
+        "kbps": 260.1,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.86,
+          27.86,
+          27.86
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 105,
+        "queuedBytes": 405223005,
+        "kbps": 538.5,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 567734,
+      "producerStartMs": 7304,
+      "minimumHostIdlePercent": 5.77,
+      "playbackWindows": 587,
+      "failedWindows": 2,
+      "switches": 20,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 443,
+      "clearedMs": 108
+    },
+    "uncapped": {
+      "host": "m4",
+      "build": "uncapped",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.6,
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 600650,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 264169,
+      "failedPlayersFirst": 50,
+      "misses": 8724,
+      "checks": 4870480,
+      "switchWorstP95Ms": 4287,
+      "producerSevere": 45,
+      "peakTimerMs": 689.18,
+      "severe": 736,
+      "medianIdle": 22.88,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        50
+      ],
+      "galleryP95Ms": 288,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          27.49,
+          27.54,
+          27.58
+        ],
+        "dropped": 1.424,
+        "tonesMissed": 6957,
+        "queuedBytes": 812359360,
+        "kbps": 266.1,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.48,
+          27.51,
+          27.56
+        ],
+        "dropped": 1.506,
+        "tonesMissed": 1767,
+        "queuedBytes": 406589001,
+        "kbps": 540.0,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "worstOperatorTick": {
+        "wallMs": 699.18,
+        "calls": 1778,
+        "sendMs": 554.007,
+        "threadMs": 96.803,
+        "peakAtMs": 319645
+      },
+      "operatorPeakAtMs": 319645,
+      "producerStartMs": 6772,
+      "minimumHostIdlePercent": 0.55,
+      "playbackWindows": 582,
+      "failedWindows": 7,
+      "switches": 20,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 1914,
+      "clearedMs": 108
+    },
+    "dualTen": {
+      "host": "both",
+      "build": "warmAll",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.6,
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600828,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 0,
+      "checks": 4882208,
+      "switchWorstP95Ms": 4302,
+      "producerSevere": 0,
+      "peakTimerMs": 25.72,
+      "severe": 0,
+      "medianIdle": 40.84,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 429,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          13.7,
+          15.0,
+          15.0
+        ],
+        "dropped": 0.402,
+        "tonesMissed": 0,
+        "queuedBytes": 801841242,
+        "kbps": 262.0,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.79,
+          27.81,
+          27.82
+        ],
+        "dropped": 0.008,
+        "tonesMissed": 0,
+        "queuedBytes": 408431873,
+        "kbps": 541.8,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "operatorPeakAtMs": 168154,
+      "producerStartMs": 10527,
+      "minimumHostIdlePercent": 30.42,
+      "playbackWindows": 571,
+      "failedWindows": 0,
+      "gpuProcessCpuMedian": 68.0,
+      "switches": 20,
+      "bufferingP95Percent": 0,
+      "stageOver20ms": 0,
+      "clearedMs": 214
+    },
+    "dualRepeat": {
+      "host": "both",
+      "build": "uncapped",
+      "lowTargetSeconds": 3.6,
+      "fullTargetSeconds": 3.6,
+      "passed": false,
+      "failure": "An early viewer lost picture or sound while others joined",
+      "durationPlayedMs": 600014,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 17999,
+      "failedPlayersFirst": 1,
+      "misses": 553,
+      "checks": 4878832,
+      "switchWorstP95Ms": 5108,
+      "producerSevere": 148,
+      "peakTimerMs": 2177.73,
+      "severe": 2367,
+      "medianIdle": 41.28,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        40,
+        10
+      ],
+      "galleryP95Ms": 624,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          13.83,
+          15.0,
+          15.0
+        ],
+        "dropped": 1.167,
+        "tonesMissed": 507,
+        "queuedBytes": 801475787,
+        "kbps": 262.0,
+        "waits": 0,
+        "bufferedPlayers": 0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.5,
+          27.56,
+          27.57
+        ],
+        "dropped": 0.07,
+        "tonesMissed": 46,
+        "queuedBytes": 409001271,
+        "kbps": 543.2,
+        "waits": 3,
+        "bufferedPlayers": 3
+      },
+      "worstOperatorTick": {
+        "wallMs": 2187.733,
+        "calls": 6485,
+        "sendMs": 1969.229,
+        "threadMs": 297.912,
+        "peakAtMs": 15161
+      },
+      "operatorPeakAtMs": 15161,
+      "producerStartMs": 17494,
+      "minimumHostIdlePercent": 0.0,
+      "playbackWindows": 558,
+      "failedWindows": 3,
+      "gpuProcessCpuMedian": 68.5,
+      "switches": 20,
+      "bufferingP95Percent": 0.003,
+      "stageOver20ms": 4460,
+      "clearedMs": 339
+    }
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sources": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  }
+}
