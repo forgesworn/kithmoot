@@ -24,8 +24,9 @@ type Options = Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lo
 // WebSocket boundaries have no relationship to sample boundaries. Hold
 // at most one partial record, even for a large keyframe sent in pieces.
 export async function* programmeSamples(input: Readable, dual: boolean) {
-  const header = Buffer.alloc(SAMPLE_HEADER)
-  let payload: Buffer | undefined
+  const header = new Uint8Array(SAMPLE_HEADER)
+  const view = new DataView(header.buffer)
+  let payload: Uint8Array | undefined
   let filled = 0
   const last = [-1, -1, -1]
   const active = [false, false, false]
@@ -41,14 +42,14 @@ export async function* programmeSamples(input: Readable, dual: boolean) {
       if (filled !== part.length) continue
       filled = 0
       const kind = header[0]!
-      const ms = header.readUInt32BE(1)
+      const ms = view.getUint32(1)
       const track = kind < 2 ? 0 : kind < 5 ? 1 : 2
       if (!payload) {
-        const size = header.readUInt32BE(5)
+        const size = view.getUint32(5)
         if (kind > (dual ? 7 : 4) || !size || size > SAMPLE_LIMIT || ms < last[track]!) {
           throw new Error('Invalid programme sample header.')
         }
-        payload = Buffer.allocUnsafe(size)
+        payload = new Uint8Array(size)
         continue
       }
       const type = track === 2 ? kind - 3 : kind
@@ -107,7 +108,7 @@ async function openOutput(Output: Binding, destination: URL, key: string, ca: Op
     // One outstanding TLS write. A blocked peer must not accumulate
     // unbounded output, even when it still sends acknowledgements.
     let deadline = Infinity
-    const pump = (bytes?: Buffer) => {
+    const pump = (bytes?: Uint8Array) => {
       if (closed || done) return
       try {
         if (performance.now() > deadline) throw new Error('RTMPS output fell behind.')

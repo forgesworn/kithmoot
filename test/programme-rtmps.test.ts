@@ -28,7 +28,7 @@ it('preserves split headers, payloads and sample boundaries in both renditions',
   const result = await parse(Array.from(bytes, b => Buffer.from([b])), true)
   expect(result).toEqual(await parse([bytes], true))
   expect(result.map(s => [s.track, s.type])).toEqual([[0, 0], [0, 1], [1, 2], [1, 3], [2, 2], [2, 3], [2, 4], [1, 4], [0, 1]])
-  expect(result.at(-1)?.payload).toEqual(Buffer.from([11, 13, 14]))
+  expect(result.at(-1)?.payload).toEqual(new Uint8Array([11, 13, 14]))
 })
 
 it('rejects incomplete, excessive, backwards and undeclared samples', async () => {

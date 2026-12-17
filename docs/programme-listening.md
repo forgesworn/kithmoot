@@ -2871,12 +2871,14 @@ initial M4 runs passed. In a repeat, all ten 720p players advanced by
 only 262 to 268 ms in their slowest interval.
 
 We changed the browser keyframe interval for Sapflow tickets to one
-second. Four comparison trials and both final M4 trials passed. In the
-final two the last viewer started within 2,474 ms of publication. Each
-player displayed at least 378 frames and registered both audio markers
+second. Four comparison trials and four subsequent M4 trials passed.
+In those last four the last viewer started within 2,474 ms of publication. Each
+player displayed at least 377 frames and registered both audio markers
 at least 15 times per channel. The separate moderated meeting switched
 the protected picture over one publication. Withdrawal stopped the
-receiver in 49 ms and cleared all ten viewers within 62 ms.
+receiver in 49 ms and cleared all ten viewers within 62 ms. After
+switching to browser-compatible byte arrays, the repeated meeting took
+91 ms and 107 ms respectively.
 
 [Run measurements](evidence/programme-sapflow-rtmps-20261217.json)
 include failed samples. The private logs are in `km-sapflow-rtmps-20261217`.

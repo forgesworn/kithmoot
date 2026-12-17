@@ -156,6 +156,34 @@
         "saveData": 0,
         "passed": true
       }
+    ],
+    "typedM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.109,
+        "framesMin": 377,
+        "pictureChangesMin": 376,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2436,
+        "secondsPerKeyframe": 1,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.121,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2468,
+        "secondsPerKeyframe": 1,
+        "saveData": 0,
+        "passed": true
+      }
     ]
   }
 }
