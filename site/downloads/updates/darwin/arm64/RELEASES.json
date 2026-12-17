@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.272",
+  "currentRelease": "0.1.273",
   "releases": [
     {
-      "version": "0.1.272",
+      "version": "0.1.273",
       "updateTo": {
-        "version": "0.1.272",
-        "name": "0.1.272",
-        "pub_date": "2026-12-16T18:28:09Z",
-        "notes": "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room. Your microphone stays muted if you muted it. When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.272/KithMoot-0.1.272-mac-arm64.zip",
-        "sha256": "d09238e6cc02ef6007b001a01390e8c5704d06096fc1ce62079898c574454572",
-        "size": 213377654
+        "version": "0.1.273",
+        "name": "0.1.273",
+        "pub_date": "2026-12-17T11:24:16Z",
+        "notes": "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg. The stream key stays with the operator. Existing receiver tickets still work.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.273/KithMoot-0.1.273-mac-arm64.zip",
+        "sha256": "0036e690b10433cf54e1a7acc21212fc0d929195f7d7c97beccc916df37308c1",
+        "size": 213379195
       }
     }
   ]
