@@ -597,6 +597,12 @@ describe('scheduled login rotation in place', () => {
       await t.advance(1)
       expect(t.rebuildPeers).toHaveBeenCalledTimes(3)
       expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 0, rotationFallbacks: 2 })
+      // The next scheduled renewal replaces at once rather than trying again.
+      const fresh = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(239)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(undefined, { rearmExhausted: true })
+      for (const entry of fresh) { expect(entry.peer.setConfiguration).not.toHaveBeenCalled(); expect(entry.peer.signalingState).toBe('closed') }
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(2)
     } finally { t.managed.close() }
   })
 
@@ -613,6 +619,40 @@ describe('scheduled login rotation in place', () => {
     } finally { t.managed.close() }
   })
 
+  it('keeps the same connections through consecutive scheduled renewals', async () => {
+    const t = await setup()
+    try {
+      const entries = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(240)
+      for (let cycle = 1; cycle <= 3; cycle++) {
+        for (const entry of entries) { expect(entry.restart).toHaveBeenCalledTimes(cycle); t.move(entry) }
+        await t.advance(1)
+        for (const entry of entries) expect(entry.settled).toHaveBeenCalledTimes(cycle)
+        await t.advance(239)
+      }
+      for (const [index, context] of t.contexts.entries()) expect(t.live.get(context.remoteDevice!)).toBe(entries[index])
+      for (const entry of entries) expect(entry.peer.signalingState).toBe('stable')
+      expect(t.rebuildPeers).toHaveBeenCalledTimes(4)
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 6, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
+  it('tolerates a far-end restart briefly selecting the previous generation at the re-check', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1)
+      const proven = a.peer.selected
+      await t.advance(33); a.peer.selected = { type: 'relay', ufrag: 'u0' }
+      await t.advance(3); a.peer.selected = proven
+      await t.advance(30)
+      expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      expect(a.peer.signalingState).toBe('stable')
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(0)
+    } finally { t.managed.close() }
+  })
+
   it('replaces a connection whose old generation is selected again before the old login ends', async () => {
     const t = await setup()
     try {
@@ -620,7 +660,7 @@ describe('scheduled login rotation in place', () => {
       const old = a.peer.selected
       await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
       await t.advance(1); a.peer.selected = old
-      await t.advance(33); expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      await t.advance(38); expect(t.rebuildPeers).toHaveBeenCalledOnce()
       await t.advance(1)
       expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
       expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 2, rotationFallbacks: 1 })

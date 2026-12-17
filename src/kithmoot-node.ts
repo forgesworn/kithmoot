@@ -12,7 +12,7 @@ import { spryHash, type SpryCredential, type SpryOffer } from './spry.js'
 import { NostrRelayPool, type RelayTransport, type RelayPoolClient } from './relay-pool.js'
 import type { PeerContext, PeerFactory, RTCPeerConnectionLike } from './peer.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from './turn-configuration.js'
-import { ROTATION_MARGIN_MS, ROTATION_POLL_MS, localUfrag, movedToNewLogin, rotationWindow, selectedLocal } from './node-call-rotation.js'
+import { ROTATION_MARGIN_MS, ROTATION_POLL_MS, ROTATION_RECHECK_MS, localUfrag, movedToNewLogin, rotationWindow, selectedLocal } from './node-call-rotation.js'
 import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, VEIL_POLL_MAX_QUESTION, VEIL_POLL_MAX_VOTERS,
   type VeilPollLink, type VeilPollView } from './veil-room-poll.js'
 import type { Contribution } from 'nostr-veil/proof'
@@ -554,6 +554,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const hardCloses = new WeakMap<RTCPeerConnection, ReturnType<typeof setTimeout>>()
   const cancelHardClose = (peer: RTCPeerConnection): void => { clearTimeout(hardCloses.get(peer)); hardCloses.delete(peer) }
   let scheduled = false, rotationEpoch = 0, rotatedInPlace = 0, rotationFallbacks = 0
+  // An engine that cannot name the selected candidate's ufrag can never prove
+  // a move; after the first such fallback it goes straight to replacement.
+  let unprovable = false
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, expiryTimer: ReturnType<typeof setTimeout> | undefined
   let retry: { timer: ReturnType<typeof setTimeout>; accessUnavailable: boolean } | undefined
   const monotonic = options.monotonic ?? (() => performance.now())
@@ -678,7 +681,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
         // Without a protocol owner every peer takes the native restart, as before.
         if (!rebuilt) for (const peer of peers) repair(peer)
         else for (const [peer, window] of kept) rotateInPlace(peer, window)
-        pendingPeers.clear(); pendingRestarts.clear(); rotateAll = false
+        pendingPeers.clear(); pendingRestarts.clear(); rotateAll = false; scheduled = false
       } else {
         for (const [peer, pending] of pendingPeers) {
           // ICE can reconnect on the same valid login while the mint is in flight.
@@ -717,6 +720,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   // live connection to their device, and with enough of the old login left
   // to prove the move and still fall back to a replacement.
   const keepForRotation = (): Map<RTCPeerConnection, number> => {
+    if (unprovable) return new Map()
     const live = [...peers].filter(peer => !retiring.has(peer) && peer.signalingState !== 'closed')
     const devices = new Map<string, number>()
     for (const peer of live) {
@@ -756,6 +760,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       stop(); rotationFallbacks++
       options.rebuildPeers?.(context)
     }
+    let recheckFrom: number | undefined
     const confirm = async (onProof: () => void): Promise<void> => {
       poll = undefined
       // A rebuild would meet the factory's permission check; so does this.
@@ -769,9 +774,10 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (movedToNewLogin(selected, localUfrag(peer), installed)) { onProof(); return }
       // An engine that names the selected relay candidate without its ICE
       // username fragment cannot prove anything: replace at once.
-      if (selected?.type === 'relay' && selected.ufrag === undefined) { fallBack(); return }
-      if (onProof !== moved || monotonic() - started >= window) { fallBack(); return }
-      poll = setTimeout(() => { void confirm(moved) }, ROTATION_POLL_MS)
+      if (selected?.type === 'relay' && selected.ufrag === undefined) { unprovable = true; fallBack(); return }
+      const expired = onProof === moved ? monotonic() - started >= window : monotonic() - recheckFrom! >= ROTATION_RECHECK_MS
+      if (expired) { fallBack(); return }
+      poll = setTimeout(() => { void confirm(onProof) }, ROTATION_POLL_MS)
     }
     const moved = (): void => {
       rotatedInPlace++
@@ -780,8 +786,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (peer.connectionState === 'connected') { markMoved.get(peer)?.(); protocolSettles.get(peer)?.() }
       // Shortly before the old login ends, the old generation must not have
       // been selected again. Only then does this connection take the new deadline.
-      poll = setTimeout(() => { void confirm(() => { peerDeadlines.set(peer, newDeadline); stop(); cancelHardClose(peer) }) },
-        Math.max(1, oldDeadline - ROTATION_MARGIN_MS - monotonic()))
+      const kept = (): void => { peerDeadlines.set(peer, newDeadline); stop(); cancelHardClose(peer) }
+      poll = setTimeout(() => { recheckFrom = monotonic(); void confirm(kept) }, Math.max(1, oldDeadline - ROTATION_MARGIN_MS - monotonic()))
     }
     rotations.set(peer, stop)
     try {

@@ -17,6 +17,9 @@ export const ROTATION_PROOF_MIN_MS = 5_000
  *  its make-before-break handoff. */
 export const ROTATION_MARGIN_MS = 25_000
 export const ROTATION_POLL_MS = 1_000
+/** How long a re-check keeps looking before it falls back: a restart from
+ *  the far end can briefly leave the selected pair on the previous generation. */
+export const ROTATION_RECHECK_MS = 5_000
 
 /** How long a connection may spend proving an in-place rotation, or undefined
  *  when its old login has too little time left and it should be rebuilt. */
