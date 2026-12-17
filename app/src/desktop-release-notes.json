@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.275",
+    "date": "17 December 2026",
+    "title": "Steadier node calls",
+    "changes": [
+      "Calls in a room on a KithMoot node try to renew their relay login on the existing connections instead of rebuilding them every few minutes. Rebuilds caused video to drop out or turn blocky. A device still on an older version keeps rebuilding its own connections.",
+      "If a connection cannot be shown to have moved to the new login, it is replaced before the old login ends, as before."
+    ]
+  },
+  {
     "desktopVersion": "0.1.274",
     "date": "17 December 2026",
     "title": "Clearer Mac updates",

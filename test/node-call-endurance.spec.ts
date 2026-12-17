@@ -154,6 +154,10 @@ test('seven node devices sustain every directed call pair through renewal, toggl
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
+      // This run measures transport continuity on one host carrying seven
+      // browsers. Speech priority's deliberate camera pauses under that load
+      // are measured by the performance baseline, not here.
+      await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'off') } catch { /* not an app origin yet */ } })
       if (index < 2) {
         await context.exposeFunction('endurancePublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('enduranceSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -242,7 +246,10 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     // explicitly takes its microphone and listening roles, together, through
     // the usual control.
     if (await keeper.locator('#claimMic').isVisible()) await keeper.locator('#claimMic').click()
-    if (await keeper.locator('#toggleMic').getAttribute('data-on') !== 'true') await keeper.locator('#toggleMic').click()
+    // Taking the role can turn the microphone on a moment later; a second
+    // click in that moment would turn it off again.
+    const micOn = await keeper.locator('#toggleMic[data-on="true"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
+    if (!micOn) await keeper.locator('#toggleMic').click()
     await expect(keeper.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     // Capture may remain primed on the second device. Its role indicator,
     // rather than another mic click (which takes the role back), proves mute.
