@@ -483,6 +483,295 @@ describe('node TURN route gathering', () => {
     } finally { f.managed.close() }
   })
 })
+describe('scheduled login rotation in place', () => {
+  const sdp = (ufrag: string) => `v=0\r\na=ice-ufrag:${ufrag}\r\na=ice-pwd:${'p'.repeat(22)}\r\n`
+  const ufragOf = (peer: { localDescription: { sdp: string } | null }) => /a=ice-ufrag:(\S+)/.exec(peer.localDescription!.sdp)![1]!
+  async function setup(options: { usernameFragment?: boolean; replaces?: boolean; allowed?: () => boolean; throws?: boolean } = {}) {
+    vi.useFakeTimers(); vi.setSystemTime(NOW * 1000)
+    const f = fixture(), start = Date.now(); let clock = NOW, issued = 0, generation = 0
+    const fetcher = vi.fn(async () => response(f.login(clock, String(++issued).padStart(24, '0')))) as unknown as typeof fetch
+    class Connection extends EventTarget {
+      signalingState = 'stable'; connectionState = 'new'; iceGatheringState = 'complete'
+      localDescription: { type: string; sdp: string } | null = { type: 'offer', sdp: sdp(`u${++generation}`) }
+      /** The selected pair's local candidate. */
+      selected: { type: string; ufrag: string } = { type: 'relay', ufrag: ufragOf(this) }
+      restartIce = vi.fn()
+      setConfiguration = vi.fn((configuration: RTCConfiguration) => {
+        if (options.throws) throw new DOMException('refused', 'InvalidModificationError')
+        this.configuration = configuration
+      })
+      constructor(public configuration: RTCConfiguration) { super() }
+      async getStats() {
+        const local: Record<string, unknown> = { id: 'L', type: 'local-candidate', candidateType: this.selected.type }
+        if (options.usernameFragment !== false) local.usernameFragment = this.selected.ufrag
+        return new Map<string, unknown>([['T', { id: 'T', type: 'transport', selectedCandidatePairId: 'P' }],
+          ['P', { id: 'P', type: 'candidate-pair', localCandidateId: 'L' }], ['L', local]])
+      }
+      state(value: string) { this.connectionState = value; this.dispatchEvent(new globalThis.Event('connectionstatechange')) }
+      close() { this.signalingState = 'closed' }
+    }
+    const contexts = [{ tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }, { tier: 'turn' as const, remoteDevice: 'cd'.repeat(32) }]
+    const live = new Map<string, { peer: Connection; restart: ReturnType<typeof vi.fn>; settled: ReturnType<typeof vi.fn> }>()
+    const open = (context: PeerContext) => {
+      const peer = managed.factory(context) as unknown as Connection
+      // The protocol's restart offers from a new local ICE generation.
+      const restart = vi.fn(() => { peer.localDescription = { type: 'offer', sdp: sdp(`u${++generation}`) } })
+      const settled = vi.fn()
+      managed.factory.onIceRestartReady!(peer as unknown as ReturnType<typeof managed.factory>, restart, settled)
+      peer.state('connected')
+      live.set(context.remoteDevice!, { peer, restart, settled })
+      return live.get(context.remoteDevice!)!
+    }
+    const rebuildPeers = vi.fn((context?: PeerContext, _recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>) => {
+      if (context && options.replaces === false) return true
+      for (const target of contexts) if ((!context || context.remoteDevice === target.remoteDevice) && !keep?.has(target.remoteDevice)) {
+        live.get(target.remoteDevice)?.peer.close(); open(target)
+      }
+      return true
+    })
+    const managed = await nodeCallFactory(f.node, f.identity, async () => f.access, { fetcher, now: () => clock, monotonic: () => Date.now() - start,
+      allowed: options.allowed, rebuildPeers, PeerConnection: Connection as unknown as typeof RTCPeerConnection })
+    for (const context of contexts) open(context)
+    const advance = async (seconds: number) => { clock += seconds; await vi.advanceTimersByTimeAsync(seconds * 1000) }
+    const move = (entry: { peer: Connection }) => { entry.peer.selected = { type: 'relay', ufrag: ufragOf(entry.peer) } }
+    return { f, managed, contexts, live, rebuildPeers, fetcher, advance, move }
+  }
+
+  it('restarts healthy connections on the new login and keeps them once the move is proven', async () => {
+    const t = await setup()
+    try {
+      const [a, b] = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      const before = a!.peer.configuration.iceServers![0]!.username
+      await t.advance(240)
+      expect(t.rebuildPeers).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true }, new Set(t.contexts.map(c => c.remoteDevice)))
+      for (const entry of [a!, b!]) {
+        expect(entry.peer.setConfiguration).toHaveBeenCalledOnce()
+        expect(entry.peer.configuration.iceServers![0]!.username).not.toBe(before)
+        expect(entry.peer.configuration.iceTransportPolicy).toBe('relay')
+        expect(entry.restart).toHaveBeenCalledOnce(); expect(entry.peer.restartIce).not.toHaveBeenCalled()
+        t.move(entry)
+      }
+      await t.advance(1)
+      expect(a!.settled).toHaveBeenCalledOnce(); expect(b!.settled).toHaveBeenCalledOnce()
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 2, rotationFallbacks: 0 })
+      // Past the re-check and the old login's deadline: still the same connections.
+      await t.advance(60)
+      expect(a!.peer.signalingState).toBe('stable'); expect(b!.peer.signalingState).toBe('stable')
+      expect(t.live.get(t.contexts[0]!.remoteDevice!)).toBe(a)
+      expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(0)
+    } finally { t.managed.close() }
+  })
+
+  it('replaces a connection whose restart is never proven within the window', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); t.move(t.live.get(t.contexts[1]!.remoteDevice!)!)
+      await t.advance(13); expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      await t.advance(1)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+      expect(a.peer.signalingState).toBe('closed')
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 1, rotationFallbacks: 1 })
+    } finally { t.managed.close() }
+  })
+
+  it('does not accept a selected pair from before the new login was installed', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      // The protocol never offered from a new generation: the selected pair
+      // still names the ufrag that was current when the new login went in.
+      a.restart.mockImplementation(() => {})
+      await t.advance(240); t.move(a); t.move(t.live.get(t.contexts[1]!.remoteDevice!)!)
+      await t.advance(14)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+      expect(a.settled).not.toHaveBeenCalled()
+    } finally { t.managed.close() }
+  })
+
+  it('replaces at once on an engine that does not report the candidate ufrag', async () => {
+    const t = await setup({ usernameFragment: false })
+    try {
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1)
+      expect(t.rebuildPeers).toHaveBeenCalledTimes(3)
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 0, rotationFallbacks: 2 })
+      // The next scheduled renewal replaces at once rather than trying again.
+      const fresh = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(239)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(undefined, { rearmExhausted: true })
+      for (const entry of fresh) { expect(entry.peer.setConfiguration).not.toHaveBeenCalled(); expect(entry.peer.signalingState).toBe('closed') }
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(2)
+    } finally { t.managed.close() }
+  })
+
+  it('gives a proven connection its fast per-pair repair back', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1); expect(a.settled).toHaveBeenCalledOnce()
+      const calls = (t.fetcher as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+      a.peer.state('disconnected'); await vi.advanceTimersByTimeAsync(0)
+      expect(t.fetcher).toHaveBeenCalledTimes(calls + 1)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+    } finally { t.managed.close() }
+  })
+
+  it('keeps the same connections through consecutive scheduled renewals', async () => {
+    const t = await setup()
+    try {
+      const entries = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(240)
+      for (let cycle = 1; cycle <= 3; cycle++) {
+        for (const entry of entries) { expect(entry.restart).toHaveBeenCalledTimes(cycle); t.move(entry) }
+        await t.advance(1)
+        for (const entry of entries) expect(entry.settled).toHaveBeenCalledTimes(cycle)
+        await t.advance(239)
+      }
+      for (const [index, context] of t.contexts.entries()) expect(t.live.get(context.remoteDevice!)).toBe(entries[index])
+      for (const entry of entries) expect(entry.peer.signalingState).toBe('stable')
+      expect(t.rebuildPeers).toHaveBeenCalledTimes(4)
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 6, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
+  it('tolerates a far-end restart briefly selecting the previous generation at the re-check', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1)
+      const proven = a.peer.selected
+      await t.advance(33); a.peer.selected = { type: 'relay', ufrag: 'u0' }
+      await t.advance(3); a.peer.selected = proven
+      await t.advance(30)
+      expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      expect(a.peer.signalingState).toBe('stable')
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(0)
+    } finally { t.managed.close() }
+  })
+
+  it('keeps a proven connection when a far-end restart moves its local generation on again', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1); expect(a.settled).toHaveBeenCalledOnce()
+      // Answering the far end's own restart: a newer local generation, while
+      // the selected pair stays on the one proven on the new login.
+      a.peer.localDescription = { type: 'answer', sdp: sdp('u99') }
+      a.peer.dispatchEvent(new globalThis.Event('signalingstatechange'))
+      await t.advance(60)
+      expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      expect(a.peer.signalingState).toBe('stable')
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 2, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
+  it('replaces a connection whose old generation is selected again before the old login ends', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      const old = a.peer.selected
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1); a.peer.selected = old
+      await t.advance(38); expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      await t.advance(1)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 2, rotationFallbacks: 1 })
+    } finally { t.managed.close() }
+  })
+
+  it('rebuilds every connection when the network changes during the proof', async () => {
+    const t = await setup()
+    try {
+      const kept = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(240); await t.managed.reconnect()
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith()
+      for (const entry of kept) expect(entry.peer.signalingState).toBe('closed')
+      await t.advance(20)
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 0, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
+  it('lets a per-pair repair during the proof replace the connection without a second fallback', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); t.move(t.live.get(t.contexts[1]!.remoteDevice!)!)
+      // The protocol's own restart timer asks for a per-pair repair.
+      t.managed.factory.onIceRestart!(a.peer as unknown as ReturnType<typeof t.managed.factory>, vi.fn())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+      expect(a.peer.signalingState).toBe('closed')
+      const replacement = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(60)
+      expect(replacement.peer.signalingState).toBe('stable')
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 1, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
+  it('keeps the old-login backstop when the network changes and the new login cannot be fetched', async () => {
+    const t = await setup({ replaces: false })
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240)
+      ;(t.fetcher as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise(() => {}))
+      void t.managed.reconnect()
+      await t.advance(59); expect(a.peer.signalingState).toBe('stable')
+      await t.advance(1); expect(a.peer.signalingState).toBe('closed')
+    } finally { t.managed.close() }
+  })
+
+  it('closes an unproven connection nothing replaced when its old login ends', async () => {
+    const t = await setup({ replaces: false })
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); t.move(t.live.get(t.contexts[1]!.remoteDevice!)!)
+      await t.advance(14); expect(t.rebuildPeers).toHaveBeenLastCalledWith(t.contexts[0])
+      expect(a.peer.signalingState).toBe('stable')
+      await t.advance(45); expect(a.peer.signalingState).toBe('stable')
+      await t.advance(1); expect(a.peer.signalingState).toBe('closed')
+      expect(t.live.get(t.contexts[1]!.remoteDevice!)!.peer.signalingState).toBe('stable')
+    } finally { t.managed.close() }
+  })
+
+  it('replaces rather than closes a connection that refuses the new login', async () => {
+    const t = await setup({ throws: true })
+    try {
+      await t.advance(240)
+      expect(t.rebuildPeers).toHaveBeenCalledWith(t.contexts[0]); expect(t.rebuildPeers).toHaveBeenCalledWith(t.contexts[1])
+      expect(t.managed.diagnostics().rotationFallbacks).toBe(2)
+      for (const context of t.contexts) expect(t.live.get(context.remoteDevice!)!.peer.signalingState).toBe('stable')
+    } finally { t.managed.close() }
+  })
+
+  it('rotates only connected peers in place and rebuilds the rest', async () => {
+    const t = await setup()
+    try {
+      // Still connecting when the login renews: nothing to keep.
+      t.live.get(t.contexts[1]!.remoteDevice!)!.peer.connectionState = 'connecting'
+      await t.advance(240)
+      const keep = t.rebuildPeers.mock.calls.find(call => call[0] === undefined)?.[2]
+      expect(keep).toEqual(new Set([t.contexts[0]!.remoteDevice]))
+    } finally { t.managed.close() }
+  })
+
+  it('closes media when access is withdrawn during an in-place rotation', async () => {
+    let allowed = true
+    const t = await setup({ allowed: () => allowed })
+    try {
+      const entries = t.contexts.map(context => t.live.get(context.remoteDevice!)!)
+      await t.advance(240); expect(entries[0]!.restart).toHaveBeenCalledOnce()
+      allowed = false; await t.advance(1)
+      for (const entry of entries) expect(entry.peer.signalingState).toBe('closed')
+      expect(() => t.managed.factory(t.contexts[0])).toThrow()
+    } finally { t.managed.close() }
+  })
+})
+
 describe('pinned KithMoot node client', () => {
   it('reconciles node media by device call before the local presence echo', async () => {
     const secret = generateSecretKey(), room = deriveRoom(secret), authority = generateSecretKey()

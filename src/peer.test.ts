@@ -45,6 +45,35 @@ describe.each([Peer, SlotPeer])('%s ICE recovery grace', (PeerType) => {
   })
 })
 
+describe.each([Peer, SlotPeer])('%s credential-owner restart', (PeerType) => {
+  it('gives a restart its owner proved, on a connection that stayed connected, the usual grace restart afterwards', async () => {
+    vi.useFakeTimers()
+    let restart: (() => void) | undefined, settled: (() => void) | undefined
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), {
+      iceRestartGraceMs: () => 100,
+      onIceRestartReady: (_pc: unknown, go: () => void, done?: () => void) => { restart = go; settled = done },
+    })
+    const peer = new PeerType({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
+    try {
+      await peer.start([fakeAudioTrack()])
+      const pc = factory.instances[0]!
+      pc.setConnectionState('connected')
+      const restarts = () => pc.calls.filter(call => call.method === 'restartIce').length
+      restart!(); expect(restarts()).toBe(1)
+      // Without the owner's word, the episode only ends on a fresh `connected`.
+      pc.setConnectionState('disconnected'); await vi.advanceTimersByTimeAsync(200)
+      expect(restarts()).toBe(1)
+      pc.setConnectionState('connected')
+      restart!(); settled!()
+      pc.setConnectionState('disconnected'); await vi.advanceTimersByTimeAsync(100)
+      expect(restarts()).toBe(3)
+    } finally {
+      peer.close()
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('tuneShareSender', () => {
   const hinted = (width: number, height: number): MediaStreamTrack => Object.assign(fakeMediaTrack('video'), {
     contentHint: 'detail',

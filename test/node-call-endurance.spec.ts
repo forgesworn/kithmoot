@@ -138,21 +138,28 @@ test('seven node devices sustain every directed call pair through renewal, toggl
       await context.addInitScript(() => {
         const state = window as unknown as { __iceErrors: Array<{ code: number; url: string; text: string }> }; state.__iceErrors = []
         const Base = window.RTCPeerConnection
+        // Resolve only the synthetic ICE hostnames for this local run, after
+        // the app has validated the original signed node/credential URLs.
+        // Username, password, ports, protocols and relay policy are retained.
+        // A renewed login installed on a live connection needs the same mapping.
+        const resolve = (url: string) => url.replace(/^(stun:|turn:|turns:)(?:turn\.)?node\.example(?=:)/,
+          (_match, scheme: string) => `${scheme}127.0.0.1`)
+        const local = (configuration?: RTCConfiguration) => configuration && { ...configuration, iceServers: configuration.iceServers?.map(server => ({ ...server,
+          urls: typeof server.urls === 'string' ? resolve(server.urls) : server.urls.map(resolve),
+        })) }
         window.RTCPeerConnection = class extends Base {
           constructor(configuration?: RTCConfiguration) {
-            // Resolve only the synthetic ICE hostnames for this local run, after
-            // the app has validated the original signed node/credential URLs.
-            // Username, password, ports, protocols and relay policy are retained.
-            const resolve = (url: string) => url.replace(/^(stun:|turn:|turns:)(?:turn\.)?node\.example(?=:)/,
-              (_match, scheme: string) => `${scheme}127.0.0.1`)
-            super(configuration && { ...configuration, iceServers: configuration.iceServers?.map(server => ({ ...server,
-              urls: typeof server.urls === 'string' ? resolve(server.urls) : server.urls.map(resolve),
-            })) })
+            super(local(configuration))
             this.addEventListener('icecandidateerror', event => state.__iceErrors.push({ code: event.errorCode, url: event.url, text: event.errorText.slice(0, 200) }))
           }
+          override setConfiguration(configuration?: RTCConfiguration) { return super.setConfiguration(local(configuration)) }
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
+      // This run measures transport continuity on one host carrying seven
+      // browsers. Speech priority's deliberate camera pauses under that load
+      // are measured by the performance baseline, not here.
+      await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'off') } catch { /* not an app origin yet */ } })
       if (index < 2) {
         await context.exposeFunction('endurancePublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('enduranceSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -241,7 +248,10 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     // explicitly takes its microphone and listening roles, together, through
     // the usual control.
     if (await keeper.locator('#claimMic').isVisible()) await keeper.locator('#claimMic').click()
-    if (await keeper.locator('#toggleMic').getAttribute('data-on') !== 'true') await keeper.locator('#toggleMic').click()
+    // Taking the role can turn the microphone on a moment later; a second
+    // click in that moment would turn it off again.
+    const micOn = await keeper.locator('#toggleMic[data-on="true"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
+    if (!micOn) await keeper.locator('#toggleMic').click()
     await expect(keeper.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     // Capture may remain primed on the second device. Its role indicator,
     // rather than another mic click (which takes the role back), proves mute.
@@ -270,7 +280,11 @@ test('seven node devices sustain every directed call pair through renewal, toggl
         for (let receiver = 0; receiver < 7; receiver++) {
           expect(after[receiver]!.publicRoomWrites, `${label}: device ${receiver} sent ordinary room events outside its node`).toBe(0)
           for (const row of after[receiver]!.connections) {
-            expect(row.policy).toBe('relay'); expect(row.localType).toBe('relay'); expect(row.remoteType).toBe('relay')
+            // After an in-place ICE restart the far end's checks can reach the
+            // new allocation before its answer, so the far end's relay address
+            // is learnt as peer-reflexive. Every device asserts its own local
+            // candidate is a relay, which is what keeps both ends relayed.
+            expect(row.policy).toBe('relay'); expect(row.localType).toBe('relay'); expect(['relay', 'prflx']).toContain(row.remoteType)
           }
           for (let sender = 0; sender < 7; sender++) {
             if (receiver === sender) continue
@@ -322,9 +336,79 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await contexts[6]!.setOffline(true); await keeper.waitForTimeout(3000); await contexts[6]!.setOffline(false)
     await expect.poll(() => credentials[6]!, { timeout: 30000 }).toBeGreaterThan(beforeReconnect)
     await matrix('network-restored')
+    // From here on, scheduled login renewals are the only expected change.
+    // Each must keep its native connections: no new RTCPeerConnection, no
+    // fallback, and every connection counted as rotated in place.
+    const rotation = () => Promise.all(pages.map(page => page.evaluate(() => {
+      const state = window as unknown as { __pcs: RTCPeerConnection[]; __kithmootNodeRotation?: () => { kept: number; fellBack: number; outcomes?: Record<string, number> } | undefined }
+      const counts = state.__kithmootNodeRotation?.()
+      if (!counts) throw Error('This build does not report node call rotation')
+      return { ...counts, created: state.__pcs.length }
+    })))
+    const allocations = async () => { const value = (await fixture.relayMetrics())?.allocations; return typeof value === 'number' ? value : undefined }
+    const settled = await rotation(), settledCredentials = [...credentials], baseline = await allocations()
+    let peakAllocations = baseline
     while (Date.now() - started < duration * 1000) {
       await keeper.waitForTimeout(Math.min(30_000, duration * 1000 - (Date.now() - started)))
       await matrix('sustained')
+      checkpoints.push({ rotationSample: await rotation() })
+      const now = await allocations()
+      if (now !== undefined && (peakAllocations === undefined || now > peakAllocations)) peakAllocations = now
+    }
+    type Sample = Awaited<ReturnType<typeof rotation>>[number]
+    const accounting = (end: Sample, index: number) => {
+      const before = settled[index]!
+      const keys = new Set([...Object.keys(end.outcomes ?? {}), ...Object.keys(before.outcomes ?? {})])
+      const count = (key: string) => (end.outcomes?.[key] ?? 0) - (before.outcomes?.[key] ?? 0)
+      const skipped = [...keys].filter(key => !key.startsWith('fallback:') && !['started', 'unscheduled', 'reauthorising', 'epoch'].includes(key))
+        .reduce((sum, key) => sum + count(key), 0)
+      const rechecks = [...keys].filter(key => key.startsWith('fallback:recheck:')).reduce((sum, key) => sum + count(key), 0)
+      return { deviceKept: end.kept - before.kept, deviceFellBack: end.fellBack - before.fellBack, started: count('started'), skipped, rechecks, keys }
+    }
+    // A renewal that has minted its login but not yet handled its connections
+    // would read short: give it a moment before the last sample.
+    const unsettled = (sample: Sample[]) => sample.some((end, index) => {
+      const { started, skipped } = accounting(end, index)
+      return started + skipped < (credentials[index]! - settledCredentials[index]!) * 6
+    })
+    let final = await rotation()
+    for (const settleBy = Date.now() + 30_000; unsettled(final) && Date.now() < settleBy;) {
+      await keeper.waitForTimeout(1_000); final = await rotation()
+    }
+    const finalAllocations = await allocations()
+    checkpoints.push({ rotation: { settled, final, settledCredentials, credentials: [...credentials], baseline, peakAllocations, finalAllocations, relay: await fixture.relayMetrics() } })
+    // Accounting. Each connection at each scheduled renewal is kept in place,
+    // skipped (rebuilt at once, as before) or kept and then replaced when its
+    // move could not be proven. Chromium does not move every
+    // connection: in this fixture about one in five restarts leaves the new
+    // generation's pair unchecked by both ends, and that connection falls
+    // back to the replacement every renewal used to make. A replacement opens
+    // one new connection at each end, so every new connection must be
+    // explained by one; the floor below only catches a regression to none.
+    let kept = 0, fellBack = 0, replaced = 0, created = 0
+    for (const [index, end] of final.entries()) {
+      const renewals = credentials[index]! - settledCredentials[index]!
+      const { deviceKept, deviceFellBack, started, skipped, rechecks, keys } = accounting(end, index)
+      const unexpected = [...keys].filter(key => key.startsWith('fallback:') && !/^fallback:(proof|recheck):/.test(key)
+        && (end.outcomes?.[key] ?? 0) > (settled[index]!.outcomes?.[key] ?? 0))
+      expect(unexpected, `device ${index}: a kept connection fell back for a reason other than a missing proof`).toEqual([])
+      // Every connection at every renewal either starts a rotation or is
+      // replaced at once. A replacement in progress can briefly add a second
+      // connection to one device, so this is a floor, not an equality. A
+      // started rotation ends kept, fallen back, or taken over by the far
+      // end's own replacement of the pair.
+      expect(started + skipped, `device ${index}: every connection is handled at each of ${renewals} renewals`).toBeGreaterThanOrEqual(renewals * 6)
+      expect(deviceKept + deviceFellBack, `device ${index}: no more outcomes than rotations started`).toBeLessThanOrEqual(started + rechecks)
+      if (duration >= 900) expect(renewals, `device ${index}: the run must cover at least three renewals after settling`).toBeGreaterThanOrEqual(3)
+      kept += deviceKept; fellBack += deviceFellBack; replaced += deviceFellBack + skipped
+      created += end.created - settled[index]!.created
+    }
+    expect(created, `${created} new connections against ${replaced} replacements`).toBeLessThanOrEqual(2 * replaced)
+    expect(kept, `scheduled renewals kept in place: ${kept} of ${kept + fellBack}`).toBeGreaterThanOrEqual(fellBack)
+    // A retained connection must release its previous allocation: allow two
+    // devices part-way through a rotation, never an accumulation.
+    if (baseline !== undefined && finalAllocations !== undefined) {
+      await expect.poll(allocations, { message: 'Previous-login allocations must be released', timeout: 60_000 }).toBeLessThanOrEqual(baseline + 12)
     }
     expect(await fixture.relayMetrics(), 'Group renewal must not exhaust allocation, per-credential or relay-port capacity').toMatchObject({
       metrics: { allocationQuotaRefusals: 0, userQuotaRefusals: 0, relayBindFailures: 0 },

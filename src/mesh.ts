@@ -2017,11 +2017,13 @@ export class Mesh {
 
   /** Replace endpoint allocations after credential rotation, or only the
    * named endpoint after its route fails. Keep SlotPeer's generation history
-   * so delayed signals cannot revive an allocation using an expired login. */
-  rebuildConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }): boolean {
+   * so delayed signals cannot revive an allocation using an expired login.
+   * Devices in `keep` are rotating their login in place and are left alone. */
+  rebuildConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>): boolean {
     if (this.#closed || this.#quiet) return false
     for (const [device, peer] of [...this.#peers]) {
       if (remoteDevice !== undefined && device !== remoteDevice) continue
+      if (keep?.has(device)) continue
       if (peer instanceof SlotPeer) peer.rebuild()
       else this.#restartPair(device, true)
     }

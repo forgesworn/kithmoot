@@ -1,8 +1,10 @@
 {
-  "id": "2026-12-17-sapflow-rtmps",
+  "id": "2026-12-17-node-call-rotation",
   "date": "17 December 2026",
-  "title": "Broadcast with Sapflow",
+  "title": "Steadier node calls and Sapflow broadcasts",
   "changes": [
+    "Calls in a room on a KithMoot node try to renew their relay login on the existing connections instead of rebuilding them every few minutes. Rebuilds caused video to drop out or turn blocky. A device still on an older version keeps rebuilding its own connections.",
+    "If a connection cannot be shown to have moved to the new login, it is replaced before the old login ends, as before.",
     "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg.",
     "The stream key stays with the operator. Existing receiver tickets still work."
   ]

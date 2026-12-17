@@ -511,7 +511,10 @@ export class SlotPeer implements NegotiatingPeer {
       this.#cameraBudget.reduced = on
       this.#applyCameraRung()
     })
-    this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) })
+    this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
+      if (this.#closed || this.#pc !== pc || pc.connectionState !== 'connected') return
+      this.#clearRestartTimers(); this.#restarted = false
+    })
     return pc
   }
 

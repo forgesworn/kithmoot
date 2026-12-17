@@ -288,8 +288,11 @@ export interface PeerFactory {
    * microphone packets are being lost. */
   onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: (on: boolean) => void) => void
   /** Register the protocol's restart after its handlers are installed. A
-   * credential owner can then initiate recovery without bypassing signalling. */
-  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void) => void
+   * credential owner can then initiate recovery without bypassing signalling.
+   * `settled` ends a restart episode the owner has proven complete on a
+   * connection that never left `connected`, so the next disconnection gets
+   * its usual grace restart. */
+  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void) => void
 }
 
 /**
@@ -827,7 +830,10 @@ export class Peer implements NegotiatingPeer {
       this.#cameraBudget.reduced = on
       this.#applyCameraRung()
     })
-    opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) })
+    opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
+      if (this.#closed || this.#pc.connectionState !== 'connected') return
+      this.#clearRestartTimers(); this.#restarted = false
+    })
   }
 
   #armAudioSenderStartCheck(): void {
