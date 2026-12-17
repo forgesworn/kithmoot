@@ -100,7 +100,7 @@ export async function rehearse(browser, credentials, begin, finish, output) {
     'Choose 0 to 20,000 ms between waiting and publication')
   // Reuse the same loopback-only browser checks as the full stage.
   const { audienceProfile, withViewers } = await import('../../test/realtime-viewers.mjs')
-  const profile = audienceProfile(process.env)
+  const profile = audienceProfile(process.env, 'capture')
   const { saveData, keyframeSeconds } = profile
   assert(saveData <= 10, 'The capture rehearsal has ten viewers')
   const run = (viewers, port = 0) => withSapflow(credentials,

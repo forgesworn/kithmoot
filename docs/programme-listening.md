@@ -2500,7 +2500,7 @@ when video advances and stall counters are zero.
 include the failed trials. The three interval values are the minimum,
 median and maximum across the producer's inputs. Raw reports are private
 under `km-stage-audio-20261216`. The failing FFmpeg stand-in was never
-called. This tests local Chromium WHIP ingest into Sapflow. The default
+called. This tests local Chromium WHIP ingest into Sapflow. The external
 RTMPS publisher still uses FFmpeg.
 
 ## Holding a little more speech for late joiners
@@ -2583,6 +2583,42 @@ include the failed trials. The final builds record
 Private reports are under `km-viewer-power-20261216`. Repeat with
 dedicated capacity for forwarding and a separate load test for competing
 work. The results do not establish a sustained room size.
+
+## Sapflow with the embedded fmp4-kit writer
+
+The generated stage now defaults to [direct browser publishing](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow).
+Chromium sends H.264 and Opus to a loopback WHIP listener. Sapflow
+[f76e970](https://github.com/forgesworn/sapflow/commit/f76e970e5f3c81bc9187a9858094ecafb834d50d)
+uses [fmp4-kit c49a8ed](https://github.com/forgesworn/fmp4-kit/commit/c49a8edb57e71c4b51c01cda921adfba00fb9ac3)
+to write fragmented MP4 for HLS. The browser still does the encoding.
+Both the previous origin and this one report version 0.2.0-rc.1. The
+[rehearsal report](evidence/programme-sapflow-fmp4-kit-20261217.json)
+records the binary hash separately from the Sapflow realtime WASM pin.
+A deliberately incorrect hash stopped startup. The FFmpeg stand-in on
+PATH recorded no calls.
+
+On one M4 Max we generated 16 participants and two protected shares.
+Ten viewers joined simultaneously from cold. With all ten at 720p,
+gallery time was 2,706 ms at p95. With five at 360p and five at 720p
+using the reusable sender, it was 2,722 ms. In each one-minute trial
+the players passed 96,480 microphone checks, switched to both screens
+and reported no stalls. Sapflow confirmed removal of every session.
+These runs exercise the integrated writer. They cannot isolate its
+performance from the encoder, forwarding or host load.
+
+At 50 viewers we allowed five seconds of warmup and spaced joins
+300 ms apart. With 40 at 360p and ten at 720p, the full frame rate
+trial timed out waiting for the gallery. All 40 players with meter
+readings had missed microphone tones. Ten had no readings. The
+forwarder's worst tick took 2,017 ms including 1,709 ms in 8,087
+send calls. Median CPU idle time was 2.79%.
+
+With the optional 15 fps limit on the 360p stream, all 50 players
+completed ten minutes with no stalls. Both streams were withdrawn.
+The audio check still **failed** with 627 misses in 4,868,160 checks.
+The producer saw 98 input gaps over 150 ms. Investigate forwarding
+under load before repeating on independent hosts. Keep full frame
+rate as the default. Private reports are under `km-due-batches-20261216`.
 
 ## Before opening a real watch link
 

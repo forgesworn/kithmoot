@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { localWhipAnswer, whipEncoding } from './realtime-whip.browser.js'
+import { expect, it, vi } from 'vitest'
+import { localWhipAnswer, whipEncoding, sendLocalWhipProgramme } from '../src/programme-whip.js'
 
 it('limits only the optional Save data sender and keeps both bitrate budgets', () => {
   const full = { maxBitrate: 3000000, scaleResolutionDownBy: 1 }
@@ -27,4 +27,85 @@ it('leaves an answer without matching H.264 parameters alone', () => {
   for (const other of [answer.replace('H264', 'VP8'), answer.replace(video, '')]) {
     expect(localWhipAnswer(other, 500_000)).toBe(other)
   }
+})
+
+function programme() {
+  const abort = new AbortController()
+  const permission = {
+    signal: abort.signal,
+    assert() { abort.signal.throwIfAborted(); return Infinity },
+    stop(reason?: Error) { abort.abort(reason) },
+  }
+  const track = () => Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() }) as unknown as MediaStreamTrack
+  return { permission, audio: track(), video: track(), onSending: vi.fn(), offer: vi.fn(async () => answer), withdraw: vi.fn(async () => {}) }
+}
+
+it('stops the mix immediately if permission ends before the audio graph resumes', async () => {
+  const options = programme()
+  let resume!: () => void
+  const ready = new Promise<void>(resolve => { resume = resolve })
+  const sending = sendLocalWhipProgramme({ ...options, ready })
+  options.permission.stop(new Error('withdrawn'))
+  expect(options.audio.stop).toHaveBeenCalledOnce()
+  expect(options.video.stop).toHaveBeenCalledOnce()
+  await expect(sending).rejects.toThrow('withdrawn')
+  resume()
+  await ready
+  expect(options.offer).not.toHaveBeenCalled()
+  expect(options.onSending).not.toHaveBeenCalled()
+  expect(options.withdraw).toHaveBeenCalledOnce()
+})
+
+it('withdraws both renditions if the second offer fails and ignores a late answer', async () => {
+  const options = programme()
+  const close = vi.fn()
+  const apply = vi.fn()
+  let late!: (sdp: string) => void
+  const pending = new Promise<string>(resolve => { late = resolve })
+  vi.stubGlobal('MediaStream', class {})
+  vi.stubGlobal('RTCPeerConnection', class {
+    localDescription = { sdp: 'offer' }
+    addTransceiver() { return { sender: { getParameters: () => ({}), setParameters: async () => {} } } }
+    async createOffer() { return this.localDescription }
+    async setLocalDescription() {}
+    setRemoteDescription = apply
+    close = close
+  })
+  try {
+    const sending = sendLocalWhipProgramme({ ...options, low: true,
+      async offer(name) {
+        if (name === 'low') throw new Error('low unavailable')
+        return pending
+      },
+      async withdraw() {
+        expect(options.permission.signal.aborted).toBe(true)
+        expect(options.audio.stop).toHaveBeenCalledOnce()
+        expect(options.video.stop).toHaveBeenCalledOnce()
+        expect(close).not.toHaveBeenCalled()
+        late(answer)
+        await pending
+        await options.withdraw()
+      },
+    })
+    await expect(sending).rejects.toThrow('low unavailable')
+    expect(options.withdraw).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(apply).not.toHaveBeenCalled()
+    expect(options.onSending).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('keeps the ten second startup deadline while waiting for the audio graph', async () => {
+  const options = programme()
+  vi.useFakeTimers()
+  try {
+    const sending = sendLocalWhipProgramme({ ...options, ready: new Promise<void>(() => {}) })
+    const result = expect(sending).rejects.toThrow('Local WHIP programme stopped')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await result
+    expect(options.offer).not.toHaveBeenCalled()
+    expect(options.withdraw).toHaveBeenCalledOnce()
+    expect(options.audio.stop).toHaveBeenCalledOnce()
+    expect(options.video.stop).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
 })

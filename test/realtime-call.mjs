@@ -4,8 +4,9 @@
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { readFile, writeFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { join, resolve, extname } from 'node:path';
+import { isAbsolute, join, resolve, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -44,8 +45,8 @@ const videoEncoder = process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264';
 const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
   assert(videoEncoder === 'x264' || videoEncoder === 'videotoolbox', 'Choose x264 or videotoolbox as the video encoder');
-  assert(stage && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
-    'The audience needs a forwarded stage, PCM and a loopback Sapflow binary');
+  assert(stage && audioPlayout === 'pcm' && isAbsolute(process.env.KITHMOOT_SAPFLOW_BIN ?? ''),
+    'The audience needs a forwarded stage, PCM and an absolute path to the loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
 const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
@@ -320,7 +321,11 @@ try {
   }
   const manifest = JSON.parse(await readFile(join(root, 'dist/realtime-runtime/manifest.json'), 'utf8'));
   const backend = JSON.parse(await readFile(join(root, 'dist/realtime-runtime/operator-backend.json'), 'utf8'));
-  const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');
+  const digest = async path => {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    return hash.digest('hex');
+  };
   for (const [name, hash] of Object.entries(manifest.assets)) assert.equal(await digest(join(root, 'dist/realtime-runtime', name)), hash);
   for (const [name, hash] of Object.entries(manifest.nativeAssets ?? {})) assert.equal(await digest(join(root, 'dist/realtime-runtime', name)), hash);
   const operatorSha256 = await digest(join(root, 'dist/realtime-forwarder.mjs'));
@@ -328,6 +333,10 @@ try {
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
   if (audience) {
+    // This standalone HLS origin is independent of the realtime WASM pin.
+    results.artifacts.sapflowOriginSha256 = await digest(process.env.KITHMOOT_SAPFLOW_BIN);
+    if (process.env.KITHMOOT_SAPFLOW_SHA256 !== undefined)
+      assert.equal(results.artifacts.sapflowOriginSha256, process.env.KITHMOOT_SAPFLOW_SHA256, 'Unexpected Sapflow origin binary');
     const programme = join(output, 'programme.mjs');
     await build({ entryPoints: [join(root, 'test/realtime-programme.browser.ts')], bundle: true, platform: 'browser', format: 'esm',
       define: { 'import.meta.env.BASE_URL': '"/"' }, outfile: programme });

@@ -355,12 +355,14 @@ cannot recall copies already delivered or stop access to a separate origin.
 Use the [realtime setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations),
 including the pinned RelaySwarm operator and the Sapflow realtime WASM.
 The HLS origin is a separate Sapflow executable. Run from the KithMoot
-root with Node 24 and an absolute path to that executable. The default
-RTMPS path needs OpenSSL and the compatible FFmpeg publisher. The
-[browser WHIP path](#publish-directly-from-chromium-to-sapflow) uses
-neither. Use disposable synthetic media on loopback.
-The producer is the second participant. By default it runs on the same
-machine as the operator.
+root with Node 24 and an absolute path to that executable. The generated
+stage [sends directly to Sapflow](#publish-directly-from-chromium-to-sapflow)
+by default. Install Playwright Chromium including the full browser.
+Use disposable synthetic media on loopback.
+The producer is the second participant. Keep it on the origin machine
+for WHIP. For a ten-player start, use the direct example below.
+The older whole-segment load comparison here explicitly exercises the
+RTMPS receiver and requires OpenSSL and a compatible FFmpeg publisher.
 
 ```sh
 npm run build:lib
@@ -369,7 +371,7 @@ npm --prefix experiments/meeting-audience run build
 ulimit -n 16384
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   REALTIME_STAGE_CAMERAS=all REALTIME_STAGE_SECONDS=60 \
-  KITHMOOT_AUDIENCE_HLS_MODE=whole \
+  KITHMOOT_AUDIENCE_INGEST=rtmps KITHMOOT_AUDIENCE_HLS_MODE=whole \
   REALTIME_STAGE_AUDIENCE=1 KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow \
   KITHMOOT_AUDIENCE_HTTP_READERS=1990 KITHMOOT_AUDIENCE_SEGMENTS=30 \
   npm run test:realtime
@@ -387,7 +389,7 @@ stage participant receives all 15 remote cameras.
 Set `KITHMOOT_AUDIENCE_SAVE_DATA` to the number of viewers who should
 choose the smaller picture before joining. It defaults to zero. Allocation
 starts with the first browser and continues in the order listed. Any
-positive count makes the receiver publish both sizes from the same
+positive count publishes both sizes from the same
 stage. The report records the count in `audienceStartup.saveData` and
 each player's decoded width and height in every confirmed scene.
 The runner checks the 16 camera codes, microphone tones and screen masks
@@ -395,14 +397,15 @@ on the selected feed. Withdrawal must clear every player and retire
 both playlists and a known fragment from each watched feed.
 Extra HTTP readers still request the full stream.
 
-To compare encoders on a Mac, run the same Sapflow rehearsal with
+To compare FFmpeg encoders on a Mac, keep `KITHMOOT_AUDIENCE_INGEST=rtmps`.
+Run with
 `KITHMOOT_AUDIENCE_VIDEO_ENCODER=x264` (the default) and then with
 `KITHMOOT_AUDIENCE_VIDEO_ENCODER=videotoolbox`. The latter requires
 hardware H.264. The stage report records `audienceStartup.videoEncoder`.
 See the [receiver setup](../../docs/call-studio.md#encoder-and-rtmps-publisher).
 
 For a cold start with ten simultaneous players and no extra readers,
-omit the whole-segment mode and HTTP reader settings in the example.
+omit the RTMPS, whole-segment mode and HTTP reader settings in the example.
 Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` and
 `KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60`. For a gradual start also set
 `KITHMOOT_AUDIENCE_JOIN_BATCH=1` and
@@ -421,12 +424,14 @@ using the distributed setup below.
 To isolate the operator from every stage decoder, follow the
 [second browser setup](../../docs/realtime-call-adapter.md#forwarded-cameras-and-two-protected-presentations)
 and set `REALTIME_SECOND_BROWSER_DEVICES` to the full participant count.
-When the producer runs on that browser, set `REALTIME_PRODUCER_PORT` to
+If that browser hosts the producer on a different machine, select
+`KITHMOOT_AUDIENCE_INGEST=rtmps`. The WHIP media endpoint is local to
+the origin host. For RTMPS on the second browser, set `REALTIME_PRODUCER_PORT` to
 another free port such as 48484. Privately forward that loopback port
 from the stage host to the same port on the runner, in the same direction
 as the stage page and signalling relay. Use distinct ports for the
 meeting page, stage page, relay and producer. Keep all listeners on
-127.0.0.1. Leave the producer port unset for a local producer.
+127.0.0.1. Leave the producer port unset for a local producer or WHIP.
 
 Use separate browser processes for the stage and audience. Assign all
 viewers to remote browsers to remove their decoding cost from the runner.
@@ -579,20 +584,27 @@ keeps playing. The report retains the measurements for diagnosis.
 
 ### Publish directly from Chromium to Sapflow
 
-For the generated stage on **one machine**, you can skip FFmpeg and
-the RTMPS receiver. In the setup above, use a Sapflow binary with WHIP
-support and a Chromium build offering H.264 and Opus. Keep the programme
-producer on the Sapflow host. Leave `KITHMOOT_AUDIENCE_VIDEO_ENCODER`
-unset. This example starts ten independent viewers together, five at
-each size.
+The generated stage uses browser H.264 and Opus over WHIP by default.
+Keep the producer on the Sapflow host. No FFmpeg executable or RTMPS
+receiver is needed. Leave `KITHMOOT_AUDIENCE_VIDEO_ENCODER` unset.
+
+We tested [Sapflow f76e970](https://github.com/forgesworn/sapflow/commit/f76e970e5f3c81bc9187a9858094ecafb834d50d)
+with [fmp4-kit c49a8ed](https://github.com/forgesworn/fmp4-kit/commit/c49a8edb57e71c4b51c01cda921adfba00fb9ac3)
+embedded in its HLS writer. Build in a clean checkout of that Sapflow
+revision with `cargo build --release --locked -p sapflow`. Point
+`KITHMOOT_SAPFLOW_BIN` at the resulting `target/release/sapflow`.
+The stage records `artifacts.sapflowOriginSha256`. To repeat with
+the same binary, set `KITHMOOT_SAPFLOW_SHA256` to its lowercase SHA-256.
+A mismatch stops the rehearsal before the browsers launch. This digest
+is separate from the realtime WASM source revision.
+
+This example starts ten independent viewers together, five at each size.
 
 ```sh
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 \
   REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=30 \
   REALTIME_STAGE_AUDIENCE=1 KITHMOOT_SAPFLOW_BIN=/absolute/path/to/sapflow \
-  KITHMOOT_AUDIENCE_INGEST=whip KITHMOOT_AUDIENCE_HLS_MODE=low-latency \
-  KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1 KITHMOOT_AUDIENCE_SAVE_DATA=5 \
-  KITHMOOT_AUDIENCE_LOCAL_BROWSER=chromium KITHMOOT_AUDIENCE_SAMPLE_SECONDS=90 \
+  KITHMOOT_AUDIENCE_SAVE_DATA=5 KITHMOOT_AUDIENCE_SAMPLE_SECONDS=60 \
   npm run test:realtime
 ```
 
@@ -643,8 +655,8 @@ each session. Check `audience.withdrawnWhipSessions` alongside the player
 clearance and old fragment checks.
 
 Keep WHIP on loopback with generated sources. This trial does not
-qualify a public origin, other browsers or hardware encoding. The
-default remains `KITHMOOT_AUDIENCE_INGEST=rtmps`. See the
+qualify a public origin, other browsers or hardware encoding. The separate
+MediaRecorder capture exercise still requires RTMPS. See the
 [comparison](../../docs/programme-listening.md#publishing-directly-to-sapflow).
 
 ### Count simultaneous decoders on separate machines
@@ -652,8 +664,8 @@ default remains `KITHMOOT_AUDIENCE_INGEST=rtmps`. See the
 The forwarded stage can use several disposable Chromium servers. Each player
 has its own browser context, chat connection, HLS player, audio analyser and
 video element. The runner starts audience Chromium separately from the stage.
-The default is ten local players in Chromium Headless Shell. HTTP readers
-remain a separate count.
+The default is ten local players in full Chromium for WHIP and Chromium
+Headless Shell for RTMPS. HTTP readers remain a separate count.
 
 To exercise the full browser, install the matching Playwright Chromium
 build and set `KITHMOOT_AUDIENCE_LOCAL_BROWSER=chromium` on the runner.
@@ -723,8 +735,8 @@ on the first success, independently for video and audio. Withdrawal or
 the last viewer leaving cancels the wait. Completed replies are never
 replayed.
 
-Use `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=1` to test a shorter video
-interval with parts. The default is two seconds. More frequent keyframes
+Set `KITHMOOT_AUDIENCE_KEYFRAME_SECONDS` to 1 or 2. The default is
+one second for WHIP and two for RTMPS. More frequent keyframes
 can cost picture quality at a fixed bitrate. Compare slide detail and
 steady playback before changing that default. Segment counts may now
 cover different amounts of time. For timed comparisons omit extra HTTP

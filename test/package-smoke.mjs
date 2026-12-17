@@ -15,6 +15,10 @@ try {
   const root = join(dir, 'package')
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   assert.ok(existsSync(join(root, manifest.types)), 'packed type entry point is missing')
+  const whip = manifest.exports['./programme-whip']
+  assert.ok(existsSync(join(root, whip.types)), 'packed WHIP sender declarations are missing')
+  const sender = await import(pathToFileURL(join(root, whip.import)).href)
+  assert.equal(typeof sender.sendLocalWhipProgramme, 'function')
   const { createRequire } = await import('node:module')
   const require = createRequire(pathToFileURL(join(dir, 'consumer.cjs')))
   const resolved = require.resolve(root)
