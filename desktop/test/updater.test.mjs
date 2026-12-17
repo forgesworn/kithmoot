@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDesktopUpdater, UPDATE_FEED } from '../updater.mjs'
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createDesktopUpdater, macCopiesRunning, UPDATE_FEED } from '../updater.mjs'
 
 function fixture(overrides = {}) {
   const native = new EventEmitter()
@@ -11,7 +14,7 @@ function fixture(overrides = {}) {
   native.quitAndInstall = () => { calls.installs++ }
   const timeouts = new Map(); const intervals = new Map(); let timer = 0
   const updater = createDesktopUpdater({
-    autoUpdater: native, platform: 'darwin', arch: 'arm64', packaged: true,
+    currentVersion: '0.1.10', autoUpdater: native, platform: 'darwin', arch: 'arm64', packaged: true,
     notify: value => calls.notified.push(value), log: error => calls.logged.push(error),
     setTimeoutFn: callback => { const id = ++timer; timeouts.set(id, callback); return id },
     clearTimeoutFn: id => timeouts.delete(id),
@@ -87,7 +90,7 @@ test('a rejected check becomes retryable without exposing its error', async () =
 test('a downloaded update installs once and only after it is ready', () => {
   const { updater, native, calls } = fixture()
   updater.start(); assert.equal(updater.install(), false)
-  native.emit('update-downloaded', {}, '', '')
+  native.emit('update-downloaded', {}, '', '0.1.11')
   assert.equal(updater.install(), true); assert.equal(updater.install(), false)
   assert.equal(calls.installs, 1)
 })
@@ -103,4 +106,73 @@ test('an update refused for its code signature is flagged as unverified, other f
   offline.native.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'))
   assert.equal(offline.updater.state().phase, 'error')
   assert.equal(offline.updater.state().unverified, undefined)
+})
+
+test('reopening on the installed version ignores stale downloads and still finds the next version', () => {
+  const { updater, native, calls, intervals, fireInitial } = fixture({ currentVersion: '0.1.100' })
+  updater.start(); fireInitial()
+  for (const version of ['0.1.100', '0.1.99']) {
+    native.emit('update-available')
+    native.emit('update-downloaded', {}, '', version)
+    assert.equal(updater.state().phase, 'idle')
+    assert.equal(updater.install(), false)
+    assert.equal(intervals.size, 1)
+  }
+  assert.equal(calls.notified.some(s => s.phase === 'ready'), false)
+  native.emit('update-downloaded', {}, '', '0.1.101')
+  assert.deepEqual(updater.state(), { phase: 'ready', version: '0.1.101' })
+})
+
+test('only another running copy holds up restart, and a retry works when it quits', () => {
+  let other = true
+  const { updater, native, calls } = fixture({ anotherCopyRunning: () => other })
+  updater.start()
+  native.emit('update-downloaded', {}, '', '0.1.11')
+  assert.equal(updater.install(), false)
+  assert.equal(updater.state().otherCopy, true)
+  assert.equal(calls.installs, 0)
+  other = false
+  assert.equal(updater.install(), true)
+  assert.equal(calls.installs, 1)
+})
+
+test('only a matching interrupted installation is announced as a retry on relaunch', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'kithmoot-update-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const attemptFile = join(dir, 'requested')
+  function open(currentVersion, target) {
+    const next = fixture({ currentVersion, attemptFile })
+    next.updater.start()
+    next.native.emit('update-downloaded', {}, '', target)
+    return next.updater
+  }
+  const first = open('0.1.10', '0.1.11')
+  assert.equal(existsSync(attemptFile), false)
+  assert.equal(first.install(), true)
+  assert.equal(readFileSync(attemptFile, 'utf8'), '0.1.11')
+  const retry = open('0.1.10', '0.1.11')
+  assert.deepEqual(retry.state(), { phase: 'ready', version: '0.1.11', interrupted: true })
+  assert.deepEqual(open('0.1.10', '0.1.12').state(), { phase: 'ready', version: '0.1.12' })
+  assert.equal(retry.install(), true)
+  assert.deepEqual(open('0.1.11', '0.1.11').state(), { phase: 'idle' })
+  assert.equal(existsSync(attemptFile), false)
+})
+
+test('an unidentified download never requests a restart', () => {
+  const { updater, native } = fixture()
+  updater.start()
+  native.emit('update-downloaded', {}, '', '')
+  assert.equal(updater.state().phase, 'error')
+  assert.equal(updater.install(), false)
+})
+
+test('Launch Services checks only the KithMoot bundle and tolerates an unavailable lookup', () => {
+  const app = 'ASN:0x0-0x123-"KithMoot":'
+  assert.equal(macCopiesRunning(() => app), false)
+  assert.equal(macCopiesRunning((path, args) => {
+    assert.equal(path, '/usr/bin/lsappinfo')
+    assert.deepEqual(args, ['find', 'bundleid=dev.forgesworn.kithmoot.desktop'])
+    return app + ' ASN:0x0-0x456-"KithMoot":'
+  }), true)
+  assert.equal(macCopiesRunning(() => { throw new Error('unavailable') }), false)
 })

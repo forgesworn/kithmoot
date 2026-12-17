@@ -93,6 +93,11 @@ try {
   }
   expect(await bothyWindowReady()).toBe(true)
   expect(await page.evaluate(() => window.kithmootDesktop.updateState())).toEqual({ phase: packaged ? 'idle' : 'disabled' })
+  if (packaged && process.platform === 'darwin') {
+    await app.evaluate(({ app, autoUpdater }) => autoUpdater.emit('update-downloaded', {}, '', app.getVersion()))
+    expect(await page.evaluate(() => window.kithmootDesktop.updateState())).toEqual({ phase: 'idle' })
+    await expect(page.locator('#updateNotice')).toBeHidden()
+  }
   expect(await page.evaluate(() => window.kithmootDesktop.installUpdate())).toBe(false)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('desktop:update-state', { phase: 'error', message: 'x', unverified: true }))
   await expect(page.locator('#updateNotice')).toContainText('could not verify')
@@ -106,6 +111,13 @@ try {
   await expect(page.locator('#updateNotice strong')).toHaveText('Update ready')
   await page.locator('#updateApp').click()
   await expect(page.locator('#updateApp')).toHaveText('Try updating again')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('desktop:update-state', { phase: 'ready', version: '0.1.14', interrupted: true }))
+  await expect(page.locator('#updateNotice strong')).toHaveText('Update interrupted')
+  await expect(page.locator('#updateNotice')).toContainText('Retry the update to 0.1.14')
+  await expect(page.locator('#updateApp')).toHaveText('Retry update')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('desktop:update-state', { phase: 'ready', version: '0.1.14', otherCopy: true }))
+  await expect(page.locator('#updateNotice')).toContainText('Another copy is running')
+  await expect(page.locator('#updateApp')).toHaveText('Retry update')
   // Exercise the real native frame without capturing the user's desktop.
   await page.evaluate(() => { window.__area = window.open('about:blank#kithmoot-share-area', '_blank', 'popup,width=900,height=600') })
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2)

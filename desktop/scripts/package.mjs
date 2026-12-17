@@ -11,6 +11,10 @@ import { resolve } from 'node:path'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const signing = macSigningConfig()
 const { version } = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+// Keep the native build increasing across patch and minor releases. The
+// short version and the Squirrel feed continue to use the same x.y.z.
+if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)) throw new Error('Expected three numeric desktop version components')
+const buildVersion = String(version.split('.').reduce((n, part) => n * 1000 + Number(part), 0))
 const assets = resolve(root, 'artifacts')
 await mkdir(assets, { recursive: true })
 const iconset = resolve(assets, 'KithMoot.iconset')
@@ -41,7 +45,7 @@ if (spawnSync('codesign', [...helperSigning.slice(0, -1), windowHelper.file], { 
 const paths = await packager({
   dir: root, out: resolve(root, 'out'), name: 'KithMoot', platform: 'darwin', arch: 'arm64',
   electronVersion: '44.9.3', appBundleId: 'dev.forgesworn.kithmoot.desktop',
-  appVersion: version, buildVersion: '186', icon, overwrite: true, asar: true, extraResource: [helper.dir, windowHelper.dir],
+  appVersion: version, buildVersion, icon, overwrite: true, asar: true, extraResource: [helper.dir, windowHelper.dir],
   protocols: [{ name: 'KithMoot invitation', schemes: ['kithmoot'] }],
   ignore: [/^\/compositors($|\/)/, /^\/native($|\/)/, /^\/out($|\/)/, /^\/artifacts($|\/)/, /^\/icons($|\/)/, /^\/test-results($|\/)/, /^\/test($|\/)/, /^\/scripts($|\/)/, /^\/README.md$/],
   extendInfo: {
