@@ -62,6 +62,10 @@
       "types": "./dist/src/programme-publisher.d.ts",
       "node": "./dist/src/programme-publisher.js"
     },
+    "./programme-whip": {
+      "types": "./dist/src/programme-whip.d.ts",
+      "import": "./dist/src/programme-whip.js"
+    },
     "./programme-worklet.js": "./dist/src/programme-worklet.js",
     "./realtime": {
       "types": "./dist/src/realtime/index.d.ts",

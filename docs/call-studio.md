@@ -310,10 +310,19 @@ takes the encoded RTMP feeds and packages them for low-latency HLS
 playback. Running Sapflow alone does not convert the browser capture.
 
 The [generated stage rehearsal](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow)
-also has a direct browser-to-Sapflow path. It takes the live mix before
-container capture and sends H.264 and Opus over WebRTC. That experiment
-runs on loopback only. It does not change the receiver command or the
-requirements of an external RTMPS provider.
+defaults to `sendLocalWhipProgramme()` from `kithmoot/programme-whip`.
+This experimental sender runs on the Sapflow host. Chromium encodes
+H.264 and Opus before container capture. Sapflow packages the streams
+with fmp4-kit. The external RTMPS receiver continues to work as above.
+
+For a loopback trial, pass dedicated audio and video **output** tracks,
+a live permission check and a controller bound to the authorised event.
+The controller handles one offer per size and keeps the Sapflow password
+and session URLs. It must finish pending offers and confirm deletion of
+every session on withdrawal. The sender stops both output tracks as
+soon as permission ends. Never pass a participant's original tracks.
+See the [generated producer](../test/realtime-whip.browser.ts) and
+[controller](../experiments/meeting-audience/whip.mjs) for the interface.
 
 Node applications can import `encodeProgramme()` and `publishProgramme()` from
 `kithmoot/programme-publisher`. Both accept an ordered Node readable stream and

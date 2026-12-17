@@ -35,6 +35,7 @@ describe('forwarded stage measurements', () => {
     expect(producerPort(env, [16], stage, false)).toBe(0)
     expect(producerPort(env, [16], { ...stage, second: 14 }, audience)).toBe(0)
     expect(() => producerPort(env, [16], stage, audience)).toThrow()
+    expect(producerPort(env, [16], stage, { ...audience, ingest: 'whip' })).toBe(0)
     for (const port of ['1', '1024.5', '65536', '62360', '62361', '62362', 'NaN']) {
       expect(() => producerPort({ ...env, REALTIME_PRODUCER_PORT: port }, [16], stage, audience)).toThrow()
     }
@@ -399,14 +400,24 @@ describe('audience decoder qualification', () => {
     }
   })
 
+  it('publishes stage tracks directly and keeps the MediaRecorder receiver explicit', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const rtmps = { ingest: 'rtmps', localBrowser: 'shell', keyframeSeconds: 2 }
+    expect(audienceProfile({})).toMatchObject({ ingest: 'whip', localBrowser: 'chromium', keyframeSeconds: 1 })
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'rtmps', KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toMatchObject(rtmps)
+    expect(audienceProfile({}, 'capture')).toMatchObject(rtmps)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip' }, 'capture')).toThrow(/MediaRecorder/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toThrow(/rtmps/)
+  })
+
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip' }).ingest).toBe('whip')
     expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'other' })).toThrow()
     expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toThrow()
-    expect(audienceProfile(split)).toEqual({ ingest: 'rtmps', local: 10, localBrowser: 'shell', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
-      warmupMs: 0, keyframeSeconds: 2, sampleSeconds: 0 })
+    expect(audienceProfile(split)).toEqual({ ingest: 'whip', local: 10, localBrowser: 'chromium', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+      warmupMs: 0, keyframeSeconds: 1, sampleSeconds: 0 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_SAVE_DATA: '50' }).saveData).toBe(50)

@@ -35,7 +35,10 @@ export function stageProfile(env, counts, forwardedVideo) {
 export function producerPort(env, counts, stage, audience) {
   const port = Number(env.REALTIME_PRODUCER_PORT ?? 0);
   const remote = audience && counts.some(n => n - stage.second <= 1);
-  assert(remote ? Number.isInteger(port) && port >= 1024 && port <= 65535 : port === 0,
+  // A second Chromium process on the origin host can publish over WHIP
+  // without a WebSocket receiver. Keep accepting an existing port setting.
+  const needsPort = remote && (audience.ingest !== 'whip' || port !== 0);
+  assert(needsPort ? Number.isInteger(port) && port >= 1024 && port <= 65535 : port === 0,
     'Set the loopback producer port only with a remote programme producer');
   if (stage?.second && audience) {
     const stageUrl = new URL(stage.endpoint).href;

@@ -236,6 +236,16 @@ Follow the [call data rules](research/call-independence-requirements.md).
   limits and explicit peer/IP disclosure. Keep private meetings off public
   distribution. Maintain stage continuity on output failure and offer a
   consent-preserving producer recovery path.
+
+  The [direct Sapflow sender](call-studio.md#encoder-and-rtmps-publisher)
+  is the default for the generated stage. Before enabling this route in a
+  real room, bind the organiser's destination and one-use publishing grant
+  to the live consent checks, test withdrawal during negotiation and
+  reconnect, and verify playback on real audience devices. Keep external
+  RTMPS destinations on the existing receiver until an in-house publisher
+  can deliver H.264 and AAC with equivalent destination checks and reliable
+  shutdown. The fragmented MP4 writer takes already encoded samples.
+
   The [local Sapflow rehearsal](programme-listening.md) connects programme
   ingress to ten Chromium players alongside 1,990 HTTP readers while a
   producer switches between sixteen forwarded stage participants and their

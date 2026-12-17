@@ -2,11 +2,16 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export function audienceProfile(env) {
-  const ingest = env.KITHMOOT_AUDIENCE_INGEST ?? 'rtmps'
+export function audienceProfile(env, source = 'stage') {
+  assert(source === 'stage' || source === 'capture')
+  // Only the generated stage can publish tracks directly. The separate
+  // MediaRecorder exercise must continue to test the RTMPS receiver.
+  const ingest = env.KITHMOOT_AUDIENCE_INGEST ?? (source === 'stage' ? 'whip' : 'rtmps')
   assert(ingest === 'rtmps' || ingest === 'whip', 'Choose rtmps or whip for local audience ingest')
-  assert(ingest !== 'whip' || !env.KITHMOOT_AUDIENCE_VIDEO_ENCODER, 'WHIP uses browser H.264 encoding')
-  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? 'shell'
+  assert(source !== 'capture' || ingest === 'rtmps', 'MediaRecorder capture requires RTMPS')
+  assert(ingest !== 'whip' || !env.KITHMOOT_AUDIENCE_VIDEO_ENCODER,
+    'WHIP uses browser H.264 encoding. Set KITHMOOT_AUDIENCE_INGEST=rtmps to compare FFmpeg encoders')
+  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? (ingest === 'whip' ? 'chromium' : 'shell')
   assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
   const saveData = Number(env.KITHMOOT_AUDIENCE_SAVE_DATA ?? 0)
@@ -17,7 +22,7 @@ export function audienceProfile(env) {
     'Choose 15 fps only for a WHIP rehearsal with Save data viewers')
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
   const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
-  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
+  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? (ingest === 'whip' ? 1 : 2))
   assert(Number.isInteger(warmupMs) && warmupMs >= 0 && warmupMs <= 15000, 'Choose 0 to 15,000 ms before the first join')
   assert(keyframeSeconds === 1 || keyframeSeconds === 2, 'Choose a one or two second keyframe interval')
   const sampleSeconds = Number(env.KITHMOOT_AUDIENCE_SAMPLE_SECONDS ?? 0)
