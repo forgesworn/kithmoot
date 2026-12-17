@@ -272,6 +272,22 @@ describe('fresh node allocations', () => {
     } finally { h.mesh.close() }
   })
 
+  it.each([1, 2] as const)('leaves profile %s participants rotating in place out of a full rebuild', async (profile) => {
+    const h = harness({ callProfile: profile, initialTier: 'turn' }), other = device()
+    try {
+      h.roster(profile)
+      h.session.setViews([...h.session.participants(), { participant: device().pub, devices: [other.pub],
+        tracks: [], callProfiles: { [other.pub]: profile } }])
+      h.mesh.publish([track('mic-1')]); await settle()
+      const kept = h.factory.to(h.remote.pub)!, rebuilt = h.factory.to(other.pub)!
+      expect(h.mesh.rebuildConnections(undefined, { rearmExhausted: true }, new Set([h.remote.pub]))).toBe(true); await settle()
+      expect(kept.closed).toBe(false)
+      expect(h.factory.to(h.remote.pub)).toBe(kept)
+      expect(rebuilt.closed).toBe(true)
+      expect(h.factory.to(other.pub)).not.toBe(rebuilt)
+    } finally { h.mesh.close() }
+  })
+
   it.each([1, 2] as const)('rebuilds profile %s on TURN without reusing a native peer or generation', async (profile) => {
     const h = harness({ callProfile: profile, initialTier: 'turn' })
     try {

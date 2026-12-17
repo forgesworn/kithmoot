@@ -38,6 +38,7 @@ export interface NodeFacts {
     loginExpiresAt: number; accessExpiresAt: number; renewing: boolean; retryPending: boolean; retryWaitsForAccess: boolean
     route?: string; routes: number; peers: number; lastRenewedAt?: number
     lastFailure?: { reason: string; status: number; at: number }
+    rotatedInPlace?: number; rotationFallbacks?: number
   }
 }
 
