@@ -2465,7 +2465,7 @@ averaged 4,273 versus 3,651 sends per second including video. Both
 8 ms runs avoided severe stage gaps. All four failed the viewer
 listening test. The longer runs below also failed. Changing the viewer
 browser's scheduling class to utility protected the stage but left
-3,207 viewer stalls in 91 seconds. Keep the 4 ms default.
+3,207 viewer stalls in 91 seconds. We kept 4 ms for the next comparison.
 
 | Viewers | Batch | Observed | Median host idle | Worst timer delay | Stage gaps over 150 ms | Missing tone checks | Result |
 |---:|---:|---:|---:|---:|---:|---:|---|
@@ -2619,6 +2619,75 @@ The audio check still **failed** with 627 misses in 4,868,160 checks.
 The producer saw 98 input gaps over 150 ms. Investigate forwarding
 under load before repeating on independent hosts. Keep full frame
 rate as the default. Private reports are under `km-due-batches-20261216`.
+
+## Adaptive audio batching
+
+At 16 publishing peers the operator normally gives microphone packets
+4 ms to share a channel send. If two audio flushes each occupy at least
+2.5 ms and finish within 20 ms of each other, new windows use 8 ms for
+one second. A further qualifying pair renews that second. The operator
+uses elapsed time because waiting inside a transport call can hold up
+speech even when the thread uses little CPU. Smaller stages stay at
+4 ms. [Fixed settings](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio)
+remain available.
+
+### Replaying a busy stage
+
+The [regression test](../src/realtime/forwarder-load.test.ts) models four
+seconds of staggered speech, camera and presentation traffic. With a
+simulated service cost of 0.22 ms per send, the worst delay before
+processing an arrival fell from 160.35 to 9.36 ms. Both builds forwarded
+all 59,040 subscribed datagrams. Sends fell from 18,863 to 14,567. At
+0.15 ms per send, both builds had the same result. At 0.30 ms the
+adaptive forwarder still fell more than 400 ms behind. A larger batch
+cannot make an overloaded operator reliable.
+
+### Testing slower sends with 50 players
+
+We ran Chromium on one M4 Max with 16 generated presenters, two
+protected shares, 40 Save data viewers and ten full-resolution viewers.
+We used [direct WHIP to Sapflow](#sapflow-with-the-embedded-fmp4-kit-writer)
+with no frame rate cap, a five-second warmup and joins 300 ms apart.
+A disposable diagnostic build made synchronous sends take at least
+0.18 ms including the underlying call. It applied this floor from 40 to
+44 and 65 to 69 seconds into stage measurement. This delay is absent
+from the repository code.
+
+| Forwarder | CPU idle median | Worst timer delay | Stage gaps over 150 ms | Missed tone checks | Result |
+|---|---:|---:|---:|---:|---|
+| Previous 4 ms | 25.50% | 383 ms | 1,677 | 19,131 / 546,496 | Fail |
+| Previous 4 ms repeat | 27.52% | 465 ms | 2,469 | 22,021 / 548,048 | Fail |
+| Fixed 8 ms | 28.52% | 50 ms | 0 | 0 / 548,208 | Pass |
+| Adaptive | 33.18% | 45 ms | 0 | 0 / 545,616 | Pass |
+| Adaptive repeat | 25.45% | 70 ms | 0 | 0 / 550,192 | Pass |
+
+The adaptive trials used the longer window for 49% and 64% of batches.
+Neither needed the additional wait on every batch. We also tried
+including a newly arrived microphone packet in an already due batch.
+That version missed 88 and then 23,112 tone checks under pressure at
+4 ms. We discarded it. The [aggregate report](evidence/programme-adaptive-audio-20261217.json)
+includes the unsuccessful trials, build identities and simulated costs.
+
+### Ten minutes without an artificial delay
+
+| Forwarder | Sends/s | 8 ms windows | Worst timer delay | Missed tone checks | Result |
+|---|---:|---:|---:|---:|---|
+| Previous 4 ms | 4,177 | 0% | 42 ms | 0 / 4,866,960 | Pass |
+| Previous 4 ms repeat | 4,047 | 0% | 48 ms | 0 / 4,866,896 | Pass |
+| Adaptive | 3,757 | 67% | 35 ms | 0 / 4,866,416 | Pass |
+| Adaptive repeat | 3,779 | 66% | 39 ms | 0 / 4,865,088 | Pass |
+
+All four trials passed 20 screen changes, withdrawal of both feeds and
+the listening checks. No player stalled. The adaptive runs averaged
+about 8% fewer accepted channel sends per second at similar datagram
+rates. Host load varied and the adaptive runs had more spare CPU.
+The longer window adds up to 4 ms of intentional waiting and can put
+more voices in a lost packet. No speaker or network impairment trial
+has established the audible effect.
+
+Private results are under `km-stage-forward-20261217`. These runs cover
+one host with generated media. Repeat with separate load hosts and real
+network conditions before increasing the audience size.
 
 ## Before opening a real watch link
 

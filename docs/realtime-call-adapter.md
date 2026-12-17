@@ -340,13 +340,15 @@ namespace nor this transport key is a room/media key.
 node dist/realtime-forwarder.mjs /private/path/operator.json
 ```
 
-The optional operator setting `"stageAudioBatchMs": 8` gives the
-forwarder up to 4 ms longer to combine small audio packets when at least
-16 peers publish. Leave it out or set it to `4` for the default. Only
-receivers that negotiate batching can get combined packets. This may
-save sends at the cost of extra delay and more audio affected by a lost
-packet. [The ten-minute trials](programme-listening.md#speech-delivery-at-the-producer)
-still lost speech with either setting.
+The default `"stageAudioBatchMs": "adaptive"` starts at 4 ms. When
+at least 16 peers publish, two slow audio flushes in one 20 ms period
+temporarily select 8 ms for new batches. This can reduce channel sends
+at the cost of up to 4 ms more waiting and more speech affected by a
+lost packet. Only receivers that negotiated batching are eligible.
+To compare fixed windows, set `stageAudioBatchMs` to the number `4`
+or `8`. Smaller stages always use 4 ms. See the
+[wire rules](realtime-wire.md#optional-audio-batching) and
+[measurements under load](programme-listening.md#adaptive-audio-batching).
 
 For TURN, supply operator-issued `iceServers` and select `relay`; an empty
 relay-only configuration cannot connect. Each browser receives its own
@@ -496,8 +498,13 @@ machine's operator.
 #### Finding pauses in generated stage audio
 
 For a 16-person forwarded stage with batching enabled, compare
-`REALTIME_STAGE_AUDIO_BATCH_MS=4` and `REALTIME_STAGE_AUDIO_BATCH_MS=8`.
-Read the configured window in `stage.stageAudioBatchMs`.
+`REALTIME_STAGE_AUDIO_BATCH_MS=adaptive`, `4` and `8`. Read the selected
+policy in `stage.stageAudioBatchMs`. For each counter under `forwarding`,
+subtract `operatorSamples.measurementStart` from
+`operatorSamples.measurementEnd`. The ratio of `extendedAudioWindows`
+to `audioWindows` gives the fraction of opened windows that selected
+8 ms. These counts measure window choices. A full packet can leave
+early and a delayed timer can flush late.
 
 An audience run records `measurement.audienceTiming.producerCadence`
 throughout playback, even after the packet trace fills. Match its arrays

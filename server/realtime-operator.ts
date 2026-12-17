@@ -17,7 +17,7 @@ export async function startRealtimeOperator(path: string | undefined, runtimeDir
   const config = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
   const keys = ['relays', 'namespace', 'secretKey', 'allowedClients', 'iceServers', 'iceTransportPolicy', 'maxPeers', 'advertise', 'stageAudioBatchMs']
   const { stageAudioBatchMs } = config
-  if (stageAudioBatchMs !== undefined && stageAudioBatchMs !== 4 && stageAudioBatchMs !== 8) throw new Error('Invalid stage audio batch duration')
+  if (stageAudioBatchMs !== undefined && stageAudioBatchMs !== 'adaptive' && stageAudioBatchMs !== 4 && stageAudioBatchMs !== 8) throw new Error('Invalid stage audio batch duration')
   if (Object.keys(config).some(k => !keys.includes(k)) || !Array.isArray(config.allowedClients)
     || typeof config.secretKey !== 'string' || !/^[0-9a-f]{64}$/.test(config.secretKey)
     || typeof config.namespace !== 'string' || !Array.isArray(config.relays) || !Array.isArray(config.iceServers)

@@ -4,10 +4,11 @@ import { strict as assert } from 'node:assert';
 
 export function stageProfile(env, counts, forwardedVideo) {
   const limit = env.REALTIME_STAGE_CAMERAS;
-  const stageAudioBatchMs = Number(env.REALTIME_STAGE_AUDIO_BATCH_MS ?? 4);
+  const window = env.REALTIME_STAGE_AUDIO_BATCH_MS ?? 'adaptive';
+  const stageAudioBatchMs = window === 'adaptive' ? window : Number(window);
   if (env.REALTIME_STAGE_AUDIO_BATCH_MS !== undefined) {
     assert(limit !== undefined && counts.every(n => n === 16) && env.REALTIME_AUDIO_BATCHING !== '0'
-      && [4, 8].includes(stageAudioBatchMs), 'Choose 4 or 8 ms with audio batching on a 16-person stage');
+      && (stageAudioBatchMs === 'adaptive' || [4, 8].includes(stageAudioBatchMs)), 'Choose adaptive, 4 or 8 ms with audio batching on a 16-person stage');
   }
   const seconds = Number(env.REALTIME_STAGE_SECONDS ?? 4);
   const second = Number(env.REALTIME_SECOND_BROWSER_DEVICES ?? 0);

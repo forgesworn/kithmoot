@@ -312,7 +312,9 @@ Follow the [call data rules](research/call-independence-requirements.md).
   now covers the entire run. All 17 audio inputs paused together during
   the first severe interruption in a ten-minute direct Sapflow trial with
   50 players. A longer audio batching window saved sends but failed the
-  listening check. Keep the 4 ms default.
+  listening check. The [adaptive forwarder](programme-listening.md#adaptive-audio-batching)
+  starts at 4 ms and temporarily uses 8 ms after repeated slow sends.
+  Repeat the listening checks under real network loss and mixed load.
   [A longer playback reserve](programme-listening.md#holding-a-little-more-speech-for-late-joiners)
   and an optional 15 fps Save data stream passed ten minutes with
   50 players on two Macs. A repeat failed with severe stage interruptions.
