@@ -3,6 +3,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent, type EventTemplate } fr
 import { newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
+import { collectAppDiagnostics } from './app-diagnostics.js'
 import { writeFileSync } from 'node:fs'
 import { localIdentity } from '../src/identity.js'
 import { buildGrant } from '../src/group-grants.js'
@@ -322,9 +323,36 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await contexts[6]!.setOffline(true); await keeper.waitForTimeout(3000); await contexts[6]!.setOffline(false)
     await expect.poll(() => credentials[6]!, { timeout: 30000 }).toBeGreaterThan(beforeReconnect)
     await matrix('network-restored')
+    // From here on, scheduled login renewals are the only expected change.
+    // Each must keep its native connections: no new RTCPeerConnection, no
+    // fallback, and every connection counted as rotated in place.
+    const rotation = () => Promise.all(pages.map(async page => {
+      const login = (JSON.parse(await collectAppDiagnostics(page)) as { node?: { login?: { rotatedInPlace?: number; rotationFallbacks?: number } } }).node?.login
+      return { kept: login?.rotatedInPlace ?? 0, fellBack: login?.rotationFallbacks ?? 0,
+        created: await page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length) }
+    }))
+    const allocations = async () => { const value = (await fixture.relayMetrics())?.allocations; return typeof value === 'number' ? value : undefined }
+    const settled = await rotation(), settledCredentials = [...credentials], baseline = await allocations()
+    let peakAllocations = baseline
     while (Date.now() - started < duration * 1000) {
       await keeper.waitForTimeout(Math.min(30_000, duration * 1000 - (Date.now() - started)))
       await matrix('sustained')
+      const now = await allocations()
+      if (now !== undefined && (peakAllocations === undefined || now > peakAllocations)) peakAllocations = now
+    }
+    const final = await rotation(), finalAllocations = await allocations()
+    checkpoints.push({ rotation: { settled, final, settledCredentials, credentials: [...credentials], baseline, peakAllocations, finalAllocations } })
+    for (const [index, end] of final.entries()) {
+      const renewals = credentials[index]! - settledCredentials[index]!
+      expect(end.fellBack, `device ${index}: a scheduled renewal fell back to replacing a connection`).toBe(0)
+      expect(end.created - settled[index]!.created, `device ${index}: connections were rebuilt across ${renewals} renewals`).toBe(0)
+      expect(end.kept - settled[index]!.kept, `device ${index}: every connection must rotate in place at each renewal`).toBe(renewals * 6)
+      if (duration >= 900) expect(renewals, `device ${index}: the run must cover at least three renewals after settling`).toBeGreaterThanOrEqual(3)
+    }
+    // A retained connection must release its previous allocation: allow two
+    // devices part-way through a rotation, never an accumulation.
+    if (baseline !== undefined && finalAllocations !== undefined) {
+      await expect.poll(allocations, { message: 'Previous-login allocations must be released', timeout: 60_000 }).toBeLessThanOrEqual(baseline + 12)
     }
     expect(await fixture.relayMetrics(), 'Group renewal must not exhaust allocation, per-credential or relay-port capacity').toMatchObject({
       metrics: { allocationQuotaRefusals: 0, userQuotaRefusals: 0, relayBindFailures: 0 },
