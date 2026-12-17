@@ -17,7 +17,9 @@ describe('forwarded stage measurements', () => {
 
   it('only enables a longer batch comparison on the full negotiated stage', () => {
     const env = { REALTIME_STAGE_CAMERAS: '4', REALTIME_STAGE_AUDIO_BATCH_MS: '8' }
-    expect(stageProfile({ REALTIME_STAGE_CAMERAS: '4' }, [16], true).stageAudioBatchMs).toBe(4)
+    expect(stageProfile({ REALTIME_STAGE_CAMERAS: '4' }, [16], true).stageAudioBatchMs).toBe('adaptive')
+    expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: 'adaptive' }, [16], true).stageAudioBatchMs).toBe('adaptive')
+    expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '4' }, [16], true).stageAudioBatchMs).toBe(4)
     expect(stageProfile(env, [16], true).stageAudioBatchMs).toBe(8)
     expect(() => stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '9' }, [16], true)).toThrow()
     expect(() => stageProfile({ ...env, REALTIME_AUDIO_BATCHING: '0' }, [16], true)).toThrow()

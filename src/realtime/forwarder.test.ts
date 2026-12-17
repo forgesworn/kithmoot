@@ -224,6 +224,61 @@ describe('audio during a native callback burst', () => {
     router.close()
   })
 
+  function timedStage(policy?: 4 | 8 | 'adaptive') {
+    vi.useFakeTimers()
+    let now = 0
+    const router = new RealtimeForwarder(16, () => now, policy)
+    const listener = sender()
+    listener.send.mockImplementation(() => { now += 2.5; return true })
+    router.attach('source', sender(), [PUBLICATION.id], [])
+    router.attach('listener', listener, ['ff'.repeat(16)], [PUBLICATION.id], true)
+    for (let i = 0; i < 14; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
+    const audio = datagram('audio')
+    return { router, deliver(at: number, wait: number) {
+      now = at
+      listener.send.mockClear()
+      router.receive('source', audio)
+      vi.advanceTimersByTime(wait - 1)
+      expect(listener.send).not.toHaveBeenCalled()
+      now = at + wait
+      vi.advanceTimersByTime(1)
+      expect(listener.send).toHaveBeenCalledExactlyOnceWith(audio, { deadlineMs: at + 80 })
+    } }
+  }
+
+  it('requires two slow flushes within one audio period and restores the short window after a quiet second', () => {
+    const { router, deliver } = timedStage()
+    deliver(0, 4)
+    deliver(21, 4) // too far apart
+    deliver(41, 4) // this flush ends at 47.5 ms
+    deliver(50, 8) // refreshes the recovery period through 1060.5 ms
+    deliver(1050, 8)
+    deliver(1061, 4)
+    expect(router.snapshot()).toMatchObject({ audioWindows: 6, extendedAudioWindows: 2 })
+    router.close()
+  })
+
+  it('clears pressure when the stage shrinks and starts fresh after a rejoin', () => {
+    const { router, deliver } = timedStage()
+    deliver(0, 4)
+    deliver(10, 4)
+    deliver(20, 8)
+    router.detach('0')
+    deliver(32, 4)
+    router.attach('0', sender(), ['0'.repeat(32)], [])
+    deliver(40, 4)
+    deliver(50, 4)
+    expect(router.snapshot().extendedAudioWindows).toBe(1)
+    router.close()
+  })
+
+  it.each([4, 8] as const)('honours a fixed %i ms window through slow sends', wait => {
+    const { router, deliver } = timedStage(wait)
+    for (const at of [0, 12, 24, 36]) deliver(at, wait)
+    expect(router.snapshot().extendedAudioWindows).toBe(wait === 8 ? 4 : 0)
+    router.close()
+  })
+
   it('packs a staggered 16-microphone round into three sends per listener and keeps original deadlines', () => {
     vi.useFakeTimers()
     let now = 0

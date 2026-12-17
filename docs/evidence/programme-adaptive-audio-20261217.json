@@ -1,0 +1,1112 @@
+{
+  "base": "eaa64fd4c02b71c9b4f03977efc62aa219b99a52",
+  "origin": {
+    "sapflow": "f76e970e5f3c81bc9187a9858094ecafb834d50d",
+    "embeddedFmp4Kit": "c49a8edb57e71c4b51c01cda921adfba00fb9ac3"
+  },
+  "realtime": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "stage": "One M4 Max. Generated 16-person stage, two protected shares, four remote cameras per ordinary listener, all cameras at producer. H.264 and Opus to Sapflow over loopback WHIP. One-second keyframe requests, LL-HLS. No HTTP-only readers.",
+  "checks": "FFmpeg stand-in first on PATH. Base runs on the parent operator. Names starting with due are a discarded implementation that added arriving speech to due batches. Its first trial preceded the dueAudioInclusions counter. Only adaptive uses the final policy. Pressure runs used disposable diagnostics with a 0.18 ms minimum synchronous send time 40 to 44 and 65 to 69 seconds from measurement start.",
+  "joins": "Five-second warmup then one viewer every 300 ms, 40 Save data then ten full. No frame rate cap. Audience Chromium nice 5. Start requests 90 seconds, Ten requests 600 seconds. Pressure requests 60 seconds.",
+  "units": "Times in milliseconds. FPS min, median, max. dropped is percentage of video frames dropped. kbps based on queued HLS body bytes over player wall time. medianIdle is CPU idle percent. severe counts stage playout gaps over 150 ms. peakTick.sendMs overlaps threadMs. Operator totals cover the whole stage measurement, including before audience playback.",
+  "runs": {
+    "baseStart": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 90093,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 785120,
+      "switchWorstP95Ms": 4103,
+      "producerSevere": 0,
+      "peakTimerMs": 36.99,
+      "severe": 0,
+      "medianIdle": 34.43,
+      "galleryP95Ms": 249,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "sentPerSecond": 3989.43,
+      "datagramsPerSecond": 14764.22,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 289.46,
+      "operatorCpuMsPerSecond": 481.39,
+      "peakTick": {
+        "wallMs": 46.99,
+        "calls": 234,
+        "sendMs": 37.49,
+        "threadMs": 14.98
+      },
+      "forwarding": {
+        "receivedDatagrams": 132681,
+        "receivedBytes": 36460885,
+        "forwardedDatagrams": 1753972,
+        "forwardedBytes": 329712697,
+        "forwardedPackets": 473940,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.037195109625069,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "dueStart": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "0bbe392ab83627e487a65fb67151b4f65afe094147787018da6c084a44c4ce0f",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "6b94c6c3767b53415eb48f7e7b739c0fed7327a7957a88a6f193c87bbbd0ccdc"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 90089,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 784576,
+      "switchWorstP95Ms": 4015,
+      "producerSevere": 0,
+      "peakTimerMs": 20.95,
+      "severe": 0,
+      "medianIdle": 28.08,
+      "galleryP95Ms": 317,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "sentPerSecond": 4055.37,
+      "datagramsPerSecond": 14764.73,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 303.17,
+      "operatorCpuMsPerSecond": 495.38,
+      "peakTick": {
+        "wallMs": 30.95,
+        "calls": 49,
+        "sendMs": 8.3,
+        "threadMs": 3.06
+      },
+      "forwarding": {
+        "receivedDatagrams": 132704,
+        "receivedBytes": 36400473,
+        "forwardedDatagrams": 1754377,
+        "forwardedBytes": 329468076,
+        "forwardedPackets": 481868,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.043294946873399,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "dueTen": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "d49c717f2b11fe314666439e97a08d2a84b2d0353b3b27308ab5902e751e456d",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "2b5173982b249032d31f8421d81337286690975bf4420f45ccecfd3f609e0936"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 600432,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 242689,
+      "misses": 3,
+      "checks": 4867920,
+      "switchWorstP95Ms": 4152,
+      "producerSevere": 0,
+      "peakTimerMs": 121.11,
+      "severe": 0,
+      "medianIdle": 28.52,
+      "galleryP95Ms": 314,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 3950.4,
+      "datagramsPerSecond": 14764.89,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 308.03,
+      "operatorCpuMsPerSecond": 497.3,
+      "peakTick": {
+        "wallMs": 131.11,
+        "calls": 334,
+        "sendMs": 111.03,
+        "threadMs": 26.26
+      },
+      "forwarding": {
+        "receivedDatagrams": 702189,
+        "receivedBytes": 194210991,
+        "forwardedDatagrams": 9282962,
+        "forwardedBytes": 1751247159,
+        "forwardedPackets": 2483691,
+        "dueAudioInclusions": 286908,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.046732756465241,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "baseTen": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600398,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 4866960,
+      "switchWorstP95Ms": 4126,
+      "producerSevere": 0,
+      "peakTimerMs": 42.23,
+      "severe": 0,
+      "medianIdle": 28.79,
+      "galleryP95Ms": 295,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 4177.43,
+      "datagramsPerSecond": 14765.03,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 321.82,
+      "operatorCpuMsPerSecond": 513.05,
+      "peakTick": {
+        "wallMs": 52.23,
+        "calls": 213,
+        "sendMs": 44.21,
+        "threadMs": 13.1
+      },
+      "forwarding": {
+        "receivedDatagrams": 702180,
+        "receivedBytes": 194343893,
+        "forwardedDatagrams": 9282860,
+        "forwardedBytes": 1751624889,
+        "forwardedPackets": 2626372,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.046983534027465,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "baseTenRepeat": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600386,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 4866896,
+      "switchWorstP95Ms": 4111,
+      "producerSevere": 0,
+      "peakTimerMs": 47.94,
+      "severe": 0,
+      "medianIdle": 28.12,
+      "galleryP95Ms": 252,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 4046.52,
+      "datagramsPerSecond": 14765.0,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 307.97,
+      "operatorCpuMsPerSecond": 498.81,
+      "peakTick": {
+        "wallMs": 57.94,
+        "calls": 208,
+        "sendMs": 47.49,
+        "threadMs": 12.02
+      },
+      "forwarding": {
+        "receivedDatagrams": 702059,
+        "receivedBytes": 194355700,
+        "forwardedDatagrams": 9281300,
+        "forwardedBytes": 1751451504,
+        "forwardedPackets": 2543646,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.045795057605954,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "dueTenRepeat": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "d49c717f2b11fe314666439e97a08d2a84b2d0353b3b27308ab5902e751e456d",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "2b5173982b249032d31f8421d81337286690975bf4420f45ccecfd3f609e0936"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600255,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 4866752,
+      "switchWorstP95Ms": 4143,
+      "producerSevere": 0,
+      "peakTimerMs": 64.11,
+      "severe": 0,
+      "medianIdle": 25.77,
+      "galleryP95Ms": 316,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 4246.64,
+      "datagramsPerSecond": 14764.99,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 351.26,
+      "operatorCpuMsPerSecond": 536.53,
+      "peakTick": {
+        "wallMs": 74.11,
+        "calls": 279,
+        "sendMs": 66.99,
+        "threadMs": 15.05
+      },
+      "forwarding": {
+        "receivedDatagrams": 702648,
+        "receivedBytes": 194655964,
+        "forwardedDatagrams": 9289001,
+        "forwardedBytes": 1753690836,
+        "forwardedPackets": 2671663,
+        "dueAudioInclusions": 244980,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.04692913830872,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "basePressure": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "8aab65f1ffa54185128c3a83acbf8bba147fa2554ceef1998967d82d6ee8acd4"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 60303,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 17421,
+      "misses": 19131,
+      "checks": 546496,
+      "switchWorstP95Ms": 4118,
+      "producerSevere": 107,
+      "peakTimerMs": 383.22,
+      "severe": 1677,
+      "medianIdle": 25.5,
+      "galleryP95Ms": 268,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 35010,
+      "sentPerSecond": 3986.06,
+      "datagramsPerSecond": 14764.63,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 348.63,
+      "operatorCpuMsPerSecond": 517.88,
+      "peakTick": {
+        "wallMs": 393.22,
+        "calls": 1659,
+        "sendMs": 363.63,
+        "threadMs": 257.83
+      },
+      "forwarding": {
+        "receivedDatagrams": 99118,
+        "receivedBytes": 27198864,
+        "forwardedDatagrams": 1310270,
+        "forwardedBytes": 246037888,
+        "forwardedPackets": 353738,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.034754082239678,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "duePressure": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "d49c717f2b11fe314666439e97a08d2a84b2d0353b3b27308ab5902e751e456d",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "17664d2c08caa70edc69257f72df6c298954317bddd0a46e01dd363b80e8f2a6"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 60396,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 18488,
+      "misses": 88,
+      "checks": 547264,
+      "switchWorstP95Ms": 4095,
+      "producerSevere": 0,
+      "peakTimerMs": 158.09,
+      "severe": 0,
+      "medianIdle": 32.94,
+      "galleryP95Ms": 255,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 31154,
+      "sentPerSecond": 3960.16,
+      "datagramsPerSecond": 14764.51,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 338.04,
+      "operatorCpuMsPerSecond": 512.86,
+      "peakTick": {
+        "wallMs": 168.09,
+        "calls": 701,
+        "sendMs": 155.89,
+        "threadMs": 107.64
+      },
+      "forwarding": {
+        "receivedDatagrams": 99387,
+        "receivedBytes": 27316823,
+        "forwardedDatagrams": 1313810,
+        "forwardedBytes": 246975307,
+        "forwardedPackets": 352392,
+        "dueAudioInclusions": 36590,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.035900252813658,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "duePressureRepeat": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "d49c717f2b11fe314666439e97a08d2a84b2d0353b3b27308ab5902e751e456d",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "17664d2c08caa70edc69257f72df6c298954317bddd0a46e01dd363b80e8f2a6"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 60709,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 16506,
+      "misses": 23112,
+      "checks": 550080,
+      "switchWorstP95Ms": 4128,
+      "producerSevere": 169,
+      "peakTimerMs": 598.02,
+      "severe": 2690,
+      "medianIdle": 27.48,
+      "galleryP95Ms": 316,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 33548,
+      "sentPerSecond": 4041.97,
+      "datagramsPerSecond": 14764.89,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 371.11,
+      "operatorCpuMsPerSecond": 537.27,
+      "peakTick": {
+        "wallMs": 608.02,
+        "calls": 2638,
+        "sendMs": 564.39,
+        "threadMs": 411.29
+      },
+      "forwarding": {
+        "receivedDatagrams": 99749,
+        "receivedBytes": 27301390,
+        "forwardedDatagrams": 1318665,
+        "forwardedBytes": 247302982,
+        "forwardedPackets": 360992,
+        "dueAudioInclusions": 35902,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.036674397707378,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "basePressureRepeat": {
+      "policy": 4,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "8aab65f1ffa54185128c3a83acbf8bba147fa2554ceef1998967d82d6ee8acd4"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 60462,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 16419,
+      "misses": 22021,
+      "checks": 548048,
+      "switchWorstP95Ms": 4128,
+      "producerSevere": 154,
+      "peakTimerMs": 464.68,
+      "severe": 2469,
+      "medianIdle": 27.52,
+      "galleryP95Ms": 275,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 34716,
+      "sentPerSecond": 4206.84,
+      "datagramsPerSecond": 14764.45,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 377.84,
+      "operatorCpuMsPerSecond": 549.59,
+      "peakTick": {
+        "wallMs": 474.68,
+        "calls": 1997,
+        "sendMs": 449.18,
+        "threadMs": 305.53
+      },
+      "forwarding": {
+        "receivedDatagrams": 99797,
+        "receivedBytes": 27321137,
+        "forwardedDatagrams": 1319290,
+        "forwardedBytes": 247492606,
+        "forwardedPackets": 375906,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.041957868874501,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "duePressureEight": {
+      "policy": 8,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "d49c717f2b11fe314666439e97a08d2a84b2d0353b3b27308ab5902e751e456d",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "17664d2c08caa70edc69257f72df6c298954317bddd0a46e01dd363b80e8f2a6"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60571,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 548512,
+      "switchWorstP95Ms": 4065,
+      "producerSevere": 0,
+      "peakTimerMs": 60.46,
+      "severe": 0,
+      "medianIdle": 31.0,
+      "galleryP95Ms": 258,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 28243,
+      "sentPerSecond": 3593.8,
+      "datagramsPerSecond": 14764.88,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 328.69,
+      "operatorCpuMsPerSecond": 486.95,
+      "peakTick": {
+        "wallMs": 70.46,
+        "calls": 286,
+        "sendMs": 63.53,
+        "threadMs": 44.01
+      },
+      "forwarding": {
+        "receivedDatagrams": 99755,
+        "receivedBytes": 27382369,
+        "forwardedDatagrams": 1318740,
+        "forwardedBytes": 247714667,
+        "forwardedPackets": 320984,
+        "dueAudioInclusions": 30486,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.035997013594969,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "basePressureEight": {
+      "policy": 8,
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "8aab65f1ffa54185128c3a83acbf8bba147fa2554ceef1998967d82d6ee8acd4"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60513,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 548208,
+      "switchWorstP95Ms": 4146,
+      "producerSevere": 0,
+      "peakTimerMs": 50.0,
+      "severe": 0,
+      "medianIdle": 28.52,
+      "galleryP95Ms": 252,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 29377,
+      "sentPerSecond": 3682.65,
+      "datagramsPerSecond": 14764.66,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 329.74,
+      "operatorCpuMsPerSecond": 488.33,
+      "peakTick": {
+        "wallMs": 60.0,
+        "calls": 193,
+        "sendMs": 52.95,
+        "threadMs": 28.54
+      },
+      "forwarding": {
+        "receivedDatagrams": 99352,
+        "receivedBytes": 27245701,
+        "forwardedDatagrams": 1313468,
+        "forwardedBytes": 246606719,
+        "forwardedPackets": 327609,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.039145963226872,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "adaptivePressure": {
+      "policy": "adaptive",
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "ec92789ae84765b92490d4c42d7f82348189681c1cd042c5c173153879f73389",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "847845062703c75a96b1969cfb6428641387acd63a42fd7f46e1d1ada47a6fd1"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60322,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 545616,
+      "switchWorstP95Ms": 4094,
+      "producerSevere": 0,
+      "peakTimerMs": 45.23,
+      "severe": 0,
+      "medianIdle": 33.18,
+      "galleryP95Ms": 305,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 29259,
+      "sentPerSecond": 3982.45,
+      "datagramsPerSecond": 14764.69,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 327.26,
+      "operatorCpuMsPerSecond": 511.01,
+      "peakTick": {
+        "wallMs": 55.23,
+        "calls": 132,
+        "sendMs": 37.13,
+        "threadMs": 9.04
+      },
+      "forwarding": {
+        "receivedDatagrams": 98650,
+        "receivedBytes": 27138039,
+        "forwardedDatagrams": 1304255,
+        "forwardedBytes": 245243489,
+        "forwardedPackets": 351794,
+        "audioWindows": 11649,
+        "extendedAudioWindows": 5694,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.033649701497856,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "adaptivePressureRepeat": {
+      "policy": "adaptive",
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "ec92789ae84765b92490d4c42d7f82348189681c1cd042c5c173153879f73389",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "847845062703c75a96b1969cfb6428641387acd63a42fd7f46e1d1ada47a6fd1"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60703,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 550192,
+      "switchWorstP95Ms": 4104,
+      "producerSevere": 0,
+      "peakTimerMs": 69.85,
+      "severe": 0,
+      "medianIdle": 25.45,
+      "galleryP95Ms": 268,
+      "withdrawn": 2,
+      "switches": 2,
+      "waits": 0,
+      "callsDuringPressure": 29719,
+      "sentPerSecond": 3820.18,
+      "datagramsPerSecond": 14763.21,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 355.65,
+      "operatorCpuMsPerSecond": 511.41,
+      "peakTick": {
+        "wallMs": 79.85,
+        "calls": 327,
+        "sendMs": 73.59,
+        "threadMs": 49.55
+      },
+      "forwarding": {
+        "receivedDatagrams": 100277,
+        "receivedBytes": 27396931,
+        "forwardedDatagrams": 1325605,
+        "forwardedBytes": 248370387,
+        "forwardedPackets": 343018,
+        "audioWindows": 10152,
+        "extendedAudioWindows": 6486,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.039130872875798,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "adaptiveTen": {
+      "policy": "adaptive",
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "ec92789ae84765b92490d4c42d7f82348189681c1cd042c5c173153879f73389",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "f09b8083f79fd3f08027fe2c7af4cbf6a4694addaa1dc7f617464352969055fe"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600346,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 4866416,
+      "switchWorstP95Ms": 4185,
+      "producerSevere": 0,
+      "peakTimerMs": 34.7,
+      "severe": 0,
+      "medianIdle": 32.96,
+      "galleryP95Ms": 322,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 3756.57,
+      "datagramsPerSecond": 14764.97,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 302.96,
+      "operatorCpuMsPerSecond": 483.88,
+      "peakTick": {
+        "wallMs": 44.7,
+        "calls": 66,
+        "sendMs": 39.77,
+        "threadMs": 4.96
+      },
+      "forwarding": {
+        "receivedDatagrams": 702701,
+        "receivedBytes": 193631182,
+        "forwardedDatagrams": 9289713,
+        "forwardedBytes": 1748966158,
+        "forwardedPackets": 2363527,
+        "audioWindows": 71228,
+        "extendedAudioWindows": 47686,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.045992826827828,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    },
+    "adaptiveTenRepeat": {
+      "policy": "adaptive",
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "ec92789ae84765b92490d4c42d7f82348189681c1cd042c5c173153879f73389",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "f09b8083f79fd3f08027fe2c7af4cbf6a4694addaa1dc7f617464352969055fe"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 600126,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "misses": 0,
+      "checks": 4865088,
+      "switchWorstP95Ms": 4140,
+      "producerSevere": 0,
+      "peakTimerMs": 39.03,
+      "severe": 0,
+      "medianIdle": 29.62,
+      "galleryP95Ms": 256,
+      "withdrawn": 2,
+      "switches": 20,
+      "waits": 0,
+      "sentPerSecond": 3779.27,
+      "datagramsPerSecond": 14764.95,
+      "dropsPerSecond": 0.0,
+      "synchronousMsPerSecond": 306.71,
+      "operatorCpuMsPerSecond": 492.81,
+      "peakTick": {
+        "wallMs": 49.03,
+        "calls": 130,
+        "sendMs": 39.61,
+        "threadMs": 8.45
+      },
+      "forwarding": {
+        "receivedDatagrams": 701972,
+        "receivedBytes": 193931677,
+        "forwardedDatagrams": 9280128,
+        "forwardedBytes": 1749527556,
+        "forwardedPackets": 2375362,
+        "audioWindows": 70280,
+        "extendedAudioWindows": 46141,
+        "rejected": 0,
+        "dropped": 0
+      },
+      "video": {
+        "cameras": 75,
+        "hidden": 165,
+        "screens": 30,
+        "minFramesPerSecond": 12.0472770703737,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      }
+    }
+  },
+  "model": "Four seconds of staggered stage traffic at fixed simulated send cost. Timers serviced when idle. 0.22 ms case covered by src/realtime/forwarder-load.test.ts. Audio waits include outstanding callback time. No browser or network in the model.",
+  "simulation": [
+    {
+      "costMs": 0.05,
+      "before": {
+        "sends": 17984,
+        "deliveries": 59040,
+        "p95AudioMs": 4.78,
+        "worstAudioMs": 6.15,
+        "maxCallbackLagMs": 1.1
+      },
+      "after": {
+        "sends": 17984,
+        "deliveries": 59040,
+        "p95AudioMs": 4.78,
+        "worstAudioMs": 6.15,
+        "maxCallbackLagMs": 1.1
+      }
+    },
+    {
+      "costMs": 0.1,
+      "before": {
+        "sends": 17216,
+        "deliveries": 59040,
+        "p95AudioMs": 6.24,
+        "worstAudioMs": 8.4,
+        "maxCallbackLagMs": 3
+      },
+      "after": {
+        "sends": 17216,
+        "deliveries": 59040,
+        "p95AudioMs": 6.24,
+        "worstAudioMs": 8.4,
+        "maxCallbackLagMs": 3
+      }
+    },
+    {
+      "costMs": 0.15,
+      "before": {
+        "sends": 16088,
+        "deliveries": 59040,
+        "p95AudioMs": 7.84,
+        "worstAudioMs": 10.75,
+        "maxCallbackLagMs": 4.8
+      },
+      "after": {
+        "sends": 16088,
+        "deliveries": 59040,
+        "p95AudioMs": 7.84,
+        "worstAudioMs": 10.75,
+        "maxCallbackLagMs": 4.8
+      }
+    },
+    {
+      "costMs": 0.18,
+      "before": {
+        "sends": 15408,
+        "deliveries": 59040,
+        "p95AudioMs": 9.12,
+        "worstAudioMs": 13.15,
+        "maxCallbackLagMs": 8.51
+      },
+      "after": {
+        "sends": 14195,
+        "deliveries": 59040,
+        "p95AudioMs": 10.7,
+        "worstAudioMs": 16,
+        "maxCallbackLagMs": 6.75
+      }
+    },
+    {
+      "costMs": 0.2,
+      "before": {
+        "sends": 16971,
+        "deliveries": 59040,
+        "p95AudioMs": 12.6,
+        "worstAudioMs": 18.85,
+        "maxCallbackLagMs": 14
+      },
+      "after": {
+        "sends": 14238,
+        "deliveries": 59040,
+        "p95AudioMs": 11.2,
+        "worstAudioMs": 16.9,
+        "maxCallbackLagMs": 8.09
+      }
+    },
+    {
+      "costMs": 0.21,
+      "before": {
+        "sends": 18352,
+        "deliveries": 59040,
+        "p95AudioMs": 16.33,
+        "worstAudioMs": 21.14,
+        "maxCallbackLagMs": 16.74
+      },
+      "after": {
+        "sends": 14599,
+        "deliveries": 59040,
+        "p95AudioMs": 11.9,
+        "worstAudioMs": 19.15,
+        "maxCallbackLagMs": 8.21
+      }
+    },
+    {
+      "costMs": 0.22,
+      "before": {
+        "sends": 18863,
+        "deliveries": 59040,
+        "p95AudioMs": 151.93,
+        "worstAudioMs": 165.56,
+        "maxCallbackLagMs": 160.35
+      },
+      "after": {
+        "sends": 14567,
+        "deliveries": 59040,
+        "p95AudioMs": 12.2,
+        "worstAudioMs": 20.17,
+        "maxCallbackLagMs": 9.36
+      }
+    },
+    {
+      "costMs": 0.25,
+      "before": {
+        "sends": 30273,
+        "deliveries": 59040,
+        "p95AudioMs": 3391.35,
+        "worstAudioMs": 3575.6,
+        "maxCallbackLagMs": 3566.85
+      },
+      "after": {
+        "sends": 14834,
+        "deliveries": 59040,
+        "p95AudioMs": 15.25,
+        "worstAudioMs": 21,
+        "maxCallbackLagMs": 12.67
+      }
+    },
+    {
+      "costMs": 0.3,
+      "before": {
+        "sends": 27201,
+        "deliveries": 59040,
+        "p95AudioMs": 3946.7,
+        "worstAudioMs": 4165.73,
+        "maxCallbackLagMs": 4153.03
+      },
+      "after": {
+        "sends": 14795,
+        "deliveries": 59040,
+        "p95AudioMs": 421.8,
+        "worstAudioMs": 449.5,
+        "maxCallbackLagMs": 437.15
+      }
+    }
+  ]
+}
