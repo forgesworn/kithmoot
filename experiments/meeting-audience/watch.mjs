@@ -183,7 +183,21 @@ async function connect(session) {
         // The live edge includes unfinished parts. A late WHIP keyframe
         // can leave only 1.5 seconds of complete media at the target.
         // Allow two seconds for the next complete segment when joining.
-        const start = whip && !player.lowLatencyMode ? Math.min(target, details.fragmentEnd - 2) : target
+        const whole = whip && !player.lowLatencyMode
+        let start = whole ? Math.min(target, details.fragmentEnd - 2) : target
+        if (whole && session.low) {
+          // Save data can exhaust a short tail before the next
+          // download arrives. Skip at most one 200 ms part at join
+          // if two complete seconds will still be available. Otherwise
+          // keep up to 650 ms of speech in the opening segment.
+          const opening = details.fragments.find(f => !f.gap && f.start <= start && f.end > start)
+          if (opening) {
+            const next = details.fragments.find(f => f.start > start)
+            if (next && !next.gap && next.start - start <= .2 && next.start <= details.fragmentEnd - 2) {
+              start = next.start
+            } else start = Math.max(opening.start, Math.min(start, opening.end - .65))
+          }
+        }
         player.startLoad(Math.max(start, first.start))
       }
     }

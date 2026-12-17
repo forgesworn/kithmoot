@@ -2689,6 +2689,98 @@ Private results are under `km-stage-forward-20261217`. These runs cover
 one host with generated media. Repeat with separate load hosts and real
 network conditions before increasing the audience size.
 
+## Slower audience connections across two Macs
+
+The [direct Sapflow test](#sapflow-with-the-embedded-fmp4-kit-writer)
+now has a [repeatable connection limit](../experiments/meeting-audience/README.md).
+We ran the 16-person stage on an M4 Max with both protected shares.
+Fifty Chromium players used Save data on that Mac. Ten more on an M1
+used Full detail or Save data over a private tunnel. We left both renditions at full frame rate. Joins began five seconds after
+publication and were spaced 300 ms apart. Each player was checked
+from its first verified gallery, including while others joined.
+
+We kept the origin at Sapflow f76e970 and checked its executable digest.
+The FFmpeg stand-in was never called. We also regenerated the embedded
+writer in a scratch copy of [Sapflow a323152](https://github.com/forgesworn/sapflow/commit/a323152)
+from [fmp4-kit v0.1.0](https://github.com/forgesworn/fmp4-kit/tree/c49a8edb57e71c4b51c01cda921adfba00fb9ac3).
+The generated directory matched the checked-in copy byte for byte.
+This comparison checks source integration. It gives no measurement
+of the newer RTMP optimisations.
+
+The control kept the normal connection. The limited profile set
+80 ms latency and 2 Mbit/s per viewer for playlists and media.
+With the original player, median download time for Save data went
+from 6 ms to 209 ms. Full detail went from 38 ms to 353 ms. These are
+medians of player medians over the first 128 completed parts or segments
+at most. Chromium can timestamp the first byte before applying the delay,
+so we measured through completion and tested a known 100 kB response.
+
+The ten Full detail players on the limited link accounted for 189 of
+226 missed microphone checks. Their video alone can reach 3 Mbit/s.
+Some players ran out of media in their first second. Moving to the next
+whole segment reduced the reserve before a late keyframe. Using small
+parts throughout the stream caused 76 stalls. We discarded both changes.
+
+The final player only adjusts warm Save data joins on whole segments.
+If the next playable segment starts within 200 ms and leaves at least
+two seconds of complete media, playback begins there. Otherwise the
+player moves back within its opening segment to keep up to 650 ms of
+speech. This affects where a new viewer begins. It never jumps over
+speech during ongoing playback. Full detail keeps its original start.
+
+The table gives the requested common sample duration and the worst
+individual screen change at p95. The 500 ms and 650 ms trials kept
+that much audio where possible. “Save data only” restricted the 650 ms
+change to the smaller stream. “Bounded join” adds the 200 ms rule. A wait can be
+shorter than the one-second stall check. A missing tone during the
+join period still fails the run.
+
+| Player | Link | 360p / 720p | Seconds | Waits | Missed tones / checks | Gallery p95 | Worst switch | Result |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Original | Control | 50 / 10 | 90 | 0 | 0 / 966,464 | 322 ms | 4,133 ms | Pass |
+| Original | Limited | 50 / 10 | 90 | 15 | 226 / 986,576 | 2,224 ms | 5,904 ms | Fail |
+| Next segment | Limited | 50 / 10 | 100 | 22 | 1,166 / 1,068,512 | 1,421 ms | 5,242 ms | Fail |
+| Parts | Limited | 50 / 10 | 60 | 81 | 23,743 / 686,368 | 1,231 ms | 5,639 ms | Fail |
+| Original | Limited | 60 / 0 | 125 | 3 | 12 / 1,300,720 | 1,130 ms | 4,569 ms | Fail |
+| 500 ms | Limited | 60 / 0 | 125 | 1 | 16 / 1,302,656 | 1,131 ms | 4,774 ms | Fail |
+| 650 ms | Limited | 60 / 0 | 125 | 0 | 0 / 1,306,848 | 922 ms | 4,781 ms | Pass |
+| 650 ms | Limited | 50 / 10 | 90 | 14 | 896 / 976,848 | 2,217 ms | 6,536 ms | Fail |
+| 650 ms | Control | 50 / 10 | 90 | 0 | 0 / 958,736 | 328 ms | 4,276 ms | Pass |
+| Save data only | Limited | 60 / 0 | 600 | 2 | 0 / 5,857,152 | 1,079 ms | 5,036 ms | Fail |
+| Save data only | Limited | 60 / 0 | 600 | 2 | 0 / 5,867,424 | 1,031 ms | 4,667 ms | Pass |
+| Save data only | Control | 50 / 10 | 90 | 0 | 0 / 965,920 | 321 ms | 4,204 ms | Pass |
+| Save data only | Limited | 50 / 10 | 90 | 10 | 12,754 / 974,704 | 2,382 ms | 6,135 ms | Fail |
+| Bounded join | Limited | 60 / 0 | 600 | 3 | 111,416 / 5,881,744 | 3,121 ms | 6,018 ms | Fail |
+| Bounded join | Limited | 60 / 0 | 600 | 0 | 0 / 5,867,904 | 1,123 ms | 4,576 ms | Pass |
+| Bounded join | Limited | 50 / 10 | 90 | 5 | 494 / 966,080 | 2,216 ms | 6,015 ms | Fail |
+| Bounded join | Control | 50 / 10 | 90 | 0 | 0 / 959,312 | 321 ms | 4,220 ms | Pass |
+| Bounded join | Limited | 60 / 0 | 600 | 0 | 0 / 5,863,088 | 916 ms | 4,583 ms | Pass |
+
+In the first ten-minute Save data trial, all 60 players passed every
+tone check. The first change missed the five-second target by 36 ms.
+The bounded join trials include a failure with 2,142 ms of forwarder
+timer delay and 233 producer input gaps longer than 150 ms. In one
+sample no player met the combined picture and sound check. The player
+change cannot repair gaps already present at the producer.
+
+Two of the three ten-minute trials with the final Save data player
+passed. All 60 players advanced with no waits, stalls or missing tones
+in 11,730,992 checks across those two runs. The slowest of their 40
+screen changes took 4,583 ms at p95.
+
+The final mixed control passed. Under the limit all 494 misses came
+from the ten Full detail players, including 349 while others were still
+joining. The 50 Save data players had none. Investigate a lower bitrate
+for Full detail or a choice to switch down before playback starts.
+Keep the current quality choice explicit. Repeat with the producer,
+forwarder and audience on independent machines before increasing load.
+
+[Aggregate evidence and source hashes](evidence/programme-audience-link-20261217.json)
+include discarded trials. The private reports are in
+`km-audience-link-20261217`. These are generated sources, two Macs
+and an emulated download limit. They do not establish performance on
+mobile networks, real call quality or public room capacity.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

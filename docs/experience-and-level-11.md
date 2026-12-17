@@ -363,6 +363,12 @@ Follow the [call data rules](research/call-independence-requirements.md).
   The ten-minute repeat lost remote sound after six minutes without
   player buffering. Trace the producer's microphone inputs on
   a dedicated stage host before increasing load.
+  In [60-player Sapflow trials](programme-listening.md#slower-audience-connections-across-two-macs),
+  warm Save data joins now preserve more opening audio or move to a
+  nearby segment boundary. Full detail lost sound on a simulated
+  2 Mbit/s link. Keep checking every switch and every microphone during
+  joins as well as steady playback. Separate the stage and forwarder
+  from all viewers to isolate producer gaps.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

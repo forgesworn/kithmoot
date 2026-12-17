@@ -7,8 +7,20 @@ import { withSapflow } from './sapflow-rehearsal.mjs'
 
 // Inspect the active decoder rather than inferring it from the browser
 // binary. Discard all other CDP properties, including URLs and player IDs.
-export async function observeDecoder(page) {
+export async function observeDecoder(page, link) {
   const session = await page.context().newCDPSession(page)
+  // Only shape programme media and playlists. Keep chat, controller
+  // traffic and the stage itself off the artificial link.
+  if (link?.name === 'limited') {
+    const { ruleIds } = await session.send('Network.emulateNetworkConditionsByRule', {
+      offline: false,
+      matchedNetworkConditions: [{
+        urlPattern: new URL('/programme/*', page.url()).href,
+        latency: link.latencyMs, downloadThroughput: link.downloadKbps * 1000 / 8, uploadThroughput: -1,
+      }],
+    })
+    assert.equal(ruleIds.length, 1)
+  }
   const seen = new Set()
   session.on('Media.playerPropertiesChanged', ({ properties }) => {
     for (const { name, value } of properties) {
@@ -55,8 +67,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           await page.goto(i ? url : url + '&chat=' + config.writerPasses[0].pass)
           await page.getByText('Connected', { exact: true }).waitFor()
           if (i < saveData) await page.getByRole('radio', { name: 'Save data' }).check()
-          await page.evaluate(installMeter, i < saveData)
-          if (options.measureDecoder) decoders[i] = await observeDecoder(page)
+          await page.evaluate(installMeter, { low: i < saveData, measureLink: !!options.link })
+          if (options.measureDecoder) decoders[i] = await observeDecoder(page, options.link)
         }))
       }
       const audience = {
@@ -115,6 +127,11 @@ export function rehearseStage(browser, credentials, run, options = {}) {
         async stopSampling() {
           const results = await Promise.all(pages.map(p => p.evaluate(() => window.stopSampling())))
           decoders.forEach((read, i) => { results[i].videoDecoder = read() })
+          if (options.link) for (const { transfers } of results) {
+            assert(transfers.samples > 0, 'No audience media transfer timings')
+            if (options.link.name === 'limited') assert(transfers.elapsedP50Ms >= options.link.latencyMs - 1,
+              'Audience link delay missing from media transfers')
+          }
           console.log(JSON.stringify({ playback: results }))
           return results
         },
@@ -165,7 +182,29 @@ export function rehearseStage(browser, credentials, run, options = {}) {
   }, meetingPort, saveData > 0, options.ingest === 'whip' ? options.keyframeSeconds : 0)
 }
 
-function installMeter(low) {
+function installMeter({ low, measureLink }) {
+  // Keep the first 128 completed media transfers in the player. A
+  // controller subscribed to network events can distort a loaded run.
+  const timings = []
+  let observer
+  if (measureLink) {
+    observer = new PerformanceObserver(list => {
+      for (const r of list.getEntries()) {
+        if (!/\/programme\/.*_(part|seg)\d+\.mp4$/.test(r.name) || !r.encodedBodySize) continue
+        // Chromium may record responseStart before it applies the
+        // synthetic delay. Measure through delivery of the last byte.
+        timings.push(r.duration)
+        if (timings.length === 128) { observer.disconnect(); break }
+      }
+    })
+    observer.observe({ type: 'resource' })
+  }
+  function transfers() {
+    observer.disconnect()
+    timings.sort((a, b) => a - b)
+    const percentile = p => timings.length ? Math.round(timings[Math.ceil(timings.length * p) - 1]) : null
+    return { samples: timings.length, elapsedP50Ms: percentile(.5), elapsedP95Ms: percentile(.95) }
+  }
   const video = document.querySelector('video')
   const canvas = document.createElement('canvas')
   canvas.width = 12
@@ -285,7 +324,7 @@ function installMeter(low) {
       stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, Math.round(end - lastFrame))
       clearInterval(timer)
       const final = video.getVideoPlaybackQuality()
-      return { ...stats, frames, seconds: video.currentTime - first, wallMs: Math.round(end - start), waitingMs: Math.round(waitingMs),
+      return { ...stats, ...(measureLink && { transfers: transfers() }), frames, seconds: video.currentTime - first, wallMs: Math.round(end - start), waitingMs: Math.round(waitingMs),
         totalVideoFrames: final.totalVideoFrames - quality.totalVideoFrames,
         droppedVideoFrames: final.droppedVideoFrames - quality.droppedVideoFrames }
     }

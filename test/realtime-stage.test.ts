@@ -390,6 +390,16 @@ describe('audience decoder qualification', () => {
     }
   })
 
+  it('limits only the generated audience and leaves ordinary runs alone', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const limited = { KITHMOOT_AUDIENCE_LINK: 'limited' }
+    expect(audienceProfile({}).link).toBeUndefined()
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'control' }).link).toEqual({ name: 'control' })
+    expect(audienceProfile(limited).link).toEqual({ name: 'limited', latencyMs: 80, downloadKbps: 2000 })
+    expect(() => audienceProfile(limited, 'capture')).toThrow(/audience link/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'slow' })).toThrow(/audience link/)
+  })
+
   it('requires low WHIP video to compare a Save data frame limit', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     const env = { KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_SAVE_DATA: '5' }
