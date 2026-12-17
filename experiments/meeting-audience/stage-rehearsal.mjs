@@ -179,7 +179,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       await load?.close()
       await Promise.allSettled(pages.map(page => page.close()))
     }
-  }, meetingPort, saveData > 0, options.ingest === 'whip' ? options.keyframeSeconds : 0)
+  }, { meetingPort, withLow: saveData > 0, fullKbps: options.fullKbps,
+    whipSeconds: options.ingest === 'whip' ? options.keyframeSeconds : 0 })
 }
 
 function installMeter({ low, measureLink }) {
@@ -339,6 +340,20 @@ function installMeter({ low, measureLink }) {
     ctx.drawImage(picture, x - 3, y - 3, 6, 6, 0, 0, 1, 1)
     return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
   }
+  // The area picker crops 72 rows from each side of a 720-row
+  // source. The 576 remaining rows fill the 614-row picture.
+  // Compare the centre of each two-row white band to its black
+  // neighbour in the decoded programme. A flat patch scores zero.
+  function bandContrast(screen) {
+    const strip = snapshot.getImageData(320, 52, 16, 112).data
+    let difference = 0
+    for (let i = 0; i < 16; i++) {
+      const y = Math.floor((65 + i * 2) * 614 / 576)
+      const sign = i % 2 === screen ? 1 : -1
+      for (let x = 0; x < 16; x++) difference += sign * strip[4 * (16 * y + x) + 1]
+    }
+    return Math.round(difference / (8 * 16))
+  }
   window.readForwarded = (points, screen) => {
     if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false
     analyser.getFloatFrequencyData(bins)
@@ -377,7 +392,8 @@ function installMeter({ low, measureLink }) {
     window.lastSample = { codes, cameras, tones, screens, edge, centre, time: video.currentTime }
     if (!matches) return false
     if (screen === -1 && !window.joinStats) startSampling(points.length)
-    return { cameras, width, height, time: video.currentTime, weakest, other, masked: screen !== -1 }
+    return { cameras, width, height, time: video.currentTime, weakest, other, masked: screen !== -1,
+      ...(screen !== -1 && { bandContrast: bandContrast(screen) }) }
   }
   window.readStage = (colour, tone) => {
     if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false

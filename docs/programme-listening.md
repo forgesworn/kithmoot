@@ -2781,6 +2781,78 @@ include discarded trials. The private reports are in
 and an emulated download limit. They do not establish performance on
 mobile networks, real call quality or public room capacity.
 
+## Full detail on a constrained connection
+
+On 17 December 2026 we tested the generated stage with 16 participants,
+two protected shares and a direct H.264 and Opus feed to Sapflow over
+WHIP. Sapflow's HLS writer includes fmp4-kit at `c49a8ed`. A failing
+FFmpeg stand-in on the programme host recorded no calls. The external
+RTMPS publisher still needs FFmpeg.
+
+### Does the picture keep fine lines?
+
+The stage was encoding the shares at the same 320 by 180 resolution as
+the cameras. A 720p programme enlarged those pixels. We sent a 1280 by
+720 source with alternating two-row white and black bands, reversing
+their order on the second share. Ten Full detail viewers on the control
+connection measured the difference in the green channel after the stage
+and programme encodes. With the same 3 Mbit/s programme ceiling we saw
+15 to 16 levels at 180p stage resolution, 164 to 165 at 360p and 225 to
+228 at 720p.
+
+The generated audience stage now sends 720p shares at up to 1.6 Mbit/s
+and 12 fps, keeping the original camera and audio budgets. Each Full
+detail WHIP viewer must see at least 128 levels of separation on each
+cut. The stage checks the decoded size of all 30 remote shares. The
+mask and sound checks still apply. This pattern measures detail on a
+specific chart. It cannot tell us whether real text is comfortable to read.
+
+### Keeping audio through the first segment
+
+With one-second requests a slightly early keyframe could leave a viewer
+waiting for the next one. At 1 Mbit/s on the limited connection the
+original Sapflow run missed 112 tone checks, all during joins.
+[The Sapflow change](https://github.com/forgesworn/sapflow/pull/155)
+allows a 900 ms minimum on new WHIP video with one-second requests.
+Other request intervals keep the old minimum.
+
+We tested an optional 1 Mbit/s 720p video ceiling and gave players a
+longer opening tail when the next segment was too far away. Both audio
+senders kept their settings. The normal 720p ceiling is still 3 Mbit/s.
+The limit was 2 Mbit/s with 80 ms latency for each viewer's programme
+requests. The stage and origin shared the M4 Max with the first cohort.
+Ten players ran on the M1. After five seconds of warm-up one player
+joined every 300 ms. The switch column shows the worst p95 across
+individual cuts, in milliseconds.
+
+| Link | Video Mbit/s | 360p / 720p | Seconds | Waits | Missed tones / checks | Gallery p95 ms | Switch ms | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Control | 3 | 50 / 10 | 90 | 0 | 0 / 968,592 | 315 | 4103 | Pass |
+| Limited | 3 | 50 / 10 | 90 | 7 | 320 / 976,720 | 1420 | 5432 | Fail |
+| Limited | 1 | 50 / 10 | 125 | 0 | 0 / 1,305,040 | 1116 | 4721 | Pass |
+| Limited | 1 | 50 / 10 | 600 | 0 | 0 / 5,868,160 | 1123 | 4610 | Pass |
+| Limited | 1 | 50 / 10 | 600 | 0 | 0 / 5,862,976 | 1118 | 4626 | Pass |
+| Limited | 1 | 0 / 50 | 125 | 0 | 13 / 1,069,712 | 1117 | 4758 | Fail |
+| Limited | 1 | 0 / 50 | 125 | 0 | 0 / 1,074,992 | 1116 | 4859 | Pass |
+| Limited | 1 | 0 / 50 | 125 | 0 | 0 / 1,069,264 | 1116 | 4861 | Pass |
+
+Over both ten-minute runs all 60 players advanced with no stalls, waits
+or missing tones in 11,731,136 checks. Each of the 40 screen changes
+kept the 720p bands at 219 levels or more. With the original ceiling
+all 320 misses came from Full detail players, including 304 during joins.
+
+With all 50 viewers at 720p, the first trial missed 13 checks on two
+microphones across seven players on both Macs. No player reported a
+wait or stall. Both repeats passed. Trace these microphones before and
+after the programme mix on a separate producer host before attributing
+the misses to the connection. Keep the existing audio threshold.
+
+[Aggregate results and hashes](evidence/programme-full-detail-20261217.json)
+include the failed trials. Private reports are in
+`km-full-link-20261217`. The limited connection is emulated. These tests
+do not establish real speech quality, mobile performance or the capacity
+of a public room.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

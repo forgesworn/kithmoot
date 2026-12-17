@@ -628,9 +628,30 @@ playlist compression for full, low and audio feeds, including repeat
 deliveries. It excludes headers and transport overhead. Fewer frames
 can still cost about the same number of bytes.
 
+For a constrained Full detail trial set
+`KITHMOOT_AUDIENCE_FULL_KBPS=1000`. This requires WHIP and at least one
+Full detail player. It caps only the 720p video sender, keeps the same
+picture size and leaves Opus alone. The default remains 3 Mbit/s.
+`audienceStartup.fullKbps` records the ceiling. Choose it independently
+of the simulated link so a comparison can change one variable at a time.
+
+For this lower ceiling, a Full detail player joining on whole segments
+aims 150 ms later than its ongoing live target. It keeps at least two
+seconds behind the complete edge where available. Within that bound it
+can start at the next segment if it is at most 400 ms away. Otherwise
+it backs up to leave up to 800 ms in the first segment while fetching
+the next one. Save data and low-latency part playback are unchanged.
+
+The audience fixture sends each protected share at 1280 by 720, 12 fps
+and up to 1.6 Mbit/s on stage. Cameras stay at 320 by 180. Look at
+`audience.scenes` after the gallery. Each share reverses the order of
+two-row light and dark bands. At 720p the WHIP check requires at least
+128 levels of separation in the decoded green channel on every cut.
+This catches an enlarged thumbnail even if the output size is correct.
+Keep the mask and microphone checks enabled.
+
 On this loopback connection, Chromium gets a local H.264 starting
-bitrate hint of 3 Mbit/s for 720p or 500 kbit/s for 360p. These match
-the existing ceilings. The hint applies only to the local copy of
+bitrate hint matching the chosen 720p ceiling or 500 kbit/s for 360p. The hint applies only to the local copy of
 Sapflow's answer. It makes no request to an external service. Keep
 congestion control enabled. There is no evidence for starting this
 fast over a real uplink.

@@ -3,10 +3,20 @@ import type { Page } from '@playwright/test'
 /** Synthetic private marker at the centre, allowed green at the edges. */
 export async function syntheticSource(popup: Page, secondMarker = false, scene?: 0 | 1): Promise<void> {
   await popup.evaluate(({ second, scene }) => {
-    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360
+    const canvas = document.createElement('canvas')
+    canvas.width = scene === undefined ? 640 : 1280
+    canvas.height = scene === undefined ? 360 : 720
     const context = canvas.getContext('2d')!
     const paint = () => {
       context.fillStyle = scene === 1 ? '#00dddd' : '#00dd00'; context.fillRect(0, 0, canvas.width, canvas.height)
+      // The generated audience measures fine strokes through both
+      // encodes. Reverse the bands on the second protected share.
+      if (scene !== undefined) {
+        for (let i = 0; i < 16; i++) {
+          context.fillStyle = i % 2 === scene ? '#ffffff' : '#000000'
+          context.fillRect(240, 136 + 2 * i, 320, 2)
+        }
+      }
       context.fillStyle = '#ff0000'; context.fillRect(canvas.width * .4, canvas.height * .4, canvas.width * .2, canvas.height * .2)
       if (second) context.fillRect(canvas.width * .75, canvas.height * .45, canvas.width * .08, canvas.height * .1)
     }

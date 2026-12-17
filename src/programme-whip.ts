@@ -12,6 +12,8 @@ export interface LocalWhipProgramme {
   ready?: Promise<void>
   low?: boolean
   saveDataFps?: 15
+  /** Optional video budget for a 720p programme on constrained links. */
+  fullKbps?: 1000
   offer(name: 'full' | 'low', sdp: string): Promise<string>
   withdraw(): Promise<void>
   onSending(): void
@@ -29,16 +31,16 @@ export function localWhipAnswer(answer: string, maxBitrate: number): string {
       ? line + ';x-google-start-bitrate=' + maxBitrate / 1000 : line)
 }
 
-// Reduce only the small rendition. The full picture and both audio
-// senders share the original tracks, so never constrain the tracks.
-export function whipEncoding(name: 'full' | 'low', saveDataFps?: 15) {
+// The two renditions share input tracks. Apply the budgets separately
+// to each video sender and leave both audio senders alone.
+export function whipEncoding(name: 'full' | 'low', saveDataFps?: 15, fullKbps?: 1000) {
   return name === 'low'
     ? { maxBitrate: 500000, scaleResolutionDownBy: 2, ...(saveDataFps && { maxFramerate: saveDataFps }) }
-    : { maxBitrate: 3000000, scaleResolutionDownBy: 1 }
+    : { maxBitrate: (fullKbps ?? 3000) * 1000, scaleResolutionDownBy: 1 }
 }
 
 export async function sendLocalWhipProgramme({
-  audio, video, permission, onSending, ready, low, saveDataFps, offer, withdraw,
+  audio, video, permission, onSending, ready, low, saveDataFps, fullKbps, offer, withdraw,
 }: LocalWhipProgramme): Promise<void> {
   const peers: RTCPeerConnection[] = []
   const { signal } = permission
@@ -66,7 +68,7 @@ export async function sendLocalWhipProgramme({
     const peer = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
     peers.push(peer)
     const stream = new MediaStream([video, audio])
-    const encoding = whipEncoding(name, saveDataFps)
+    const encoding = whipEncoding(name, saveDataFps, fullKbps)
     const { sender } = peer.addTransceiver(video, { direction: 'sendonly', streams: [stream],
       sendEncodings: [encoding] })
     peer.addTransceiver(audio, { direction: 'sendonly', streams: [stream] })
