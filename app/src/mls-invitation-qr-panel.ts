@@ -1,4 +1,4 @@
-import { decode } from '@forgesworn/qr'
+import { start, type Camera } from '@forgesworn/qr/camera'
 import { InvitationQrScan, invitationQrFrames } from './mls-invitation-qr.js'
 import { renderQr } from './qr.js'
 
@@ -24,13 +24,13 @@ export function installInvitationQr(dialog: HTMLDialogElement): () => void {
   const progress = sheet.querySelector<HTMLElement>('[data-progress]')!
   let generation = 0
   let timer: ReturnType<typeof setInterval> | undefined
-  let camera: MediaStream | undefined
+  let camera: Camera | undefined
   let scan: InvitationQrScan | undefined
   function stop() {
     generation++
     doc.removeEventListener('visibilitychange', onVisibility)
     clearInterval(timer)
-    camera?.getTracks().forEach(track => track.stop())
+    camera?.stop()
     camera = undefined
     scan?.close()
     scan = undefined
@@ -97,38 +97,26 @@ export function installInvitationQr(dialog: HTMLDialogElement): () => void {
       fail('Check the original invitation before scanning the response.')
       return
     }
-    const context = canvas.getContext('2d', { willReadFrequently: true })
-    const devices = doc.defaultView?.navigator.mediaDevices
-    if (!devices?.getUserMedia || !context) { fail('Camera unavailable.'); return }
     progress.textContent = 'Point the camera at the other screen.'
-    void devices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' } } }).then(async stream => {
-      if (!alive()) { stream.getTracks().forEach(track => track.stop()); return }
-      camera = stream
-      video.hidden = false
-      video.srcObject = stream
-      await video.play()
-      if (!alive()) return
-      timer = setInterval(() => {
-        if (!alive() || !scan || !video.videoWidth || !video.videoHeight) return
-        try {
-          const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight))
-          canvas.width = Math.round(video.videoWidth * scale)
-          canvas.height = Math.round(video.videoHeight * scale)
-          context.drawImage(video, 0, 0, canvas.width, canvas.height)
-          const text = decode(context.getImageData(0, 0, canvas.width, canvas.height))?.text
-          if (!text?.startsWith('VMI2:')) return
-          const value = scan.read(text)
-          if (value === undefined) {
-            progress.textContent = 'Read ' + scan.received + ' of ' + scan.total + ' codes'
-            return
-          }
-          stop()
-          output.value = value
-          output.dispatchEvent(new Event('input', { bubbles: true }))
-          dialog.querySelector<HTMLElement>('[data-status]')!.textContent = 'Scan complete. Review the ' + kind + ' before continuing.'
-        } catch { fail('Codes do not match. Start a new scan with the intended person.') }
-      }, 180)
-    }).catch(() => fail('Camera unavailable. Check permission before trying again.'))
+    video.hidden = false
+    camera = start(video, text => {
+      if (!alive() || !scan || !text.startsWith('VMI2:')) return
+      try {
+        const value = scan.read(text)
+        if (value === undefined) {
+          progress.textContent = 'Read ' + scan.received + ' of ' + scan.total + ' codes'
+          return
+        }
+        stop()
+        output.value = value
+        output.dispatchEvent(new Event('input', { bubbles: true }))
+        dialog.querySelector<HTMLElement>('[data-status]')!.textContent = 'Scan complete. Review the ' + kind + ' before continuing.'
+      } catch { fail('Codes do not match. Start a new scan with the intended person.') }
+    }, {
+      interval: 180,
+      maxSide: 1280,
+      onError: () => fail('Camera unavailable. Check permission before trying again.'),
+    })
   }
   for (const kind of ['invitation', 'response']) {
     const container = doc.createElement('div')

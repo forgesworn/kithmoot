@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.253",
-  "versionCode": 276,
+  "versionName": "0.6.254",
+  "versionCode": 277,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85943127,
-  "apkSha256": "d304e61f2b50710cbbab247b8a4da939305c3f60d476ebd77179a1ef3969a592",
+  "apkBytes": 85955415,
+  "apkSha256": "19cc947397118811bab1fe937c1ef23d586289fcec3eab03f3e118c0afac1f6f",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,10 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.253-production.apk",
+  "downloadFilename": "kithmoot-0.6.254-production.apk",
   "releaseNotes": [
-    "On audio calls, your screen can turn off after its usual timeout. Sound meters pause when the app is hidden.",
-    "Listening without sharing audio no longer opens the microphone.",
-    "Video calls reduce camera processing when you use effects, turn on Battery Saver or the phone gets warm."
+    "KithMoot can pause outgoing camera video to keep your voice clear. Screen sharing continues.",
+    "Tap Show camera anyway to keep video on for the rest of the call, or turn off Prioritise speech in Settings → Calls."
   ]
 }
