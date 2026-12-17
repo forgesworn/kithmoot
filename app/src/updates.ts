@@ -111,7 +111,8 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     const title = notice.querySelector('strong')!
     let warning = false
     let warned = false
-    const receive = (state: { phase: string; version?: string; unverified?: boolean }) => {
+    let otherCopy = false
+    const receive = (state: { phase: string; version?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }) => {
       // An offered update that failed its signature or hash check is the
       // one failure worth interrupting for: it may mean the download server
       // is not what it should be. Said once, and never over a ready update.
@@ -128,14 +129,23 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       if (state.phase !== 'ready') return
       notes.offer(state.version)
       warning = false
-      title.textContent = 'Update ready'
+      otherCopy = !!state.otherCopy
+      title.textContent = otherCopy ? 'Close the other copy of KithMoot'
+        : state.interrupted ? 'Update interrupted' : 'Update ready'
       const current = block()
       if (current) defer(current)
       else {
         show()
-        notice.querySelector('span')!.textContent = state.version
-          ? `KithMoot ${state.version} is ready. Restart when you are ready.`
-          : 'A signed KithMoot update is ready. Restart when you are ready.'
+        if (otherCopy || state.interrupted) {
+          button.textContent = 'Retry update'
+          notice.querySelector('span')!.textContent = otherCopy
+            ? 'Another copy is running on this Mac. Quit that copy, then retry here.'
+            : `This Mac reopened the previous version. Retry the update to ${state.version} and let KithMoot reopen itself.`
+        } else {
+          notice.querySelector('span')!.textContent = state.version
+            ? `KithMoot ${state.version} is ready. Restart when you are ready.`
+            : 'A signed KithMoot update is ready. Restart when you are ready.'
+        }
       }
     }
     desktop.onUpdateState(receive)
@@ -146,8 +156,10 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       if (!await prepare()) return
       button.disabled = true
       button.textContent = 'Restarting…'
+      otherCopy = false
       const installing = await desktop.installUpdate().catch(() => false)
       if (installing) { reloading = true; return }
+      if (otherCopy) return
       button.disabled = false
       button.textContent = 'Try updating again'
       notice.querySelector('span')!.textContent = 'The update could not restart KithMoot. Try again.'

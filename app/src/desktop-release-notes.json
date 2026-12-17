@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.274",
+    "date": "17 December 2026",
+    "title": "Clearer Mac updates",
+    "changes": [
+      "On a Mac, KithMoot checks the running version before asking you to restart. If your last update was interrupted, it tells you which version you can retry.",
+      "If another copy of KithMoot is running, you can close it before restarting for an update."
+    ]
+  },
+  {
     "desktopVersion": "0.1.273",
     "date": "17 December 2026",
     "title": "Broadcast with Sapflow",

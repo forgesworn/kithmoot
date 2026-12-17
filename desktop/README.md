@@ -255,7 +255,11 @@ Signed Apple Silicon builds check the static Squirrel.Mac feed at
 the background, verifies its declared SHA-256 and size, and requires the new app
 to satisfy the running app's code-signing requirement. KithMoot asks before
 restarting and uses the same unfinished-work and active-call gates as PWA
-updates. Development builds keep the updater disabled;
+updates. The Mac updater offers a restart only for a newer release. Before
+restarting it checks Launch Services for another copy and records the requested
+version in the local profile. If the previous version reopens and the same
+download is offered, the notice explains how to retry. Starting the requested
+version or a newer one clears the record. Development builds keep the updater disabled;
 the Debian package is updated by apt (below).
 
 ## Automatic Windows and Linux tarball updates

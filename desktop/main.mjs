@@ -2,7 +2,7 @@ import { CompositorMarks } from './compositor-marks.mjs'
 import { ShareArea, AREA_URL } from './share-area.mjs'
 import { Redaction, BOX_WINDOW, boxId } from './redaction.mjs'
 import { MarksOverlay, MARKS_URL, MARKS_WINDOW, MARKS_TOOLS_URL, MARKS_TOOLS_WINDOW } from './marks-overlay.mjs'
-import { createDesktopUpdater } from './updater.mjs'
+import { createDesktopUpdater, macCopiesRunning } from './updater.mjs'
 import { createPackageUpdater, packageVersionFile, readPackageVersion } from './package-updater.mjs'
 import { createArchiveUpdater } from './archive-updater.mjs'
 import { buildContextMenuTemplate } from './context-menu.mjs'
@@ -126,6 +126,8 @@ const updates = packageManaged
   })
   : process.platform === 'darwin'
     ? createDesktopUpdater({
+      currentVersion: app.getVersion(), anotherCopyRunning: macCopiesRunning,
+      attemptFile: join(app.getPath('userData'), 'desktop-update-requested'),
       autoUpdater, platform: process.platform, arch: process.arch, packaged: app.isPackaged,
       notify: updateNotify, log: updateLog,
     })
