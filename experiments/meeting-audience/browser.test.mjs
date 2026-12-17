@@ -169,7 +169,7 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
   let browser
   try {
     browser = await chromium.launch({ args: ['--disable-audio-output'] })
-    for (const [gaps, duration, parts, sequence, latency, whip = false, pending = 1, low = false] of [
+    for (const [gaps, duration, parts, sequence, latency, whip = false, pending = 1, low = false, limited = false] of [
       [7, 1, false, 7, 2.5], [0, 1, false, 7, 2.5],
       [8, 2, true, 8, 4], [0, 2, false, 7, 4],
       [7, 1, true, 7, 3.25, true], [0, 1, false, 5, 3.6, true],
@@ -184,6 +184,12 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       // Two seconds of parts can be visible before the keyframe
       // that makes them available as a complete segment.
       [0, 1, false, 7, 3.6, true, 4],
+      // A budgeted 720p picture keeps the full live target and
+      // leaves the independent Save data position alone.
+      [0, 1, false, 6, 3.6, true, 1, false, true],
+      [0, 1, false, 6, 3.6, true, 2, false, true],
+      [0, 1, false, 6, 3.6, true, 2, true, true],
+      [7, 1, true, 7, 3.25, true, 1, false, true],
     ]) {
       const viewer = await browser.newPage()
       // With seven gaps and one-second segments the first response has
@@ -220,6 +226,7 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       await viewer.goto(meeting.origin + '/#host=' + config.host)
       if (low) await viewer.getByRole('radio', { name: 'Save data' }).check()
       if (whip) await viewer.locator('#programme').evaluate(panel => panel.setAttribute('data-whip', ''))
+      if (limited) await viewer.locator('#programme').evaluate(panel => { panel.dataset.fullKbps = '1000' })
       // hls.js can reject a gap before making an HTTP request. Observe
       // the actual fragment decision, including those rejected locally.
       await viewer.evaluate(async () => {
@@ -251,7 +258,10 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
         // At a 9.5 s edge Full detail starts just before 6 s.
         // Save data can skip that 100 ms tail. At a 10 s edge
         // moving forward would cost 600 ms, so hold more audio.
-        if (!low) assert(start >= 5.9 && start < 6)
+        if (limited && !low) {
+          if (pending === 1) assert(start >= 6.05 && start < 6.2)
+          else assert.equal(start, 6.2)
+        } else if (!low) assert(start >= 5.9 && start < 6)
         else assert.equal(start, [undefined, 6, 6.35, 7][pending])
       }
       // A reported decoder stall must leave the short programme target in

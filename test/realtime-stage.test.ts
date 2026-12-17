@@ -390,6 +390,27 @@ describe('audience decoder qualification', () => {
     }
   })
 
+  it('keeps the lower 720p video ceiling opt-in and independent of the simulated connection', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const cap = { KITHMOOT_AUDIENCE_FULL_KBPS: '1000' }
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'limited' }).fullKbps).toBeUndefined()
+    expect(audienceProfile(cap).fullKbps).toBe(1000)
+    expect(() => audienceProfile(cap, 'capture')).toThrow(/Full detail/)
+    expect(() => audienceProfile({ ...cap, KITHMOOT_AUDIENCE_SAVE_DATA: '10' })).toThrow(/Full detail/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_FULL_KBPS: '0' })).toThrow(/Full detail/)
+  })
+
+  it('checks fine strokes on every full-size share independently of the gallery and Save data', async () => {
+    const { assertShareDetail } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const full = { width: 1280, height: 720, bandContrast: 128 }
+    const low = { width: 640, height: 360, bandContrast: 22 }
+    const check = (change: object) => assertShareDetail([[], [low, full], [low, { ...full, ...change }]], 2, 1)
+    expect(() => check({})).not.toThrow()
+    for (const patch of [low, { bandContrast: 127 }, { bandContrast: 256 }, { bandContrast: undefined }]) {
+      expect(() => check(patch)).toThrow(/contrast/)
+    }
+  })
+
   it('limits only the generated audience and leaves ordinary runs alone', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     const limited = { KITHMOOT_AUDIENCE_LINK: 'limited' }

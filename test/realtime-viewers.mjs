@@ -21,6 +21,9 @@ export function audienceProfile(env, source = 'stage') {
   const saveData = Number(env.KITHMOOT_AUDIENCE_SAVE_DATA ?? 0)
   assert(Number.isInteger(saveData) && saveData >= 0 && saveData <= total,
     'Choose a Save data player count within the audience')
+  const full = env.KITHMOOT_AUDIENCE_FULL_KBPS
+  if (full !== undefined) assert(ingest === 'whip' && saveData < total && full === '1000',
+    'Choose 1000 kbit/s only for a WHIP rehearsal with Full detail viewers')
   const cap = env.KITHMOOT_AUDIENCE_SAVE_DATA_FPS
   if (cap !== undefined) assert(ingest === 'whip' && saveData > 0 && cap === '15',
     'Choose 15 fps only for a WHIP rehearsal with Save data viewers')
@@ -60,7 +63,7 @@ export function audienceProfile(env, source = 'stage') {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { ingest, link, local, localBrowser, total, saveData, ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
+  return { ingest, link, local, localBrowser, total, saveData, ...(full && { fullKbps: Number(full) }), ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -90,7 +93,7 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, link: profile.link, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+    return await run({ cohorts, link: profile.link, fullKbps: profile.fullKbps, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
       sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))
@@ -98,6 +101,18 @@ export async function withViewers(chromium, browser, profile, run) {
 }
 
 const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+
+// A 720p canvas can contain an enlarged thumbnail. Require a majority
+// of the original light/dark separation on every Full detail cut.
+export function assertShareDetail(scenes, players, saveData) {
+  for (const samples of scenes.slice(1)) {
+    assert.equal(samples.length, players)
+    for (const s of samples.slice(saveData)) {
+      assert(s.width === 1280 && s.height === 720 && Number.isInteger(s.bandContrast)
+        && s.bandContrast >= 128 && s.bandContrast <= 255, 'Full detail lost protected share contrast')
+    }
+  }
+}
 
 // Keep cuts separate. A slow second share can disappear in a pooled
 // percentile. Each confirmation includes the decoded mask and sound.

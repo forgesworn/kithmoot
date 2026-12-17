@@ -265,6 +265,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
       const template = await readFile(join(assets, 'programme.html'), 'utf8')
       const flags = (programme.audioEvent ? ' data-audio' : '')
         + (programme.whipIngest ? ' data-whip' : '')
+        + (programme.whipIngest && programme.fullKbps === 1000 ? ' data-full-kbps="1000"' : '')
         + (programme.lowEvent ? ' data-low' : '') + (starts ? ' data-paced' : '')
       const panel = template.replace('<section ', '<section' + flags + ' ')
       index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', panel))

@@ -15,7 +15,7 @@ import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { continuitySummary, flightSummary } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
-import { assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { assertShareDetail, assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -81,6 +81,7 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
   ...(audience && { audienceBrowsers: { localPlayers: audience.local, localBrowser: audience.local ? audience.localBrowser : null, remotePlayers: audience.remote.map(c => c.players) },
     audienceStartup: { link: audience.link, warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
       ingest: audience.ingest, videoEncoder: audience.ingest === 'whip' ? 'browser-h264' : videoEncoder,
+      fullKbps: audience.ingest === 'whip' ? audience.fullKbps ?? 3000 : undefined,
       saveData: audience.saveData, saveDataFps: audience.saveDataFps,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles,
@@ -460,7 +461,7 @@ try {
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
-        producer: i === producer,
+        audience: !!audience, producer: i === producer,
         trace: traceAudio ? {
           send: routes.filter(r => r.from === i).map(publication),
           receive: routes.filter(r => r.to === i).map(publication),
@@ -584,6 +585,10 @@ try {
       if (group.operatorSamples) group.measurement.operatorTimer = operatorTimerSummary(group.operatorSamples);
       if (failure) throw failure;
       if (audience) {
+        const screens = final.flatMap(row => row.media.filter(m => m.role === 'screen'));
+        assert(screens.length === shareCount * (count - 1) && screens.every(m => m.width === 1280 && m.height === 720),
+          'Expected 720p stage shares');
+        if (audience.ingest === 'whip') assertShareDetail(group.audience.scenes, audience.total, audience.saveData);
         assert(group.audience.joins.length === audience.total && group.audience.joins.every(p =>
           Number.isFinite(p.firstGalleryMs) && p.firstGalleryMs >= 0 && !p.missingTones && !p.stalls),
           'An early viewer lost picture or sound while others joined');

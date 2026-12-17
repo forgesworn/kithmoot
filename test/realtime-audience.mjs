@@ -54,7 +54,7 @@ export async function watchStage(browser, page, clients, viewers, mark, ingressP
         const { produce } = await import('/programme.mjs')
         window.feed = await produce(window.realtimeFixture.programmeInputs(), options)
         return window.feed.points
-      }, { clients, destination, url, ticket, whip: direct, low: viewers.saveData > 0, saveDataFps: viewers.saveDataFps })
+      }, { clients, destination, url, ticket, whip: direct, low: viewers.saveData > 0, saveDataFps: viewers.saveDataFps, fullKbps: viewers.fullKbps })
       assert.equal(points.length, clients.length)
       if (viewers.warmupMs) await delay(viewers.warmupMs)
       mark('joining')

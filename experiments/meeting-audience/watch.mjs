@@ -184,18 +184,22 @@ async function connect(session) {
         // can leave only 1.5 seconds of complete media at the target.
         // Allow two seconds for the next complete segment when joining.
         const whole = whip && !player.lowLatencyMode
-        let start = whole ? Math.min(target, details.fragmentEnd - 2) : target
-        if (whole && session.low) {
-          // Save data can exhaust a short tail before the next
-          // download arrives. Skip at most one 200 ms part at join
-          // if two complete seconds will still be available. Otherwise
-          // keep up to 650 ms of speech in the opening segment.
+        const limited = whole && !session.low && panel.dataset.fullKbps === '1000'
+        // Allow for the longer download of the budgeted 720p opening
+        // picture without changing the ongoing live target.
+        const initial = limited ? target + .15 : target
+        let start = whole ? Math.min(initial, details.fragmentEnd - 2) : target
+        if (whole && (session.low || limited)) {
+          // Prefer a nearby boundary. Otherwise keep enough speech
+          // in the opening segment to download the next one.
+          const advance = limited ? .4 : .2
+          const tail = limited ? .8 : .65
           const opening = details.fragments.find(f => !f.gap && f.start <= start && f.end > start)
           if (opening) {
             const next = details.fragments.find(f => f.start > start)
-            if (next && !next.gap && next.start - start <= .2 && next.start <= details.fragmentEnd - 2) {
+            if (next && !next.gap && next.start - start <= advance && next.start <= details.fragmentEnd - 2) {
               start = next.start
-            } else start = Math.max(opening.start, Math.min(start, opening.end - .65))
+            } else start = Math.max(opening.start, Math.min(start, opening.end - tail))
           }
         }
         player.startLoad(Math.max(start, first.start))

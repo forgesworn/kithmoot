@@ -6,6 +6,8 @@ it('limits only the optional Save data sender and keeps both bitrate budgets', (
   const low = { maxBitrate: 500000, scaleResolutionDownBy: 2 }
   expect(whipEncoding('full')).toStrictEqual(full)
   expect(whipEncoding('full', 15)).toStrictEqual(full)
+  expect(whipEncoding('full', 15, 1000)).toStrictEqual({ ...full, maxBitrate: 1_000_000 })
+  expect(whipEncoding('low', undefined, 1000)).toStrictEqual(low)
   expect(whipEncoding('low')).toStrictEqual(low)
   expect(whipEncoding('low', 15)).toStrictEqual({ ...low, maxFramerate: 15 })
 })
@@ -17,7 +19,7 @@ const answer = [
   'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10', '',
 ].join('\r\n')
 
-it.each([500_000, 3_000_000])('hints only the local H.264 encoder at its %i bit/s cap', cap => {
+it.each([500_000, 1_000_000, 3_000_000])('hints only the local H.264 encoder at its %i bit/s cap', cap => {
   const hinted = localWhipAnswer(answer, cap)
   expect(hinted).toBe(answer.replace(video, video + ';x-google-start-bitrate=' + cap / 1000))
   expect(localWhipAnswer(hinted, 1_000_000)).toBe(hinted)

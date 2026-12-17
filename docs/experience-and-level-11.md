@@ -366,7 +366,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   In [60-player Sapflow trials](programme-listening.md#slower-audience-connections-across-two-macs),
   warm Save data joins now preserve more opening audio or move to a
   nearby segment boundary. Full detail lost sound on a simulated
-  2 Mbit/s link. Keep checking every switch and every microphone during
+  2 Mbit/s link. An [optional 1 Mbit/s video ceiling](programme-listening.md#full-detail-on-a-constrained-connection)
+  with Sapflow's earlier segment boundary passed two ten-minute mixed
+  trials with fine detail on both shares. A run with all 50 players at
+  720p missed two microphone tones across seven viewers.
+  Keep checking every switch and every microphone during
   joins as well as steady playback. Separate the stage and forwarder
   from all viewers to isolate producer gaps.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each

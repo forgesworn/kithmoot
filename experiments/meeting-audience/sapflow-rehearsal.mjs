@@ -21,7 +21,7 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function withSapflow(credentials, run, meetingPort = 0, withLow = false, whipSeconds = 0) {
+export async function withSapflow(credentials, run, { meetingPort = 0, withLow = false, whipSeconds = 0, fullKbps } = {}) {
   const event = 'event-rehearsal'
   const lowEvent = withLow ? 'event-rehearsal-low' : undefined
   const question = 'Which topic next?'
@@ -70,7 +70,7 @@ export async function withSapflow(credentials, run, meetingPort = 0, withLow = f
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port, event, lowEvent, whipIngest: !!signalling, lowLatency: mode === 'low-latency',
+      programme: { port, event, lowEvent, fullKbps, whipIngest: !!signalling, lowLatency: mode === 'low-latency',
         startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
     const publisher = signalling ? { whip: whipPublisher(signalling, pass, event, lowEvent) } : {
@@ -105,7 +105,7 @@ export async function rehearse(browser, credentials, begin, finish, output) {
   assert(saveData <= 10, 'The capture rehearsal has ten viewers')
   const run = (viewers, port = 0) => withSapflow(credentials,
     origin => watchProgramme(viewers, origin, begin, finish, output, publishDelayMs, keyframeSeconds, saveData),
-    port, saveData > 0)
+    { meetingPort: port, withLow: saveData > 0 })
   if (!profile.remote.length) return run(browser)
   assert(profile.total === 10 && !profile.local && profile.remote.length === 1,
     'Use one remote browser with ten viewers for the capture rehearsal')

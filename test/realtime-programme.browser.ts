@@ -14,7 +14,7 @@ interface Inputs {
   mixer: RealtimeProgrammeMixer
 }
 
-interface Output { whip?: boolean; low?: boolean; saveDataFps?: 15; url: string; destination: string; ticket: string; clients: string[] }
+interface Output { whip?: boolean; low?: boolean; saveDataFps?: 15; fullKbps?: 1000; url: string; destination: string; ticket: string; clients: string[] }
 
 function leases(clients: string[], destination: string, producerIndex: number) {
   const endpoints = clients.map((key, i) => ({ device: key, participant: key, join: (i + 1).toString(16).padStart(32, '0') }))

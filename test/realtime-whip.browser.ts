@@ -16,11 +16,11 @@ export class WhipProgramme extends ProgrammeAudio {
     super({ processing: { workletUrl: studioWorkletUrl, onFailure: fail } })
   }
 
-  async send({ video, permission, onSending, low, saveDataFps }: {
-    video: MediaStreamTrack; permission: BroadcastPermission; onSending(): void; low?: boolean; saveDataFps?: 15
+  async send({ video, permission, onSending, low, saveDataFps, fullKbps }: {
+    video: MediaStreamTrack; permission: BroadcastPermission; onSending(): void; low?: boolean; saveDataFps?: 15; fullKbps?: 1000
   }) {
     await sendLocalWhipProgramme({
-      ready: this.resume(), audio: this.stream.getAudioTracks()[0]!, video, permission, onSending, low, saveDataFps,
+      ready: this.resume(), audio: this.stream.getAudioTracks()[0]!, video, permission, onSending, low, saveDataFps, fullKbps,
       offer: (name, sdp) => window.offerProgramme(name, sdp),
       withdraw: () => window.endProgramme(),
     })

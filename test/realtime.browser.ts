@@ -166,7 +166,7 @@ async function protectedShare(): Promise<void> {
 }
 let outgoing: AudioFlight[] | undefined, incomingFlights: AudioFlight[] | undefined
 let producerCadence: Map<string, ProducerCadence> | undefined
-async function begin(options: { producer?: boolean; trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
+async function begin(options: { audience?: boolean; producer?: boolean; trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -223,7 +223,9 @@ async function begin(options: { producer?: boolean; trace?: { send: string[]; re
   try {
     adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote,
       audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
-      config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
+      config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 },
+      screenVideo: options.audience ? { width: 1280, height: 720, framerate: 12, videoBitrate: 1_600_000 } : undefined,
+      onError: error,
       onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
         let video: HTMLVideoElement | undefined
         if (source.video) {
@@ -354,7 +356,7 @@ async function metrics(includeIce = false) {
       }
     }
     return { role: row.source.role, rms, videoTime: row.video?.currentTime ?? 0, audioTime: audioSink.currentTime,
-      width: row.video?.videoWidth ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
+      width: row.video?.videoWidth ?? 0, height: row.video?.videoHeight ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
       audioError: audioSink.error?.code ?? null, videoError: row.video?.error?.code ?? null }
   })
   const report = connection && (!opusLoad || includeIce) ? await connection.pc.getStats() : new Map()
