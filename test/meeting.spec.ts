@@ -1234,6 +1234,9 @@ if (process.env.KITHMOOT_SAPFLOW_BIN) {
   test('moderated stage reaches the Sapflow audience and withdrawal clears playback', async ({ browser, baseURL }, info) => {
     test.setTimeout(180_000)
     const { disposableCertificate } = await import('./programme-certificate.js')
+    const { createRequire } = await import('node:module')
+    const { sapflowPublisher } = await import('../src/programme-rtmps.js')
+    const sapflow = process.env.KITHMOOT_TEST_SAPFLOW_RTMPS === '1'
     const { publishProgramme } = await import('../src/programme-publisher.js')
     const { rehearseStage } = await import(new URL('../experiments/meeting-audience/stage-rehearsal.mjs', import.meta.url).href)
     interface Audience {
@@ -1249,14 +1252,18 @@ if (process.env.KITHMOOT_SAPFLOW_BIN) {
     ) => {
       const destination = 'UC' + 'y'.repeat(22)
       let connections = 0, publications = 0, endedAt = 0
-      const ingress = createProgrammeIngress({ origin: new URL(baseURL!).origin, destination, async publish(input, mimeType, signal) {
+      const direct = sapflow ? sapflowPublisher(createRequire(import.meta.url)('../dist/sapflow-rtmp/kithmoot_rtmp.js').Output, options) : undefined
+      const ingress = createProgrammeIngress({ mode: direct ? 'single' : 'container', origin: new URL(baseURL!).origin, destination, async publish(input, mimeType, signal) {
         publications++
         const end = () => {
           if (!endedAt) endedAt = performance.now()
           audience.end()
         }
         signal.addEventListener('abort', end, { once: true })
-        try { await publishProgramme(input, { ...options, mimeType, signal }) }
+        try {
+          if (direct) await direct(input, mimeType, signal)
+          else await publishProgramme(input, { ...options, mimeType, signal })
+        }
         finally { end() }
       } })
       const receiver = createServer((_, response) => response.writeHead(404).end())

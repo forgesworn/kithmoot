@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.273",
+    "date": "17 December 2026",
+    "title": "Broadcast with Sapflow",
+    "changes": [
+      "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg.",
+      "The stream key stays with the operator. Existing receiver tickets still work."
+    ]
+  },
+  {
     "desktopVersion": "0.1.272",
     "date": "16 December 2026",
     "title": "Getting your voice back after a relay switch",

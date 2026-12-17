@@ -147,12 +147,7 @@ export async function encodeProgramme(input: Readable, sink: Writable, options: 
 }
 
 /** Check the publisher configuration without opening the destination. */
-export async function verifyProgrammePublisher(
-  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey' | 'ffmpeg' | 'signal' | 'videoEncoder' | 'keyframeSeconds'>,
-): Promise<URL> {
-  options.signal?.throwIfAborted()
-  const codec = videoArgs(options.videoEncoder, options.keyframeSeconds)
-  if (process.platform === 'win32') throw new Error('The RTMPS publisher requires a host with POSIX named pipes.')
+export function programmeDestination(options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey'>): URL {
   const destination = URL.parse(options.destination)
   if (!destination || destination.protocol !== 'rtmps:' || !destination.hostname || destination.username ||
       destination.password || destination.hash || destination.search || !/^\/[A-Za-z0-9._/-]+$/.test(destination.pathname)) {
@@ -165,6 +160,16 @@ export async function verifyProgrammePublisher(
       !/^[!-~]{1,512}$/.test(options.lowStreamKey) || options.lowStreamKey === options.streamKey)) {
     throw new TypeError('Choose a distinct RTMPS stream key for the smaller picture.')
   }
+  return destination
+}
+
+export async function verifyProgrammePublisher(
+  options: Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey' | 'ffmpeg' | 'signal' | 'videoEncoder' | 'keyframeSeconds'>,
+): Promise<URL> {
+  options.signal?.throwIfAborted()
+  const codec = videoArgs(options.videoEncoder, options.keyframeSeconds)
+  if (process.platform === 'win32') throw new Error('The RTMPS publisher requires a host with POSIX named pipes.')
+  const destination = programmeDestination(options)
   // FFmpeg 8.1.3 reads the preset yet silently ignores its RTMP playpath.
   // Qualify the exact encoder that preserves the key before opening a destination.
   const { stdout } = await exec(options.ffmpeg ?? 'ffmpeg', ['-version'], { signal: options.signal, windowsHide: true }).catch(error => {

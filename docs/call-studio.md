@@ -153,6 +153,55 @@ terminal. Copy the receiver address and the single-use ticket into
 **Go live**. The ticket expires after two minutes. Enter `quit` to close the
 receiver and end any active feed.
 
+### Publish with Sapflow
+
+For authorised video broadcasts you can run the receiver without FFmpeg.
+The producer's browser needs H.264 and AAC WebCodecs encoders and
+`MediaStreamTrackProcessor` for audio and video on the main thread.
+Test both tracks in a rehearsal. Support depends on the browser and
+operating system.
+
+From a KithMoot source checkout use Node 24, Rust 1.94 or newer and the
+matching wasm-bindgen CLI. Build the operator module locally.
+
+```sh
+npm ci
+npm run build:lib
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.129 --locked
+sh scripts/build-sapflow-rtmp.sh
+node bin/kithmoot-programme-receiver.mjs --sapflow \
+  --origin https://kithmoot.app \
+  --destination UCAAAAAAAAAAAAAAAAAAAAAA \
+  --rtmps rtmps://broadcast.example.org/live \
+  --stream-key-file /path/to/event-key \
+  --receiver wss://broadcast.example.org/programme --check
+```
+
+Replace the example values with the authorised event settings.
+`--check` loads the local module and checks the configuration without
+contacting the provider. Omit `--check` to start. Enter `ticket` and pass
+the entire code privately to the producer. Paste it in **Single-use
+receiver ticket**. A code beginning with `sf1-` selects a 720p video
+encoder. Add `--low-stream-key-file` for an `sf2-` code and a second 360p
+encoder. Both use the same encoded stereo AAC. The second picture uses
+more producer CPU and upload bandwidth.
+
+The browser sends the authorised picture and mix to your receiver. It
+requests a keyframe every second and keeps the source frame rate up to
+the programme's 30 fps. The receiver's Sapflow RTMP client publishes
+through Node's certificate and hostname checked TLS connections. The
+operator holds the stream keys and can access the programme. A failure
+of either connection ends the feed. Existing audience permissions,
+withdrawal and the need to confirm live status at the provider still apply.
+
+The Sapflow client supports the original RTMP handshake. Test the actual
+destination before going live. If the browser lacks a codec or the provider
+requires a digest handshake, restart the receiver without `--sapflow` on a
+host with the [standard encoder](#encoder-requirements) and issue a fresh
+ticket. There is no automatic fallback. The standard receiver also handles
+audio-only container feeds.
+
 ### Choose the broadcast picture
 
 **Go live → Broadcast picture** offers **Gallery**, **Speaker** and named
@@ -301,8 +350,8 @@ to drain the receiver. Receiver admission precedes provider readiness.
 
 ### Encoder and RTMPS publisher
 
-Ordinary calls do not need an FFmpeg installation. When you run
-`kithmoot-programme-receiver`, the receiver host needs FFmpeg to
+Ordinary calls and [Sapflow video tickets](#publish-with-sapflow) work
+without FFmpeg. The standard receiver uses FFmpeg to
 decode the browser's WebM or MP4 mix, resize video, encode H.264 and
 AAC, and publish the result. Selecting VideoToolbox still uses FFmpeg.
 In the [local audience rehearsal](programme-listening.md), Sapflow
@@ -313,7 +362,7 @@ The [generated stage rehearsal](../experiments/meeting-audience/README.md#publis
 defaults to `sendLocalWhipProgramme()` from `kithmoot/programme-whip`.
 This experimental sender runs on the Sapflow host. Chromium encodes
 H.264 and Opus before container capture. Sapflow packages the streams
-with fmp4-kit. The external RTMPS receiver continues to work as above.
+with fmp4-kit. WHIP and the RTMPS ticket flows are separate.
 
 For a loopback trial, pass dedicated audio and video **output** tracks,
 a live permission check and a controller bound to the authorised event.
@@ -342,7 +391,7 @@ the receiver command or set `lowStreamKey` in `publishProgramme()`.
 Keep each key in an operator-only file. Omit the second key for audio-only
 broadcasts and services such as YouTube that already make smaller versions.
 
-The producer still sends one mix. One FFmpeg process produces the usual
+With a standard ticket the producer sends one mix. FFmpeg produces the usual
 720p picture and a 640×360 picture at 30 fps targeting 500 kbit/s. Both
 have 128 kbit/s stereo AAC and the same keyframe interval. The receiver
 needs extra encoding capacity and upload bandwidth. Use `--check` first.

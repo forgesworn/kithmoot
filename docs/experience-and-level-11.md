@@ -373,6 +373,10 @@ Follow the [call data rules](research/call-independence-requirements.md).
   Keep checking every switch and every microphone during
   joins as well as steady playback. Separate the stage and forwarder
   from all viewers to isolate producer gaps.
+  [Direct RTMPS publishing](programme-listening.md#publishing-rtmps-with-sapflow)
+  now works with Sapflow tickets on a compatible producer. Ten loopback
+  players passed screen switching and withdrawal. Repeat with independent
+  hosts, provider ingest and sustained speech.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

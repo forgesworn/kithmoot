@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-16-standby-microphone",
-  "date": "16 December 2026",
-  "title": "Getting your voice back after a relay switch",
+  "id": "2026-12-17-sapflow-rtmps",
+  "date": "17 December 2026",
+  "title": "Broadcast with Sapflow",
   "changes": [
-    "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
-    "Your microphone stays muted if you muted it."
+    "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg.",
+    "The stream key stays with the operator. Existing receiver tickets still work."
   ]
 }

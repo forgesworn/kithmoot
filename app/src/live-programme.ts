@@ -1,6 +1,8 @@
 import type { BroadcastPermission } from '../../src/broadcast-live.js'
 import { ProgrammeAudio, type StudioAudioSettings } from '../../src/programme-audio.js'
 import { playProgrammeAudio } from '../../src/programme-audio-output.js'
+import { programmeMode } from '../../src/programme-wire.js'
+import { ProgrammeSamples } from '../../src/programme-samples.js'
 import { ProgrammeCapture } from '../../src/programme-capture.js'
 import { sendProgramme } from '../../src/programme-output.js'
 import { studioWorkletUrl } from './studio-audio.js'
@@ -10,7 +12,7 @@ import { studioWorkletUrl } from './studio-audio.js'
 export class LiveProgramme {
   readonly #audio: ProgrammeAudio
   readonly #resume: Promise<void>
-  #capture?: ProgrammeCapture
+  #capture?: ProgrammeCapture | ProgrammeSamples
 
   constructor(onFailure: (reason: string) => void, audioOutput = false) {
     const worklet = { workletUrl: studioWorkletUrl, onFailure }
@@ -44,8 +46,12 @@ export class LiveProgramme {
     options.signal.throwIfAborted()
     options.permission.assert()
     const signal = AbortSignal.any([options.signal, options.permission.signal])
-    const capture = this.#capture = new ProgrammeCapture({ audio: this.#audio.stream.getAudioTracks()[0]!, video: options.video, signal })
     try {
+      const tracks = { audio: this.#audio.stream.getAudioTracks()[0]!, video: options.video, signal }
+      const mode = programmeMode(options.ticket)
+      const capture = this.#capture = mode === 'container'
+        ? new ProgrammeCapture(tracks)
+        : new ProgrammeSamples({ ...tracks, low: mode === 'dual' })
       await sendProgramme({ ...options, signal, mimeType: capture.mimeType, stream: capture.stream,
         checkPermission: () => options.permission.assert(),
       })
