@@ -18,6 +18,7 @@ const usage = `Usage: kithmoot-programme-receiver --origin APP_ORIGIN --destinat
   --rtmps           RTMPS application URL from the streaming provider
   --stream-key-file Operator's file containing the provider stream key
   --low-stream-key-file  Optional 360p key file for the same video event on the same receiver
+  --audio-stream-key-file  Optional Listen only key file for the same event with --sapflow
   --receiver        Browser-facing WebSocket URL, including the path
   --port            Loopback HTTP port behind the TLS proxy (default 9040)
   --sapflow         Use browser H.264/AAC and the Sapflow RTMP client
@@ -39,6 +40,7 @@ async function run() {
       destination: { type: 'string' },
       rtmps: { type: 'string' },
       'stream-key-file': { type: 'string' },
+      'audio-stream-key-file': { type: 'string' },
       'low-stream-key-file': { type: 'string' },
       receiver: { type: 'string' },
       port: { type: 'string', default: '9040' },
@@ -64,6 +66,8 @@ async function run() {
     throw new Error('Use an interactive terminal to issue private programme tickets.')
   }
   const receiverUrl = programmeReceiverUrl(receiver ?? `ws://127.0.0.1:${port}/programme`)
+  const audioFile = values['audio-stream-key-file']
+  if (audioFile !== undefined && !values.sapflow) throw new Error('Listen only requires --sapflow.')
   const streamKey = (await readFile(values['stream-key-file'], 'utf8')).trim()
   const lowFile = values['low-stream-key-file']
   const lowStreamKey = lowFile === undefined ? undefined : (await readFile(lowFile, 'utf8')).trim()
@@ -78,7 +82,8 @@ async function run() {
     try { binding = require('../dist/sapflow-rtmp/kithmoot_rtmp.js') }
     catch { throw new Error('Build the Sapflow publisher with sh scripts/build-sapflow-rtmp.sh first.') }
     mode = lowFile === undefined ? 'single' : 'dual'
-    deliver = sapflowPublisher(binding.Output, publisher)
+    const audioStreamKey = audioFile === undefined ? undefined : (await readFile(audioFile, 'utf8')).trim()
+    deliver = sapflowPublisher(binding.Output, { ...publisher, audioStreamKey })
   } else {
     await verifyProgrammePublisher(publisher)
     deliver = (input, mimeType, signal) => publishProgramme(input, { ...publisher, mimeType, signal })

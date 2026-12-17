@@ -18,8 +18,12 @@ interface Publisher {
   free(): void
 }
 
-type Binding = new (app: string, key: string, url: string, seed: bigint) => Publisher
-type Options = Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey' | 'ca'>
+type PublisherArgs = [app: string, key: string, url: string, seed: bigint]
+type Binding = {
+  new (...args: PublisherArgs): Publisher
+  audioOnly?(...args: PublisherArgs): Publisher
+}
+type Options = Pick<ProgrammePublisherOptions, 'destination' | 'streamKey' | 'lowStreamKey' | 'ca'> & { audioStreamKey?: string }
 
 // WebSocket boundaries have no relationship to sample boundaries. Hold
 // at most one partial record, even for a large keyframe sent in pieces.
@@ -66,7 +70,7 @@ export async function* programmeSamples(input: Readable, dual: boolean) {
   if (filled || payload || !active[0] || !active[1] || (dual && !active[2])) throw new Error('Incomplete programme feed.')
 }
 
-async function openOutput(Output: Binding, destination: URL, key: string, ca: Options['ca'],
+async function openOutput(create: (...args: PublisherArgs) => Publisher, destination: URL, key: string, ca: Options['ca'],
   signal: AbortSignal, fail: (reason: unknown) => void) {
   signal.throwIfAborted()
   const hostname = destination.hostname.replace(/^\[|\]$/g, '')
@@ -103,7 +107,7 @@ async function openOutput(Output: Binding, destination: URL, key: string, ca: Op
     socket.setNoDelay(true)
     const started = performance.now()
     const now = () => BigInt(Math.floor(performance.now() - started))
-    const client = publisher = new Output(destination.pathname.slice(1), key,
+    const client = publisher = create(destination.pathname.slice(1), key,
       'rtmps://' + destination.host + destination.pathname, randomBytes(8).readBigUInt64BE())
     // One outstanding TLS write. A blocked peer must not accumulate
     // unbounded output, even when it still sends acknowledgements.
@@ -165,11 +169,22 @@ async function openOutput(Output: Binding, destination: URL, key: string, ca: Op
   }
 }
 
-/** Build an operator-owned publisher. Either output failing ends both.
+/** Build an operator-owned publisher. All renditions share one lifetime.
  * The caller's input contains only H.264/AAC and no provider credentials. */
 export function sapflowPublisher(Output: Binding, options: Options) {
   const destination = programmeDestination(options)
-  const { streamKey, lowStreamKey, ca } = options
+  const { streamKey, lowStreamKey, audioStreamKey, ca } = options
+  const audioOnly = Output.audioOnly
+  if (audioStreamKey !== undefined) {
+    // Sapflow uses the part before '?' as the event ID. Changing credentials
+    // on the same event must not replace the picture with an audio stream.
+    const event = (key: string) => key.split('?', 1)[0]!
+    if (typeof audioStreamKey !== 'string' || !/^[!-~]{1,512}$/.test(audioStreamKey) || !event(audioStreamKey) ||
+        event(audioStreamKey) === event(streamKey) || (lowStreamKey && event(audioStreamKey) === event(lowStreamKey))) {
+      throw new TypeError('Choose a distinct RTMPS stream key for the audio event.')
+    }
+    if (typeof audioOnly !== 'function') throw new Error('Rebuild the Sapflow publisher for Listen only support.')
+  }
   return async (input: Readable, mimeType: string, external: AbortSignal) => {
     if (mimeType !== SAPFLOW_SAMPLES) throw new Error('This receiver needs an encoded Sapflow feed.')
     const failure = new AbortController()
@@ -177,14 +192,26 @@ export function sapflowPublisher(Output: Binding, options: Options) {
     const stop = () => input.destroy()
     signal.throwIfAborted()
     signal.addEventListener('abort', stop, { once: true })
-    const connectOutput = (key: string) => openOutput(Output, destination, key, ca, signal, reason => failure.abort(reason))
+    const fail = (reason: unknown) => failure.abort(reason)
+    const video = (key: string) => openOutput((...args) => new Output(...args), destination, key, ca, signal, fail)
     try {
-      const [full, low] = await Promise.all([connectOutput(streamKey), lowStreamKey ? connectOutput(lowStreamKey) : undefined])
+      // Index video feeds by their declared track. The optional audio-only
+      // connection never appears in that lookup.
+      const pictures = [video(streamKey)]
+      if (lowStreamKey) pictures.push(video(lowStreamKey))
+      const outputs = await Promise.all(audioStreamKey && audioOnly
+        ? [...pictures, openOutput(audioOnly, destination, audioStreamKey, ca, signal, fail)]
+        : pictures)
+      const full = outputs[0]!
+      const low = lowStreamKey ? outputs[1] : undefined
       for await (const { type, ms, track, payload } of programmeSamples(input, !!low)) {
-        if (track === 0 && low) await Promise.all([full.write(type, ms, payload), low.write(type, ms, payload)])
-        else await (track === 2 ? low! : full).write(type, ms, payload)
+        if (track === 0 && outputs.length > 1) {
+          await Promise.all(outputs.map(output => output.write(type, ms, payload)))
+        } else {
+          await (track === 2 ? low! : full).write(type, ms, payload)
+        }
       }
-      await Promise.all([full.finish(), low?.finish()])
+      await Promise.all(outputs.map(output => output.finish()))
     } catch (error) {
       signal.throwIfAborted()
       throw error

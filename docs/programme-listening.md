@@ -2893,6 +2893,33 @@ codec support, sustained sync, host load and real network conditions
 before using this path for an event. They provide no public capacity
 estimate.
 
+## Listen only from the same authorised mix
+
+On 17 December 2026 the [Sapflow receiver](call-studio.md#offer-listen-only-alongside-video)
+published 720p, 360p and a separate AAC stream from one moderated
+KithMoot programme. The receiver copied the encoded AAC bytes and
+timestamps to all three RTMPS connections. No FFmpeg process ran.
+The origin used Sapflow `bcc1085c`. All participants and Chromium players
+ran on the same M4 with generated sources and silent output.
+
+| Final rehearsal | 720p | 360p | Audio only | Receiver stopped | All players cleared |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low-latency HLS | 5 | 5 | 1 | 49 ms | 72 ms |
+| Whole segments | 5 | 5 | 1 | 58 ms | 73 ms |
+| Low-latency HLS control | 10 | 0 | 0 | 67 ms | 80 ms |
+
+The audio listener requested no video. It heard both presenter tones
+and the selected screen's tone before and after a screen switch.
+One video player and the listener paused with buffered media. The
+selected presenter then withdrew permission. Times start with the
+withdrawal action. Each observed fragment and its media playlist
+returned HTTP 410 without a body. The chat remained available.
+
+These short runs used the rehearsal's local withdrawal signal. They
+establish neither a public provider's removal time nor a capacity limit.
+See the [reproduction steps](../experiments/meeting-audience/README.md#rehearse-a-moderated-screen-switch-and-withdrawal).
+Private logs are in `km-sapflow-audio-20261217`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
