@@ -20140,6 +20140,12 @@ async function collectDiagnostics(): Promise<string> {
 // clipboard writes or a report textarea. This hook is absent from release builds.
 if (import.meta.env.VITE_TEST_DIAGNOSTICS === 'true') {
   Object.defineProperty(window, '__kithmootCollectDiagnostics', { value: collectDiagnostics })
+  // Node call login rotation counts only: no route, login or address.
+  Object.defineProperty(window, '__kithmootNodeRotation', { value: () => {
+    const live = mediaSession() ?? session
+    const calls = live ? nodeRuntimes.get(live)?.diagnostics().calls : undefined
+    return calls && { kept: calls.rotatedInPlace, fellBack: calls.rotationFallbacks, outcomes: calls.rotationOutcomes }
+  } })
 }
 
 // ---------------------------------------------------------------------------
@@ -32306,7 +32312,9 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     node: runtime && read('node', () => {
       const facts = runtime.diagnostics()
       return { host: hostOf(runtime.state.node.origin), calls: 'relay-only', access: facts.access, accessFailure: facts.accessFailure,
-        connectionLost: facts.connectionLost, callsFull: facts.callsFull, callRefusal: facts.callRefusal, keeper: facts.keeper, login: facts.calls }
+        connectionLost: facts.connectionLost, callsFull: facts.callsFull, callRefusal: facts.callRefusal, keeper: facts.keeper,
+        // Rotation outcome labels are for the acceptance runs, not the paste.
+        login: facts.calls && (({ rotationOutcomes: _, ...login }) => login)(facts.calls) }
     }),
     call: live && read('call', () => {
       const routes = live.routes

@@ -672,6 +672,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       }
       pendingRoutes.clear(); retryCurrentRoute = false
       if (all) {
+        if (!scheduledRun) tally('unscheduled'); else if (reauthorising) tally('reauthorising'); else if (epoch !== rotationEpoch) tally('epoch')
         const kept = scheduledRun && !reauthorising && epoch === rotationEpoch && options.rebuildPeers
           ? keepForRotation() : new Map<RTCPeerConnection, number>()
         const keep = new Set([...kept.keys()].map(peer => contexts.get(peer)!.remoteDevice!))
@@ -719,9 +720,14 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   // stable, restartable by their protocol, with no repair pending, the only
   // live connection to their device, and with enough of the old login left
   // to prove the move and still fall back to a replacement.
+  // Counts by fixed label only: why connections were not kept, and why a kept
+  // one fell back. Never a ufrag, candidate or address. The acceptance runs
+  // read them; the diagnostics paste leaves them out.
+  const rotationOutcomes: Record<string, number> = {}
+  const tally = (reason: string): void => { rotationOutcomes[reason] = (rotationOutcomes[reason] ?? 0) + 1 }
   const keepForRotation = (): Map<RTCPeerConnection, number> => {
-    if (unprovable) return new Map()
     const live = [...peers].filter(peer => !retiring.has(peer) && peer.signalingState !== 'closed')
+    if (unprovable) { for (const _ of live) tally('unprovable'); return new Map() }
     const devices = new Map<string, number>()
     for (const peer of live) {
       const device = contexts.get(peer)?.remoteDevice
@@ -731,11 +737,12 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     for (const peer of live) {
       const device = contexts.get(peer)?.remoteDevice
       const window = rotationWindow(peerDeadlines.get(peer) ?? -Infinity, monotonic())
-      if (!device || devices.get(device) !== 1 || window === undefined || rotations.has(peer)
-        || peer.connectionState !== 'connected' || peer.signalingState !== 'stable' || !localUfrag(peer)
-        || !protocolRestarts.has(peer) || pendingPeers.has(peer) || pendingRestarts.has(peer)
-        || typeof peer.getStats !== 'function') continue
-      kept.set(peer, window)
+      const reason = !device ? 'device' : devices.get(device) !== 1 ? 'duplicate' : window === undefined ? 'window' : rotations.has(peer) ? 'rotating'
+        : peer.connectionState !== 'connected' ? 'state' : peer.signalingState !== 'stable' ? 'signalling' : !localUfrag(peer) ? 'ufrag'
+        : !protocolRestarts.has(peer) ? 'restart' : pendingPeers.has(peer) || pendingRestarts.has(peer) ? 'pending'
+        : typeof peer.getStats !== 'function' ? 'stats' : undefined
+      if (reason) { tally(reason); continue }
+      kept.set(peer, window!)
     }
     return kept
   }
@@ -746,7 +753,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const rotateInPlace = (peer: RTCPeerConnection, window: number): void => {
     const context = contexts.get(peer), oldDeadline = peerDeadlines.get(peer)!, newDeadline = credentialDeadline
     const epoch = rotationEpoch, started = monotonic()
+    tally('started')
     let poll: ReturnType<typeof setTimeout> | undefined, installed: string | undefined
+    // Every local ICE generation that began after the new login was installed.
+    const generations = new Set<string>()
+    const note = (): void => { const ufrag = localUfrag(peer); if (ufrag && ufrag !== installed) generations.add(ufrag) }
     cancelHardClose(peer)
     hardCloses.set(peer, setTimeout(() => { hardCloses.delete(peer); if (peers.has(peer)) peer.close() }, Math.max(1, oldDeadline - monotonic())))
     // A full rebuild, a retirement or a close takes the connection over: the
@@ -755,8 +766,12 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     // it recovered, and the proof then resumes.
     const owned = () => peers.has(peer) && !retiring.has(peer) && peer.signalingState !== 'closed' && epoch === rotationEpoch
     const paused = () => pendingPeers.has(peer) || pendingRestarts.has(peer)
-    const stop = (): void => { clearTimeout(poll); if (rotations.get(peer) === stop) rotations.delete(peer) }
-    const fallBack = (): void => {
+    const stop = (): void => {
+      clearTimeout(poll); peer.removeEventListener?.('signalingstatechange', note)
+      if (rotations.get(peer) === stop) rotations.delete(peer)
+    }
+    const fallBack = (reason = 'other'): void => {
+      tally(`fallback:${reason}`)
       stop(); rotationFallbacks++
       options.rebuildPeers?.(context)
     }
@@ -771,12 +786,17 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (rotations.get(peer) !== stop) return
       if (!owned()) { stop(); return }
       if (paused()) { poll = setTimeout(() => { void confirm(onProof) }, ROTATION_POLL_MS); return }
-      if (movedToNewLogin(selected, localUfrag(peer), installed)) { onProof(); return }
+      note()
+      if (movedToNewLogin(selected, generations)) { onProof(); return }
       // An engine that names the selected relay candidate without its ICE
       // username fragment cannot prove anything: replace at once.
-      if (selected?.type === 'relay' && selected.ufrag === undefined) { unprovable = true; fallBack(); return }
+      if (selected?.type === 'relay' && selected.ufrag === undefined) { unprovable = true; fallBack('noufrag'); return }
       const expired = onProof === moved ? monotonic() - started >= window : monotonic() - recheckFrom! >= ROTATION_RECHECK_MS
-      if (expired) { fallBack(); return }
+      if (expired) {
+        fallBack(`${onProof === moved ? 'proof' : 'recheck'}:${!selected ? 'none' : selected.type !== 'relay' ? 'nonrelay'
+          : !generations.size ? 'samegen' : selected.ufrag === installed ? 'old' : 'other'}`)
+        return
+      }
       poll = setTimeout(() => { void confirm(onProof) }, ROTATION_POLL_MS)
     }
     const moved = (): void => {
@@ -797,8 +817,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       // Recorded after the new login is in place: any later local ICE
       // generation, ours or one answering the far end, gathers with it.
       installed = localUfrag(peer)
+      peer.addEventListener?.('signalingstatechange', note)
       protocolRestarts.get(peer)!()
-    } catch { fallBack(); return }
+    } catch { fallBack('setconfig'); return }
     poll = setTimeout(() => { void confirm(moved) }, ROTATION_POLL_MS)
   }
   const startRenewal = (): Promise<void> => {
@@ -955,7 +976,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       loginExpiresAt: credential.expiresAt, accessExpiresAt: credential.accessExpiresAt,
       renewing: !!renewing, retryPending: !!retry, retryWaitsForAccess: retry?.accessUnavailable === true,
       route: preferredRoute, routes: credential.urls.length, peers: peers.size,
-      lastRenewedAt, lastFailure, rotatedInPlace, rotationFallbacks,
+      lastRenewedAt, lastFailure, rotatedInPlace, rotationFallbacks, rotationOutcomes: { ...rotationOutcomes },
     }),
     close,
   }
@@ -984,4 +1005,7 @@ export interface NodeCallDiagnostics {
    *  back to replacing it. Counts only. */
   rotatedInPlace: number
   rotationFallbacks: number
+  /** Counts by fixed label: why connections were not kept at a scheduled
+   *  renewal, and why a kept one fell back. Never sent automatically. */
+  rotationOutcomes: Record<string, number>
 }

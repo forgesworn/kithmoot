@@ -653,6 +653,23 @@ describe('scheduled login rotation in place', () => {
     } finally { t.managed.close() }
   })
 
+  it('keeps a proven connection when a far-end restart moves its local generation on again', async () => {
+    const t = await setup()
+    try {
+      const a = t.live.get(t.contexts[0]!.remoteDevice!)!
+      await t.advance(240); for (const context of t.contexts) t.move(t.live.get(context.remoteDevice!)!)
+      await t.advance(1); expect(a.settled).toHaveBeenCalledOnce()
+      // Answering the far end's own restart: a newer local generation, while
+      // the selected pair stays on the one proven on the new login.
+      a.peer.localDescription = { type: 'answer', sdp: sdp('u99') }
+      a.peer.dispatchEvent(new globalThis.Event('signalingstatechange'))
+      await t.advance(60)
+      expect(t.rebuildPeers).toHaveBeenCalledOnce()
+      expect(a.peer.signalingState).toBe('stable')
+      expect(t.managed.diagnostics()).toMatchObject({ rotatedInPlace: 2, rotationFallbacks: 0 })
+    } finally { t.managed.close() }
+  })
+
   it('replaces a connection whose old generation is selected again before the old login ends', async () => {
     const t = await setup()
     try {

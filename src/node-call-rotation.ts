@@ -57,8 +57,10 @@ export async function selectedLocal(peer: Pick<RTCPeerConnection, 'getStats'>): 
   }
 }
 
-/** Proven: the selected pair runs over a relay candidate of the current local
- *  ICE generation, and that generation began after the new login was installed. */
-export function movedToNewLogin(selected: SelectedLocal | undefined, current: string | undefined, installedAt: string | undefined): boolean {
-  return selected?.type === 'relay' && !!selected.ufrag && !!current && selected.ufrag === current && current !== installedAt
+/** Proven: the selected pair runs over a relay candidate of a local ICE
+ *  generation that began after the new login was installed. A later restart
+ *  from the far end can move the current generation on while the selected
+ *  pair stays on an earlier one; both were gathered with the new login. */
+export function movedToNewLogin(selected: SelectedLocal | undefined, generations: ReadonlySet<string>): boolean {
+  return selected?.type === 'relay' && !!selected.ufrag && generations.has(selected.ufrag)
 }
