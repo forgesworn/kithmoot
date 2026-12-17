@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.273",
+  "currentRelease": "0.1.274",
   "releases": [
     {
-      "version": "0.1.273",
+      "version": "0.1.274",
       "updateTo": {
-        "version": "0.1.273",
-        "name": "0.1.273",
-        "pub_date": "2026-12-17T11:24:16Z",
-        "notes": "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg. The stream key stays with the operator. Existing receiver tickets still work.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.273/KithMoot-0.1.273-mac-arm64.zip",
-        "sha256": "0036e690b10433cf54e1a7acc21212fc0d929195f7d7c97beccc916df37308c1",
-        "size": 213379195
+        "version": "0.1.274",
+        "name": "0.1.274",
+        "pub_date": "2026-12-17T14:10:48Z",
+        "notes": "On a Mac, KithMoot checks the running version before asking you to restart. If your last update was interrupted, it tells you which version you can retry. If another copy of KithMoot is running, you can close it before restarting for an update.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.274/KithMoot-0.1.274-mac-arm64.zip",
+        "sha256": "9242d71954da161c46546fc6b5a8508fa5f7db947d80860c83dac76a4a1bbefe",
+        "size": 213378563
       }
     }
   ]
