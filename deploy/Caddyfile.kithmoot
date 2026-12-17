@@ -274,8 +274,8 @@ kithmoot.forgesworn.dev {
 		#   media-src ... blob: mediastream: - remote tracks are attached
 		#     by srcObject, which CSP does not police, but the QR canvas
 		#     and any future recording path do go through URLs.
-		#   worker-src 'self' - the service worker at /j/sw.js.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		#   worker-src 'self' blob: - the service worker and the bundled QR reader.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	}
 
 	# Untrusted attachment bytes arrive by MessageChannel. This static frame may
