@@ -1237,6 +1237,8 @@ if (process.env.KITHMOOT_SAPFLOW_BIN) {
     const { createRequire } = await import('node:module')
     const { sapflowPublisher } = await import('../src/programme-rtmps.js')
     const sapflow = process.env.KITHMOOT_TEST_SAPFLOW_RTMPS === '1'
+    const listen = process.env.KITHMOOT_TEST_SAPFLOW_LISTEN === '1'
+    if (listen) expect(sapflow).toBe(true)
     const { publishProgramme } = await import('../src/programme-publisher.js')
     const { rehearseStage } = await import(new URL('../experiments/meeting-audience/stage-rehearsal.mjs', import.meta.url).href)
     interface Audience {
@@ -1248,12 +1250,13 @@ if (process.env.KITHMOOT_SAPFLOW_BIN) {
       checkEnd(): Promise<number>
     }
     await rehearseStage(browser, await disposableCertificate(), async (
-      options: { destination: string; streamKey: string; ca: Buffer }, audience: Audience,
+      options: { destination: string; streamKey: string; lowStreamKey?: string; audioStreamKey?: string; ca: Buffer }, audience: Audience,
     ) => {
       const destination = 'UC' + 'y'.repeat(22)
       let connections = 0, publications = 0, endedAt = 0
       const direct = sapflow ? sapflowPublisher(createRequire(import.meta.url)('../dist/sapflow-rtmp/kithmoot_rtmp.js').Output, options) : undefined
-      const ingress = createProgrammeIngress({ mode: direct ? 'single' : 'container', origin: new URL(baseURL!).origin, destination, async publish(input, mimeType, signal) {
+      const mode = direct ? (options.lowStreamKey ? 'dual' : 'single') : 'container'
+      const ingress = createProgrammeIngress({ mode, origin: new URL(baseURL!).origin, destination, async publish(input, mimeType, signal) {
         publications++
         const end = () => {
           if (!endedAt) endedAt = performance.now()
@@ -1304,7 +1307,7 @@ if (process.env.KITHMOOT_SAPFLOW_BIN) {
         await ingress.close()
         await new Promise<void>(resolve => receiver.close(() => resolve()))
       }
-    })
+    }, listen ? { withAudio: true, saveData: 5 } : {})
   })
 }
 

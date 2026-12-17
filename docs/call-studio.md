@@ -192,7 +192,7 @@ requests a keyframe every second and keeps the source frame rate up to
 the programme's 30 fps. The receiver's Sapflow RTMP client publishes
 through Node's certificate and hostname checked TLS connections. The
 operator holds the stream keys and can access the programme. A failure
-of either connection ends the feed. Existing audience permissions,
+of any connection ends the feed. Existing audience permissions,
 withdrawal and the need to confirm live status at the provider still apply.
 
 The Sapflow client supports the original RTMP handshake. Test the actual
@@ -201,6 +201,30 @@ requires a digest handshake, restart the receiver without `--sapflow` on a
 host with the [standard encoder](#encoder-requirements) and issue a fresh
 ticket. There is no automatic fallback. The standard receiver also handles
 audio-only container feeds.
+
+#### Offer Listen only alongside video
+
+With `--sapflow`, add `--audio-stream-key-file /path/to/audio-event-key`
+to the receiver command. Use a separate event on the same RTMPS application
+for the **same authorised programme and audience**. Give the key file the
+same protection as the video key. If you use the receiver API, pass
+`audioStreamKey` to `sapflowPublisher()`. Rebuild the operator module after
+updating KithMoot. Use `--check` to catch a missing binding or duplicate
+event before connecting.
+
+The receiver forwards the same AAC bytes and timestamps to a separate
+audio-only stream. This works with either picture ticket. The producer
+still sends video and pays no extra encoding or upload cost for the
+audio version. The receiver needs one more connection and enough uplink
+for the audio. A failed output ends all renditions. To drop Listen only,
+remove the audio key, restart the receiver and use a new ticket.
+
+In the [local audience prototype](../experiments/meeting-audience/README.md#watch-a-local-sapflow-programme),
+set `SAPFLOW_AUDIO_EVENT` to the audio event ID without the key's query
+parameters. The player requests that feed only when someone chooses
+**Listen only**. The operator must also wire withdrawal to the audience
+server and restrict origin access. Ending publication cannot recall
+delivered fragments.
 
 ### Choose the broadcast picture
 

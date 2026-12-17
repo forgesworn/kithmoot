@@ -38,7 +38,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
   const { cohorts = [{ browser, players: 10 }], port: meetingPort = 0, joinMs = 0, saveData = 0 } = options
   return withSapflow(credentials, async ({ meeting, publisher, url, config, port, event }) => {
     const pages = [], decoders = []
-    let load
+    let load, listener
+    let unexpectedMedia = 0
     const fragments = new Map()
     try {
       for (const { browser: host, players } of cohorts) {
@@ -71,11 +72,24 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           if (options.measureDecoder) decoders[i] = await observeDecoder(page, options.link)
         }))
       }
+      if (options.withAudio) {
+        listener = await browser.newPage({ viewport: { width: 320, height: 740 } })
+        listener.on('request', request => {
+          const path = new URL(request.url()).pathname
+          if (path.startsWith('/programme/') && !path.startsWith('/programme/audio/')) unexpectedMedia++
+        })
+        track(listener, '/programme/audio/')
+        paths.push('/programme/audio/')
+        await listener.goto(url)
+        await listener.getByText('Connected', { exact: true }).waitFor()
+        await listener.evaluate(installMeter, { audioOnly: true })
+      }
       const audience = {
         end: meeting.endProgramme,
         startStats: meeting.startStats,
         traffic: meeting.programmeTraffic,
         async watch(points) {
+          if (listener) await listener.getByRole('button', { name: 'Listen only' }).click()
           if (points) await Promise.all(pages.map(page => page.evaluate(p => window.armGallery(p), points)))
           // A burst is the default. During a ramp keep the stage checks live
           // and retain every player for both screen changes.
@@ -87,7 +101,8 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           }
         },
         async observe({ colour, screenTone }) {
-          const samples = await Promise.all(pages.map(async page => {
+          const observers = listener ? [...pages, listener] : pages
+          const samples = await Promise.all(observers.map(async page => {
             const result = await page.waitForFunction(({ colour, screenTone }) => {
               const status = document.getElementById('playback').textContent
               if (status.includes('unavailable')) throw new Error(status)
@@ -141,7 +156,12 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           try { await Promise.all([load.run(), change()]) } finally { await load.close() }
         },
         async pause() {
-          assert.equal(meeting.readers(), pages.length)
+          assert.equal(meeting.readers(), pages.length + Number(!!listener))
+          if (listener) assert(await listener.evaluate(() => {
+            const audio = document.querySelector('audio')
+            audio.pause()
+            return audio.paused && audio.buffered.length > 0
+          }))
           assert(await paused.evaluate(() => {
             const video = document.querySelector('video')
             video.pause()
@@ -149,14 +169,16 @@ export function rehearseStage(browser, credentials, run, options = {}) {
           }))
         },
         async checkEnd() {
-          await Promise.all(pages.map(page => page.waitForFunction(() => {
-            const video = document.querySelector('video')
-            return document.getElementById('watch').disabled && video.paused && !video.hasAttribute('src') &&
-              video.hidden && !video.srcObject && !video.buffered.length && video.readyState === video.HAVE_NOTHING &&
-              video.networkState === video.NETWORK_EMPTY && document.querySelector('#welcome h2').textContent === 'Programme ended'
+          const observers = listener ? [...pages, listener] : pages
+          await Promise.all(observers.map(page => page.waitForFunction(() => {
+            const cleared = media => media.paused && !media.hasAttribute('src') && media.hidden && !media.srcObject &&
+              !media.buffered.length && media.readyState === media.HAVE_NOTHING && media.networkState === media.NETWORK_EMPTY
+            return document.getElementById('watch').disabled && cleared(document.querySelector('video')) &&
+              cleared(document.querySelector('audio')) && document.querySelector('#welcome h2').textContent === 'Programme ended'
           }, null, { timeout: 6000 })))
           const clearedAt = performance.now()
-          assert.equal(fragments.size, saveData && saveData < pages.length ? 2 : 1)
+          assert.equal(unexpectedMedia, 0)
+          assert.equal(fragments.size, (saveData && saveData < pages.length ? 2 : 1) + Number(!!listener))
           for (const [path, fragment] of fragments) {
             assert.equal(new URL(fragment).origin, meeting.origin)
             assert.equal(new URL(fragment).pathname.split('/').slice(0, -1).join('/') + '/', path)
@@ -177,13 +199,13 @@ export function rehearseStage(browser, credentials, run, options = {}) {
       await run(publisher, audience)
     } finally {
       await load?.close()
-      await Promise.allSettled(pages.map(page => page.close()))
+      await Promise.allSettled([...pages, ...(listener ? [listener] : [])].map(page => page.close()))
     }
-  }, { meetingPort, withLow: saveData > 0, fullKbps: options.fullKbps,
+  }, { meetingPort, withAudio: options.withAudio, withLow: saveData > 0, fullKbps: options.fullKbps,
     whipSeconds: options.ingest === 'whip' ? options.keyframeSeconds : 0 })
 }
 
-function installMeter({ low, measureLink }) {
+function installMeter({ low, measureLink, audioOnly = false }) {
   // Keep the first 128 completed media transfers in the player. A
   // controller subscribed to network events can distort a loaded run.
   const timings = []
@@ -217,8 +239,9 @@ function installMeter({ low, measureLink }) {
   analyser.smoothingTimeConstant = 0
   const sink = audio.createGain()
   sink.gain.value = 0
-  audio.createMediaElementSource(video).connect(analyser).connect(sink).connect(audio.destination)
-  document.getElementById('watch').addEventListener('click', () => audio.resume(), { once: true })
+  const media = audioOnly ? document.querySelector('audio') : video
+  audio.createMediaElementSource(media).connect(analyser).connect(sink).connect(audio.destination)
+  document.getElementById(audioOnly ? 'listen' : 'watch').addEventListener('click', () => audio.resume(), { once: true })
   const bins = new Float32Array(analyser.frequencyBinCount)
   function level(hz) {
     const bin = Math.round(hz * analyser.fftSize / audio.sampleRate)
@@ -396,19 +419,22 @@ function installMeter({ low, measureLink }) {
       ...(screen !== -1 && { bandContrast: bandContrast(screen) }) }
   }
   window.readStage = (colour, tone) => {
-    if (video.paused || !video.currentTime || video.readyState < video.HAVE_CURRENT_DATA) return false
-    ctx.drawImage(video, 0, 0, 12, 8)
-    const pixels = ctx.getImageData(0, 0, 12, 8).data
-    let red = 0, green = 0
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] > 110 && pixels[i + 1] < 90 && pixels[i + 2] < 90) red++
-      if (pixels[i + 1] > 110 && pixels[i] < 90 && pixels[i + 2] < 90) green++
+    if (media.paused || !media.currentTime || media.readyState < media.HAVE_CURRENT_DATA) return false
+    if (!audioOnly) {
+      if (video.videoWidth !== (low ? 640 : 1280) || video.videoHeight !== (low ? 360 : 720)) return false
+      ctx.drawImage(video, 0, 0, 12, 8)
+      const pixels = ctx.getImageData(0, 0, 12, 8).data
+      let red = 0, green = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 110 && pixels[i + 1] < 90 && pixels[i + 2] < 90) red++
+        if (pixels[i + 1] > 110 && pixels[i] < 90 && pixels[i + 2] < 90) green++
+      }
+      if (!(colour === 'red' ? red > 40 && !green : green > 40 && !red)) return false
     }
-    if (!(colour === 'red' ? red > 40 && !green : green > 40 && !red)) return false
     analyser.getFloatFrequencyData(bins)
     const weakest = Math.min(level(440), level(660), level(tone))
     const other = level(tone === 970 ? 1370 : 970)
     if (weakest < -46 || other > weakest - 18) return false
-    return { time: video.currentTime, weakest, other }
+    return { time: media.currentTime, weakest, other, audioOnly, width: video.videoWidth }
   }
 }

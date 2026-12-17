@@ -21,9 +21,10 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function withSapflow(credentials, run, { meetingPort = 0, withLow = false, whipSeconds = 0, fullKbps } = {}) {
+export async function withSapflow(credentials, run, { meetingPort = 0, withLow = false, withAudio = false, whipSeconds = 0, fullKbps } = {}) {
   const event = 'event-rehearsal'
   const lowEvent = withLow ? 'event-rehearsal-low' : undefined
+  const audioEvent = withAudio ? 'event-rehearsal-sound' : undefined
   const question = 'Which topic next?'
   const pass = randomBytes(16).toString('hex')
   const state = await mkdtemp(join(tmpdir(), 'km-sapflow-'))
@@ -70,11 +71,12 @@ export async function withSapflow(credentials, run, { meetingPort = 0, withLow =
     const config = await prepareMeeting({ question, labels: ['Audio', 'Screen sharing'],
       opens: now - 1000, closes: now + 120_000, voters: 1, writers: ['Presenter'] })
     meeting = await openMeeting(config, { state, port: meetingPort, assets: fileURLToPath(new URL('.', import.meta.url)),
-      programme: { port, event, lowEvent, fullKbps, whipIngest: !!signalling, lowLatency: mode === 'low-latency',
+      programme: { port, event, lowEvent, audioEvent, fullKbps, whipIngest: !!signalling, lowLatency: mode === 'low-latency',
         startsPerSecond: configuredStartRate(process.env) } })
     const url = meeting.origin + '/#host=' + config.host
     const publisher = signalling ? { whip: whipPublisher(signalling, pass, event, lowEvent) } : {
       destination, streamKey: event + '?user=producer&pass=' + pass, ca: credentials.cert,
+      ...(audioEvent && { audioStreamKey: audioEvent + '?user=producer&pass=' + pass }),
       ...(lowEvent && { lowStreamKey: lowEvent + '?user=producer&pass=' + pass }),
       videoEncoder: process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264' }
     return await run({ meeting, config, question, port, event, url, publisher })

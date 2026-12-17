@@ -16,11 +16,24 @@ pub struct Output(Publisher);
 impl Output {
     #[wasm_bindgen(constructor)]
     pub fn new(app: String, key: String, url: String, seed: u64) -> Result<Output, JsValue> {
+        Self::create(app, key, url, seed, TrackSet::AudioVideo)
+    }
+
+    #[wasm_bindgen(js_name = audioOnly)]
+    pub fn audio_only(app: String, key: String, url: String, seed: u64) -> Result<Output, JsValue> {
+        Self::create(app, key, url, seed, TrackSet::AudioOnly)
+    }
+
+    fn create(
+        app: String,
+        key: String,
+        url: String,
+        seed: u64,
+        tracks: TrackSet,
+    ) -> Result<Output, JsValue> {
         let mut publisher =
             Publisher::new(PublisherConfig::new(app, key, url), seed, 0).map_err(failed)?;
-        publisher
-            .declare_tracks(TrackSet::AudioVideo)
-            .map_err(failed)?;
+        publisher.declare_tracks(tracks).map_err(failed)?;
         Ok(Output(publisher))
     }
 

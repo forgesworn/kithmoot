@@ -44,7 +44,10 @@ can use different buffering. **Stop watching** releases the media and leaves
 chat and the poll open. Joining the audience requires no capture permission.
 
 For **Listen only**, publish the same permitted mix as a separate AAC-LC
-event on that Sapflow server. Supply both IDs when starting the demo.
+event on that Sapflow server. The [Sapflow receiver](../../docs/call-studio.md#offer-listen-only-alongside-video)
+can do this with `--sapflow --audio-stream-key-file /path/to/audio-event-key`.
+Use a distinct key for the same programme. Supply both public event IDs
+when starting the demo. Keep stream keys and credentials out of these IDs.
 
 ```sh
 SAPFLOW_PORT=8888 SAPFLOW_EVENT=event-rehearsal SAPFLOW_AUDIO_EVENT=event-sound npm start
@@ -339,6 +342,15 @@ KITHMOOT_SAPFLOW_BIN="$PWD/../sapflow/target/release/sapflow" \
   npx playwright test test/meeting.spec.ts --project=chromium \
   --workers=1 -g 'moderated stage reaches'
 ```
+
+To rehearse **Listen only** with the same moderated stage, build the
+[operator module](../../docs/call-studio.md#publish-with-sapflow) and set
+`KITHMOOT_TEST_SAPFLOW_RTMPS=1 KITHMOOT_TEST_SAPFLOW_LISTEN=1` for this
+command. Five players choose Save data and five keep Full detail. An
+eleventh requests only audio. It checks both presenter tones and the
+selected screen's sound on each side of the switch. It pauses with audio
+buffered before withdrawal. All three event routes must refuse previously
+served fragments. For whole segments add `KITHMOOT_AUDIENCE_HLS_MODE=whole`.
 
 The moderator promotes two synthetic presenters. Both share their screens
 and approve the broadcast on their own devices. The test uses the existing

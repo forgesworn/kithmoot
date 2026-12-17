@@ -68,7 +68,7 @@ class Stub {
   }
   tick() {}
   receive() {}
-  media() {}
+  media(_kind: number, _ms: number, _data: Uint8Array) {}
   finish() {}
   free() { Stub.freed++ }
 }
@@ -89,40 +89,66 @@ it('requires trusted TLS with a matching hostname before starting Sapflow', asyn
   } finally { server.close() }
 })
 
-it('withdrawal interrupts an idle dual publication and closes both outputs', async () => {
+it.each([false, true])('withdrawal closes all idle outputs with Listen only %s', async listen => {
+  class Radio extends Stub { static audioOnly() { return new Radio() } }
+  const count = listen ? 3 : 2
   const credentials = await disposableCertificate()
   const abort = new AbortController()
   const before = Stub.freed
   let reads = 0
   const server = createServer(credentials, socket => {
-    socket.once('data', () => { if (++reads === 2) abort.abort(new Error('Withdrawn')) })
+    socket.once('data', () => { if (++reads === count) abort.abort(new Error('Withdrawn')) })
   })
   await once(server.listen(0, '127.0.0.1'), 'listening')
   try {
     const input = new PassThrough()
     const destination = `rtmps://localhost:${(server.address() as AddressInfo).port}/live`
-    const publish = sapflowPublisher(Stub, { destination, streamKey, lowStreamKey: 'other', ca: credentials.cert })
+    const publish = sapflowPublisher(Radio, {
+      destination, streamKey, lowStreamKey: 'other', audioStreamKey: listen ? 'sound' : undefined, ca: credentials.cert,
+    })
     await expect(publish(input, SAPFLOW_SAMPLES, AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]))).rejects.toThrow('Withdrawn')
     expect(input.destroyed).toBe(true)
-    expect(Stub.freed - before).toBe(2)
+    expect(Stub.freed - before).toBe(count)
   } finally { server.close() }
 })
 
-it('losing one receiver cancels its sibling and ends an idle read', async () => {
+it.each([false, true])('losing an output after publication closes its siblings with Listen only %s', async listen => {
+  // Use the TLS byte stream to drop the sound output (or second picture)
+  // only once every connection has received its first AAC access unit.
+  class Radio extends Stub {
+    static audioOnly() { return new Radio('', 'sound') }
+    private pendingAudio = false
+    constructor(_app: string, private readonly key: string) { super() }
+    override media(kind: number) { this.pendingAudio = kind === 1 }
+    override take() {
+      if (!this.pendingAudio) return new Uint8Array()
+      this.pendingAudio = false
+      return new Uint8Array([this.key === (listen ? 'sound' : 'other') ? 1 : 0])
+    }
+  }
   const credentials = await disposableCertificate()
   const before = Stub.freed
+  const count = listen ? 3 : 2
   let reads = 0
+  let disconnect: (() => void) | undefined
   const server = createServer(credentials, socket => {
-    socket.once('data', () => { if (++reads === 2) socket.end() })
+    socket.once('data', data => {
+      if (data[0] === 1) disconnect = () => socket.end()
+      if (++reads === count) disconnect?.()
+    })
   })
   await once(server.listen(0, '127.0.0.1'), 'listening')
   try {
     const input = new PassThrough()
+    input.write(dual)
     const destination = `rtmps://localhost:${(server.address() as AddressInfo).port}/live`
-    const publish = sapflowPublisher(Stub, { destination, streamKey, lowStreamKey: 'other', ca: credentials.cert })
+    const publish = sapflowPublisher(Radio, {
+      destination, streamKey, lowStreamKey: 'other', audioStreamKey: listen ? 'sound' : undefined, ca: credentials.cert,
+    })
     await expect(publish(input, SAPFLOW_SAMPLES, AbortSignal.timeout(4000))).rejects.toThrow(/disconnected/)
+    expect(reads).toBe(count)
     expect(input.destroyed).toBe(true)
-    expect(Stub.freed - before).toBe(2)
+    expect(Stub.freed - before).toBe(count)
   } finally { server.close() }
 })
 
@@ -156,4 +182,40 @@ it('refuses mismatched formats and replay before starting the publisher', async 
     expect(await attempt(ticket, SAPFLOW_SAMPLES)).toBe(1008)
     expect(started).toBe(1)
   } finally { await ingress.close(); server.close() }
+})
+
+it('requires a distinct audio event and a binding that declares audio-only tracks', () => {
+  const options = { destination: 'rtmps://localhost/live', streamKey: 'main?pass=a', lowStreamKey: 'small?pass=a' }
+  class Radio extends Stub { static audioOnly() { return new Radio() } }
+  for (const audioStreamKey of ['', 'abc\n', 'bad key', 'x'.repeat(513), 'main?pass=b', 'small', '?pass=a', 'small?pass=a']) {
+    expect(() => sapflowPublisher(Radio, { ...options, audioStreamKey })).toThrow(/audio event/)
+  }
+  expect(() => sapflowPublisher(Stub, { ...options, audioStreamKey: 'sound' })).toThrow(/rebuild/i)
+})
+
+it('shares identical AAC timestamps and bytes with Listen only and sends it no video', async () => {
+  const credentials = await disposableCertificate()
+  const server = createServer(credentials, socket => { socket.resume() })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const seen = new Map<string, number[][]>()
+  class Radio extends Stub {
+    constructor(_app: string, readonly key: string) { super(); seen.set(key, []) }
+    static audioOnly(app: string, key: string) { return new Radio(app, 'audio:' + key) }
+    override media(kind: number, ms: number, data: Uint8Array) {
+      seen.get(this.key)!.push([kind, ms, ...data])
+    }
+  }
+  try {
+    const destination = `rtmps://localhost:${(server.address() as AddressInfo).port}/live`
+    const send = sapflowPublisher(Radio, {
+      destination, streamKey, lowStreamKey: 'small', audioStreamKey: 'sound', ca: credentials.cert,
+    })
+    await send(Readable.from([dual, unit(1, 50)]), SAPFLOW_SAMPLES, AbortSignal.timeout(4000))
+    const sound = seen.get('audio:sound')
+    expect(sound).toEqual([[0, 0, 10], [1, 0, 11], [1, 50, 11]])
+    for (const key of [streamKey, 'small']) {
+      expect(seen.get(key)!.filter(row => row[0]! < 2)).toEqual(sound)
+      expect(seen.get(key)!.filter(row => row[0]! >= 2).map(row => row[0])).toEqual([2, 3, 4])
+    }
+  } finally { server.close() }
 })
