@@ -13,6 +13,10 @@ export function audienceProfile(env, source = 'stage') {
     'WHIP uses browser H.264 encoding. Set KITHMOOT_AUDIENCE_INGEST=rtmps to compare FFmpeg encoders')
   const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? (ingest === 'whip' ? 'chromium' : 'shell')
   assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
+  const name = env.KITHMOOT_AUDIENCE_LINK
+  if (name !== undefined) assert(source === 'stage' && ['control', 'limited'].includes(name),
+    'Choose control or limited only for the generated stage audience link')
+  const link = name === 'limited' ? { name, latencyMs: 80, downloadKbps: 2000 } : name && { name }
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
   const saveData = Number(env.KITHMOOT_AUDIENCE_SAVE_DATA ?? 0)
   assert(Number.isInteger(saveData) && saveData >= 0 && saveData <= total,
@@ -56,7 +60,7 @@ export function audienceProfile(env, source = 'stage') {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { ingest, local, localBrowser, total, saveData, ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
+  return { ingest, link, local, localBrowser, total, saveData, ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -86,7 +90,7 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+    return await run({ cohorts, link: profile.link, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
       sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))

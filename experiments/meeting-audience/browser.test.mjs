@@ -1,4 +1,6 @@
 import { channel } from 'node:diagnostics_channel'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +9,30 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { openMeeting, prepareMeeting } from './meeting.mjs'
+import { observeDecoder } from './stage-rehearsal.mjs'
+
+test('Chromium delays a complete 100 kB programme response on the limited link', async t => {
+  const server = createServer((request, response) => {
+    response.end(request.url === '/programme/low/test_part1.mp4' ? Buffer.alloc(100_000) : 'ready')
+  })
+  server.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  await observeDecoder(page, { name: 'limited', latencyMs: 80, downloadKbps: 2000 })
+  const { bytes, ms } = await page.evaluate(async () => {
+    const start = performance.now()
+    const response = await fetch('/programme/low/test_part1.mp4')
+    const bytes = (await response.arrayBuffer()).byteLength
+    return { bytes, ms: performance.now() - start }
+  })
+  assert.equal(bytes, 100_000)
+  // 80 ms delay and 400 ms of data. Allow for Chromium's packet scheduling.
+  assert(ms >= 450, 'Expected both latency and the download cap, got ' + ms + ' ms')
+})
 
 for (const engine of [chromium, webkit]) {
   test(engine.name() + ' reads, posts, votes and checks the tally at 320 px', async () => {
@@ -150,7 +176,9 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
       [0, 2, false, 7, 4, true],
       // Only a warm, short WHIP feed has the extra reserve.
       [7, 1, true, 7, 3.25, true, 1, true],
-      [0, 1, false, 5, 3.6, true, 1, true],
+      [0, 1, false, 6, 3.6, true, 1, true],
+      [0, 1, false, 6, 3.6, true, 2, true],
+      [0, 1, false, 7, 3.6, true, 3, true],
       [0, 2, false, 7, 4, true, 1, true],
       [0, 1, false, 7, 2.5, false, 1, true],
       // Two seconds of parts can be visible before the keyframe
@@ -218,6 +246,14 @@ test('a new viewer skips leading gaps and only corrects drift on short live segm
         sequence, parts, latency, updates: gaps === 7 ? 2 : 1,
       })
       if (pending === 4) assert.equal(await viewer.evaluate(() => window.chosenPosition), 7)
+      if (whip && !gaps && duration === 1 && pending < 4) {
+        const start = await viewer.evaluate(() => window.chosenPosition)
+        // At a 9.5 s edge Full detail starts just before 6 s.
+        // Save data can skip that 100 ms tail. At a 10 s edge
+        // moving forward would cost 600 ms, so hold more audio.
+        if (!low) assert(start >= 5.9 && start < 6)
+        else assert.equal(start, [undefined, 6, 6.35, 7][pending])
+      }
       // A reported decoder stall must leave the short programme target in
       // place. Longer segments still use the library's extra reserve.
       const afterStall = await viewer.evaluate(async () => {

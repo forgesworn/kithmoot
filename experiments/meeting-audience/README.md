@@ -645,7 +645,11 @@ two seconds of complete media where available. The live edge alone
 can include parts they cannot play in this mode. On short WHIP segments
 the target is 3.6 seconds behind live if that much media is already
 available when choosing the starting position. Earlier arrivals keep
-the 3.25-second target. [Check both renditions](../../docs/programme-listening.md#holding-a-little-more-speech-for-late-joiners)
+the 3.25-second target. When joining Save data on whole segments,
+the player can start at the next playable segment if it is within
+200 ms and at least two seconds of complete media would remain.
+Otherwise it keeps up to 650 ms of the opening segment to allow time
+for the next download. Full detail keeps its existing position. [Check both renditions](../../docs/programme-listening.md#holding-a-little-more-speech-for-late-joiners)
 for waiting events and scene-change latency.
 
 The producer checks outbound H.264 and Opus bytes before announcing the
@@ -743,6 +747,22 @@ cover different amounts of time. For timed comparisons omit extra HTTP
 readers and use the same sample duration. The report records the requested
 delay, keyframe interval and packaging mode in `audienceStartup` even
 when no player reaches the gallery.
+
+For a paired comparison of audience connections on the generated stage,
+repeat the same run with `KITHMOOT_AUDIENCE_LINK=control` and then
+`KITHMOOT_AUDIENCE_LINK=limited`. The latter sets an 80 ms latency and
+a 2 Mbit/s download limit per player on the meeting's `/programme/`
+playlists and media. Chat, start admission and the stage keep their
+normal connections. This Chromium simulation does not reproduce packet
+loss, radio handovers or contention on a shared mobile connection.
+
+Both settings record the profile in `audienceStartup.link` and the first
+128 completed non-empty media part or segment downloads per player in
+`playback[].transfers` as a count and p50 and p95 durations in milliseconds.
+The run fails if a player has no samples or the limited median falls
+below the requested delay (allowing 1 ms rounding). Compare the control
+to see how much the network changed. Leave the option unset to disable
+both instrumentation and emulation.
 
 By default all players press Watch together. To measure a gradual start,
 set `KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=1500` to wait 1.5 seconds between

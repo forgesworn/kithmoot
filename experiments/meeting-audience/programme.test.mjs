@@ -404,6 +404,30 @@ test('a failed scene retains each available meter in order and bounds disconnect
   ])
 })
 
+test('only programme downloads on the current origin use the limited link', async () => {
+  const calls = []
+  const session = new EventEmitter()
+  session.send = async (name, params) => {
+    if (name === 'Media.enable') return
+    calls.push({ name, params })
+    return { ruleIds: ['opaque'] }
+  }
+  const page = {
+    url: () => 'http://127.0.0.1:11223/watch?chat=private',
+    context: () => ({ newCDPSession: async () => session }),
+  }
+  await observeDecoder(page, { name: 'control' })
+  assert.deepEqual(calls, [])
+  await observeDecoder(page, { name: 'limited', latencyMs: 80, downloadKbps: 2000 })
+  assert.deepEqual(calls, [{
+    name: 'Network.emulateNetworkConditionsByRule',
+    params: { offline: false, matchedNetworkConditions: [{
+      urlPattern: 'http://127.0.0.1:11223/programme/*',
+      latency: 80, downloadThroughput: 250000, uploadThroughput: -1,
+    }] },
+  }])
+})
+
 test('each viewer reports only the observed decoder class, including changes', async () => {
   const open = async () => {
     const session = new EventEmitter()
