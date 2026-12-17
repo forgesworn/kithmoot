@@ -2853,6 +2853,46 @@ include the failed trials. Private reports are in
 do not establish real speech quality, mobile performance or the capacity
 of a public room.
 
+## Publishing RTMPS with Sapflow
+
+On 17 December 2026 the [Sapflow receiver option](call-studio.md#publish-with-sapflow)
+sent a generated Chromium programme over verified TLS to a local Sapflow
+origin. WebCodecs encoded H.264 and AAC. The operator ran the Sapflow
+RTMP client built for Node from the same revision as the origin.
+A failing FFmpeg stand-in on the M4 recorded no invocations during these
+audience and moderated meeting runs.
+
+We checked ten real playback pages on one Mac at a time. Five chose
+Save data and five Full detail in the mixed runs. All chose Full detail
+in the other runs. The check took fifteen samples a second apart and
+required every player to advance by more than 350 ms at every sample.
+With two-second keyframes the first mixed M1 run fell to 277 ms. Both
+initial M4 runs passed. In a repeat, all ten 720p players advanced by
+only 262 to 268 ms in their slowest interval.
+
+We changed the browser keyframe interval for Sapflow tickets to one
+second. Four comparison trials and four subsequent M4 trials passed.
+In those last four the last viewer started within 2,474 ms of publication. Each
+player displayed at least 377 frames and registered both audio markers
+at least 15 times per channel. The separate moderated meeting switched
+the protected picture over one publication. Withdrawal stopped the
+receiver in 49 ms and cleared all ten viewers within 62 ms. After
+switching to browser-compatible byte arrays, the repeated meeting took
+91 ms and 107 ms respectively.
+
+[Run measurements](evidence/programme-sapflow-rtmps-20261217.json)
+include failed samples. The private logs are in `km-sapflow-rtmps-20261217`.
+An independent local FFmpeg **receiver** also decoded picture and stereo
+audio. Two early attempts disconnected during startup. After allowing
+that decoder to probe both tracks for longer, four runs passed with the
+original interval and three with the final interval. The exact cause of
+those disconnects remains unconfirmed.
+
+These are short loopback checks. Verify provider compatibility, actual
+codec support, sustained sync, host load and real network conditions
+before using this path for an event. They provide no public capacity
+estimate.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator

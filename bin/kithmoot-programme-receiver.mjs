@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module'
+import { sapflowPublisher } from '../dist/src/programme-rtmps.js'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -18,6 +20,7 @@ const usage = `Usage: kithmoot-programme-receiver --origin APP_ORIGIN --destinat
   --low-stream-key-file  Optional 360p key file for the same video event on the same receiver
   --receiver        Browser-facing WebSocket URL, including the path
   --port            Loopback HTTP port behind the TLS proxy (default 9040)
+  --sapflow         Use browser H.264/AAC and the Sapflow RTMP client
   --ffmpeg          Trusted FFmpeg executable (default ffmpeg)
   --video-encoder   x264 (default) or videotoolbox on a Mac with hardware H.264
   --ca-file         Trust anchor for a private RTMPS receiver
@@ -39,6 +42,7 @@ async function run() {
       'low-stream-key-file': { type: 'string' },
       receiver: { type: 'string' },
       port: { type: 'string', default: '9040' },
+      sapflow: { type: 'boolean' },
       ffmpeg: { type: 'string' },
       'video-encoder': { type: 'string' },
       'ca-file': { type: 'string' },
@@ -65,11 +69,24 @@ async function run() {
   const lowStreamKey = lowFile === undefined ? undefined : (await readFile(lowFile, 'utf8')).trim()
   const ca = values['ca-file'] ? await readFile(values['ca-file']) : undefined
   const publisher = { destination: rtmps, streamKey, lowStreamKey, ffmpeg, ca, videoEncoder: values['video-encoder'] }
-  await verifyProgrammePublisher(publisher)
-  const ingress = createProgrammeIngress({ origin, destination, async publish(input, mimeType, signal) {
+  let mode = 'container'
+  let deliver
+  if (values.sapflow) {
+    if (ffmpeg !== undefined || values['video-encoder'] !== undefined) throw new Error('Omit --ffmpeg and --video-encoder when using Sapflow.')
+    const require = createRequire(import.meta.url)
+    let binding
+    try { binding = require('../dist/sapflow-rtmp/kithmoot_rtmp.js') }
+    catch { throw new Error('Build the Sapflow publisher with sh scripts/build-sapflow-rtmp.sh first.') }
+    mode = lowFile === undefined ? 'single' : 'dual'
+    deliver = sapflowPublisher(binding.Output, publisher)
+  } else {
+    await verifyProgrammePublisher(publisher)
+    deliver = (input, mimeType, signal) => publishProgramme(input, { ...publisher, mimeType, signal })
+  }
+  const ingress = createProgrammeIngress({ origin, destination, mode, async publish(input, mimeType, signal) {
     process.stdout.write('Programme feed admitted. Check the provider for live status.\n')
     try {
-      await publishProgramme(input, { ...publisher, mimeType, signal })
+      await deliver(input, mimeType, signal)
       process.stdout.write('Programme feed finished.\n')
     } catch (error) {
       process.stdout.write(signal.aborted ? 'Programme feed ended.\n' : 'Programme delivery failed. Check the configured RTMPS destination and key.\n')

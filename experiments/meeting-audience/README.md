@@ -274,6 +274,16 @@ KITHMOOT_SAPFLOW_BIN="$PWD/../sapflow/target/release/sapflow" \
   --project=chromium --project=chromium-mp4 -g 'through Sapflow'
 ```
 
+To run these Chromium and moderated meeting checks through the
+[direct RTMPS publisher](../../docs/call-studio.md#publish-with-sapflow),
+build the operator module and set `KITHMOOT_TEST_SAPFLOW_RTMPS=1`.
+Use the chromium project. The browser needs H.264 and AAC encoders.
+The capture check then uses one-second keyframes by default. Use
+`KITHMOOT_AUDIENCE_KEYFRAME_SECONDS=2` for a comparison. The separate
+independent decoder test in the capture suite still needs FFmpeg to
+listen at the far end. No FFmpeg process is needed for the two Sapflow
+audience checks.
+
 For a mixed audience, set `KITHMOOT_AUDIENCE_SAVE_DATA=5` alongside
 `KITHMOOT_SAPFLOW_BIN`. The first five viewers choose Save data before
 joining. The others keep Full detail. The rehearsal checks each viewer's

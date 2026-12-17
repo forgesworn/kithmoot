@@ -1,0 +1,189 @@
+{
+  "sapflow": "bcc1085c4135e98f28fa11bb368b16ad7aa305e8",
+  "originSHA256": "52aa908f58e4195fc32d7379ecfa88fcc3fb0470e627420d774fea2792b670a4",
+  "publisherWasmSHA256": "d2f47b3999171ea77f623ec78caaa0804171e0c39eb9a9b658d7e46bf006f1f3",
+  "conditions": "Local generated browser programme. Ten Chromium playback pages on the same Mac. Fifteen one-second samples per player. Minimum progress across all players and samples in ms. Save data players received 360p and the rest received 720p. Standard low-latency HLS over loopback. Each Mac ran its own test. No provider credentials, public traffic or FFmpeg publisher.",
+  "runs": {
+    "M1": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 277,
+        "secondsMin": 21.352,
+        "framesMin": 264,
+        "pictureChangesMin": 219,
+        "leftMin": 16,
+        "rightMin": 16,
+        "playingMaxMs": 11909,
+        "secondsPerKeyframe": 2,
+        "saveData": 5,
+        "passed": false
+      }
+    ],
+    "earlyM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.115,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2495,
+        "secondsPerKeyframe": 2,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 944,
+        "secondsMin": 15.065,
+        "framesMin": 377,
+        "pictureChangesMin": 376,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2366,
+        "secondsPerKeyframe": 2,
+        "saveData": 0,
+        "passed": true
+      }
+    ],
+    "repeatM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.122,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2393,
+        "secondsPerKeyframe": 2,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 262,
+        "secondsMin": 14.364,
+        "framesMin": 359,
+        "pictureChangesMin": 358,
+        "leftMin": 14,
+        "rightMin": 14,
+        "playingMaxMs": 2351,
+        "secondsPerKeyframe": 2,
+        "saveData": 0,
+        "passed": false
+      }
+    ],
+    "shorterM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 569,
+        "secondsMin": 14.689,
+        "framesMin": 365,
+        "pictureChangesMin": 361,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2474,
+        "secondsPerKeyframe": 1,
+        "saveData": 0,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.141,
+        "framesMin": 379,
+        "pictureChangesMin": 378,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2457,
+        "secondsPerKeyframe": 1,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.12,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2468,
+        "secondsPerKeyframe": 1,
+        "saveData": 0,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.125,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2461,
+        "secondsPerKeyframe": 1,
+        "saveData": 5,
+        "passed": true
+      }
+    ],
+    "releaseM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.125,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2387,
+        "secondsPerKeyframe": 1,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.121,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2474,
+        "secondsPerKeyframe": 1,
+        "saveData": 0,
+        "passed": true
+      }
+    ],
+    "typedM4": [
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.109,
+        "framesMin": 377,
+        "pictureChangesMin": 376,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2436,
+        "secondsPerKeyframe": 1,
+        "saveData": 5,
+        "passed": true
+      },
+      {
+        "chromium": "151.0.7922.34",
+        "minimumMs": 1003,
+        "secondsMin": 15.121,
+        "framesMin": 378,
+        "pictureChangesMin": 377,
+        "leftMin": 15,
+        "rightMin": 15,
+        "playingMaxMs": 2468,
+        "secondsPerKeyframe": 1,
+        "saveData": 0,
+        "passed": true
+      }
+    ]
+  }
+}
