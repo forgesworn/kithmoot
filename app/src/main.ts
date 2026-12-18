@@ -10927,6 +10927,7 @@ function toggleCompanionMode(): void {
  *  Both, every time: the peers carry the media, and the roster is what
  *  everybody else's tile reads to say "camera" or "connecting". */
 function publishActiveTracks(): void {
+  for (const pc of openConnections.values()) standbyMicrophone.resume(pc, micTrack)
   if (!micTrack) micClaimedAt = undefined
   const s = mediaSession()
   s?.publishTracks(activeTracks(), { audience })
@@ -20433,7 +20434,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       })
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') {
-          if (latestConnections.get(key) === pc) openConnections.set(key, pc)
+          if (latestConnections.get(key) === pc) {
+            openConnections.set(key, pc)
+            // An unmute while a failed connection was absent from the registry.
+            standbyMicrophone.resume(pc, micTrack)
+          }
           if (created && callConnectionTrouble.delete(created)) renderCallDiagnosticsEntry()
           // The calls-full note goes once the call reaches everybody.
           if (!$('nodeCallsFullNote').hidden) updateUi()
@@ -20645,7 +20650,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
             const device = connectionDevices.get(pc)
             if (device) {
               standbyDevices.add(device)
-              if (rebuild) standbyMicrophone.watch(pc, rebuild)
+              if (rebuild) standbyMicrophone.watch(pc, rebuild, micTrack)
             }
           } catch { /* The existing ICE restart may still recover the primary. */ }
         }
