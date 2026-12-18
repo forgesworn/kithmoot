@@ -149,6 +149,7 @@ import { installCallFocus } from './call-focus.js'
 import { installCallMore } from './call-more.js'
 import './call-dock-more.js'
 import { observedCallConnection } from './call-connection.js'
+import { StandbyRoute } from './standby-route.js'
 import { StandbyMicrophone } from './standby-microphone.js'
 import { SpeechPriority } from './speech-priority.js'
 import { audioOutcome, CallAudioHealth, type AudioSource } from './call-audio-health.js'
@@ -7483,6 +7484,7 @@ function nameOfDevice(device: string): string {
 /** Incoming call audio over the last ten seconds, fed by the assist poll. */
 const callAudioHealth = new CallAudioHealth()
 const standbyMicrophone = new StandbyMicrophone()
+const standbyRoute = new StandbyRoute()
 
 const speechSetting = $('speechPriority') as HTMLInputElement
 const SPEECH_PAUSE_TEXT = {
@@ -7515,7 +7517,10 @@ const peerAssist = installPeerAssist({
     update(key, stats, now) {
       callAudioHealth.update(key, stats, now)
       const pc = openConnections.get(key)
-      if (pc) standbyMicrophone.update(pc, micTrack, stats, now)
+      if (pc) {
+        standbyMicrophone.update(pc, micTrack, stats, now)
+        standbyRoute.update(pc, stats)
+      }
       if (!speechSetting.checked) return
       const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
         micTrack?.readyState === 'live' && micTrack.enabled
@@ -20637,12 +20642,21 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     })
     factory.onCameraBudgetReady = speechPriority.register
     if (standbyIce) {
+      factory.freshRelayAnswer = true
       // Give a momentary outage time to clear, then use the approved alternative.
       factory.iceRestartGraceMs = connection => standbyConnections.has(connection as unknown as RTCPeerConnection)
         ? undefined : RELAY_STANDBY_GRACE_MS
+      factory.onIceRestartReady = (connection, restart, settled, rebuild) => {
+        const pc = connection as unknown as RTCPeerConnection
+        if (!settled || standbyConnections.has(pc)) return
+        standbyRoute.watch(pc, () => {
+          if (!standbyConnections.has(pc)) factory.onIceRestart?.(connection, restart, rebuild)
+        }, settled)
+      }
       factory.onIceRestart = (connection, restart, rebuild) => {
         const pc = connection as unknown as RTCPeerConnection
         if (!alive() || pc.signalingState === 'closed') return
+        standbyRoute.restarting(pc)
         if (!standbyConnections.has(pc)) {
           try {
             callRelaySetConfiguration(pc, { ...pc.getConfiguration(), ...standbyIce })

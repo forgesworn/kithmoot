@@ -52,7 +52,10 @@ In the browser and desktop builds, mute immediately disables the published
 track. The audio processor also feeds silence to its output while the local
 input meter remains available. Unmute creates a new input node and voice
 processor on the same device, retaining the selected effect and outgoing
-track. This discards input and effect history without renegotiating the call.
+track. The fresh processor discards the first 20 ms of input, rounded up
+to a whole render block, before applying the gate or effect. A block
+spanning unmute could otherwise include sound from just before the click.
+Empty renders do not count towards this interval.
 
 The direct call in `test/audio-activity.spec.ts` and the standby tests in
 `test/spry-failover.spec.ts` listen to decoded remote tracks in Chromium.
@@ -70,3 +73,11 @@ We have seen over a second of playout delay after congestion even when the
 first marker arrives intact. These tests measure decoded synthetic sound.
 Physical speaker output, intelligibility and native Android require separate
 checks.
+
+The Spry test also changes the other caller's continuous tone at the
+outage. `outageToSoundMs` runs from just before the fault request to the
+first new 20 ms tone window on the receiver's audio clock. It includes
+detection, relay selection and playout. A rising energy counter can include
+queued audio, or even a browser receiver whose track is still muted.
+In the stop cases a 1.5 second pause must first clear on the original
+allocations without opening a standby connection.
