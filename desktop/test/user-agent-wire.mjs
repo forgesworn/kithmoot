@@ -90,6 +90,9 @@ app.whenReady().then(async () => {
   console.log(JSON.stringify({ status: 'pass', reduced, original, requests: report }, null, 2))
 } finally {
   if (app) await stopIsolatedApp({ process: () => appChild, close: () => app.close() }, profile).catch(() => {})
+  server.closeAllConnections()
   server.close()
   await rm(fixture, { recursive: true, force: true })
+  // Nothing of ours may keep the run alive and the shared lock held.
+  setTimeout(() => process.exit(process.exitCode ?? 0), 2000).unref()
 }
