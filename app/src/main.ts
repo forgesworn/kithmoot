@@ -414,7 +414,7 @@ import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
-import { buildAgentDiagnostics, hostOf, redactNames, scrub, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
+import { buildAgentDiagnostics, hostOf, redactNames, scrub, sampleInbound, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
 import {
   STATS_ANSWER_SPACING_MS, STATS_ANSWERS_PER_MINUTE, STATS_ASK_WAIT_MS, STATS_CHANNEL, STATS_RENEW_SECONDS, decodeStatsMessage, encodeStatsAsk, encodeStatsReport,
   newAskId, newerStatsNotice, nextStatsNotice, signStatsNotice, statsSharingOn, verifyStatsNotice, type SharedFacts, type StatsNotice, type StatsScope,
@@ -7518,6 +7518,7 @@ const peerAssist = installPeerAssist({
       callAudioHealth.update(key, stats, now)
       const pc = openConnections.get(key)
       if (pc) {
+        sampleInbound(pc, stats)
         standbyMicrophone.update(pc, micTrack, stats, now)
         standbyRoute.update(pc, stats)
       }
@@ -19609,7 +19610,7 @@ function syncRemoteVideos(): void {
     // stops, and so does a wedged decoder's while the packets keep coming.
     const { action, state } = judgePicture(
       { stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry), frozenSince: entry.frozenSince },
-      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: $('callStage').checkVisibility(), at: now },
+      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: !document.hidden && $('callStage').checkVisibility(), at: now },
     )
     entry.stalled = state.stalled
     entry.played = state.played
@@ -32379,7 +32380,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         tier: record.tier, remote: record.remote, madeAt: record.madeAt, closedAt: record.closedAt, current: !!pc && open.has(pc),
         connection: pc?.connectionState ?? 'gone', ice: pc?.iceConnectionState ?? 'gone', gathering: pc?.iceGatheringState ?? 'gone',
         signalling: pc?.signalingState ?? 'gone', policy: record.policy, servers: record.servers, timeline: record.timeline,
-        gathered: record.gathered, errors: record.errors, stats: rows ? summariseStats(rows) : undefined,
+        gathered: record.gathered, errors: record.errors, stats: rows ? summariseStats(rows, pc) : undefined,
       }
     }))
   } catch { unavailable.push('connections') }

@@ -258,7 +258,7 @@ export interface PictureState {
 
 /** One second's worth of facts about a picture. */
 export interface PictureLook {
-  /** Its element's clock moved since the last check. */
+  /** Its presented frame count or fallback clock moved since the last check. */
   moving: boolean
   /** PACKETS have arrived inside the liveness window - read off the
    *  receiver, not off the element, because a parked element's clock stops
@@ -289,8 +289,13 @@ export function pictureAdvanced(
 ): boolean {
   // -1 marks a new/rebound sink. Its initial zero clock is not a decoded
   // frame: calling it played lets recovery park it before decoding starts.
-  return hasFrame && (useClock && current > Math.max(0, previous) + 0.001
-    || previousFrames !== undefined && frames !== undefined && frames > previousFrames)
+  if (!hasFrame) return false
+  // A MediaStream clock can run throughout a frozen picture. Once the
+  // browser has counted presented frames, use those until a counter reset.
+  if (previousFrames !== undefined && frames !== undefined && frames > 0 && frames >= previousFrames) {
+    return frames > previousFrames
+  }
+  return useClock && current > Math.max(0, previous) + 0.001
 }
 
 /**
@@ -331,6 +336,7 @@ export function judgePicture(state: PictureState, look: PictureLook): { action: 
   // Safari can pause off-screen video while the chat is up. That is not
   // evidence that the sender stopped.
   if (!look.visible) {
+    next.frozenSince = undefined
     next.stalled = 0
     return { action, state: next }
   }

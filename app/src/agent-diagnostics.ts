@@ -79,7 +79,11 @@ export interface StatsSummary {
   pairs: Record<string, number>
   localCandidates: Record<string, number>
   remoteCandidates: Record<string, number>
-  inbound: Array<{ kind: string; bytes: number; packets: number; lost: number; framesDecoded?: number; jitterMs?: number }>
+  inbound: Array<{
+    kind: string; bytes: number; packets: number; lost: number; jitterMs?: number
+    framesDecoded?: number; framesReceived?: number; framesDropped?: number; freezes?: number; frozenMs?: number
+    recent?: { ms: number; packets: number; framesDecoded?: number; framesReceived?: number }
+  }>
   outbound: Array<{ kind: string; bytes: number; packets: number }>
 }
 
@@ -164,9 +168,47 @@ export function relayErrorWords(error: string | undefined): string | undefined {
 const count = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 const word = (value: unknown): string | undefined => typeof value === 'string' && /^[a-z0-9-]{1,24}$/i.test(value) ? value : undefined
 
+type InboundSample = Map<string, { at: number; packets: number; decoded?: number; received?: number }>
+
+// Keep two ticks of the existing call health poll so a copy just after a
+// tick can still compare with an earlier sample. Never retain raw reports
+// or match a browser's stream ids across different peer connections.
+const history = new WeakMap<RTCPeerConnection, InboundSample[]>()
+
+export function sampleInbound(pc: RTCPeerConnection, rows: readonly Record<string, unknown>[]): void {
+  const sample: InboundSample = new Map()
+  for (const row of rows) {
+    if (row.type !== 'inbound-rtp' || typeof row.id !== 'string') continue
+    const packets = whole(row.packetsReceived)
+    if (typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp) || packets === undefined) continue
+    sample.set(row.id, { at: row.timestamp, packets, decoded: whole(row.framesDecoded), received: whole(row.framesReceived) })
+  }
+  history.set(pc, [...(history.get(pc) ?? []).slice(-1), sample])
+}
+
+function recentInbound(pc: RTCPeerConnection | undefined, row: Record<string, unknown>) {
+  if (!pc || typeof row.id !== 'string' || typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp)) return
+  const packets = whole(row.packetsReceived)
+  if (packets === undefined) return
+  for (const sample of history.get(pc) ?? []) {
+    const before = sample.get(row.id)
+    if (!before) continue
+    const ms = Math.round(row.timestamp - before.at)
+    if (ms < 1000 || ms > 6000) continue
+    const decoded = whole(row.framesDecoded), received = whole(row.framesReceived)
+    if (packets < before.packets || decoded !== undefined && before.decoded !== undefined && decoded < before.decoded ||
+        received !== undefined && before.received !== undefined && received < before.received) return
+    return {
+      ms, packets: packets - before.packets,
+      ...(decoded !== undefined && before.decoded !== undefined && { framesDecoded: decoded - before.decoded }),
+      ...(received !== undefined && before.received !== undefined && { framesReceived: received - before.received }),
+    }
+  }
+}
+
 /** One connection's `getStats()` rows, cut down to what explains a call:
  *  candidate types, the selected pair, and media counts. No addresses. */
-export function summariseStats(rows: readonly Record<string, unknown>[]): StatsSummary {
+export function summariseStats(rows: readonly Record<string, unknown>[], pc?: RTCPeerConnection): StatsSummary {
   const byId = new Map(rows.map(row => [String(row.id), row]))
   const tally = (type: string, key: string): Record<string, number> => {
     const out: Record<string, number> = {}
@@ -195,7 +237,13 @@ export function summariseStats(rows: readonly Record<string, unknown>[]): StatsS
     remoteCandidates: tally('remote-candidate', 'candidateType'),
     inbound: rows.filter(row => row.type === 'inbound-rtp').map(row => ({
       kind: word(row.kind ?? row.mediaType) ?? '?', bytes: count(row.bytesReceived), packets: count(row.packetsReceived), lost: count(row.packetsLost),
+      recent: recentInbound(pc, row),
       ...(row.framesDecoded !== undefined ? { framesDecoded: count(row.framesDecoded) } : {}),
+      ...(whole(row.framesReceived) !== undefined && { framesReceived: whole(row.framesReceived) }),
+      ...(whole(row.framesDropped) !== undefined && { framesDropped: whole(row.framesDropped) }),
+      ...(whole(row.freezeCount) !== undefined && { freezes: whole(row.freezeCount) }),
+      ...(typeof row.totalFreezesDuration === 'number' && whole(row.totalFreezesDuration) !== undefined &&
+        { frozenMs: Math.round(row.totalFreezesDuration * 1000) }),
       ...(typeof row.jitter === 'number' ? { jitterMs: Math.round(row.jitter * 1000) } : {}),
     })),
     outbound: rows.filter(row => row.type === 'outbound-rtp').map(row => ({
@@ -208,9 +256,21 @@ const utc = (seconds: number | undefined): string | undefined =>
   seconds === undefined || !Number.isFinite(seconds) ? undefined : new Date(Math.floor(seconds) * 1000).toISOString().replace('.000Z', 'Z')
 const utcMs = (ms: number | undefined): string | undefined => ms === undefined ? undefined : utc(ms / 1000)
 
+// A report from another device only names the first eight characters
+// of each peer. Match a single local device in this call, never just
+// the account. Screen tracks are advertised separately from mic/camera.
+function noLocalMedia(input: AgentDiagnosticsInput): boolean {
+  const call = input.call
+  if (input.scope !== 'call' || !call?.onCall || !call.ownDevice || input.media?.localTracks.length !== 0) return false
+  const id = shortId(call.ownDevice)
+  if (!id || id === '?') return false
+  const matches = call.people.flatMap(person => person.devices).filter(d => shortId(d.device) === id)
+  return matches.length === 1 && matches[0]!.device === call.ownDevice && matches[0]!.inCall && !matches[0]!.tracks.length
+}
+
 /** Plain sentences about what stands out, worst first. Only what the
  *  figures show; never a guess dressed as a finding. */
-export function diagnosticHints(input: AgentDiagnosticsInput): string[] {
+export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: string): string[] {
   const hints: string[] = []
   const login = input.node?.login
   if (login?.expired) {
@@ -245,9 +305,23 @@ export function diagnosticHints(input: AgentDiagnosticsInput): string[] {
         : `The connection to device ${who} has been "${c.connection}" for ${age} s.`)
     }
   }
+  if (noLocalMedia(input)) {
+    hints.push('This device has no microphone, camera or screen track. If you meant to send sound or video, check the controls on this device.')
+  }
   for (const c of input.connections) {
-    if (!c.current || c.connection !== 'connected' || !c.stats || (input.app.now - c.madeAt) / 1000 < 10) continue
-    if (!c.stats.inbound.some(row => row.bytes > 0)) hints.push(`The connection to device ${shortId(c.remote) ?? '?'} is up, but no audio or video has arrived on it.`)
+    if (!c.current || c.connection !== 'connected') continue
+    if (c.remote && input.call?.onCall && input.call.joinedAt) {
+      const since = Math.max(input.app.now - 15 * 60_000, input.call.joinedAt * 1000)
+      const recent = input.connections.filter(p => p.remote === c.remote && p.madeAt >= since &&
+        p.madeAt <= c.madeAt && (p === c || !p.current && (p.connection === 'closed' || p.closedAt !== undefined)))
+      if (recent.length >= 3) hints.push(`This device opened ${recent.length} connections to device ${shortId(c.remote)} in the last 15 minutes. Replacing a connection can interrupt video.`)
+    }
+    if (!c.stats || (input.app.now - c.madeAt) / 1000 < 10) continue
+    if ((!idleSource || idleSource !== c.remote) && !c.stats.inbound.some(row => row.bytes > 0)) {
+      hints.push(`The connection to device ${shortId(c.remote) ?? '?'} is up, but no audio or video has arrived on it.`)
+    }
+    const longest = Math.max(0, ...c.stats.inbound.map(row => row.frozenMs ?? 0))
+    if (longest >= 1000) hints.push(`The browser recorded ${(longest / 1000).toFixed(1)} seconds of freezes in total on one video stream from device ${shortId(c.remote) ?? '?'}.`)
   }
   for (const person of input.call?.people ?? []) {
     for (const device of person.devices) {
@@ -305,6 +379,7 @@ const GUIDE = [
   '- A connection with policy "relay" must go through a call relay (TURN); direct paths are never tried.',
   '- node.login is this device\'s call relay login from the room node: when it last renewed, when it runs out, and the last failure. A failure reason of "unavailable" means the node did not answer or was busy (no reply, 408, 425, 429 or 5xx), "refused" that it said no, "invalid" that its answer failed this device\'s checks.',
   '- connections[].timeline is this device\'s view of one connection, oldest first, in UTC. errors[] are ICE error codes from the relay: 401/403 refused login, 486/508 full, 701 could not reach the server on one interface.',
+  '- Inbound recent counts packets and frames in the last few seconds over the interval shown in ms. A still screen may send few frames. freezes and frozenMs are browser totals for that stream.',
   '- callRelay is a call relay the person added themselves; empty is normal. checks are from Run diagnostics, empty if it was not run. recentProblems are messages this device showed since it started.',
   '- Times are UTC.',
 ]
@@ -329,12 +404,18 @@ function ago(seconds: number): string {
 
 const OTHERS_GUIDE = '- others[] are the other devices in this room. Detailed statistics are on, so each answered this device\'s ask with its own short report: relays the room uses, the room node, the call and its connections, never names or messages. A report is that device\'s word, not checked by this one. noReport means no answer within 4 s: an older app, Android, an agent, a device that is offline, or one with another room on screen. An agent member cannot ask the room itself yet; a person presses Copy.'
 
-function othersLines(others: readonly OtherDevice[], nowMs: number): string[] {
+function othersLines(others: readonly OtherDevice[], input: AgentDiagnosticsInput): string[] {
   if (!others.length) return ['Other devices in this room: none.']
   return ['Other devices in this room (each answered for itself):', ...others.map(other => {
     const id = shortId(other.device) ?? '?'
     if (!other.facts) return `- ${id}${other.agent ? ' (agent)' : ''}: no report. An older app, Android, an agent, offline, or another room on its screen.`
-    const hints = diagnosticHints(inputFromShared(other.facts, other.device, nowMs)).map(hint => hint.replace(/\bThis device\b/g, 'It').replace(/\bthis device\b/g, 'it'))
+    const callId = shortId(input.call?.id)
+    const link = input.connections.filter(c => c.current && c.remote === other.device)
+    const outbound = link.length === 1 && link[0]!.connection === 'connected' ? link[0]!.stats?.outbound : undefined
+    const idle = callId && callId !== '?' && other.facts.cl?.on && other.facts.cl.id === callId &&
+      outbound?.length && outbound.every(row => row.bytes === 0 && row.packets === 0) && noLocalMedia(input)
+    const hints = diagnosticHints(inputFromShared(other.facts, other.device, input.app.now),
+      idle ? shortId(input.call?.ownDevice) : undefined).map(hint => hint.replace(/\bThis device\b/g, 'It').replace(/\bthis device\b/g, 'it'))
     return `- ${id} · ${other.facts.p} · ${other.facts.v}: ${hints.length ? hints.join(' ') : 'nothing stands out.'}`
   })]
 }
@@ -558,7 +639,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
     '',
     'What stands out:',
     ...(hints.length ? hints.map(hint => `- ${hint}`) : [others?.length ? '- Nothing stands out on this device.' : '- Nothing stands out on this device. Compare with a paste from the other device.']),
-    ...(others ? ['', ...othersLines(others, input.app.now)] : []),
+    ...(others ? ['', ...othersLines(others, input)] : []),
     '',
     ...GUIDE,
     ...(others ? [OTHERS_GUIDE] : []),
