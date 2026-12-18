@@ -52,6 +52,28 @@ text. A missing field means an older manifest and leaves the version-only
 prompt unchanged. The field is additive to schema version 1, so older apps
 ignore it; its bytes receive the same signature verification as the APK hash.
 
+Both manifests may also carry two policy fields, additive to the existing
+schema and covered by the same signature because the signature covers the
+whole file:
+
+- `published`: when the release was published, as a full UTC timestamp,
+  `YYYY-MM-DDTHH:MM:SSZ` with optionally one to three fractional digits.
+  `node scripts/update-signing.mjs sign` sets it to the signing time when it
+  is absent or is not a full UTC timestamp (an old date-only value), and
+  leaves a full timestamp alone, so re-signing never moves it. Release
+  tooling must not copy it from the previous release. A client treats anything
+  else as "no release time".
+- `applyWhenIdle`: boolean. Only `true` lets a client apply the release
+  without being asked, and only once `published` is at least 24 hours old by
+  the client's own clock and not in the future. Absent or `false` (or any
+  other value) means the notice only, so re-signing a manifest without the
+  flag stops automatic applies.
+
+The message construction did not change: copies deployed before these fields
+existed verify new manifests and ignore the fields. `vectors/update-manifest.json`
+carries manifests with and without the fields, each field tampered after
+signing, and the policy reading (`policyCases`).
+
 An app that has verified the manifest then takes from it the download's
 SHA-256 and its size in bytes, and:
 

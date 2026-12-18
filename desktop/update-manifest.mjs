@@ -71,6 +71,68 @@ export function compareVersions(a, b) {
   return 0
 }
 
+/** Automatic apply waits until a release is at least this old. */
+export const SOAK_MS = 24 * 60 * 60_000
+
+const PUBLISHED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
+
+/**
+ * Milliseconds since the epoch for a signed `published` value, or undefined.
+ * Only a full UTC timestamp counts: `YYYY-MM-DDTHH:MM:SSZ`, optionally with
+ * one to three fractional digits. A bare date (what release tooling wrote
+ * before this field mattered), a zone offset or any other shape is refused,
+ * so the soak never runs off a value that could be a day out.
+ */
+export function parsePublished(value) {
+  if (typeof value !== 'string') return undefined
+  const parts = PUBLISHED.exec(value)
+  if (!parts) return undefined
+  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number)
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) return undefined
+  const date = new Date(ms)
+  // Date.parse accepts 2026-02-31T..; require the fields to round-trip.
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day
+    || date.getUTCHours() !== hour || date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) return undefined
+  return ms
+}
+
+/**
+ * What a verified manifest says about applying without being asked. Only
+ * `applyWhenIdle === true` switches it on; absent, false or any other value
+ * is off, so removing the flag from a re-signed manifest is the kill switch.
+ * Only call it on bytes `verifyManifest` accepted.
+ */
+export function manifestPolicy(bytes) {
+  const manifest = JSON.parse(Buffer.from(bytes).toString('utf8'))
+  return {
+    applyWhenIdle: manifest?.applyWhenIdle === true,
+    publishedMs: parsePublished(manifest?.published),
+  }
+}
+
+/** Whether a release may be applied automatically at `now` (ms): the flag is
+ *  on and the signed release time is a valid time, not in the future, and at
+ *  least `soakMs` old by this machine's clock. */
+export function mayApplyAutomatically({ applyWhenIdle, publishedMs }, now, soakMs = SOAK_MS) {
+  return applyWhenIdle === true && Number.isFinite(publishedMs) && publishedMs <= now && now - publishedMs >= soakMs
+}
+
+/**
+ * Release-time stamping, for `scripts/update-signing.mjs sign`. Returns the
+ * manifest text with `published` set to `now` when it is absent or is not a
+ * full UTC timestamp (an old date-only value), and the text unchanged
+ * otherwise, so re-signing a release never moves its release time. Leaves
+ * every other field and the two-space layout alone.
+ */
+export function stampPublished(text, now = new Date()) {
+  const manifest = JSON.parse(text)
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('manifest is not an object')
+  if (parsePublished(manifest.published) !== undefined) return text
+  manifest.published = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return `${JSON.stringify(manifest, null, 2)}\n`
+}
+
 /** The archive this platform updates from, by file name. Only platforms the
  *  app can replace itself on are listed: the Mac has Squirrel and the
  *  Debian package has apt. */

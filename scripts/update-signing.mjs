@@ -3,7 +3,8 @@
 //
 //   node scripts/update-signing.mjs generate   make the release and recovery keys, once
 //   node scripts/update-signing.mjs sign       sign site/downloads/release.json and
-//                                              site/android-release.json with the release key
+//                                              site/android-release.json with the release key,
+//                                              first stamping `published` if it is not a full UTC time
 //   node scripts/update-signing.mjs check      verify both against the keys built into the apps
 //
 // Keys live in KITHMOOT_UPDATE_KEYS (default ~/.kithmoot-signing/update), as
@@ -14,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MANIFESTS, UPDATE_KEYS, signedMessage, verifyManifest } from '../desktop/update-manifest.mjs'
+import { MANIFESTS, UPDATE_KEYS, signedMessage, stampPublished, verifyManifest } from '../desktop/update-manifest.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const site = resolve(root, 'site')
@@ -54,8 +55,11 @@ function signAll(name) {
   const pub = rawPublic(key)
   if (!UPDATE_KEYS.includes(pub)) fail(`the ${name} key is not one the apps trust`)
   for (const { label, path } of files) {
+    // The release time is set here, before signing, so the signature covers it.
+    const before = readFileSync(path, 'utf8')
+    const stamped = stampPublished(before)
+    if (stamped !== before) writeFileSync(path, stamped)
     const bytes = readFileSync(path)
-    JSON.parse(bytes.toString('utf8'))
     const sig = sign(null, signedMessage(label, bytes), key).toString('base64')
     writeFileSync(`${path}.sig`, `${sig}\n`)
     console.log(`signed ${label}`)
