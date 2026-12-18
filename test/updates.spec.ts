@@ -12,7 +12,7 @@ const offeredNotes = {
   changes: ['The offered update includes a new call control.'],
 }
 
-async function releaseServer(options: { beforeWorkerResponse?: () => Promise<void> } = {}) {
+async function releaseServer(options: { beforeWorkerResponse?: () => Promise<void>; applyWhenIdle?: boolean } = {}) {
   let revision = 1
   let delayActivation = 0
   let closed = false
@@ -65,6 +65,8 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
       }
       if (notesPath !== relative) {
         body = body.toString().replace(/postMessage\(.*\)/, () => `postMessage(${JSON.stringify(offeredNotes)})`)
+        // A build made with KITHMOOT_APPLY_WHEN_IDLE=true a long time ago.
+        if (options.applyWhenIdle) body = body.toString().replace(/const POLICY = .*/, 'const POLICY = {"applyWhenIdle":true,"builtAt":"2020-01-01T00:00:00Z"}')
       }
       if (relative === 'whats-new.json') body = JSON.stringify({ ...offeredNotes, title: 'Later release on the server' })
       res.writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
@@ -475,4 +477,78 @@ test('reading offered release notes does not activate the waiting update', async
     await page.locator('#releaseNotes [data-notes-close]').click()
     await expect(page.locator('#updateNotice')).toBeVisible()
   } finally { await context.close(); await release.close() }
+})
+
+test('a day-old release marked for idle applies itself after a countdown, and Cancel holds it off for an hour', async ({ browser }) => {
+  const release = await releaseServer({ applyWhenIdle: true })
+  const context = await browser.newContext({ serviceWorkers: 'allow' })
+  await context.routeWebSocket(/.*/, ws => ws.close())
+  try {
+    const page = await context.newPage()
+    page.on('dialog', dialog => { throw new Error(`Unexpected browser dialog: ${dialog.message()}`) })
+    await context.clock.install()
+    await page.goto(release.base)
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    release.publish()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.locator('#updateNotice')).toBeVisible()
+    // Not before a quiet minute: the page was just opened.
+    await context.clock.fastForward(10_000)
+    await expect(page.locator('#updateCancel')).toBeHidden()
+    await context.clock.fastForward(60_000)
+    await expect(page.locator('#updateCancel')).toBeVisible()
+    await expect(page.locator('#updateNotice')).toContainText('KithMoot will update in 20 seconds')
+    await page.locator('#updateCancel').click()
+    await expect(page.locator('#updateCancel')).toBeHidden()
+    await expect(page.locator('#updateNotice')).toContainText('Update')
+    expect(await page.evaluate(() => Number(localStorage.getItem('kithmoot.update-snooze')) > Date.now() + 3_000_000)).toBe(true)
+    // Fifty minutes later it is still holding off; after the hour it counts again.
+    await context.clock.fastForward(50 * 60_000)
+    await expect(page.locator('#updateCancel')).toBeHidden()
+    await context.clock.fastForward(11 * 60_000)
+    await expect(page.locator('#updateCancel')).toBeVisible()
+    await Promise.all([page.waitForEvent('load', { timeout: 20_000 }), context.clock.runFor(25_000)])
+    await expect(page.locator('#updateNotice')).toBeHidden()
+    expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  } finally {
+    await context.close()
+    await release.close()
+  }
+})
+
+test('another tab with a text field in focus keeps the update from applying, and this tab is not reloaded', async ({ browser }) => {
+  const release = await releaseServer({ applyWhenIdle: true })
+  const context = await browser.newContext({ serviceWorkers: 'allow' })
+  await context.routeWebSocket(/.*/, ws => ws.close())
+  try {
+    const first = await context.newPage()
+    first.on('dialog', dialog => { throw new Error(`Unexpected browser dialog: ${dialog.message()}`) })
+    await context.clock.install()
+    await first.goto(release.base)
+    await first.evaluate(async () => { await navigator.serviceWorker.ready })
+    await first.reload()
+    await expect.poll(() => first.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    const second = await context.newPage()
+    await second.goto(release.base)
+    await expect.poll(() => second.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    // The second tab has a text field in front of the person.
+    await second.evaluate(() => { const field = document.createElement('input'); document.body.append(field); field.focus() })
+    await first.evaluate(() => { (window as unknown as { stayed: boolean }).stayed = true })
+    release.publish()
+    await first.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(first.locator('#updateNotice')).toBeVisible()
+    await context.clock.fastForward(70_000)
+    // The first tab is idle and counts down; the second refuses when the worker asks.
+    await expect(first.locator('#updateCancel')).toBeVisible()
+    await context.clock.runFor(25_000)
+    await expect(first.locator('#updateCancel')).toBeHidden()
+    await expect(first.locator('#updateNotice')).toBeVisible()
+    expect(await first.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null)).toBe(true)
+    expect(await first.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true)
+  } finally {
+    await context.close()
+    await release.close()
+  }
 })
