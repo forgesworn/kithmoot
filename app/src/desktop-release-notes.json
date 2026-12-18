@@ -1,5 +1,13 @@
 [
   {
+    "desktopVersion": "0.1.279",
+    "date": "18 December 2026",
+    "title": "Screen drawings fade away together",
+    "changes": [
+      "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
+    ]
+  },
+  {
     "desktopVersion": "0.1.278",
     "date": "18 December 2026",
     "title": "Recover sooner when a call relay goes quiet",
