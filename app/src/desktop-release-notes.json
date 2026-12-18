@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.277",
+    "date": "18 December 2026",
+    "title": "Speak sooner after switching relays",
+    "changes": [
+      "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
+      "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
+    ]
+  },
+  {
     "desktopVersion": "0.1.276",
     "date": "18 December 2026",
     "title": "Fresh audio when you unmute",

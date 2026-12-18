@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-18-microphone-unmute",
+  "id": "2026-12-18-standby-speech",
   "date": "18 December 2026",
-  "title": "Fresh audio when you unmute",
+  "title": "Speak sooner after switching relays",
   "changes": [
-    "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call.",
-    "You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again."
+    "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
+    "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
   ]
 }
