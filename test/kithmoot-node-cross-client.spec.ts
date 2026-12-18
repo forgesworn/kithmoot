@@ -223,7 +223,17 @@ test('browser keeper and native guest sustain local relay video both ways and re
       expect(newFrames, 'video must arrive in every 30 second interval, including after ICE renewal').toBeGreaterThan(0)
       previous = counters; totalFrames += newFrames
       samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
-      console.log(`Browser/native media sample ${i + 1}/${intervals}: ${received.framesDecoded} browser frames`)
+      // Packets without frames is a receiver waiting for a keyframe; no packets is a sender that stopped.
+      const video = await page.evaluate(async () => {
+        const rows: string[] = []
+        for (const [index, peer] of ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).entries()) {
+          const stats = await peer.getStats().catch(() => null)
+          stats?.forEach(row => { if (row.type === 'inbound-rtp' && row.kind === 'video' && row.packetsReceived)
+            rows.push(`${index}/${row.ssrc}: packets=${row.packetsReceived} frames=${row.framesDecoded ?? 0} keyframes=${row.keyFramesDecoded ?? 0} pli=${row.pliCount ?? 0} dropped=${row.framesDropped ?? 0}`) })
+        }
+        return rows.join('; ')
+      })
+      console.log(`Browser/native media sample ${i + 1}/${intervals} at ${new Date().toISOString()}: ${received.framesDecoded} browser frames, ${newFrames} new, ${resets} counter resets; ${video}`)
     }
     await expect(page.locator('#chatLog')).toContainText(`Native guest completed ${sustain} seconds of browser video`, { timeout: 45_000 })
     const rotation = await page.evaluate(() => (window as unknown as { __kithmootNodeRotation?: () => { kept: number; fellBack: number } | undefined }).__kithmootNodeRotation?.())
