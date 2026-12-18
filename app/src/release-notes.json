@@ -1,10 +1,8 @@
 {
-  "id": "2026-12-18-relay-recovery",
+  "id": "2026-12-18-share-marks",
   "date": "18 December 2026",
-  "title": "Recover sooner when a call relay goes quiet",
+  "title": "Screen drawings fade away together",
   "changes": [
-    "If your primary call relay stops responding, KithMoot can switch to your approved standby relay sooner.",
-    "When both callers connect at once through a relay with a standby, KithMoot can start a fresh connection to avoid one-way sound.",
-    "Unmuting now discards the first small block of microphone input in case it includes sound from just before the click."
+    "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
   ]
 }

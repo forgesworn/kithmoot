@@ -127,6 +127,28 @@ describe('ShareMarks', () => {
     expect(painter).toHaveBeenCalledTimes(calls)
   })
 
+  it('clears every painter when the final stroke expires between their paints', () => {
+    let now = 0
+    const queue: (() => void)[] = []
+    const marks = new ShareMarks(() => now, fn => queue.push(fn))
+    let preview = 0, expanded = 0
+    marks.subscribe(() => {
+      preview = marks.alive('screen').length
+      // The preview painted the last faint mark. By the time the
+      // expanded viewer reads it, its three seconds have elapsed.
+      if (now === MARK_LIFETIME_MS - 1) now++
+    })
+    marks.subscribe(() => { expanded = marks.alive('screen').length })
+    marks.remember(stroke('screen', 'line'), ME)
+    expect([preview, expanded]).toEqual([1, 1])
+    now = MARK_LIFETIME_MS - 1
+    queue.shift()!()
+    now += 50
+    queue.shift()?.()
+    expect([preview, expanded]).toEqual([0, 0])
+    expect(queue).toHaveLength(0)
+  })
+
   it('ignores a stroke it already holds and clears a share on request', () => {
     const { marks } = harness()
     marks.remember(stroke('share-a', 's1'), ME)

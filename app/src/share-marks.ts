@@ -208,8 +208,10 @@ export class ShareMarks {
     this.#ticking = true
     this.#later(() => {
       this.#ticking = false
-      this.#notify()
+      // Decide before painting. If a mark expires between two painters,
+      // the first still needs another tick to clear its canvas and legend.
       if (this.any) this.#tick()
+      this.#notify()
     }, TICK_MS)
   }
 }
