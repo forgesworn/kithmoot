@@ -43,9 +43,11 @@ const bundledNotes = desktop ? desktopNotesFor(desktopNotes, desktopVersion) : r
 if (!bundledNotes) throw new Error(`Add one summary for Desktop ${desktopVersion} to app/src/desktop-release-notes.json`)
 // Older web clients read the top-level fields. Never label those as a desktop release.
 const notesSource = JSON.stringify(desktop ? bundledNotes : { ...releaseNotes, desktop: desktopNotes })
-// Off unless the build says otherwise: this release's worker then only ever
-// shows the notice. See docs/updates.md.
-const applyWhenIdle = !desktop && process.env.KITHMOOT_APPLY_WHEN_IDLE === 'true'
+// On unless the build says KITHMOOT_APPLY_WHEN_IDLE=false: that is the web's
+// kill switch, and this release's worker then only ever shows the notice. The
+// desktop build takes its answer from the signed manifest instead. See
+// docs/updates.md.
+const applyWhenIdle = !desktop && process.env.KITHMOOT_APPLY_WHEN_IDLE !== 'false'
 const notesWorker = releaseWorkerSource(releaseNotes, { applyWhenIdle })
 const notesScript = `release-notes-${createHash('sha256').update(notesWorker).digest('hex').slice(0, 16)}.js`
 const whatsNew = (): Plugin => ({

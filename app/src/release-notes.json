@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-18-share-marks",
+  "id": "2026-12-18-update-when-idle",
   "date": "18 December 2026",
-  "title": "Screen drawings fade away together",
+  "title": "Updates can install themselves when you are idle",
   "changes": [
+    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing.",
     "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
   ]
 }

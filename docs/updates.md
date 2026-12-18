@@ -151,11 +151,11 @@ sign with the new key.
 
 From desktop 0.1.280 and a web build made for it, a ready update can install
 itself when nothing could be lost. Nothing changes unless the release says so:
-the signed manifest must carry `applyWhenIdle: true`, or, for the web, the
-build must have been made with `KITHMOOT_APPLY_WHEN_IDLE=true`. There is no
-waiting period. Removing the flag from a re-signed manifest, or building the
-web app without the variable, stops it: the notice only. The web build is off
-unless the variable is set, so an ordinary build is unchanged.
+the signed manifest must carry `applyWhenIdle: true`. The web build applies
+by default; it is the web's kill switch, and building with
+`KITHMOOT_APPLY_WHEN_IDLE=false` makes a release that only shows the notice.
+There is no waiting period. Removing the flag from a re-signed manifest stops
+it on desktop: the notice only.
 
 - **Rule.** The page shows "Updating in 10 s · Cancel" and counts down 10 seconds
   (the numbers are hidden from screen readers, which are told at the start and

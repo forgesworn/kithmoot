@@ -65,8 +65,9 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
       }
       if (notesPath !== relative) {
         body = body.toString().replace(/postMessage\(.*\)/, () => `postMessage(${JSON.stringify(offeredNotes)})`)
-        // A build made with KITHMOOT_APPLY_WHEN_IDLE=true.
-        if (options.applyWhenIdle) body = body.toString().replace(/const POLICY = .*/, 'const POLICY = {"applyWhenIdle":true}')
+        // The real build applies when idle unless KITHMOOT_APPLY_WHEN_IDLE=false. The
+        // other tests here are about the manual flow, so the offered release says what each test wants.
+        body = body.toString().replace(/const POLICY = .*/, `const POLICY = {"applyWhenIdle":${options.applyWhenIdle === true}}`)
       }
       if (relative === 'whats-new.json') body = JSON.stringify({ ...offeredNotes, title: 'Later release on the server' })
       res.writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
