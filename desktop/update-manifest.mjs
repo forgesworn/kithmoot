@@ -140,14 +140,19 @@ export function stampPublished(text, now = new Date(), previousText = undefined)
   return `${JSON.stringify(manifest, null, 2)}\n`
 }
 
-/** The archive this platform updates from, by file name. Only platforms the
- *  app can replace itself on are listed: the Mac has Squirrel and the
- *  Debian package has apt. */
+/** The archive this platform updates from, by file name. Only the folders the
+ *  archive updater can replace are listed (the Windows ZIP and the Linux
+ *  tarball); the Mac zip is `macArchiveFor`, and the Debian package has apt. */
 export const archiveFor = (platform, arch, version) => ({
   'win32:x64': `KithMoot-${version}-windows-x64.zip`,
   'linux:x64': `KithMoot-${version}-linux-x64.tar.gz`,
   'linux:arm64': `KithMoot-${version}-linux-arm64.tar.gz`,
 })[`${platform}:${arch}`]
+
+/** The Mac's zip. Not in `archiveFor`: the archive updater replaces a folder
+ *  itself, and the Mac hands this zip to Squirrel.Mac, which checks its code
+ *  signature and replaces the app. */
+export const macArchiveFor = (arch, version) => arch === 'arm64' ? `KithMoot-${version}-mac-arm64.zip` : undefined
 
 /** Where a desktop archive is served from. */
 export const archiveUrl = (origin, version, filename) => `${origin}/apk/desktop/${version}/${filename}`
@@ -167,7 +172,7 @@ export function desktopUpdate(bytes, { currentVersion, platform, arch }) {
   // Never sideways or backwards: an old signed manifest replayed by the
   // server can at worst keep this copy where it is.
   if (compareVersions(version, currentVersion) <= 0) return undefined
-  const filename = archiveFor(platform, arch, version)
+  const filename = platform === 'darwin' ? macArchiveFor(arch, version) : archiveFor(platform, arch, version)
   if (!filename) return undefined
   const file = files.find(entry => entry?.filename === filename)
   if (!file) return undefined

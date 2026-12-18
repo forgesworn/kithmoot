@@ -7,7 +7,7 @@ compromised download server cannot use that path to install anything.
 
 | Client | Updated by | What it trusts |
 |--------|-----------|----------------|
-| Mac (Apple Silicon) | Squirrel.Mac, `desktop/updater.mjs` | Apple Developer ID code signature, checked against the running app's signing requirement |
+| Mac (Apple Silicon) | Squirrel.Mac, fed by `desktop/mac-feed.mjs` and `desktop/updater.mjs` | The signed update manifest (size and SHA-256 of the zip), then the Apple Developer ID code signature, checked against the running app's signing requirement |
 | Linux `.deb` | apt | The KithMoot archive key in the package's `Signed-By` |
 | Windows ZIP | `desktop/archive-updater.mjs` | The signed update manifest, below |
 | Linux tarball | `desktop/archive-updater.mjs` | The signed update manifest |
@@ -185,13 +185,26 @@ it on desktop: the notice only.
   one. Whether the person had it switched on, and the window's visibility, are
   put back after the restart. Joining a
   call and sending are refused while the window shows "Restarting…".
-- **Mac.** Stays on the notice and a person's approval. Squirrel.Mac keeps one
-  downloaded update and what a second check does to it is not known, so a
-  staged Mac update is not superseded either. Its feed request carries the
-  reduced User-Agent, but Squirrel's zip request is made by the system with
-  its default `KithMoot/<bundle version> CFNetwork/...` User-Agent: read from
-  the source, not captured, and unfixed. Fixing it means downloading the zip
-  through the app (a signed manifest, then a loopback feed), which is not done.
+- **Mac.** The same rules as everywhere else. From 0.1.280 the main process
+  fetches `downloads/release.json` and its signature itself (`net.fetch`,
+  reduced User-Agent, redirects refused, no cookies), takes
+  `KithMoot-<version>-mac-arm64.zip` from it, downloads that with the signed
+  size and SHA-256 enforced as it streams, and then serves Squirrel a JSON
+  feed and that one file from `desktop/mac-feed.mjs`: a server on
+  `127.0.0.1` on an ephemeral port, GET only, two paths under a random
+  token, a Host check, the file re-checked before each send, closed once the
+  zip has gone out (or after 15 minutes, or on quit). Squirrel's own
+  requests therefore never leave the machine, which is how the app's bundle
+  version stays off the network (Squirrel builds its zip request as a bare
+  request, so a header set with `setFeedURL` never reached it). Squirrel
+  still checks the code signature. The check repeats every ten minutes
+  with jitter, and a newer release replaces a staged one once it is itself
+  downloaded. Not tested end to end: that needs a Developer ID signed build
+  and an older signed build to upgrade, which only the owner can make; what
+  Squirrel does when a second feed is set after one update is downloaded, and
+  whether `quitAndInstall` applies the newer one, are read from its source,
+  not observed. Mac copies before 0.1.280 keep reading
+  `downloads/updates/darwin/arm64/RELEASES.json`, which must stay.
 - **User-Agent.** Desktop sets `app.userAgentFallback` before `ready` to
   Chrome's reduced form with no app or Electron token (`desktop/user-agent.mjs`).
   `desktop/test/user-agent-wire.mjs` drives the page, a WebSocket and

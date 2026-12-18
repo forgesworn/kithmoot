@@ -5,6 +5,7 @@ import { MarksOverlay, MARKS_URL, MARKS_WINDOW, MARKS_TOOLS_URL, MARKS_TOOLS_WIN
 import { createDesktopUpdater, macCopiesRunning } from './updater.mjs'
 import { createPackageUpdater, packageVersionFile, readPackageVersion } from './package-updater.mjs'
 import { UPDATE_ORIGIN, createArchiveUpdater } from './archive-updater.mjs'
+import { createMacStager } from './mac-feed.mjs'
 import { clearRestoreMarker, consumeRestoreMarker, createPolicyReader, decideAutomaticApply, relayIdle, writeRestoreMarker } from './auto-apply.mjs'
 import { buildContextMenuTemplate } from './context-menu.mjs'
 import { buildAppMenuTemplate, sanitiseRoomMenuState, MENU_COMMANDS, EMPTY_STATE } from './app-menu.mjs'
@@ -135,6 +136,13 @@ const updates = packageManaged
       attemptFile: join(app.getPath('userData'), 'desktop-update-requested'),
       autoUpdater, platform: process.platform, arch: process.arch, packaged: app.isPackaged,
       userAgent: wireUserAgent, notify: updateNotify, log: updateLog,
+      // This process reads the signed manifest and downloads the zip, then
+      // serves Squirrel a feed and that file from loopback, so Squirrel's own
+      // requests never carry the app's version off the machine.
+      stage: createMacStager({
+        fetch: (url, options) => net.fetch(url, options), updatesDir: join(app.getPath('userData'), 'updates', 'mac'),
+        origin: UPDATE_ORIGIN, arch: process.arch, currentVersion: app.getVersion(), log: updateLog,
+      }),
     })
     // The Windows ZIP and the Linux tarball: a signed manifest, a verified
     // download, and a swap on restart.
@@ -151,7 +159,7 @@ const updates = packageManaged
     })
 // Applying a ready update without being asked: the page says the person is
 // idle, this process decides from the window, the relay and the signed
-// manifest as it stands (desktop/auto-apply.mjs). The Mac stays on the notice.
+// manifest as it stands (desktop/auto-apply.mjs). The Mac follows the same rules.
 const updateRestoreFile = join(app.getPath('userData'), 'update-restore.json')
 const restoredAfterUpdate = consumeRestoreMarker(updateRestoreFile)
 const policyReader = createPolicyReader({ fetch: (url, options) => net.fetch(url, options), origin: UPDATE_ORIGIN })
@@ -337,7 +345,7 @@ function keepListening({ startedHidden = false } = {}) {
 }
 function showAbout() {
   void dialog.showMessageBox(win, {
-    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Windows and the Linux tar.gz, an update can restart KithMoot by itself after a countdown, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
+    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed updates download quietly. On the Mac, Windows and the Linux tar.gz, an update can restart KithMoot by itself after a 10-second countdown that Cancel stops, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
   })
 }
 async function openTorOnly() {
@@ -863,7 +871,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     })
     // What the signed manifest says about applying this staged update, for the page's countdown.
     ipcMain.handle('desktop:update-policy', async event => {
-      if (!updateSender(event) || process.platform === 'darwin') return undefined
+      if (!updateSender(event)) return undefined
       const { staged, policy } = await stagedPolicy()
       if (!policy || policy.version !== staged) return undefined
       return { applyWhenIdle: policy.applyWhenIdle }
@@ -1053,6 +1061,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     }
     attachments.closeAll()
     waylandWindows?.stopAll()
+    updates.stop?.()
   })
   app.on('window-all-closed', () => { if (hostingQuit.quitting || process.platform !== 'darwin') app.quit() })
 }

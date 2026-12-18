@@ -26,6 +26,7 @@ export function createDesktopUpdater({
   currentVersion,
   attemptFile,
   userAgent,
+  stage,
   anotherCopyRunning = () => false,
   notify = () => {},
   log = () => {},
@@ -54,11 +55,15 @@ export function createDesktopUpdater({
     notify(state())
   }
   // Every ten minutes, jittered, backed off while checks or downloads fail.
-  // Unlike the archive updater this stops once an update is ready: Squirrel
-  // keeps one downloaded update and what a second check does to it is not
-  // known here, so a staged Mac update is not superseded (docs/updates.md).
+  // With `stage` (the signed path, below) it keeps asking while an update is
+  // ready, so a newer release replaces a staged one. Without it, the old
+  // feed, it stops once an update is ready: Squirrel keeps one downloaded
+  // update and what a second check does to it is not known here.
+  let busy = false
+  let feed
+  const closeFeed = () => { try { feed?.close() } catch { /* already closed */ } feed = undefined }
   const ticker = createTicker({
-    run: () => { check() },
+    run: () => check(),
     initialDelayMs, intervalMs, maxIntervalMs, random, setTimeoutFn, clearTimeoutFn,
     failures: () => failures,
   })
@@ -72,7 +77,44 @@ export function createDesktopUpdater({
       transition('error', { message: unverifiedError, unverified: true })
     } else transition('error', { message: genericError })
   }
+  // The signed path: this process reads the signed manifest, downloads and
+  // verifies the zip, and serves Squirrel a feed and that file from loopback
+  // (mac-feed.mjs). Squirrel's own requests never leave this machine, so the
+  // app's version never reaches the network except through the reduced
+  // User-Agent of this process's own fetches.
+  const checkStaged = async () => {
+    if (!enabled || !started || busy || installRequested || ['checking', 'downloading'].includes(current.phase)) return false
+    busy = true
+    // While ready, the visible state never moves until a newer one is itself
+    // downloaded: a failed or empty check must not hide "ready".
+    const holding = current.phase === 'ready'
+    try {
+      if (!holding) transition('checking')
+      closeFeed()
+      let next
+      try { next = await stage({ readyVersion: holding ? current.version : undefined }) }
+      catch (error) {
+        failures++
+        if (holding) { log(error instanceof Error ? error : new Error('Unknown updater error')); return false }
+        if (error?.unverified) { log(error); transition('error', { message: unverifiedError, unverified: true }); return false }
+        fail(error)
+        return false
+      }
+      if (!next) { failures = 0; if (!holding) transition('idle'); return false }
+      failures = 0
+      feed = next
+      expected = next.version
+      if (!holding) transition('downloading', { version: next.version })
+      try {
+        autoUpdater.setFeedURL({ url: next.feedUrl, serverType: 'json' })
+        await autoUpdater.checkForUpdates()
+      } catch (error) { closeFeed(); next.discard?.(); fail(error); if (holding) failures++; return false }
+      return true
+    } finally { busy = false }
+  }
+  let expected
   const check = () => {
+    if (stage) return checkStaged()
     if (!enabled || !started || ['checking', 'downloading', 'ready'].includes(current.phase)) return false
     transition('checking')
     let result
@@ -112,17 +154,31 @@ export function createDesktopUpdater({
       } catch { /* No usable record of a previous attempt. */ }
     }
     started = true
-    // The feed request carries the reduced User-Agent. Squirrel's later zip
-    // request does not take these headers (docs/updates.md, residual).
-    try { autoUpdater.setFeedURL({ url: UPDATE_FEED, serverType: 'json', ...(userAgent && { headers: { 'User-Agent': userAgent } }) }) }
-    catch (error) { started = false; fail(error); return false }
+    // With `stage`, Squirrel is only ever pointed at the loopback feed of a
+    // staged update, from checkStaged. Otherwise the feed request carries the
+    // reduced User-Agent; Squirrel's zip request cannot (docs/updates.md).
+    if (!stage) {
+      try { autoUpdater.setFeedURL({ url: UPDATE_FEED, serverType: 'json', ...(userAgent && { headers: { 'User-Agent': userAgent } }) }) }
+      catch (error) { started = false; fail(error); return false }
+    }
     autoUpdater.on('checking-for-update', () => { if (current.phase !== 'ready') transition('checking') })
     autoUpdater.on('update-available', () => { if (current.phase !== 'ready') transition('downloading') })
     autoUpdater.on('update-not-available', () => { failures = 0; if (current.phase !== 'ready') transition('idle') })
-    autoUpdater.on('error', fail)
+    autoUpdater.on('error', error => { closeFeed(); fail(error) })
     autoUpdater.on('update-downloaded', (_event, _notes, releaseName) => {
-      if (current.phase === 'ready') return
       const version = typeof releaseName === 'string' ? releaseName.trim() : ''
+      if (stage) {
+        // Squirrel has its own copy now. A newer release may replace a ready one.
+        closeFeed()
+        try {
+          if (compareVersions(version, currentVersion) <= 0 || (expected && version !== expected)) { if (current.phase !== 'ready') transition('idle'); return }
+          if (current.phase === 'ready' && compareVersions(version, current.version) <= 0) return
+        } catch { fail(new Error('Invalid desktop release version')); return }
+        failures = 0
+        transition('ready', { version, ...(version === interrupted && { interrupted: true }) })
+        return
+      }
+      if (current.phase === 'ready') return
       // Our signed app's feed uses the exact x.y.z release name. An old
       // event must not stop the polling timer or offer a sideways restart.
       try {
@@ -137,5 +193,6 @@ export function createDesktopUpdater({
     return true
   }
 
-  return Object.freeze({ start, check, install, state })
+  const stop = () => { ticker.stop(); closeFeed() }
+  return Object.freeze({ start, check, install, state, stop })
 }

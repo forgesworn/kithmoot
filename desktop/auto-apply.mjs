@@ -67,9 +67,6 @@ export function relayIdle(relay) {
 export function decideAutomaticApply(facts) {
   const no = reason => ({ ok: false, reason })
   const { platform, staged, policy, now, relay, callActive, suspended, quitting, window, attempted } = facts
-  // The Mac's updater cannot yet keep a version off the wire when it fetches
-  // the zip: it stays on the notice.
-  if (platform === 'darwin') return no('mac-notice-only')
   if (typeof staged !== 'string' || !staged) return no('nothing-staged')
   if (attempted?.has(staged)) return no('already-attempted')
   if (!policy || policy.version !== staged) return no('manifest-does-not-name-staged')

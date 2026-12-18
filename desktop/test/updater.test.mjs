@@ -199,3 +199,126 @@ test('the Mac checks every ten minutes with jitter, backs off while downloads fa
   native.emit('update-downloaded', {}, '', '0.1.11')
   assert.equal(timeouts.size, 0, 'a ready update stops the checks')
 })
+
+// ---- the signed path: the main process stages the zip, Squirrel sees only loopback ----
+
+function signedFixture(overrides = {}) {
+  const staging = { calls: [], queue: [], closed: [], discarded: [] }
+  const stage = async options => {
+    staging.calls.push(options)
+    const next = staging.queue.shift()
+    if (next instanceof Error) throw next
+    return next && {
+      version: next, feedUrl: `http://127.0.0.1:5000/token-${next}/feed.json`,
+      close: () => staging.closed.push(next), discard: () => staging.discarded.push(next),
+    }
+  }
+  const base = fixture({ stage, currentVersion: '0.1.279', ...overrides })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  return { ...base, staging, settle }
+}
+
+test('with a staged feed, Squirrel is never pointed at the site, only at the loopback feed of a verified zip', async () => {
+  const f = signedFixture({ userAgent: 'Mozilla/5.0 (Macintosh) Chrome/152.0.0.0 Safari/537.36' })
+  f.updater.start()
+  assert.deepEqual(f.calls.feed, [], 'no setFeedURL at start')
+  f.staging.queue.push('0.2.0')
+  f.fireInitial(); await f.settle()
+  assert.deepEqual(f.calls.feed, [{ url: 'http://127.0.0.1:5000/token-0.2.0/feed.json', serverType: 'json' }])
+  assert.equal(f.calls.checks, 1)
+  assert.deepEqual(f.updater.state(), { phase: 'downloading', version: '0.2.0' })
+  assert.ok(f.calls.feed.every(entry => !JSON.stringify(entry).includes('forgesworn')))
+  f.native.emit('update-downloaded', {}, '', '0.2.0')
+  assert.deepEqual(f.updater.state(), { phase: 'ready', version: '0.2.0' })
+  assert.deepEqual(f.staging.closed, ['0.2.0'], 'the feed closes once Squirrel has the file')
+})
+
+test('nothing newer leaves it idle and a failed stage backs off', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push(undefined)
+  f.fireInitial(); await f.settle()
+  assert.equal(f.updater.state().phase, 'idle')
+  assert.equal(f.calls.checks, 0)
+  const g = signedFixture()
+  g.updater.start()
+  g.staging.queue.push(new Error('offline'))
+  g.fireInitial(); await g.settle()
+  assert.equal(g.updater.state().phase, 'error')
+  assert.equal(g.calls.logged.length, 1)
+})
+
+test('a zip that fails its signature or digest says so, and starts nothing', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push(Object.assign(new Error('download does not match the signed manifest'), { unverified: true }))
+  f.fireInitial(); await f.settle()
+  assert.equal(f.updater.state().phase, 'error')
+  assert.equal(f.updater.state().unverified, true)
+  assert.equal(f.calls.checks, 0)
+  assert.deepEqual(f.calls.feed, [])
+})
+
+test('it keeps checking while an update is ready, and a newer release replaces it only once downloaded', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push('0.2.0')
+  f.fireInitial(); await f.settle()
+  f.native.emit('update-downloaded', {}, '', '0.2.0')
+  assert.equal(f.intervals.size, 1, 'the ticker is still running')
+  // Nothing newer: still ready. A failure: still ready.
+  f.staging.queue.push(undefined, new Error('offline'))
+  assert.equal(await f.updater.check(), false); assert.equal(await f.updater.check(), false)
+  assert.deepEqual(f.updater.state(), { phase: 'ready', version: '0.2.0' })
+  assert.deepEqual(f.staging.calls.slice(-2), [{ readyVersion: '0.2.0' }, { readyVersion: '0.2.0' }])
+  // A newer one: the feed moves, the visible state does not until it is down.
+  f.staging.queue.push('0.3.0')
+  assert.equal(await f.updater.check(), true)
+  assert.deepEqual(f.calls.feed.at(-1), { url: 'http://127.0.0.1:5000/token-0.3.0/feed.json', serverType: 'json' })
+  assert.deepEqual(f.updater.state(), { phase: 'ready', version: '0.2.0' })
+  f.native.emit('update-downloaded', {}, '', '0.3.0')
+  assert.deepEqual(f.updater.state(), { phase: 'ready', version: '0.3.0' })
+  // A stale event for the older release cannot move it back.
+  f.native.emit('update-downloaded', {}, '', '0.2.0')
+  assert.deepEqual(f.updater.state(), { phase: 'ready', version: '0.3.0' })
+})
+
+test('a download event for a version it did not stage, or an old one, is not offered', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push('0.2.0')
+  f.fireInitial(); await f.settle()
+  f.native.emit('update-downloaded', {}, '', '0.9.0')
+  assert.equal(f.updater.state().phase, 'idle')
+  const g = signedFixture()
+  g.updater.start()
+  g.staging.queue.push('0.2.0')
+  g.fireInitial(); await g.settle()
+  g.native.emit('update-downloaded', {}, '', '0.1.0')
+  assert.equal(g.updater.state().phase, 'idle')
+})
+
+test('a Squirrel error closes the feed, and stop closes it and the ticker', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push('0.2.0')
+  f.fireInitial(); await f.settle()
+  f.native.emit('error', new Error('network'))
+  assert.deepEqual(f.staging.closed, ['0.2.0'])
+  f.staging.queue.push('0.2.0')
+  assert.equal(await f.updater.check(), true)
+  f.updater.stop()
+  assert.deepEqual(f.staging.closed, ['0.2.0', '0.2.0'])
+  assert.equal(f.intervals.size, 0)
+})
+
+test('the restart prompt still works from a staged update', async () => {
+  const f = signedFixture()
+  f.updater.start()
+  f.staging.queue.push('0.2.0')
+  f.fireInitial(); await f.settle()
+  assert.equal(f.updater.install(), false, 'not before it is ready')
+  f.native.emit('update-downloaded', {}, '', '0.2.0')
+  assert.equal(f.updater.install(), true)
+  assert.equal(f.calls.installs, 1)
+})

@@ -23,7 +23,6 @@ test('an idle, focused window with a signed manifest for the staged version may 
 
 test('each refusal, by reason', () => {
   const cases = [
-    ['mac-notice-only', { platform: 'darwin' }],
     ['nothing-staged', { staged: undefined }],
     ['already-attempted', { attempted: new Set(['0.2.0']) }],
     ['manifest-does-not-name-staged', { policy: undefined }],
@@ -47,6 +46,12 @@ test('the release time plays no part: just published, in the future or absent st
   for (const publishedMs of [now, now + day, undefined, null]) {
     assert.deepEqual(decideAutomaticApply(facts({ policy: { ...policy, publishedMs } })), { ok: true, restore: { visible: true, hosting: false } })
   }
+})
+
+test('the Mac follows the same rules as everything else', () => {
+  assert.deepEqual(decideAutomaticApply(facts({ platform: 'darwin' })), { ok: true, restore: { visible: true, hosting: false } })
+  assert.deepEqual(decideAutomaticApply(facts({ platform: 'darwin', policy: { ...policy, applyWhenIdle: false } })), { ok: false, reason: 'manifest-does-not-allow' })
+  assert.deepEqual(decideAutomaticApply(facts({ platform: 'darwin', callActive: true })), { ok: false, reason: 'call' })
 })
 
 test('hidden in the tray and idle applies, and says it was hidden', () => {

@@ -256,7 +256,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
             : `This Mac reopened the previous version. Retry the update to ${state.version} and let KithMoot reopen itself.`
         } else {
           // Where a release may apply itself, say so; elsewhere it waits for the person.
-          const itself = desktopAuto && desktop.platform !== 'darwin' ? ' If you are not using it, KithMoot may restart itself after a short countdown, unless your call relay is running.' : ''
+          const itself = desktopAuto ? ' If you are not using it, KithMoot may restart itself after a short countdown, unless your call relay is running.' : ''
           notice.querySelector('span')!.textContent = (state.version
             ? `KithMoot ${state.version} is ready. Restart when you are ready.`
             : 'A signed KithMoot update is ready. Restart when you are ready.') + itself
