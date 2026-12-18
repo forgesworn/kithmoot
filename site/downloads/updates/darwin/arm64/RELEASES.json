@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.276",
+  "currentRelease": "0.1.277",
   "releases": [
     {
-      "version": "0.1.276",
+      "version": "0.1.277",
       "updateTo": {
-        "version": "0.1.276",
-        "name": "0.1.276",
-        "pub_date": "2026-12-18T02:00:24Z",
-        "notes": "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call. You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.276/KithMoot-0.1.276-mac-arm64.zip",
-        "sha256": "658b636dd99ad7d0621519fb5b3117a648a3f7d3bf4beed3603ec421b31d25a4",
-        "size": 213462134
+        "version": "0.1.277",
+        "name": "0.1.277",
+        "pub_date": "2026-12-18T04:41:48Z",
+        "notes": "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute. Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.277/KithMoot-0.1.277-mac-arm64.zip",
+        "sha256": "6d30f91499e7a5d8ae4c2a970486973728e95b133d3a1d188d2743860d3a612b",
+        "size": 213462320
       }
     }
   ]
