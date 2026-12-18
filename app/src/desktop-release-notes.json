@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.276",
+    "date": "18 December 2026",
+    "title": "Fresh audio when you unmute",
+    "changes": [
+      "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call.",
+      "You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again."
+    ]
+  },
+  {
     "desktopVersion": "0.1.275",
     "date": "17 December 2026",
     "title": "Steadier node calls",
