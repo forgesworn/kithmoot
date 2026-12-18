@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.281",
+    "date": "18 December 2026",
+    "title": "Check a frozen call picture",
+    "changes": [
+      "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
+      "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy."
+    ]
+  },
+  {
     "desktopVersion": "0.1.280",
     "date": "18 December 2026",
     "title": "Recover a frozen call picture",
