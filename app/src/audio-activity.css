@@ -152,6 +152,7 @@ button.audioSignalAvatar:is(:hover, :focus-visible) { border-color: currentColor
 /* A featured picture's trace stops short of a floating preview over its
    bottom edge, which call-stage.ts measures; see placeFeaturedName. */
 #room[data-layout="solo"] > .participant[data-featured] > .audioSignalInTile {
+  bottom: calc(4px + var(--featured-trace-lift, 0px));
   inset-inline-start: var(--featured-trace-left, calc(var(--portrait-inset, 0px) + 4px));
   width: var(--featured-trace-width, calc(var(--portrait-width, 100%) - 8px));
 }
