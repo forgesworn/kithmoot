@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { collectAppDiagnostics } from './app-diagnostics.js'
 import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMicrophone } from './browser.js'
+import { listenForMute, muteReadings, muteReport, pressMic, receiverTime } from './mute-listening.js'
 import { nativeMicrophoneBrowser } from './native-microphone.js'
 import { generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink } from '../src/link.js'
@@ -49,6 +50,33 @@ test('quiet microphone input moves the live trace without labelling it as speech
     await expect(state).toHaveText('Muted')
     await expect(trace).toHaveAttribute('d', 'M0 12H128')
   } finally { await context.close() }
+})
+
+test('unmuting delivers the first fresh sound without playing the muted microphone buffer', async ({ browser, baseURL }) => {
+  const contexts = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    for (const context of contexts) await context.addInitScript(SYNTHETIC_MIC)
+    const [ada, rowan] = await Promise.all(contexts.map(context => context.newPage()))
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMicrophone(ada, url, 'Ada')
+    await joinWithMicrophone(rowan, url, 'Rowan')
+    await listenForMute(rowan)
+    await expect.poll(async () => (await muteReadings(rowan)).filter(r => r.mask & 1).length).toBeGreaterThan(10)
+    const mute = await receiverTime(rowan)
+    await pressMic(ada, true)
+    await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect.poll(async () => (await receiverTime(rowan)) - mute).toBeGreaterThan(600)
+    const unmute = await receiverTime(rowan)
+    await pressMic(ada, false)
+    await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect.poll(async () => (await muteReadings(rowan)).filter(r => r.mask & 8).length).toBeGreaterThan(35)
+    const tones = muteReport(await muteReadings(rowan), mute, unmute)
+    console.log('Direct mute receiver', JSON.stringify(tones))
+    expect(tones).toMatchObject({ mutedWindows: 0, replayedWindows: 0, unexpectedSound: 0, gaps: 0 })
+    expect(tones.silenceMs).toBeLessThan(600)
+    expect(tones.firstFreshMs).toBeLessThan(500)
+    expect(tones.firstWordWindows).toBeGreaterThanOrEqual(10)
+  } finally { await Promise.all(contexts.map(context => context.close())) }
 })
 
 test('the noise gate meters local input while the call microphone is off or muted', async ({ browser, baseURL }) => {

@@ -45,3 +45,28 @@ removed, or the call ends. They are never saved or sent.
 Browser fixtures and Android emulation do not establish physical microphone,
 speaker-route or GrapheneOS acceptance. Check those on the intended devices
 with another caller before claiming physical-device acceptance.
+
+## Checking what a listener receives on unmute
+
+In the browser and desktop builds, mute immediately disables the published
+track. The audio processor also feeds silence to its output while the local
+input meter remains available. Unmute creates a new input node and voice
+processor on the same device, retaining the selected effect and outgoing
+track. This discards input and effect history without renegotiating the call.
+
+The direct call in `test/audio-activity.spec.ts` and the standby tests in
+`test/spry-failover.spec.ts` listen to decoded remote tracks in Chromium.
+A synthetic microphone changes from 440 Hz to 1250 Hz on mute, then to
+2150 Hz for the first 300 ms of fresh speech and 3250 Hz thereafter. The
+detector checks every 20 ms window, including through peer replacement.
+It allows audio already in flight, rejects the muted tone at any time and
+rejects the old tone once there have been 100 ms of silence. The detector
+test injects single-window faults at both 44.1 and 48 kHz.
+
+The delayed-offer case queues primary relay traffic for 300 ms before the
+outage. Inspect `firstFreshMs` separately from the marker counts. Direct
+calls require under 500 ms. The standby report flags 500 ms or more as slow.
+We have seen over a second of playout delay after congestion even when the
+first marker arrives intact. These tests measure decoded synthetic sound.
+Physical speaker output, intelligibility and native Android require separate
+checks.

@@ -83,6 +83,12 @@ async function startRelay(role) {
     return {
       close, stop,
       connections: () => connections,
+      queue() {
+        // Hold the existing TLS streams without discarding in-flight audio.
+        const clients = [...sockets.keys()]
+        for (const client of clients) client.pause()
+        return () => { for (const client of clients) client.resume() }
+      },
       blackhole() {
         blocked = true
         for (const [client, backend] of sockets) {
@@ -120,6 +126,11 @@ const api = httpServer(async (request, response) => {
     }
     if (request.method === 'POST') {
       if (request.url === '/reset') { await reset(); return reply({ ready: true }) }
+      if (request.url === '/queue') {
+        const release = relays[0].queue()
+        setTimeout(release, 300)
+        return reply({ queued: true })
+      }
       if (request.url === '/stop') { await relays[0].stop(); return reply({ stopped: true }) }
       if (request.url === '/blackhole') { relays[0].blackhole(); return reply({ blocked: true }) }
     }
