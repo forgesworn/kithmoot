@@ -157,7 +157,10 @@ async function sample(page: Page) {
 async function movingMedia(page: Page, peers: number, progress?: ReturnType<typeof guestProgress>, cycle = 0, guest = 0) {
   if (peers > 1) {
     progress?.('gallery', cycle, guest)
-    await chooseCallMore(page, 'Gallery', 'Layout')
+    // The two observers never left. Reopening their menus on every rejoin
+    // masks a lost layout preference and delays sampling the returning guest.
+    if (cycle === 0 || guest === 3) await chooseCallMore(page, 'Gallery', 'Layout')
+    await expect(page.locator('#room')).toHaveAttribute('data-layout', 'gallery')
   }
   type Row = Awaited<ReturnType<typeof sample>>[number]
   const check = (step: 'ready' | 'advancing', matches: (row: Row) => boolean) => {
