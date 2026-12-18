@@ -414,7 +414,7 @@ import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
 import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
-import { buildAgentDiagnostics, hostOf, redactNames, scrub, sampleInbound, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
+import { buildAgentDiagnostics, hostOf, redactNames, scrub, sampleCallMedia, type PictureSample, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
 import {
   STATS_ANSWER_SPACING_MS, STATS_ANSWERS_PER_MINUTE, STATS_ASK_WAIT_MS, STATS_CHANNEL, STATS_RENEW_SECONDS, decodeStatsMessage, encodeStatsAsk, encodeStatsReport,
   newAskId, newerStatsNotice, nextStatsNotice, signStatsNotice, statsSharingOn, verifyStatsNotice, type SharedFacts, type StatsNotice, type StatsScope,
@@ -7518,7 +7518,7 @@ const peerAssist = installPeerAssist({
       callAudioHealth.update(key, stats, now)
       const pc = openConnections.get(key)
       if (pc) {
-        sampleInbound(pc, stats)
+        sampleCallMedia(pc, stats, diagnosticPictures(pc))
         standbyMicrophone.update(pc, micTrack, stats, now)
         standbyRoute.update(pc, stats)
       }
@@ -32251,7 +32251,34 @@ $('linkDiagnostics').onclick = () => diagnostics.open($('linkDiagnostics'), 'roo
 // "Copy detailed diagnostics" (agent-diagnostics.ts): one paste for an AI
 // agent or whoever is helping, saying what this device sees. Each section is
 // read on its own, so a broken part of the app reports itself as unavailable
-// instead of stopping the copy. Gathered by allowlist; nothing is stored.
+// instead of stopping the copy. Gathered by allowlist and kept in memory.
+
+// A rebind can keep the track and replace its sink. Compare the same
+// source only, without retaining a stream or element in the stats history.
+const pictureSources = new WeakMap<object, object>()
+
+function diagnosticPictures(pc: RTCPeerConnection): Map<string, PictureSample> {
+  const pictures = new Map<string, PictureSample>()
+  if (!remoteVideos.size) return pictures
+  try {
+    const tracks = new Set(pc.getReceivers().map(receiver => receiver.track))
+    for (const [key, entry] of remoteVideos) {
+      const { el, track } = entry
+      const role = tileRole(key)
+      if (!tracks.has(track) || (role !== 'camera' && role !== 'screen') || !el.srcObject) continue
+      let source = pictureSources.get(el.srcObject)
+      if (!source) pictureSources.set(el.srcObject, source = {})
+      const state = document.hidden || !onScreen(entry) || el.hasAttribute('data-gallery-off-page') ||
+        !el.checkVisibility({ checkVisibilityCSS: true }) ? 'hidden'
+        : el.classList.contains('awaitingFrame') ? 'waiting' : el.paused ? 'paused' : 'visible'
+      const quality = el.getVideoPlaybackQuality?.()
+      const frames = quality && quality.totalVideoFrames - quality.droppedVideoFrames
+      pictures.set(track.id, { role, source, state, frames: frames !== undefined && frames >= 0 ? frames : undefined })
+    }
+  } catch { /* Optional playback evidence must never interrupt call health checks. */ }
+  return pictures
+}
+
 async function connectionStats(pc: RTCPeerConnection): Promise<Record<string, unknown>[] | undefined> {
   let timer: number | undefined
   try {
@@ -32363,7 +32390,8 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
       return { manual: manual && { urls: manual.urls, standby: !!manual.standby }, spryHost: spry ? hostOf(spry.endpoint) : undefined, relayLost: !!callRelayLostNotice }
     }) ?? {},
     media: { microphone: await permissionWord('microphone'), camera: await permissionWord('camera'),
-      localTracks: [micTrack, cameraTrack].filter((track): track is MediaStreamTrack => !!track)
+      cameraPause: speechPriority.pause,
+      localTracks: activeTracks()
         .map(track => ({ kind: track.kind, readyState: track.readyState, muted: track.muted, enabled: track.enabled })) },
     // Status lines carry the names of people and rooms; scrub cannot know a
     // name, so every one this device knows goes before the text is copied.
@@ -32373,6 +32401,9 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
   }
   try {
     const open = new Set(openConnections.values())
+    const localRoles = new Map<string, 'camera' | 'screen'>()
+    if (cameraTrack) localRoles.set(cameraTrack.id, 'camera')
+    if (screenTrack) localRoles.set(screenTrack.id, 'screen')
     input.connections = await Promise.all(recentConnections().slice(-12).map(async (record): Promise<ConnectionFacts> => {
       const pc = record.pc.deref()
       const rows = pc && pc.connectionState !== 'closed' ? await connectionStats(pc) : undefined
@@ -32380,7 +32411,8 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         tier: record.tier, remote: record.remote, madeAt: record.madeAt, closedAt: record.closedAt, current: !!pc && open.has(pc),
         connection: pc?.connectionState ?? 'gone', ice: pc?.iceConnectionState ?? 'gone', gathering: pc?.iceGatheringState ?? 'gone',
         signalling: pc?.signalingState ?? 'gone', policy: record.policy, servers: record.servers, timeline: record.timeline,
-        gathered: record.gathered, errors: record.errors, stats: rows ? summariseStats(rows, pc) : undefined,
+        gathered: record.gathered, errors: record.errors, sampledAt: rows ? Date.now() : undefined,
+        stats: rows && pc ? summariseStats(rows, pc, diagnosticPictures(pc), localRoles) : undefined,
       }
     }))
   } catch { unavailable.push('connections') }

@@ -177,6 +177,7 @@ export class SpeechPriority {
 
   constructor(private readonly changed: (pause: SpeechPause | undefined) => void) {}
 
+  get pause(): SpeechPause | undefined { return this.#notice }
   get overridden(): boolean { return this.#override }
 
   update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string): void {
