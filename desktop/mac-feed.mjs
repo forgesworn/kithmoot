@@ -65,8 +65,17 @@ export async function serveStagedUpdate({
         if (stat(filePath).size !== bytes) return deny()
         await verifyFile(filePath, { bytes, sha256 }, open)
         response.writeHead(200, { 'content-type': 'application/zip', 'content-length': bytes, 'cache-control': 'no-store' })
-        response.on('finish', () => { served = true; setImmediate(close) })
-        open(filePath).on('error', () => response.destroy()).pipe(response)
+        // Sent means every byte left: 'finish', or the client closing once the
+        // file has been read to its end (it may hang up on the last byte
+        // before 'finish' is emitted). A download cut off before its last chunk
+        // keeps the server.
+        const file = open(filePath)
+        let read = false
+        file.on('end', () => { read = true })
+        const sent = () => { if (served) return; served = true; setImmediate(close) }
+        response.on('finish', sent)
+        response.on('close', () => { if (response.writableFinished || read) sent() })
+        file.on('error', () => response.destroy()).pipe(response)
         return
       }
       deny()

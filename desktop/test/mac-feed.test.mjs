@@ -25,6 +25,24 @@ const get = (port, path, { host = `127.0.0.1:${port}`, method = 'GET' } = {}) =>
   req.on('error', reject)
   req.end()
 })
+const until = async (done, ms = 2000) => {
+  const end = Date.now() + ms
+  while (!done()) {
+    if (Date.now() > end) return
+    await new Promise(resolve => setImmediate(resolve))
+  }
+}
+// Reads the whole body, then hangs up before the server can finish: what a
+// client that stops at Content-Length may do.
+const getAndHangUp = (port, path, length) => new Promise((resolve, reject) => {
+  const req = request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}` }, agent: false }, res => {
+    let got = 0
+    res.on('data', chunk => { got += chunk.length; if (got >= length) { res.socket.destroy(); resolve(got) } })
+    res.on('end', () => resolve(got))
+  })
+  req.on('error', reject)
+  req.end()
+})
 const refused = port => get(port, '/').then(() => false, error => /ECONNREFUSED|ECONNRESET/.test(error.code ?? error.message))
 
 async function staged(dir, overrides = {}) {
@@ -79,9 +97,22 @@ test('it closes itself once the zip has been sent, and serves nothing after', as
     const token = new URL(feed.feedUrl).pathname.split('/')[1]
     assert.equal(feed.served, false)
     await get(feed.port, `/${token}/${filename}`)
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await until(() => feed.closed)
     assert.equal(feed.closed, true)
     assert.equal(feed.served, true)
+    assert.equal(await refused(feed.port), true)
+  } finally { feed.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a client that hangs up on the last byte still counts as served, and the server closes', async () => {
+  const dir = scratch()
+  const feed = await staged(dir)
+  try {
+    const token = new URL(feed.feedUrl).pathname.split('/')[1]
+    assert.equal(await getAndHangUp(feed.port, `/${token}/${filename}`, zip.length), zip.length)
+    await until(() => feed.closed)
+    assert.equal(feed.served, true)
+    assert.equal(feed.closed, true)
     assert.equal(await refused(feed.port), true)
   } finally { feed.close(); rmSync(dir, { recursive: true, force: true }) }
 })
