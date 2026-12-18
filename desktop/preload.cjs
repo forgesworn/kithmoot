@@ -178,6 +178,7 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   bothyRoomWindowReady() { return ipcRenderer.invoke('desktop:bothy-room-window-ready') },
   installUpdate() { return ipcRenderer.invoke('desktop:update-install') },
   updatePolicy() { return ipcRenderer.invoke('desktop:update-policy').catch(() => undefined) },
+  updatePreflight() { return ipcRenderer.invoke('desktop:update-preflight').catch(() => 'later') },
   installUpdateAutomatically() { return ipcRenderer.invoke('desktop:update-install-automatic').catch(() => false) },
   onUpdateState(listener) {
     const handler = (_event, state) => listener(state)

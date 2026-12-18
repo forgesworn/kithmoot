@@ -130,15 +130,24 @@ test('the soak is 24 hours and the flag must be exactly true', () => {
   assert.equal(mayApplyAutomatically({ applyWhenIdle: 'true', publishedMs: published }, published + 9 * SOAK_MS), false)
 })
 
-test('signing stamps the release time once and never moves it', () => {
+test('signing stamps the release time, never carries it from the previous release, and never moves it for the same one', () => {
   const now = new Date('2026-12-19T10:00:00.789Z')
   const bare = '{\n  "version": "0.2.0",\n  "published": "2026-12-18",\n  "files": []\n}\n'
   const stamped = stampPublished(bare, now)
-  assert.equal(JSON.parse(stamped).published, '2026-12-19T10:00:00Z')
   assert.equal(stamped, '{\n  "version": "0.2.0",\n  "published": "2026-12-19T10:00:00Z",\n  "files": []\n}\n')
   assert.equal(stampPublished('{\n  "version": "0.2.0"\n}\n', now), '{\n  "version": "0.2.0",\n  "published": "2026-12-19T10:00:00Z"\n}\n')
-  // Already a full time: the text is returned as it was, byte for byte.
-  assert.equal(stampPublished(stamped, new Date('2027-01-01T00:00:00Z')), stamped)
+  // The same release, signed again: the text is returned as it was.
+  assert.equal(stampPublished(stamped, new Date('2027-01-01T00:00:00Z'), stamped), stamped)
+  assert.equal(stampPublished(stamped, new Date('2027-01-01T00:00:00Z')), stamped, 'with no committed copy to compare, a full time stands')
+  // A new release that still carries the last release's full timestamp is reset.
+  const carried = '{\n  "version": "0.2.1",\n  "published": "2026-12-19T10:00:00Z",\n  "files": []\n}\n'
+  assert.equal(JSON.parse(stampPublished(carried, new Date('2026-12-30T08:00:00Z'), stamped)).published, '2026-12-30T08:00:00Z')
+  // Android names its release differently.
+  const android = v => `{\n  "schemaVersion": 1,\n  "versionName": "${v}",\n  "published": "2026-12-19T10:00:00Z"\n}\n`
+  assert.equal(stampPublished(android('0.7.1'), new Date('2026-12-30T08:00:00Z'), android('0.7.0')).includes('2026-12-30T08:00:00Z'), true)
+  assert.equal(stampPublished(android('0.7.0'), new Date('2026-12-30T08:00:00Z'), android('0.7.0')), android('0.7.0'))
+  // A committed copy that cannot be read counts as a different release.
+  assert.equal(JSON.parse(stampPublished(stamped, new Date('2026-12-30T08:00:00Z'), 'not json')).published, '2026-12-30T08:00:00Z')
   assert.throws(() => stampPublished('[]', now))
   assert.throws(() => stampPublished('not json', now))
 })

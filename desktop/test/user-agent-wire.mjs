@@ -23,8 +23,12 @@ const seen = []
 const server = createServer((request, response) => {
   seen.push({ via: `http ${request.url}`, headers: request.headers })
   if (request.url === '/') {
-    response.writeHead(200, { 'content-type': 'text/html' })
+    // Ask for the full-version hints too, to see whether the shell would send them.
+    response.writeHead(200, { 'content-type': 'text/html', 'accept-ch': 'Sec-CH-UA-Full-Version-List, Sec-CH-UA-Full-Version, Sec-CH-UA-Platform-Version', 'critical-ch': 'Sec-CH-UA-Full-Version-List' })
     response.end('<!doctype html><title>wire</title><script src="/page.js"></script>')
+  } else if (request.url === '/redirect') {
+    response.writeHead(302, { location: '/redirected' })
+    response.end()
   } else if (request.url === '/page.js') {
     response.writeHead(200, { 'content-type': 'text/javascript' })
     response.end(`fetch('/page-fetch').then(() => { new WebSocket('ws://127.0.0.1:${server.address().port}/socket'); window.pageDone = true })`)
@@ -51,6 +55,8 @@ globalThis.reducedUserAgent = applyReducedUserAgent(app)
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
   globalThis.fetched = await net.fetch('http://127.0.0.1:${port}/net-fetch', { cache: 'no-store' }).then(r => r.status)
+  // The update fetches refuse a redirect: the server must never see the second request.
+  globalThis.redirectRefused = await net.fetch('http://127.0.0.1:${port}/redirect', { cache: 'no-store', redirect: 'error', credentials: 'omit' }).then(() => false, () => true)
   await win.loadURL('http://127.0.0.1:${port}/')
 })
 `)
@@ -61,22 +67,25 @@ app.whenReady().then(async () => {
   await expect.poll(() => seen.some(entry => entry.via === 'websocket'), { timeout: 20000 }).toBe(true)
   const reduced = await app.evaluate(() => globalThis.reducedUserAgent)
   const original = await app.evaluate(() => globalThis.defaultUserAgent)
-  const versions = await app.evaluate(() => ({ app: require('electron').app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }))
+  const versions = await app.evaluate(({ app }) => ({ app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }))
   assert.ok(leaksVersion(original, versions.app, versions.electron) || /Electron\//.test(original), 'the default string was expected to name Electron')
   assert.equal(leaksVersion(reduced, versions.app, versions.electron), false, reduced)
   assert.match(reduced, new RegExp(`Chrome/${versions.chrome.split('.')[0]}\\.0\\.0\\.0 Safari/537\\.36$`))
+  assert.equal(await app.evaluate(() => globalThis.redirectRefused), true, 'net.fetch with redirect: error must refuse a redirect')
+  assert.equal(seen.some(entry => entry.via === 'http /redirected'), false, 'the redirect target was fetched')
   const vias = new Set(seen.map(entry => entry.via.split(' ')[0] === 'http' ? entry.via : entry.via))
-  for (const wanted of ['http /net-fetch', 'http /page-fetch', 'websocket']) assert.ok(vias.has(wanted), `no ${wanted} request seen`)
+  for (const wanted of ['http /net-fetch', 'http /redirect', 'http /page-fetch', 'websocket']) assert.ok(vias.has(wanted), `no ${wanted} request seen`)
   const report = []
   for (const { via, headers } of seen) {
     assert.equal(headers['user-agent'], reduced, `${via}: User-Agent`)
     for (const [name, value] of Object.entries(headers)) {
-      if (!/^sec-ch-ua/.test(name)) continue
+      // Platform hints name the operating system, not this app; only the browser hints are held to the rule.
+      if (!/^sec-ch-ua(?:-full-version(?:-list)?)?$/.test(name)) continue
       assert.ok(!/electron/i.test(value), `${via}: ${name} names Electron: ${value}`)
       assert.ok(!/\d+\.\d+\.\d+/.test(value), `${via}: ${name} carries a full version: ${value}`)
       assert.ok(!value.includes(versions.electron), `${via}: ${name}`)
     }
-    report.push({ via, ua: headers['user-agent'], 'sec-ch-ua': headers['sec-ch-ua'] ?? null, 'sec-ch-ua-full-version-list': headers['sec-ch-ua-full-version-list'] ?? null })
+    report.push({ via, ua: headers['user-agent'], 'sec-ch-ua': headers['sec-ch-ua'] ?? null, 'sec-ch-ua-full-version-list': headers['sec-ch-ua-full-version-list'] ?? null, 'sec-ch-ua-platform-version': headers['sec-ch-ua-platform-version'] ?? null })
   }
   console.log(JSON.stringify({ status: 'pass', reduced, original, requests: report }, null, 2))
 } finally {

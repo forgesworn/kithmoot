@@ -45,6 +45,10 @@ export interface AutomaticUpdate {
   /** Why nothing may be applied now (the manual gate plus every state that
    *  could lose work or a sign-in), or undefined. See auto-update.ts. */
   block: () => string | undefined
+  /** What stops a countdown already under way: all of `block` except input. */
+  blockWhileCounting: () => string | undefined
+  /** Input at this moment: it holds a countdown, it does not end it. */
+  inputPause: () => boolean
   /** Whether a remote signer, if one is in use, answers right now. */
   signerAnswers: () => Promise<boolean>
 }
@@ -146,12 +150,17 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
   let autoApply: AutoApply | undefined
   /** Desktop: say again what is ready, in the desktop's words, once a countdown ends. */
   let showDesktopReady: (() => void) | undefined
+  let countdownPaused = false
   const renderCountdown = (view: CountdownView) => {
     if (!cancelButton) return
     if (view.kind === 'counting') {
       noticeTitle.textContent = 'Updating soon'
-      // Spoken at the start and twice more, not every second.
-      if (view.seconds === 20 || view.seconds === 10 || view.seconds === 5) noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
+      // Spoken at the start and twice more, not every second; and once when it is held.
+      if (view.paused !== countdownPaused) {
+        countdownPaused = view.paused
+        if (view.paused) noticeMessage.textContent = 'The update is paused while you are working. Cancel stops it.'
+        else noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
+      } else if (!view.paused && (view.seconds === 20 || view.seconds === 10 || view.seconds === 5)) noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
       if (tickLabel) tickLabel.textContent = `${view.seconds} s`
       cancelButton.hidden = false
       button.disabled = false
@@ -166,6 +175,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       if (desktop?.installUpdateAutomatically) setRestarting(true)
     } else {
       cancelButton.hidden = true
+      countdownPaused = false
       noticeTitle.textContent = 'Update ready'
       if (!reloading) setRestarting(false)
       if (!approved && !reloading) (showDesktopReady ?? show)()
@@ -184,7 +194,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     let warned = false
     let otherCopy = false
     let desktopAuto: AutoApply | undefined
-    if (automatic && cancelButton && desktop.updatePolicy && desktop.installUpdateAutomatically) {
+    if (automatic && cancelButton && desktop.updatePolicy && desktop.updatePreflight && desktop.installUpdateAutomatically) {
       let storage: Storage | undefined
       try { storage = localStorage } catch { /* the snooze lasts for this window */ }
       desktopAuto = createAutoApply({
@@ -194,6 +204,10 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
           return policy ? { applyWhenIdle: policy.applyWhenIdle === true, builtAtMs: typeof policy.publishedMs === 'number' ? policy.publishedMs : undefined } : undefined
         },
         block: automatic.block,
+        blockWhileCounting: automatic.blockWhileCounting,
+        inputPause: automatic.inputPause,
+        // The main process can already say no (a relay in use, the window behind another, a Mac): ask before counting.
+        preflight: async () => { const answer = await desktop.updatePreflight!(); return answer === 'ok' || answer === 'later' ? answer : 'never' },
         signerAnswers: automatic.signerAnswers,
         activateIfAllIdle: async () => (await desktop.installUpdateAutomatically!()) === true,
         reload: () => { reloading = true; noticeMessage.textContent = 'Restarting…' },
@@ -276,6 +290,8 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
         return worker ? readPolicy(await ask(worker, { type: 'KITHMOOT_UPDATE_POLICY' }, 3_000)) : undefined
       },
       block: automatic.block,
+      blockWhileCounting: automatic.blockWhileCounting,
+      inputPause: automatic.inputPause,
       signerAnswers: automatic.signerAnswers,
       activateIfAllIdle: async () => {
         const worker = registration?.waiting
@@ -330,9 +346,11 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       let checking = false
       const check = async () => {
         if (checking || document.visibilityState !== 'visible' || !navigator.onLine) return
-        // A pending worker already represents an update. Let onNeedRefresh
-        // reveal it, including when one was already waiting on load.
-        if (registered.waiting || registered.installing) return
+        // A worker being installed is mid-flight: leave it. A worker already
+        // waiting is asked past, so a fixed (or withdrawn) release replaces
+        // one that is waiting out its day; the browser makes no new worker
+        // when the script is the one waiting.
+        if (registered.installing) return
         checking = true
         try {
           await registered.update()

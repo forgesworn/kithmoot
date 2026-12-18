@@ -93,14 +93,14 @@ export function clearRestoreMarker(file) {
   try { unlinkSync(file) } catch { /* nothing to clear */ }
 }
 
-/** Reads and deletes the marker. Undefined when there is none, it is stale,
- *  it is malformed, or it names a version this copy is not running yet. */
-export function consumeRestoreMarker(file, { currentVersion, now = Date.now() }) {
+/** Reads and deletes the marker. Undefined when there is none, it is stale
+ *  or it is malformed. Whether or not the new version came up (a failed swap
+ *  relaunches the old copy), what the person had is put back. */
+export function consumeRestoreMarker(file, { now = Date.now() } = {}) {
   let marker
   try { marker = JSON.parse(readFileSync(file, 'utf8')) } catch { return undefined } finally { clearRestoreMarker(file) }
   if (marker?.v !== 1 || typeof marker.version !== 'string' || typeof marker.at !== 'number') return undefined
   if (typeof marker.visible !== 'boolean' || typeof marker.hosting !== 'boolean') return undefined
   if (now - marker.at > MARKER_MAX_AGE_MS || marker.at > now + 60_000) return undefined
-  try { if (compareVersions(currentVersion, marker.version) < 0) return undefined } catch { return undefined }
   return { visible: marker.visible, hosting: marker.hosting }
 }

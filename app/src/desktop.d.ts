@@ -56,6 +56,8 @@ declare global {
       updatePolicy?(): Promise<{ applyWhenIdle: boolean; publishedMs: number | null } | undefined>
       /** Asks the main process to apply the staged update now: it decides again from the window, the relay and the signed manifest. */
       installUpdateAutomatically?(): Promise<boolean>
+      /** Whether the main process would apply the staged update now: 'later' (the window is behind another, the relay is in use) or 'never' for this release. */
+      updatePreflight?(): Promise<'ok' | 'later' | 'never'>
       onUpdateState(listener: (state: { phase: string; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }) => void): () => void
       setUnread(count: number): void
       notify(content: { title: string; body: string; tag: string; roomId: string; silent: boolean }): void

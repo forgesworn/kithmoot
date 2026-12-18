@@ -153,7 +153,7 @@ const updates = packageManaged
 // idle, this process decides from the window, the relay and the signed
 // manifest as it stands (desktop/auto-apply.mjs). The Mac stays on the notice.
 const updateRestoreFile = join(app.getPath('userData'), 'update-restore.json')
-const restoredAfterUpdate = consumeRestoreMarker(updateRestoreFile, { currentVersion: app.getVersion() })
+const restoredAfterUpdate = consumeRestoreMarker(updateRestoreFile)
 const policyReader = createPolicyReader({ fetch: (url, options) => net.fetch(url, options), origin: UPDATE_ORIGIN })
 const automaticAttempts = new Set()
 const shareArea = new ShareArea(() => win, areaMode)
@@ -844,34 +844,54 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       return installed
     })
     const updateSender = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    // The staged update's signed policy, read from the site at most every five
+    // minutes for the page's questions; applying always reads it afresh.
+    let cachedPolicy
+    const stagedPolicy = async ({ fresh = false } = {}) => {
+      const state = updates.state()
+      if (state.phase !== 'ready') return { staged: undefined, policy: undefined }
+      const staged = state.version
+      if (!fresh && cachedPolicy?.staged === staged && Date.now() - cachedPolicy.at < 5 * 60_000) return { staged, policy: cachedPolicy.policy }
+      const policy = await policyReader()
+      if (!fresh || policy) cachedPolicy = { staged, at: Date.now(), policy }
+      return { staged, policy }
+    }
+    const decisionNow = (staged, policy) => decideAutomaticApply({
+      platform: process.platform, staged, policy, now: Date.now(), relay: hosting.state(), callActive, suspended,
+      quitting: hostingQuit.quitting, window: { exists: Boolean(win && !win.isDestroyed()), visible: win?.isVisible() === true, focused: win?.isFocused() === true },
+      attempted: automaticAttempts,
+    })
     // What the signed manifest says about applying this staged update, for the page's countdown.
     ipcMain.handle('desktop:update-policy', async event => {
       if (!updateSender(event) || process.platform === 'darwin') return undefined
-      const state = updates.state()
-      if (state.phase !== 'ready') return undefined
-      const policy = await policyReader()
-      if (!policy || policy.version !== state.version) return undefined
+      const { staged, policy } = await stagedPolicy()
+      if (!policy || policy.version !== staged) return undefined
       return { applyWhenIdle: policy.applyWhenIdle, publishedMs: policy.publishedMs ?? null }
+    })
+    // Would the main process apply this now? 'later' for things that pass (the
+    // window behind another, a relay in use), 'never' for this release otherwise.
+    ipcMain.handle('desktop:update-preflight', async event => {
+      if (!updateSender(event)) return 'never'
+      const { staged, policy } = await stagedPolicy()
+      const decision = decisionNow(staged, policy)
+      if (decision.ok) return 'ok'
+      return ['visible-not-focused', 'relay-busy', 'call', 'closing', 'no-window'].includes(decision.reason) ? 'later' : 'never'
     })
     // Apply without being asked. The signed manifest is fetched again right
     // now, and the relay, call and window are read at the moment of deciding.
     ipcMain.handle('desktop:update-install-automatic', async event => {
       if (!updateSender(event)) return false
-      const state = updates.state()
-      const staged = state.phase === 'ready' ? state.version : undefined
-      const policy = staged ? await policyReader() : undefined
+      const { staged, policy } = await stagedPolicy({ fresh: true })
       if (!updateSender(event)) return false
-      const decision = decideAutomaticApply({
-        platform: process.platform, staged, policy, now: Date.now(), relay: hosting.state(), callActive, suspended,
-        quitting: hostingQuit.quitting, window: { exists: Boolean(win && !win.isDestroyed()), visible: win?.isVisible() === true, focused: win?.isFocused() === true },
-        attempted: automaticAttempts,
-      })
+      const decision = decisionNow(staged, policy)
       if (!decision.ok) return false
       // One automatic attempt per version per launch, whatever happens next.
       automaticAttempts.add(staged)
       const resume = async () => { if (!suspended && !hostingQuit.quitting) await hosting.resume({ restart: true }) }
       if (!await hosting.stop({ block: true })) { await resume(); return false }
-      if (!updateSender(event) || callActive || suspended || hostingQuit.quitting) { await resume(); return false }
+      // The archive updater keeps looking: a newer release may have been staged while this waited.
+      const still = updates.state()
+      if (!updateSender(event) || callActive || suspended || hostingQuit.quitting || still.phase !== 'ready' || still.version !== staged) { await resume(); return false }
       try { writeRestoreMarker(updateRestoreFile, { version: staged, ...decision.restore }) } catch { /* the restart still works; the relay stays as the person last set it */ }
       const installed = await updates.install()
       if (!installed) { clearRestoreMarker(updateRestoreFile); await resume() }

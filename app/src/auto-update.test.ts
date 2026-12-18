@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   COUNTDOWN_SECONDS, QUIET_MS, RETRY_AFTER_REFUSAL_MS, SNOOZE_MS, SOAK_MS,
-  automaticBlockReason, createAutoApply, mayApplyAutomatically, parseBuildTime, readPolicy, snoozeStore,
+  automaticBlockReason, countdownBlockReason, createAutoApply, inputActive, mayApplyAutomatically, parseBuildTime, readPolicy, snoozeStore,
   type AutoApply, type AutomaticFacts, type CountdownView, type UpdatePolicy,
 } from './auto-update.js'
 
@@ -71,12 +71,15 @@ describe('the countdown', () => {
 
   interface Tab { apply: AutoApply; facts: AutomaticFacts; views: CountdownView[]; reloads: number; activations: number }
   function tab(shared = { snoozedUntil: 0 }, extra: Partial<{
-    policy: UpdatePolicy | undefined; signerAnswers: boolean; peers: () => Tab[]; activate: () => Promise<boolean>; visible: boolean
+    policy: UpdatePolicy | undefined; signerAnswers: boolean; peers: () => Tab[]; activate: () => Promise<boolean>; visible: boolean; preflight: () => Promise<'ok' | 'later' | 'never'>
   }> = {}): Tab {
     const t: Tab = { facts: { ...idle }, views: [], reloads: 0, activations: 0, apply: undefined as unknown as AutoApply }
     t.apply = createAutoApply({
       policy: async () => ('policy' in extra ? extra.policy : oldBuild),
       block: () => automaticBlockReason(t.facts),
+      blockWhileCounting: () => countdownBlockReason(t.facts),
+      inputPause: () => inputActive(t.facts),
+      preflight: extra.preflight,
       signerAnswers: async () => extra.signerAnswers ?? true,
       activateIfAllIdle: extra.activate ?? (async () => {
         // The waiting worker asks every window, this one included.
@@ -100,7 +103,7 @@ describe('the countdown', () => {
     t.apply.ready('release-1')
     t.apply.consider()
     await flush()
-    expect(t.views[0]).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS })
+    expect(t.views[0]).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS, paused: false })
     await run(COUNTDOWN_SECONDS - 1)
     expect(t.reloads).toBe(0)
     await run(1)
@@ -154,7 +157,7 @@ describe('the countdown', () => {
     await vi.advanceTimersByTimeAsync(1)
     b.apply.consider()
     await flush()
-    expect(b.views[0]).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS })
+    expect(b.views[0]).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS, paused: false })
   })
 
   it('does not activate while another tab holds a draft, or is snoozed, and asks again a minute later', async () => {
@@ -192,7 +195,7 @@ describe('the countdown', () => {
     await run(COUNTDOWN_SECONDS)
     expect(t.reloads).toBe(0)
     expect(t.views.at(-1)).toEqual({ kind: 'off' })
-    const countdowns = () => t.views.filter(view => view.kind === 'counting' && view.seconds === COUNTDOWN_SECONDS).length
+    const countdowns = () => t.views.filter(view => view.kind === 'counting' && view.seconds === COUNTDOWN_SECONDS && !view.paused).length
     expect(countdowns()).toBe(1)
     await vi.advanceTimersByTimeAsync(10 * RETRY_AFTER_REFUSAL_MS)
     t.apply.consider()
@@ -220,6 +223,70 @@ describe('the countdown', () => {
     }
   })
 
+  it('input holds the countdown where it is, with Cancel still there, and it carries on when the person stops', async () => {
+    const t = tab()
+    t.apply.ready('release-1')
+    t.apply.consider()
+    await flush()
+    await run(5)
+    expect(t.views.at(-1)).toMatchObject({ kind: 'counting', seconds: 15, paused: false })
+    // A key press, then a focused text field: held, not ended.
+    t.facts.msSinceInput = 500
+    await run(30)
+    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: 15, paused: true })
+    expect(t.views.some(view => view.kind === 'off')).toBe(false)
+    t.facts.msSinceInput = QUIET_MS + 1
+    t.facts.editableFocused = true
+    await run(30)
+    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: 15, paused: true })
+    expect(t.reloads).toBe(0)
+    // Hands off. The count resumes from 15, and the final look wants a quiet minute.
+    t.facts.editableFocused = false
+    await run(14)
+    expect(t.reloads).toBe(0)
+    await run(1)
+    expect(t.activations).toBe(1)
+    expect(t.reloads).toBe(1)
+  })
+
+  it('input just before the end sends it back to the notice rather than applying', async () => {
+    const t = tab()
+    t.apply.ready('release-1')
+    t.apply.consider()
+    await flush()
+    await run(COUNTDOWN_SECONDS - 1)
+    // Input arrived and went quiet again, but not for a whole minute.
+    t.facts.msSinceInput = 10_000
+    await run(2)
+    expect(t.activations).toBe(0)
+    expect(t.reloads).toBe(0)
+    expect(t.views.at(-1)).toEqual({ kind: 'off' })
+  })
+
+  it('asks the main process before counting, and leaves the release on the notice when it says never', async () => {
+    const answers: Array<'ok' | 'later' | 'never'> = ['later', 'ok']
+    const t = tab(undefined, { preflight: async () => answers.shift() ?? 'never' })
+    t.apply.ready('release-1')
+    t.apply.consider()
+    await flush()
+    expect(t.views).toEqual([])
+    t.apply.consider()
+    await flush()
+    expect(t.views).toEqual([])
+    await vi.advanceTimersByTimeAsync(RETRY_AFTER_REFUSAL_MS)
+    t.apply.consider()
+    await flush()
+    expect(t.views[0]).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS, paused: false })
+    const never = tab(undefined, { preflight: async () => 'never' })
+    never.apply.ready('release-1')
+    never.apply.consider()
+    await flush()
+    await vi.advanceTimersByTimeAsync(10 * RETRY_AFTER_REFUSAL_MS)
+    never.apply.consider()
+    await flush()
+    expect(never.views).toEqual([])
+  })
+
   it('does not start while anything is in the way', async () => {
     const t = tab()
     t.facts.draftAnywhere = true
@@ -236,7 +303,7 @@ function blockersAtTheLastSecond(): Array<[string, Partial<AutomaticFacts>]> {
   return [
     ['a recording', { recording: true }], ['a voice note', { voiceNote: true }], ['a ringing call', { ringing: true }],
     ['a modal', { modalOpen: true }], ['sign-in', { signInBusy: true }], ['a join', { joinBusy: true }],
-    ['a focused field', { editableFocused: true }], ['input', { msSinceInput: 1000 }], ['a draft', { draftAnywhere: true }],
+    ['a draft', { draftAnywhere: true }],
     ['a call', { manualBlock: 'on a call' }],
   ]
 }

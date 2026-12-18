@@ -118,17 +118,25 @@ export function mayApplyAutomatically({ applyWhenIdle, publishedMs }, now, soakM
   return applyWhenIdle === true && Number.isFinite(publishedMs) && publishedMs <= now && now - publishedMs >= soakMs
 }
 
+/** The release a manifest is for: `version` (desktop) or `versionName` (Android). */
+const releaseOf = manifest => (typeof manifest?.version === 'string' ? manifest.version : typeof manifest?.versionName === 'string' ? manifest.versionName : undefined)
+
 /**
  * Release-time stamping, for `scripts/update-signing.mjs sign`. Returns the
- * manifest text with `published` set to `now` when it is absent or is not a
- * full UTC timestamp (an old date-only value), and the text unchanged
- * otherwise, so re-signing a release never moves its release time. Leaves
- * every other field and the two-space layout alone.
+ * manifest text with `published` set to `now` unless it already holds a full
+ * UTC timestamp for this very release. A release's time is therefore never
+ * carried over from the previous release, whether by hand or by tooling:
+ * when `previousText` (the manifest as last committed) is for a different
+ * release, or cannot be read, the time is reset. Re-signing the same release
+ * leaves its time alone. Every other field and the two-space layout stay.
  */
-export function stampPublished(text, now = new Date()) {
+export function stampPublished(text, now = new Date(), previousText = undefined) {
   const manifest = JSON.parse(text)
   if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('manifest is not an object')
-  if (parsePublished(manifest.published) !== undefined) return text
+  let previous
+  if (previousText !== undefined) { try { previous = releaseOf(JSON.parse(previousText)) } catch { previous = undefined } }
+  const sameRelease = previousText === undefined || (previous !== undefined && previous === releaseOf(manifest))
+  if (sameRelease && parsePublished(manifest.published) !== undefined) return text
   manifest.published = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
   return `${JSON.stringify(manifest, null, 2)}\n`
 }

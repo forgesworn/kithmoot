@@ -127,7 +127,7 @@ import { planChatRender, type ChatRenderSnapshot } from './chat-render-plan.js'
 import './style.css'
 import { installArtworkDownload } from './offline-artwork-download.js'
 import { installUpdates, updateRestarting, type UpdateBlock } from './updates.js'
-import { automaticBlockReason, type AutomaticFacts } from './auto-update.js'
+import { automaticBlockReason, countdownBlockReason, inputActive, type AutomaticFacts } from './auto-update.js'
 import { editableFocused, trackInput } from './input-activity.js'
 import { Outbox } from './outbox.js'
 import { chatPollResults, type ChatPoll } from '../../src/chat-polls.js'
@@ -1063,8 +1063,8 @@ function updateBlock(): UpdateBlock | string | undefined {
 }
 
 const inputActivity = trackInput()
-/** A pasted key is the account, and a reload loses it. Extensions and remote signers come back by themselves. */
-const accountLostOnReload = (): boolean => nostrSession?.method === 'nsec'
+/** Only these come back by themselves after a reload: no account, a browser extension, or a remote signer. A pasted key is gone, and the other sign-ins restore as auth-only. */
+const accountLostOnReload = (): boolean => nostrSession !== undefined && nostrSession.method !== 'nip07' && nostrSession.method !== 'bunker'
 /** Everything that must be quiet before an update applies itself: the manual gate, and each state that would lose work, a call or a sign-in. See app/src/auto-update.ts. */
 function automaticFacts(): AutomaticFacts {
   const manual = updateBlock()
@@ -1107,7 +1107,12 @@ installUpdates(updateBlock, () => {
     } catch { /* Without tab storage, the normal room door remains available. */ }
   }
   approvedReload()
-}, { block: () => automaticBlockReason(automaticFacts()), signerAnswers: remoteSignerAnswers })
+}, {
+  block: () => automaticBlockReason(automaticFacts()),
+  blockWhileCounting: () => countdownBlockReason(automaticFacts()),
+  inputPause: () => inputActive(automaticFacts()),
+  signerAnswers: remoteSignerAnswers,
+})
 
 /** `includeWaiting` false leaves out messages waiting for a group's storage, which a person may leave behind after being asked. */
 function hasUnsentWork(includeWaiting = true): boolean {

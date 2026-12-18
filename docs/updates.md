@@ -97,7 +97,7 @@ checks that itself first so a mismatch never reaches the person.
 
 ## Desktop: Windows ZIP and Linux tarball
 
-`createArchiveUpdater` checks 30 seconds after launch and then hourly. A
+`createArchiveUpdater` checks 30 seconds after launch and then about every ten minutes (each interval varies by up to a fifth either way; after a failure it doubles, up to an hour, and a success resets it). It keeps checking while an update is ready, and a newer release replaces the staged one. Requests refuse redirects, send no cookies and no cache validators. A
 verified archive is unpacked into `<install folder>.update-<version>` beside
 the app. When the person accepts the restart, which waits for a call or
 unsent work to finish, the old folder becomes `<install folder>.previous` and
@@ -145,3 +145,53 @@ private half should not stay on the release machine once backed up.
 To rotate: generate a new key, add it to `UPDATE_KEYS` in both apps, ship
 that release signed by a key the installed apps already trust, and only then
 sign with the new key.
+
+## Applying without being asked
+
+From desktop 0.1.280 and a web build made for it, a ready update can install
+itself when nothing could be lost. Nothing changes unless the release says so:
+the signed manifest must carry `applyWhenIdle: true` and a `published` time at
+least 24 hours old (client clock), or, for the web, the build must have been
+made with `KITHMOOT_APPLY_WHEN_IDLE=true` (and optionally
+`KITHMOOT_BUILD_TIME`, a full UTC time; it defaults to the build time) and be a
+day old. Removing the flag from a re-signed manifest, or building the web app
+without the variable, stops it: the notice only. The web build records no
+time and the flag off by default, so an ordinary build is unchanged.
+
+- **Rule.** The page counts down 20 seconds ("Updating in 20 s", announced
+  to screen readers at the start, at 10 and at 5), Cancel holds it off for an
+  hour in every tab and window, and input holds the count without ending it.
+  It starts only after a quiet minute with no focused text field, no call, no
+  unsent work or non-empty draft in any room, no recording or voice note, no
+  ringing call, no dialog open, no sign-in or join under way, and a sign-in and
+  open room that come back by themselves (not a pasted key; a remote signer
+  that answers; a saved room). The automatic path never runs a blocker's own
+  action (leave a call, drop a draft). One automatic attempt is made per release
+  per launch; after that, the notice only.
+- **Web.** Before the worker activates, it asks every window of the origin
+  whether it is idle and not snoozed; one that says no, or does not answer,
+  keeps the old release. The release's worker also enforces the flag and the
+  day itself. Another tab's activation still never reloads a page. A sibling
+  tab left on the old release shows the notice and keeps using the old
+  release's files until it is reloaded; lazy imports it has not yet made can
+  fail until then (`deploy/deploy.sh` keeps only `kept/` between releases).
+- **Desktop (Windows ZIP, Linux tar.gz and Debian).** The page asks; the main
+  process decides from the window, the call relay and the signed manifest read
+  again just before applying (`desktop/auto-apply.mjs`): the manifest must name
+  the staged version, carry the flag and be a day old. A window that is hidden
+  in the tray applies; one that is visible waits until it is in front. The
+  relay must be off or carrying nobody (zero allocations); it is stopped for
+  the restart and, with the window's visibility, put back after it. Joining a
+  call and sending are refused while the window shows "Restarting…".
+- **Mac.** Stays on the notice and a person's approval. Squirrel.Mac keeps one
+  downloaded update and what a second check does to it is not known, so a
+  staged Mac update is not superseded either. Its feed request carries the
+  reduced User-Agent, but Squirrel's zip request is made by the system with
+  its default `KithMoot/<bundle version> CFNetwork/...` User-Agent: read from
+  the source, not captured, and unfixed. Fixing it means downloading the zip
+  through the app (a signed manifest, then a loopback feed), which is not done.
+- **User-Agent.** Desktop sets `app.userAgentFallback` before `ready` to
+  Chrome's reduced form with no app or Electron token (`desktop/user-agent.mjs`).
+  `desktop/test/user-agent-wire.mjs` drives the page, a WebSocket and
+  `net.fetch` to a local server with a real Electron binary and checks what
+  arrives.

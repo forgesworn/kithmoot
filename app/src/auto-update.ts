@@ -68,6 +68,17 @@ export function automaticBlockReason(f: AutomaticFacts): string | undefined {
   return undefined
 }
 
+/** While counting, what stops it outright: everything except input, which only pauses it. */
+export function countdownBlockReason(f: AutomaticFacts): string | undefined {
+  return automaticBlockReason({ ...f, msSinceInput: Number.POSITIVE_INFINITY, editableFocused: false })
+}
+
+/** The person is at the keyboard or the pointer right now: the countdown holds, with Cancel still there. */
+export const INPUT_PAUSE_MS = 2_000
+export function inputActive(f: AutomaticFacts): boolean {
+  return f.editableFocused || !(f.msSinceInput >= INPUT_PAUSE_MS)
+}
+
 const BUILD_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
 
 /** A build time as a full UTC timestamp, in milliseconds; anything else is undefined. */
@@ -99,14 +110,20 @@ export function mayApplyAutomatically(policy: UpdatePolicy | undefined, now: num
 
 export type CountdownView =
   | { kind: 'off' }
-  | { kind: 'counting'; seconds: number }
+  | { kind: 'counting'; seconds: number; paused: boolean }
   | { kind: 'applying' }
 
 export interface AutoApplyOptions {
   /** What the waiting worker says; asked once per waiting worker. */
   policy: () => Promise<UpdatePolicy | undefined>
-  /** `automaticBlockReason` over the facts as they are now. */
+  /** `automaticBlockReason` over the facts as they are now: needed to start, and again just before activating. */
   block: () => string | undefined
+  /** `countdownBlockReason`: what stops a countdown that is under way. */
+  blockWhileCounting: () => string | undefined
+  /** `inputActive`: input holds a countdown, it does not end it. */
+  inputPause: () => boolean
+  /** Asked before a countdown starts, where something outside the page can already say no. 'later' tries again in a minute; 'never' leaves this release on the notice. */
+  preflight?: () => Promise<'ok' | 'later' | 'never'>
   /** Whether a remote signer, if one is in use, answers right now. True when none is. */
   signerAnswers: () => Promise<boolean>
   /** Asks every window to confirm it is idle and not snoozed; activates the waiting worker only if all do. True once activated. */
@@ -146,6 +163,7 @@ export function createAutoApply(options: AutoApplyOptions): AutoApply {
   let policy: UpdatePolicy | undefined
   let policyFor: string | undefined
   let policyAsked = false
+  let preflighting = false
   let notBefore = 0
   let state: 'waiting' | 'counting' | 'applying' = 'waiting'
   let seconds = 0
@@ -183,10 +201,12 @@ export function createAutoApply(options: AutoApplyOptions): AutoApply {
   const tick = (mine: number) => {
     timer = undefined
     if (mine !== generation || state !== 'counting') return
-    if (options.block()) return stop()
-    seconds -= 1
+    if (options.blockWhileCounting()) return stop()
+    // Input holds the count where it is. Cancel stays on screen.
+    const paused = options.inputPause()
+    if (!paused) seconds -= 1
     if (seconds <= 0) { void finish(mine); return }
-    options.render({ kind: 'counting', seconds })
+    options.render({ kind: 'counting', seconds, paused })
     timer = setTimer(() => tick(mine), 1000)
   }
 
@@ -194,7 +214,7 @@ export function createAutoApply(options: AutoApplyOptions): AutoApply {
     state = 'counting'
     seconds = COUNTDOWN_SECONDS
     const mine = ++generation
-    options.render({ kind: 'counting', seconds })
+    options.render({ kind: 'counting', seconds, paused: false })
     timer = setTimer(() => tick(mine), 1000)
   }
 
@@ -214,7 +234,17 @@ export function createAutoApply(options: AutoApplyOptions): AutoApply {
     }
     if (!mayApplyAutomatically(policy, now())) return
     if (options.block()) return
-    begin()
+    if (!options.preflight) { begin(); return }
+    if (preflighting) return
+    preflighting = true
+    const asking = key
+    void options.preflight().then(answer => {
+      preflighting = false
+      if (key !== asking || state !== 'waiting' || attempted === asking) return
+      if (answer === 'never') { attempted = asking; return }
+      if (answer === 'ok' && !options.block()) begin()
+      else notBefore = now() + RETRY_AFTER_REFUSAL_MS
+    }, () => { preflighting = false; notBefore = now() + RETRY_AFTER_REFUSAL_MS })
   }
 
   return {
