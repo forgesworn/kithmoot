@@ -13,7 +13,7 @@ then run:
 ```sh
 E2E_NODE_ENDURANCE=local-only \
 E2E_NODE_SPRY_BINARY=/absolute/path/to/spry-node \
-E2E_NODE_SHELTER_BINARY=/absolute/path/to/bothyd \
+E2E_NODE_SHELTER_BINARY=/absolute/path/to/wok-roomd \
 E2E_NODE_ENDURANCE_SECONDS=2700 \
 npm run test:node-endurance
 ```
@@ -40,6 +40,45 @@ The default duration is 120 seconds, bounded between 120 seconds and three
 hours. A longer run exercises normal credential expiry and renewal. Tests
 remain serial and opt-in; ordinary CI must not count a skipped endurance test
 as a completed call qualification.
+
+## Three-device picture continuity
+
+For a closer look at short breaks, use this separate opt-in run. Supply the
+same native binaries as above. The Shelter executable is Wok’s `wok-roomd`,
+which accepts the room relay arguments directly.
+
+```sh
+E2E_NODE_PICTURES=local-only \
+E2E_NODE_SPRY_BINARY=/absolute/path/to/spry-node \
+E2E_NODE_SHELTER_BINARY=/absolute/path/to/wok-roomd \
+npm run test:node-endurance -- --grep 'receive-only companion'
+```
+
+Device 0 publishes a camera and microphone. Device 1 joins under the same
+account without sending media. Device 2 publishes a camera, microphone
+and moving synthetic presentation. The share stops 35 seconds before the
+end so both receivers must keep showing the cameras across that change.
+This test uses the normal speech priority setting. It runs for at least
+310 seconds to cross a scheduled login renewal on every device. Set
+`E2E_NODE_ENDURANCE_SECONDS` to run longer.
+
+The test samples roughly once per second. Each of four remote camera views
+and two remote presentation views must independently advance within ten
+seconds, including during reconnection. Progress requires decoded frames,
+non-dropped video frames and changed pixels from the visible video element
+on the same stream. A new connection or a counter reset cannot count as
+movement. Microphone packets must keep arriving even on the companion,
+where playback is muted to prevent feedback. A sampling gap over three seconds
+invalidates the run.
+
+In the `node-endurance.json` attachment, compare each path’s `audio`,
+`received`, `decoded`, `moving` and `pictureGapMs` with login counts and
+rotation outcomes. The summary gives the longest observed gaps, including
+startup and the interval until movement is confirmed again. These are
+sampling bounds. They cannot establish the exact duration of a freeze,
+physical display output, audible sound or behaviour on an Internet call.
+
+## Seven-device checkpoints
 
 Every checkpoint maps the SDP origin of each connected peer to the opposite
 device. Each of the 42 directed paths must advance video and expected audio

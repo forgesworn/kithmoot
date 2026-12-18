@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createRoom, join, newDeviceContext, open, openCall, openSettings, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
+import { createRoom, join, newDeviceContext, open, openCall, openSettings, SYNTHETIC_MIC, turnOnMedia, turnOnMicrophone } from './browser.js'
 
 /** Keeps what the app puts on the clipboard, through either API. */
 const CAPTURE_CLIPBOARD = () => {
@@ -25,6 +25,37 @@ async function copied(page: Page): Promise<string> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
   return page.evaluate(() => (window as unknown as { copied: string }).copied)
 }
+
+test('call copies follow camera frames from encoding to the receiving tile', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [a, b]) await context.addInitScript(CAPTURE_CLIPBOARD)
+    await a.addInitScript(SYNTHETIC_MIC)
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await turnOnMedia(ada)
+    await expect(bob.locator('#room .participant video:not(.awaitingFrame)').first()).toBeVisible()
+    async function read(page: Page, direction: 'inbound' | 'outbound') {
+      await page.locator('#roomDiagnostics').click()
+      const panel = page.getByRole('dialog', { name: 'Diagnostics · This call' })
+      await expect.poll(async () => {
+        await page.evaluate(() => { (window as any).copied = '' })
+        await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
+        const facts = body(await copied(page))
+        const streams = facts.connections.filter((c: any) => c.current).flatMap((c: any) => c.stats?.[direction] ?? [])
+        return streams.some((row: any) => direction === 'outbound'
+          ? row.role === 'camera' && row.recent?.framesEncoded > 0 && row.recent?.framesSent > 0
+          : row.tile?.role === 'camera' && row.tile.state === 'visible' && row.recent?.framesDecoded > 0 && row.recent?.tileFrames > 0)
+      }, { timeout: 20000, intervals: [1000] }).toBe(true)
+    }
+    await Promise.all([read(ada, 'outbound'), read(bob, 'inbound')])
+  } finally { await a.close(); await b.close() }
+})
 
 test('one press in a call copies what an agent needs, without keys, links or names', async ({ browser, baseURL }, info) => {
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
@@ -59,8 +90,11 @@ test('one press in a call copies what an agent needs, without keys, links or nam
 
     const text = await copied(bob)
     expect(text.startsWith('KithMoot detailed diagnostics\n')).toBe(true)
-    expect(text).toContain('What stands out:\n- Nothing stands out on this device.')
+    // Only Ada turned on a microphone. Bob receives sound without sending.
+    expect(text).toContain('What stands out:\n- This device has no microphone, camera or screen track.')
+    expect(text).not.toContain('no audio or video has arrived')
     const facts = body(text)
+    expect(facts.media.localTracks).toEqual([])
     expect(facts.format).toBe('kithmoot-diagnostics/1')
     expect(facts.scope).toBe('call')
     expect(facts.room).toMatchObject({ route: 'relays', open: true })
@@ -84,6 +118,11 @@ test('one press in a call copies what an agent needs, without keys, links or nam
     await expect(panel).toBeHidden()
     await expect(opener).toBeFocused()
     await expect(opener).toHaveAttribute('aria-expanded', 'false')
+
+    await opener.click()
+    await expect(panel).toBeVisible()
+    await opener.click()
+    await expect(panel).toBeHidden()
 
     // More has it too, for a phone whose call hides the room bar.
     await bob.locator('#callExtras').click()
@@ -226,8 +265,22 @@ test('Settings and the diagnostics dialog copy too, with no room open', async ({
 
     // The rail's button: this device.
     await page.evaluate(() => { delete (window as unknown as { copied?: string }).copied })
-    await page.getByRole('button', { name: 'Diagnostics for this device' }).click()
+    const stats = page.getByRole('button', { name: 'Diagnostics for this device' })
     const panel = page.getByRole('dialog', { name: 'Diagnostics · This device' })
+    await stats.click()
+    await expect(panel).toBeVisible()
+    await stats.click()
+    await expect(panel).toBeHidden()
+    await expect(stats).toHaveAttribute('aria-expanded', 'false')
+    await stats.click()
+    await panel.getByRole('button', { name: 'Close diagnostics' }).click()
+    await expect(panel).toBeHidden()
+    await expect(stats).toBeFocused()
+    await stats.click()
+    await expect(panel).toBeVisible()
+    await page.mouse.click(2, 2)
+    await expect(panel).toBeHidden()
+    await stats.click()
     await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
     expect(body(await copied(page)).scope).toBe('device')
     await page.keyboard.press('Escape')

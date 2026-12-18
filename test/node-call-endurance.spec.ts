@@ -1,6 +1,7 @@
-import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, chromium, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { generateSecretKey, getPublicKey, finalizeEvent, type EventTemplate } from 'nostr-tools/pure'
-import { newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openCall, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { checkPictures } from './node-picture-progress.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { writeFileSync } from 'node:fs'
@@ -107,8 +108,19 @@ async function sample(): Promise<DeviceSample> {
 
 test('seven node devices sustain every directed call pair through renewal, toggles and reconnect', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_NODE_ENDURANCE !== 'local-only', 'explicit disposable local node qualification')
+  await runCall(baseURL!, info, false)
+})
+
+test('each camera and share keeps moving through node renewal with a receive-only companion', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_NODE_PICTURES !== 'local-only', 'explicit disposable local picture qualification')
+  await runCall(baseURL!, info, true)
+})
+
+async function runCall(baseURL: string, info: TestInfo, picturesOnly: boolean) {
+  const deviceCount = picturesOnly ? 3 : 7
   expect(process.env.E2E_NODE_SPRY_BINARY).toBeTruthy(); expect(process.env.E2E_NODE_SHELTER_BINARY).toBeTruthy()
-  test.setTimeout((duration + 600) * 1000)
+  const seconds = picturesOnly ? Math.max(310, duration) : duration
+  test.setTimeout((seconds + 600) * 1000)
   const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, {
     turnPorts: { udpTcp: 34790, tls: 53499 }, relayPortCount: 512, aggregateBytesPerSecond: 2000000,
   })
@@ -121,7 +133,7 @@ test('seven node devices sustain every directed call pair through renewal, toggl
   const contexts: BrowserContext[] = [], pages: Page[] = [], errors: string[] = []
   const checkpoints: unknown[] = [{ allocationPorts: 512, perCredentialAllocations: 64, tcpConnections: 512, aggregateBytesPerSecond: 2000000 }]
   const ownerKey = generateSecretKey()
-  const credentials = Array.from({ length: 7 }, () => 0)
+  const credentials = Array.from({ length: deviceCount }, () => 0)
   try {
     function watch(page: Page, index: number) {
       page.on('pageerror', error => {
@@ -159,7 +171,7 @@ test('seven node devices sustain every directed call pair through renewal, toggl
       // This run measures transport continuity on one host carrying seven
       // browsers. Speech priority's deliberate camera pauses under that load
       // are measured by the performance baseline, not here.
-      await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'off') } catch { /* not an app origin yet */ } })
+      if (!picturesOnly) await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'off') } catch { /* not an app origin yet */ } })
       if (index < 2) {
         await context.exposeFunction('endurancePublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('enduranceSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -196,8 +208,9 @@ test('seven node devices sustain every directed call pair through renewal, toggl
       }, { node: fixture.websocket, accountRelay: accountRelay.href })
       await context.route('https://node.example/**', async route => {
         const path = new URL(route.request().url()).pathname
-        if (path === '/v1/credentials') credentials[index]!++
-        await route.fulfill({ response: await route.fetch({ url: (path === '/v1/credentials' ? fixture.calls : fixture.desk) + path }) })
+        const response = await route.fetch({ url: (path === '/v1/credentials' ? fixture.calls : fixture.desk) + path })
+        if (path === '/v1/credentials' && (!picturesOnly || response.ok())) credentials[index]!++
+        await route.fulfill({ response })
       })
       const page = await context.newPage()
       watch(page, index)
@@ -210,13 +223,13 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
     await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
     await closeSettings(keeper); await openNewRoomForm(keeper)
-    await keeper.locator('#roomName').fill('Disposable seven-device endurance')
+    await keeper.locator('#roomName').fill(picturesOnly ? 'Disposable picture continuity' : 'Disposable seven-device endurance')
     if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Creator')
     await expect(keeper.locator('#roomOnNode')).toBeChecked(); await keeper.locator('#create').click()
     await expect(keeper.locator('#chatInput')).toBeVisible()
     const link = keeper.url()
     console.log('Node endurance: creator room open')
-    for (let index = 1; index < 7; index++) {
+    for (let index = 1; index < deviceCount; index++) {
       let page = await device(index)
       if (index === 1) {
         await signInAccount(page, baseURL!)
@@ -241,7 +254,8 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await turnOnMedia(keeper)
     for (const page of pages.slice(1)) {
       await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call')
-      await turnOnMedia(page)
+      if (picturesOnly && page === pages[1]) await openCall(page)
+      else await turnOnMedia(page)
     }
     console.log('Node endurance: all devices joined the call')
     // Two microphones belonging to one person must not feed back. The creator
@@ -257,6 +271,11 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     // rather than another mic click (which takes the role back), proves mute.
     await expect(pages[1]!.locator('#claimMic')).toBeVisible()
 
+    if (picturesOnly) {
+      await checkPictures(pages, credentials, seconds, checkpoints)
+      expect(errors).toEqual([])
+      return
+    }
     let monitor = 0
     const snapshot = () => Promise.all(pages.map(page => page.evaluate(sample)))
     async function matrix(label: string) {
@@ -423,13 +442,16 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     for (const page of pages) await page.getByRole('button', { name: 'Leave call', exact: true }).click()
     checkpoints.push({ finished: true, durationSeconds: (Date.now() - started) / 1000, credentials })
   } finally {
-    checkpoints.push({ screens: await Promise.all(pages.map(page => page.locator('body').innerText({ timeout: 5000 }).catch(() => 'unavailable'))) })
-    checkpoints.push({ finalRelay: await fixture.relayMetrics().catch(() => null) })
-    checkpoints.push({ finalSamples: await Promise.all(pages.map(page => page.evaluate(sample).catch(() => null))) })
-    const evidence = info.outputPath('node-endurance.json')
-    writeFileSync(evidence, JSON.stringify({ checkpoints, errors }, null, 2))
-    await info.attach('node-endurance.json', { path: evidence, contentType: 'application/json' })
-    await Promise.allSettled(contexts.map(context => context.close()))
-    try { await browser.close() } finally { await fixture.close(); ownerKey.fill(0) }
+    try {
+      if (!picturesOnly) checkpoints.push({ screens: await Promise.all(pages.map(page => page.locator('body').innerText({ timeout: 5000 }).catch(() => 'unavailable'))) })
+      checkpoints.push({ finalRelay: await fixture.relayMetrics().catch(() => null) })
+      if (!picturesOnly) checkpoints.push({ finalSamples: await Promise.all(pages.map(page => page.evaluate(sample).catch(() => null))) })
+      const evidence = info.outputPath('node-endurance.json')
+      writeFileSync(evidence, JSON.stringify({ checkpoints, errors }, null, 2))
+      await info.attach('node-endurance.json', { path: evidence, contentType: 'application/json' })
+    } finally {
+      await Promise.allSettled(contexts.map(context => context.close()))
+      try { await browser.close() } finally { await fixture.close(); ownerKey.fill(0) }
+    }
   }
-})
+}

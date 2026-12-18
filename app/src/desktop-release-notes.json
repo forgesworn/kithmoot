@@ -1,11 +1,32 @@
 [
   {
-    "desktopVersion": "0.1.280",
+    "desktopVersion": "0.1.282",
     "date": "18 December 2026",
     "title": "Updates can install themselves when you are idle",
     "changes": [
       "On the Mac, Windows and Linux, an update can install itself when you are not using KithMoot, after a 10-second countdown that Cancel holds off for an hour. It waits during calls, with unsent work, a recording or a draft, and while your call relay is running.",
       "KithMoot checks for updates about every ten minutes on every desktop, and waits longer after a failed attempt. On the Mac, KithMoot now fetches the update itself, so the system updater no longer tells our server which version you run."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.281",
+    "date": "18 December 2026",
+    "title": "Check a frozen call picture",
+    "changes": [
+      "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
+      "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy.",
+      "In a two-person call, both voice meters line up when your preview is in a bottom corner. On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.280",
+    "date": "18 December 2026",
+    "title": "Recover a frozen call picture",
+    "changes": [
+      "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues.",
+      "On Mac, KithMoot keeps the bottom of its window above the Dock.",
+      "Close Stats with its × button, press Stats again or click outside the panel.",
+      "Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track."
     ]
   },
   {

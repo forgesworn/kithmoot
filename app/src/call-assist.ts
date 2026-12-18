@@ -366,6 +366,7 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
         const stats: StatLike[] = []
         ;(await pc.getStats()).forEach((stat) => stats.push(stat as StatLike))
         if (generation !== hooks.roomGeneration()) return
+        if (hooks.connections.get(key) !== pc) continue
         uplink.update(key, stats, now)
         hooks.measure?.update(key, stats, now)
       } catch {

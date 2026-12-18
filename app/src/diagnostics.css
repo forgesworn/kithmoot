@@ -36,6 +36,8 @@
   box-shadow: var(--shadow);
 }
 #diagnosticsPanel:popover-open { display: grid; gap: .6rem; }
+.diagnosticsPanelHeader { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#diagnosticsPanelClose { display: grid; place-items: center; flex: 0 0 44px; padding: 0; }
 #diagnosticsPanel h2 { margin: 0; font-size: var(--fs-3, 1.05rem); }
 #diagnosticsPanel h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #diagnosticsPanel p { margin: 0; }

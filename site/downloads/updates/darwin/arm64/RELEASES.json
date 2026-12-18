@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.279",
+  "currentRelease": "0.1.280",
   "releases": [
     {
-      "version": "0.1.279",
+      "version": "0.1.280",
       "updateTo": {
-        "version": "0.1.279",
-        "name": "0.1.279",
-        "pub_date": "2026-12-18T08:19:29Z",
-        "notes": "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.279/KithMoot-0.1.279-mac-arm64.zip",
-        "sha256": "1424e5eee79f45bc8292b9f9b2c6d01c9cd500e8c667afb131ef479fbf5b5b41",
-        "size": 213463287
+        "version": "0.1.280",
+        "name": "0.1.280",
+        "pub_date": "2026-12-18T15:03:27Z",
+        "notes": "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues. On Mac, KithMoot keeps the bottom of its window above the Dock. Close Stats with its × button, press Stats again or click outside the panel. Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.280/KithMoot-0.1.280-mac-arm64.zip",
+        "sha256": "d3645a6ccf082790016135835f051858b708b3401464dc1ce560cac1f5355a08",
+        "size": 213468030
       }
     }
   ]
