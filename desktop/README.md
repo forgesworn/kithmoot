@@ -250,9 +250,9 @@ it cannot silently transfer a permission previously granted to an ad-hoc build.
 
 ## Automatic Mac updates
 
-Signed Apple Silicon builds before 0.1.280 check the static Squirrel.Mac feed
+Signed Apple Silicon builds before 0.1.282 check the static Squirrel.Mac feed
 at `/downloads/updates/darwin/arm64/RELEASES.json`, which must stay. From
-0.1.280 the app reads the signed `downloads/release.json` itself, downloads the
+0.1.282 the app reads the signed `downloads/release.json` itself, downloads the
 Mac ZIP with the signed size and SHA-256 enforced, and serves it to Squirrel
 from a loopback server (`mac-feed.mjs`), so Squirrel's own requests never leave
 the computer and the app's version is not on the wire. Squirrel then requires

@@ -149,7 +149,7 @@ sign with the new key.
 
 ## Applying without being asked
 
-From desktop 0.1.280 and a web build made for it, a ready update can install
+From desktop 0.1.282 and a web build made for it, a ready update can install
 itself when nothing could be lost. Nothing changes unless the release says so:
 the signed manifest must carry `applyWhenIdle: true`. The web build applies
 by default; it is the web's kill switch, and building with
@@ -185,7 +185,7 @@ it on desktop: the notice only.
   one. Whether the person had it switched on, and the window's visibility, are
   put back after the restart. Joining a
   call and sending are refused while the window shows "Restarting…".
-- **Mac.** The same rules as everywhere else. From 0.1.280 the main process
+- **Mac.** The same rules as everywhere else. From 0.1.282 the main process
   fetches `downloads/release.json` and its signature itself (`net.fetch`,
   reduced User-Agent, redirects refused, no cookies), takes
   `KithMoot-<version>-mac-arm64.zip` from it, downloads that with the signed
@@ -203,7 +203,7 @@ it on desktop: the notice only.
   and an older signed build to upgrade, which only the owner can make; what
   Squirrel does when a second feed is set after one update is downloaded, and
   whether `quitAndInstall` applies the newer one, are read from its source,
-  not observed. Mac copies before 0.1.280 keep reading
+  not observed. Mac copies before 0.1.282 keep reading
   `downloads/updates/darwin/arm64/RELEASES.json`, which must stay.
 - **User-Agent.** Desktop sets `app.userAgentFallback` before `ready` to
   Chrome's reduced form with no app or Electron token (`desktop/user-agent.mjs`).
