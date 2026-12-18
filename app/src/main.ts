@@ -19570,7 +19570,7 @@ function syncRemoteVideos(): void {
     // detached. Once we've seen RTP timestamps, a withdrawn picture needs
     // fresh packets or a new frame to keep its place on the stage.
     const useClock = publishing !== false || !rtpAt.has(entry.track)
-    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock)
+    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock, tileRole(key))
     entry.last = clock
     entry.lastFrames = frames
     if (moving) {
@@ -19610,7 +19610,7 @@ function syncRemoteVideos(): void {
     // stops, and so does a wedged decoder's while the packets keep coming.
     const { action, state } = judgePicture(
       { stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry), frozenSince: entry.frozenSince },
-      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: !document.hidden && $('callStage').checkVisibility(), at: now },
+      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: !document.hidden && entry.el.checkVisibility({ checkVisibilityCSS: true }), at: now },
     )
     entry.stalled = state.stalled
     entry.played = state.played

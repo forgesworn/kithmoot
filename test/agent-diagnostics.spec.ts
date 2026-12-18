@@ -59,8 +59,11 @@ test('one press in a call copies what an agent needs, without keys, links or nam
 
     const text = await copied(bob)
     expect(text.startsWith('KithMoot detailed diagnostics\n')).toBe(true)
-    expect(text).toContain('What stands out:\n- Nothing stands out on this device.')
+    // Only Ada turned on a microphone. Bob receives sound without sending.
+    expect(text).toContain('What stands out:\n- This device has no microphone, camera or screen track.')
+    expect(text).not.toContain('no audio or video has arrived')
     const facts = body(text)
+    expect(facts.media.localTracks).toEqual([])
     expect(facts.format).toBe('kithmoot-diagnostics/1')
     expect(facts.scope).toBe('call')
     expect(facts.room).toMatchObject({ route: 'relays', open: true })

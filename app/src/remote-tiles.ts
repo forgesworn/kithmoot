@@ -285,15 +285,17 @@ export type PictureAction =
 
 /** The playback clock only establishes progress once a picture exists. */
 export function pictureAdvanced(
-  previous: number, current: number, hasFrame: boolean, previousFrames?: number, frames?: number, useClock = true,
+  previous: number, current: number, hasFrame: boolean, previousFrames?: number, frames?: number, useClock = true, role?: TrackRole,
 ): boolean {
   // -1 marks a new/rebound sink. Its initial zero clock is not a decoded
   // frame: calling it played lets recovery park it before decoding starts.
   if (!hasFrame) return false
-  // A MediaStream clock can run throughout a frozen picture. Once the
-  // browser has counted presented frames, use those until a counter reset.
-  if (previousFrames !== undefined && frames !== undefined && frames > 0 && frames >= previousFrames) {
-    return frames > previousFrames
+  // A MediaStream clock can run throughout a frozen camera picture.
+  // Screen shares can legitimately hold one frame while a slide is still.
+  // Preserve the clock fallback there and whenever the counter resets.
+  if (previousFrames !== undefined && frames !== undefined) {
+    if (frames > previousFrames) return true
+    if (role === 'camera' && frames > 0 && frames === previousFrames) return false
   }
   return useClock && current > Math.max(0, previous) + 0.001
 }

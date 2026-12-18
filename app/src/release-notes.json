@@ -3,7 +3,7 @@
   "date": "18 December 2026",
   "title": "Recover a frozen call picture",
   "changes": [
-    "If video packets keep arriving but the picture stays frozen for 15 seconds, KithMoot can restart that picture while the sound continues.",
+    "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues.",
     "Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track."
   ]
 }
