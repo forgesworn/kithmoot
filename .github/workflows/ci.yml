@@ -88,7 +88,11 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: independent-call-traces
-          path: test-results/independent-calls/
+          # Only the fixed-field counters from automatic calls. Playwright's
+          # error context can include a room link or a credential assertion.
+          path: |
+            test-results/independent-calls/
+            test-results/automatic-calls/**/guest-rejoin.jsonl
           if-no-files-found: ignore
           retention-days: 7
 
