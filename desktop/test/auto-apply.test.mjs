@@ -48,13 +48,20 @@ test('hidden in the tray and idle applies, and says it was hidden', () => {
   assert.deepEqual(decideAutomaticApply(facts({ window: { exists: true, visible: false, focused: false } })), { ok: true, restore: { visible: false, hosting: false } })
 })
 
-test('a running relay with nobody allocated may be stopped, and is put back', () => {
-  const relay = { available: true, status: 'running', wanted: true, counts: { allocations: 0 } }
-  assert.equal(relayIdle(relay), true)
-  assert.deepEqual(decideAutomaticApply(facts({ relay })), { ok: true, restore: { visible: true, hosting: true } })
+test('a running relay holds the update even with nobody allocated; only a stopped relay lets it apply, and the marker keeps what was wanted', () => {
+  const running = { available: true, status: 'running', wanted: true, counts: { allocations: 0 } }
+  assert.equal(relayIdle(running), false)
+  assert.deepEqual(decideAutomaticApply(facts({ relay: running })), { ok: false, reason: 'relay-busy' })
+  for (const status of ['starting', 'stopping', 'running', 'paused', undefined, 'anything-new']) {
+    assert.equal(relayIdle({ available: true, status, wanted: true, counts: { allocations: 0 } }), false, String(status))
+  }
+  for (const status of ['off', 'failed', 'cannot-host']) assert.equal(relayIdle({ available: true, status }), true, status)
   assert.equal(relayIdle({ available: false }), true)
   assert.equal(relayIdle(undefined), true)
-  assert.equal(relayIdle({ available: true, status: 'failed' }), true)
+  // Stopped but wanted (say, paused by a wake or a failure): applies, and hosting is put back as it was.
+  assert.deepEqual(decideAutomaticApply(facts({ relay: { available: true, status: 'failed', wanted: true } })), { ok: true, restore: { visible: true, hosting: true } })
+  // Never wanted: never turned on.
+  assert.deepEqual(decideAutomaticApply(facts({ relay: { available: true, status: 'off', wanted: false } })), { ok: true, restore: { visible: true, hosting: false } })
 })
 
 test('the marker is read once, then gone, and only when fresh; a failed swap still gets its state back', () => {

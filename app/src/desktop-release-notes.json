@@ -4,7 +4,7 @@
     "date": "18 December 2026",
     "title": "Updates can install themselves when you are idle",
     "changes": [
-      "On Windows and Linux, a release that is a day old can install itself when you are not using KithMoot, after a 20-second countdown that Cancel holds off for an hour. It waits during calls, with unsent work, a recording or a draft, and while your call relay is in use. Macs still ask first.",
+      "On Windows and Linux, a release that is a day old can install itself when you are not using KithMoot, after a 20-second countdown that Cancel holds off for an hour. It waits during calls, with unsent work, a recording or a draft, and while your call relay is running. Macs still ask first.",
       "KithMoot checks for updates about every ten minutes on every desktop, and waits longer after a failed attempt."
     ]
   },

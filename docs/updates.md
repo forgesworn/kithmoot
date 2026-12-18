@@ -180,8 +180,10 @@ time and the flag off by default, so an ordinary build is unchanged.
   again just before applying (`desktop/auto-apply.mjs`): the manifest must name
   the staged version, carry the flag and be a day old. A window that is hidden
   in the tray applies; one that is visible waits until it is in front. The
-  relay must be off or carrying nobody (zero allocations); it is stopped for
-  the restart and, with the window's visibility, put back after it. Joining a
+  relay must be stopped or unavailable: a running, starting or stopping relay
+  holds the update whatever it is carrying, and an automatic update never stops
+  one. Whether the person had it switched on, and the window's visibility, are
+  put back after the restart. Joining a
   call and sending are refused while the window shows "Restarting…".
 - **Mac.** Stays on the notice and a person's approval. Squirrel.Mac keeps one
   downloaded update and what a second check does to it is not known, so a

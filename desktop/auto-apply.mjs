@@ -46,12 +46,13 @@ export function createPolicyReader({ fetch, origin, keys = UPDATE_KEYS }) {
   }
 }
 
-/** The relay is not carrying anybody: stopped, or running with nobody allocated. Anything unknown counts as busy. */
+/** The relay is stopped or cannot run here. A relay that is running, starting
+ *  or stopping holds the update whatever its allocations say, so an automatic
+ *  update never stops a relay. Any status not listed counts as busy. */
+const RELAY_STOPPED = new Set(['off', 'failed', 'cannot-host'])
 export function relayIdle(relay) {
   if (!relay || relay.available === false) return true
-  if (['starting', 'stopping'].includes(relay.status)) return false
-  if (relay.status === 'running') return relay.counts?.allocations === 0
-  return true
+  return RELAY_STOPPED.has(relay.status)
 }
 
 /**

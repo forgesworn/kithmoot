@@ -5,7 +5,7 @@ import { MarksOverlay, MARKS_URL, MARKS_WINDOW, MARKS_TOOLS_URL, MARKS_TOOLS_WIN
 import { createDesktopUpdater, macCopiesRunning } from './updater.mjs'
 import { createPackageUpdater, packageVersionFile, readPackageVersion } from './package-updater.mjs'
 import { UPDATE_ORIGIN, createArchiveUpdater } from './archive-updater.mjs'
-import { clearRestoreMarker, consumeRestoreMarker, createPolicyReader, decideAutomaticApply, writeRestoreMarker } from './auto-apply.mjs'
+import { clearRestoreMarker, consumeRestoreMarker, createPolicyReader, decideAutomaticApply, relayIdle, writeRestoreMarker } from './auto-apply.mjs'
 import { buildContextMenuTemplate } from './context-menu.mjs'
 import { buildAppMenuTemplate, sanitiseRoomMenuState, MENU_COMMANDS, EMPTY_STATE } from './app-menu.mjs'
 import { createRelayHost, createHostingQuitGuard, relayEnabled } from './relay-host.mjs'
@@ -337,7 +337,7 @@ function keepListening({ startedHidden = false } = {}) {
 }
 function showAbout() {
   void dialog.showMessageBox(win, {
-    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Windows and the Linux tar.gz, an update that is a day old can restart KithMoot by itself after a countdown, only when nothing could be lost; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
+    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Windows and the Linux tar.gz, an update that is a day old can restart KithMoot by itself after a countdown, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
   })
 }
 async function openTorOnly() {
@@ -888,6 +888,9 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       // One automatic attempt per version per launch, whatever happens next.
       automaticAttempts.add(staged)
       const resume = async () => { if (!suspended && !hostingQuit.quitting) await hosting.resume({ restart: true }) }
+      // The relay was stopped when this was decided. If it has started since, the update waits: it never stops a relay.
+      if (!relayIdle(hosting.state())) return false
+      // Nothing is running, so this only keeps a relay from starting during the restart.
       if (!await hosting.stop({ block: true })) { await resume(); return false }
       // The archive updater keeps looking: a newer release may have been staged while this waited.
       const still = updates.state()
