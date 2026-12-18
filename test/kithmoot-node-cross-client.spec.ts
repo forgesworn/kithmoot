@@ -205,6 +205,7 @@ test('browser keeper and native guest sustain local relay video both ways and re
       }
       return values
     })
+    const pcsAtStart = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length)
     let previous = await videoCounters(), totalFrames = 0
     const started = performance.now()
     const intervals = sustain / 30
@@ -225,9 +226,18 @@ test('browser keeper and native guest sustain local relay video both ways and re
       console.log(`Browser/native media sample ${i + 1}/${intervals}: ${received.framesDecoded} browser frames`)
     }
     await expect(page.locator('#chatLog')).toContainText(`Native guest completed ${sustain} seconds of browser video`, { timeout: 45_000 })
-    const rotation = await page.evaluate(() => (window as unknown as { __kithmootNodeRotation?: () => unknown }).__kithmootNodeRotation?.())
-    console.log(`Browser node rotation: ${JSON.stringify(rotation)}`)
-    samples.push({ rotation })
+    const rotation = await page.evaluate(() => (window as unknown as { __kithmootNodeRotation?: () => { kept: number; fellBack: number } | undefined }).__kithmootNodeRotation?.())
+    const created = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length) - pcsAtStart
+    const native = /Native node rotation: kept=(\d+) fellBack=(\d+) renewals=(\d+) links=(\d+)/.exec(await page.locator('#chatLog').innerText())
+    console.log(`Browser node rotation: ${JSON.stringify(rotation)} connectionsCreated=${created}; ${native?.[0]}`)
+    samples.push({ rotation, created, native: native?.slice(1).map(Number) })
+    if (sustain >= 600) {
+      // A kept rotation adds no connection on either end; only a fallback rebuilds the pair.
+      expect(native).not.toBeNull()
+      const fallbacks = (rotation?.fellBack ?? 0) + Number(native![2])
+      expect(Number(native![4]) - 1, 'native links beyond the first').toBeLessThanOrEqual(fallbacks)
+      expect(created, 'browser connections created during the sustained run').toBeLessThanOrEqual(fallbacks)
+    }
     const selected = await page.evaluate(async () => {
       const peers = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? []
       return Promise.all(peers.filter(pc => pc.connectionState !== 'closed').map(async pc => {
