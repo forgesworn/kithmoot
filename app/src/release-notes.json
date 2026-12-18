@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-18-standby-speech",
+  "id": "2026-12-18-relay-recovery",
   "date": "18 December 2026",
-  "title": "Speak sooner after switching relays",
+  "title": "Recover sooner when a call relay goes quiet",
   "changes": [
-    "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
-    "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
+    "If your primary call relay stops responding, KithMoot can switch to your approved standby relay sooner.",
+    "When both callers connect at once through a relay with a standby, KithMoot can start a fresh connection to avoid one-way sound.",
+    "Unmuting now discards the first small block of microphone input in case it includes sound from just before the click."
   ]
 }
