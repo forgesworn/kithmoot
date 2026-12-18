@@ -2,7 +2,8 @@ import { spawn as nodeSpawn, spawnSync } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createWriteStream } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { MANIFESTS, UPDATE_KEYS, archiveFor, archiveUrl, boundedDigest, desktopUpdate, verifyManifest } from './update-manifest.mjs'
+import { MANIFESTS, UPDATE_KEYS, archiveFor, archiveUrl, boundedDigest, compareVersions, desktopUpdate, verifyManifest } from './update-manifest.mjs'
+import { createTicker } from './update-schedule.mjs'
 
 /**
  * Updates for the copies nothing else updates: the Windows ZIP and the Linux
@@ -19,6 +20,11 @@ import { MANIFESTS, UPDATE_KEYS, archiveFor, archiveUrl, boundedDigest, desktopU
  */
 
 export const UPDATE_ORIGIN = 'https://kithmoot.forgesworn.dev'
+/** Every request: no cache validators, no cookies, and a redirect is an
+ *  error, because the signed manifest names exactly what to fetch. */
+export const ARCHIVE_FETCH_OPTIONS = Object.freeze({ cache: 'no-store', redirect: 'error', credentials: 'omit' })
+export const CHECK_INTERVAL_MS = 10 * 60_000
+export const MAX_BACKOFF_MS = 60 * 60_000
 const MAX_MANIFEST_BYTES = 64 * 1024
 const genericError = 'Could not check for updates. KithMoot will try again.'
 const unverified = 'An update was offered that KithMoot could not verify, so it was not installed.'
@@ -82,10 +88,10 @@ export function createArchiveUpdater({
   log = () => {},
   setTimeoutFn = setTimeout,
   clearTimeoutFn = clearTimeout,
-  setIntervalFn = setInterval,
-  clearIntervalFn = clearInterval,
+  random = Math.random,
   initialDelayMs = 30_000,
-  intervalMs = 60 * 60_000,
+  intervalMs = CHECK_INTERVAL_MS,
+  maxIntervalMs = MAX_BACKOFF_MS,
 }) {
   const { folder, executable } = layout(platform, arch)
   const enabled = Boolean(packaged && archiveFor(platform, arch, '0.0.0') && installDir && updatesDir
@@ -95,20 +101,21 @@ export function createArchiveUpdater({
   let started = false
   let busy = false
   let staged
-  let initialTimer
-  let intervalTimer
+  let failures = 0
   let installRequested = false
 
   const state = () => ({ ...current })
   const transition = (phase, details = {}) => { current = { phase, ...details }; notify(state()) }
-  const clearTimers = () => {
-    if (initialTimer !== undefined) clearTimeoutFn(initialTimer)
-    if (intervalTimer !== undefined) clearIntervalFn(intervalTimer)
-    initialTimer = intervalTimer = undefined
-  }
+  // Keeps asking after an update is ready, so a newer release replaces a
+  // staged one (a bad release can be fixed forward). Failures back off.
+  const ticker = createTicker({
+    run: () => check(),
+    initialDelayMs, intervalMs, maxIntervalMs, random, setTimeoutFn, clearTimeoutFn,
+    failures: () => failures,
+  })
 
   const small = async url => {
-    const response = await fetch(url)
+    const response = await fetch(url, ARCHIVE_FETCH_OPTIONS)
     if (!response.ok || !response.body) throw new Error(`${url} answered ${response.status}`)
     // Counted as it arrives: a server answering with gigabytes must not
     // get them all held in memory before anything checks the size.
@@ -125,7 +132,7 @@ export function createArchiveUpdater({
   /** Streams `url` to `path`, refusing anything that is not exactly `bytes`
    *  long with SHA-256 `sha256`. Deletes what it wrote on any failure. */
   const download = async (url, path, { bytes, sha256 }) => {
-    const response = await fetch(url)
+    const response = await fetch(url, ARCHIVE_FETCH_OPTIONS)
     if (!response.ok || !response.body) throw new Error(`${url} answered ${response.status}`)
     const digest = boundedDigest(bytes)
     const out = fs.createWriteStream(path, { mode: 0o600 })
@@ -149,20 +156,28 @@ export function createArchiveUpdater({
   }
 
   const check = async () => {
-    if (!enabled || !started || busy || current.phase === 'ready') return false
+    if (!enabled || !started || busy || installRequested) return false
     busy = true
-    transition('checking')
+    // While an update is ready the visible state never moves: a failed or
+    // empty check must not hide "ready", and a newer release replaces it
+    // only once it is itself staged.
+    const holding = current.phase === 'ready'
+    const move = (phase, details) => { if (!holding) transition(phase, details) }
     try {
+      move('checking')
       const url = `${origin}/${MANIFESTS.desktop}`
       const [manifest, signature] = await Promise.all([small(url), small(`${url}.sig`)])
       if (!verifyManifest(MANIFESTS.desktop, manifest, signature, keys)) {
+        failures++
         log(new Error('update manifest signature did not verify'))
-        transition('error', { message: unverified, unverified: true })
+        move('error', { message: unverified, unverified: true })
         return false
       }
+      failures = 0
       const update = desktopUpdate(manifest, { currentVersion, platform, arch })
-      if (!update) { transition('idle'); return false }
-      transition('downloading', { version: update.version })
+      if (!update) { move('idle'); return false }
+      if (holding && compareVersions(update.version, current.version) <= 0) return false
+      move('downloading', { version: update.version })
       fs.mkdirSync(updatesDir, { recursive: true })
       const archive = join(updatesDir, update.filename)
       fs.rmSync(archive, { force: true })
@@ -170,8 +185,9 @@ export function createArchiveUpdater({
         await download(archiveUrl(origin, update.version, update.filename), archive, update)
       } catch (error) {
         if (/signed manifest|larger than/.test(error?.message ?? '')) {
+          failures++
           log(error)
-          transition('error', { message: unverified, unverified: true })
+          move('error', { message: unverified, unverified: true })
           return false
         }
         throw error
@@ -179,27 +195,31 @@ export function createArchiveUpdater({
       const { unpack } = sidePaths(installDir, update.version)
       fs.rmSync(unpack, { recursive: true, force: true })
       fs.mkdirSync(unpack, { recursive: true })
+      let app
       try {
         extract(archive, unpack)
         const entries = fs.readdirSync(unpack)
-        const app = join(unpack, folder)
+        app = join(unpack, folder)
         if (entries.length !== 1 || entries[0] !== folder || !fs.statSync(app).isDirectory()
           || !fs.existsSync(join(app, executable)) || !fs.existsSync(join(app, 'resources', 'app.asar'))) {
           throw new Error('the update archive does not hold a KithMoot folder')
         }
-        staged = app
       } catch (error) {
         fs.rmSync(unpack, { recursive: true, force: true })
         throw error
       } finally {
         fs.rmSync(archive, { force: true })
       }
-      clearTimers()
+      // Restaging: the older staged copy goes once the newer one is ready.
+      const older = holding ? sidePaths(installDir, current.version).unpack : undefined
+      staged = app
       transition('ready', { version: update.version })
+      if (older && older !== unpack) fs.rmSync(older, { recursive: true, force: true })
       return true
     } catch (error) {
+      failures++
       log(error instanceof Error ? error : new Error('Unknown updater error'))
-      transition('error', { message: genericError })
+      move('error', { message: genericError })
       return false
     } finally {
       busy = false
@@ -257,11 +277,7 @@ export function createArchiveUpdater({
     started = true
     try { cleanup() } catch (error) { log(error) }
     transition('idle')
-    initialTimer = setTimeoutFn(() => {
-      initialTimer = undefined
-      check()
-      if (current.phase !== 'ready') intervalTimer = setIntervalFn(check, intervalMs)
-    }, initialDelayMs)
+    ticker.start()
     return true
   }
 

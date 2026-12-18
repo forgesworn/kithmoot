@@ -141,7 +141,7 @@ const updates = packageManaged
       platform: process.platform, arch: process.arch, packaged: app.isPackaged,
       currentVersion: app.getVersion(), installDir: dirname(process.execPath),
       updatesDir: join(app.getPath('userData'), 'updates'),
-      fetch: url => net.fetch(url, { cache: 'no-store' }),
+      fetch: (url, options) => net.fetch(url, options),
       quit: () => app.quit(),
       // Given an execPath, Electron starts it with no arguments unless told:
       // keep the flags this copy was started with, such as --ozone-platform.

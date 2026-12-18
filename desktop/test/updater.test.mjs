@@ -12,21 +12,21 @@ function fixture(overrides = {}) {
   native.setFeedURL = value => calls.feed.push(value)
   native.checkForUpdates = () => { calls.checks++; return Promise.resolve() }
   native.quitAndInstall = () => { calls.installs++ }
-  const timeouts = new Map(); const intervals = new Map(); let timer = 0
+  const timeouts = new Map(); const delays = []; let timer = 0; let draw = 0.5
   const updater = createDesktopUpdater({
     currentVersion: '0.1.10', autoUpdater: native, platform: 'darwin', arch: 'arm64', packaged: true,
     notify: value => calls.notified.push(value), log: error => calls.logged.push(error),
-    setTimeoutFn: callback => { const id = ++timer; timeouts.set(id, callback); return id },
+    setTimeoutFn: (callback, ms) => { const id = ++timer; timeouts.set(id, callback); delays.push(ms); return id },
     clearTimeoutFn: id => timeouts.delete(id),
-    setIntervalFn: callback => { const id = ++timer; intervals.set(id, callback); return id },
-    clearIntervalFn: id => intervals.delete(id),
+    random: () => draw,
     ...overrides,
   })
   const fireInitial = () => {
     const [id, callback] = timeouts.entries().next().value
     timeouts.delete(id); callback()
   }
-  return { updater, native, calls, timeouts, intervals, fireInitial }
+  const intervals = { get size() { return timeouts.size } }
+  return { updater, native, calls, timeouts, intervals, fireInitial, delays, setDraw: value => { draw = value } }
 }
 
 test('only a packaged Apple Silicon Mac configures the signed update feed', () => {
@@ -38,6 +38,9 @@ test('only a packaged Apple Silicon Mac configures the signed update feed', () =
   const { updater, calls, timeouts } = fixture()
   assert.equal(updater.start(), true); assert.equal(updater.start(), false)
   assert.deepEqual(calls.feed, [{ url: UPDATE_FEED, serverType: 'json' }])
+  const withAgent = fixture({ userAgent: 'Mozilla/5.0 (Macintosh) Chrome/152.0.0.0 Safari/537.36' })
+  withAgent.updater.start()
+  assert.deepEqual(withAgent.calls.feed, [{ url: UPDATE_FEED, serverType: 'json', headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh) Chrome/152.0.0.0 Safari/537.36' } }])
   assert.equal(timeouts.size, 1)
 })
 
@@ -175,4 +178,24 @@ test('Launch Services checks only the KithMoot bundle and tolerates an unavailab
     return app + ' ASN:0x0-0x456-"KithMoot":'
   }), true)
   assert.equal(macCopiesRunning(() => { throw new Error('unavailable') }), false)
+})
+
+test('the Mac checks every ten minutes with jitter, backs off while downloads fail and stops once an update is ready', () => {
+  const { updater, native, timeouts, delays, setDraw, fireInitial } = fixture()
+  updater.start()
+  assert.deepEqual(delays, [30_000])
+  setDraw(0)
+  fireInitial()
+  assert.equal(delays.at(-1), 480_000, 'ten minutes, 20% early at the extreme')
+  const fireNext = () => { const [id, callback] = timeouts.entries().next().value; timeouts.delete(id); callback() }
+  setDraw(0.5)
+  native.emit('error', new Error('net::ERR_FAILED'))
+  fireNext()
+  assert.equal(delays.at(-1), 1_200_000)
+  native.emit('error', new Error('net::ERR_FAILED'))
+  native.emit('update-not-available')
+  fireNext()
+  assert.equal(delays.at(-1), 600_000, 'a successful check resets it')
+  native.emit('update-downloaded', {}, '', '0.1.11')
+  assert.equal(timeouts.size, 0, 'a ready update stops the checks')
 })
