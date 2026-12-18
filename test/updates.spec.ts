@@ -510,7 +510,14 @@ test('a release marked for idle applies itself after a countdown, and Cancel hol
     await expect(page.locator('#updateCancel')).toBeHidden()
     await context.clock.fastForward(11 * 60_000)
     await expect(page.locator('#updateCancel')).toBeVisible()
-    await Promise.all([page.waitForEvent('load', { timeout: 20_000 }), context.clock.runFor(25_000)])
+    // In steps: the worker is not on the fake clock, and its answer must be
+    // able to arrive between one tick and the next, as it does for a person.
+    const reloaded = page.waitForEvent('load', { timeout: 30_000 })
+    for (let step = 0; step < 30; step++) {
+      await context.clock.runFor(1_000)
+      if (await Promise.race([reloaded.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 250))])) break
+    }
+    await reloaded
     await expect(page.locator('#updateNotice')).toBeHidden()
     expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   } finally {

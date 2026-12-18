@@ -168,6 +168,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       button.textContent = 'Update now'
       notice.hidden = false
     } else if (view.kind === 'applying') {
+      noticeTitle.textContent = 'Updating'
       noticeTitle.removeAttribute('aria-hidden')
       noticeMessage.classList.remove('sr-only')
       cancelButton.hidden = true
@@ -302,8 +303,13 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
         const worker = registration?.waiting
         if (!worker) return false
         // The waiting worker asks every window, this one included, and
-        // activates itself only if all answer idle and none is snoozed.
-        return (await ask<{ activated?: boolean }>(worker, { type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' }, 12_000))?.activated === true
+        // activates itself only if all answer idle and none is snoozed. The
+        // countdown has run out, so a worker that takes over now reloads this
+        // page at once instead of showing the manual notice for a moment.
+        approved = true
+        const activated = (await ask<{ activated?: boolean }>(worker, { type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' }, 12_000))?.activated === true
+        if (!activated) approved = false
+        return activated
       },
       reload: async () => {
         approved = true
