@@ -30,6 +30,7 @@ import { createLinuxAppAudio } from './linux-app-audio.mjs'
 import { attachNearbyBluetooth } from './nearby-bluetooth.mjs'
 import { WaylandWindowCapture } from './wayland-window-capture.mjs'
 import platformFeatures from './platform-features.cjs'
+import { applyReducedUserAgent } from './user-agent.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 registerAttachmentScheme(protocol)
@@ -60,6 +61,9 @@ const profileArgument = app.commandLine.getSwitchValue('user-data-dir')
 if (profileArgument && isAbsolute(profileArgument)) app.setPath('userData', profileArgument)
 if (testProfile) app.setPath('userData', testProfile)
 app.setName('KithMoot')
+// No app or Electron version on the wire: Electron's default User-Agent names
+// both. Set before ready so the page, its WebSockets and net.fetch inherit it.
+const wireUserAgent = applyReducedUserAgent(app)
 if (process.platform === 'linux') app.setDesktopName('dev.forgesworn.kithmoot.desktop')
 let unreadCount = 0
 const applyUnreadBadge = () => app.setBadgeCount(unreadCount)
@@ -129,7 +133,7 @@ const updates = packageManaged
       currentVersion: app.getVersion(), anotherCopyRunning: macCopiesRunning,
       attemptFile: join(app.getPath('userData'), 'desktop-update-requested'),
       autoUpdater, platform: process.platform, arch: process.arch, packaged: app.isPackaged,
-      notify: updateNotify, log: updateLog,
+      userAgent: wireUserAgent, notify: updateNotify, log: updateLog,
     })
     // The Windows ZIP and the Linux tarball: a signed manifest, a verified
     // download, and a swap on restart.

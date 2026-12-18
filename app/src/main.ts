@@ -32263,6 +32263,10 @@ async function connectionStats(pc: RTCPeerConnection): Promise<Record<string, un
 }
 
 function browserWords(): string {
+  // The desktop app sends a reduced Chrome User-Agent with no Electron token,
+  // so the shell's own version comes from the preload.
+  const electronVersion = window.kithmootDesktop?.electronVersion
+  if (typeof electronVersion === 'string' && /^\d+/.test(electronVersion)) return `Electron ${electronVersion.split('.')[0]}`
   const ua = navigator.userAgent
   const match = /(Electron|Firefox|Edg|Chrome)\/(\d+)/.exec(ua)
   return match ? `${match[1]} ${match[2]}` : /Safari\//.test(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)?.[1] ?? ''}`.trim() : 'other'

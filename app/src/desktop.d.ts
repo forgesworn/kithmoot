@@ -25,6 +25,8 @@ declare global {
       screenAccess?(): Promise<string>
       openDeviceSettings?(kind: 'camera' | 'microphone' | 'sound'): Promise<boolean>
       platform?: string
+      /** The shell's Electron version, for diagnostics; the User-Agent no longer carries it. Absent before the reduced User-Agent. */
+      electronVersion?: string | null
       nearbyBluetooth?: {
         arm(id: string): Promise<boolean>
         choose(id: string, deviceId: string): Promise<boolean>

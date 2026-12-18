@@ -24,6 +24,7 @@ export function createDesktopUpdater({
   packaged,
   currentVersion,
   attemptFile,
+  userAgent,
   anotherCopyRunning = () => false,
   notify = () => {},
   log = () => {},
@@ -106,7 +107,9 @@ export function createDesktopUpdater({
       } catch { /* No usable record of a previous attempt. */ }
     }
     started = true
-    try { autoUpdater.setFeedURL({ url: UPDATE_FEED, serverType: 'json' }) }
+    // The feed request carries the reduced User-Agent. Squirrel's later zip
+    // request does not take these headers (docs/updates.md, residual).
+    try { autoUpdater.setFeedURL({ url: UPDATE_FEED, serverType: 'json', ...(userAgent && { headers: { 'User-Agent': userAgent } }) }) }
     catch (error) { started = false; fail(error); return false }
     autoUpdater.on('checking-for-update', () => { if (current.phase !== 'ready') transition('checking') })
     autoUpdater.on('update-available', () => { if (current.phase !== 'ready') transition('downloading') })

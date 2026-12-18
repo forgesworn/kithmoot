@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaState() { return ipcRenderer.invoke('desktop:area-state') },
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
+  // For diagnostics only: the User-Agent no longer names Electron.
+  electronVersion: typeof process.versions.electron === 'string' ? process.versions.electron : null,
   ...(supportsNearbyBluetooth ? { nearbyBluetooth: {
     arm(id) { return ipcRenderer.invoke('desktop:nearby-bluetooth:arm', id).catch(() => false) },
     choose(id, deviceId) { return ipcRenderer.invoke('desktop:nearby-bluetooth:choose', id, deviceId).catch(() => false) },
