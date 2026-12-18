@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { CallRelay, CallRelayLogin } from '../app/src/call-relay.js'
 import { syntheticSource } from './browser-protected-share-fixture.js'
 import { chooseCallMore, closeSettings, createRoom, joinWithMedia, newDeviceContext, openCallSettings, SYNTHETIC_MIC } from './browser.js'
+import { listenForMute, muteReadings, muteReport, pressMic, receiverTime } from './mute-listening.js'
 import { mediaFailureSnapshot } from './performance-sample.js'
 
 const api = 'http://127.0.0.1:' + (process.env.E2E_SPRY_FAILOVER_PORT ?? 7797)
@@ -133,6 +134,13 @@ async function expectMutedVideo(page: Page, login: CallRelayLogin): Promise<void
   }).toBe(true)
 }
 
+async function freshCamera(page: Page) {
+  const camera = page.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
+  const frames = () => camera.evaluate((video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames)
+  const before = await frames()
+  await expect.poll(frames, { message: 'Remote camera keeps advancing independently of the share' }).toBeGreaterThan(before + 2)
+}
+
 async function chat(sender: Page, receiver: Page, message: string): Promise<void> {
   await sender.locator('#chatInput').fill(message)
   await sender.locator('#chatInput').press('Enter')
@@ -238,9 +246,24 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       await startProtectedShare(ada)
       await expectProtectedShare(rowan)
       const muted = fault === 'blackhole'
+      let mute = 0, unmute = 0
       if (muted) {
-        await ada.locator('#toggleMic').click()
+        await listenForMute(rowan)
+        await expect.poll(async () => (await muteReadings(rowan)).filter(r => r.mask & 1).length).toBeGreaterThan(10)
+        if (delayed) await fixture('/queue', 'POST')
+        mute = await receiverTime(rowan)
+        await pressMic(ada, true)
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+        // The primary still has packets in flight. Measure their tail before
+        // requiring stable silence. Keep the standby check strict from selection.
+        await expect.poll(async () => {
+          const samples = await muteReadings(rowan)
+          return muteReport(samples, mute, samples.at(-1)!.end).silenceMs
+        }).toBeDefined()
+        await Promise.all([
+          freshCamera(rowan), expectProtectedShare(rowan),
+          waitForMedia(ada, profiles[0], performance.now(), true, 'Rowan remains audible while Ada is muted'),
+        ])
       }
       expect((await fixture<FixtureStats>('/stats')).connections[1]).toBe(0)
 
@@ -264,12 +287,31 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
             .every(pc => pc.getSenders().every(({ track }) => track?.kind !== 'audio' || !track.enabled)),
         )).toBe(true)
         await expectMutedVideo(rowan, profiles[1].standby)
+        await freshCamera(rowan)
+        unmute = await receiverTime(rowan)
         const unmutedAt = performance.now()
-        await ada.locator('#toggleMic').click()
+        await pressMic(ada, false)
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
         unmuteAudioMs = (await waitForMedia(rowan, profiles[1].standby, unmutedAt, true, 'Rowan receives audio and video after Ada unmutes')).audioMs
       }
       const sustainedMs = await sustainedMedia(pages, profiles)
+      const tones = muted ? muteReport(await muteReadings(rowan), mute, unmute) : undefined
+      if (tones) {
+        console.log('Mute receiver', JSON.stringify(tones))
+        expect(tones).toMatchObject({ mutedWindows: 0, replayedWindows: 0, unexpectedSound: 0, gaps: 0 })
+        expect(tones.before).toBeGreaterThan(10)
+        expect(tones.silenceMs).toBeLessThan(1000)
+        // Report playout latency separately from the privacy and first-word
+        // checks. Chromium can retain a long jitter buffer after a TCP stall.
+        if (tones.firstFreshMs !== null && tones.firstFreshMs >= 500) {
+          test.info().annotations.push({ type: 'slow unmute', description: tones.firstFreshMs + ' ms' })
+        }
+        expect(tones.firstFreshMs).not.toBeNull()
+        expect(tones.firstWordWindows).toBeGreaterThanOrEqual(10)
+        expect(tones.followingWindows).toBeGreaterThan(400)
+        expect(tones.heardThroughMs).toBeGreaterThan(10_000)
+        await freshCamera(rowan)
+      }
       const connections = await Promise.all(pages.map(page => page.evaluate(() =>
         (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length)))
       await expectProtectedShare(rowan)
@@ -290,7 +332,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       }
       expect([...denied]).toEqual([])
       const recovery = standby.map(({ audioMs, videoMs }) => ({ audioMs, videoMs }))
-      const evidence = { fault, delayed, connections, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, unmuteAudioMs, sustainedMs }
+      const evidence = { fault, delayed, connections, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, tones, unmuteAudioMs, sustainedMs }
       await test.info().attach('spry-failover', { contentType: 'application/json', body: JSON.stringify(evidence) })
       console.log('Local Spry failover', JSON.stringify(evidence))
     } catch (error) {

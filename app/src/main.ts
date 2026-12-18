@@ -9838,7 +9838,7 @@ async function toggleMic(choice: 'both' | 'mic-only' = 'both'): Promise<void> {
     renderVoiceState(pipeline.state)
   } else {
     const roleHere = micRoleHere()
-    micTrack.enabled = !micTrack.enabled
+    mic?.setMuted(micTrack.enabled)
     if (micTrack.enabled) {
       // An explicit unmute is how this device takes the mic back from
       // another paired device, and the sound comes with it. Unmuting a
@@ -10908,7 +10908,7 @@ function toggleCompanionMode(): void {
   besideAnotherDevice = !besideAnotherDevice
   if (besideAnotherDevice) {
     cancelMicRequests()
-    if (micTrack) micTrack.enabled = false
+    mic?.setMuted(true)
     micClaimedAt = monitorClaimedAt = undefined
   } else if (micTrack) {
     // Back to a full device: the microphone and the sound come back together.
@@ -11289,7 +11289,7 @@ function renderCallMedia(views: ParticipantView[], me: string): void {
   // answer locally or the role markers are only decoration and two nearby
   // speakers feed two nearby microphones.
   if (mustGiveUpMic(mine?.mic, myDeviceId, !!micTrack)) {
-    if (micTrack) micTrack.enabled = false
+    mic?.setMuted(true)
     giveUpMic()
   }
   const monitorHere = !besideAnotherDevice && (!mine?.monitor || mine.monitor === myDeviceId)

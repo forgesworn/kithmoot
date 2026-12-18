@@ -5,7 +5,7 @@ interface Processor {
   port: { postMessage: ReturnType<typeof vi.fn>; onmessage: (event: { data: unknown }) => void }
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean
 }
-let Processor: new (options?: { processorOptions?: { settings?: VoiceSettings } }) => Processor
+let Processor: new (options?: { processorOptions?: { settings?: VoiceSettings; muted?: boolean } }) => Processor
 let PermissionProcessor: typeof Processor
 beforeEach(async () => {
   vi.resetModules()
@@ -105,4 +105,14 @@ it('clears every output channel after stopping', () => {
   const output = [new Float32Array(128).fill(1), new Float32Array(128).fill(1)]
   expect(processor.process([[new Float32Array(128).fill(0.25)]], [output])).toBe(false)
   expect(output.every(channel => channel.every(sample => sample === 0))).toBe(true)
+})
+
+it.each([true, false])('keeps the input meter working with both outputs silent (initially muted %s)', muted => {
+  const processor = new Processor({ processorOptions: { settings: VOICE_PRESETS.off, muted } })
+  if (!muted) processor.port.onmessage({ data: { type: 'mute' } })
+  processor.port.onmessage({ data: { type: 'input-meter', enabled: true } })
+  const output = [new Float32Array(128).fill(1), new Float32Array(128).fill(1)]
+  expect(processor.process([[new Float32Array(128).fill(0.25)]], [output])).toBe(true)
+  expect(output.every(channel => channel.every(sample => sample === 0))).toBe(true)
+  expect(processor.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'input-meter', db: expect.closeTo(-12.04, 1) }))
 })
