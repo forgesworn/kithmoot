@@ -5,7 +5,8 @@
     "title": "Check a frozen call picture",
     "changes": [
       "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
-      "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy."
+      "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy.",
+      "In a two-person call, both voice meters line up when your preview is in a bottom corner. On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons."
     ]
   },
   {

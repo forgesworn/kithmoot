@@ -365,6 +365,16 @@ test('the call has the window: a full-height stage, one bar, one Leave', async (
   }
 })
 
+async function expectAlignedTraces(page: Page): Promise<void> {
+  await expect.poll(() => page.locator('#room[data-layout="solo"]').evaluate(room => {
+    const main = room.querySelector('[data-featured] > .audioSignalInTile')?.getBoundingClientRect()
+    const preview = room.querySelector('[data-floating] > .audioSignalInTile')?.getBoundingClientRect()
+    const tile = room.querySelector('[data-floating]')?.getBoundingClientRect()
+    return !!main && !!preview && !!tile && Math.abs(main.bottom - preview.bottom) <= 1 &&
+      preview.bottom <= tile.bottom && tile.bottom - preview.bottom <= 8
+  }), { message: 'the meters line up at the foot of the inset picture' }).toBe(true)
+}
+
 test('a caller’s trace returns to the foot of their picture when a screen share ends', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium-desktop', 'the desktop app draws each trace inside its picture')
   test.setTimeout(90_000)
@@ -380,14 +390,10 @@ test('a caller’s trace returns to the foot of their picture when a screen shar
     const room = page.locator('#room')
     const bob = page.locator('#room > .participant[data-name="Bob"]')
     const frame = () => bob.evaluate(card => card.style.getPropertyValue('--pic-h'))
-    const footGap = () => bob.evaluate(card => {
-      const meter = card.querySelector(':scope > .audioSignalInTile')
-      return meter ? Math.round(card.getBoundingClientRect().bottom - meter.getBoundingClientRect().bottom) : null
-    })
     await expect(room).toHaveAttribute('data-layout', 'solo')
     await expect(bob).toHaveAttribute('data-featured', '')
     await expect(bob.locator(':scope > .audioSignalInTile')).toHaveCount(1)
-    await expect.poll(footGap).toBeLessThanOrEqual(8)
+    await expectAlignedTraces(page)
     await mkdir(SHOTS, { recursive: true })
 
     // While Bob shares, his share has the stage and his camera is fitted
@@ -405,7 +411,7 @@ test('a caller’s trace returns to the foot of their picture when a screen shar
     await expect(room).toHaveAttribute('data-layout', 'solo', { timeout: 30_000 })
     await expect(bob).toHaveAttribute('data-featured', '')
     await shot(page, 'trace-after-share')
-    await expect.poll(footGap, { message: 'the featured trace sits at the foot of its picture' }).toBeLessThanOrEqual(8)
+    await expectAlignedTraces(page)
     expect(await frame()).toBe('')
 
     // Ada's own picture floats in a corner; Bob's trace, and the word saying
@@ -421,6 +427,9 @@ test('a caller’s trace returns to the foot of their picture when a screen shar
       await chooseCallLayout(page, 'Move my picture')
       await expect(page.locator('#moveSelfView')).toHaveAttribute('aria-label', `Move my picture. Now ${corner}.`)
       await expect.poll(traceClearsPreview, { message: `the trace clears the preview at ${corner}` }).toBe(true)
+      if (corner.startsWith('bottom')) await expectAlignedTraces(page)
+      else await expect.poll(() => bob.evaluate(card => card.getBoundingClientRect().bottom -
+        card.querySelector('.audioSignalInTile')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(8)
       if (corner === 'bottom left') await shot(page, 'trace-preview-bottom-left')
     }
   } finally {
@@ -460,6 +469,35 @@ test('a short call window keeps its pictures above one row of controls', async (
       expect(Math.min(height, width)).toBeGreaterThanOrEqual(44)
     }
     await expect(bar.getByRole('button', { name: 'Mic setup' })).toBeVisible()
+
+    // A wide window can still have a narrow call beside chat. Test
+    // enlarged text in that column, including the longer Unmute action.
+    await page.locator('#toggleMic').click()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '24px'
+      document.documentElement.dataset.textSize = 'huge'
+    })
+    await expect(bar.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
+    await shot(page, 'short-call-large-text')
+    await expect.poll(rows).toHaveLength(1)
+    expect(await controls.count()).toBeGreaterThanOrEqual(7)
+    for (const button of await controls.all()) {
+      await expect(button).toHaveAccessibleName(/.+/)
+      expect(await button.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return box.width >= 44 && box.height >= 44 && [...el.querySelectorAll('span, svg')].every(child => {
+          const rect = child.getBoundingClientRect()
+          return rect.width <= 1 || (rect.left >= box.left && rect.right <= box.right)
+        })
+      }), await button.getAttribute('id') ?? 'call button').toBe(true)
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size')
+      document.documentElement.dataset.textSize = 'standard'
+    })
+    await page.setViewportSize({ width: 960, height: 650 })
+    await page.locator('#toggleMic').click()
 
     await page.getByRole('separator', { name: 'Resize chat' }).press('End')
     await expect.poll(rows).not.toContain(1)
@@ -507,12 +545,12 @@ test('a short call window keeps its pictures above one row of controls', async (
     const cards = traces.locator('.audioSignal')
     if (desktop) {
       await expect(page.locator('#room > .participant > .audioSignalInTile')).toHaveCount(2)
-      // The featured picture fills its card, so its trace runs along the
-      // card's foot, not where the picture ended while it was a gallery tile.
-      await expect.poll(() => page.locator('#room[data-layout="solo"] > [data-featured]').evaluate(card => {
-        const meter = card.querySelector(':scope > .audioSignalInTile')!.getBoundingClientRect()
-        return Math.round(card.getBoundingClientRect().bottom - meter.bottom)
-      }), { message: 'the featured trace sits at the foot of its picture' }).toBeLessThanOrEqual(8)
+      await expect.poll(() => page.locator('#room').evaluate(room => {
+        const trace = room.querySelector('[data-featured] > .audioSignalInTile')!.getBoundingClientRect()
+        const preview = room.querySelector('[data-floating]')!.getBoundingClientRect()
+        return trace.width >= 100 && (trace.right <= preview.left || trace.left >= preview.right ||
+          trace.bottom <= preview.top || trace.top >= preview.bottom)
+      }), { message: 'even at minimum width the other meter clears the preview' }).toBe(true)
     } else {
       await expect(cards).toHaveCount(2)
       await shot(page, 'narrow-call-audio-strip')

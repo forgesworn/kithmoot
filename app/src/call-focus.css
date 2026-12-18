@@ -494,6 +494,32 @@ html[data-call-bar] #deviceControls [data-on='true'] > .callIconOff,
 html[data-call-bar] #deviceControls [data-on='false'] > .callIconOn { display: none; }
 html[data-call-bar] #deviceControls .callBarButton > svg { display: block; flex: none; }
 html[data-call-bar] #deviceControls .callBarEnd > #callChatToggle { position: relative; }
+/* Allow for the text scale as well as the chat divider. Keep each
+   action's name available to assistive technology, including the changing
+   Mute/Unmute action. Unread counts and text-only actions stay visible. */
+@container call-controls (max-width: 42rem) {
+  html[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) > :is(.callLabel, .callShort),
+  html[data-call-bar] #deviceControls #callMicSetup > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-call-bar] #deviceControls:not([hidden]) { column-gap: 4px; }
+  html[data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall):not(#hideShare) {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 64px;
+    padding: 6px;
+    border-radius: 12px;
+  }
+  html[data-call-bar] #deviceControls .toggles > #hideShare {
+    min-width: min-content;
+    white-space: normal;
+  }
+}
 /* Chat with something unread: the count sits on the corner of the bubble. */
 html[data-call-bar] #deviceControls #callChatToggle > :is(.callChatUnread, .callChatUnreadAgent) {
   position: absolute;
