@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { guestProgress } from './automatic-call-progress.js'
 import { once } from 'node:events'
 import { connect as connectTls } from 'node:tls'
 import { createRoom, join, open, joinWithMedia, newDeviceContext, openCallSettings, closeSettings, openSettings, turnOnMedia, chooseCallMore, SYNTHETIC_MIC } from './browser.js'
@@ -153,19 +154,33 @@ async function sample(page: Page) {
   })
 }
 
-async function movingMedia(page: Page, peers: number) {
-  if (peers > 1) await chooseCallMore(page, 'Gallery', 'Layout')
-  await expect.poll(async () => (await sample(page)).filter(row => row.frames > 5 && row.energy > 0 && row.sinkTime > 0).length,
+async function movingMedia(page: Page, peers: number, progress?: ReturnType<typeof guestProgress>, cycle = 0, guest = 0) {
+  if (peers > 1) {
+    progress?.('gallery', cycle, guest)
+    await chooseCallMore(page, 'Gallery', 'Layout')
+  }
+  type Row = Awaited<ReturnType<typeof sample>>[number]
+  const check = (step: 'ready' | 'advancing', matches: (row: Row) => boolean) => {
+    progress?.(step, cycle, guest)
+    return async () => {
+      const rows = await sample(page)
+      // Two nominated candidate pairs for one connection cannot stand in for two guests.
+      const passing = new Set(rows.filter(matches).map(row => row.peer)).size
+      progress?.(step, cycle, guest, rows, passing)
+      return passing
+    }
+  }
+  await expect.poll(check('ready', row => row.frames > 5 && row.energy > 0 && row.sinkTime > 0),
     { timeout: 45_000, message: 'every remote participant must supply decoded video, audio and a playing video sink' }).toBe(peers)
   const baseline = new Map((await sample(page)).map(row => [row.peer, row]))
-  await expect.poll(async () => (await sample(page)).filter(row => {
+  await expect.poll(check('advancing', row => {
     const before = baseline.get(row.peer)
     if (!before || before.epoch !== row.epoch || row.frames < before.frames || row.energy < before.energy || row.sinkTime < before.sinkTime) {
       baseline.set(row.peer, row)
       return false
     }
     return row.frames > before.frames + 2 && row.energy > before.energy && row.sinkTime > before.sinkTime
-  }).length, { timeout: 30_000, message: 'stale counters must not pass' }).toBe(peers)
+  }), { timeout: 30_000, message: 'stale counters must not pass' }).toBe(peers)
   const result = await sample(page)
   expect(result.every(row => row.local === 'relay' && row.remote === 'relay' && row.protocol === 'tls')).toBe(true)
   return result
@@ -241,6 +256,8 @@ test('a delayed first camera frame after rejoin keeps its playback sink attached
 })
 
 test('fresh guests automatically obtain separate temporary transport logins and group-call without Settings or files', async ({ browser, baseURL, request }) => {
+  const progress = guestProgress(test.info().outputPath('guest-rejoin.jsonl'))
+  progress('create', 0, 1)
   const contexts = await Promise.all([0, 1, 2].map(() => newDeviceContext(browser, baseURL!, { viewport: { width: 1920, height: 1080 } })))
   const denied: string[] = []
   const pages: Page[] = []
@@ -272,12 +289,15 @@ test('fresh guests automatically obtain separate temporary transport logins and 
     const link = await createRoom(pages[0], baseURL!)
     await turnOnMedia(pages[0])
     phase = 'one-to-one'
+    progress('join', 0, 2)
     await joinWithMedia(pages[1], link, 'Rowan')
-    const oneToOne = await Promise.all(pages.slice(0, 2).map(page => movingMedia(page, 1)))
-    await joinWithMedia(pages[2], link, 'PeerC')
+    const oneToOne = await Promise.all(pages.slice(0, 2).map((page, index) => movingMedia(page, 1, progress, 0, index + 1)))
     phase = 'initial group'
+    progress('join', 0, 3)
+    await joinWithMedia(pages[2], link, 'PeerC')
     const group = []
-    for (const page of pages) group.push(await movingMedia(page, 2))
+    for (const [index, page] of pages.entries()) group.push(await movingMedia(page, 2, progress, 0, index + 1))
+    progress('logins', 0, 0)
     const logins = []
     for (const page of pages) {
       const configs = await page.evaluate(() => {
@@ -308,16 +328,20 @@ test('fresh guests automatically obtain separate temporary transport logins and 
     // A fresh rejoin asks the independent issuer again; no saved login to import.
     const rejoined = []
     for (let cycle = 1; cycle <= 3; cycle++) {
-      await pages[2].reload()
       phase = `rejoin ${cycle}`
+      progress('reload', cycle, 3)
+      await pages[2].reload()
+      progress('join', cycle, 3)
       await joinWithMedia(pages[2], link, 'PeerC')
       const peers = []
-      for (const page of pages) peers.push(await movingMedia(page, 2))
+      for (const [index, page] of pages.entries()) peers.push(await movingMedia(page, 2, progress, cycle, index + 1))
       rejoined.push({ cycle, peers })
     }
+    progress('chat', 3, 3)
     await pages[2].locator('#chatInput').fill('Automatic transport; participant room keys')
     await pages[2].locator('#chatInput').press('Enter')
     for (const page of pages.slice(0, 2)) await expect(page.locator('#chatLog')).toContainText('Automatic transport; participant room keys')
+    progress('issuer', 3, 0)
     const stats = await (await request.get(`${issuer}/stats`)).json()
     expect(stats.requests).toBeGreaterThanOrEqual(4)
     expect(stats.distinctLogins).toBeGreaterThanOrEqual(4)
@@ -335,6 +359,7 @@ test('fresh guests automatically obtain separate temporary transport logins and 
       independentRealOperatorsQualified: false, publicProviderSelected: false,
       forgeSwornWebsiteProviderSelection: false, legalExemptionEstablished: false,
     }, null, 2) })
+    progress('close', 3, 0)
   } catch (error) {
     await test.info().attach('bounded-automatic-call-failure', { contentType: 'application/json', body: JSON.stringify({ phase, observerCpuRate,
       peers: await Promise.all(pages.map(async page => ({ media: await sample(page), state: await automaticCallState(page),
