@@ -285,7 +285,7 @@ export class MicPipeline {
       try {
         this.#source?.disconnect()
         this.#source = this.#context.createMediaStreamSource(this.#stream)
-        this.#connectProcessor(false)
+        this.#connectProcessor(false, true)
       } catch (error) {
         this.#fail(error instanceof Error ? error.message : String(error))
         throw error
@@ -297,7 +297,7 @@ export class MicPipeline {
   /** Configure the first render through processorOptions. Replacing only the
    * processor discards the old preset's buffered samples before reconnecting;
    * the published destination track stays the same. */
-  #connectProcessor(muted = this.track?.enabled === false): void {
+  #connectProcessor(muted = this.track?.enabled === false, unmuting = false): void {
     const context = this.#context
     if (!context || !this.#source || !this.#destination) throw new Error('the audio graph is unavailable')
     this.#source.disconnect()
@@ -305,7 +305,7 @@ export class MicPipeline {
     this.#node?.port.postMessage({ type: 'stop' })
     this.#node?.port.close()
     const node = new AudioWorkletNode(context, WORKLET_NAME, {
-      processorOptions: { settings: VOICE_PRESETS[this.#preset], gate: this.#noiseGate, meter: !!this.#meter, muted },
+      processorOptions: { settings: VOICE_PRESETS[this.#preset], gate: this.#noiseGate, meter: !!this.#meter, muted, unmuting },
     })
     this.#node = node
     this.#rendered = 0

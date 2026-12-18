@@ -2278,6 +2278,32 @@ describe('Peer and a far end that starts a new session', () => {
     return { factory, peer, sent, restarts, pc: () => factory.instances[0]! }
   }
 
+  it.each([true, false])('answers crossed first audio offers on a fresh relay only when requested (%s)', async freshRelayAnswer => {
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), { freshRelayAnswer })
+    const onRemoteRestart = vi.fn(), onRebuild = vi.fn(), onIceRestartReady = vi.fn()
+    const peer = new Peer({
+      factory: Object.assign(factory, { onIceRestartReady }), localDevice: LOW, remoteDevice: HIGH,
+      onSignal: () => {}, onTrack: () => {}, onRemoteRestart, onRebuild,
+    })
+    try {
+      await peer.start([fakeAudioTrack()])
+      await settle()
+      const pc = factory.instances[0]!
+      expect(pc.signalingState).toBe('have-local-offer')
+      expect(onIceRestartReady).toHaveBeenCalledWith(pc, expect.any(Function), expect.any(Function), onRebuild)
+      const sdp = await farOffer(new FakeRTCPeerConnection({ structuredSdp: true }), ['audio'])
+      const offer = { type: 'offer' as const, roomId: '', sdp, seq: 1 }
+      await peer.handleSignal(offer)
+      if (freshRelayAnswer) {
+        expect(onRemoteRestart).toHaveBeenCalledWith(offer, [], undefined, true)
+        expect(pc.calls.some(c => c.method === 'createAnswer')).toBe(false)
+      } else {
+        expect(onRemoteRestart).not.toHaveBeenCalled()
+        expect(pc.calls.some(c => c.method === 'createAnswer')).toBe(true)
+      }
+    } finally { peer.close() }
+  })
+
   /** Negotiate the peer with a first far-end connection carrying audio. */
   async function negotiated(built: ReturnType<typeof build>): Promise<FakeRTCPeerConnection> {
     const far = new FakeRTCPeerConnection({ structuredSdp: true })

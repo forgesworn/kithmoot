@@ -126,6 +126,12 @@ const api = httpServer(async (request, response) => {
     }
     if (request.method === 'POST') {
       if (request.url === '/reset') { await reset(); return reply({ ready: true }) }
+      if (request.url === '/brief') {
+        const release = relays[0].queue()
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        release()
+        return reply({ resumed: true })
+      }
       if (request.url === '/queue') {
         const release = relays[0].queue()
         setTimeout(release, 300)

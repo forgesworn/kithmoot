@@ -52,7 +52,7 @@ describe('microphone interruption recovery', () => {
     pipeline.setMuted(false)
     expect(fake.context.createMediaStreamSource).toHaveBeenCalledTimes(2)
     expect(fake.nodes[1]!.port.close).toHaveBeenCalled()
-    expect(fake.nodes[2]!.options?.processorOptions).toMatchObject({ muted: false, settings: { semitones: -8 } })
+    expect(fake.nodes[2]!.options?.processorOptions).toMatchObject({ muted: false, unmuting: true, settings: { semitones: -8 } })
     expect(fake.capture).toHaveBeenCalledOnce()
     expect(pipeline.track).toBe(published)
     expect(published.enabled).toBe(true)

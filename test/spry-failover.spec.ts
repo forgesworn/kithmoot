@@ -274,6 +274,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       const link = await createRoom(ada, baseURL!)
       await joinWithMedia(ada, link, 'Ada')
       await joinWithMedia(rowan, link, 'Rowan')
+      await listenForMute(ada)
       const primary = await Promise.all(pages.map((page, index) =>
         waitForMedia(page, profiles[index], performance.now(), true,
           `${names[index]} receives media on the primary relay`)))
@@ -285,8 +286,18 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
           expect(payload.includes(credential) || payload.includes(urls[0]), 'room link contains a device relay login').toBe(false)
         }
       }
+      // Listen in the continuously speaking direction too. Queued audio
+      // can advance the receiver's energy counter after the outage.
+      await expect.poll(async () => (await muteReadings(ada)).filter(r => r.mask & 1).length).toBeGreaterThan(10)
       await startProtectedShare(ada)
       await expectProtectedShare(rowan)
+      if (fault === 'stop') {
+        // A brief interruption must clear on the existing allocations.
+        await fixture('/brief', 'POST')
+        const resumed = await Promise.all(pages.map((page, index) =>
+          waitForMedia(page, profiles[index], performance.now(), true, 'Primary survives a brief interruption')))
+        expect(resumed.map(r => r.allocation)).toEqual(primary.map(r => r.allocation))
+      }
       const muted = fault === 'blackhole'
       let mute = 0, unmute = 0
       if (muted) {
@@ -309,8 +320,13 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       }
       expect((await fixture<FixtureStats>('/stats')).connections[1]).toBe(0)
 
+      const cut = await receiverTime(ada)
       const failedAt = performance.now()
       await fixture('/' + fault, 'POST')
+      await rowan.evaluate(() => {
+        const { ctx, osc } = (window as unknown as { __syntheticMic: { ctx: AudioContext; osc: OscillatorNode } }).__syntheticMic
+        osc.frequency.setValueAtTime(2150, ctx.currentTime)
+      })
       const recovered = Promise.all(pages.map((page, index) =>
         waitForMedia(page, profiles[index].standby, failedAt, !muted || index === 0,
           `${names[index]} receives media on the standby relay after ${fault}`)))
@@ -352,6 +368,9 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
         progress = audioProgress(before, after, Math.ceil(performance.now() - unmutedAt))
       }
       const sustainedMs = await sustainedMedia(pages, profiles)
+      const fresh = (await muteReadings(ada)).filter(r => r.end > cut && (r.mask & 4))
+      expect(fresh.length, 'Ada hears the new sound from Rowan on standby').toBeGreaterThan(400)
+      const outageToSoundMs = Math.round(fresh[0]!.end - cut)
       const tones = muted ? muteReport(await muteReadings(rowan), mute, unmute) : undefined
       if (tones) {
         console.log('Mute receiver', JSON.stringify(tones))
@@ -389,7 +408,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       }
       expect([...denied]).toEqual([])
       const recovery = standby.map(({ audioMs, videoMs }) => ({ audioMs, videoMs }))
-      const evidence = { fault, delayed, connections, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, tones, progress, unmuteAudioMs, sustainedMs }
+      const evidence = { fault, delayed, connections, outageToSoundMs, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, tones, progress, unmuteAudioMs, sustainedMs }
       await test.info().attach('spry-failover', { contentType: 'application/json', body: JSON.stringify(evidence) })
       console.log('Local Spry failover', JSON.stringify(evidence))
     } catch (error) {
