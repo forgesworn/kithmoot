@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { restoreBounds, readWindowState } from '../window-state.mjs'
+import { EventEmitter } from 'node:events'
+import { restoreBounds, readWindowState, fitMacWindow, watchMacWorkArea } from '../window-state.mjs'
 
 const sizes = { width: 1320, height: 880, minWidth: 900, minHeight: 640 }
 const displays = [{ workArea: { x: 0, y: 25, width: 1920, height: 1055 } }]
@@ -41,4 +42,61 @@ test('anything but finite integers is ignored', () => {
 test('maximised is true only when it says true', () => {
   assert.equal(readWindowState({ x: 0, y: 0, width: 1000, height: 700, maximized: true }).maximized, true)
   assert.equal(readWindowState({ x: 0, y: 0, width: 1000, height: 700, maximized: 'yes' }).maximized, false)
+})
+
+function mac(bounds, workArea) {
+  const screen = Object.assign(new EventEmitter(), { getDisplayMatching: () => ({ workArea }) })
+  const win = Object.assign(new EventEmitter(), {
+    bounds, writes: 0, minimum: [900, 640],
+    getBounds: () => win.bounds,
+    getMinimumSize: () => win.minimum,
+    setMinimumSize: (w, h) => { win.minimum = [w, h] },
+    setBounds: next => { win.writes++; win.bounds = next },
+    isFullScreen: () => false, isDestroyed: () => false, isMinimized: () => false,
+  })
+  return { win, screen }
+}
+
+test('Mac zoom excludes the bottom Dock and a second pass leaves the window alone', () => {
+  const area = { x: 0, y: 33, width: 1728, height: 1018 }
+  const { win, screen } = mac({ ...area, height: 1084 }, area)
+  fitMacWindow(win, screen)
+  fitMacWindow(win, screen)
+  assert.deepEqual(win.bounds, area)
+  assert.equal(win.writes, 1)
+})
+
+test('a normal Mac window moves above the Dock on a secondary display without shrinking', () => {
+  const { win, screen } = mac({ x: -1400, y: 200, width: 1000, height: 700 },
+    { x: -1360, y: 24, width: 1360, height: 800 })
+  fitMacWindow(win, screen)
+  assert.deepEqual(win.bounds, { x: -1360, y: 124, width: 1000, height: 700 })
+})
+
+test('Mac fullscreen and minimised windows are left alone even with a small work area', () => {
+  const area = { x: 0, y: 28, width: 1024, height: 610 }
+  const { win, screen } = mac({ ...area, height: 700 }, area)
+  for (const state of ['isFullScreen', 'isMinimized', 'isDestroyed']) {
+    win[state] = () => true
+    fitMacWindow(win, screen)
+    win[state] = () => false
+  }
+  assert.equal(win.writes, 0)
+  fitMacWindow(win, screen)
+  assert.deepEqual(win.minimum, [900, 610])
+  assert.deepEqual(win.bounds, area)
+})
+
+test('Mac display changes refit a live window and stop watching when it closes', async () => {
+  const area = { x: 0, y: 24, width: 1280, height: 800 }
+  const { win, screen } = mac({ ...area }, area)
+  watchMacWorkArea(win, screen)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(win.writes, 0)
+  area.height = 730
+  screen.emit('display-metrics-changed')
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.deepEqual(win.bounds, area)
+  win.emit('closed')
+  assert.deepEqual(screen.eventNames(), [])
 })

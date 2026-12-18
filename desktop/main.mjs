@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process'
 import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeImage, nativeTheme, protocol, safeStorage, Tray, webContents } from 'electron'
 import { access, readFile } from 'node:fs/promises'
 import { accessSync, constants, readFileSync, writeFileSync } from 'node:fs'
-import { restoreBounds, readWindowState } from './window-state.mjs'
+import { restoreBounds, readWindowState, watchMacWorkArea } from './window-state.mjs'
 import { dirname, extname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DesktopNotices } from './notifications.mjs'
@@ -528,6 +528,7 @@ async function createWindow() {
     throw error
   }
   nearbyBluetooth = attachNearbyBluetooth(win.webContents, trusted)
+  if (process.platform === 'darwin') watchMacWorkArea(win, screen)
   if (savedWindow?.maximized === true) win.maximize()
   // The page drops the title-bar band in full screen, where the lights hide.
   const sendWindowState = fullScreen => {

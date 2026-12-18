@@ -59,8 +59,11 @@ test('one press in a call copies what an agent needs, without keys, links or nam
 
     const text = await copied(bob)
     expect(text.startsWith('KithMoot detailed diagnostics\n')).toBe(true)
-    expect(text).toContain('What stands out:\n- Nothing stands out on this device.')
+    // Only Ada turned on a microphone. Bob receives sound without sending.
+    expect(text).toContain('What stands out:\n- This device has no microphone, camera or screen track.')
+    expect(text).not.toContain('no audio or video has arrived')
     const facts = body(text)
+    expect(facts.media.localTracks).toEqual([])
     expect(facts.format).toBe('kithmoot-diagnostics/1')
     expect(facts.scope).toBe('call')
     expect(facts.room).toMatchObject({ route: 'relays', open: true })
@@ -84,6 +87,11 @@ test('one press in a call copies what an agent needs, without keys, links or nam
     await expect(panel).toBeHidden()
     await expect(opener).toBeFocused()
     await expect(opener).toHaveAttribute('aria-expanded', 'false')
+
+    await opener.click()
+    await expect(panel).toBeVisible()
+    await opener.click()
+    await expect(panel).toBeHidden()
 
     // More has it too, for a phone whose call hides the room bar.
     await bob.locator('#callExtras').click()
@@ -226,8 +234,22 @@ test('Settings and the diagnostics dialog copy too, with no room open', async ({
 
     // The rail's button: this device.
     await page.evaluate(() => { delete (window as unknown as { copied?: string }).copied })
-    await page.getByRole('button', { name: 'Diagnostics for this device' }).click()
+    const stats = page.getByRole('button', { name: 'Diagnostics for this device' })
     const panel = page.getByRole('dialog', { name: 'Diagnostics · This device' })
+    await stats.click()
+    await expect(panel).toBeVisible()
+    await stats.click()
+    await expect(panel).toBeHidden()
+    await expect(stats).toHaveAttribute('aria-expanded', 'false')
+    await stats.click()
+    await panel.getByRole('button', { name: 'Close diagnostics' }).click()
+    await expect(panel).toBeHidden()
+    await expect(stats).toBeFocused()
+    await stats.click()
+    await expect(panel).toBeVisible()
+    await page.mouse.click(2, 2)
+    await expect(panel).toBeHidden()
+    await stats.click()
     await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
     expect(body(await copied(page)).scope).toBe('device')
     await page.keyboard.press('Escape')
