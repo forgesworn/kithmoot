@@ -9,7 +9,7 @@
 // draft), reload a tab other than the one that counted down, or apply a
 // release the build did not mark `applyWhenIdle` and that is not yet a day old.
 
-export const COUNTDOWN_SECONDS = 20
+export const COUNTDOWN_SECONDS = 10
 /** Cancel holds the countdown off for this long, in every tab. */
 export const SNOOZE_MS = 60 * 60_000
 /** Nothing typed, clicked, touched or scrolled for this long. */

@@ -158,8 +158,9 @@ day old. Removing the flag from a re-signed manifest, or building the web app
 without the variable, stops it: the notice only. The web build records no
 time and the flag off by default, so an ordinary build is unchanged.
 
-- **Rule.** The page counts down 20 seconds ("Updating in 20 s", announced
-  to screen readers at the start, at 10 and at 5), Cancel holds it off for an
+- **Rule.** The page shows "Updating in 10 s · Cancel" and counts down 10 seconds
+  (the numbers are hidden from screen readers, which are told at the start and
+  at 5), Cancel holds it off for an
   hour in every tab and window, and input holds the count without ending it.
   It starts only after a quiet minute with no focused text field, no call, no
   unsent work or non-empty draft in any room, no recording or voice note, no

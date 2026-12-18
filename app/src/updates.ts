@@ -1,6 +1,6 @@
 import { registerSW } from 'virtual:pwa-register'
 import { installReleaseNotes } from './release-notes.js'
-import { createAutoApply, readPolicy, snoozeStore, type AutoApply, type CountdownView, type UpdatePolicy } from './auto-update.js'
+import { COUNTDOWN_SECONDS, createAutoApply, readPolicy, snoozeStore, type AutoApply, type CountdownView, type UpdatePolicy } from './auto-update.js'
 
 /** Activation can finish without controllerchange on an uncontrolled first
  * visit. Observe the worker itself, and never leave a failed attempt pending. */
@@ -142,7 +142,6 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     if (updateRestarting() && (event.target as Element | null)?.id === 'chatForm') { event.preventDefault(); event.stopPropagation() }
   }, true)
   const cancelButton = document.getElementById('updateCancel') as HTMLButtonElement | null
-  const tickLabel = document.getElementById('updateTick')
   const noticeTitle = notice.querySelector('strong')!
   const noticeMessage = notice.querySelector('span')!
   const releaseIds = new WeakMap<ServiceWorker, number>()
@@ -154,19 +153,23 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
   const renderCountdown = (view: CountdownView) => {
     if (!cancelButton) return
     if (view.kind === 'counting') {
-      noticeTitle.textContent = 'Updating soon'
-      // Spoken at the start and twice more, not every second; and once when it is held.
+      // "Updating in 10 s · Cancel". The numbers change every second and are
+      // hidden from the screen reader; it is told once at the start, once when
+      // the count is held and once more at 5 s, in the message below.
+      noticeTitle.textContent = view.paused ? `Updating in ${view.seconds} s, paused` : `Updating in ${view.seconds} s`
+      noticeTitle.setAttribute('aria-hidden', 'true')
+      noticeMessage.classList.add('sr-only')
       if (view.paused !== countdownPaused) {
         countdownPaused = view.paused
-        if (view.paused) noticeMessage.textContent = 'The update is paused while you are working. Cancel stops it.'
-        else noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
-      } else if (!view.paused && (view.seconds === 20 || view.seconds === 10 || view.seconds === 5)) noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
-      if (tickLabel) tickLabel.textContent = `${view.seconds} s`
+        noticeMessage.textContent = view.paused ? 'The update is paused while you are working. Cancel stops it.' : `Updating in ${view.seconds} seconds. Cancel stops it.`
+      } else if (!view.paused && (view.seconds === COUNTDOWN_SECONDS || view.seconds === 5)) noticeMessage.textContent = `Updating in ${view.seconds} seconds. Cancel stops it.`
       cancelButton.hidden = false
       button.disabled = false
       button.textContent = 'Update now'
       notice.hidden = false
     } else if (view.kind === 'applying') {
+      noticeTitle.removeAttribute('aria-hidden')
+      noticeMessage.classList.remove('sr-only')
       cancelButton.hidden = true
       noticeMessage.textContent = 'Updating…'
       button.disabled = true
@@ -174,6 +177,8 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       // The page may be a moment from going away: nothing new starts.
       if (desktop?.installUpdateAutomatically) setRestarting(true)
     } else {
+      noticeTitle.removeAttribute('aria-hidden')
+      noticeMessage.classList.remove('sr-only')
       cancelButton.hidden = true
       countdownPaused = false
       noticeTitle.textContent = 'Update ready'

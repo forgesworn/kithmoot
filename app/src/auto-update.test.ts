@@ -98,7 +98,7 @@ describe('the countdown', () => {
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
   const run = async (seconds: number) => { for (let i = 0; i < seconds; i++) { await vi.advanceTimersByTimeAsync(1000) } await flush() }
 
-  it('counts 20 seconds, looks again, activates once everything is idle and reloads', async () => {
+  it('counts 10 seconds, looks again, activates once everything is idle and reloads', async () => {
     const t = tab()
     t.apply.ready('release-1')
     t.apply.consider()
@@ -228,21 +228,21 @@ describe('the countdown', () => {
     t.apply.ready('release-1')
     t.apply.consider()
     await flush()
-    await run(5)
-    expect(t.views.at(-1)).toMatchObject({ kind: 'counting', seconds: 15, paused: false })
+    await run(4)
+    expect(t.views.at(-1)).toMatchObject({ kind: 'counting', seconds: COUNTDOWN_SECONDS - 4, paused: false })
     // A key press, then a focused text field: held, not ended.
     t.facts.msSinceInput = 500
     await run(30)
-    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: 15, paused: true })
+    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS - 4, paused: true })
     expect(t.views.some(view => view.kind === 'off')).toBe(false)
     t.facts.msSinceInput = QUIET_MS + 1
     t.facts.editableFocused = true
     await run(30)
-    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: 15, paused: true })
+    expect(t.views.at(-1)).toEqual({ kind: 'counting', seconds: COUNTDOWN_SECONDS - 4, paused: true })
     expect(t.reloads).toBe(0)
-    // Hands off. The count resumes from 15, and the final look wants a quiet minute.
+    // Hands off. The count resumes from where it stopped, and the final look wants a quiet minute.
     t.facts.editableFocused = false
-    await run(14)
+    await run(COUNTDOWN_SECONDS - 5)
     expect(t.reloads).toBe(0)
     await run(1)
     expect(t.activations).toBe(1)

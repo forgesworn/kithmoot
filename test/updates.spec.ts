@@ -499,7 +499,7 @@ test('a day-old release marked for idle applies itself after a countdown, and Ca
     await expect(page.locator('#updateCancel')).toBeHidden()
     await context.clock.fastForward(60_000)
     await expect(page.locator('#updateCancel')).toBeVisible()
-    await expect(page.locator('#updateNotice')).toContainText('KithMoot will update in 20 seconds')
+    await expect(page.locator('#updateNotice')).toContainText('Updating in 10 s')
     await page.locator('#updateCancel').click()
     await expect(page.locator('#updateCancel')).toBeHidden()
     await expect(page.locator('#updateNotice')).toContainText('Update')
