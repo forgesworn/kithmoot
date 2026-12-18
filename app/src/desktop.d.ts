@@ -52,6 +52,10 @@ declare global {
       setCallActive(active: boolean): void
       updateState(): Promise<{ phase: 'disabled' | 'idle' | 'checking' | 'downloading' | 'ready' | 'error'; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }>
       installUpdate(): Promise<boolean>
+      /** What the signed manifest says about applying the staged update; undefined on the Mac or when it cannot be read. Absent before the automatic updates. */
+      updatePolicy?(): Promise<{ applyWhenIdle: boolean; publishedMs: number | null } | undefined>
+      /** Asks the main process to apply the staged update now: it decides again from the window, the relay and the signed manifest. */
+      installUpdateAutomatically?(): Promise<boolean>
       onUpdateState(listener: (state: { phase: string; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }) => void): () => void
       setUnread(count: number): void
       notify(content: { title: string; body: string; tag: string; roomId: string; silent: boolean }): void

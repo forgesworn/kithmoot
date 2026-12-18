@@ -103,7 +103,7 @@ import { mentionPattern, mentionedNames, segmentMentions } from './mention-rende
 import { foldMessage, hasTable, messageBlocks, plainMessageText } from './message-tables.js'
 import { appendMessageBlocks, watchScrollingTables } from './message-table-view.js'
 import { buildMentionCandidates, resolveDraftMentions } from './mention-candidates.js'
-import { playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
+import { callRinging, playZenChime, startCallRing, stopCallRing, unlockZenChime } from './zen-chime.js'
 import { IncomingCallTracker, ringBannerSeconds } from './incoming-call.js'
 import { SavedRoomRing, bellOutcome, isNodeRoomForBells, removedForBells, savedRoomRingSkip, type BellCaller } from './saved-room-ring.js'
 import type { CallBell } from '../../src/call-bell.js'
@@ -126,7 +126,9 @@ import { createReactionIndex, REACTION_EMOJIS, toggleReaction, reactionText } fr
 import { planChatRender, type ChatRenderSnapshot } from './chat-render-plan.js'
 import './style.css'
 import { installArtworkDownload } from './offline-artwork-download.js'
-import { installUpdates } from './updates.js'
+import { installUpdates, updateRestarting, type UpdateBlock } from './updates.js'
+import { automaticBlockReason, type AutomaticFacts } from './auto-update.js'
+import { editableFocused, trackInput } from './input-activity.js'
 import { Outbox } from './outbox.js'
 import { chatPollResults, type ChatPoll } from '../../src/chat-polls.js'
 import { refOf } from '../../src/messages.js'
@@ -1041,7 +1043,8 @@ function approvedReload(): void {
   location.reload()
 }
 installArtworkDownload()
-installUpdates(() => {
+/** What stops "Update now": the manual gate. A recoverable blocker carries the action its button runs (leave the call); the automatic path never runs it. */
+function updateBlock(): UpdateBlock | string | undefined {
   if (boardsPanel?.hasPendingEdits || roomBoardPanel?.hasPendingEdits) return 'Finish or save your open board edits before updating. Your boards stay here until then.'
   if (hasUnsentWork()) return 'Send or discard your unfinished messages, files and Shared Work drafts before updating. Your work stays here until then.'
   if (switchingBlocked()) return 'Finish the current action before updating. You can keep using this version.'
@@ -1057,7 +1060,45 @@ installUpdates(() => {
     }
   }
   return undefined
-}, () => {
+}
+
+const inputActivity = trackInput()
+/** A pasted key is the account, and a reload loses it. Extensions and remote signers come back by themselves. */
+const accountLostOnReload = (): boolean => nostrSession?.method === 'nsec'
+/** Everything that must be quiet before an update applies itself: the manual gate, and each state that would lose work, a call or a sign-in. See app/src/auto-update.ts. */
+function automaticFacts(): AutomaticFacts {
+  const manual = updateBlock()
+  captureDraft()
+  const roomOpen = !!session || !!savedReader || joining
+  return {
+    manualBlock: manual === undefined ? undefined : typeof manual === 'string' ? manual : manual.reason,
+    recording: !!activeRecording || !!pendingRecording,
+    voiceNote: voiceNoteDialog.open || (voiceNoteDraft !== undefined && voiceNoteDraft.state.status !== 'idle'),
+    ringing: callRinging() || incomingCallTracker.ringing || savedRoomRing.anyRinging(),
+    modalOpen: document.querySelector('dialog[open]') !== null,
+    signInBusy: loginBusy || identityRestoring,
+    joinBusy: joining || callJoinsInProgress > 0,
+    editableFocused: editableFocused(),
+    msSinceInput: inputActivity.msSinceInput(),
+    draftAnywhere: drafts.pending().length > 0 || [...roomDrafts.values()].some(collection => collection.pending().length > 0),
+    identityRestores: !accountLostOnReload(),
+    signerSilent: accountDisconnected(),
+    roomOpen,
+    roomReopens: !roomOpen || joinedRoomHere() !== undefined,
+  }
+}
+/** Asks a remote signer, if one holds the account, to answer within five seconds. */
+async function remoteSignerAnswers(): Promise<boolean> {
+  const signer = nostrSession?.signer
+  if (!signer || signer.method !== 'bunker') return true
+  const ping = signer.nip46?.ping
+  if (!ping) return false
+  try {
+    await Promise.race([ping.call(signer.nip46), new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('no answer')), 5_000))])
+    return true
+  } catch { return false }
+}
+installUpdates(updateBlock, () => {
   if (session) {
     // Only navigation intent enters storage, never private drafts or files.
     // The normal arrival checks admission and the restored account again.
@@ -1066,7 +1107,7 @@ installUpdates(() => {
     } catch { /* Without tab storage, the normal room door remains available. */ }
   }
   approvedReload()
-})
+}, { block: () => automaticBlockReason(automaticFacts()), signerAnswers: remoteSignerAnswers })
 
 /** `includeWaiting` false leaves out messages waiting for a group's storage, which a person may leave behind after being asked. */
 function hasUnsentWork(includeWaiting = true): boolean {
@@ -8432,9 +8473,18 @@ $('callTabNoticeTake').addEventListener('click', () => {
 
 let pendingCallJoin: { session: RoomSession } | undefined
 
+/** Calls being joined right now: before the call exists there is nothing for the update gate to see, and a join can take seconds. */
+let callJoinsInProgress = 0
 /** Join the room's call, or start one. A captured screen is a share-only
  *  start, so it skips the usual microphone-on-join preference. */
-async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
+async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
+  // An update is restarting this window: a call joined now would be cut off.
+  if (updateRestarting()) return
+  callJoinsInProgress++
+  try { await joinCallNow(options) } finally { callJoinsInProgress-- }
+}
+
+async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
   if (roomUsesBothy) throw new Error('Calls and media are unavailable on this text-only Bothy route.')
   // One call at a time: the room on screen beside a docked call is for
   // reading and writing only.

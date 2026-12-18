@@ -237,6 +237,11 @@ export class SavedRoomRing {
     } catch { /* A record that cannot be read rings again at worst. */ }
   }
 
+  /** Any saved room has a call ringing now. */
+  anyRinging(): boolean {
+    return this.#ringing.size > 0
+  }
+
   /** The call ringing for `roomId`, if any. */
   ringing(roomId: string): string | undefined {
     return this.#ringing.get(roomId)?.callId

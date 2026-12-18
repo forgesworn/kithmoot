@@ -1,5 +1,6 @@
 import { registerSW } from 'virtual:pwa-register'
 import { installReleaseNotes } from './release-notes.js'
+import { createAutoApply, readPolicy, snoozeStore, type AutoApply, type CountdownView, type UpdatePolicy } from './auto-update.js'
 
 /** Activation can finish without controllerchange on an uncontrolled first
  * visit. Observe the worker itself, and never leave a failed attempt pending. */
@@ -39,13 +40,38 @@ export interface UpdateBlock {
   }
 }
 
-/** Other tabs can activate a worker too. None may reload this page without
- * this user's consent, even when migrating from an auto-update worker.
+/** What the page lends to applying an update without being asked. */
+export interface AutomaticUpdate {
+  /** Why nothing may be applied now (the manual gate plus every state that
+   *  could lose work or a sign-in), or undefined. See auto-update.ts. */
+  block: () => string | undefined
+  /** Whether a remote signer, if one is in use, answers right now. */
+  signerAnswers: () => Promise<boolean>
+}
+
+/** True from the moment an update starts restarting this window until it is gone (or failed). Joining a call and sending are refused meanwhile. */
+export const updateRestarting = (): boolean => document.documentElement.dataset.updateRestarting === 'true'
+const setRestarting = (on: boolean): void => { if (on) document.documentElement.dataset.updateRestarting = 'true'; else delete document.documentElement.dataset.updateRestarting }
+
+const ask = <T>(worker: ServiceWorker, message: unknown, timeoutMs: number): Promise<T | undefined> => new Promise(resolve => {
+  const channel = new MessageChannel()
+  const timer = setTimeout(() => { channel.port1.close(); resolve(undefined) }, timeoutMs)
+  channel.port1.onmessage = event => { clearTimeout(timer); channel.port1.close(); resolve(event.data as T) }
+  try { worker.postMessage(message, [channel.port2]) } catch { clearTimeout(timer); channel.port1.close(); resolve(undefined) }
+})
+
+/** Other tabs can activate a worker too. None may reload this page. Only this
+ * page reloads itself, and only when the person pressed Update now, or when
+ * the countdown in auto-update.ts ran out with nothing in the way: no
+ * unsaved work, no call, a sign-in and a room that come back by themselves,
+ * every other tab idle too, and a build that allows it and is a day old.
+ * The automatic path never runs a blocker's own action (leave a call, drop a
+ * draft). Cancel holds it off for an hour in every tab.
  *
  * A recoverable blocker carries the exact action the button will take. That
  * lets a phone leave a live call and update without sending somebody off to
  * find controls which may be below a large update notice. */
-export function installUpdates(blockedReason: () => string | UpdateBlock | undefined, reload: () => void = () => location.reload()): void {
+export function installUpdates(blockedReason: () => string | UpdateBlock | undefined, reload: () => void = () => location.reload(), automatic?: AutomaticUpdate): void {
   const notes = installReleaseNotes()
   const notice = document.getElementById('updateNotice')!
   const button = document.getElementById('updateApp') as HTMLButtonElement
@@ -107,11 +133,78 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     return true
   }
   const desktop = window.kithmootDesktop
+  // Nothing is sent while the window restarts: a message started now would be lost.
+  document.addEventListener('submit', event => {
+    if (updateRestarting() && (event.target as Element | null)?.id === 'chatForm') { event.preventDefault(); event.stopPropagation() }
+  }, true)
+  const cancelButton = document.getElementById('updateCancel') as HTMLButtonElement | null
+  const tickLabel = document.getElementById('updateTick')
+  const noticeTitle = notice.querySelector('strong')!
+  const noticeMessage = notice.querySelector('span')!
+  const releaseIds = new WeakMap<ServiceWorker, number>()
+  let releaseCount = 0
+  let autoApply: AutoApply | undefined
+  /** Desktop: say again what is ready, in the desktop's words, once a countdown ends. */
+  let showDesktopReady: (() => void) | undefined
+  const renderCountdown = (view: CountdownView) => {
+    if (!cancelButton) return
+    if (view.kind === 'counting') {
+      noticeTitle.textContent = 'Updating soon'
+      // Spoken at the start and twice more, not every second.
+      if (view.seconds === 20 || view.seconds === 10 || view.seconds === 5) noticeMessage.textContent = `KithMoot will update in ${view.seconds} seconds and reopen your room.`
+      if (tickLabel) tickLabel.textContent = `${view.seconds} s`
+      cancelButton.hidden = false
+      button.disabled = false
+      button.textContent = 'Update now'
+      notice.hidden = false
+    } else if (view.kind === 'applying') {
+      cancelButton.hidden = true
+      noticeMessage.textContent = 'Updating…'
+      button.disabled = true
+      button.textContent = 'Updating…'
+      // The page may be a moment from going away: nothing new starts.
+      if (desktop?.installUpdateAutomatically) setRestarting(true)
+    } else {
+      cancelButton.hidden = true
+      noticeTitle.textContent = 'Update ready'
+      if (!reloading) setRestarting(false)
+      if (!approved && !reloading) (showDesktopReady ?? show)()
+    }
+  }
+  const markReady = () => {
+    const waiting = registration?.waiting
+    if (!waiting || !autoApply) return
+    if (!releaseIds.has(waiting)) releaseIds.set(waiting, ++releaseCount)
+    autoApply.ready(`${waiting.scriptURL}#${releaseIds.get(waiting)}`)
+    autoApply.consider()
+  }
   if (import.meta.env.VITE_DESKTOP === 'true' && desktop?.updateState && desktop.installUpdate && desktop.onUpdateState) {
     const title = notice.querySelector('strong')!
     let warning = false
     let warned = false
     let otherCopy = false
+    let desktopAuto: AutoApply | undefined
+    if (automatic && cancelButton && desktop.updatePolicy && desktop.installUpdateAutomatically) {
+      let storage: Storage | undefined
+      try { storage = localStorage } catch { /* the snooze lasts for this window */ }
+      desktopAuto = createAutoApply({
+        // The signed manifest as the main process just read it; the main process decides again before it applies.
+        policy: async (): Promise<UpdatePolicy | undefined> => {
+          const policy = await desktop.updatePolicy!()
+          return policy ? { applyWhenIdle: policy.applyWhenIdle === true, builtAtMs: typeof policy.publishedMs === 'number' ? policy.publishedMs : undefined } : undefined
+        },
+        block: automatic.block,
+        signerAnswers: automatic.signerAnswers,
+        activateIfAllIdle: async () => (await desktop.installUpdateAutomatically!()) === true,
+        reload: () => { reloading = true; noticeMessage.textContent = 'Restarting…' },
+        render: renderCountdown,
+        // A hidden window counts down too: the main process allows that only in the tray and idle.
+        visible: () => true,
+        snooze: snoozeStore(storage),
+      })
+      cancelButton.addEventListener('click', () => desktopAuto?.cancel())
+      window.setInterval(() => desktopAuto?.consider(), 5_000)
+    }
     const receive = (state: { phase: string; version?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }) => {
       // An offered update that failed its signature or hash check is the
       // one failure worth interrupting for: it may mean the download server
@@ -129,6 +222,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
       if (state.phase !== 'ready') return
       notes.offer(state.version)
       warning = false
+      if (!state.otherCopy && !state.interrupted) { desktopAuto?.ready(state.version ?? 'ready'); desktopAuto?.consider() }
       otherCopy = !!state.otherCopy
       title.textContent = otherCopy ? 'Close the other copy of KithMoot'
         : state.interrupted ? 'Update interrupted' : 'Update ready'
@@ -148,17 +242,21 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
         }
       }
     }
+    showDesktopReady = () => { void desktop.updateState().then(receive).catch(() => {}) }
     desktop.onUpdateState(receive)
     void desktop.updateState().then(receive).catch(() => {})
     button.addEventListener('click', async () => {
       if (warning) { warning = false; notice.hidden = true; return }
       if (preparing || reloading) return
+      desktopAuto?.halt()
       if (!await prepare()) return
       button.disabled = true
       button.textContent = 'Restarting…'
+      setRestarting(true)
       otherCopy = false
       const installing = await desktop.installUpdate().catch(() => false)
       if (installing) { reloading = true; return }
+      setRestarting(false)
       if (otherCopy) return
       button.disabled = false
       button.textContent = 'Try updating again'
@@ -167,9 +265,56 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     return
   }
   if (import.meta.env.VITE_DESKTOP === 'true') return
+  let storage: Storage | undefined
+  try { storage = localStorage } catch { /* no storage: the snooze lasts for this tab */ }
+  if (automatic && cancelButton) {
+    autoApply = createAutoApply({
+      policy: async (): Promise<UpdatePolicy | undefined> => {
+        const worker = registration?.waiting
+        return worker ? readPolicy(await ask(worker, { type: 'KITHMOOT_UPDATE_POLICY' }, 3_000)) : undefined
+      },
+      block: automatic.block,
+      signerAnswers: automatic.signerAnswers,
+      activateIfAllIdle: async () => {
+        const worker = registration?.waiting
+        if (!worker) return false
+        // The waiting worker asks every window, this one included, and
+        // activates itself only if all answer idle and none is snoozed.
+        return (await ask<{ activated?: boolean }>(worker, { type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' }, 12_000))?.activated === true
+      },
+      reload: async () => {
+        approved = true
+        try { await activateUpdate(registration!) } catch (error) { approved = false; throw error }
+        if (approved) reloadOnce()
+      },
+      render: renderCountdown,
+      visible: () => document.visibilityState === 'visible',
+      snooze: snoozeStore(storage),
+    })
+    cancelButton.addEventListener('click', () => autoApply?.cancel())
+    // A waiting worker asks each window whether it is idle before it takes over.
+    navigator.serviceWorker?.addEventListener('message', event => {
+      const data = event.data as { type?: unknown } | undefined
+      const source = event.source as ServiceWorker | null
+      if (data?.type !== 'KITHMOOT_UPDATE_IDLE_PROBE' || event.ports.length !== 1) return
+      if (!source || typeof source.scriptURL !== 'string' || new URL(source.scriptURL).origin !== location.origin) return
+      event.ports[0]!.postMessage(autoApply!.idleForProbe())
+      event.ports[0]!.close()
+    })
+    window.setInterval(() => autoApply?.consider(), 5_000)
+    document.addEventListener('visibilitychange', () => autoApply?.consider())
+    window.addEventListener('focus', () => autoApply?.consider())
+  } else {
+    // Without the automatic path a window still has to answer a probe: not idle.
+    navigator.serviceWorker?.addEventListener('message', event => {
+      if ((event.data as { type?: unknown } | undefined)?.type !== 'KITHMOOT_UPDATE_IDLE_PROBE' || event.ports.length !== 1) return
+      event.ports[0]!.postMessage({ idle: false, snoozed: false })
+      event.ports[0]!.close()
+    })
+  }
   registerSW({
     immediate: true,
-    onNeedRefresh: () => { notes.offer(); show() },
+    onNeedRefresh: () => { notes.offer(); show(); markReady() },
     onNeedReload: () => {
       notes.offer()
       activated = true
@@ -179,6 +324,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     onRegisteredSW: (_url, registered) => {
       if (!registered) return
       registration = registered
+      markReady()
       let checking = false
       const check = async () => {
         if (checking || document.visibilityState !== 'visible' || !navigator.onLine) return
@@ -206,6 +352,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
   })
   button.addEventListener('click', async () => {
     if (approved || preparing || reloading) return
+    autoApply?.halt()
     if (!await prepare()) return
     approved = true
     button.disabled = true

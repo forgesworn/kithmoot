@@ -57,6 +57,9 @@ export class IncomingCallTracker {
   #ringing: string | undefined
   #lastOnAt: number | undefined
 
+  /** A call is ringing now. */
+  get ringing(): boolean { return this.#ringing !== undefined }
+
   update(call: IncomingCall | undefined, joined: boolean, now = Date.now()): IncomingCallChange | undefined {
     if (joined) this.#lastOnAt = now
     if (!call || joined) {
