@@ -71,8 +71,19 @@ export interface ConnectionFacts {
   timeline: string[]
   gathered: Record<string, number>
   errors: Array<{ at: string; code: number; server?: string }>
+  sampledAt?: number
   stats?: StatsSummary
 }
+
+type PictureRole = 'camera' | 'screen'
+export interface PictureSample {
+  role: PictureRole
+  state: 'hidden' | 'waiting' | 'paused' | 'visible'
+  // Opaque source identity, compared only within this device. Never serialised.
+  source: object
+  frames?: number
+}
+type Pictures = ReadonlyMap<string, PictureSample>
 
 export interface StatsSummary {
   selected?: { local: string; remote: string; relayServer?: string; relayProtocol?: string; roundTripMs?: number; state?: string }
@@ -82,9 +93,14 @@ export interface StatsSummary {
   inbound: Array<{
     kind: string; bytes: number; packets: number; lost: number; jitterMs?: number
     framesDecoded?: number; framesReceived?: number; framesDropped?: number; freezes?: number; frozenMs?: number
-    recent?: { ms: number; packets: number; framesDecoded?: number; framesReceived?: number }
+    tile?: { role: PictureRole; state: PictureSample['state'] }
+    recent?: { ms: number; packets: number; framesDecoded?: number; framesReceived?: number; tileFrames?: number }
   }>
-  outbound: Array<{ kind: string; bytes: number; packets: number }>
+  outbound: Array<{
+    kind: string; bytes: number; packets: number; role?: PictureRole
+    framesEncoded?: number; framesSent?: number
+    recent?: { ms: number; packets: number; framesEncoded?: number; framesSent?: number }
+  }>
 }
 
 export interface AgentDiagnosticsInput {
@@ -106,7 +122,7 @@ export interface AgentDiagnosticsInput {
   connections: ConnectionFacts[]
   callRelay: { manual?: { urls: string[]; standby: boolean }; spryHost?: string; relayLost?: boolean }
   /** Omitted outside a call's copy. */
-  media?: { microphone?: string; camera?: string; localTracks: Array<{ kind: string; readyState: string; muted: boolean; enabled: boolean }> }
+  media?: { microphone?: string; camera?: string; cameraPause?: 'device' | 'connection' | 'uplink'; localTracks: Array<{ kind: string; readyState: string; muted: boolean; enabled: boolean }> }
   /** Which button made the copy: the device's, the room's or the call's. */
   scope?: 'device' | 'room' | 'call'
   recentProblems: Array<{ at: string; message: string }>
@@ -168,48 +184,79 @@ export function relayErrorWords(error: string | undefined): string | undefined {
 const count = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 const word = (value: unknown): string | undefined => typeof value === 'string' && /^[a-z0-9-]{1,24}$/i.test(value) ? value : undefined
 
-type InboundSample = Map<string, { at: number; packets: number; decoded?: number; received?: number }>
+function pictureFor(row: Record<string, unknown>, pictures?: Pictures): PictureSample | undefined {
+  if ((row.kind ?? row.mediaType) === 'video' && typeof row.trackIdentifier === 'string') return pictures?.get(row.trackIdentifier)
+}
 
-// Keep two ticks of the existing call health poll so a copy just after a
-// tick can still compare with an earlier sample. Never retain raw reports
+function counters(row: Record<string, unknown>, pictures?: Pictures) {
+  const outgoing = row.type === 'outbound-rtp'
+  const packets = whole(outgoing ? row.packetsSent : row.packetsReceived)
+  if (typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp) || packets === undefined) return
+  return {
+    at: row.timestamp, packets,
+    frames: outgoing ? { framesEncoded: whole(row.framesEncoded), framesSent: whole(row.framesSent) }
+      : { framesDecoded: whole(row.framesDecoded), framesReceived: whole(row.framesReceived) },
+    tile: outgoing ? undefined : pictureFor(row, pictures),
+  }
+}
+
+type MediaSample = Map<string, NonNullable<ReturnType<typeof counters>>>
+
+// Keep two ticks of the existing call health poll. Never retain raw reports
 // or match a browser's stream ids across different peer connections.
-const history = new WeakMap<RTCPeerConnection, InboundSample[]>()
+const history = new WeakMap<RTCPeerConnection, MediaSample[]>()
 
-export function sampleInbound(pc: RTCPeerConnection, rows: readonly Record<string, unknown>[]): void {
-  const sample: InboundSample = new Map()
+export function sampleCallMedia(pc: RTCPeerConnection, rows: readonly Record<string, unknown>[], pictures?: Pictures): void {
+  const sample: MediaSample = new Map()
   for (const row of rows) {
-    if (row.type !== 'inbound-rtp' || typeof row.id !== 'string') continue
-    const packets = whole(row.packetsReceived)
-    if (typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp) || packets === undefined) continue
-    sample.set(row.id, { at: row.timestamp, packets, decoded: whole(row.framesDecoded), received: whole(row.framesReceived) })
+    if ((row.type !== 'inbound-rtp' && row.type !== 'outbound-rtp') || typeof row.id !== 'string') continue
+    const values = counters(row, pictures)
+    if (values) sample.set(row.type + ':' + row.id, values)
   }
   history.set(pc, [...(history.get(pc) ?? []).slice(-1), sample])
 }
 
-function recentInbound(pc: RTCPeerConnection | undefined, row: Record<string, unknown>) {
-  if (!pc || typeof row.id !== 'string' || typeof row.timestamp !== 'number' || !Number.isFinite(row.timestamp)) return
-  const packets = whole(row.packetsReceived)
-  if (packets === undefined) return
+function recentMedia(pc: RTCPeerConnection | undefined, row: Record<string, unknown>, pictures?: Pictures) {
+  if (!pc || typeof row.id !== 'string') return
+  const current = counters(row, pictures)
+  if (!current) return
   for (const sample of history.get(pc) ?? []) {
-    const before = sample.get(row.id)
+    const before = sample.get(row.type + ':' + row.id)
     if (!before) continue
-    const ms = Math.round(row.timestamp - before.at)
+    const ms = Math.round(current.at - before.at)
     if (ms < 1000 || ms > 6000) continue
-    const decoded = whole(row.framesDecoded), received = whole(row.framesReceived)
-    if (packets < before.packets || decoded !== undefined && before.decoded !== undefined && decoded < before.decoded ||
-        received !== undefined && before.received !== undefined && received < before.received) return
-    return {
-      ms, packets: packets - before.packets,
-      ...(decoded !== undefined && before.decoded !== undefined && { framesDecoded: decoded - before.decoded }),
-      ...(received !== undefined && before.received !== undefined && { framesReceived: received - before.received }),
+    if (current.packets < before.packets) return
+    const frames: Record<string, number> = {}
+    for (const key of ['framesEncoded', 'framesSent', 'framesDecoded', 'framesReceived'] as const) {
+      const value = current.frames[key], prior = before.frames[key]
+      if (value === undefined || prior === undefined) continue
+      if (value < prior) return
+      frames[key] = value - prior
     }
+    const tile = current.tile, old = before.tile
+    if (tile && old && tile.source === old.source && tile.role === old.role &&
+        tile.state === 'visible' && old.state === 'visible' &&
+        tile.frames !== undefined && old.frames !== undefined && old.frames > 0 && tile.frames >= old.frames) {
+      frames.tileFrames = tile.frames - old.frames
+    }
+    return { ms, packets: current.packets - before.packets, ...frames }
   }
 }
 
 /** One connection's `getStats()` rows, cut down to what explains a call:
  *  candidate types, the selected pair, and media counts. No addresses. */
-export function summariseStats(rows: readonly Record<string, unknown>[], pc?: RTCPeerConnection): StatsSummary {
+export function summariseStats(rows: readonly Record<string, unknown>[], pc?: RTCPeerConnection,
+  pictures?: Pictures, localRoles?: ReadonlyMap<string, PictureRole>): StatsSummary {
   const byId = new Map(rows.map(row => [String(row.id), row]))
+  function outboundRole(row: Record<string, unknown>) {
+    if (typeof row.mediaSourceId !== 'string') return
+    const source = byId.get(row.mediaSourceId)
+    if (source?.type === 'media-source' && typeof source.trackIdentifier === 'string') return localRoles?.get(source.trackIdentifier)
+  }
+  function tileFacts(row: Record<string, unknown>) {
+    const tile = pictureFor(row, pictures)
+    if (tile) return { role: tile.role, state: tile.state }
+  }
   const tally = (type: string, key: string): Record<string, number> => {
     const out: Record<string, number> = {}
     for (const row of rows) if (row.type === type) { const name = word(row[key]) ?? '?'; out[name] = (out[name] ?? 0) + 1 }
@@ -237,7 +284,7 @@ export function summariseStats(rows: readonly Record<string, unknown>[], pc?: RT
     remoteCandidates: tally('remote-candidate', 'candidateType'),
     inbound: rows.filter(row => row.type === 'inbound-rtp').map(row => ({
       kind: word(row.kind ?? row.mediaType) ?? '?', bytes: count(row.bytesReceived), packets: count(row.packetsReceived), lost: count(row.packetsLost),
-      recent: recentInbound(pc, row),
+      tile: tileFacts(row), recent: recentMedia(pc, row, pictures),
       ...(row.framesDecoded !== undefined ? { framesDecoded: count(row.framesDecoded) } : {}),
       ...(whole(row.framesReceived) !== undefined && { framesReceived: whole(row.framesReceived) }),
       ...(whole(row.framesDropped) !== undefined && { framesDropped: whole(row.framesDropped) }),
@@ -248,6 +295,8 @@ export function summariseStats(rows: readonly Record<string, unknown>[], pc?: RT
     })),
     outbound: rows.filter(row => row.type === 'outbound-rtp').map(row => ({
       kind: word(row.kind ?? row.mediaType) ?? '?', bytes: count(row.bytesSent), packets: count(row.packetsSent),
+      role: outboundRole(row), recent: recentMedia(pc, row),
+      framesEncoded: whole(row.framesEncoded), framesSent: whole(row.framesSent),
     })),
   }
 }
@@ -272,6 +321,7 @@ function noLocalMedia(input: AgentDiagnosticsInput): boolean {
  *  figures show; never a guess dressed as a finding. */
 export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: string): string[] {
   const hints: string[] = []
+  if (input.media?.cameraPause) hints.push('This device has paused camera video on some or all connections to keep speech clear.')
   const login = input.node?.login
   if (login?.expired) {
     const since = login.expiredAt ? ` at ${utc(login.expiredAt)} (${ago(input.app.now / 1000 - login.expiredAt)})` : ''
@@ -319,6 +369,13 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
     if (!c.stats || (input.app.now - c.madeAt) / 1000 < 10) continue
     if ((!idleSource || idleSource !== c.remote) && !c.stats.inbound.some(row => row.bytes > 0)) {
       hints.push(`The connection to device ${shortId(c.remote) ?? '?'} is up, but no audio or video has arrived on it.`)
+    }
+    const camera = c.stats.inbound.find(row => row.tile?.role === 'camera' && row.tile.state === 'visible' &&
+      row.recent && row.recent.ms >= 2000 && row.recent.tileFrames === 0)?.recent
+    if (camera && (camera.framesDecoded ?? 0) > 0) {
+      hints.push(`This device decoded new camera frames from device ${shortId(c.remote) ?? '?'}, but the visible tile recorded no new frames in the same interval.`)
+    } else if (camera && (camera.framesReceived ?? 0) > 0 && camera.framesDecoded === 0) {
+      hints.push(`New camera frames arrived from device ${shortId(c.remote) ?? '?'}, but this device decoded none in the same interval.`)
     }
     const longest = Math.max(0, ...c.stats.inbound.map(row => row.frozenMs ?? 0))
     if (longest >= 1000) hints.push(`The browser recorded ${(longest / 1000).toFixed(1)} seconds of freezes in total on one video stream from device ${shortId(c.remote) ?? '?'}.`)
@@ -379,7 +436,8 @@ const GUIDE = [
   '- A connection with policy "relay" must go through a call relay (TURN); direct paths are never tried.',
   '- node.login is this device\'s call relay login from the room node: when it last renewed, when it runs out, and the last failure. A failure reason of "unavailable" means the node did not answer or was busy (no reply, 408, 425, 429 or 5xx), "refused" that it said no, "invalid" that its answer failed this device\'s checks.',
   '- connections[].timeline is this device\'s view of one connection, oldest first, in UTC. errors[] are ICE error codes from the relay: 401/403 refused login, 486/508 full, 701 could not reach the server on one interface.',
-  '- Inbound recent counts packets and frames in the last few seconds over the interval shown in ms. A still screen may send few frames. freezes and frozenMs are browser totals for that stream.',
+  '- Inbound and outbound recent counts cover the interval in ms ending near sampledAt on this device. Compare framesEncoded and framesSent at the sender with framesReceived and framesDecoded at the receiver.',
+  '- tileFrames counts video element frames minus drops when the same tile was visible at both samples. Missing values are unknown. A still screen may send few frames. freezes and frozenMs are browser totals for that stream.',
   '- callRelay is a call relay the person added themselves; empty is normal. checks are from Run diagnostics, empty if it was not run. recentProblems are messages this device showed since it started.',
   '- Times are UTC.',
 ]
@@ -617,6 +675,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
       servers: c.servers.map(server => ({ urls: server.urls.map(iceServerAddress).filter(Boolean), login: server.login })),
       gathered: c.gathered, errors: c.errors.map(e => ({ ...e, server: e.server ? iceServerAddress(e.server) : undefined })),
       timeline: c.timeline.filter(line => /^\d\d:\d\d:\d\d [a-z0-9 (),-]+$/i.test(line)),
+      sampledAt: c.sampledAt === undefined ? undefined : new Date(c.sampledAt).toISOString(),
       stats: c.stats,
     })),
     callRelay: {
@@ -626,6 +685,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
     },
     media: input.media && {
       microphone: word(input.media.microphone), camera: word(input.media.camera),
+      cameraPause: word(input.media.cameraPause),
       localTracks: input.media.localTracks.map(track => ({ kind: word(track.kind) ?? '?', readyState: word(track.readyState) ?? '?', muted: track.muted === true, enabled: track.enabled === true })),
     },
     recentProblems: input.recentProblems.map(problem => ({ at: problem.at, message: scrub(problem.message) })),

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createRoom, join, newDeviceContext, open, openCall, openSettings, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
+import { createRoom, join, newDeviceContext, open, openCall, openSettings, SYNTHETIC_MIC, turnOnMedia, turnOnMicrophone } from './browser.js'
 
 /** Keeps what the app puts on the clipboard, through either API. */
 const CAPTURE_CLIPBOARD = () => {
@@ -25,6 +25,37 @@ async function copied(page: Page): Promise<string> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { copied?: string }).copied ?? '')).toContain('```json')
   return page.evaluate(() => (window as unknown as { copied: string }).copied)
 }
+
+test('call copies follow camera frames from encoding to the receiving tile', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [a, b]) await context.addInitScript(CAPTURE_CLIPBOARD)
+    await a.addInitScript(SYNTHETIC_MIC)
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    for (const [page, name] of [[ada, 'Ada'], [bob, 'Bob']] as const) {
+      await open(page, url, name)
+      await join(page)
+      await openCall(page)
+    }
+    await turnOnMedia(ada)
+    await expect(bob.locator('#room .participant video:not(.awaitingFrame)').first()).toBeVisible()
+    async function read(page: Page, direction: 'inbound' | 'outbound') {
+      await page.locator('#roomDiagnostics').click()
+      const panel = page.getByRole('dialog', { name: 'Diagnostics · This call' })
+      await expect.poll(async () => {
+        await page.evaluate(() => { (window as any).copied = '' })
+        await panel.getByRole('button', { name: 'Copy diagnostics' }).click()
+        const facts = body(await copied(page))
+        const streams = facts.connections.filter((c: any) => c.current).flatMap((c: any) => c.stats?.[direction] ?? [])
+        return streams.some((row: any) => direction === 'outbound'
+          ? row.role === 'camera' && row.recent?.framesEncoded > 0 && row.recent?.framesSent > 0
+          : row.tile?.role === 'camera' && row.tile.state === 'visible' && row.recent?.framesDecoded > 0 && row.recent?.tileFrames > 0)
+      }, { timeout: 20000, intervals: [1000] }).toBe(true)
+    }
+    await Promise.all([read(ada, 'outbound'), read(bob, 'inbound')])
+  } finally { await a.close(); await b.close() }
+})
 
 test('one press in a call copies what an agent needs, without keys, links or names', async ({ browser, baseURL }, info) => {
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)

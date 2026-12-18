@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildAgentDiagnostics, diagnosticHints, iceServerAddress, inputFromShared, redactNames, relayErrorWords, scrub, sampleInbound, sharedFactsFrom, shortId, summariseStats, type AgentDiagnosticsInput } from './agent-diagnostics.js'
+import { buildAgentDiagnostics, diagnosticHints, iceServerAddress, inputFromShared, redactNames, relayErrorWords, scrub, sampleCallMedia, sharedFactsFrom, shortId, summariseStats, type AgentDiagnosticsInput } from './agent-diagnostics.js'
 import { decodeStatsMessage, encodeStatsReport, validSharedFacts } from '../../src/stats-sharing.js'
 
 const ROOM = 'f'.repeat(8) + '0123456789abcdef'.repeat(3) + 'abcdef0123456789'
@@ -201,8 +201,8 @@ describe('diagnostics helpers', () => {
       { type: 'inbound-rtp', id: 'private-audio', kind: 'audio', timestamp, packetsReceived },
       { type: 'inbound-rtp', id: 'private-video', kind: 'video', timestamp, packetsReceived, framesDecoded, framesReceived: packetsReceived },
     ]
-    sampleInbound(pc, rows(1000, 100, 20))
-    sampleInbound(pc, rows(3000, 150, 20))
+    sampleCallMedia(pc, rows(1000, 100, 20))
+    sampleCallMedia(pc, rows(3000, 150, 20))
     const current = rows(3300, 155, 20).reverse()
     const summary = summariseStats(current, pc)
     expect(summary.inbound.map(row => row.recent)).toEqual([
@@ -214,6 +214,58 @@ describe('diagnostics helpers', () => {
     expect(summariseStats(rows(10000, 185, 22), pc).inbound[1]!.recent).toBeUndefined()
     expect(summariseStats(rows(3600, 155, 2), pc).inbound[1]!.recent).toBeUndefined()
     expect(summariseStats(rows(3600, 1, 20), pc).inbound[0]!.recent).toBeUndefined()
+  })
+
+  it('pairs sender and tile progress locally without adding identifiers or counters to room reports', () => {
+    const pc = {} as RTCPeerConnection
+    const rows = (timestamp: number, n: number) => [
+      { type: 'media-source', id: 'private-source', trackIdentifier: 'private-camera' },
+      { type: 'outbound-rtp', id: 'private-out', kind: 'video', mediaSourceId: 'private-source',
+        timestamp, packetsSent: n, framesEncoded: n, framesSent: n - 1 },
+      { type: 'inbound-rtp', id: 'private-in', kind: 'video', trackIdentifier: 'private-receiver',
+        timestamp, packetsReceived: n, framesDecoded: n, bytesReceived: 1000 },
+    ]
+    const source = { name: 'private-sink' }
+    const pictures = new Map([['private-receiver', { role: 'camera', state: 'visible', frames: 12, source } as const]])
+    sampleCallMedia(pc, rows(1000, 20), pictures)
+    const local = input({ scope: 'call' })
+    local.media!.cameraPause = 'uplink'
+    const stats = summariseStats(rows(3200, 80).reverse(), pc, pictures, new Map([['private-camera', 'camera']]))
+    Object.assign(local.connections[0]!, { connection: 'connected', stats })
+    expect(stats.outbound[0]).toMatchObject({ role: 'camera', framesEncoded: 80, framesSent: 79,
+      recent: { ms: 2200, framesEncoded: 60, framesSent: 60, packets: 60 } })
+    expect(stats.inbound[0]?.recent).toMatchObject({ framesDecoded: 60, tileFrames: 0 })
+    const text = buildAgentDiagnostics(local)
+    expect(text).toContain('decoded new camera frames')
+    const recent = stats.inbound[0]!.recent!
+    recent.framesReceived = 60
+    recent.framesDecoded = 0
+    expect(buildAgentDiagnostics(local)).toContain('this device decoded none')
+    expect(text).toContain('paused camera video')
+    expect(text).not.toContain('private-')
+    expect(JSON.stringify(sharedFactsFrom(local, 'call'))).not.toMatch(/private-|tileFrames|framesEncoded|framesSent|cameraPause|uplink/)
+    expect(summariseStats(rows(3500, 10), pc).outbound[0]?.recent).toBeUndefined()
+    expect(summariseStats(rows(3500, 120), {} as RTCPeerConnection).outbound[0]?.recent).toBeUndefined()
+  })
+
+  it('omits incomparable tile counts and never calls a still share a stuck camera', () => {
+    const pc = {} as RTCPeerConnection
+    const rows = (timestamp: number) => [{ type: 'inbound-rtp', id: 'in', kind: 'video',
+      trackIdentifier: 'track', timestamp, packetsReceived: timestamp, framesDecoded: timestamp }]
+    const camera = { source: {}, role: 'camera', state: 'visible', frames: 20 } as const
+    sampleCallMedia(pc, rows(1000), new Map([['track', camera]]))
+    for (const change of [{ source: {} }, { frames: 4 }, { frames: undefined },
+      { state: 'hidden' }, { state: 'waiting' }, { state: 'paused' }] as const) {
+      const report = summariseStats(rows(4000), pc, new Map([['track', { ...camera, ...change }]]))
+      expect(report.inbound[0]?.recent).toEqual({ ms: 3000, packets: 3000, framesDecoded: 3000 })
+    }
+    const share = new Map([['track', { ...camera, role: 'screen' } as const]])
+    sampleCallMedia(pc, rows(4000), share)
+    const stats = summariseStats(rows(7500), pc, share)
+    expect(stats.inbound[0]?.recent?.tileFrames).toBe(0)
+    const local = input()
+    Object.assign(local.connections[0]!, { connection: 'connected', stats })
+    expect(buildAgentDiagnostics(local)).not.toContain('decoded new camera frames')
   })
 
   describe('shared in the room', () => {
